@@ -89,7 +89,7 @@ export function emit<Payload>(name: string, payload?: Payload): void;
 export function defineNodeContext<Data>(nodeType: string, read: (node: { data: Data }) => Promise<{ text: string }[]> | { text: string }[]): void;
 
 /**
- * Needs `agents.tools`. Any agent Ruimte starts on this machine can then find it with `tool_list` and call it with `tool_run`.
+ * Needs `tools.provide`, which an older manifest asks for as `agents.tools`. Any agent Ruimte starts on this machine can then find it with `tool_list` and call it with `tool_run`.
  * Having it starts `server/` with the machine, since an agent can only find what is running. It answers in text. Type `Input`
  * after `parameters`, a JSON Schema.
  */
@@ -151,7 +151,7 @@ export interface SpawnDescription {
 }
 
 /**
- * Needs `terminals.profiles`. Proposed: name `terminalProfiles` under `proposed` in the manifest, and the id under
+ * Needs `terminals.provide`. Proposed: name `terminalProfiles` under `proposed` in the manifest, and the id under
  * `provides.terminalProfiles`, which is how the menu of a new terminal lists it before `server/` runs. Picking it
  * starts `server/` and asks `spawn`; `available` hides it in a project where it has nothing to open, asked while
  * `server/` runs. Throws for an id the manifest does not list.
@@ -322,9 +322,9 @@ export interface ReferenceItem {
 }
 
 /**
- * Needs `composer.provide`. Proposed: name `references` under `proposed` in the manifest, and the id under
- * `provides.references`. Things from outside the project for `#` in a chat, as `defineReference` of `client/` offers
- * them, from the machine: they also show on a phone and in a window that did not load your `client/`. Picking one puts
+ * Needs `references.provide`. Proposed: name `references` under `proposed` in the manifest, and the id under
+ * `provides.references`. Things from outside the project for `#` in a chat, from the machine: they also show on a phone
+ * and in a window that did not load your `client/`, and take the place of the deprecated one of `client/`. Picking one puts
  * what `read` answers in the prompt, which the person still sends. `list` answers at most 200 things, and `read` at
  * most 100,000 characters. A reference both parts define under one id shows once. Throws for an id the manifest does
  * not list.
@@ -337,8 +337,8 @@ export function defineReference(reference: {
 }): void;
 
 /**
- * Needs `composer.provide`. Proposed: name `slashCommands` under `proposed` in the manifest, and the name under
- * `provides.slashCommands`. After `/` in a chat, as `defineSlashCommand` of `client/` offers it, from the machine.
+ * Needs `commands.provide`. Proposed: name `slashCommands` under `proposed` in the manifest, and the name under
+ * `provides.slashCommands`. After `/` in a chat, from the machine, in the place of the deprecated one of `client/`.
  * `name` is of lowercase letters, digits and dashes. It expands into the prompt, at most 100,000 characters, and the
  * person still sends it: a command starts nothing and sends nothing. A command both parts define under one name shows
  * once. Throws for a name the manifest does not list.
@@ -474,7 +474,7 @@ export const machine: {
 };
 
 /**
- * Needs `languages.servers`. Adds a server, listed in Settings like one a person added, and started without asking: installing the extension
+ * Needs `languages.provide`, which an older manifest asks for as `languages.servers`. Adds a server, listed in Settings like one a person added, and started without asking: installing the extension
  * was the approval. Calling it again with the same name changes it, and removing the extension removes it unless a person edited it.
  */
 export function defineLanguageServer(server: {

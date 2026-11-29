@@ -8,20 +8,20 @@ import { projectSettingRowId, useContributions, type SettingField } from '@/stat
 import { useToasts } from '@/state/toasts';
 import { machineTransport } from '@/transport';
 
-function Field({ id, name, field }: { id: string; name: string; field: SettingField }) {
+function Field({ section, extension, name, field }: { section: string; extension: string; name: string; field: SettingField }) {
     const { t } = useTranslation('shell');
     const { project, endpointId } = useProjectSettingsSubject();
     // The machine the dialog's project lives on, which is not always the one in front.
     const [value, write] = useMachineStorage<boolean | string>(
         machineTransport(endpointId),
         endpointId,
-        id,
+        extension,
         projectSettingKey(project.projectId, field.key),
         field.default,
         (text) => useToasts.getState().show({ kind: 'error', title: t('extensions.storageFailed', { name }), description: text })
     );
 
-    return <SettingFieldRow field={field} value={value} onChange={write} searchId={projectSettingRowId(id, field.key)} />;
+    return <SettingFieldRow field={field} value={value} onChange={write} searchId={projectSettingRowId(section, field.key)} />;
 }
 
 /*
@@ -42,7 +42,7 @@ export function ProjectSchemaSettings({ id }: { id: string }) {
             {...(group.description === undefined ? {} : { description: group.description })}
         >
             {group.fields.map((field) => (
-                <Field key={field.key} id={id} name={section.title} field={field} />
+                <Field key={field.key} section={id} extension={section.extension} name={section.title} field={field} />
             ))}
         </SettingsSection>
     ));

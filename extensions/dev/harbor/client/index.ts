@@ -8,6 +8,7 @@ defineSidebarCard({ id: 'service', title: 'Harbor', component: () => import('./S
 
 // The choice belongs to a project, so it sits in that project's settings, where `server/` reads it for every shell it opens.
 defineProjectSettings({
+    id: 'service',
     title: 'Harbor',
     description: 'The service a Harbor shell opens in.',
     icon: 'container',

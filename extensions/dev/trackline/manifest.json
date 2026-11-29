@@ -9,17 +9,18 @@
     "color": "#4f46e5",
     "permissions": {
         "agents.start": "Starts a chat on an issue when you ask",
-        "agents.tools": "Lets your agents look up an issue",
         "canvas.write": "Puts an issue on the canvas and links its chat to it",
         "chats.read": "Shows which issues a chat is working on",
         "clock": "Checks your account for new issues every five minutes",
-        "ui.provide": "Lets an agent show your issues as a live list in a chat",
-        "composer.provide": "Offers your issues after # and /issue in a chat, also on your phone"
+        "commands.provide": "Offers /issue and /triage in a chat, also on your phone",
+        "references.provide": "Offers your issues after # in a chat, also on your phone",
+        "tools.provide": "Lets your agents look up an issue",
+        "ui.provide": "Lets an agent show your issues as a live list in a chat"
     },
     "provides": {
         "uiSources": ["issues"],
         "references": ["issues"],
-        "slashCommands": ["issue"]
+        "slashCommands": ["issue", "triage"]
     },
     "proposed": ["uiSources", "references", "slashCommands"]
 }

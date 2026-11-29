@@ -8,7 +8,7 @@ import { ExtensionTerminals } from './terminals.ts';
 const root = mkdtempSync(join(tmpdir(), 'ruimte-extension-terminals-unit-'));
 const HARBOR = {
     id: 'dev.harbor',
-    permissions: { 'terminals.profiles': 'Adds a shell' },
+    permissions: { 'terminals.provide': 'Adds a shell' },
     provides: { terminalProfiles: ['service-shell'] },
     proposed: ['terminalProfiles']
 };

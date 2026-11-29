@@ -77,7 +77,7 @@ async function readable(what: string, read: () => Promise<string>): Promise<stri
     }
 }
 
-// From the machine, so `#` and `/issue` also work on a phone and in a window that did not load `client/`.
+// From the machine, so `#`, `/issue` and `/triage` also work on a phone and in a window that did not load `client/`.
 defineReference({
     id: 'issues',
     title: 'Trackline issues',
@@ -105,6 +105,12 @@ defineSlashCommand({
 
         return readable(key, async () => `Work on this issue.\n\n${await textOf(key)}`);
     }
+});
+
+defineSlashCommand({
+    name: 'triage',
+    description: 'Asks for a Trackline issue written from what you describe',
+    run: (args) => `Write this up as a Trackline issue with a title, steps to reproduce and a severity: ${args.trim() || 'what we just found'}`
 });
 
 // The rows a block in a chat draws, read again by every client that shows it. Without a key it says so, which the block shows.

@@ -219,8 +219,10 @@ interface ExtensionSchemaContribution {
 
 /* The section an extension has in the settings of a project, whose pane reads the project from the dialog it draws in. */
 export interface ProjectSettingsContribution {
-    // The id of the extension, which has one section.
+    // `<extension id>/<section>`.
     id: string;
+    // The extension that stores what a person chose, under keys shared by all of its sections.
+    extension: string;
     icon: LucideIcon;
     title: string;
     description: string;

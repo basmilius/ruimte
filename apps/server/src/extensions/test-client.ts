@@ -4,9 +4,9 @@ import { parseExtensionActionInput, type ExtensionActionName } from '@ruimte/con
  * what the host holds or what the test scripted, and a hook reads the host as React draws. Held to the public types, so a
  * member the API gains and the fake lacks breaks the check rather than an author's test.
  */
-import { extensionWord, lazyComponentProblem, shortcutProblem } from '@ruimte/contracts/extension-client';
+import { extensionWord, lazyComponentProblem, missingPermissionMessage, shortcutProblem } from '@ruimte/contracts/extension-client';
 import { contextSelection } from '@ruimte/contracts/extension-context';
-import { clientPointRefusal, languageProblem, projectSettingKey, settingsTabsProblem } from '@ruimte/contracts/extension-providers';
+import { extensionPointOf, extensionPointRefusal, languageProblem, projectSettingKey, settingsTabsProblem } from '@ruimte/contracts/extension-providers';
 import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
 import type * as PublicClient from '../../../../packages/extension/client';
 import { terminalProfileRefusal, terminalWriteRefusal } from './policy.ts';
@@ -219,8 +219,14 @@ export function clientApi(host: TestHost) {
     const entry = (definition: object, details: Omit<Entry, 'slots'> & { slots?: Slots }): void =>
         host.addEntry(definition, { ...details, slots: details.slots ?? {} });
     // A test host runs an author's own code, where a proposed part works once the manifest names it.
-    const mayUse = (define: string): void => {
-        const refused = clientPointRefusal(host.manifest, define, true);
+    const mayProvide = (define: string, provided: string): void => {
+        const permission = extensionPointOf('client', define)?.point.permission;
+
+        if (permission !== undefined && !host.permissions.has(permission)) {
+            throw new Error(missingPermissionMessage(host.name, permission));
+        }
+
+        const refused = extensionPointRefusal(host.manifest, 'client', define, provided, true);
 
         if (refused !== null) {
             throw new Error(refused);
@@ -367,7 +373,7 @@ export function clientApi(host: TestHost) {
             host.record('diffViewer', viewer);
         },
         defineLanguage(language: { id: string; name: string; extensions: string[]; filenames?: string[]; grammar: string }): void {
-            mayUse('defineLanguage');
+            mayProvide('defineLanguage', language.id);
 
             const problem = languageProblem(language);
 
@@ -378,7 +384,7 @@ export function clientApi(host: TestHost) {
             host.record('language', language);
         },
         defineEditorDecoration(decoration: { id: string; provide(file: PublicClient.FileInfo): unknown }): { refresh(): void } {
-            mayUse('defineEditorDecoration');
+            mayProvide('defineEditorDecoration', decoration.id);
             host.record('editorDecoration', decoration);
 
             return {
@@ -441,7 +447,7 @@ export function clientApi(host: TestHost) {
             host.record('settings', settings);
         },
         defineProjectSettings(settings: PublicClient.ProjectSettings): void {
-            mayUse('defineProjectSettings');
+            mayProvide('defineProjectSettings', settings.id);
             host.record('projectSettings', settings);
         },
         defineAction(action: { id: string; title: string; icon?: string; shortcut?: string; slots?: Slots; run(context: never): void | Promise<void> }) {

@@ -66,12 +66,8 @@ afterAll(() => {
 });
 
 describe('Trackline', () => {
-    test("its slash command of the window expands into the prompt, and the issues after # and /issue are the machine's to offer", async () => {
-        const commands = useContributions.getState().slashCommands;
-
-        expect(commands.map((each) => each.name)).toEqual(['triage']);
-        expect(await commands[0]?.expand('the login loop')).toContain('as a Trackline issue');
-        expect(await commands[0]?.expand('the login loop')).toContain('the login loop');
+    test("offers nothing after # or / from the window, since its issues and commands are the machine's to offer", () => {
+        expect(useContributions.getState().slashCommands).toEqual([]);
         expect(useContributions.getState().references).toEqual([]);
     });
 

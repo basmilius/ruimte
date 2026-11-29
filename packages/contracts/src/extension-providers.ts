@@ -3,11 +3,16 @@
  * (`ruimte extension pack`, an install, a dev link), by the hosts and by the test hosts, so none of them decides it
  * apart. Pure, with no import that needs zod, so the runtime of an extension's process carries it too.
  */
+import { hasExtensionPermission } from './extension-permissions.ts';
 
-/* One provider point: a kind of thing an extension supplies, listed by id under `provides` in its manifest. */
-export interface ExtensionProviderPoint {
-    /* The function of `@ruimte/extension/server` that registers one. */
+/* Where the define function of a point runs: `client/` in the page, or `server/` on the machine. */
+export type ExtensionPointSide = 'client' | 'server';
+
+/* One point: a kind of thing an extension supplies, listed by id under `provides` in its manifest. */
+export interface ExtensionPoint {
+    /* The function that registers one, of `@ruimte/extension/client` or `/server` by `side`. */
     readonly define: string;
+    readonly side: ExtensionPointSide;
     /* The permission a manifest that provides one asks for. */
     readonly permission: string;
 
@@ -19,19 +24,23 @@ export interface ExtensionProviderPoint {
 }
 
 /*
- * Every provider point, by the key `provides` lists it under, which is also the name `proposed` takes. A new point is
- * one row here, with its permission in `EXTENSION_PERMISSIONS`.
+ * Every point, by the key `provides` lists its ids under, which is also the name `proposed` takes. The same rules hold
+ * on both sides: the permission, the ids listed, and a proposed part only where it works. A new point is one row here,
+ * with its permission in `EXTENSION_PERMISSIONS`.
  */
-export const EXTENSION_PROVIDER_POINTS: Readonly<Record<string, ExtensionProviderPoint>> = {
-    terminalProfiles: { define: 'defineTerminalProfile', permission: 'terminals.profiles', proposed: true },
-    launchSources: { define: 'defineLaunchSource', permission: 'launches.provide', proposed: true },
-    problemSources: { define: 'defineProblemSource', permission: 'problems.provide', proposed: true },
-    machineSources: { define: 'defineMachineSource', permission: 'machines.provide', proposed: false },
-    notificationChannels: { define: 'defineNotificationChannel', permission: 'notifications.provide', proposed: true },
-    uiSources: { define: 'defineUiSource', permission: 'ui.provide', proposed: true },
-    references: { define: 'defineReference', permission: 'composer.provide', proposed: true },
-    slashCommands: { define: 'defineSlashCommand', permission: 'composer.provide', proposed: true },
-    agentProviders: { define: 'defineAgentProvider', permission: 'agents.provide', proposed: true }
+export const EXTENSION_POINTS: Readonly<Record<string, ExtensionPoint>> = {
+    terminalProfiles: { define: 'defineTerminalProfile', side: 'server', permission: 'terminals.provide', proposed: true },
+    launchSources: { define: 'defineLaunchSource', side: 'server', permission: 'launches.provide', proposed: true },
+    problemSources: { define: 'defineProblemSource', side: 'server', permission: 'problems.provide', proposed: true },
+    machineSources: { define: 'defineMachineSource', side: 'server', permission: 'machines.provide', proposed: false },
+    notificationChannels: { define: 'defineNotificationChannel', side: 'server', permission: 'notifications.provide', proposed: true },
+    uiSources: { define: 'defineUiSource', side: 'server', permission: 'ui.provide', proposed: true },
+    references: { define: 'defineReference', side: 'server', permission: 'references.provide', proposed: true },
+    slashCommands: { define: 'defineSlashCommand', side: 'server', permission: 'commands.provide', proposed: true },
+    agentProviders: { define: 'defineAgentProvider', side: 'server', permission: 'agents.provide', proposed: true },
+    projectSettings: { define: 'defineProjectSettings', side: 'client', permission: 'projects.provide', proposed: true },
+    languages: { define: 'defineLanguage', side: 'client', permission: 'languages.provide', proposed: true },
+    editorDecorations: { define: 'defineEditorDecoration', side: 'client', permission: 'editor.provide', proposed: true }
 };
 
 // The most models one agent provider of an extension names; an agent reports its own once a chat with it runs.
@@ -54,23 +63,6 @@ export function extensionAgentKind(extension: string, provider: string): string 
 export function isExtensionAgentKind(kind: string): boolean {
     return kind.startsWith('x-');
 }
-
-/* One part of `@ruimte/extension/client` that is still proposed: a function a manifest names under `proposed` before it may call it. */
-export interface ExtensionClientPoint {
-    /* The function of `@ruimte/extension/client` that registers one. */
-    readonly define: string;
-    readonly proposed: boolean;
-}
-
-/*
- * The parts of the client that are held like a provider point, by the name `proposed` takes. The client lists nothing
- * before its code runs, so a part here has no ids under `provides` and no permission of its own.
- */
-export const EXTENSION_CLIENT_POINTS: Readonly<Record<string, ExtensionClientPoint>> = {
-    projectSettings: { define: 'defineProjectSettings', proposed: true },
-    languages: { define: 'defineLanguage', proposed: true },
-    editorDecorations: { define: 'defineEditorDecoration', proposed: true }
-};
 
 /* What a mark in the editor's margin may say: a fixed set, each drawn in a color of Ruimte's own. */
 export const EDITOR_DECORATION_KINDS = ['info', 'success', 'warning', 'error', 'muted'] as const;
@@ -229,10 +221,7 @@ export function sourcedLaunchId(extension: string, source: string, launch: strin
 }
 
 /* The names a manifest may list under `proposed`. */
-export const EXTENSION_PROPOSED_PARTS: readonly string[] = [
-    ...Object.keys(EXTENSION_PROVIDER_POINTS).filter((kind) => EXTENSION_PROVIDER_POINTS[kind]?.proposed === true),
-    ...Object.keys(EXTENSION_CLIENT_POINTS).filter((kind) => EXTENSION_CLIENT_POINTS[kind]?.proposed === true)
-];
+export const EXTENSION_PROPOSED_PARTS: readonly string[] = Object.keys(EXTENSION_POINTS).filter((kind) => EXTENSION_POINTS[kind]?.proposed === true);
 
 /* The key a project's setting of an extension is kept under in what that extension stores on the machine, which `server/` reads too. */
 export function projectSettingKey(projectId: string, key: string): string {
@@ -246,13 +235,13 @@ interface ProvidingManifest {
     readonly proposed?: readonly string[] | undefined;
 }
 
-function pointOf(kind: string): ExtensionProviderPoint | null {
-    return Object.hasOwn(EXTENSION_PROVIDER_POINTS, kind) ? (EXTENSION_PROVIDER_POINTS[kind] ?? null) : null;
+function pointOf(kind: string): ExtensionPoint | null {
+    return Object.hasOwn(EXTENSION_POINTS, kind) ? (EXTENSION_POINTS[kind] ?? null) : null;
 }
 
-/* The provider point a function of `@ruimte/extension/server` registers for, with its kind, or null for any other call. */
-export function providerPointOf(define: string): { kind: string; point: ExtensionProviderPoint } | null {
-    const kind = Object.keys(EXTENSION_PROVIDER_POINTS).find((each) => EXTENSION_PROVIDER_POINTS[each]?.define === define);
+/* The point a define function of one side registers for, with its kind, or null for any other function. */
+export function extensionPointOf(side: ExtensionPointSide, define: string): { kind: string; point: ExtensionPoint } | null {
+    const kind = Object.keys(EXTENSION_POINTS).find((each) => EXTENSION_POINTS[each]?.define === define && EXTENSION_POINTS[each]?.side === side);
     const point = kind === undefined ? null : pointOf(kind);
 
     return kind === undefined || point === null ? null : { kind, point };
@@ -263,19 +252,19 @@ export function extensionProvidesProblems(manifest: ProvidingManifest): string[]
     const proposed = manifest.proposed ?? [];
     // A part that left the tier stays a name a manifest may carry, so one written before still installs.
     const problems = proposed
-        .filter((name) => !EXTENSION_PROPOSED_PARTS.includes(name) && pointOf(name) === null && !Object.hasOwn(EXTENSION_CLIENT_POINTS, name))
+        .filter((name) => pointOf(name) === null)
         .map((name) => `${name} is not a proposed part this Ruimte knows (${EXTENSION_PROPOSED_PARTS.join(', ')})`);
 
     for (const kind of Object.keys(manifest.provides ?? {})) {
         const point = pointOf(kind);
 
         if (point === null) {
-            problems.push(`provides.${kind} is not something this Ruimte takes from an extension (${Object.keys(EXTENSION_PROVIDER_POINTS).join(', ')})`);
+            problems.push(`provides.${kind} is not something this Ruimte takes from an extension (${Object.keys(EXTENSION_POINTS).join(', ')})`);
 
             continue;
         }
 
-        if (!Object.hasOwn(manifest.permissions ?? {}, point.permission)) {
+        if (!hasExtensionPermission(manifest.permissions, point.permission)) {
             problems.push(`provides.${kind} needs the permission ${point.permission}`);
         }
 
@@ -291,7 +280,7 @@ export function extensionProvidesProblems(manifest: ProvidingManifest): string[]
 export function proposedPartsOf(manifest: ProvidingManifest): string[] {
     const provided = Object.keys(manifest.provides ?? {}).filter((kind) => pointOf(kind)?.proposed === true);
     // A part that left the tier since the manifest was written holds nothing back.
-    const named = (manifest.proposed ?? []).filter((kind) => pointOf(kind)?.proposed !== false && EXTENSION_CLIENT_POINTS[kind]?.proposed !== false);
+    const named = (manifest.proposed ?? []).filter((kind) => pointOf(kind)?.proposed !== false);
 
     return [...new Set([...named, ...provided])];
 }
@@ -325,52 +314,54 @@ export function proposedPackWarning(manifest: ProvidingManifest): string | null 
 }
 
 /*
- * Why `define` may not register `id`, checked after its permission: the kind is proposed and not named, the extension
- * came a way a proposed part does not work for, or the manifest does not list the id. Null when it may.
+ * Why the part of `kind` does not work for this extension: it is still proposed and the manifest does not name it, or
+ * the extension came a way a proposed part does not work for. Null when it works, and for a part that is no point.
  */
-export function providerRefusal(manifest: ProvidingManifest, define: string, id: string, proposedAllowed: boolean): string | null {
-    const found = providerPointOf(define);
+export function proposedPartRefusal(manifest: ProvidingManifest, kind: string, proposedAllowed: boolean): string | null {
+    const point = pointOf(kind);
+
+    if (point === null || !point.proposed) {
+        return null;
+    }
+
+    if (!(manifest.proposed ?? []).includes(kind)) {
+        return `${point.define} is still proposed; name ${kind} under proposed in manifest.json`;
+    }
+
+    return proposedAllowed ? null : `${point.define} is still proposed, which an installed extension cannot use`;
+}
+
+/*
+ * Why `define` of one side may not register `id`, checked after the permission of its point, which each host words with
+ * the name it gives the extension: the part does not work here (`proposedPartRefusal`), or the manifest does not list
+ * the id. Null when it may.
+ */
+export function extensionPointRefusal(
+    manifest: ProvidingManifest,
+    side: ExtensionPointSide,
+    define: string,
+    id: string,
+    proposedAllowed: boolean
+): string | null {
+    const found = extensionPointOf(side, define);
 
     if (found === null) {
         return `${define} registers nothing this Ruimte takes from an extension`;
     }
 
-    const { kind, point } = found;
+    const { kind } = found;
 
-    if (point.proposed && !(manifest.proposed ?? []).includes(kind)) {
-        return `${define} is still proposed; name ${kind} under proposed in manifest.json`;
-    }
-
-    if (point.proposed && !proposedAllowed) {
-        return `${define} is still proposed, which an installed extension cannot use`;
-    }
-
-    return (manifest.provides?.[kind] ?? []).includes(id) ? null : `${define} got ${id}, which manifest.json does not list under provides.${kind}`;
-}
-
-/*
- * Why the client may not call `define`: it is still proposed and the manifest does not name it, or the extension came a
- * way a proposed part does not work for. Null when it may, and for a function that is no proposed part.
- */
-export function clientPointRefusal(manifest: ProvidingManifest, define: string, proposedAllowed: boolean): string | null {
-    const kind = Object.keys(EXTENSION_CLIENT_POINTS).find((each) => EXTENSION_CLIENT_POINTS[each]?.define === define);
-
-    if (kind === undefined || EXTENSION_CLIENT_POINTS[kind]?.proposed !== true) {
-        return null;
-    }
-
-    if (!(manifest.proposed ?? []).includes(kind)) {
-        return `${define} is still proposed; name ${kind} under proposed in manifest.json`;
-    }
-
-    return proposedAllowed ? null : `${define} is still proposed, which an installed extension cannot use`;
+    return (
+        proposedPartRefusal(manifest, kind, proposedAllowed) ??
+        ((manifest.provides?.[kind] ?? []).includes(id) ? null : `${define} got ${id}, which manifest.json does not list under provides.${kind}`)
+    );
 }
 
 /* The ids of one kind a manifest may supply here: listed, with the permission, and proposed only where that works. */
 export function providedIds(manifest: ProvidingManifest, kind: string, proposedAllowed: boolean): readonly string[] {
     const point = pointOf(kind);
 
-    if (point === null || !Object.hasOwn(manifest.permissions ?? {}, point.permission)) {
+    if (point === null || !hasExtensionPermission(manifest.permissions, point.permission)) {
         return [];
     }
 

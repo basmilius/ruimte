@@ -30,7 +30,7 @@ const PLACES: Readonly<Record<string, Place>> = {
     'apps/client/src/extensions/host/client-api.tsx': {
         count: 2,
         grants: ['a section in Settings', 'proposed parts'],
-        why: '`grantsSettingsSection`, and the proposed parts of the client in `mayUse`'
+        why: '`grantsSettingsSection`, and the proposed parts of the client in `mayProvide`'
     },
     'apps/server/src/extensions/provenance.ts': { count: 1, grants: ['nothing'], why: 'the machine names its own built-ins `built-in`' },
     'apps/server/src/extensions/store.ts': { count: 1, grants: ['nothing'], why: 'the store marks what came with the daemon' },

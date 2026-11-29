@@ -15,6 +15,7 @@ import {
     wordsOver,
     type ExtensionWords
 } from '@ruimte/contracts/extension-client';
+import { grantedPermissions } from '@ruimte/contracts/extension-permissions';
 import { CANVAS_GRID, DEFAULT_TITLES, groupFrame, NODE_SIZE } from '@ruimte/contracts/node-defaults';
 import type * as PublicClient from '../../../../packages/extension/client';
 import type * as PublicServer from '../../../../packages/extension/server';
@@ -208,7 +209,7 @@ export class TestHost {
         this.manifest = { ...manifest, id: this.id };
         this.name = manifest.name ?? this.id;
         this.folder = folder;
-        this.permissions = new Set(Object.keys(manifest.permissions ?? {}));
+        this.permissions = grantedPermissions(manifest.permissions);
         this.answers = options.answers ?? {};
         this.language = options.language ?? 'en';
         this.theme = options.theme ?? 'dark';

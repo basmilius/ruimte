@@ -189,7 +189,8 @@ clientContract(async (permissions, seed = {}) => {
         version: '0.1.0',
         api: 1,
         permissions,
-        ...(seed.proposed === undefined ? {} : { proposed: seed.proposed })
+        ...(seed.proposed === undefined ? {} : { proposed: seed.proposed }),
+        ...(seed.provides === undefined ? {} : { provides: seed.provides })
     };
     // Linked by its author, which is where a proposed part works.
     const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null, ...(seed.proposed === undefined ? {} : { dev: true }) };
@@ -488,7 +489,7 @@ clientContract(async (permissions, seed = {}) => {
         projectSettings: () =>
             useContributions
                 .getState()
-                .projectSettings.filter((section) => section.id === ID)
+                .projectSettings.filter((section) => section.extension === ID)
                 .map((section) => section.title),
         languageOf: (path) => definedLanguageOf(useContributions.getState().languages, path)?.language ?? null,
         // The hook `CodeFile` runs for its editor, on an editor that only keeps what it was told to draw.

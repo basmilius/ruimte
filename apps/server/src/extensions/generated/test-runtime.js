@@ -209,17 +209,66 @@ async function render(target, options = {}) {
 import { existsSync } from "fs";
 import { join as join5, resolve as resolve2 } from "path";
 
+// packages/contracts/src/extension-permissions.ts
+var EXTENSION_ACTIONS = {
+  "launch.list": "launches.read",
+  "launch.read": "launches.read",
+  "launch.start": "launches.run",
+  "launch.restart": "launches.run",
+  "launch.stop": "launches.run",
+  "launch.create": "launches.write",
+  "launch.edit": "launches.write",
+  "routine.list": "routines.read",
+  "routine.run": "routines.run",
+  "routine.pause": "routines.run",
+  "routine.resume": "routines.run",
+  "artifact.list": "artifacts.read",
+  "artifact.read": "artifacts.read",
+  "artifact.publish": "artifacts.write",
+  "browser.inspect": "browser.control",
+  "browser.navigate": "browser.control",
+  "browser.back": "browser.control",
+  "browser.forward": "browser.control",
+  "browser.reload": "browser.control",
+  "browser.screenshot": "browser.control",
+  "device.list": "devices.control",
+  "device.inspect": "devices.control",
+  "device.screenshot": "devices.control",
+  "device.tap": "devices.control",
+  "device.launch": "devices.control",
+  "chat.inspect": "chats.read"
+};
+var EXTENSION_PERMISSION_ALIASES = {
+  "agents.tools": "tools.provide",
+  "languages.servers": "languages.provide"
+};
+function extensionPermissionName(permission) {
+  return Object.hasOwn(EXTENSION_PERMISSION_ALIASES, permission) ? EXTENSION_PERMISSION_ALIASES[permission] ?? permission : permission;
+}
+function grantedPermissions(permissions) {
+  return new Set(Object.keys(permissions ?? {}).map(extensionPermissionName));
+}
+function hasExtensionPermission(permissions, permission) {
+  return Object.keys(permissions ?? {}).some((asked) => extensionPermissionName(asked) === permission);
+}
+function extensionActionPermission(action) {
+  return Object.hasOwn(EXTENSION_ACTIONS, action) ? EXTENSION_ACTIONS[action] ?? null : null;
+}
+
 // packages/contracts/src/extension-providers.ts
-var EXTENSION_PROVIDER_POINTS = {
-  terminalProfiles: { define: "defineTerminalProfile", permission: "terminals.profiles", proposed: true },
-  launchSources: { define: "defineLaunchSource", permission: "launches.provide", proposed: true },
-  problemSources: { define: "defineProblemSource", permission: "problems.provide", proposed: true },
-  machineSources: { define: "defineMachineSource", permission: "machines.provide", proposed: false },
-  notificationChannels: { define: "defineNotificationChannel", permission: "notifications.provide", proposed: true },
-  uiSources: { define: "defineUiSource", permission: "ui.provide", proposed: true },
-  references: { define: "defineReference", permission: "composer.provide", proposed: true },
-  slashCommands: { define: "defineSlashCommand", permission: "composer.provide", proposed: true },
-  agentProviders: { define: "defineAgentProvider", permission: "agents.provide", proposed: true }
+var EXTENSION_POINTS = {
+  terminalProfiles: { define: "defineTerminalProfile", side: "server", permission: "terminals.provide", proposed: true },
+  launchSources: { define: "defineLaunchSource", side: "server", permission: "launches.provide", proposed: true },
+  problemSources: { define: "defineProblemSource", side: "server", permission: "problems.provide", proposed: true },
+  machineSources: { define: "defineMachineSource", side: "server", permission: "machines.provide", proposed: false },
+  notificationChannels: { define: "defineNotificationChannel", side: "server", permission: "notifications.provide", proposed: true },
+  uiSources: { define: "defineUiSource", side: "server", permission: "ui.provide", proposed: true },
+  references: { define: "defineReference", side: "server", permission: "references.provide", proposed: true },
+  slashCommands: { define: "defineSlashCommand", side: "server", permission: "commands.provide", proposed: true },
+  agentProviders: { define: "defineAgentProvider", side: "server", permission: "agents.provide", proposed: true },
+  projectSettings: { define: "defineProjectSettings", side: "client", permission: "projects.provide", proposed: true },
+  languages: { define: "defineLanguage", side: "client", permission: "languages.provide", proposed: true },
+  editorDecorations: { define: "defineEditorDecoration", side: "client", permission: "editor.provide", proposed: true }
 };
 var MAX_AGENT_PROVIDER_MODELS = 64;
 var MAX_AGENT_KIND = 32;
@@ -227,11 +276,6 @@ function extensionAgentKind(extension, provider) {
   const kind = `x-${`${extension}-${provider}`.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-")}`;
   return kind.length <= MAX_AGENT_KIND ? kind : null;
 }
-var EXTENSION_CLIENT_POINTS = {
-  projectSettings: { define: "defineProjectSettings", proposed: true },
-  languages: { define: "defineLanguage", proposed: true },
-  editorDecorations: { define: "defineEditorDecoration", proposed: true }
-};
 var EDITOR_DECORATION_KINDS = ["info", "success", "warning", "error", "muted"];
 var MAX_EDITOR_DECORATIONS = 2000;
 function editorDecorationsOf(answer) {
@@ -305,24 +349,21 @@ var MAX_COMPOSER_TEXT = 1e5;
 function uiSourceName(extension, source) {
   return `${extension}/${source}`;
 }
-var EXTENSION_PROPOSED_PARTS = [
-  ...Object.keys(EXTENSION_PROVIDER_POINTS).filter((kind) => EXTENSION_PROVIDER_POINTS[kind]?.proposed === true),
-  ...Object.keys(EXTENSION_CLIENT_POINTS).filter((kind) => EXTENSION_CLIENT_POINTS[kind]?.proposed === true)
-];
+var EXTENSION_PROPOSED_PARTS = Object.keys(EXTENSION_POINTS).filter((kind) => EXTENSION_POINTS[kind]?.proposed === true);
 function projectSettingKey(projectId, key) {
   return `project:${projectId}:setting.${key}`;
 }
 function pointOf(kind) {
-  return Object.hasOwn(EXTENSION_PROVIDER_POINTS, kind) ? EXTENSION_PROVIDER_POINTS[kind] ?? null : null;
+  return Object.hasOwn(EXTENSION_POINTS, kind) ? EXTENSION_POINTS[kind] ?? null : null;
 }
-function providerPointOf(define) {
-  const kind = Object.keys(EXTENSION_PROVIDER_POINTS).find((each) => EXTENSION_PROVIDER_POINTS[each]?.define === define);
+function extensionPointOf(side, define) {
+  const kind = Object.keys(EXTENSION_POINTS).find((each) => EXTENSION_POINTS[each]?.define === define && EXTENSION_POINTS[each]?.side === side);
   const point = kind === undefined ? null : pointOf(kind);
   return kind === undefined || point === null ? null : { kind, point };
 }
 function proposedPartsOf(manifest) {
   const provided = Object.keys(manifest.provides ?? {}).filter((kind) => pointOf(kind)?.proposed === true);
-  const named = (manifest.proposed ?? []).filter((kind) => pointOf(kind)?.proposed !== false && EXTENSION_CLIENT_POINTS[kind]?.proposed !== false);
+  const named = (manifest.proposed ?? []).filter((kind) => pointOf(kind)?.proposed !== false);
   return [...new Set([...named, ...provided])];
 }
 function allowsProposed(provenance) {
@@ -335,33 +376,27 @@ function proposedRefusal(manifest, provenance) {
   }
   return `This extension uses a part of Ruimte that is not final yet (${parts.join(", ")}). It works while its author develops it, and an installed extension cannot use it.`;
 }
-function providerRefusal(manifest, define, id, proposedAllowed) {
-  const found = providerPointOf(define);
-  if (found === null) {
-    return `${define} registers nothing this Ruimte takes from an extension`;
-  }
-  const { kind, point } = found;
-  if (point.proposed && !(manifest.proposed ?? []).includes(kind)) {
-    return `${define} is still proposed; name ${kind} under proposed in manifest.json`;
-  }
-  if (point.proposed && !proposedAllowed) {
-    return `${define} is still proposed, which an installed extension cannot use`;
-  }
-  return (manifest.provides?.[kind] ?? []).includes(id) ? null : `${define} got ${id}, which manifest.json does not list under provides.${kind}`;
-}
-function clientPointRefusal(manifest, define, proposedAllowed) {
-  const kind = Object.keys(EXTENSION_CLIENT_POINTS).find((each) => EXTENSION_CLIENT_POINTS[each]?.define === define);
-  if (kind === undefined || EXTENSION_CLIENT_POINTS[kind]?.proposed !== true) {
+function proposedPartRefusal(manifest, kind, proposedAllowed) {
+  const point = pointOf(kind);
+  if (point === null || !point.proposed) {
     return null;
   }
   if (!(manifest.proposed ?? []).includes(kind)) {
-    return `${define} is still proposed; name ${kind} under proposed in manifest.json`;
+    return `${point.define} is still proposed; name ${kind} under proposed in manifest.json`;
   }
-  return proposedAllowed ? null : `${define} is still proposed, which an installed extension cannot use`;
+  return proposedAllowed ? null : `${point.define} is still proposed, which an installed extension cannot use`;
+}
+function extensionPointRefusal(manifest, side, define, id, proposedAllowed) {
+  const found = extensionPointOf(side, define);
+  if (found === null) {
+    return `${define} registers nothing this Ruimte takes from an extension`;
+  }
+  const { kind } = found;
+  return proposedPartRefusal(manifest, kind, proposedAllowed) ?? ((manifest.provides?.[kind] ?? []).includes(id) ? null : `${define} got ${id}, which manifest.json does not list under provides.${kind}`);
 }
 function providedIds(manifest, kind, proposedAllowed) {
   const point = pointOf(kind);
-  if (point === null || !Object.hasOwn(manifest.permissions ?? {}, point.permission)) {
+  if (point === null || !hasExtensionPermission(manifest.permissions, point.permission)) {
     return [];
   }
   if (point.proposed && (!proposedAllowed || !(manifest.proposed ?? []).includes(kind))) {
@@ -6697,39 +6732,6 @@ function parseExtensionActionInput(name, input) {
   return { ok: true, input: parsed.data };
 }
 
-// packages/contracts/src/extension-permissions.ts
-var EXTENSION_ACTIONS = {
-  "launch.list": "launches.read",
-  "launch.read": "launches.read",
-  "launch.start": "launches.run",
-  "launch.restart": "launches.run",
-  "launch.stop": "launches.run",
-  "launch.create": "launches.write",
-  "launch.edit": "launches.write",
-  "routine.list": "routines.read",
-  "routine.run": "routines.run",
-  "routine.pause": "routines.run",
-  "routine.resume": "routines.run",
-  "artifact.list": "artifacts.read",
-  "artifact.read": "artifacts.read",
-  "artifact.publish": "artifacts.write",
-  "browser.inspect": "browser.control",
-  "browser.navigate": "browser.control",
-  "browser.back": "browser.control",
-  "browser.forward": "browser.control",
-  "browser.reload": "browser.control",
-  "browser.screenshot": "browser.control",
-  "device.list": "devices.control",
-  "device.inspect": "devices.control",
-  "device.screenshot": "devices.control",
-  "device.tap": "devices.control",
-  "device.launch": "devices.control",
-  "chat.inspect": "chats.read"
-};
-function extensionActionPermission(action) {
-  return Object.hasOwn(EXTENSION_ACTIONS, action) ? EXTENSION_ACTIONS[action] ?? null : null;
-}
-
 // packages/contracts/src/extension-vocabularies.generated.ts
 var EXTENSION_SLOT_NAMES = [
   "selectionBar",
@@ -6989,7 +6991,7 @@ function serverEvent(name) {
   return Object.hasOwn(SERVER_EVENTS, name) ? SERVER_EVENTS[name] ?? null : null;
 }
 function permissionsOf(manifest) {
-  return new Set(Object.keys(manifest?.permissions ?? {}));
+  return grantedPermissions(manifest?.permissions);
 }
 function eventRefusal(name, permissions) {
   const event = serverEvent(name);
@@ -7020,7 +7022,7 @@ function askRefusal(id, method, args, permissions) {
     return actionRefusal(id, String(args[1]), permissions);
   }
   if (method === "languages.add") {
-    return missingPermission(id, "languages.servers", permissions);
+    return missingPermission(id, "languages.provide", permissions);
   }
   if (method === "files.unwatch") {
     return missingPermission(id, "files.read", permissions);
@@ -7036,18 +7038,19 @@ function terminalWriteRefusal(id, nodeId, record, awaitsPerson) {
   }
   return null;
 }
-function providedRefusal(manifest, kind, permission, what, id, proposedAllowed) {
-  const missing = missingPermission(manifest.id, permission, permissionsOf(manifest));
+function providedRefusal(manifest, kind, what, id, proposedAllowed) {
+  const permission = EXTENSION_POINTS[kind]?.permission;
+  const missing = permission === undefined ? null : missingPermission(manifest.id, permission, permissionsOf(manifest));
   if (missing !== null) {
     return missing;
   }
   return providedIds(manifest, kind, proposedAllowed).includes(id) ? null : { code: "not-found", message: `${manifest.id} supplies no ${what} ${id}` };
 }
 function terminalProfileRefusal(manifest, profile, proposedAllowed) {
-  return providedRefusal(manifest, "terminalProfiles", "terminals.profiles", "terminal profile", profile, proposedAllowed);
+  return providedRefusal(manifest, "terminalProfiles", "terminal profile", profile, proposedAllowed);
 }
 function problemSourceRefusal(manifest, source, proposedAllowed) {
-  return providedRefusal(manifest, "problemSources", "problems.provide", "problem source", source, proposedAllowed);
+  return providedRefusal(manifest, "problemSources", "problem source", source, proposedAllowed);
 }
 var MAX_SENDS_PER_HOUR = 20;
 var HOUR_MS = 3600000;
@@ -7114,11 +7117,12 @@ function createServerApi(options) {
   const fileWatches = new Map;
   let nextFileWatch = 1;
   const typed = (method, args) => ask(method, args);
-  const mayDefine = (define, permission, id) => {
-    if (!permissions.has(permission)) {
+  const mayDefine = (define, id) => {
+    const permission = extensionPointOf("server", define)?.point.permission;
+    if (permission !== undefined && !permissions.has(permission)) {
       throw new Error(missingPermissionMessage(options.provides.id, permission));
     }
-    const refused = providerRefusal({ ...options.provides, permissions: { [permission]: "" } }, define, id, options.proposedAllowed);
+    const refused = extensionPointRefusal(options.provides, "server", define, id, options.proposedAllowed);
     if (refused !== null) {
       throw new Error(refused);
     }
@@ -7173,7 +7177,7 @@ function createServerApi(options) {
       })
     },
     defineTerminalProfile(profile) {
-      mayDefine("defineTerminalProfile", "terminals.profiles", profile.id);
+      mayDefine("defineTerminalProfile", profile.id);
       profiles.set(profile.id, profile);
       send({
         type: "profile",
@@ -7184,26 +7188,26 @@ function createServerApi(options) {
       });
     },
     defineLaunchSource(source) {
-      mayDefine("defineLaunchSource", "launches.provide", source.id);
+      mayDefine("defineLaunchSource", source.id);
       launchSources.set(source.id, source);
       send({ type: "launchSource", id: source.id, title: source.title, watches: source.watch !== undefined });
     },
     defineProblemSource(source) {
-      mayDefine("defineProblemSource", "problems.provide", source.id);
+      mayDefine("defineProblemSource", source.id);
       send({ type: "problemSource", id: source.id, title: source.title });
     },
     defineMachineSource(source) {
-      mayDefine("defineMachineSource", "machines.provide", source.id);
+      mayDefine("defineMachineSource", source.id);
       machineSources.set(source.id, source);
       send({ type: "machineSource", id: source.id, title: source.title });
     },
     defineNotificationChannel(channel) {
-      mayDefine("defineNotificationChannel", "notifications.provide", channel.id);
+      mayDefine("defineNotificationChannel", channel.id);
       notificationChannels.set(channel.id, channel);
       send({ type: "notificationChannel", id: channel.id, title: channel.title });
     },
     defineUiSource(source) {
-      mayDefine("defineUiSource", "ui.provide", source.id);
+      mayDefine("defineUiSource", source.id);
       uiSources.set(source.id, source);
       send({
         type: "uiSource",
@@ -7213,17 +7217,17 @@ function createServerApi(options) {
       });
     },
     defineReference(reference) {
-      mayDefine("defineReference", "composer.provide", reference.id);
+      mayDefine("defineReference", reference.id);
       references.set(reference.id, reference);
       send({ type: "reference", id: reference.id, title: reference.title });
     },
     defineSlashCommand(command) {
-      mayDefine("defineSlashCommand", "composer.provide", command.name);
+      mayDefine("defineSlashCommand", command.name);
       slashCommands.set(command.name, command);
       send({ type: "slashCommand", name: command.name, description: command.description });
     },
     defineAgentProvider(provider) {
-      mayDefine("defineAgentProvider", "agents.provide", provider.id);
+      mayDefine("defineAgentProvider", provider.id);
       if (extensionAgentKind(options.provides.id, provider.id) === null) {
         throw new Error(`defineAgentProvider ${provider.id}: the id of the extension and this id are together at most 29 characters`);
       }
@@ -7329,7 +7333,7 @@ function createServerApi(options) {
     },
     projectSettings: {
       async get(project, key) {
-        const refused = clientPointRefusal(options.provides, "defineProjectSettings", options.proposedAllowed);
+        const refused = proposedPartRefusal(options.provides, "projectSettings", options.proposedAllowed);
         if (refused !== null) {
           throw new Error(refused);
         }
@@ -7901,7 +7905,7 @@ class TestMachine {
   async runTool(id, input, caller) {
     if (this.tools.get(id) !== true) {
       const missing = `No tool ${this.id}/${id}. tool_list says what there is`;
-      throw new Error(this.tools.has(id) ? `${missing}. defineAgentTool needs the permission agents.tools in manifest.json` : missing);
+      throw new Error(this.tools.has(id) ? `${missing}. defineAgentTool needs the permission tools.provide in manifest.json` : missing);
     }
     const answer = await this.core.runTool(id, wire(input), { caller });
     return typeof answer === "string" ? answer : JSON.stringify(answer);
@@ -7910,7 +7914,7 @@ class TestMachine {
     if (message.type === "emit") {
       this.emitted.push(message.payload === undefined ? { name: message.name } : { name: message.name, payload: wire(message.payload) });
     } else if (message.type === "tool") {
-      this.tools.set(message.name, this.permissions.has("agents.tools"));
+      this.tools.set(message.name, this.permissions.has("tools.provide"));
     } else if (message.type === "profile") {
       this.profiles.set(message.id, { title: message.title, ...message.icon === undefined ? {} : { icon: message.icon } });
     } else if (message.type === "launchSource") {
@@ -8504,7 +8508,7 @@ class TestHost {
     this.manifest = { ...manifest, id: this.id };
     this.name = manifest.name ?? this.id;
     this.folder = folder;
-    this.permissions = new Set(Object.keys(manifest.permissions ?? {}));
+    this.permissions = grantedPermissions(manifest.permissions);
     this.answers = options.answers ?? {};
     this.language = options.language ?? "en";
     this.theme = options.theme ?? "dark";
@@ -9195,8 +9199,12 @@ function clientApi(host) {
     return host.scripted(what, args);
   });
   const entry = (definition, details) => host.addEntry(definition, { ...details, slots: details.slots ?? {} });
-  const mayUse = (define) => {
-    const refused = clientPointRefusal(host.manifest, define, true);
+  const mayProvide = (define, provided) => {
+    const permission = extensionPointOf("client", define)?.point.permission;
+    if (permission !== undefined && !host.permissions.has(permission)) {
+      throw new Error(missingPermissionMessage(host.name, permission));
+    }
+    const refused = extensionPointRefusal(host.manifest, "client", define, provided, true);
     if (refused !== null) {
       throw new Error(refused);
     }
@@ -9315,7 +9323,7 @@ function clientApi(host) {
       host.record("diffViewer", viewer);
     },
     defineLanguage(language) {
-      mayUse("defineLanguage");
+      mayProvide("defineLanguage", language.id);
       const problem = languageProblem(language);
       if (problem !== null) {
         throw new TypeError(problem);
@@ -9323,7 +9331,7 @@ function clientApi(host) {
       host.record("language", language);
     },
     defineEditorDecoration(decoration) {
-      mayUse("defineEditorDecoration");
+      mayProvide("defineEditorDecoration", decoration.id);
       host.record("editorDecoration", decoration);
       return {
         refresh: () => {
@@ -9371,7 +9379,7 @@ function clientApi(host) {
       host.record("settings", settings);
     },
     defineProjectSettings(settings) {
-      mayUse("defineProjectSettings");
+      mayProvide("defineProjectSettings", settings.id);
       host.record("projectSettings", settings);
     },
     defineAction(action) {

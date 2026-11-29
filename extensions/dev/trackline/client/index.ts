@@ -6,7 +6,6 @@ import {
     definePaletteSource,
     definePanel,
     defineSidebarCard,
-    defineSlashCommand,
     getServer,
     host,
     onEvent
@@ -33,13 +32,6 @@ defineNode<{ key: string }>({
     size: { width: 320, height: 200 },
     initialData: { key: '' },
     component: () => import('./IssueNode')
-});
-
-// The issues after `#` and `/issue` come from `server/`, so a phone has them too. This one is words alone.
-defineSlashCommand({
-    name: 'triage',
-    description: 'Asks for a Trackline issue written from what you describe',
-    run: (args) => `Write this up as a Trackline issue with a title, steps to reproduce and a severity: ${args || 'what we just found'}`
 });
 
 definePaletteSource({

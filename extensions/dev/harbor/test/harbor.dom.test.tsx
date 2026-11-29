@@ -31,7 +31,7 @@ describe('Harbor', () => {
     });
 
     test('shows the person why no shell opened when its profile is not one the manifest supplies', async () => {
-        const host = await createTestHost({ manifest: { provides: {} } });
+        const host = await createTestHost({ manifest: { provides: { projectSettings: ['service'] } } });
 
         expect(await host.run(host.action('shell'), 'canvasMenu')).toMatchObject({
             ok: false,

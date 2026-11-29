@@ -28,7 +28,7 @@ const LOADS = 'answers what its module awaits as it loads, and keeps what it sto
 const SENDS = 'sends a chat at most 20 messages an hour, each with value undefined';
 const NOT_ASKED = 'refuses what the manifest does not ask for, in the words of the machine';
 const CHAT = 'starts a chat a person sees with agents.start, and none without it';
-const TOOL = 'answers an agent through its tool, and has no tool without agents.tools';
+const TOOL = 'answers an agent through its tool, with tools.provide or the agents.tools of an earlier api, and has no tool without either';
 const ASKS = 'asks an agent and lists the chats, each only with its permission';
 const SECRET = 'keeps a secret apart from what it stores, and writes what it logs';
 const OWN_TERMINAL = 'opens a terminal on the canvas in front, and types only into a terminal it opened itself';
@@ -44,7 +44,7 @@ const FILES = 'reads and lists the files of a project, and hears a file change u
 const NO_FILES = 'reads, lists and follows no file without files.read, and none outside the project';
 const FOLLOWS = 'hears a launch change and a project open and close in a shape of its own, each only with its permission';
 const PROJECT_SETTING = "puts a section in a project's settings, whose field a surface reads for the project in front";
-const NO_PROJECT_SETTING = "puts no section in a project's settings while its manifest does not name the part as proposed";
+const NO_PROJECT_SETTING = "puts no section in a project's settings without projects.provide, the part named as proposed and the section listed";
 const CHOSEN = "reads what a person chose in a project's settings, and nothing while its manifest does not name the part";
 
 export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, ExtensionApiCoverage>>> = {
@@ -105,12 +105,12 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     },
     'client/provider/defineEditorDecoration': {
         scenario: 'marks lines in the margin of an open file, told only which file, and is asked again after it says they changed until the editor goes',
-        refusal: 'marks nothing in the margin while its manifest does not name the part as proposed',
+        refusal: 'marks nothing in the margin without editor.provide, the part named as proposed and the decoration listed',
         cleanup: 'marks lines in the margin of an open file, told only which file, and is asked again after it says they changed until the editor goes'
     },
     'client/provider/defineLanguage': {
         scenario: 'covers the files of a language of its own by extension and by name, and refuses a grammar outside its pack',
-        refusal: 'covers no file with a language while its manifest does not name the part as proposed'
+        refusal: 'covers no file with a language without languages.provide, the part named as proposed and the language listed'
     },
     'client/provider/defineNode': { scenario: NODE },
     'client/provider/defineProjectSettings': { scenario: PROJECT_SETTING, refusal: NO_PROJECT_SETTING },

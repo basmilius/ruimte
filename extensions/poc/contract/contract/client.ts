@@ -76,6 +76,8 @@ export interface WorldSeed {
     visible?: Client.CanvasArea;
     /* The proposed parts the manifest names. The extension is one its author develops, where a named part works. */
     proposed?: string[];
+    /* What the manifest lists under `provides`, by kind. */
+    provides?: Record<string, string[]>;
 }
 
 export interface ClientWorld {
@@ -134,6 +136,9 @@ export interface ClientWorld {
 export type OpenClientWorld = (permissions: Record<string, string>, seed?: WorldSeed) => Promise<ClientWorld>;
 
 const ALL = { 'canvas.write': 'Writes' };
+const PROJECT_SECTION = { 'projects.provide': 'Adds a section to the settings of a project' };
+const LANGUAGES = { 'languages.provide': 'Colors its files' };
+const MARKS = { 'editor.provide': 'Marks lines in the margin' };
 const REF = { id: 'note-1' };
 
 /* An argument for every call of the permission table that is no hook, so a call it gains is held here too. */
@@ -934,10 +939,11 @@ export function clientContract(open: OpenClientWorld): void {
         });
 
         test("puts a section in a project's settings, whose field a surface reads for the project in front", async () => {
-            const world = await open({}, { proposed: ['projectSettings'] });
+            const world = await open(PROJECT_SECTION, { proposed: ['projectSettings'], provides: { projectSettings: ['probe'] } });
             const { api, createElement: h } = world;
 
             api.defineProjectSettings({
+                id: 'probe',
                 title: 'Probe',
                 fields: [
                     {
@@ -967,17 +973,32 @@ export function clientContract(open: OpenClientWorld): void {
             await screen.until(() => screen.text() === `${SEED.project.id} ${SEED.project.name}: service db`);
         });
 
-        test("puts no section in a project's settings while its manifest does not name the part as proposed", async () => {
-            const world = await open({});
+        test("puts no section in a project's settings without projects.provide, the part named as proposed and the section listed", async () => {
+            const section = { id: 'probe', fields: [] };
+            const listed = { proposed: ['projectSettings'], provides: { projectSettings: ['probe'] } };
 
-            expect(() => world.api.defineProjectSettings({ fields: [] })).toThrow(
-                'defineProjectSettings is still proposed; name projectSettings under proposed in manifest.json'
-            );
-            expect(world.projectSettings()).toEqual([]);
+            for (const [permissions, seed, refused] of [
+                [{}, listed, `${NAME} did not ask for the permission projects.provide in its manifest`],
+                [
+                    PROJECT_SECTION,
+                    { provides: listed.provides },
+                    'defineProjectSettings is still proposed; name projectSettings under proposed in manifest.json'
+                ],
+                [
+                    PROJECT_SECTION,
+                    { proposed: listed.proposed },
+                    'defineProjectSettings got probe, which manifest.json does not list under provides.projectSettings'
+                ]
+            ] as const) {
+                const world = await open(permissions, seed);
+
+                expect(() => world.api.defineProjectSettings(section)).toThrow(refused);
+                expect(world.projectSettings()).toEqual([]);
+            }
         });
 
         test('covers the files of a language of its own by extension and by name, and refuses a grammar outside its pack', async () => {
-            const world = await open({}, { proposed: ['languages'] });
+            const world = await open(LANGUAGES, { proposed: ['languages'], provides: { languages: ['probe', 'other', 'Other'] } });
             const probe = { id: 'probe', name: 'Probe', extensions: ['probe'], filenames: ['Probefile'], grammar: 'assets/probe.tmLanguage.json' };
 
             world.api.defineLanguage(probe);
@@ -990,17 +1011,24 @@ export function clientContract(open: OpenClientWorld): void {
             expect(() => world.api.defineLanguage({ ...probe, id: 'other', extensions: [], filenames: [] })).toThrow(TypeError);
         });
 
-        test('covers no file with a language while its manifest does not name the part as proposed', async () => {
-            const world = await open({});
+        test('covers no file with a language without languages.provide, the part named as proposed and the language listed', async () => {
+            const probe = { id: 'probe', name: 'Probe', extensions: ['probe'], grammar: 'assets/probe.tmLanguage.json' };
+            const listed = { proposed: ['languages'], provides: { languages: ['probe'] } };
 
-            expect(() => world.api.defineLanguage({ id: 'probe', name: 'Probe', extensions: ['probe'], grammar: 'assets/probe.tmLanguage.json' })).toThrow(
-                'defineLanguage is still proposed; name languages under proposed in manifest.json'
-            );
-            expect(world.languageOf(`${SEED.project.folder}/rules.probe`)).toBeNull();
+            for (const [permissions, seed, refused] of [
+                [{}, listed, `${NAME} did not ask for the permission languages.provide in its manifest`],
+                [LANGUAGES, { provides: listed.provides }, 'defineLanguage is still proposed; name languages under proposed in manifest.json'],
+                [LANGUAGES, { proposed: listed.proposed }, 'defineLanguage got probe, which manifest.json does not list under provides.languages']
+            ] as const) {
+                const world = await open(permissions, seed);
+
+                expect(() => world.api.defineLanguage(probe)).toThrow(refused);
+                expect(world.languageOf(`${SEED.project.folder}/rules.probe`)).toBeNull();
+            }
         });
 
         test('marks lines in the margin of an open file, told only which file, and is asked again after it says they changed until the editor goes', async () => {
-            const world = await open({}, { proposed: ['editorDecorations'] });
+            const world = await open(MARKS, { proposed: ['editorDecorations'], provides: { editorDecorations: ['probe'] } });
             const told: object[] = [];
             let found: unknown[] = [
                 { line: 2, kind: 'warning' },
@@ -1042,13 +1070,20 @@ export function clientContract(open: OpenClientWorld): void {
             expect(told).toHaveLength(2);
         });
 
-        test('marks nothing in the margin while its manifest does not name the part as proposed', async () => {
-            const world = await open({});
+        test('marks nothing in the margin without editor.provide, the part named as proposed and the decoration listed', async () => {
+            const decoration = { id: 'probe', provide: (): Client.EditorDecoration[] => [{ line: 1, kind: 'info' }] };
+            const listed = { proposed: ['editorDecorations'], provides: { editorDecorations: ['probe'] } };
 
-            expect(() => world.api.defineEditorDecoration({ id: 'probe', provide: () => [{ line: 1, kind: 'info' }] })).toThrow(
-                'defineEditorDecoration is still proposed; name editorDecorations under proposed in manifest.json'
-            );
-            expect((await world.openEditor('src/app.ts')).marks()).toEqual([]);
+            for (const [permissions, seed, refused] of [
+                [{}, listed, `${NAME} did not ask for the permission editor.provide in its manifest`],
+                [MARKS, { provides: listed.provides }, 'defineEditorDecoration is still proposed; name editorDecorations under proposed in manifest.json'],
+                [MARKS, { proposed: listed.proposed }, 'defineEditorDecoration got probe, which manifest.json does not list under provides.editorDecorations']
+            ] as const) {
+                const world = await open(permissions, seed);
+
+                expect(() => world.api.defineEditorDecoration(decoration)).toThrow(refused);
+                expect((await world.openEditor('src/app.ts')).marks()).toEqual([]);
+            }
         });
 
         test('hands out the rows and sections of a settings page with the components', async () => {

@@ -8,6 +8,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { extensionCallPermission } from '../src/extension-client.ts';
+import { extensionPointOf } from '../src/extension-providers.ts';
 import { ExtensionManifestSchema } from '../src/extension.ts';
 
 const ROOT = join(import.meta.dir, '..', '..', '..');
@@ -98,7 +99,7 @@ export function rowsOf(side: 'client' | 'server', declarations: string): Invento
             add(
                 area === null ? kindOf(name) : 'call',
                 call,
-                extensionCallPermission(call) ?? documented,
+                extensionCallPermission(call) ?? (area === null ? extensionPointOf(side, name)?.point.permission : undefined) ?? documented,
                 /\): (?:Result<\(\) => void>|\(\) => void);$/.test(last)
             );
         }

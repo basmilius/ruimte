@@ -16,7 +16,9 @@ import {
     ExtensionProvidedIdSchema,
     providedIds,
     proposedRefusal,
-    providerRefusal,
+    extensionPointOf,
+    extensionPointRefusal,
+    grantedPermissions,
     type ExtensionActionName,
     type ExtensionFileProblems,
     type ExtensionInfo,
@@ -551,7 +553,7 @@ export class ExtensionHost {
     }
 
     /*
-     * After what runs changed: one that runs with the machine starts again, and so does one with `languages.servers`,
+     * After what runs changed: one that runs with the machine starts again, and so does one with `languages.provide`,
      * since its language servers left with the change and only its own process adds them again.
      */
     private async startAfterChange(id: string): Promise<void> {
@@ -563,7 +565,7 @@ export class ExtensionHost {
 
         if (startsWithMachine(extension.manifest)) {
             await this.runningFor(id);
-        } else if (permissionsOf(extension.manifest).has('languages.servers')) {
+        } else if (permissionsOf(extension.manifest).has('languages.provide')) {
             await this.runningFor(id).catch((e: unknown) => console.warn(`Extension ${id} did not start: ${errorText(e)}`));
         }
     }
@@ -956,7 +958,7 @@ export class ExtensionHost {
                 ...process.env,
                 ...runtime.env,
                 RUIMTE_EXTENSION_ID: id,
-                RUIMTE_EXTENSION_PERMISSIONS: JSON.stringify(Object.keys(extension.manifest.permissions ?? {})),
+                RUIMTE_EXTENSION_PERMISSIONS: JSON.stringify([...grantedPermissions(extension.manifest.permissions)]),
                 RUIMTE_EXTENSION_PROVIDES: JSON.stringify({ provides: extension.manifest.provides ?? {}, proposed: extension.manifest.proposed ?? [] }),
                 RUIMTE_EXTENSION_PROPOSED: proposedAllowed ? '1' : '0'
             },
@@ -978,7 +980,7 @@ export class ExtensionHost {
                 rejectReady(reason);
             },
             pending: new Map(),
-            permissions: new Set(Object.keys(extension.manifest.permissions ?? {})),
+            permissions: grantedPermissions(extension.manifest.permissions),
             manifest: extension.manifest,
             proposedAllowed,
             profiles: new Map(),
@@ -1062,7 +1064,7 @@ export class ExtensionHost {
             );
         } else if (message.type === 'tool') {
             // The permissions it started with, read at once, so a stop cannot come between and leave the tool listed.
-            if (running.permissions.has('agents.tools')) {
+            if (running.permissions.has('tools.provide')) {
                 this.tools.set(`${id}/${message.name}`, { description: message.description, parameters: message.parameters });
             }
         } else if (message.type === 'ready') {
@@ -1073,31 +1075,31 @@ export class ExtensionHost {
         } else if (message.type === 'profile') {
             this.defineProfile(id, running, message);
         } else if (message.type === 'launchSource') {
-            if (this.mayProvide(id, running, 'defineLaunchSource', 'launches.provide', message.id)) {
+            if (this.mayProvide(id, running, 'defineLaunchSource', message.id)) {
                 running.launchSources.set(message.id, { title: message.title, watches: message.watches });
             }
         } else if (message.type === 'problemSource') {
-            if (this.mayProvide(id, running, 'defineProblemSource', 'problems.provide', message.id)) {
+            if (this.mayProvide(id, running, 'defineProblemSource', message.id)) {
                 running.problemSources.set(message.id, { title: message.title });
             }
         } else if (message.type === 'machineSource') {
-            if (this.mayProvide(id, running, 'defineMachineSource', 'machines.provide', message.id)) {
+            if (this.mayProvide(id, running, 'defineMachineSource', message.id)) {
                 running.machineSources.set(message.id, { title: message.title });
             }
         } else if (message.type === 'notificationChannel') {
-            if (this.mayProvide(id, running, 'defineNotificationChannel', 'notifications.provide', message.id)) {
+            if (this.mayProvide(id, running, 'defineNotificationChannel', message.id)) {
                 running.notificationChannels.set(message.id, { title: message.title });
             }
         } else if (message.type === 'reference') {
-            if (this.mayProvide(id, running, 'defineReference', 'composer.provide', message.id)) {
+            if (this.mayProvide(id, running, 'defineReference', message.id)) {
                 running.references.set(message.id, { title: message.title });
             }
         } else if (message.type === 'slashCommand') {
-            if (this.mayProvide(id, running, 'defineSlashCommand', 'composer.provide', message.name)) {
+            if (this.mayProvide(id, running, 'defineSlashCommand', message.name)) {
                 running.slashCommands.set(message.name, { description: message.description });
             }
         } else if (message.type === 'uiSource') {
-            if (this.mayProvide(id, running, 'defineUiSource', 'ui.provide', message.id)) {
+            if (this.mayProvide(id, running, 'defineUiSource', message.id)) {
                 const described = uiSourceDescribed(message.description, message.parameters);
 
                 if (typeof described === 'string') {
@@ -1107,7 +1109,7 @@ export class ExtensionHost {
                 }
             }
         } else if (message.type === 'agentProvider') {
-            if (this.mayProvide(id, running, 'defineAgentProvider', 'agents.provide', message.id)) {
+            if (this.mayProvide(id, running, 'defineAgentProvider', message.id)) {
                 const described = agentProviderDescribed(message.description);
 
                 if (typeof described === 'string') {
@@ -1185,9 +1187,11 @@ export class ExtensionHost {
     }
 
     /* The process's own runtime refuses the same, so this only meets one that speaks the pipe by hand. */
-    private mayProvide(id: string, running: Running, define: string, permission: string, provided: string): boolean {
+    private mayProvide(id: string, running: Running, define: string, provided: string): boolean {
+        const permission = extensionPointOf('server', define)?.point.permission;
         const refused =
-            missingPermission(id, permission, running.permissions)?.message ?? providerRefusal(running.manifest, define, provided, running.proposedAllowed);
+            (permission === undefined ? null : missingPermission(id, permission, running.permissions)?.message) ??
+            extensionPointRefusal(running.manifest, 'server', define, provided, running.proposedAllowed);
 
         if (refused === null) {
             return true;
@@ -1199,7 +1203,7 @@ export class ExtensionHost {
     }
 
     private defineProfile(id: string, running: Running, profile: DefinedProfile & { id: string }): void {
-        if (this.mayProvide(id, running, 'defineTerminalProfile', 'terminals.profiles', profile.id)) {
+        if (this.mayProvide(id, running, 'defineTerminalProfile', profile.id)) {
             running.profiles.set(profile.id, { title: profile.title, icon: profile.icon, available: profile.available });
         }
     }

@@ -2,7 +2,9 @@ import { useChats, useProvidersStore } from '@adecore/agents-react/state';
 import { ErrorBoundary } from '@adecore/ui';
 import * as format from '@adecore/ui/format';
 import {
-    clientPointRefusal,
+    extensionPointOf,
+    extensionPointRefusal,
+    hasExtensionPermission,
     editorDecorationsOf,
     languageProblem,
     projectSettingKey,
@@ -471,7 +473,7 @@ const ARRANGE_GAP = 40;
 const NEW_NODE_SIZE = { width: 420, height: 300 };
 
 function hasPermission(extension: LoadedExtension, permission: string): boolean {
-    return Object.hasOwn(extension.manifest.permissions ?? {}, permission);
+    return hasExtensionPermission(extension.manifest.permissions, permission);
 }
 
 /* A hook has no Result to answer, so a missing permission fails the surface that draws it. */
@@ -637,9 +639,15 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             permit(permission);
         }
     };
-    // A proposed part registers at the top of the module, where a Result has nobody to read it, so one it may not use throws.
-    const mayUse = (define: string): void => {
-        const refused = clientPointRefusal(extension.manifest, define, extension.dev === true || extension.builtIn === true);
+    // A point registers at the top of the module, where a Result has nobody to read it, so one it may not register throws.
+    const mayProvide = (define: string, provided: string): void => {
+        const permission = extensionPointOf('client', define)?.point.permission;
+
+        if (permission !== undefined && !hasPermission(extension, permission)) {
+            throw new Error(missingPermissionMessage(extension.manifest.name, permission));
+        }
+
+        const refused = extensionPointRefusal(extension.manifest, 'client', define, provided, extension.dev === true || extension.builtIn === true);
 
         if (refused !== null) {
             throw new Error(refused);
@@ -966,7 +974,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             });
         },
         defineLanguage(language: { id: string; name: string; extensions: string[]; filenames?: string[]; grammar: string }) {
-            mayUse('defineLanguage');
+            mayProvide('defineLanguage', language.id);
 
             const problem = languageProblem(language);
 
@@ -987,7 +995,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             id: string;
             provide: (file: PublicClient.FileInfo) => PublicClient.EditorDecoration[] | Promise<PublicClient.EditorDecoration[]>;
         }) {
-            mayUse('defineEditorDecoration');
+            mayProvide('defineEditorDecoration', decoration.id);
 
             const listeners = new Set<() => void>();
 
@@ -1125,19 +1133,21 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             add('extensionSettings', { id, component, keywords: settings.keywords ?? [] });
         },
         defineProjectSettings(settings: PublicClient.ProjectSettings) {
-            mayUse('defineProjectSettings');
+            mayProvide('defineProjectSettings', settings.id);
 
             const groups = 'groups' in settings ? settings.groups : [{ fields: settings.fields }];
+            const sectionId = `${id}/${settings.id}`;
 
             add('projectSettings', {
-                id,
+                id: sectionId,
+                extension: id,
                 icon: iconOf(settings.icon, extension),
                 title: settings.title ?? extension.manifest.name,
                 description: settings.description ?? extension.manifest.description ?? '',
                 groups,
                 fields: groups.flatMap((group) => group.fields),
                 component: function ExtensionProjectSettings() {
-                    return <ProjectSchemaSettings id={id} />;
+                    return <ProjectSchemaSettings id={sectionId} />;
                 }
             });
         },
@@ -1341,7 +1351,11 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         },
         useProjectSetting<Value>(key: string): Value {
             const extensionNow = useExtension();
-            const fields = useContributions((state) => state.projectSettings.find((section) => section.id === extensionNow.manifest.id)?.fields);
+            const fields = useContributions(
+                (state) =>
+                    state.projectSettings.find((section) => section.extension === extensionNow.manifest.id && section.fields.some((field) => field.key === key))
+                        ?.fields
+            );
             const initial = fields?.find((field) => field.key === key)?.default;
             const { transport, endpointId } = useFocusedMachine();
             const projectId = useProject((state) => state.current?.projectId ?? '');

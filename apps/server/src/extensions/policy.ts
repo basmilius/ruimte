@@ -4,8 +4,8 @@
  */
 import type { AgentInfo, ChatInfo, ExtensionManifest, LaunchStatus } from '@ruimte/contracts';
 import { extensionCallPermission, missingPermissionMessage } from '@ruimte/contracts/extension-client';
-import { extensionActionPermission } from '@ruimte/contracts/extension-permissions';
-import { providedIds } from '@ruimte/contracts/extension-providers';
+import { extensionActionPermission, grantedPermissions } from '@ruimte/contracts/extension-permissions';
+import { EXTENSION_POINTS, providedIds } from '@ruimte/contracts/extension-providers';
 import { extensionAgentStatus, extensionChatOf, type ExtensionErrorCode } from '@ruimte/contracts/extension-results';
 
 /* Why the host does not do what an extension asked, under the code it reads. */
@@ -55,13 +55,14 @@ function serverEvent(name: string): (typeof SERVER_EVENTS)[string] | null {
     return Object.hasOwn(SERVER_EVENTS, name) ? (SERVER_EVENTS[name] ?? null) : null;
 }
 
+/* The permissions a manifest asks for, by the names they go by now (`grantedPermissions`). */
 export function permissionsOf(manifest: Pick<ExtensionManifest, 'permissions'> | null | undefined): ReadonlySet<string> {
-    return new Set(Object.keys(manifest?.permissions ?? {}));
+    return grantedPermissions(manifest?.permissions);
 }
 
 /* A tool only exists once its process said so, and an agent cannot ask for what it does not see. */
 export function startsWithMachine(manifest: Pick<ExtensionManifest, 'autostart' | 'permissions'>): boolean {
-    return manifest.autostart === true || permissionsOf(manifest).has('agents.tools');
+    return manifest.autostart === true || permissionsOf(manifest).has('tools.provide');
 }
 
 export function eventRefusal(name: string, permissions: ReadonlySet<string>): string | null {
@@ -111,7 +112,7 @@ export function askRefusal(id: string, method: string, args: readonly unknown[],
     }
 
     if (method === 'languages.add') {
-        return missingPermission(id, 'languages.servers', permissions);
+        return missingPermission(id, 'languages.provide', permissions);
     }
 
     // Stopping a watch is part of having one.
@@ -146,8 +147,9 @@ export function terminalWriteRefusal(id: string, nodeId: string, record: Termina
 type ProvidingManifest = Pick<ExtensionManifest, 'id' | 'permissions' | 'provides' | 'proposed'>;
 
 /* Why an extension may not act for one thing of a kind it supplies: without the permission, or an id its manifest may not supply here. */
-function providedRefusal(manifest: ProvidingManifest, kind: string, permission: string, what: string, id: string, proposedAllowed: boolean): Refusal | null {
-    const missing = missingPermission(manifest.id, permission, permissionsOf(manifest));
+function providedRefusal(manifest: ProvidingManifest, kind: string, what: string, id: string, proposedAllowed: boolean): Refusal | null {
+    const permission = EXTENSION_POINTS[kind]?.permission;
+    const missing = permission === undefined ? null : missingPermission(manifest.id, permission, permissionsOf(manifest));
 
     if (missing !== null) {
         return missing;
@@ -158,12 +160,12 @@ function providedRefusal(manifest: ProvidingManifest, kind: string, permission: 
 
 /* Why a terminal cannot run a profile of an extension: one its manifest may not supply here. Null when it can. */
 export function terminalProfileRefusal(manifest: ProvidingManifest, profile: string, proposedAllowed: boolean): Refusal | null {
-    return providedRefusal(manifest, 'terminalProfiles', 'terminals.profiles', 'terminal profile', profile, proposedAllowed);
+    return providedRefusal(manifest, 'terminalProfiles', 'terminal profile', profile, proposedAllowed);
 }
 
 /* Why an extension cannot report or clear problems under a source: one its manifest may not supply here. Null when it can. */
 export function problemSourceRefusal(manifest: ProvidingManifest, source: string, proposedAllowed: boolean): Refusal | null {
-    return providedRefusal(manifest, 'problemSources', 'problems.provide', 'problem source', source, proposedAllowed);
+    return providedRefusal(manifest, 'problemSources', 'problem source', source, proposedAllowed);
 }
 
 // A loop of an extension and a chat costs the person's plan, so a chat stops listening well before that hurts.

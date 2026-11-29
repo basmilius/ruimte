@@ -181,6 +181,14 @@ describe('installing from a file', () => {
         await until(() => installs.length === 1);
     });
 
+    test('shows a permission asked for under the name of an earlier api under the name it has now', async () => {
+        await previewPack({ id: 'acme.local', name: 'Local pack', version: '0.2.0', api: 1, permissions: { 'agents.tools': 'Looks up an issue' } });
+
+        expect(mounted.host.textContent).toContain('Looks up an issue');
+        expect(mounted.host.textContent).toContain('tools.provide');
+        expect(mounted.host.textContent).not.toContain('agents.tools');
+    });
+
     test('says which installed extension a pack with its id updates, and installs it on one click from the same publisher', async () => {
         const installs = await previewPack({ id: 'acme.store', name: 'Store pack', version: '2.0.0', api: 1, publisher: 'Acme' });
 

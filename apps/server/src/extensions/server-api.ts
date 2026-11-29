@@ -4,7 +4,7 @@
  * pipes and files (`server-runtime.ts`); `createTestServer` hands in memory and a clock a test turns.
  */
 import { missingPermissionMessage } from '@ruimte/contracts/extension-client';
-import { clientPointRefusal, extensionAgentKind, projectSettingKey, providerRefusal } from '@ruimte/contracts/extension-providers';
+import { extensionAgentKind, extensionPointOf, extensionPointRefusal, projectSettingKey, proposedPartRefusal } from '@ruimte/contracts/extension-providers';
 import type * as PublicServer from '../../../../packages/extension/server';
 import { everyMs, SCHEDULE_NEEDS_CLOCK } from './policy.ts';
 
@@ -173,12 +173,14 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
     const typed = <Value>(method: string, args: unknown[]) => ask(method, args) as Promise<Result<Value>>;
 
     /* A provider registers at the top of the module, where a Result has nobody to read it, so one it may not register throws. */
-    const mayDefine = (define: string, permission: string, id: string): void => {
-        if (!permissions.has(permission)) {
+    const mayDefine = (define: string, id: string): void => {
+        const permission = extensionPointOf('server', define)?.point.permission;
+
+        if (permission !== undefined && !permissions.has(permission)) {
             throw new Error(missingPermissionMessage(options.provides.id, permission));
         }
 
-        const refused = providerRefusal({ ...options.provides, permissions: { [permission]: '' } }, define, id, options.proposedAllowed);
+        const refused = extensionPointRefusal(options.provides, 'server', define, id, options.proposedAllowed);
 
         if (refused !== null) {
             throw new Error(refused);
@@ -244,7 +246,7 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
             send: async (chatId: string, text: string) => mapResult(await ask('chats.send', [chatId, text]), () => undefined)
         },
         defineTerminalProfile(profile: TerminalProfile): void {
-            mayDefine('defineTerminalProfile', 'terminals.profiles', profile.id);
+            mayDefine('defineTerminalProfile', profile.id);
             profiles.set(profile.id, profile);
             send({
                 type: 'profile',
@@ -255,26 +257,26 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
             });
         },
         defineLaunchSource(source: LaunchSource): void {
-            mayDefine('defineLaunchSource', 'launches.provide', source.id);
+            mayDefine('defineLaunchSource', source.id);
             launchSources.set(source.id, source);
             send({ type: 'launchSource', id: source.id, title: source.title, watches: source.watch !== undefined });
         },
         defineProblemSource(source: { id: string; title: string }): void {
-            mayDefine('defineProblemSource', 'problems.provide', source.id);
+            mayDefine('defineProblemSource', source.id);
             send({ type: 'problemSource', id: source.id, title: source.title });
         },
         defineMachineSource(source: MachineSource): void {
-            mayDefine('defineMachineSource', 'machines.provide', source.id);
+            mayDefine('defineMachineSource', source.id);
             machineSources.set(source.id, source);
             send({ type: 'machineSource', id: source.id, title: source.title });
         },
         defineNotificationChannel(channel: NotificationChannel): void {
-            mayDefine('defineNotificationChannel', 'notifications.provide', channel.id);
+            mayDefine('defineNotificationChannel', channel.id);
             notificationChannels.set(channel.id, channel);
             send({ type: 'notificationChannel', id: channel.id, title: channel.title });
         },
         defineUiSource(source: UiSource): void {
-            mayDefine('defineUiSource', 'ui.provide', source.id);
+            mayDefine('defineUiSource', source.id);
             uiSources.set(source.id, source);
             send({
                 type: 'uiSource',
@@ -284,17 +286,17 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
             });
         },
         defineReference(reference: Reference): void {
-            mayDefine('defineReference', 'composer.provide', reference.id);
+            mayDefine('defineReference', reference.id);
             references.set(reference.id, reference);
             send({ type: 'reference', id: reference.id, title: reference.title });
         },
         defineSlashCommand(command: SlashCommand): void {
-            mayDefine('defineSlashCommand', 'composer.provide', command.name);
+            mayDefine('defineSlashCommand', command.name);
             slashCommands.set(command.name, command);
             send({ type: 'slashCommand', name: command.name, description: command.description });
         },
         defineAgentProvider(provider: AgentProvider): void {
-            mayDefine('defineAgentProvider', 'agents.provide', provider.id);
+            mayDefine('defineAgentProvider', provider.id);
 
             if (extensionAgentKind(options.provides.id, provider.id) === null) {
                 throw new Error(`defineAgentProvider ${provider.id}: the id of the extension and this id are together at most 29 characters`);
@@ -424,7 +426,7 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
         projectSettings: {
             // The client's section writes the key into what this extension stores, so the read needs no ask of its own.
             async get<Value extends boolean | string>(project: Ref, key: string) {
-                const refused = clientPointRefusal(options.provides, 'defineProjectSettings', options.proposedAllowed);
+                const refused = proposedPartRefusal(options.provides, 'projectSettings', options.proposedAllowed);
 
                 if (refused !== null) {
                     throw new Error(refused);

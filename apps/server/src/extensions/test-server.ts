@@ -282,7 +282,7 @@ class TestMachine {
         if (this.tools.get(id) !== true) {
             const missing = `No tool ${this.id}/${id}. tool_list says what there is`;
 
-            throw new Error(this.tools.has(id) ? `${missing}. defineAgentTool needs the permission agents.tools in manifest.json` : missing);
+            throw new Error(this.tools.has(id) ? `${missing}. defineAgentTool needs the permission tools.provide in manifest.json` : missing);
         }
 
         const answer = await this.core.runTool(id, wire(input), { caller });
@@ -296,7 +296,7 @@ class TestMachine {
             this.emitted.push(message.payload === undefined ? { name: message.name } : { name: message.name, payload: wire(message.payload) });
         } else if (message.type === 'tool') {
             // The machine lists a tool only with the permission, and says nothing of one without it.
-            this.tools.set(message.name, this.permissions.has('agents.tools'));
+            this.tools.set(message.name, this.permissions.has('tools.provide'));
         } else if (message.type === 'profile') {
             this.profiles.set(message.id, { title: message.title, ...(message.icon === undefined ? {} : { icon: message.icon }) });
         } else if (message.type === 'launchSource') {

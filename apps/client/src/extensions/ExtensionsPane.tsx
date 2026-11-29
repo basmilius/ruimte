@@ -1,6 +1,6 @@
 import { Button, EmptyState, Icon, messageOf, Pill, SectionLabel, Switch } from '@adecore/ui';
 import { ConfirmDialog, MasterDetail, MasterItem, SettingsRow } from '@adecore/ui/settings';
-import { isExtensionPermission } from '@ruimte/contracts';
+import { extensionPermissionName, isExtensionPermission } from '@ruimte/contracts';
 import type { InstalledClientExtension } from '@ruimte/desktop-bridge';
 import i18next from 'i18next';
 import { FileUp, HardDrive, Store, type LucideIcon } from 'lucide-react';
@@ -91,7 +91,9 @@ function PermissionsSection({ permissions }: { permissions: Readonly<Record<stri
             {entries.length === 0 ? (
                 <SettingsRow label={t('extensions.noPermissions')} control={null} />
             ) : (
-                entries.map(([permission, reason]) => <SettingsRow key={permission} label={reason} description={permission} control={null} />)
+                entries.map(([permission, reason]) => (
+                    <SettingsRow key={permission} label={reason} description={extensionPermissionName(permission)} control={null} />
+                ))
             )}
         </SettingsSection>
     );

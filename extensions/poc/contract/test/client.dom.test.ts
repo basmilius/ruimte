@@ -51,7 +51,12 @@ clientContract(async (permissions, seed = {}) => {
     const asked = Promise.withResolvers<void>();
     const start = Promise.withResolvers<void>();
     const host = await createTestHost({
-        manifest: { name: NAME, permissions, ...(seed.proposed === undefined ? {} : { proposed: seed.proposed }) },
+        manifest: {
+            name: NAME,
+            permissions,
+            ...(seed.proposed === undefined ? {} : { proposed: seed.proposed }),
+            ...(seed.provides === undefined ? {} : { provides: seed.provides })
+        },
         project: { ...SEED.project, views, nodes: [SEED.node, ...nodes] },
         machine: SEED.machine,
         ...(seed.providers === undefined ? {} : { providers: seed.providers }),

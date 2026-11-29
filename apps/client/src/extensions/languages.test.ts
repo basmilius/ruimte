@@ -30,7 +30,15 @@ afterEach(() => {
 
 describe('the grammar of a language an extension defines', () => {
     test('is read from the folder of its pack when the first file is colored, and colors it', async () => {
-        const manifest: ExtensionManifest = { id: 'acme.pack', name: 'Pack', version: '0.1.0', api: 1, proposed: ['languages'] };
+        const manifest: ExtensionManifest = {
+            id: 'acme.pack',
+            name: 'Pack',
+            version: '0.1.0',
+            api: 1,
+            permissions: { 'languages.provide': 'Colors its files' },
+            provides: { languages: ['pack-probe'] },
+            proposed: ['languages']
+        };
         const extension: LoadedExtension = { manifest, base: '/extensions/acme.pack/', disposers: [], settings: null, dev: true };
 
         answer(GRAMMAR);

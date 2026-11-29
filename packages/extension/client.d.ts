@@ -119,9 +119,19 @@ export function definePaletteSource(source: {
     title: string;
     search(query: string): Promise<{ id: string; title: string; detail?: string; run(): void }[]>;
 }): void;
-/** After `/` in a chat. It expands into the prompt, and the person still sends it. */
+/**
+ * After `/` in a chat. It expands into the prompt, and the person still sends it.
+ *
+ * @deprecated Use `defineSlashCommand` of `@ruimte/extension/server`, which also reaches a phone and a window that did
+ * not load `client/`. This one keeps working until the next `api`.
+ */
 export function defineSlashCommand(command: { name: string; description: string; run(args: string): string | Promise<string> }): void;
-/** Things from outside the project for `#` in a chat. Picking one puts what `read` answers in the prompt. */
+/**
+ * Things from outside the project for `#` in a chat. Picking one puts what `read` answers in the prompt.
+ *
+ * @deprecated Use `defineReference` of `@ruimte/extension/server`, which also reaches a phone and a window that did not
+ * load `client/`. This one keeps working until the next `api`.
+ */
 export function defineReference(reference: {
     id: string;
     title: string;
@@ -135,7 +145,8 @@ export function defineDiffViewer(viewer: { id: string; title: string; extensions
  * language pack is more than a language server. `id` is what a language server of yours names under `languages`, in
  * lowercase letters, digits and dashes. `extensions` are without the dot and `filenames` are whole names, such as
  * `Lintelfile`. `grammar` is the path of a JSON file in your pack, at most 512 KB, read when the first such file opens.
- * A language Ruimte knows itself keeps its own grammar. Proposed: name `languages` under `proposed` in the manifest.
+ * A language Ruimte knows itself keeps its own grammar. Needs `languages.provide`. Proposed: name `languages` under
+ * `proposed` in the manifest, and the id under `provides.languages`.
  */
 export function defineLanguage(language: { id: string; name: string; extensions: string[]; filenames?: string[]; grammar: string }): void;
 /** A mark in the margin of the editor, on one line or on every line up to `endLine`. Lines count from 1. */
@@ -150,7 +161,8 @@ export interface EditorDecoration {
  * Marks in the margin of the editor, such as coverage or what a linter found. Ruimte asks `provide` for a file when it
  * opens in an editor, and again for every open file after `refresh()`. It reads only: you are told which file, never
  * its text or the selection, and change nothing in it. At most 2000 marks per file; a mark with a line below 1 or a
- * kind Ruimte does not know is left out. Proposed: name `editorDecorations` under `proposed` in the manifest.
+ * kind Ruimte does not know is left out. Needs `editor.provide`. Proposed: name `editorDecorations` under `proposed` in
+ * the manifest, and the id under `provides.editorDecorations`.
  */
 export function defineEditorDecoration(decoration: { id: string; provide(file: FileInfo): EditorDecoration[] | Promise<EditorDecoration[]> }): {
     /** The marks changed: Ruimte asks `provide` again for every file that is open in an editor. */
@@ -229,6 +241,8 @@ export function useSetting<Value extends boolean | string>(key: string): Value;
 
 /** A section of a project's settings: `fields` (one card) or `groups` (a card per group) that Ruimte draws. */
 export type ProjectSettings = {
+    /** What the manifest lists the section under in `provides.projectSettings`. */
+    id: string;
     /** The name of the section; the name of the extension without one. */
     title?: string;
     description?: string;
@@ -239,8 +253,9 @@ export type ProjectSettings = {
 /**
  * A section in the settings of a project, for a choice that belongs to one project, such as the service its shells open
  * in. What a person chooses is kept on the machine per project, never in the project file, so every computer that opens
- * the project reads the same. Read a field with `useProjectSetting`, and from `server/` with `projectSettings.get`.
- * Proposed: name `projectSettings` under `proposed` in the manifest.
+ * the project reads the same. Read a field with `useProjectSetting`, and from `server/` with `projectSettings.get`; the
+ * keys of all your sections are one set. Needs `projects.provide`. Proposed: name `projectSettings` under `proposed` in
+ * the manifest, and the id under `provides.projectSettings`.
  */
 export function defineProjectSettings(settings: ProjectSettings): void;
 /** A field of `defineProjectSettings` for the project in front, or its default while a person never chose. */

@@ -426,7 +426,12 @@ describe('Trackline, a reference and a slash command in a process of its own', (
 
         expect(frame).toMatchObject({
             ok: true,
-            result: { commands: [{ extension: TRACKLINE, name: 'issue', description: 'Puts a Trackline issue in the prompt, by its key' }] }
+            result: {
+                commands: [
+                    { extension: TRACKLINE, name: 'issue', description: 'Puts a Trackline issue in the prompt, by its key' },
+                    { extension: TRACKLINE, name: 'triage', description: 'Asks for a Trackline issue written from what you describe' }
+                ]
+            }
         });
         expect('ok' in frame && frame.ok && (frame.result as { references: object[] }).references).toContainEqual({
             extension: TRACKLINE,
@@ -449,6 +454,10 @@ describe('Trackline, a reference and a slash command in a process of its own', (
             result: { text: expect.stringMatching(/^Work on this issue\.\n\nTRK-102: /) }
         });
         expect(await daemon.request('extension.commandExpand', { projectId, extension: TRACKLINE, name: 'triage', args: '' })).toMatchObject({
+            ok: true,
+            result: { text: expect.stringMatching(/what we just found$/) }
+        });
+        expect(await daemon.request('extension.commandExpand', { projectId, extension: TRACKLINE, name: 'nothing', args: '' })).toMatchObject({
             ok: false,
             error: { code: 'not-found' }
         });

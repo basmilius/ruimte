@@ -3,7 +3,13 @@ import { createTestServer } from '@ruimte/extension/testing';
 import type { TracklineServer } from '../server';
 
 const KEY = 'trk_demo1234';
-const WITHOUT_CHATS = { 'agents.tools': 'Looks up', clock: 'Checks', 'ui.provide': 'Shows', 'composer.provide': 'Offers' };
+const WITHOUT_CHATS = {
+    'tools.provide': 'Looks up',
+    clock: 'Checks',
+    'ui.provide': 'Shows',
+    'references.provide': 'Offers',
+    'commands.provide': 'Offers'
+};
 
 function connected(options: Parameters<typeof createTestServer>[0] = {}) {
     return createTestServer<TracklineServer>({ secrets: { key: KEY }, ...options });
@@ -44,6 +50,15 @@ describe('Trackline on the machine', () => {
         expect(await (await createTestServer<TracklineServer>()).slashCommand('issue').run('TRK-101')).toBe(
             '(TRK-101 could not be read: Connect your Trackline account first)'
         );
+    });
+
+    test('asks for a written issue after /triage, also without a key', async () => {
+        const command = (await createTestServer<TracklineServer>()).slashCommand('triage');
+
+        expect(await command.run(' the login loop ')).toBe(
+            'Write this up as a Trackline issue with a title, steps to reproduce and a severity: the login loop'
+        );
+        expect(await command.run('')).toBe('Write this up as a Trackline issue with a title, steps to reproduce and a severity: what we just found');
     });
 
     test('gives a block in a chat the issues as rows, all of them or those in one state, and says so without a key', async () => {

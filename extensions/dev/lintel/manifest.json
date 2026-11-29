@@ -9,14 +9,17 @@
     "color": "#b45309",
     "autostart": true,
     "permissions": {
+        "editor.provide": "Marks the lines it found something on in the margin of the editor",
         "files.read": "Reads the files of the project it checks",
-        "languages.servers": "Adds a language server for its config files when you ask",
+        "languages.provide": "Colors its config files, and adds a language server for them when you ask",
         "problems.provide": "Lists what it finds with the problems of the editor",
         "projects.read": "Checks a project while you have it open",
         "clock": "Checks every open project again every five minutes"
     },
     "provides": {
-        "problemSources": ["rules"]
+        "problemSources": ["rules"],
+        "languages": ["lintel"],
+        "editorDecorations": ["problems"]
     },
     "proposed": ["problemSources", "languages", "editorDecorations"]
 }

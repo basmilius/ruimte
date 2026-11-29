@@ -119,13 +119,6 @@ describe('Trackline', () => {
         });
     });
 
-    test('asks for a written issue after /triage, from the window alone', async () => {
-        const { host } = await hostWith();
-        const command = defined<{ run(args: string): Promise<string> }>(host, 'slashCommand', 'triage');
-
-        expect(await command.run('the login loop')).toBe('Write this up as a Trackline issue with a title, steps to reproduce and a severity: the login loop');
-    });
-
     test('adds the issue a person picks to the canvas, titled with its key', async () => {
         const { host } = await hostWith({ answers: { pick: 'TRK-102 Export a report as a spreadsheet' } });
 

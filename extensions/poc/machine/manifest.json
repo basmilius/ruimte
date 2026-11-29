@@ -12,6 +12,6 @@
         "artifacts.read": "Lists what is in Output",
         "browser.control": "Reads the browser you select",
         "devices.control": "Lists your devices",
-        "languages.servers": "Adds a language server when you press the button"
+        "languages.provide": "Adds a language server when you press the button"
     }
 }

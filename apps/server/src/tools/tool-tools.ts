@@ -6,7 +6,7 @@ import { defineToolkit } from './tool.ts';
 const NEEDS_TOOL = 'tool_run needs id, the id tool_list prints';
 
 const NO_TOOLS =
-    'note\tNo extension on this machine offers a tool. One appears once an installed extension with agents.tools in its manifest calls defineAgentTool in its server part';
+    'note\tNo extension on this machine offers a tool. One appears once an installed extension with tools.provide in its manifest calls defineAgentTool in its server part';
 
 const toolList = defineActionTool('tool', {
     name: 'tool_list',
