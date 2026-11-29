@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ExtensionHost, type ExtensionHostOptions } from './extension-host.ts';
-import { packExtension } from './pack.ts';
+import { bundleServerModule, packExtension } from './pack.ts';
 import { ExtensionStore } from './store.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'ruimte-extension-host-'));
@@ -57,6 +57,53 @@ export default defineServer({
 
 afterEach(() => hosts.splice(0).forEach((host) => host.stopAll()));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+describe('a built-in of the machine', () => {
+    test('runs its bundled server part with a proposed part, as a process of its own, and stops while a person turned it off', async () => {
+        const folder = join(root, 'project-built-in');
+
+        mkdirSync(join(folder, 'server'), { recursive: true });
+        writeFileSync(
+            join(folder, 'manifest.json'),
+            JSON.stringify({
+                id: 'ruimte.fixture',
+                name: 'Fixture',
+                version: '0.1.0',
+                api: 1,
+                permissions: { 'machines.provide': 'Starts machines' },
+                provides: { machineSources: ['boxes'] },
+                proposed: ['machineSources']
+            })
+        );
+        writeFileSync(
+            join(folder, 'server', 'index.ts'),
+            `
+import { defineMachineSource, defineServer } from '@ruimte/extension/server';
+
+defineMachineSource({
+    id: 'boxes',
+    title: 'Boxes',
+    list: async () => [{ id: 'box', title: 'Box', place: 'here', running: false }],
+    start: async () => ({ steps: [{ title: 'Up', spawn: { command: 'true' } }], fingerprint: 'one' })
+});
+
+export default defineServer({ async add(left: number, right: number) { return left + right; } });
+`
+        );
+
+        const { manifest, source } = await bundleServerModule(folder);
+        const host = new ExtensionHost({ store: new ExtensionStore(join(root, 'built-in'), undefined, [{ manifest, server: source }]) });
+
+        hosts.push(host);
+
+        expect(await host.call('ruimte.fixture', 'add', [2, 3])).toBe(5);
+        expect((await host.machineSources({ id: 'folder-1', name: 'shop', folder })).map((listing) => listing.source)).toEqual(['boxes']);
+
+        await host.setEnabled('ruimte.fixture', false);
+
+        await expect(host.call('ruimte.fixture', 'add', [1, 1])).rejects.toThrow('ruimte.fixture is turned off');
+    });
+});
 
 describe('an extension with a server part', () => {
     test('starts on the first call, answers, and keeps its own storage', async () => {

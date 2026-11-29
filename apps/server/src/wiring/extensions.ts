@@ -16,6 +16,7 @@ import { ExtensionStore } from '../extensions/store.ts';
 import { ExtensionTerminals, extensionTerminalOpener, insideProject } from '../extensions/terminals.ts';
 import { ExtensionUiSources } from '../extensions/ui-sources.ts';
 import { runExtensionPrompt, type ExtensionHandlerDeps } from '../handlers/extensions.ts';
+import { HostFolders } from '../host-role.ts';
 import { LaunchSources } from '../launches/sources.ts';
 import { HEADLESS_TERMINAL } from '../outbox/start-agent.ts';
 import { markDrawnChat } from '../projects/drawn-chat.ts';
@@ -37,6 +38,8 @@ export interface ExtensionsBundle {
     launchSources: LaunchSources;
     /* The places the machine sources of extensions list, and the start of a machine in one. */
     machineSources: MachineSources;
+    /* The folders the app picked for the machine sources, in the host role alone; null on any other machine. */
+    hostFolders: HostFolders | null;
     /* The notification channels of extensions and which a person turned on, which the push service tells when a phone would hear. */
     notificationChannels: NotificationChannels;
     /* The UI sources of extensions, which a block in a chat reads and a chat's prompt names. */
@@ -77,14 +80,14 @@ type ExtensionsLater = Later<
     >
 >;
 
-/* What the extensions take from the seams: where the development extensions live, and what runs the programs of a machine start. */
-type ExtensionSeams = Pick<DaemonSeams, 'developmentExtensions' | 'machineSteps' | 'env'>;
+/* What the extensions take from the seams: the built-ins, where the development extensions live, and what runs the programs of a machine start. */
+type ExtensionSeams = Pick<DaemonSeams, 'builtIns' | 'developmentExtensions' | 'machineSteps' | 'env'>;
 
 /*
  * The extension host with everything it asks of the machine, built before the machine is up: each
  * ask reaches the bundle that answers it through `later`, so none is patched in after the start.
  */
-export function wireExtensions(home: string, seams: ExtensionSeams, later: ExtensionsLater): ExtensionsBundle {
+export function wireExtensions({ home, hostRole }: { home: string; hostRole: boolean }, seams: ExtensionSeams, later: ExtensionsLater): ExtensionsBundle {
     const index = () => later.projects().store.index;
     const readChat = async (chatId: string): Promise<string> =>
         (await later.agents().context.answerSource('extension', { id: chatId, kind: 'chat', title: chatId }, null, null)).text ?? '';
@@ -179,7 +182,7 @@ export function wireExtensions(home: string, seams: ExtensionSeams, later: Exten
     // The projects a client has open, so each opening and each close is told once.
     const open = new Set<string>();
     const host = new ExtensionHost({
-        store: new ExtensionStore(home),
+        store: new ExtensionStore(home, undefined, seams.builtIns),
         openProjects: () => Promise.all([...open].map(projectOf)),
         developmentRoots: seams.developmentExtensions,
         asks: () => asks,
@@ -227,12 +230,22 @@ export function wireExtensions(home: string, seams: ExtensionSeams, later: Exten
         projectOf: async (projectId) => (index().folderOf(projectId) === null ? null : projectOf(projectId)),
         changed: (projectId) => later.launches().store.sourcesChanged(projectId)
     });
+    // A machine in the host role opens no project, so its machine sources are asked about the folders the app picked.
+    const hostFolders = hostRole ? new HostFolders() : null;
     const machineSources = new MachineSources({
         host: {
             list: (project) => host.machineSources(project),
             start: (extension, source, project, candidate, hooks) => host.machineStart(extension, source, project, candidate, hooks)
         },
-        projectOf: async (projectId) => (index().folderOf(projectId) === null ? null : projectOf(projectId)),
+        projectOf: async (projectId) => {
+            if (hostFolders !== null) {
+                const named = hostFolders.get(projectId);
+
+                return named === null ? null : { id: named.id, name: named.name, folder: named.folder };
+            }
+
+            return index().folderOf(projectId) === null ? null : projectOf(projectId);
+        },
         approvals: {
             has: (folder, nodeId, command) => later.stores().commandApprovals.has(folder, nodeId, command),
             approve: (folder, nodeId, command) => later.stores().commandApprovals.approve(folder, nodeId, command)
@@ -240,7 +253,7 @@ export function wireExtensions(home: string, seams: ExtensionSeams, later: Exten
         run: seams.machineSteps,
         env: seams.env,
         cwdOf: async (folder, cwd) => (cwd === undefined ? folder : insideProject(folder, cwd, worktreePaths)),
-        account: async () => (await later.machine().auth.accountBinding())?.id ?? null,
+        joins: hostRole ? { kind: 'named' } : { kind: 'own', account: async () => (await later.machine().auth.accountBinding())?.id ?? null },
         reach: () => {
             const { brokerSwitch } = later.network();
 
@@ -275,6 +288,7 @@ export function wireExtensions(home: string, seams: ExtensionSeams, later: Exten
         problems,
         launchSources,
         machineSources,
+        hostFolders,
         notificationChannels,
         uiSources,
         agentProviders,

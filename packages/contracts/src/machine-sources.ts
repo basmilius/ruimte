@@ -75,8 +75,14 @@ export type MachineSourceListResult = z.infer<typeof MachineSourceListResultSche
 
 export const MachineSourceStartPayloadSchema = MachineCandidateTargetSchema.extend({
     // A person's yes to what was held under this digest. A start that reads something else now is held again.
-    approve: z.string().min(1).optional()
+    approve: z.string().min(1).optional(),
+    // The account the app is signed in to, which the new machine joins. Only a machine in the host role reads it.
+    account: z.string().min(1).max(64).optional()
 });
+
+/* A folder the app on this computer picked, which a machine in the host role keeps as a project for its machine sources alone. */
+export const MachineSourceFolderPayloadSchema = z.object({ folder: z.string().min(1) });
+export const MachineSourceFolderResultSchema = z.object({ projectId: ProjectIdSchema, name: z.string() });
 export const MachineSourceStartResultSchema = z.object({ candidate: MachineCandidateSchema });
 
 /* `accountId` is the account the asking client is signed in to, which the machine only compares with its own. */
@@ -92,6 +98,11 @@ export type MachineSourceChangedEvent = z.infer<typeof MachineSourceChangedEvent
 export const MACHINE_SOURCE_REQUEST_SCHEMAS = {
     // Asks the sources of the extensions what they list in the project, which also subscribes the client to their starts.
     'extension.machineList': { payload: MachineSourceListPayloadSchema, result: MachineSourceListResultSchema },
+    /*
+     * A machine in the host role opens no project, so its sources are asked about a folder the app picked: this names
+     * it under a project id the other requests take. Only that machine answers it.
+     */
+    'extension.machineFolder': { payload: MachineSourceFolderPayloadSchema, result: MachineSourceFolderResultSchema },
     // Answers once the source said what a start runs: held for a person's yes, or running.
     'extension.machineStart': { payload: MachineSourceStartPayloadSchema, result: MachineSourceStartResultSchema },
     // A person's stop of a start under way. Nothing the start made is removed.

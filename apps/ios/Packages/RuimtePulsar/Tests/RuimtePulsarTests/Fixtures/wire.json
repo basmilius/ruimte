@@ -263,6 +263,7 @@
     "extension.install",
     "extension.list",
     "extension.log",
+    "extension.machineFolder",
     "extension.machineJoined",
     "extension.machineList",
     "extension.machineRegistration",

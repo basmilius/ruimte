@@ -7,6 +7,8 @@ import {
     EXTENSION_PROPOSED_PARTS,
     EXTENSION_PROVIDER_POINTS,
     extensionProvidesProblems,
+    HOST_PROVIDER_KINDS,
+    needsHost,
     projectSettingKey,
     proposedPackWarning,
     proposedPartsOf,
@@ -129,5 +131,23 @@ describe('a proposed part', () => {
         expect(providedIds({ ...HARBOR, permissions: {} }, 'terminalProfiles', true)).toEqual([]);
         expect(providedIds({ ...HARBOR, proposed: [] }, 'terminalProfiles', true)).toEqual([]);
         expect(providedIds(HARBOR, 'machines', true)).toEqual([]);
+    });
+});
+
+describe('a host on the computer of the app', () => {
+    const SOURCE = {
+        id: 'acme.machines',
+        permissions: { 'machines.provide': 'Starts machines' },
+        provides: { machineSources: ['boxes'] },
+        proposed: ['machineSources']
+    };
+
+    test('is needed for a machine source that runs where it came from', () => {
+        expect(HOST_PROVIDER_KINDS.every((kind) => kind in EXTENSION_PROVIDER_POINTS)).toBe(true);
+        expect(needsHost(SOURCE, true)).toBe(true);
+        expect(needsHost(SOURCE, false)).toBe(false);
+        expect(needsHost({ ...SOURCE, permissions: {} }, true)).toBe(false);
+        expect(needsHost(HARBOR, true)).toBe(false);
+        expect(needsHost({ id: 'acme.plain' }, true)).toBe(false);
     });
 });

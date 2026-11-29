@@ -116,6 +116,23 @@ describe('parseServerArgs', () => {
         expect(parseServerArgs(['--broker', 'off'], {}).broker).toEqual({ mode: 'off' });
     });
 
+    test('--host-role keeps the machine on loopback with no door, no broker and no hooks, whatever else is asked', () => {
+        const config = parseServerArgs(
+            ['--host-role', '--host', '0.0.0.0', '--broker', 'wss://broker.example.com', '--broker-advertise', 'wss://b.example.com'],
+            {
+                RUIMTE_BROKER_URL: 'wss://broker.example.com'
+            }
+        );
+
+        expect(config.hostRole).toBe(true);
+        expect(config.host).toBe('127.0.0.1');
+        expect(config.broker).toEqual({ mode: 'off' });
+        expect(config.brokerAdvertise).toBeNull();
+        expect(config.lanDoorOff).toBe(true);
+        expect(config.installHooks).toBe(false);
+        expect(parseServerArgs([], {}).hostRole).toBe(false);
+    });
+
     test('rejects a port that is not a number', () => {
         expect(() => parseServerArgs(['--port', 'abc'], {})).toThrow('Invalid --port');
     });

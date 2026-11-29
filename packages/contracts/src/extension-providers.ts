@@ -344,3 +344,15 @@ export function providedIds(manifest: ProvidingManifest, kind: string, proposedA
 
     return manifest.provides?.[kind] ?? [];
 }
+
+/*
+ * The provider points whose provider has to run on the computer of the app, since what it starts runs there. A desktop
+ * app in machine mode `none` starts its quiet machine only for an extension that supplies one of these, read from the
+ * manifest so nothing of `server/` has to run to decide it.
+ */
+export const HOST_PROVIDER_KINDS: readonly string[] = ['machineSources'];
+
+/* Whether an extension that came this way needs a machine on the computer of the app to supply what it lists. */
+export function needsHost(manifest: ProvidingManifest, proposedAllowed: boolean): boolean {
+    return HOST_PROVIDER_KINDS.some((kind) => providedIds(manifest, kind, proposedAllowed).length > 0);
+}

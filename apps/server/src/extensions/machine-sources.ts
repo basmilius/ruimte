@@ -58,8 +58,11 @@ interface MachineSourcesOptions {
     env: Record<string, string | undefined>;
     /* The folder a program runs in, held to the project and its worktrees; throws for one outside. */
     cwdOf(folder: string, cwd: string | undefined): Promise<string>;
-    /* The account this machine is on, which is the one a machine it starts joins; null on none. */
-    account(): Promise<string | null>;
+    /*
+     * Which account a machine it starts joins. `own` is the account this machine is on, null on none. `named` is the
+     * host role's: that machine is on no account, so the new one joins the account the app named with the start.
+     */
+    joins: { kind: 'own'; account(): Promise<string | null> } | { kind: 'named' };
     /* How this machine is reached now, as variables for every program of a start ({@link reachEnv}). */
     reach(): Record<string, string | undefined>;
 }
@@ -156,7 +159,8 @@ function viewOf(listed: Listed, start: Start | undefined): MachineCandidate {
  * this machine is on: after the programs, `ruimte join` runs in there for that account, and what it prints is the new
  * machine's own signed registration. This machine signs nothing, names no account but its own, and posts nothing: the
  * registration waits here for a client of the owner, which posts it with its own session. The extension sees none of
- * it. A start is kept in memory alone, and nothing here stops or removes what a start made: a stop asks the program
+ * it. In the host role this machine is on no account, and the account is the one the app on this computer named with
+ * the start; only the local secret asks any of this. A start is kept in memory alone, and nothing here stops or removes what a start made: a stop asks the program
  * that runs to end, and that is all.
  */
 export class MachineSources {
@@ -204,9 +208,10 @@ export class MachineSources {
 
     /*
      * Asks the source what starts a machine in the place and runs it, or holds it for a person's yes. `approve` is that
-     * yes, for the digest the person was shown: a source that describes something else by now is held again.
+     * yes, for the digest the person was shown: a source that describes something else by now is held again. `account`
+     * is the account the app is signed in to, which only a machine that joins a named account reads.
      */
-    async start(target: MachineCandidateTarget, approve?: string): Promise<MachineCandidate> {
+    async start(target: MachineCandidateTarget, approve?: string, account?: string): Promise<MachineCandidate> {
         const key = keyOf(target);
 
         if (this.claimed.has(key) || ACTIVE.includes(this.starts.get(key)?.state ?? 'idle')) {
@@ -244,7 +249,7 @@ export class MachineSources {
 
             this.starts.set(key, start);
             this.tell(start);
-            await this.prepare(target, project, start, approve);
+            await this.prepare(target, project, start, approve, account);
 
             return viewOf(listed, start);
         } finally {
@@ -283,7 +288,12 @@ export class MachineSources {
         }
 
         if (accountId !== start.joiner.accountId) {
-            throw new MachineSourceError('other-account', 'The machine on this computer is on another account than the one you are signed in to');
+            throw new MachineSourceError(
+                'other-account',
+                this.options.joins.kind === 'own'
+                    ? 'The machine on this computer is on another account than the one you are signed in to'
+                    : 'This start was approved for another account than the one you are signed in to. Start again.'
+            );
         }
 
         const signed = start.registration;
@@ -320,7 +330,13 @@ export class MachineSources {
         );
     }
 
-    private async prepare(target: MachineCandidateTarget, project: SourceProject, start: Start, approve: string | undefined): Promise<void> {
+    private async prepare(
+        target: MachineCandidateTarget,
+        project: SourceProject,
+        start: Start,
+        approve: string | undefined,
+        account: string | undefined
+    ): Promise<void> {
         const { signal } = start.abort;
         const settle = (state: MachineStartState, failure: string | null = null): void => this.settle(start, state, failure);
 
@@ -329,7 +345,7 @@ export class MachineSources {
                 report: (line) => this.say(start, line),
                 signal
             });
-            const { programs, joiner } = await this.programsOf(project, described);
+            const { programs, joiner } = await this.programsOf(project, described, account);
             const approved = joiner === null ? programs : [...programs, joiner.program];
             const digest = digestOf(approved, described.fingerprint);
 
@@ -370,9 +386,14 @@ export class MachineSources {
 
     /*
      * The programs of a start as they run, and the one that has the new machine join. A start that joins is described
-     * for the account this machine is on now, so the yes covers that account and a machine on none starts nothing.
+     * for the account it joins (this machine's own now, or the one the app named), so the yes covers that account and a
+     * start without one starts nothing.
      */
-    private async programsOf(project: SourceProject, described: MachineStartDescription): Promise<{ programs: Program[]; joiner: Joiner | null }> {
+    private async programsOf(
+        project: SourceProject,
+        described: MachineStartDescription,
+        named: string | undefined
+    ): Promise<{ programs: Program[]; joiner: Joiner | null }> {
         const programOf = async (spawn: SpawnDescription, title: string | null): Promise<Program> => ({
             command: spawn.command,
             args: spawn.args ?? [],
@@ -389,10 +410,15 @@ export class MachineSources {
             return { programs, joiner: null };
         }
 
-        const accountId = await this.options.account();
+        const { joins } = this.options;
+        const accountId = joins.kind === 'own' ? await joins.account() : (named ?? null);
 
         if (accountId === null) {
-            throw new Error('This computer is on no account, so the new machine has none to join. Put this computer on your account first.');
+            throw new Error(
+                joins.kind === 'own'
+                    ? 'This computer is on no account, so the new machine has none to join. Put this computer on your account first.'
+                    : 'Sign in to your account first, so the new machine has one to join.'
+            );
         }
 
         const { inside } = described;
@@ -450,7 +476,9 @@ export class MachineSources {
         let said: string | null = null;
 
         // A machine that left its account, or went to another, since the yes: that yes was for the account it read.
-        if ((await this.options.account()) !== accountId) {
+        const { joins } = this.options;
+
+        if (joins.kind === 'own' && (await joins.account()) !== accountId) {
             throw new Error('This computer is no longer on the account this start was approved for. Start again.');
         }
 

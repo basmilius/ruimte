@@ -37,6 +37,7 @@ import { errorText } from '../error-text.ts';
 import type { ExtensionHost } from '../extensions/extension-host.ts';
 import { FS_FILE_PATH, handleFsFileRequest } from '../fs/file-route.ts';
 import { PAIRING_REMOVED } from '../handlers/auth.ts';
+import { HOST_ROLE_ACCOUNT_REFUSAL } from '../host-role.ts';
 import { answerRoute, type Route } from '../http-routes.ts';
 import type { Tool } from '../mcp/catalog.ts';
 import { handleMcpRequest, MCP_PATH, MCP_REQUEST_TIMEOUT_S } from '../mcp/mcp-route.ts';
@@ -226,6 +227,9 @@ function daemonRoutes(input: HttpInput): Route<SocketData>[] {
                 const refused = await refuseUnlessOwner(request, remote, 'POST');
                 if (refused) {
                     return refused;
+                }
+                if (config.hostRole) {
+                    return Response.json({ code: 'host-role', message: HOST_ROLE_ACCOUNT_REFUSAL }, { status: 409 });
                 }
                 const { brokerUrl } = brokerSwitch.describe();
                 if (url.pathname === MACHINE_LINK_PATH) {

@@ -171,6 +171,7 @@ public enum WireRequest: String, CaseIterable, Sendable {
     case `extensionInstall` = "extension.install"
     case `extensionList` = "extension.list"
     case `extensionLog` = "extension.log"
+    case `extensionMachineFolder` = "extension.machineFolder"
     case `extensionMachineJoined` = "extension.machineJoined"
     case `extensionMachineList` = "extension.machineList"
     case `extensionMachineRegistration` = "extension.machineRegistration"

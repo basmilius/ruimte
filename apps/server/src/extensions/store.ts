@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { Serializer } from '@adecore/utils/async';
 import { isNotFound } from '@adecore/utils/errors';
@@ -15,13 +15,15 @@ import {
     type ApiRefusal,
     type ExtensionManifest
 } from '@ruimte/contracts';
+import { EXTENSION_STORE } from '@ruimte/service/home';
 import { z } from 'zod';
 import { errorText } from '../error-text.ts';
+import type { MachineBuiltIn } from './built-ins.ts';
 
 const THIS_MACHINE: ApiRefusal = (manifest) => `${manifest.id} needs API ${manifest.api}; this machine has ${EXTENSION_API_VERSION}`;
 
 class ExtensionPackError extends Error {
-    readonly code: 'pack-unreadable' | 'pack-manifest' | 'pack-api' | 'pack-path' | 'extension-unknown' | 'store-damaged';
+    readonly code: 'pack-unreadable' | 'pack-manifest' | 'pack-api' | 'pack-path' | 'extension-unknown' | 'store-damaged' | 'built-in';
 
     constructor(code: ExtensionPackError['code'], message: string) {
         super(message);
@@ -37,6 +39,8 @@ export interface StoredExtension {
     folder: string;
     devFolder?: string;
     revision?: number;
+    // Came with the daemon (`built-ins.ts`), which is what makes its provenance `built-in`.
+    builtIn?: true;
 }
 
 /* An extension whose `current.json` or manifest could not be read, which runs nothing until it is fixed or removed. */
@@ -51,12 +55,15 @@ export function isDamaged(entry: StoredExtension | DamagedExtension): entry is D
 
 const CurrentSchema = z.object({ hash: z.string().min(1), enabled: z.boolean() });
 const LinksSchema = z.record(z.string(), z.string());
-const IDS_FILE = 'installed.json';
-const LINKS_FILE = 'dev-links.json';
+// The files the desktop shell reads too, in machine mode `none` (`EXTENSION_STORE`).
+const IDS_FILE = EXTENSION_STORE.installed;
+const LINKS_FILE = EXTENSION_STORE.links;
 // Beside the links, so a Ruimte that only knows `dev-links.json` still reads that one as it is.
-const LINKS_OFF_FILE = 'dev-links-off.json';
+const LINKS_OFF_FILE = EXTENSION_STORE.linksOff;
 // The `extension dev` run that set each dev link, by its token per folder, kept on disk so a restart of the machine keeps it too.
 const LINK_OWNERS_FILE = 'dev-link-owners.json';
+// The built-ins a person turned off on this machine; one that is not listed is on.
+const BUILT_INS_OFF_FILE = 'built-ins-off.json';
 const IdsSchema = z.array(z.string());
 // A token alone per id is the shape of before owners were kept per folder, read as a link no run owns.
 const OwnersSchema = z
@@ -106,20 +113,89 @@ type ExtensionStoreWrite = (file: string, text: string) => Promise<void>;
  * What a machine has installed, under `$RUIMTE_HOME/extensions`: every version of an extension in a
  * folder named after its hash, `current.json` naming the one in use, and `data/` that outlives them.
  * Only the owner writes here, and no client file request reads it (`fs/machine-home.ts`).
+ *
+ * The built-ins the daemon carries are listed beside them. Each is written out under `built-in/<hash>` on its first
+ * read, since its process runs a file, and is turned off in `built-ins-off.json`; a person cannot install or remove one.
+ * A dev link of the same id wins over it, as over an installed version, so a built-in is developed like any other.
  */
 export class ExtensionStore {
     private readonly root: string;
     private readonly revisions = new Map<string, number>();
     private readonly write: ExtensionStoreWrite;
+    private readonly builtIns: ReadonlyMap<string, MachineBuiltIn>;
+    // Each built-in's folder once its files are on disk, so a process writes them once.
+    private readonly builtInFolders = new Map<string, Promise<string>>();
     /*
      * One change at a time, from read to rename: two windows that install at once would otherwise both read the old
      * `installed.json` and keep only one of them.
      */
     private readonly changes = new Serializer();
 
-    constructor(home: string, write: ExtensionStoreWrite = (file, text) => writeAtomic(file, text)) {
-        this.root = join(home, 'extensions');
+    constructor(home: string, write: ExtensionStoreWrite = (file, text) => writeAtomic(file, text), builtIns: readonly MachineBuiltIn[] = []) {
+        this.root = join(home, EXTENSION_STORE.folder);
         this.write = write;
+        this.builtIns = new Map(builtIns.map((builtIn) => [builtIn.manifest.id, builtIn]));
+    }
+
+    private builtInsOff(): Promise<string[]> {
+        return readJson(join(this.root, BUILT_INS_OFF_FILE), IdsSchema, []);
+    }
+
+    /* Its manifest and `server/index.js` under a folder named after both, so a new daemon never runs the files of an older one. */
+    private builtInFolder(builtIn: MachineBuiltIn): Promise<string> {
+        const { id } = builtIn.manifest;
+        const known = this.builtInFolders.get(id);
+
+        if (known !== undefined) {
+            return known;
+        }
+
+        // One that failed is written again at the next read, rather than never.
+        const written = this.writeBuiltIn(builtIn).catch((e: unknown) => {
+            this.builtInFolders.delete(id);
+
+            throw e;
+        });
+
+        this.builtInFolders.set(id, written);
+
+        return written;
+    }
+
+    private async writeBuiltIn({ manifest, server }: MachineBuiltIn): Promise<string> {
+        const hash = createHash('sha256').update(JSON.stringify(manifest)).update('\n').update(server).digest('hex');
+        const folder = join(this.root, manifest.id, 'built-in', hash);
+
+        if ((await this.manifestIn(folder).catch(() => null)) !== null && existsSync(join(folder, 'server', 'index.js'))) {
+            return folder;
+        }
+
+        const unpacking = `${folder}.${randomUUID()}.tmp`;
+
+        try {
+            await mkdir(join(unpacking, 'server'), { recursive: true });
+            await writeFile(join(unpacking, 'server', 'index.js'), server);
+            await writeFile(join(unpacking, 'manifest.json'), JSON.stringify(manifest, null, 2));
+            await rm(folder, { recursive: true, force: true });
+            await rename(unpacking, folder);
+        } finally {
+            await rm(unpacking, { recursive: true, force: true });
+        }
+
+        return folder;
+    }
+
+    private async builtInEntry(builtIn: MachineBuiltIn): Promise<StoredExtension> {
+        const { manifest } = builtIn;
+        const folder = await this.builtInFolder(builtIn);
+
+        return {
+            manifest,
+            hash: `built-in-${basename(folder).slice(0, 12)}`,
+            enabled: !(await this.builtInsOff()).includes(manifest.id),
+            folder,
+            builtIn: true
+        };
     }
 
     private async writeJson(path: string, value: unknown): Promise<void> {
@@ -136,11 +212,11 @@ export class ExtensionStore {
     }
 
     private currentFile(id: string): string {
-        return join(this.root, id, 'current.json');
+        return join(this.root, id, EXTENSION_STORE.current);
     }
 
     private versionFolder(id: string, hash: string): string {
-        return join(this.root, id, 'versions', hash);
+        return join(this.root, id, EXTENSION_STORE.versions, hash);
     }
 
     private installedIds(): Promise<string[]> {
@@ -187,7 +263,9 @@ export class ExtensionStore {
     async list(): Promise<(StoredExtension | DamagedExtension)[]> {
         const [ids, links] = await Promise.all([this.installedIds(), this.links()]);
         const stored = await Promise.all(
-            [...new Set([...ids, ...Object.keys(links)])].map((id) => this.get(id).catch((e: unknown): DamagedExtension => ({ id, error: errorText(e) })))
+            [...new Set([...ids, ...Object.keys(links), ...this.builtIns.keys()])].map((id) =>
+                this.get(id).catch((e: unknown): DamagedExtension => ({ id, error: errorText(e) }))
+            )
         );
 
         return stored.filter((entry) => entry !== null);
@@ -203,6 +281,12 @@ export class ExtensionStore {
             return manifest === null
                 ? null
                 : { manifest, hash: `dev-${revision}`, enabled: !(await this.linksOff()).includes(id), folder: devFolder, devFolder, revision };
+        }
+
+        const builtIn = this.builtIns.get(id);
+
+        if (builtIn !== undefined) {
+            return this.builtInEntry(builtIn);
         }
 
         const current = await this.current(id);
@@ -235,6 +319,11 @@ export class ExtensionStore {
     async install(pack: string): Promise<StoredExtension> {
         const bytes = Buffer.from(pack, 'base64');
         const { manifest, files } = readPack(bytes);
+
+        if (this.builtIns.has(manifest.id)) {
+            throw new ExtensionPackError('built-in', `${manifest.id} comes with Ruimte, so it cannot be installed over`);
+        }
+
         const hash = createHash('sha256').update(bytes).digest('hex');
         const folder = this.versionFolder(manifest.id, hash);
 
@@ -278,6 +367,10 @@ export class ExtensionStore {
     /* `data/` and a dev link go with it: a person who removes an extension means all of it. */
     remove(id: string): Promise<void> {
         return this.changes.run(async () => {
+            if (this.builtIns.has(id)) {
+                throw new ExtensionPackError('built-in', `${id} comes with Ruimte. Turn it off instead`);
+            }
+
             const ids = await this.installedIds();
             const { [id]: _gone, ...links } = await this.links();
 
@@ -296,14 +389,19 @@ export class ExtensionStore {
     setEnabled(id: string, enabled: boolean): Promise<void> {
         return this.changes.run(async () => {
             const linked = (await this.links())[id] !== undefined;
-            const current = await this.current(id);
+            const builtIn = this.builtIns.has(id);
+            const current = builtIn ? null : await this.current(id);
 
-            if (current === null && !linked) {
+            if (current === null && !linked && !builtIn) {
                 throw new ExtensionPackError('extension-unknown', `No extension ${id} on this machine`);
             }
 
             if (linked) {
                 await this.writeLinksOff(id, !enabled);
+            } else if (builtIn) {
+                const off = (await this.builtInsOff()).filter((entry) => entry !== id);
+
+                await this.writeJson(join(this.root, BUILT_INS_OFF_FILE), enabled ? off : [...off, id]);
             }
 
             if (current !== null) {

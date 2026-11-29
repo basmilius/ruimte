@@ -159,7 +159,7 @@ export function daemonAreas(input: AreaInput, later: AreaLater): Area[] {
         drawingArea({ store: projects.drawings }),
         diagramArea({ store: projects.diagrams }),
         launchesArea({ store: launches.store, runner: launches.runner }),
-        machineSourcesArea({ sources: extensions.machineSources }),
+        machineSourcesArea({ sources: extensions.machineSources, folders: extensions.hostFolders }),
         databaseConnectionsLifecycle(databases.connections),
         templateArea({ store: templates.store }),
         databaseArea({ service: databases.service, connections: databases.connections, agents: databases.agents, sql: databases.sqlAnalysis }),

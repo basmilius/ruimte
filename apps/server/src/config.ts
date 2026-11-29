@@ -42,6 +42,8 @@ export interface ServerConfig {
     externalPort: number;
     // Started by the background service (`RUIMTE_SERVICE=1` in its definition), which starts it again when it exits.
     underService: boolean;
+    // `--host-role`: the quiet machine of a desktop app in machine mode `none` (`src/host-role.ts`).
+    hostRole: boolean;
     // `login` puts it on an account with a code; `join` signs it onto the account whoever started it names; `status` says how the running daemon is reached;
     // `service` installs, removes or reports the background service; `closed-lid` installs or removes the sudoers rule behind keep awake
     // with the lid closed; `notify` raises a notification; `voice` sets the key of Voice run by the daemon; `version` prints the version.
@@ -144,6 +146,7 @@ export function parseServerArgs(argv: string[], env: Record<string, string | und
             'lan-port': { type: 'string' },
             'no-lan': { type: 'boolean', default: false },
             'external-port': { type: 'string' },
+            'host-role': { type: 'boolean', default: false },
             node: { type: 'string' },
             json: { type: 'boolean', default: false },
             check: { type: 'boolean', default: false },
@@ -201,23 +204,27 @@ export function parseServerArgs(argv: string[], env: Record<string, string | und
         throw new Error(`Invalid --external-port: ${values['external-port']}`);
     }
 
+    const hostRole = values['host-role'];
+
+    // The host role reaches nobody but the app beside it, whatever else the flags or the environment say.
     return {
-        host: values.host,
+        host: hostRole ? DEFAULT_HOST : values.host,
         port,
         home: ruimteHome(env),
-        installHooks: !values['no-hooks'],
+        installHooks: !values['no-hooks'] && !hostRole,
         label: values.label ?? env.RUIMTE_LABEL ?? hostname(),
         priceFetch: !values['no-price-fetch'],
         modelFetch: !values['no-model-fetch'],
         stun: values['no-stun'] ? [] : values.stun.length > 0 ? values.stun : [DEFAULT_STUN_SERVER],
         directPorts: values['direct-ports'] === undefined ? null : parsePortRange(values['direct-ports']),
         directHostAddresses: values['direct-host-address'],
-        broker: parseBrokerOverride(values['no-broker'], values.broker ?? env.RUIMTE_BROKER_URL),
-        brokerAdvertise: parseBrokerUrl(values['broker-advertise'] ?? env.RUIMTE_BROKER_ADVERTISE_URL, '--broker-advertise'),
+        broker: hostRole ? { mode: 'off' } : parseBrokerOverride(values['no-broker'], values.broker ?? env.RUIMTE_BROKER_URL),
+        brokerAdvertise: hostRole ? null : parseBrokerUrl(values['broker-advertise'] ?? env.RUIMTE_BROKER_ADVERTISE_URL, '--broker-advertise'),
         lanPort,
-        lanDoorOff: values['no-lan'],
+        lanDoorOff: values['no-lan'] || hostRole,
         externalPort,
         underService: env.RUIMTE_SERVICE === '1',
+        hostRole,
         command,
         args: cli || service ? argv.slice(1) : positionals.slice(1),
         ...(values.node === undefined ? {} : { node: values.node }),

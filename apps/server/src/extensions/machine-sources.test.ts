@@ -45,7 +45,8 @@ interface World {
     describing: { signal: AbortSignal | null; answer: ReturnType<typeof Promise.withResolvers<MachineStartDescription>> | null };
 }
 
-async function world(): Promise<World> {
+/* `named` is the host role, on no account itself, whose new machine joins the account the app names with the start. */
+async function world({ named = false }: { named?: boolean } = {}): Promise<World> {
     const steps = new FakeMachineSteps();
     const heard: MachineCandidate[] = [];
     const approved: string[] = [];
@@ -94,7 +95,7 @@ async function world(): Promise<World> {
 
             return cwd === undefined ? folder : `${folder}/${cwd}`;
         },
-        account: async () => account,
+        joins: named ? { kind: 'named' } : { kind: 'own', account: async () => account },
         reach: () => reach
     });
 
@@ -294,6 +295,31 @@ describe('MachineSources', () => {
         await settled();
 
         expect(heard.at(-1)).toMatchObject({ state: 'failed', failure: 'The new machine answered with something Ruimte cannot read, so it is on no account.' });
+    });
+
+    test('in the host role joins the account the app named with the start, and covers that account in the yes', async () => {
+        const { sources, steps, heard } = await world({ named: true });
+
+        expect(await sources.start(TARGET)).toMatchObject({ state: 'failed', failure: 'Sign in to your account first, so the new machine has one to join.' });
+
+        const held = await sources.start(TARGET, undefined, ACCOUNT);
+
+        expect(held.held?.programs.at(-1)?.command).toBe(JOIN);
+
+        // A yes for one account is no yes for another.
+        expect((await sources.start(TARGET, held.held?.digest, 'account-2')).state).toBe('held');
+        sources.stop(TARGET);
+
+        await sources.start(TARGET, (await sources.start(TARGET, undefined, ACCOUNT)).held?.digest, ACCOUNT);
+        await settled();
+
+        expect(steps.ran.at(-1)?.args).toEqual(['exec', 'workbench', 'ruimte', 'join', ACCOUNT]);
+        expect(heard.at(-1)).toMatchObject({ state: 'joining', join: 'signed' });
+        await expect(sources.registration(TARGET, 'account-2')).rejects.toMatchObject({
+            code: 'other-account',
+            message: 'This start was approved for another account than the one you are signed in to. Start again.'
+        });
+        expect(await sources.registration(TARGET, ACCOUNT)).toEqual(REGISTRATION);
     });
 
     test('a start without a way in ends once its programs did, on no account', async () => {

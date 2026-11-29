@@ -10,6 +10,7 @@ import type { CanvasHost } from '../canvas/host.ts';
 import type { PendingPromptStore } from '../canvas/pending-prompts.ts';
 import type { ChatManager } from '../chat/chat-manager.ts';
 import type { Dispatcher } from '../dispatcher.ts';
+import type { MachineBuiltIn } from '../extensions/built-ins.ts';
 import type { Checkpoints } from '../git/checkpoints.ts';
 import type { Worktrees } from '../git/worktrees.ts';
 import type { EndChildrenWiring } from '../outbox/end-children.ts';
@@ -121,6 +122,10 @@ interface TestDaemonOptions {
     providers?: readonly ChatProvider[];
     /* Where the skills Ruimte ships are written; an empty disk in memory unless a test needs one that fails. */
     skillDisk?: SkillDisk;
+    /* The built-ins this daemon carries; none unless a test brings a fixture. */
+    builtIns?: readonly MachineBuiltIn[];
+    /* Runs it as the quiet machine of a desktop app in machine mode `none` (`--host-role`). */
+    hostRole?: boolean;
 }
 
 export async function bootTestDaemon(options: TestDaemonOptions): Promise<TestDaemon> {
@@ -160,9 +165,10 @@ export async function bootTestDaemon(options: TestDaemonOptions): Promise<TestDa
         ...(accounts ? { accounts: () => accounts } : {}),
         ...(remote ? { remote: { connections: () => remote.connections, reconnect: () => remote.reconnect } } : {}),
         ...(peer ? { peerNotify: () => peer.notify } : {}),
-        ...(options.skillDisk ? { skillDisk: options.skillDisk } : {})
+        ...(options.skillDisk ? { skillDisk: options.skillDisk } : {}),
+        ...(options.builtIns ? { builtIns: options.builtIns } : {})
     };
-    const wired = await wireDaemon({ runtime: testRuntime(home), launcher: 'standalone', seams, shutdown: async () => undefined });
+    const wired = await wireDaemon({ runtime: testRuntime(home, options.hostRole === true), launcher: 'standalone', seams, shutdown: async () => undefined });
     const { stores, agents, work, canvasHost: host, machine: machineBundle } = wired.bundles;
     const { sessions, chats, chatManager } = agents;
     const { fakes } = seams;

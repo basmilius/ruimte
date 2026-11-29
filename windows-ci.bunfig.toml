@@ -25,6 +25,7 @@ pathIgnorePatterns = [
     "apps/server/src/context/deliver-message.test.ts",
     "apps/server/src/extensions/extension-chat.test.ts",
     "apps/server/src/handlers/skill.test.ts",
+    "apps/server/src/host-role.test.ts",
     "apps/server/src/outbox/closed-project.test.ts",
     "apps/server/src/outbox/deliver-answer.test.ts",
     "apps/server/src/outbox/deliver-lost-work.test.ts",

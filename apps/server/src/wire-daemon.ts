@@ -7,6 +7,7 @@ import { ConnectedClients } from './clients/connected-clients.ts';
 import { removeRetiredFiles } from './disk/retired-files.ts';
 import { Dispatcher } from './dispatcher.ts';
 import { errorText } from './error-text.ts';
+import { hostRoleRefusal } from './host-role.ts';
 import { buildCatalog } from './mcp/catalog.ts';
 import { countUsages } from './stats/usage-stats.ts';
 import { noteActivity } from './telemetry/activity.ts';
@@ -87,7 +88,7 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
     let servedPort: number | null = null;
     provide('actions', createServerActions(AGENT_FEATURES));
     const catalog = buildCatalog(AGENT_TOOLKITS);
-    const extensions = provide('extensions', wireExtensions(home, seams, later));
+    const extensions = provide('extensions', wireExtensions({ home, hostRole: config.hostRole }, seams, later));
 
     const machineModel = seams.machine.model();
     const machine = provide('machine', await wireMachine(config, later));
@@ -286,6 +287,9 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
     });
     for (const area of areas) {
         area.handlers?.(dispatcher);
+    }
+    if (config.hostRole) {
+        dispatcher.refuse(hostRoleRefusal);
     }
 
     const clients = provide(

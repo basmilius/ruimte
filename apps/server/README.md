@@ -32,6 +32,17 @@ The `dev` script runs on port `4211` with `RUIMTE_HOME` from `RUIMTE_DEV_HOME` (
 | `--broker-advertise <url>` | the broker | The broker URL clients are told in `endpoint.info`, when they reach it under another name (`RUIMTE_BROKER_ADVERTISE_URL`). |
 | `--lan-port <port>` | `--port` plus 10 | The port of the door on the local network; `0` lets the system pick one. |
 | `--no-lan` | off | Keep the door on the local network closed, whatever the machine's setting says. |
+| `--host-role` | off | Run as the quiet machine of a desktop app in machine mode `none` (see "The host role"). |
+
+### The host role
+
+The desktop app in machine mode `none` starts a daemon with `--host-role`, as its own child, on port `4213` (`4214` from a checkout) with `RUIMTE_HOME` at `<userData>/host-machine`. It exists for the extensions that need a machine on this computer, and for nothing else:
+
+- It stays on loopback with the door on the local network and the broker off and installs no hooks, whatever the other flags or the environment say (`config.ts`). Nobody reaches it but a process with its local secret, which is the app.
+- It refuses every `project.*` request and `endpoint.signRegistration` with `host-role` and a plain reason, and `POST /machine/registration` and `/machine/link` with 409 (`src/host-role.ts`). So it opens no project and never goes on an account; `ruimte login` and `ruimte join` against it fail.
+- Its machine sources are asked about a folder the app picked, which `extension.machineFolder` names under a project id (`HostFolders`, in memory). A machine a start makes joins the account the app named with `extension.machineStart` (`account`), the only machine that reads that field.
+
+A dev link reaches it as it reaches any daemon: `RUIMTE_HOME="<userData>/host-machine" ruimte extension dev --port 4214` from the extension's folder, while the app runs it.
 
 `GET /health` answers `{ ok: true, version, build, service }`, where `service` says whether the daemon runs as the background service. `POST /hooks/<claude|codex|grok|copilot|antigravity>` takes a hook payload from an agent CLI; other kinds answer 404. Everything else goes over `/ws` in the frames of `packages/contracts`.
 
