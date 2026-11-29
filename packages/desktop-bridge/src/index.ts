@@ -16,6 +16,7 @@ export * from './window-controls.ts';
 export * from './database.ts';
 export * from './machine.ts';
 export * from './devcontainer.ts';
+export * from './host.ts';
 export * from './browser.ts';
 export * from './extensions.ts';
 export * from './bridge.ts';

@@ -4,6 +4,7 @@ import type { BrowserRouteBinding, BrowserRouteBlocked } from './browser.ts';
 import type { DatabaseSecretsBridge, OpenPathRequest, SavePathRequest } from './database.ts';
 import type { DevcontainerBridge } from './devcontainer.ts';
 import type { ExtensionsBridge } from './extensions.ts';
+import type { HostBridge } from './host.ts';
 import type { MachineModeBridge } from './machine.ts';
 import type { MenuSpec } from './menu.ts';
 import type { MicrophoneBridge } from './microphone.ts';
@@ -291,4 +292,6 @@ export interface DesktopBridge {
     machine?: MachineModeBridge;
     /* Only in machine mode `none`, on macOS and Linux. Without it the app offers no folder in a dev container. */
     devcontainers?: DevcontainerBridge;
+    /* Only in machine mode `none`: the quiet machine beside the app. Without it no extension's `server/` runs on this computer. */
+    host?: HostBridge;
 }

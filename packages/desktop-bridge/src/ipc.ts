@@ -5,6 +5,7 @@ import type { BrowserRouteBinding, BrowserRouteBlocked } from './browser.ts';
 import type { OpenPathRequest, SavePathRequest } from './database.ts';
 import type { DevcontainerStart } from './devcontainer.ts';
 import type { InstalledClientExtension } from './extensions.ts';
+import type { HostConnection } from './host.ts';
 import type { MachineStopPreview } from './machine.ts';
 import type { MenuSpec } from './menu.ts';
 import type { KeepAwakeRequest, SystemIdleState } from './power.ts';
@@ -117,6 +118,8 @@ export const IPC_INVOKE = {
     'devcontainer:stop': invoke<[id: string]>(),
     'devcontainer:registration': invoke<[id: string, accountId: string], unknown>(),
     'devcontainer:joined': invoke<[id: string]>(),
+    'host:connection': invoke<[], HostConnection | null>(),
+    'host:start': invoke<[], HostConnection>(),
     'pulsar:address-book': invoke<[], string>(),
     'pulsar:login-listen': invoke<[], { redirectUri: string }>(),
     'pulsar:login-callback': invoke<[], unknown>(),

@@ -3,7 +3,7 @@ import { Socket } from 'node:net';
 import { join, resolve } from 'node:path';
 import { createAppIpc, createPageKeys, createTheme, createWindows, type WindowOrigin, createWindowState, fileStorage, isExternalLink } from '@adecore/shell';
 import { splitAuxWindowKey } from '@ruimte/desktop-bridge';
-import { DEFAULT_PORT, DEV_PORT, devRuimteHome, ruimteHome as installedRuimteHome } from '@ruimte/service/runtime';
+import { DEFAULT_PORT, DEV_HOST_PORT, DEV_PORT, devRuimteHome, HOST_PORT, hostRuimteHome, ruimteHome as installedRuimteHome } from '@ruimte/service/runtime';
 import { answerAppRequest, createDesktopAppScheme } from './app-scheme';
 import { windowUrl } from './app-windows';
 import { installBrowserRoutes } from './browser-routes';
@@ -19,6 +19,7 @@ import { installDevcontainers } from './main/devcontainers';
 import { installDialogs } from './main/dialogs';
 import { ClientExtensions, installExtensions } from './main/extensions';
 import { installGuests, isBrowserGuest, isPreviewGuest, routePreviewLinks, sealPreviewSession } from './main/guests';
+import { installHost } from './main/host';
 import { desktopIpc } from './main/ipc';
 import { installLanguage } from './main/language';
 import { installLogin } from './main/login';
@@ -383,6 +384,15 @@ if (machineMode === 'none' && (process.platform === 'darwin' || process.platform
         send: (start) => windows.send('devcontainer:changed', start)
     });
 }
+// Without a machine of its own the app may still run its quiet one, for an extension that needs a machine here.
+const hostMachine =
+    machineMode === 'none'
+        ? installHost(ipc, {
+              port: Number(process.env.RUIMTE_HOST_PORT ?? (app.isPackaged ? HOST_PORT : DEV_HOST_PORT)),
+              home: hostRuimteHome(app.getPath('userData')),
+              repoRoot
+          })
+        : null;
 const login = installLogin(ipc);
 const usage = installUsage(ipc, { mode: machineMode, ruimteHome, signedIn: login.signedIn });
 if (localMachine && process.platform === 'darwin') {
@@ -479,7 +489,10 @@ if (!app.requestSingleInstanceLock()) {
         }
     });
 
-    app.on('will-quit', () => usage.quit());
+    app.on('will-quit', () => {
+        usage.quit();
+        hostMachine?.stop();
+    });
 
     void app.whenReady().then(async () => {
         menu.setStatic();
@@ -492,6 +505,8 @@ if (!app.requestSingleInstanceLock()) {
         browserRoutes = installBrowserRoutes(fromAppWindow, join(here, 'guest.cjs'));
         power.followPowerSource();
         followDisplays();
+        // Beside the windows, which reach it once it proved itself; one that does not come up leaves its extensions without a machine.
+        void hostMachine?.startIfNeeded().catch((e: unknown) => console.warn('The machine for extensions did not start:', e instanceof Error ? e.message : e));
         await startApp({
             localMachine,
             startMachine: () => machine.start(),
