@@ -202,6 +202,7 @@ export const EXTENSION_API_INVENTORY = {
     'server/call/files.watch': { permission: 'files.read' },
     'server/call/log.error': {},
     'server/call/log.info': {},
+    'server/call/machine.linuxRuntime': { permission: 'machines.provide' },
     'server/call/machine.run': {},
     'server/call/onEvent': { stops: true },
     'server/call/problems.clear': { permission: 'problems.provide' },

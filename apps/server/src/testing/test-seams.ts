@@ -217,6 +217,14 @@ export function testSeams(choices: TestSeamChoices, overrides: Partial<DaemonSea
         builtIns: [],
         developmentExtensions: [],
         machineSteps: machineSteps.run,
+        // A folder no test reads, behind a step `FakeMachineSteps` runs like any other.
+        linuxRuntimes: () => ({
+            describe: async (arch) => ({
+                version: '0.0.0-test',
+                folder: `/ruimte-test/linux-${arch}`,
+                step: { title: 'Get Ruimte for Linux', spawn: { command: 'ruimte-test-linux-runtime', args: [arch] } }
+            })
+        }),
         remote: { connections: (real) => real, reconnect: (real) => real },
         peerNotify: (real) => real,
         observers: {

@@ -5,14 +5,15 @@ import { DEV_PORT, devRuimteHome } from '@ruimte/service/runtime';
 import { oneAtATime, watchAndBuild } from '../src/cli/extension.ts';
 import { askLocalDaemon, homeSecret } from '../src/cli/local-daemon.ts';
 import { buildExtension } from '../src/extensions/pack.ts';
-import { DEVELOPMENT_EXTENSION_FOLDERS, LINKED_EXTENSION_FOLDERS } from '../src/extensions/provenance.ts';
+import { BUILT_IN_EXTENSION_FOLDERS, DEVELOPMENT_EXTENSION_FOLDERS } from '../src/extensions/provenance.ts';
 
 /*
  * Puts Ruimte's development extensions into the development daemon, as `ruimte extension dev` would one by one: each is
  * built into its own `dist` and linked over the daemon's link route, and built and linked again on a save. Only
  * `scripts/dev.ts` starts this, so an installed Ruimte and a build never meet them. A link stays when `bun dev` ends,
- * since the development home is theirs alone; a folder added while it runs is linked at the next start. The extensions
- * of `LINKED_EXTENSION_FOLDERS` come along the same way, as a link of their author.
+ * since the development home is theirs alone; a folder added while it runs is linked at the next start. The built-ins
+ * of the machine (`BUILT_IN_EXTENSION_FOLDERS`) come along the same way, as a link of their author, which wins over the
+ * bundle the daemon carries, so a save in one loads it again.
  */
 
 // Off until a person turns them on in Settings: they break on purpose.
@@ -48,7 +49,7 @@ export function developmentExtensions(repository: string): DevelopmentExtension[
 
 /* The extensions that are linked without being a development extension, where their folder has a manifest. */
 export function linkedExtensions(repository: string): DevelopmentExtension[] {
-    return LINKED_EXTENSION_FOLDERS.filter((path) => existsSync(join(repository, path, 'manifest.json'))).map((path) => ({ path, startsOff: false }));
+    return BUILT_IN_EXTENSION_FOLDERS.filter((path) => existsSync(join(repository, path, 'manifest.json'))).map((path) => ({ path, startsOff: false }));
 }
 
 export interface DevLinkDeps {
@@ -155,7 +156,7 @@ if (import.meta.main) {
         failed: (path, e) => console.error(`${path} is not loaded: ${e instanceof Error ? e.message : String(e)}`)
     });
     console.log(
-        `Linked the development extensions of ${DEVELOPMENT_EXTENSION_FOLDERS.join(' and ')}, and ${LINKED_EXTENSION_FOLDERS.join(' and ')}. A save builds and loads one again.`
+        `Linked the development extensions of ${DEVELOPMENT_EXTENSION_FOLDERS.join(' and ')}, and the built-ins ${BUILT_IN_EXTENSION_FOLDERS.join(' and ')}. A save builds and loads one again.`
     );
     await new Promise(() => undefined);
 }

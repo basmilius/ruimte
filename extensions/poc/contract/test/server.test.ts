@@ -18,7 +18,12 @@ serverContract(async (permissions, { provenance, ...manifest } = {}) => {
             'chats.list': () => [{ id: 'chat-1', provider: 'claude', status: 'idle', model: null, cwd: '/work' }],
             'chats.read': () => 'The thread',
             'terminals.read': () => 'The screen',
-            'machine.run': { 'launch.start': ({ launch }) => ({ id: launch, name: launch }) }
+            'machine.run': { 'launch.start': ({ launch }) => ({ id: launch, name: launch }) },
+            'machine.linuxRuntime': ({ arch = 'arm64' }) => ({
+                version: '1.0.0',
+                folder: `/runtimes/linux-${arch}`,
+                step: { title: 'Get Ruimte for Linux', spawn: { command: 'ruimte', args: ['linux-runtime', arch] } }
+            })
         }
     });
     const terminal = (id: string) => server.terminals.find((candidate) => candidate.id === id);

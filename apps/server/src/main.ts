@@ -39,6 +39,22 @@ if (arguments_[0] === 'visual-render') {
     const { runRenderChild } = await import('./visuals/render-child.ts');
     process.exit(await runRenderChild());
 }
+if (arguments_[0] === 'linux-runtime') {
+    const { runLinuxRuntime } = await import('./cli/linux-runtime.ts');
+    process.exit(
+        await runLinuxRuntime(arguments_.slice(1), {
+            fetch,
+            untar: async (archive, into) => {
+                // `tar` is on macOS, Linux and Windows 10 and later alike.
+                const code = await Bun.spawn(['tar', '-xzf', archive, '-C', into], { stdio: ['ignore', 'inherit', 'inherit'] }).exited;
+                if (code !== 0) {
+                    throw new Error(`tar could not unpack ${archive}`);
+                }
+            },
+            line: (text) => console.log(text)
+        })
+    );
+}
 
 const config = parseServerArgs(arguments_);
 

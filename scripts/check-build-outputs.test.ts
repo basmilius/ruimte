@@ -16,12 +16,17 @@ describe('what a build may not hold of a development extension', () => {
         expect(needles.every((needle) => needle.text.length > 4)).toBe(true);
     });
 
-    test('is the id and the folder of an extension the dev launch links beside them too, and of none that ships', () => {
+    test('is none of what ships, the built-ins of the machine the dev launch links beside them among it', () => {
         const needles = needlesOf(join(import.meta.dir, '..'));
 
-        expect(needles).toContainEqual({ text: 'ruimte.devcontainers', whole: true });
-        expect(needles).toContainEqual({ text: 'extensions/devcontainers/', whole: false });
-        expect(needles.map((needle) => needle.text).filter((text) => /pets|limits|umbra/.test(text))).toEqual([]);
+        expect(needles.map((needle) => needle.text).filter((text) => /pets|limits|umbra|devcontainers/.test(text))).toEqual([]);
+        expect(needles).toContainEqual({ text: 'dev.harbor', whole: true });
+    });
+
+    test('refuses a built-in of the machine that lies among the development extensions', () => {
+        expect(() => needlesOf(join(import.meta.dir, '..'), ['extensions/dev/harbor'])).toThrow(
+            'A built-in of the machine lies among the development extensions'
+        );
     });
 
     test('is found as an id of its own and as a path, also in a binary', () => {

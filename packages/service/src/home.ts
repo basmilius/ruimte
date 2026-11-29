@@ -51,7 +51,8 @@ export const EXTENSION_STORE = {
     current: 'current.json',
     versions: 'versions',
     links: 'dev-links.json',
-    linksOff: 'dev-links-off.json'
+    linksOff: 'dev-links-off.json',
+    builtInsOff: 'built-ins-off.json'
 } as const;
 
 /* The shots computer use takes, under its helper's folder. */

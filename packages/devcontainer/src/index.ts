@@ -1,8 +1,8 @@
 /*
  * What starts a machine of Ruimte in the dev container of a project folder: reading its devcontainer.json, the names of
  * what a start makes, and the programs of the start. It describes and runs nothing, and uses no API of Node, Bun or a
- * page: whoever reads the files and runs the programs hands them in. The Dev Containers extension describes a start for
- * a machine to run, and the desktop app without a machine of its own runs the same one itself.
+ * page: whoever reads the files and runs the programs hands them in. The Dev Containers extension describes a start with
+ * it for a machine to run.
  */
 export {
     DEVCONTAINER_FILES,
@@ -15,7 +15,7 @@ export {
 } from './devcontainer.ts';
 export { parseJsonc } from './jsonc.ts';
 export { namesOf, sha256, type ContainerNames } from './names.ts';
-export { checkoutOrigin, linuxArchOf, type LinuxArch, type MachineOrigin } from './origin.ts';
+export type { MachineOrigin } from './origin.ts';
 export {
     describeDevcontainer,
     findDevcontainer,

@@ -214,7 +214,7 @@ var EXTENSION_PROVIDER_POINTS = {
   terminalProfiles: { define: "defineTerminalProfile", permission: "terminals.profiles", proposed: true },
   launchSources: { define: "defineLaunchSource", permission: "launches.provide", proposed: true },
   problemSources: { define: "defineProblemSource", permission: "problems.provide", proposed: true },
-  machineSources: { define: "defineMachineSource", permission: "machines.provide", proposed: true },
+  machineSources: { define: "defineMachineSource", permission: "machines.provide", proposed: false },
   notificationChannels: { define: "defineNotificationChannel", permission: "notifications.provide", proposed: true },
   uiSources: { define: "defineUiSource", permission: "ui.provide", proposed: true },
   references: { define: "defineReference", permission: "composer.provide", proposed: true },
@@ -247,6 +247,26 @@ function editorDecorationsOf(answer) {
     }
   }
   return marks;
+}
+var MAX_SETTINGS_TABS = 8;
+function settingsTabsProblem(tabs) {
+  if (!Array.isArray(tabs) || tabs.length === 0 || tabs.length > MAX_SETTINGS_TABS) {
+    return `tabs holds 1 to ${MAX_SETTINGS_TABS} tabs`;
+  }
+  const ids = new Set;
+  for (const tab of tabs) {
+    if (typeof tab?.id !== "string" || tab.id === "" || typeof tab.label !== "string" || tab.label === "") {
+      return "each tab has an id and a label";
+    }
+    if (ids.has(tab.id)) {
+      return `the tab ${tab.id} is there twice`;
+    }
+    ids.add(tab.id);
+    if ([tab.fields, tab.groups, tab.component].filter((part) => part !== undefined).length !== 1) {
+      return `the tab ${tab.id} holds one of fields, groups and component`;
+    }
+  }
+  return null;
 }
 var MAX_LANGUAGE_GRAMMAR_BYTES = 512 * 1024;
 function names(value) {
@@ -302,7 +322,8 @@ function providerPointOf(define) {
 }
 function proposedPartsOf(manifest) {
   const provided = Object.keys(manifest.provides ?? {}).filter((kind) => pointOf(kind)?.proposed === true);
-  return [...new Set([...manifest.proposed ?? [], ...provided])];
+  const named = (manifest.proposed ?? []).filter((kind) => pointOf(kind)?.proposed !== false && EXTENSION_CLIENT_POINTS[kind]?.proposed !== false);
+  return [...new Set([...named, ...provided])];
 }
 function allowsProposed(provenance) {
   return provenance === "dev-link" || provenance === "development" || provenance === "built-in";
@@ -6807,7 +6828,8 @@ var EXTENSION_CLIENT_PERMISSIONS = {
 };
 var EXTENSION_SERVER_PERMISSIONS = {
   "problems.report": "problems.provide",
-  "problems.clear": "problems.provide"
+  "problems.clear": "problems.provide",
+  "machine.linuxRuntime": "machines.provide"
 };
 function extensionCallPermission(call) {
   for (const table of [EXTENSION_CLIENT_PERMISSIONS, EXTENSION_SERVER_PERMISSIONS]) {
@@ -7105,7 +7127,8 @@ function createServerApi(options) {
     machine: {
       platform: options.platform,
       dataFolder: options.dataFolder,
-      run: (project, action, input) => typed("action", [project.id, action, input ?? {}])
+      run: (project, action, input) => typed("action", [project.id, action, input ?? {}]),
+      linuxRuntime: (wanted = {}) => typed("machine.linuxRuntime", [wanted])
     },
     defineLanguageServer: async (languageServer) => mapResult(await ask("languages.add", [languageServer]), () => {
       return;
@@ -7542,6 +7565,7 @@ var MachineCandidateDescriptionSchema = object({
 var MachineStartDescriptionSchema = object({
   steps: array(object({ title: string2().trim().min(1).max(200), spawn: SpawnDescriptionSchema })).min(1).max(MAX_MACHINE_STEPS),
   inside: SpawnDescriptionSchema.optional(),
+  folder: string2().min(1).max(1024).optional(),
   fingerprint: string2().min(1).max(256)
 });
 function candidatesListed(answer, refused) {
@@ -9147,7 +9171,8 @@ function settingDefault(host, of, key) {
       continue;
     }
     const settings = definition;
-    const field = (settings.fields ?? settings.groups?.flatMap((group) => group.fields) ?? []).find((each) => each.key === key);
+    const pages = [settings, ...settings.tabs ?? []];
+    const field = pages.flatMap((page) => page.fields ?? page.groups?.flatMap((group) => group.fields) ?? []).find((each) => each.key === key);
     if (field !== undefined) {
       return field.default;
     }
@@ -9323,7 +9348,17 @@ function clientApi(host) {
     },
     defineCommand: (command) => host.record("command", command),
     defineExtensionSettings(settings) {
-      if (settings.fields === undefined && settings.groups === undefined) {
+      if (settings.tabs !== undefined) {
+        const problem = settingsTabsProblem(settings.tabs);
+        if (problem !== null) {
+          throw new TypeError(`defineExtensionSettings ${host.id}: ${problem}`);
+        }
+        for (const tab of settings.tabs) {
+          if ("component" in tab) {
+            assertLazy(tab, `defineExtensionSettings ${host.id}, tab ${tab.id}`);
+          }
+        }
+      } else if (settings.fields === undefined && settings.groups === undefined) {
         assertLazy(settings, `defineExtensionSettings ${host.id}`);
       }
       const { section } = settings;

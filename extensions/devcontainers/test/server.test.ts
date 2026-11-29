@@ -1,10 +1,13 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { namesOf } from '@ruimte/devcontainer';
-import { createTestServer } from '@ruimte/extension/testing';
+import { createTestServer, refusal } from '@ruimte/extension/testing';
 
-const CHECKOUT = '/src/ruimte';
-const ARCH = process.arch === 'x64' ? 'x64' : 'arm64';
-const BUILT = `${CHECKOUT}/apps/server/dist/linux-${ARCH}`;
+const BUILT = '/runtimes/linux-arm64/package/bin';
+const RUNTIME = {
+    version: '1.0.0',
+    folder: BUILT,
+    step: { title: 'Get Ruimte for Linux 1.0.0 from npm, unless it is here already', spawn: { command: 'ruimte', args: ['linux-runtime'] } }
+};
 const PROJECT = { id: 'project-1', name: 'Shop', folder: '/work/shop' };
 const FILE = '.devcontainer/devcontainer.json';
 const IMAGE = ['// The shop', '{', '    "name": "Shop container",', '    "image": "node:22",', '    "customizations": {},', '}'].join('\n');
@@ -20,23 +23,8 @@ const DOCKERFILE = {
     '.devcontainer/Dockerfile': 'FROM node:22\n'
 };
 
-let checkoutBefore: string | undefined;
-
-beforeEach(() => {
-    checkoutBefore = process.env.RUIMTE_DEV_CHECKOUT;
-    process.env.RUIMTE_DEV_CHECKOUT = CHECKOUT;
-});
-
-afterEach(() => {
-    if (checkoutBefore === undefined) {
-        delete process.env.RUIMTE_DEV_CHECKOUT;
-    } else {
-        process.env.RUIMTE_DEV_CHECKOUT = checkoutBefore;
-    }
-});
-
-async function sourceOf(files: Record<string, string>, project = PROJECT) {
-    const server = await createTestServer({ files, project });
+async function sourceOf(files: Record<string, string>, project = PROJECT, runtime: () => typeof RUNTIME = () => RUNTIME) {
+    const server = await createTestServer({ files, project, answers: { 'machine.linuxRuntime': runtime } });
 
     return { server, source: server.machineSource('devcontainer') };
 }
@@ -111,7 +99,7 @@ describe('Dev Containers on the machine', () => {
         expect(reports).toEqual([`Reading ${FILE}`, ignored]);
         expect(server.logs).toContain(ignored);
         expect(start.steps.map((step) => step.title)).toEqual([
-            'Build Ruimte for Linux from this checkout',
+            'Get Ruimte for Linux 1.0.0 from npm, unless it is here already',
             'Pull node:22, unless it is here already',
             `Create the container ${container}, unless it is there as described`,
             'Start the container',
@@ -123,7 +111,7 @@ describe('Dev Containers on the machine', () => {
         const [build, pull, create, run, prepare, check, machine] = start.steps.map((step) => step.spawn);
         const madeFrom = create?.args?.[3] ?? '';
 
-        expect(build).toEqual({ command: 'bun', args: [`${CHECKOUT}/apps/server/scripts/compile.ts`, '--target', `linux-${ARCH}`] });
+        expect(build).toEqual({ command: 'ruimte', args: ['linux-runtime'] });
         expect(pull).toEqual({ command: 'sh', args: ['-c', expect.stringContaining('docker pull "$0"'), 'node:22'] });
         expect(madeFrom).toMatch(/^[0-9a-f]{32}$/);
         expect(create).toEqual({
@@ -193,9 +181,10 @@ describe('Dev Containers on the machine', () => {
             ]
         });
         expect(start.inside).toEqual({ command: 'docker', args: ['exec', container] });
+        expect(start.folder).toBe('/workspaces/shop');
         expect(start.fingerprint).toMatch(/^[0-9a-f]{64}$/);
-        // It described and ran nothing: all it asked the machine was to read the file.
-        expect(new Set(server.asked.map((ask) => ask.method))).toEqual(new Set(['files.readText']));
+        // It described and ran nothing: all it asked the machine was to read the file and where Ruimte for Linux comes from.
+        expect(new Set(server.asked.map((ask) => ask.method))).toEqual(new Set(['files.readText', 'machine.linuxRuntime']));
     });
 
     test('describes the start of a Dockerfile: the build, the user, and the command that runs once per container', async () => {
@@ -291,17 +280,18 @@ describe('Dev Containers on the machine', () => {
         expect(binds).toEqual(['type=bind,source=/work/shop,target=/workspaces/shop', `type=bind,source=${BUILT},target=/opt/ruimte,readonly`]);
     });
 
-    test('starts nothing in a Ruimte that has no build for Linux to put in a container', async () => {
-        delete process.env.RUIMTE_DEV_CHECKOUT;
+    test('starts nothing in a Ruimte that has no build for Linux to put in a container, and says why', async () => {
+        const reason = 'Ruimte 0.39.0 has no Ruimte for Linux on npm, so it cannot put a machine in a container. Update Ruimte and try again.';
+        const { source } = await sourceOf({ [FILE]: IMAGE }, PROJECT, () => {
+            throw refusal('unavailable', reason);
+        });
 
-        const { source } = await sourceOf({ [FILE]: IMAGE });
-
-        await expect(source.start('devcontainer')).rejects.toThrow('This Ruimte has no build for Linux to put in a container yet');
+        await expect(source.start('devcontainer')).rejects.toThrow(reason);
     });
 
-    test('does not load as an extension a person installed, where a proposed part does not work', async () => {
-        await expect(createTestServer({ provenance: 'installed' })).rejects.toThrow(
-            'This extension uses a part of Ruimte that is not final yet (machineSources)'
-        );
+    test('runs as an extension a person installed, since it uses no proposed part', async () => {
+        const server = await createTestServer({ provenance: 'installed', files: { [FILE]: IMAGE }, project: PROJECT });
+
+        expect((await server.machineSource('devcontainer').list()).map((place) => place.title)).toEqual(['Shop container']);
     });
 });

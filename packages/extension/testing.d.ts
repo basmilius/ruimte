@@ -25,6 +25,8 @@ import type {
     FileProblems,
     Json,
     LaunchDescription,
+    LinuxArch,
+    LinuxRuntime,
     MachineCandidate,
     MachineStart,
     MachineActionName,
@@ -330,6 +332,8 @@ export interface TestServerAnswers {
     'chats.send'?(chatId: string, text: string): Answer<void>;
     'terminals.read'?(terminal: NodeRef): Answer<string>;
     'machine.run'?: { [Name in MachineActionName]?: (input: MachineInput<Name>, project: ProjectRef) => Answer<MachineOutput<Name>> };
+    /** What `machine.linuxRuntime` answers, with `arch` as `server/` gave it. */
+    'machine.linuxRuntime'?(options: { arch?: LinuxArch }): Answer<LinuxRuntime>;
 }
 
 /** A terminal of the machine of a test. */
@@ -387,6 +391,7 @@ export interface TestAsk {
         | 'problems.report'
         | 'problems.clear'
         | 'machine.run'
+        | 'machine.linuxRuntime'
         | 'defineLanguageServer';
     args: Json[];
     result: Result<unknown>;

@@ -116,6 +116,15 @@ clientContract(async (permissions, seed = {}) => {
         focused: () => [...host.focused],
         // An extension under test is never one Ruimte ships, which alone gets a section of its own.
         settingsSections: () => [],
+        settingsTabs: () =>
+            host.definitions.flatMap(({ kind, definition }) =>
+                kind === 'settings'
+                    ? ((definition.tabs ?? []) as client.SettingsTab[]).map((tab) => ({
+                          label: tab.label,
+                          fields: ('fields' in tab ? tab.fields : 'groups' in tab ? tab.groups.flatMap((group) => group.fields) : []).map((each) => each.label)
+                      }))
+                    : []
+            ),
         projectSettings: () => host.definitions.flatMap(({ kind, definition }) => (kind === 'projectSettings' ? [definition.title ?? NAME] : [])),
         languageOf: (path) => host.languageOf(path),
         openEditor: async (path) => {

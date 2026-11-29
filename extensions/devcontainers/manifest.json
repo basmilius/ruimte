@@ -13,6 +13,5 @@
     },
     "provides": {
         "machineSources": ["devcontainer"]
-    },
-    "proposed": ["machineSources"]
+    }
 }

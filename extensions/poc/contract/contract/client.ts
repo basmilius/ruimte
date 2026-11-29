@@ -116,6 +116,8 @@ export interface ClientWorld {
     focused(): string[];
     /* The sections of their own this extension has in the settings navigation. */
     settingsSections(): string[];
+    /* The tabs of this extension's page under Settings, Extensions, each with the labels of the fields Ruimte draws in it. */
+    settingsTabs(): { label: string; fields: string[] }[];
     /* The title of the section this extension has in the settings of the project in front, if it has one. */
     projectSettings(): string[];
     /* The language of this extension a file is colored in, by its path, or null for a file none of its languages covers. */
@@ -891,6 +893,44 @@ export function clientContract(open: OpenClientWorld): void {
                     section: { group: 'elsewhere' as 'ai', label: 'a', description: 'b' }
                 })
             ).toThrow(TypeError);
+        });
+
+        test('gives the settings page of an extension tabs of fields and of its own component, and refuses tabs that do not hold together', async () => {
+            const world = await open({});
+            const { api } = world;
+            const field = (key: string, label: string) => ({ key, type: 'boolean' as const, label, default: false });
+
+            expect(() => api.defineExtensionSettings({ tabs: [] })).toThrow(TypeError);
+            expect(() =>
+                api.defineExtensionSettings({
+                    tabs: [
+                        { id: 'one', label: 'One', fields: [field('a', 'A')] },
+                        { id: 'one', label: 'Again', fields: [field('b', 'B')] }
+                    ]
+                })
+            ).toThrow('the tab one is there twice');
+            expect(() =>
+                api.defineExtensionSettings({
+                    tabs: [{ id: 'both', label: 'Both', fields: [field('a', 'A')], component: async () => ({ default: () => null }) } as never]
+                })
+            ).toThrow('the tab both holds one of fields, groups and component');
+            expect(world.settingsTabs()).toEqual([]);
+
+            api.defineExtensionSettings({
+                tabs: [
+                    { id: 'general', label: 'General', fields: [field('mine', 'Only mine')] },
+                    { id: 'order', label: 'Order', groups: [{ title: 'Sort', fields: [field('newest', 'Newest first')] }] },
+                    { id: 'account', label: 'Account', component: async () => ({ default: () => null }) }
+                ]
+            });
+
+            expect(world.settingsTabs()).toEqual([
+                { label: 'General', fields: ['Only mine'] },
+                { label: 'Order', fields: ['Newest first'] },
+                { label: 'Account', fields: [] }
+            ]);
+            // A tab is no section of the navigation, which stays for the extensions Ruimte ships.
+            expect(world.settingsSections()).toEqual([]);
         });
 
         test("puts a section in a project's settings, whose field a surface reads for the project in front", async () => {

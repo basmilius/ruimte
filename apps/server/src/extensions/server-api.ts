@@ -190,7 +190,8 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
             platform: options.platform,
             dataFolder: options.dataFolder,
             run: <Name extends PublicServer.MachineActionName>(project: Ref, action: Name, input: PublicServer.MachineInput<Name>) =>
-                typed<PublicServer.MachineOutput<Name>>('action', [project.id, action, input ?? {}])
+                typed<PublicServer.MachineOutput<Name>>('action', [project.id, action, input ?? {}]),
+            linuxRuntime: (wanted: { arch?: PublicServer.LinuxArch } = {}) => typed<PublicServer.LinuxRuntime>('machine.linuxRuntime', [wanted])
         },
         defineLanguageServer: async (languageServer: object) => mapResult(await ask('languages.add', [languageServer]), () => undefined),
         agents: {

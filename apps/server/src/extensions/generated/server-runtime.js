@@ -97,7 +97,7 @@ var EXTENSION_PROVIDER_POINTS = {
   terminalProfiles: { define: "defineTerminalProfile", permission: "terminals.profiles", proposed: true },
   launchSources: { define: "defineLaunchSource", permission: "launches.provide", proposed: true },
   problemSources: { define: "defineProblemSource", permission: "problems.provide", proposed: true },
-  machineSources: { define: "defineMachineSource", permission: "machines.provide", proposed: true },
+  machineSources: { define: "defineMachineSource", permission: "machines.provide", proposed: false },
   notificationChannels: { define: "defineNotificationChannel", permission: "notifications.provide", proposed: true },
   uiSources: { define: "defineUiSource", permission: "ui.provide", proposed: true },
   references: { define: "defineReference", permission: "composer.provide", proposed: true },
@@ -225,7 +225,8 @@ function createServerApi(options) {
     machine: {
       platform: options.platform,
       dataFolder: options.dataFolder,
-      run: (project, action, input) => typed("action", [project.id, action, input ?? {}])
+      run: (project, action, input) => typed("action", [project.id, action, input ?? {}]),
+      linuxRuntime: (wanted = {}) => typed("machine.linuxRuntime", [wanted])
     },
     defineLanguageServer: async (languageServer) => mapResult(await ask("languages.add", [languageServer]), () => {
       return;

@@ -208,11 +208,22 @@ export interface SettingsSection {
 }
 
 /**
- * Your own component, or `fields` (one card) or `groups` (a card per group) that Ruimte draws. One call takes one of the three:
- * with `fields` or `groups` beside it, `component` is left out. Read a field with `useSetting`; keys are unique across groups.
+ * A tab of your page under Settings, Extensions, as Ruimte's own pages have them: `fields` (one card) or `groups` (a card per
+ * group) that Ruimte draws, or your own `component`.
+ */
+export type SettingsTab = { id: string; label: string } & ({ fields: SettingField[] } | { groups: SettingGroup[] } | { component: LazyComponent });
+
+/**
+ * Your own component, or `fields` (one card) or `groups` (a card per group) that Ruimte draws, or `tabs` of either, at most
+ * eight with ids of their own. One call takes one of the four: with `fields`, `groups` or `tabs` beside it, `component` is
+ * left out. Read a field with `useSetting`; keys are unique across groups and tabs.
  */
 export function defineExtensionSettings(
-    settings: { component: LazyComponent; keywords?: string[]; section?: SettingsSection } | { fields: SettingField[] } | { groups: SettingGroup[] }
+    settings:
+        | { component: LazyComponent; keywords?: string[]; section?: SettingsSection }
+        | { fields: SettingField[] }
+        | { groups: SettingGroup[] }
+        | { tabs: SettingsTab[] }
 ): void;
 export function useSetting<Value extends boolean | string>(key: string): Value;
 

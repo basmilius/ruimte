@@ -115,7 +115,8 @@ export const EXTENSION_CALLS_WITHOUT_PERMISSION: readonly string[] = [
  */
 export const EXTENSION_SERVER_PERMISSIONS: Readonly<Record<string, string>> = {
     'problems.report': 'problems.provide',
-    'problems.clear': 'problems.provide'
+    'problems.clear': 'problems.provide',
+    'machine.linuxRuntime': 'machines.provide'
 };
 
 export function extensionCallPermission(call: string): string | null {

@@ -110,7 +110,7 @@ describe('Harbor on the machine', () => {
 
     test('does not load as an extension a person installed, where a proposed part does not work', async () => {
         await expect(createTestServer<HarborServer>({ provenance: 'installed' })).rejects.toThrow(
-            'This extension uses a part of Ruimte that is not final yet (terminalProfiles, launchSources, machineSources, projectSettings). It works while its author develops it, and an installed extension cannot use it.'
+            'This extension uses a part of Ruimte that is not final yet (terminalProfiles, launchSources, projectSettings). It works while its author develops it, and an installed extension cannot use it.'
         );
     });
 

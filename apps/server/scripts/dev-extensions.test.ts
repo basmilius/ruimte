@@ -129,7 +129,7 @@ describe('the development extensions the dev launch links', () => {
         expect(world.linked).toEqual([{ folder: join(repository, 'extensions/dev/trackline', 'dist'), startsOff: false }]);
     });
 
-    test('have the extension that is a product of its own beside them, linked and built again for a save in its own folder', async () => {
+    test('have the built-ins of the machine beside them, linked and built again for a save in their own folder', async () => {
         const repository = repositoryWith('products', ['extensions/dev/harbor', 'extensions/devcontainers', 'extensions/pets']);
         const world = worldOf(repository);
         const product = join(repository, 'extensions/devcontainers');

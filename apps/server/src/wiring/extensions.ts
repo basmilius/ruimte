@@ -5,6 +5,7 @@ import { errorText } from '../error-text.ts';
 import { ExtensionAgentProviders } from '../extensions/agent-providers.ts';
 import { extensionChatStarter } from '../extensions/extension-chat.ts';
 import { ExtensionHost, type ExtensionAsks, type ExtensionFilesPort, type ExtensionProject, type ExtensionTerminalPort } from '../extensions/extension-host.ts';
+import { linuxArchOf } from '../extensions/linux-runtime.ts';
 import { runMachineAction, outputOf } from '../extensions/machine-actions.ts';
 import { MachineSources, reachEnv } from '../extensions/machine-sources.ts';
 import { NotificationChannels } from '../extensions/notification-channels.ts';
@@ -81,7 +82,7 @@ type ExtensionsLater = Later<
 >;
 
 /* What the extensions take from the seams: the built-ins, where the development extensions live, and what runs the programs of a machine start. */
-type ExtensionSeams = Pick<DaemonSeams, 'builtIns' | 'developmentExtensions' | 'machineSteps' | 'env'>;
+type ExtensionSeams = Pick<DaemonSeams, 'builtIns' | 'developmentExtensions' | 'machineSteps' | 'linuxRuntimes' | 'env'>;
 
 /*
  * The extension host with everything it asks of the machine, built before the machine is up: each
@@ -89,6 +90,9 @@ type ExtensionSeams = Pick<DaemonSeams, 'builtIns' | 'developmentExtensions' | '
  */
 export function wireExtensions({ home, hostRole }: { home: string; hostRole: boolean }, seams: ExtensionSeams, later: ExtensionsLater): ExtensionsBundle {
     const index = () => later.projects().store.index;
+    const linuxRuntimes = seams.linuxRuntimes(home);
+    // A machine in the host role opens no project, so its machine sources are asked about the folders the app picked.
+    const hostFolders = hostRole ? new HostFolders() : null;
     const readChat = async (chatId: string): Promise<string> =>
         (await later.agents().context.answerSource('extension', { id: chatId, kind: 'chat', title: chatId }, null, null)).text ?? '';
     const folderOfProject = (projectId: string): string => {
@@ -106,7 +110,8 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
             await later.agents().chats.send(chatId, text);
         },
         'chats.list': async () => (await later.agents().chats.list()).map(extensionChatOf),
-        'chats.read': readChat
+        'chats.read': readChat,
+        'machine.linuxRuntime': async (wanted: unknown) => linuxRuntimes.describe(linuxArchOf(wanted))
     };
     const startChat = (...args: Parameters<ReturnType<typeof extensionChatStarter>>) =>
         extensionChatStarter({
@@ -172,7 +177,8 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
     let files: ExtensionFilesPort | null = null;
     const projectFiles = (): ExtensionFilesPort => {
         files ??= extensionProjectFiles({
-            folderOf: (projectId) => index().folderOf(projectId),
+            // A machine source on the quiet machine reads the folder the app picked, which is no project there.
+            folderOf: (projectId) => hostFolders?.get(projectId)?.folder ?? index().folderOf(projectId),
             machineHome: later.machine().machineHome,
             watcher: later.git().folders
         });
@@ -230,8 +236,6 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
         projectOf: async (projectId) => (index().folderOf(projectId) === null ? null : projectOf(projectId)),
         changed: (projectId) => later.launches().store.sourcesChanged(projectId)
     });
-    // A machine in the host role opens no project, so its machine sources are asked about the folders the app picked.
-    const hostFolders = hostRole ? new HostFolders() : null;
     const machineSources = new MachineSources({
         host: {
             list: (project) => host.machineSources(project),
@@ -254,11 +258,15 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
         env: seams.env,
         cwdOf: async (folder, cwd) => (cwd === undefined ? folder : insideProject(folder, cwd, worktreePaths)),
         joins: hostRole ? { kind: 'named' } : { kind: 'own', account: async () => (await later.machine().auth.accountBinding())?.id ?? null },
-        reach: () => {
-            const { brokerSwitch } = later.network();
+        // The quiet machine dials no broker by design, which says nothing of the one the app reaches machines through,
+        // so a machine it starts takes the broker the app's own environment names, or the default.
+        reach: hostRole
+            ? () => ({})
+            : () => {
+                  const { brokerSwitch } = later.network();
 
-            return reachEnv(brokerSwitch.dialUrl, brokerSwitch.describe().brokerUrl);
-        }
+                  return reachEnv(brokerSwitch.dialUrl, brokerSwitch.describe().brokerUrl);
+              }
     });
     const notificationChannels = new NotificationChannels(
         {

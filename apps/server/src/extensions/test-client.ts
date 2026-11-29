@@ -6,7 +6,7 @@ import { parseExtensionActionInput, type ExtensionActionName } from '@ruimte/con
  */
 import { extensionWord, lazyComponentProblem, shortcutProblem } from '@ruimte/contracts/extension-client';
 import { contextSelection } from '@ruimte/contracts/extension-context';
-import { clientPointRefusal, languageProblem, projectSettingKey } from '@ruimte/contracts/extension-providers';
+import { clientPointRefusal, languageProblem, projectSettingKey, settingsTabsProblem } from '@ruimte/contracts/extension-providers';
 import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
 import type * as PublicClient from '../../../../packages/extension/client';
 import { terminalProfileRefusal, terminalWriteRefusal } from './policy.ts';
@@ -183,8 +183,9 @@ function settingDefault(host: TestHost, of: 'settings' | 'projectSettings', key:
             continue;
         }
 
-        const settings = definition as { fields?: PublicClient.SettingField[]; groups?: PublicClient.SettingGroup[] };
-        const field = (settings.fields ?? settings.groups?.flatMap((group) => group.fields) ?? []).find((each) => each.key === key);
+        const settings = definition as { fields?: PublicClient.SettingField[]; groups?: PublicClient.SettingGroup[]; tabs?: PublicClient.SettingsTab[] };
+        const pages = [settings, ...(settings.tabs ?? [])] as { fields?: PublicClient.SettingField[]; groups?: PublicClient.SettingGroup[] }[];
+        const field = pages.flatMap((page) => page.fields ?? page.groups?.flatMap((group) => group.fields) ?? []).find((each) => each.key === key);
 
         if (field !== undefined) {
             return field.default;
@@ -402,8 +403,26 @@ export function clientApi(host: TestHost) {
             });
         },
         defineCommand: (command: object): void => host.record('command', command),
-        defineExtensionSettings(settings: { component?: unknown; fields?: unknown; groups?: unknown; section?: PublicClient.SettingsSection }): void {
-            if (settings.fields === undefined && settings.groups === undefined) {
+        defineExtensionSettings(settings: {
+            component?: unknown;
+            fields?: unknown;
+            groups?: unknown;
+            tabs?: PublicClient.SettingsTab[];
+            section?: PublicClient.SettingsSection;
+        }): void {
+            if (settings.tabs !== undefined) {
+                const problem = settingsTabsProblem(settings.tabs);
+
+                if (problem !== null) {
+                    throw new TypeError(`defineExtensionSettings ${host.id}: ${problem}`);
+                }
+
+                for (const tab of settings.tabs) {
+                    if ('component' in tab) {
+                        assertLazy(tab, `defineExtensionSettings ${host.id}, tab ${tab.id}`);
+                    }
+                }
+            } else if (settings.fields === undefined && settings.groups === undefined) {
                 assertLazy(settings, `defineExtensionSettings ${host.id}`);
             }
 

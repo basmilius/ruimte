@@ -1,14 +1,8 @@
-import { checkoutOrigin, describeDevcontainer, findDevcontainer, linuxArchOf, namesOf, type ReadText } from '@ruimte/devcontainer';
-import { defineMachineSource, files, log, type ProjectInfo } from '@ruimte/extension/server';
+import { describeDevcontainer, findDevcontainer, namesOf, type ReadText } from '@ruimte/devcontainer';
+import { defineMachineSource, files, log, machine, type ProjectInfo } from '@ruimte/extension/server';
 
 export const SOURCE = 'devcontainer';
 export const CANDIDATE = 'devcontainer';
-
-/* The variable a checkout of Ruimte names itself in for what it starts (`apps/server/scripts/dev.ts`). */
-export const CHECKOUT_VARIABLE = 'RUIMTE_DEV_CHECKOUT';
-
-// The types an extension is checked with know no runtime, and `server/` runs in one that has this.
-const runtime = (globalThis as { process?: { arch: string; env: Record<string, string | undefined> } }).process;
 
 function readerOf(project: ProjectInfo): ReadText {
     return (path) => files.readText(project, path);
@@ -56,11 +50,13 @@ defineMachineSource({
             log.info(ignored);
         }
 
-        const origin = checkoutOrigin(linuxArchOf(runtime?.arch ?? ''), runtime?.env[CHECKOUT_VARIABLE]);
+        const runtime = await machine.linuxRuntime();
 
-        if (origin === null) {
-            throw new Error('This Ruimte has no build for Linux to put in a container yet. Dev Containers works from a checkout of Ruimte for now.');
+        if (!runtime.ok) {
+            throw new Error(runtime.error.message);
         }
+
+        const origin = { step: runtime.value.step, folder: runtime.value.folder };
 
         return describeDevcontainer({ folder: project.folder, found, devcontainer, label: candidate.title, origin, readText: readerOf(project) });
     }

@@ -127,7 +127,7 @@ export async function describeStart({ devcontainer, names, origin, label, finger
 
     return {
         steps: [
-            ...(origin.step === null ? [] : [origin.step]),
+            origin.step,
             imageStep(devcontainer, names),
             {
                 title: `Create the container ${container}, unless it is there as described`,
@@ -186,6 +186,7 @@ export async function describeStart({ devcontainer, names, origin, label, finger
             }
         ],
         inside: docker('exec', ...as, container),
+        folder: devcontainer.workspaceFolder,
         fingerprint
     };
 }

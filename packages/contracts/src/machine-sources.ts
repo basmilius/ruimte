@@ -58,7 +58,11 @@ export const MachineCandidateSchema = z.object({
     lines: z.array(z.string()),
     failure: z.string().optional(),
     // `signed` while `joining`: the new machine agreed and a client has to post it. `joined` once one said it did.
-    join: z.enum(['signed', 'joined']).optional()
+    join: z.enum(['signed', 'joined']).optional(),
+    // The project's folder where the new machine lives, as the source described the start, which a client offers to open there.
+    folder: z.string().optional(),
+    // The id of the new machine, once it signed itself onto the account.
+    machine: z.string().optional()
 });
 export type MachineCandidate = z.infer<typeof MachineCandidateSchema>;
 

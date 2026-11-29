@@ -1,4 +1,9 @@
 {
+    "accountConnected": "Gekoppeld als {{name}}",
+    "accountDescription": "Trackline bewaart je sleutel op de machine, waar alleen jij hem kunt lezen.",
+    "accountDisconnect": "Ontkoppelen",
+    "accountNone": "Niet gekoppeld",
+    "accountTitle": "Trackline-account",
     "connect": "Koppel je account met Connect Trackline in het opdrachtenpalet.",
     "none": "Geen issues om te tonen.",
     "open_one": "{{count}} open issue",

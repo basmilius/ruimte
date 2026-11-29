@@ -136,30 +136,37 @@ defineAction({
 });
 
 defineExtensionSettings({
-    groups: [
+    tabs: [
         {
-            title: 'Issues',
-            description: 'Which issues the card and the panel list.',
-            fields: [
-                { key: 'mine', type: 'boolean', label: 'Only mine', description: 'Leaves out issues assigned to someone else', default: false },
-                { key: 'closed', type: 'boolean', label: 'Closed issues', default: false }
-            ]
-        },
-        {
-            title: 'Order',
-            fields: [
+            id: 'issues',
+            label: 'Issues',
+            groups: [
                 {
-                    key: 'order',
-                    type: 'select',
-                    label: 'Order',
-                    default: 'service',
-                    options: [
-                        { value: 'service', label: 'As Trackline lists them' },
-                        { value: 'key', label: 'By key' }
+                    title: 'Issues',
+                    description: 'Which issues the card and the panel list.',
+                    fields: [
+                        { key: 'mine', type: 'boolean', label: 'Only mine', description: 'Leaves out issues assigned to someone else', default: false },
+                        { key: 'closed', type: 'boolean', label: 'Closed issues', default: false }
+                    ]
+                },
+                {
+                    title: 'Order',
+                    fields: [
+                        {
+                            key: 'order',
+                            type: 'select',
+                            label: 'Order',
+                            default: 'service',
+                            options: [
+                                { value: 'service', label: 'As Trackline lists them' },
+                                { value: 'key', label: 'By key' }
+                            ]
+                        }
                     ]
                 }
             ]
-        }
+        },
+        { id: 'account', label: 'Account', component: () => import('./AccountSettings') }
     ]
 });
 

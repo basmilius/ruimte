@@ -196,7 +196,12 @@ serverContract(async (permissions, { provenance, ...provided } = {}) => {
             'chats.send': async () => undefined,
             'agents.run': async ({ prompt }: { prompt: string }) => ({ text: `Answer to ${prompt}` }),
             'chats.list': async () => [{ id: 'chat-1', provider: 'claude', status: 'idle', model: null, cwd: '/work' }],
-            'chats.read': async () => 'The thread'
+            'chats.read': async () => 'The thread',
+            'machine.linuxRuntime': async ({ arch = 'arm64' }: { arch?: string }) => ({
+                version: '1.0.0',
+                folder: `/runtimes/linux-${arch}`,
+                step: { title: 'Get Ruimte for Linux', spawn: { command: 'ruimte', args: ['linux-runtime', arch] } }
+            })
         }),
         startChat: extensionChatStarter({
             host: daemon.host,

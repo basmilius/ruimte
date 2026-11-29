@@ -107,6 +107,9 @@ interface Start {
     // What the new machine signed, until the first client took it to post.
     registration: RegisterMachinePayload | null;
     signing: Promise<RegisterMachinePayload> | null;
+    // Where the project is on the new machine, as the source said, and which machine that is once it signed.
+    folder: string | null;
+    machine: string | null;
 }
 
 /* What Ruimte runs in the place a new machine lives, after what the source said gets a program in there. */
@@ -148,7 +151,9 @@ function viewOf(listed: Listed, start: Start | undefined): MachineCandidate {
         ...(start?.held == null ? {} : { held: start.held }),
         lines: start?.lines ?? [],
         ...(start?.failure == null ? {} : { failure: start.failure }),
-        ...(start?.join == null ? {} : { join: start.join })
+        ...(start?.join == null ? {} : { join: start.join }),
+        ...(start?.folder == null ? {} : { folder: start.folder }),
+        ...(start?.machine == null ? {} : { machine: start.machine })
     };
 }
 
@@ -244,7 +249,9 @@ export class MachineSources {
                 joiner: null,
                 join: null,
                 registration: null,
-                signing: null
+                signing: null,
+                folder: null,
+                machine: null
             };
 
             this.starts.set(key, start);
@@ -348,6 +355,8 @@ export class MachineSources {
             const { programs, joiner } = await this.programsOf(project, described, account);
             const approved = joiner === null ? programs : [...programs, joiner.program];
             const digest = digestOf(approved, described.fingerprint);
+
+            start.folder = described.folder ?? null;
 
             if (signal.aborted) {
                 settle('stopped');
@@ -459,6 +468,7 @@ export class MachineSources {
 
             settle('joining');
             start.registration = await this.sign(start, start.joiner);
+            start.machine = start.registration.id;
             start.join = 'signed';
             this.tell(start);
         } catch (e) {

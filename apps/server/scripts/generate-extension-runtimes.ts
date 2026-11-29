@@ -15,6 +15,8 @@ const BUNDLES = [
 ];
 const BUILT_IN_FOLDER = 'generated/built-ins';
 const BUILT_IN_INDEX = 'generated/built-ins.js';
+// Under `packages/contracts`, from `SOURCE`, since the shell and the client import no file of the daemon.
+const MANIFESTS = '../../../../packages/contracts/src/machine-built-ins.generated.ts';
 // The author's project brings its own React, which a test of a surface draws with.
 const EXTERNAL = ['react', 'react-dom', 'react-dom/server'];
 const PRAGMA = '// @bun\n';
@@ -45,11 +47,13 @@ async function builtInFiles(): Promise<Map<string, string>> {
     const files = new Map<string, string>();
     const imports: string[] = [];
     const entries: string[] = [];
+    const manifests: object[] = [];
 
     for (const [at, folder] of BUILT_IN_EXTENSION_FOLDERS.entries()) {
         const { manifest, source } = await bundleServerModule(folder);
         const file = `${manifest.id}.js`;
 
+        manifests.push(manifest);
         files.set(`${BUILT_IN_FOLDER}/${file}`, headed(source, `${folder}/server`));
         imports.push(`import server${at} from './built-ins/${file}' with { type: 'text' };`);
         entries.push(`    { folder: ${JSON.stringify(folder)}, manifest: ${JSON.stringify(manifest)}, server: server${at} }`);
@@ -61,8 +65,28 @@ async function builtInFiles(): Promise<Map<string, string>> {
         BUILT_IN_INDEX,
         headed(`${imports.map((line) => `${line}\n`).join('')}export const GENERATED_BUILT_INS = ${list};\n`, 'BUILT_IN_EXTENSION_FOLDERS')
     );
+    files.set(MANIFESTS, manifestsModule(manifests));
 
     return files;
+}
+
+/*
+ * The manifests alone, for the desktop shell and the client, which decide from them whether the quiet machine of mode
+ * `none` is needed without starting it. A JSON text in one quoted line, the way the formatter keeps it.
+ */
+function manifestsModule(manifests: readonly object[]): string {
+    const text = JSON.stringify(manifests).replaceAll('\\', '\\\\').replaceAll("'", "\\'");
+
+    return headed(
+        [
+            '/* The manifests of the built-ins of the machine (`BUILT_IN_EXTENSION_FOLDERS`), read without starting a machine. */',
+            'export const MACHINE_BUILT_IN_MANIFESTS: readonly unknown[] = JSON.parse(',
+            `    '${text}'`,
+            ');',
+            ''
+        ].join('\n'),
+        'BUILT_IN_EXTENSION_FOLDERS'
+    );
 }
 
 const check = process.argv.includes('--check');

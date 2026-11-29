@@ -101,7 +101,7 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'client/provider/defineAction': { scenario: SLOT },
     'client/provider/defineCanvasOverlay': { scenario: KEYBOARD },
     'client/provider/defineExtensionSettings': {
-        scenario: 'keeps the settings page of an extension Ruimte does not ship under Extensions, also when it asks for a section'
+        scenario: 'gives the settings page of an extension tabs of fields and of its own component, and refuses tabs that do not hold together'
     },
     'client/provider/defineEditorDecoration': {
         scenario: 'marks lines in the margin of an open file, told only which file, and is asked again after it says they changed until the editor goes',
@@ -143,7 +143,7 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'server/provider/defineProblemSource': { scenario: REPORTS, refusal: DEFINES_SOURCES },
     'server/provider/defineMachineSource': {
         scenario: 'lists the places of a machine source, and describes a start for the machine to run until the person stops it',
-        refusal: 'defines a machine source only when its manifest asks for it, names it as proposed and lists it'
+        refusal: 'defines a machine source only when its manifest asks for it and lists it, also once installed'
     },
     'server/provider/defineAgentProvider': {
         scenario: 'describes an agent for the machine to offer among its providers, with the program a chat starts and the models it names',
@@ -168,6 +168,10 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'server/call/log.error': { scenario: SECRET },
     'server/call/log.info': { scenario: SECRET },
     'server/call/machine.run': { scenario: "checks a machine action's input, and throws for one of the wrong shape" },
+    'server/call/machine.linuxRuntime': {
+        scenario: 'tells a machine source where Ruimte for Linux comes from, only with machines.provide',
+        refusal: 'tells a machine source where Ruimte for Linux comes from, only with machines.provide'
+    },
     'server/call/onEvent': { scenario: HEARS, cleanup: DEAF },
     'server/call/secrets.get': { scenario: SECRET },
     'server/call/secrets.set': { scenario: SECRET },

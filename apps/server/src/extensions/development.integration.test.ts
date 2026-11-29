@@ -13,7 +13,7 @@ const POCS = ['surfaces', 'machine', 'frame', 'themes', 'broken', 'broken-load']
 // The products that use a proposed part, each with the parts a person reads of.
 const PROPOSED = [
     ['dev/beacon', 'dev.beacon', 'agentProviders'],
-    ['dev/harbor', 'dev.harbor', 'terminalProfiles, launchSources, machineSources, projectSettings'],
+    ['dev/harbor', 'dev.harbor', 'terminalProfiles, launchSources, projectSettings'],
     ['dev/lintel', 'dev.lintel', 'problemSources, languages, editorDecorations'],
     ['dev/pulseboard', 'dev.pulseboard', 'notificationChannels'],
     ['dev/trackline', 'dev.trackline', 'uiSources, references, slashCommands']

@@ -13,6 +13,7 @@ const START: MachineStartDescription = {
         { title: 'Start workbench', spawn: { command: 'sh', args: ['-c', 'sh start.sh'], cwd: 'ops' } }
     ],
     inside: { command: 'box', args: ['exec', 'workbench'], env: { BOX: 'workbench' } },
+    folder: '/workspaces/shop',
     fingerprint: 'revision-1'
 };
 const ACCOUNT = 'account-1';
@@ -178,11 +179,13 @@ describe('MachineSources', () => {
             { command: 'sh', args: ['-c', 'sh start.sh'], cwd: '/work/shop/ops', env: { PATH: '/bin' } },
             { command: 'box', args: ['exec', 'workbench', 'ruimte', 'join', ACCOUNT], cwd: '/work/shop', env: { PATH: '/bin', BOX: 'workbench' } }
         ]);
-        // What the new machine printed is its registration, which no client reads as a line.
+        // What the new machine printed is its registration, which no client reads as a line; which machine it is, a client may open.
         expect(heard.at(-1)).toMatchObject({
             state: 'joining',
             join: 'signed',
-            lines: ['Reading harbor.yaml', 'Prepare workbench', 'Pulled the image', 'Start workbench']
+            lines: ['Reading harbor.yaml', 'Prepare workbench', 'Pulled the image', 'Start workbench'],
+            folder: '/workspaces/shop',
+            machine: 'workbench'
         });
         expect(JSON.stringify(heard)).not.toContain(REGISTRATION.signature);
     });

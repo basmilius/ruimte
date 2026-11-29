@@ -229,6 +229,8 @@ export interface MachineStart {
      * account already, or that a person adds with `ruimte login`.
      */
     inside?: SpawnDescription;
+    /** The project's folder where the new machine lives, which the app offers to open there once it joined. */
+    folder?: string;
     /** A digest of every file that decides what runs. A change to it asks a person again. */
     fingerprint: string;
 }
@@ -242,8 +244,8 @@ export interface PrepareContext {
 }
 
 /**
- * Needs `machines.provide`. Proposed: name `machineSources` under `proposed` in the manifest, and the id under
- * `provides.machineSources`. Its places show in Settings, Machines of the app on this computer, under `title`. A start
+ * Needs `machines.provide`, and the id under `provides.machineSources`. Its places show in Settings, Machines of the app
+ * on this computer, under `title`; an app that runs no machine of its own asks them about a folder a person picked. A start
  * asks `start` what to run, and runs it only after a person approved the programs, their folder, their variables and
  * the fingerprint together. The new machine has an identity of its own and signs itself onto the account of the machine
  * that started it, through `inside`, on that same approval: no call hands an extension a key, a token, a registration
@@ -444,11 +446,31 @@ export const secrets: {
     set(key: string, value: string): Promise<void>;
 };
 
+export type LinuxArch = 'arm64' | 'x64';
+
+/** Ruimte for Linux of the version this machine runs, for a machine source that puts a machine somewhere that runs Linux. */
+export interface LinuxRuntime {
+    version: string;
+    /** The folder on this computer that holds `ruimte` once `step` ran. Mount it read only. */
+    folder: string;
+    /**
+     * The step that puts it there, first among the steps of your start. Ruimte describes it: from a checkout of Ruimte it
+     * compiles that checkout, and otherwise it downloads the package of this version from npm once and checks it. It
+     * does nothing when the folder is current, so run it on every start.
+     */
+    step: MachineStep;
+}
+
 export const machine: {
     platform: string;
     dataFolder: string;
     /** An action of the machine in a project, such as `launch.start`, within what your manifest asks for. */
     run<Name extends MachineActionName>(project: ProjectRef, action: Name, input: MachineInput<Name>): Promise<Result<MachineOutput<Name>>>;
+    /**
+     * Needs `machines.provide`. Where Ruimte for Linux of this machine's version comes from, for `arch` (this computer's
+     * own without one). Answers `unavailable`, with a reason a person reads, when that version has none to get.
+     */
+    linuxRuntime(options?: { arch?: LinuxArch }): Promise<Result<LinuxRuntime>>;
 };
 
 /**

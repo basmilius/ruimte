@@ -63,7 +63,7 @@ const LINKS_OFF_FILE = EXTENSION_STORE.linksOff;
 // The `extension dev` run that set each dev link, by its token per folder, kept on disk so a restart of the machine keeps it too.
 const LINK_OWNERS_FILE = 'dev-link-owners.json';
 // The built-ins a person turned off on this machine; one that is not listed is on.
-const BUILT_INS_OFF_FILE = 'built-ins-off.json';
+const BUILT_INS_OFF_FILE = EXTENSION_STORE.builtInsOff;
 const IdsSchema = z.array(z.string());
 // A token alone per id is the shape of before owners were kept per folder, read as a link no run owns.
 const OwnersSchema = z

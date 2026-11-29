@@ -96,7 +96,7 @@ const SOURCES: WorldManifest = {
     proposed: ['launchSources', 'problemSources']
 };
 const MACHINES = { 'machines.provide': 'Lists machines' };
-const MACHINE_SOURCES: WorldManifest = { provides: { machineSources: ['probe-machines'] }, proposed: ['machineSources'] };
+const MACHINE_SOURCES: WorldManifest = { provides: { machineSources: ['probe-machines'] } };
 const NOTIFIES = { 'notifications.provide': 'Tells you elsewhere' };
 const CHANNELS: WorldManifest = { provides: { notificationChannels: ['probe-channel'] }, proposed: ['notificationChannels'] };
 const SHOWS = { 'ui.provide': 'Gives a chat rows to draw' };
@@ -475,29 +475,43 @@ export function serverContract(open: OpenServerWorld): void {
             );
         });
 
-        test('defines a machine source only when its manifest asks for it, names it as proposed and lists it', async () => {
+        test('defines a machine source only when its manifest asks for it and lists it, also once installed', async () => {
             const allowed = await open(MACHINES, MACHINE_SOURCES);
             const unasked = await open({});
-            const unnamed = await open(MACHINES);
-            const unlisted = await open(MACHINES, { provides: { machineSources: ['another'] }, proposed: ['machineSources'] });
+            const unlisted = await open(MACHINES, { provides: { machineSources: ['another'] } });
+            const installed = await open(MACHINES, { ...MACHINE_SOURCES, provenance: 'installed' });
 
             expect(await allowed.call('machineSourceRefused')).toEqual({ ok: true, value: null });
+            expect(await installed.call('machineSourceRefused')).toEqual({ ok: true, value: null });
+            expect((await installed.machines('probe-machines')).title).toBe('Probe machines');
             expect(await unasked.call('machineSourceRefused')).toEqual({
                 ok: true,
                 value: `${ID} did not ask for the permission machines.provide in its manifest`
-            });
-            expect(await unnamed.call('machineSourceRefused')).toEqual({
-                ok: true,
-                value: 'defineMachineSource is still proposed; name machineSources under proposed in manifest.json'
             });
             expect(await unlisted.call('machineSourceRefused')).toEqual({
                 ok: true,
                 value: 'defineMachineSource got probe-machines, which manifest.json does not list under provides.machineSources'
             });
             await expect(unlisted.machines('probe-machines')).rejects.toThrow();
-            await expect(open(MACHINES, { ...MACHINE_SOURCES, provenance: 'installed' })).rejects.toThrow(
-                'This extension uses a part of Ruimte that is not final yet (machineSources).'
-            );
+        });
+
+        test('tells a machine source where Ruimte for Linux comes from, only with machines.provide', async () => {
+            const allowed = await open(MACHINES, MACHINE_SOURCES);
+            const unasked = await open({});
+
+            expect(await allowed.call('linuxRuntime', 'x64')).toEqual({
+                ok: true,
+                value: {
+                    ok: true,
+                    value: {
+                        version: '1.0.0',
+                        folder: '/runtimes/linux-x64',
+                        step: { title: 'Get Ruimte for Linux', spawn: { command: 'ruimte', args: ['linux-runtime', 'x64'] } }
+                    }
+                }
+            });
+            expect(await allowed.call('linuxRuntime')).toMatchObject({ ok: true, value: { ok: true, value: { folder: '/runtimes/linux-arm64' } } });
+            expect(await unasked.call('linuxRuntime', 'x64')).toEqual(denied('machines.provide'));
         });
 
         test('offers a reference and a slash command of server/ in a chat, and puts what each answers in the prompt', async () => {

@@ -26,7 +26,7 @@ export const EXTENSION_PROVIDER_POINTS: Readonly<Record<string, ExtensionProvide
     terminalProfiles: { define: 'defineTerminalProfile', permission: 'terminals.profiles', proposed: true },
     launchSources: { define: 'defineLaunchSource', permission: 'launches.provide', proposed: true },
     problemSources: { define: 'defineProblemSource', permission: 'problems.provide', proposed: true },
-    machineSources: { define: 'defineMachineSource', permission: 'machines.provide', proposed: true },
+    machineSources: { define: 'defineMachineSource', permission: 'machines.provide', proposed: false },
     notificationChannels: { define: 'defineNotificationChannel', permission: 'notifications.provide', proposed: true },
     uiSources: { define: 'defineUiSource', permission: 'ui.provide', proposed: true },
     references: { define: 'defineReference', permission: 'composer.provide', proposed: true },
@@ -105,6 +105,39 @@ export function editorDecorationsOf(answer: unknown): EditorDecorationMark[] {
     }
 
     return marks;
+}
+
+// The most tabs the settings page of an extension has, so the row of them fits beside Ruimte's own header.
+export const MAX_SETTINGS_TABS = 8;
+
+/*
+ * Why the tabs of `defineExtensionSettings` are none Ruimte draws, or null: one to eight, each with an id of its own and a
+ * label, and each holding exactly one of `fields`, `groups` and `component`.
+ */
+export function settingsTabsProblem(tabs: unknown): string | null {
+    if (!Array.isArray(tabs) || tabs.length === 0 || tabs.length > MAX_SETTINGS_TABS) {
+        return `tabs holds 1 to ${MAX_SETTINGS_TABS} tabs`;
+    }
+
+    const ids = new Set<string>();
+
+    for (const tab of tabs as { id?: unknown; label?: unknown; fields?: unknown; groups?: unknown; component?: unknown }[]) {
+        if (typeof tab?.id !== 'string' || tab.id === '' || typeof tab.label !== 'string' || tab.label === '') {
+            return 'each tab has an id and a label';
+        }
+
+        if (ids.has(tab.id)) {
+            return `the tab ${tab.id} is there twice`;
+        }
+
+        ids.add(tab.id);
+
+        if ([tab.fields, tab.groups, tab.component].filter((part) => part !== undefined).length !== 1) {
+            return `the tab ${tab.id} holds one of fields, groups and component`;
+        }
+    }
+
+    return null;
 }
 
 // The most a grammar of an extension's language holds, as the bytes of its JSON file in the pack.
@@ -228,8 +261,9 @@ export function providerPointOf(define: string): { kind: string; point: Extensio
 /* What a manifest lists under `provides` and `proposed` that does not hold together, one line each. */
 export function extensionProvidesProblems(manifest: ProvidingManifest): string[] {
     const proposed = manifest.proposed ?? [];
+    // A part that left the tier stays a name a manifest may carry, so one written before still installs.
     const problems = proposed
-        .filter((name) => !EXTENSION_PROPOSED_PARTS.includes(name))
+        .filter((name) => !EXTENSION_PROPOSED_PARTS.includes(name) && pointOf(name) === null && !Object.hasOwn(EXTENSION_CLIENT_POINTS, name))
         .map((name) => `${name} is not a proposed part this Ruimte knows (${EXTENSION_PROPOSED_PARTS.join(', ')})`);
 
     for (const kind of Object.keys(manifest.provides ?? {})) {
@@ -256,8 +290,10 @@ export function extensionProvidesProblems(manifest: ProvidingManifest): string[]
 /* The proposed parts a manifest names or uses. */
 export function proposedPartsOf(manifest: ProvidingManifest): string[] {
     const provided = Object.keys(manifest.provides ?? {}).filter((kind) => pointOf(kind)?.proposed === true);
+    // A part that left the tier since the manifest was written holds nothing back.
+    const named = (manifest.proposed ?? []).filter((kind) => pointOf(kind)?.proposed !== false && EXTENSION_CLIENT_POINTS[kind]?.proposed !== false);
 
-    return [...new Set([...(manifest.proposed ?? []), ...provided])];
+    return [...new Set([...named, ...provided])];
 }
 
 /*

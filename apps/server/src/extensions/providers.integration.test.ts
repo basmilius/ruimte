@@ -493,3 +493,43 @@ describe('Beacon, an agent provider in a process of its own', () => {
         await until(async () => ((await inspector()) === null ? true : null));
     });
 });
+
+describe('Harbor on the quiet machine of an app in machine mode none', () => {
+    let quiet: TestDaemon;
+
+    beforeAll(async () => {
+        quiet = await bootTestDaemon({ home: join(root, 'quiet-home'), store, clock: new ManualClock(), hostRole: true });
+
+        const copy = join(root, 'extensions', 'harbor');
+
+        await quiet.bundles.extensions.host.linked((await buildExtension(copy)).outdir);
+    });
+
+    afterAll(async () => {
+        quiet.bundles.extensions.host.stopAll();
+        await quiet.stop();
+    });
+
+    test('reads the machine of a folder the app picked, which is no project of that machine', async () => {
+        const picked = join(root, 'picked');
+        const frames: ServerFrame[] = [];
+        const ask = async (type: string, payload: unknown): Promise<ServerFrame> => {
+            await quiet.dispatcher.handle(
+                { id: 'app', access: { reachability: 'loopback', sessionId: null }, send: (frame) => frames.push(frame) },
+                JSON.stringify({ id: type, type, payload })
+            );
+
+            return frames.at(-1)!;
+        };
+
+        mkdirSync(picked, { recursive: true });
+        writeFileSync(join(picked, 'harbor.yaml'), MACHINE);
+
+        const named = (await ask('extension.machineFolder', { folder: picked })) as { result: { projectId: string } };
+
+        expect(await ask('extension.machineList', { projectId: named.result.projectId })).toMatchObject({
+            ok: true,
+            result: { candidates: [{ source: { extension: HARBOR, id: 'compose-machine' }, id: 'workbench', place: 'harbor/workbench:1' }] }
+        });
+    });
+});

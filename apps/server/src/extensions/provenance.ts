@@ -9,19 +9,13 @@ import type { ExtensionProvenance } from '@ruimte/contracts';
 export const DEVELOPMENT_EXTENSION_FOLDERS = ['extensions/dev', 'extensions/poc'] as const;
 
 /*
- * Extensions of this repository that are products of their own and use a proposed part, so they cannot be installed
- * yet. The dev launch links each as its author would, which makes it a dev link and no development extension, and no
- * build may carry one either.
- */
-export const LINKED_EXTENSION_FOLDERS = ['extensions/devcontainers'] as const;
-
-/*
  * The built-ins of the machine, from the root of Ruimte's repository: extensions with a `server/` that come with the
  * daemon, as `apps/client/src/extensions/built-in.ts` names the ones the client brings. Each folder's `server/` is bundled
- * into `generated/built-ins` (`bun run generate:extension-runtimes`), so a compiled daemon with no source tree runs it.
- * `scripts/check-built-ins.ts` holds them to the public API, and `bun run check` fails on a stale bundle.
+ * into `generated/built-ins` (`bun run generate:extension-runtimes`), so a compiled daemon with no source tree runs it,
+ * and its manifest into `packages/contracts/src/machine-built-ins.generated.ts`. `scripts/check-built-ins.ts` holds them
+ * to the public API, and `bun run check` fails on a stale bundle. The dev launch links each, so a save loads it again.
  */
-export const BUILT_IN_EXTENSION_FOLDERS: readonly string[] = [];
+export const BUILT_IN_EXTENSION_FOLDERS: readonly string[] = ['extensions/devcontainers'];
 
 /*
  * Those folders on this computer, for a daemon that runs from a checkout. A compiled daemon has no checkout, so to it

@@ -340,6 +340,9 @@ const providerApi = defineServer({
     async machineSourceRefused() {
         return machineSourceRefused;
     },
+    async linuxRuntime(arch?: 'arm64' | 'x64') {
+        return machine.linuxRuntime(arch === undefined ? undefined : { arch });
+    },
     async composerRefused() {
         return composerRefused;
     },

@@ -47329,6 +47329,12 @@
                 "signed",
                 "joined"
               ]
+            },
+            "folder": {
+              "type": "string"
+            },
+            "machine": {
+              "type": "string"
             }
           },
           "required": [
@@ -47620,6 +47626,12 @@
               "signed",
               "joined"
             ]
+          },
+          "folder": {
+            "type": "string"
+          },
+          "machine": {
+            "type": "string"
           }
         },
         "required": [
@@ -92536,6 +92548,12 @@
               "signed",
               "joined"
             ]
+          },
+          "folder": {
+            "type": "string"
+          },
+          "machine": {
+            "type": "string"
           }
         },
         "required": [

@@ -19,5 +19,7 @@ export interface Step {
 export interface Start {
     steps: Step[];
     inside: Spawn;
+    /* The project folder in the container, which the app opens on the new machine. */
+    folder: string;
     fingerprint: string;
 }

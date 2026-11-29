@@ -1,12 +1,14 @@
 import { Glob } from 'bun';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
-import { DEVELOPMENT_EXTENSION_FOLDERS, LINKED_EXTENSION_FOLDERS } from '../apps/server/src/extensions/provenance.ts';
+import { BUILT_IN_EXTENSION_FOLDERS, DEVELOPMENT_EXTENSION_FOLDERS } from '../apps/server/src/extensions/provenance.ts';
 
 /*
- * No build carries a development extension, or one the dev launch links beside them: this searches what a build wrote
- * for the id of each and for the path of its folder, and fails on a hit. The dev launch alone loads them
- * (`apps/server/scripts/dev-extensions.ts`), so either in a bundle or a binary means something imports one.
+ * No build carries a development extension: this searches what a build wrote for the id of each and for the path of its
+ * folder, and fails on a hit. The dev launch alone loads them (`apps/server/scripts/dev-extensions.ts`), so either in a
+ * bundle or a binary means something imports one. The built-ins of the machine, which the dev launch links beside them,
+ * ship: the daemon carries their `server/` and the shell and the client their manifests, so they are no needle, and
+ * none of them may lie in a folder of development extensions.
  *
  *   bun scripts/check-build-outputs.ts               the outputs of this checkout that exist
  *   bun scripts/check-build-outputs.ts <path>...     these files and folders instead
@@ -22,15 +24,21 @@ export interface Needle {
     whole: boolean;
 }
 
-/* The id and the folder of every development extension of a checkout, and of every extension the dev launch links beside them. */
-export function needlesOf(repository: string): Needle[] {
+/* The id and the folder of every development extension of a checkout. */
+export function needlesOf(repository: string, builtIns: readonly string[] = BUILT_IN_EXTENSION_FOLDERS): Needle[] {
+    const shipped = builtIns.filter((path) => DEVELOPMENT_EXTENSION_FOLDERS.some((parent) => path.startsWith(`${parent}/`)));
+
+    if (shipped.length > 0) {
+        throw new Error(`A built-in of the machine lies among the development extensions, which no build may carry: ${shipped.join(', ')}`);
+    }
+
     const development = DEVELOPMENT_EXTENSION_FOLDERS.flatMap((parent) => {
         const folder = join(repository, parent);
 
         return existsSync(folder) ? readdirSync(folder).map((name) => `${parent}/${name}`) : [];
     });
 
-    return [...development, ...LINKED_EXTENSION_FOLDERS].flatMap((path) => {
+    return development.flatMap((path) => {
         const manifest = join(repository, path, 'manifest.json');
 
         if (!existsSync(manifest)) {

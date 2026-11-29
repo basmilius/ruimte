@@ -35,11 +35,9 @@ if (offenders.length > 0) {
  * And a built-in reaches the core only through the public extension API, as an installed extension does, so it
  * keeps working when it is packed like one: its `client/`, and the `server/` of a built-in of the machine
  * (`BUILT_IN_EXTENSION_FOLDERS`) alike. A test may also use the test runner and the testing package. The same holds
- * for an extension that is packed on its own (`limits`) or linked by the dev launch until it can be (`devcontainers`).
+ * for an extension that is packed on its own (`limits`).
  */
-const BUILT_IN_SOURCES = [
-    ...new Set(['extensions/pets', 'extensions/limits', 'extensions/theme-umbra', 'extensions/devcontainers', ...BUILT_IN_EXTENSION_FOLDERS])
-];
+const BUILT_IN_SOURCES = [...new Set(['extensions/pets', 'extensions/limits', 'extensions/theme-umbra', ...BUILT_IN_EXTENSION_FOLDERS])];
 const PUBLIC = ['@ruimte/extension/client', '@ruimte/extension/ui', '@ruimte/extension/agents-ui', '@ruimte/extension/charts', '@ruimte/extension/server'];
 const LIBRARIES = ['react', 'react-dom', 'react/jsx-runtime', 'clsx', 'zod', 'zustand', 'lucide-react'];
 const IN_TESTS = ['bun:test', '@ruimte/extension/testing'];

@@ -50,6 +50,7 @@ export const MachineStartDescriptionSchema = z.object({
         .min(1)
         .max(MAX_MACHINE_STEPS),
     inside: SpawnDescriptionSchema.optional(),
+    folder: z.string().min(1).max(1024).optional(),
     fingerprint: z.string().min(1).max(256)
 });
 export type MachineStartDescription = z.infer<typeof MachineStartDescriptionSchema>;

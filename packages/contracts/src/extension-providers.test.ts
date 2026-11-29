@@ -138,14 +138,15 @@ describe('a host on the computer of the app', () => {
     const SOURCE = {
         id: 'acme.machines',
         permissions: { 'machines.provide': 'Starts machines' },
-        provides: { machineSources: ['boxes'] },
-        proposed: ['machineSources']
+        provides: { machineSources: ['boxes'] }
     };
 
-    test('is needed for a machine source that runs where it came from', () => {
+    test('is needed for a machine source wherever it came from, since machine sources left the proposed tier', () => {
         expect(HOST_PROVIDER_KINDS.every((kind) => kind in EXTENSION_PROVIDER_POINTS)).toBe(true);
         expect(needsHost(SOURCE, true)).toBe(true);
-        expect(needsHost(SOURCE, false)).toBe(false);
+        expect(needsHost(SOURCE, false)).toBe(true);
+        expect(proposedPartsOf({ ...SOURCE, proposed: ['machineSources'] })).toEqual([]);
+        expect(extensionProvidesProblems({ ...SOURCE, proposed: ['machineSources'] })).toEqual([]);
         expect(needsHost({ ...SOURCE, permissions: {} }, true)).toBe(false);
         expect(needsHost(HARBOR, true)).toBe(false);
         expect(needsHost({ id: 'acme.plain' }, true)).toBe(false);

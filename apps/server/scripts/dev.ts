@@ -7,8 +7,7 @@ import { DEV_PORT, devRuimteHome } from '@ruimte/service/runtime';
  * Windows has neither that default nor a HOME.
  */
 const cwd = join(import.meta.dir, '..');
-// The checkout by name, for an extension that takes the machine it puts somewhere else from here (`extensions/devcontainers`).
-const env = { ...process.env, RUIMTE_HOME: devRuimteHome(), RUIMTE_DEV_CHECKOUT: join(cwd, '..', '..') };
+const env = { ...process.env, RUIMTE_HOME: devRuimteHome() };
 const child = Bun.spawn(['bun', '--conditions=source', '--watch', 'src/main.ts', '--port', String(DEV_PORT), ...process.argv.slice(2)], {
     cwd,
     env,
