@@ -4,7 +4,8 @@
  * Each world seeds `SEED` and gives the API of `poc.contract` with the permissions a scenario asks for.
  */
 import { describe, expect, test } from 'bun:test';
-import { EXTENSION_CLIENT_PERMISSIONS } from '@ruimte/contracts/extension-client';
+import { EXTENSION_CLIENT_PERMISSIONS, EXTENSION_SLOT_NAMES, extensionActionCall } from '@ruimte/contracts/extension-client';
+import { EXTENSION_ACTIONS } from '@ruimte/contracts/extension-permissions';
 import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
 import type * as Client from '../../../../packages/extension/client';
 import type * as Ui from '../../../../packages/extension/ui';
@@ -78,6 +79,36 @@ export interface WorldSeed {
     proposed?: string[];
     /* What the manifest lists under `provides`, by kind. */
     provides?: Record<string, string[]>;
+    /* The plan windows the machine reports, as `useUsageLimits` reads them. */
+    limits?: ReturnType<typeof Client.useUsageLimits>;
+    /* What a person answers: the text they type, the label they pick and what they close an overlay with. They say yes to a confirmation. */
+    person?: { prompt: string; pick: string; overlay: Client.Json };
+}
+
+/* Where Ruimte keeps what a define function registered, by the function: the client has a list for each. */
+export type DefinedKind =
+    | 'definePanel'
+    | 'defineSidebarCard'
+    | 'defineFileViewer'
+    | 'defineDiffViewer'
+    | 'defineMarkdownBlock'
+    | 'defineToolResult'
+    | 'definePaletteSource'
+    | 'defineCommand'
+    | 'defineTemplate'
+    | 'defineVoiceAction'
+    | 'defineMenu'
+    | 'defineWidget';
+
+/* A slash command or a reference of `client/` as a chat's composer offers it, by the name or id the extension gave. */
+export interface ComposerOffers {
+    commands: { name: string; description: string; expand(args: string): Promise<string> }[];
+    references: {
+        id: string;
+        title: string;
+        list(): Promise<readonly { id: string; name: string }[]>;
+        read(item: { id: string; name: string }): Promise<string>;
+    }[];
 }
 
 export interface ClientWorld {
@@ -131,6 +162,16 @@ export interface ClientWorld {
     openEditor(path: string): Promise<{ marks(): { line: number; endLine: number; kind: string }[]; close(): Promise<void> }>;
     /* A person choosing a value for a field of that section. */
     chooseProjectSetting(key: string, value: boolean | string): Promise<void>;
+    /* The ids of what this extension registered with one define function, where Ruimte keeps it. */
+    defined(kind: DefinedKind): string[];
+    /* What a chat's composer offers of this extension's `client/`. */
+    composer(): ComposerOffers;
+    /* `server/` saying `emit(name, payload)`. */
+    fromServerEvent(name: string, payload: Client.Json): Promise<void>;
+    /* What the machine sent to a chat for the extension, in order. */
+    sent(): { chat: string; text: string }[];
+    /* What the extension told a person that is no failure, in order. */
+    notified(): string[];
 }
 
 export type OpenClientWorld = (permissions: Record<string, string>, seed?: WorldSeed) => Promise<ClientWorld>;
@@ -209,6 +250,159 @@ const CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
     'chats.inspect': (api) => api.chats.inspect({ chat: 'chat-1' })
 };
 const HOOKS = new Set(['useAgents', 'useAgent', 'useSubagents', 'useUsageLimits', 'Chat']);
+
+/* Each hook of the permission table, called as a surface calls it. */
+const HOOK_CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
+    useAgents: (api) => api.useAgents(),
+    useAgent: (api) => api.useAgent(REF),
+    useSubagents: (api) => api.useSubagents(REF),
+    useUsageLimits: (api) => api.useUsageLimits(),
+    // A component, which a surface draws; called as a function it runs in the surface that calls it.
+    Chat: (api) => api.Chat({ id: 'chat-1' })
+};
+
+const FILE: Client.FileInfo = { path: `${SEED.project.folder}/src/app.ts`, name: 'app.ts', extension: 'ts' };
+const CHAT = { id: 'chat-1' };
+
+/* What a slot is told beside the base context, at every place, so a place the API gains is held here too. */
+const SLOT_CONTEXTS: { [Place in Client.SlotName]: Record<string, unknown> } = {
+    selectionBar: { nodes: [REF] },
+    nodeHeader: { node: REF },
+    nodeMenu: { node: REF, nodes: [REF] },
+    canvasMenu: { at: { x: 40, y: 80 } },
+    lineMenu: { from: REF, to: REF },
+    viewToolbar: {},
+    viewMenu: { target: { id: SEED.view.id, kind: 'canvas' } },
+    panelHeader: { panel: 'probe' },
+    commandPalette: { nodes: [REF] },
+    projectMenu: {},
+    sidebarFooter: {},
+    editorStatusBar: { file: FILE },
+    sidebarRow: { node: REF },
+    tabMenu: { target: { id: SEED.view.id } },
+    emptyCanvas: {},
+    startScreen: {},
+    projectBanner: {},
+    threadHeader: { chat: CHAT, node: REF },
+    emptyThread: { chat: CHAT },
+    toolActions: { chat: CHAT, tool: { name: 'Read', input: { path: 'a.ts' }, output: null, state: 'done' } },
+    fileRowBadge: { file: FILE },
+    fileBreadcrumb: { file: FILE },
+    terminalMenu: { node: REF },
+    browserMenu: {},
+    textMenu: { text: { id: 'text-1' } },
+    noteToolbar: { node: REF },
+    routineMenu: { routine: { id: 'nightly' } },
+    composer: { chat: CHAT, node: REF },
+    messageActions: { chat: CHAT, message: { id: 'message-1', kind: 'assistant', text: 'Done' } },
+    fileMenu: { file: FILE, files: [FILE] },
+    editorToolbar: { file: FILE },
+    editorMenu: { file: FILE, files: [FILE] },
+    diffToolbar: { repository: SEED.project.folder },
+    terminalToolbar: { node: REF },
+    browserToolbar: { node: REF, url: 'https://ruimte.app' },
+    viewAccessory: { target: { id: 'chat-1', kind: 'chat' }, composer: { top: 4, right: 20, width: 400 } }
+};
+
+/* A node a slot is handed, as both worlds tell it: the node as it is now. */
+function toldOf(value: unknown): unknown {
+    if (Array.isArray(value)) {
+        return value.map(toldOf);
+    }
+
+    return value === REF ? { id: SEED.node.id, title: SEED.node.title } : value;
+}
+
+const LAUNCH: Client.LaunchSummary = {
+    id: 'web',
+    name: 'Web',
+    kind: 'service',
+    state: 'running',
+    exitCode: null,
+    approved: true,
+    port: 5173,
+    url: 'http://localhost:5173',
+    members: [],
+    source: null
+};
+const ARTIFACT: Client.ArtifactInfo = { id: 'report', title: 'Report', kind: 'report', key: null, createdAt: 1 };
+const ARTIFACT_FILE: Client.ArtifactFileInfo = { name: 'a.txt', mime: 'text/plain', size: 1 };
+const PAGE: Client.BrowserState = {
+    node: REF,
+    open: true,
+    page: { url: 'https://ruimte.app', title: 'Ruimte', loading: false, canGoBack: true, canGoForward: false },
+    error: null
+};
+const PHONE: Client.DeviceInfo = { name: 'iPhone', platform: 'ios', kind: 'simulator', runtime: 'iOS 27' };
+
+/* What the machine answers each of its actions, in the shape the API promises, so an action the API gains is held here too. */
+const MACHINE_ANSWERS: { [Name in Client.MachineActionName]: Client.MachineOutput<Name> } = {
+    'launch.list': { launches: [LAUNCH] },
+    'launch.read': { id: 'web', name: 'Web', text: 'Listening on 5173' },
+    'launch.start': { id: 'web', name: 'Web' },
+    'launch.restart': { id: 'web', name: 'Web' },
+    'launch.stop': { id: 'web', name: 'Web', stopping: 1 },
+    'launch.create': { id: 'web', name: 'Web' },
+    'launch.edit': { id: 'web', name: 'Web' },
+    'routine.list': {
+        routines: [{ id: 'nightly', title: 'Nightly', kind: 'agent', approved: true, paused: false, next: 2, lastRun: { state: 'done', at: 1 } }]
+    },
+    'routine.run': { id: 'nightly', title: 'Nightly', runId: 'run-1' },
+    'routine.pause': { id: 'nightly', title: 'Nightly' },
+    'routine.resume': { id: 'nightly', title: 'Nightly' },
+    'artifact.list': { artifacts: [{ ...ARTIFACT, latest: { id: 'version-1', number: 1, createdAt: 1, files: [ARTIFACT_FILE] }, versions: 1 }] },
+    'artifact.read': { artifact: ARTIFACT, version: { id: 'version-1', number: 1 }, file: ARTIFACT_FILE, text: 'a', truncated: false },
+    'artifact.publish': { artifact: ARTIFACT, version: { id: 'version-1', number: 1 }, existing: false },
+    'browser.inspect': PAGE,
+    'browser.navigate': PAGE,
+    'browser.back': PAGE,
+    'browser.forward': PAGE,
+    'browser.reload': PAGE,
+    'browser.screenshot': { ...PAGE, path: '/tmp/page.png' },
+    'device.list': { devices: [{ ...PHONE, id: 'phone-1', state: 'booted' }] },
+    'device.inspect': {
+        node: REF,
+        device: PHONE,
+        present: true,
+        state: 'booted',
+        screen: { width: 390, height: 844 },
+        buttons: ['home'],
+        can: { shot: true, input: true, type: true, launch: true }
+    },
+    'device.screenshot': { node: REF, path: '/tmp/phone.png', width: 390, height: 844 },
+    'device.tap': { node: REF },
+    'device.launch': { node: REF },
+    'chat.inspect': {
+        id: 'chat-1',
+        title: 'Import',
+        provider: 'claude',
+        model: 'sonnet',
+        mode: 'supervised',
+        working: false,
+        queued: 0,
+        waitsOn: null,
+        subagents: 0,
+        background: 0
+    }
+};
+
+const LAZY = async () => ({ default: () => null });
+
+/* One of each, under the id `probe`, for every define function whose registration only Ruimte's own lists show. */
+const DEFINES: { [Kind in DefinedKind]: (api: typeof Client) => void } = {
+    definePanel: (api) => void api.definePanel({ id: 'probe', title: 'Probe', component: LAZY }),
+    defineSidebarCard: (api) => api.defineSidebarCard({ id: 'probe', title: 'Probe', component: LAZY }),
+    defineFileViewer: (api) => api.defineFileViewer({ id: 'probe', title: 'Probe', extensions: ['probe'], component: LAZY }),
+    defineDiffViewer: (api) => api.defineDiffViewer({ id: 'probe', title: 'Probe', extensions: ['probe'], component: LAZY }),
+    defineMarkdownBlock: (api) => api.defineMarkdownBlock({ language: 'probe', component: LAZY }),
+    defineToolResult: (api) => api.defineToolResult({ id: 'probe', tools: ['Probe'], component: LAZY }),
+    definePaletteSource: (api) => api.definePaletteSource({ id: 'probe', title: 'Probe', search: async () => [] }),
+    defineCommand: (api) => api.defineCommand({ id: 'probe', title: 'Probe', run: () => undefined }),
+    defineTemplate: (api) => api.defineTemplate({ id: 'probe', title: 'Probe', create: () => undefined }),
+    defineVoiceAction: (api) => api.defineVoiceAction({ id: 'probe', description: 'Probes', run: () => 'Probed' }),
+    defineMenu: (api) => api.defineMenu({ id: 'probe', title: 'Probe', slots: { viewToolbar: true }, items: [] }),
+    defineWidget: (api) => api.defineWidget({ id: 'probe', slots: { viewToolbar: true }, component: LAZY })
+};
 
 export function clientContract(open: OpenClientWorld): void {
     describe('the client contract', () => {
@@ -1229,6 +1423,275 @@ export function clientContract(open: OpenClientWorld): void {
             expect(heard).toEqual([]);
             expect(await world.run('stops', 'viewToolbar', {})).toStrictEqual({ ok: true, value: undefined });
             expect(world.failures()).toEqual([]);
+        });
+
+        test('tells an action in every slot what is true at its place, and hands the same to run', async () => {
+            const world = await open({});
+            const seen = new Map<string, object>();
+            const ran: object[] = [];
+            const slots = Object.fromEntries(
+                Object.keys(SLOT_CONTEXTS).map((place) => [
+                    place,
+                    (context: object) => {
+                        seen.set(place, context);
+
+                        return { title: place };
+                    }
+                ])
+            );
+
+            world.api.defineAction({ id: 'everywhere', title: 'Everywhere', slots: slots as Client.Slots, run: (context) => void ran.push(context) });
+
+            expect(Object.keys(SLOT_CONTEXTS).sort()).toEqual([...EXTENSION_SLOT_NAMES].sort());
+
+            for (const [place, extra] of Object.entries(SLOT_CONTEXTS) as [Client.SlotName, Record<string, unknown>][]) {
+                const told = Object.fromEntries(Object.entries(extra).map(([key, value]) => [key, toldOf(value)]));
+                const base = { project: SEED.project, view: SEED.view, machine: SEED.machine };
+
+                expect({ place, title: world.slot('everywhere', place, extra) }).toEqual({ place, title: place });
+                expect({ place, context: seen.get(place) }).toMatchObject({ place, context: { ...base, ...told } });
+                expect({ place, run: await world.run('everywhere', place, extra) }).toStrictEqual({ place, run: { ok: true, value: undefined } });
+                expect({ place, ran: ran.at(-1) }).toMatchObject({ place, ran: { ...base, ...told, slot: place } });
+            }
+        });
+
+        test('answers each action of the machine with what the machine answered, in the shape its type promises', async () => {
+            const asked: string[] = [];
+            const permissions = Object.fromEntries(Object.values(EXTENSION_ACTIONS).map((permission) => [permission, 'Uses the machine']));
+            const actions = Object.fromEntries(
+                Object.entries(MACHINE_ANSWERS).map(([action, output]) => [
+                    action,
+                    () => {
+                        asked.push(action);
+
+                        return output;
+                    }
+                ])
+            );
+            const world = await open(permissions, { actions });
+
+            expect(Object.keys(MACHINE_ANSWERS).sort()).toEqual(Object.keys(EXTENSION_ACTIONS).sort());
+
+            for (const [action, output] of Object.entries(MACHINE_ANSWERS)) {
+                const call = extensionActionCall(action);
+
+                expect({ call, answer: await CALLS[call]?.(world.api) }).toEqual({ call, answer: { ok: true, value: output } });
+            }
+
+            expect(asked).toEqual(Object.keys(MACHINE_ANSWERS));
+        });
+
+        test('changes the canvas in front with canvas.write and a view with views.write, and tells what listens of each node it adds, changes and removes', async () => {
+            const world = await open({ ...ALL, 'views.write': 'Renames' }, { nodes: [{ id: 'shell-1', kind: 'terminal', title: 'Shell', text: '' }] });
+            const { api, createElement: h } = world;
+            const heard: string[] = [];
+            const stops = [
+                api.onEvent('node.added', ({ node }) => void heard.push(`added ${node.kind}`)),
+                api.onEvent('node.changed', ({ node }) => void heard.push(`changed ${node.id} ${node.title}`)),
+                api.onEvent('node.removed', ({ id }) => void heard.push(`removed ${id}`))
+            ];
+            const file = api.canvas.createFile('notes.md');
+            const page = api.canvas.createBrowser('https://ruimte.app');
+            const note = api.canvas.createNote({ text: 'Hi' });
+
+            if (!file.ok || !page.ok || !note.ok) {
+                throw new Error('A node was not made');
+            }
+
+            expect(await api.canvas.update(REF, { title: 'Renamed' })).toStrictEqual({ ok: true, value: undefined });
+            expect(await api.canvas.writeNote(note.value, 'Hello')).toStrictEqual({ ok: true, value: undefined });
+            expect(await api.canvas.arrange([REF, { id: 'shell-1' }], 'row')).toStrictEqual({ ok: true, value: undefined });
+            expect(api.canvas.link(REF, { id: 'shell-1' })).toStrictEqual({ ok: true, value: undefined });
+            expect(await api.canvas.unlink(REF, { id: 'shell-1' })).toStrictEqual({ ok: true, value: undefined });
+            expect(await api.views.rename({ id: SEED.view.id }, 'Board')).toStrictEqual({ ok: true, value: undefined });
+
+            api.canvas.select([REF, { id: 'shell-1' }]);
+
+            const Canvas = () => {
+                const kinds = [file.value, page.value].map((made) => api.useNode(made.id).kind);
+                const selected = api.useSelection().map((node) => node.id);
+                const views = api.useViews().map((view) => view.name);
+
+                return h('p', null, JSON.stringify({ kinds, title: api.useNode('note-1').title, selected, views }));
+            };
+            const screen = await world.render(Canvas);
+
+            expect(JSON.parse(screen.text())).toEqual({ kinds: ['file', 'browser'], title: 'Renamed', selected: ['note-1', 'shell-1'], views: ['Board'] });
+            expect(world.notes()).toContainEqual({ title: 'Note', text: 'Hello' });
+            expect(world.links()).toEqual([]);
+
+            await api.canvas.remove([file.value]);
+
+            expect(heard).toEqual(expect.arrayContaining(['added file', 'added browser', 'added note', 'changed note-1 Renamed', `removed ${file.value.id}`]));
+
+            for (const stop of stops) {
+                stop();
+            }
+
+            const told = heard.length;
+
+            api.canvas.createNote({ text: 'Unheard' });
+
+            expect(heard).toHaveLength(told);
+        });
+
+        test('asks an agent once, lists the chats of the machine and sends one a message, each through the machine', async () => {
+            const world = await open(
+                { 'agents.run': 'Asks', 'chats.read': 'Lists', 'chats.send': 'Sends' },
+                {
+                    nodes: [{ id: 'chat-1', kind: 'chat', title: 'Chat', text: '', agent: { provider: 'claude', doing: 'turn' } }],
+                    stream: ['Hello', ' there']
+                }
+            );
+            const listed = await world.api.chats.list();
+
+            expect(await world.api.agents.run({ prompt: 'Hi' })).toStrictEqual({ ok: true, value: { text: 'Hello there' } });
+            expect(listed.ok ? listed.value.map((chat) => `${chat.id} ${chat.provider} ${chat.status}`) : listed).toEqual(['chat-1 claude running']);
+            expect(await world.api.chats.send('chat-1', 'Go on')).toStrictEqual({ ok: true, value: undefined });
+            expect(world.sent()).toEqual([{ chat: 'chat-1', text: 'Go on' }]);
+        });
+
+        test('reads the machine, the theme, the nodes, a chat and its words in a surface, and hears an event there and what server/ says', async () => {
+            const world = await open({}, { nodes: [{ id: 'chat-1', kind: 'chat', title: 'Chat', text: '', agent: { provider: 'codex', doing: 'turn' } }] });
+            const { api, createElement: h } = world;
+            const heard: string[] = [];
+            const Surface = () => {
+                const { language, t } = api.useLocale();
+                const chat = api.useChat('chat-1');
+
+                api.useEvent('selection.changed', ({ nodes }) => void heard.push(`selected ${nodes.length}`));
+                api.useServerEvent<{ count: number }>('counted', ({ count }) => void heard.push(`counted ${count}`));
+
+                return h(
+                    'p',
+                    null,
+                    [
+                        api.useMachine().id,
+                        api.useTheme().side,
+                        api
+                            .useNodes()
+                            .map((node) => node.id)
+                            .join('+'),
+                        api.useNodes((node) => node.kind === 'chat').length,
+                        `${chat?.id} ${chat?.provider} ${chat?.status}`,
+                        api.useChat('gone') === null ? 'no gone' : 'gone',
+                        language,
+                        t('greeting', { name: 'Bas' })
+                    ].join(' ')
+                );
+            };
+            const screen = await world.render(Surface);
+
+            await screen.until(() => screen.text() !== '');
+
+            expect(screen.text()).toBe(`${SEED.machine.id} dark note-1+chat-1 1 chat-1 codex running no gone en greeting`);
+
+            world.select(['note-1']);
+            await world.fromServerEvent('counted', { count: 2 });
+            await screen.until(() => heard.length === 2);
+
+            expect(heard).toEqual(['selected 1', 'counted 2']);
+        });
+
+        test('reads the agents of the canvas in front and the plan windows of the machine with their permission', async () => {
+            const world = await open(
+                { 'agents.status': 'Shows', 'usage.read': 'Shows' },
+                {
+                    nodes: [
+                        { id: 'chat-1', kind: 'chat', title: 'Chat', text: '', agent: { provider: 'codex', doing: 'turn' } },
+                        { id: 'shell-1', kind: 'terminal', title: 'Agent', text: '', agent: { provider: 'claude', doing: 'waits' } }
+                    ],
+                    limits: [{ provider: 'claude', plan: 'max', windows: [{ label: 'Session', used: 0.4, resetsAt: 2 }] }]
+                }
+            );
+            const { api, createElement: h } = world;
+            const Agents = () =>
+                h(
+                    'p',
+                    null,
+                    JSON.stringify({
+                        agents: api.useAgents().map((agent) => `${agent.id} ${agent.status}`),
+                        limits: api.useUsageLimits()
+                    })
+                );
+            const screen = await world.render(Agents);
+
+            await screen.until(() => screen.text().includes('Session'));
+
+            expect(JSON.parse(screen.text())).toEqual({
+                agents: ['chat-1 running', 'shell-1 needsYou'],
+                limits: [{ provider: 'claude', plan: 'max', windows: [{ label: 'Session', used: 0.4, resetsAt: 2 }] }]
+            });
+        });
+
+        test('fails a surface that calls a hook without its permission, in the words of Ruimte', async () => {
+            const world = await open({});
+            const { api, createElement: h } = world;
+
+            expect(Object.keys(HOOK_CALLS)).toEqual([...HOOKS]);
+
+            for (const [hook, call] of Object.entries(HOOK_CALLS)) {
+                const Fails = () => {
+                    try {
+                        call(api);
+
+                        return h('p', null, 'drew');
+                    } catch (e) {
+                        return h('p', null, e instanceof Error ? e.message : String(e));
+                    }
+                };
+                const screen = await world.render(Fails);
+
+                expect({ hook, shows: screen.text() }).toEqual({
+                    hook,
+                    shows: `${NAME} did not ask for the permission ${EXTENSION_CLIENT_PERMISSIONS[hook]} in its manifest`
+                });
+            }
+        });
+
+        test('registers each surface, source and command where Ruimte keeps it, by the id it was given', async () => {
+            const world = await open({});
+
+            for (const [kind, define] of Object.entries(DEFINES) as [DefinedKind, (api: typeof Client) => void][]) {
+                expect({ kind, before: world.defined(kind) }).toEqual({ kind, before: [] });
+
+                define(world.api);
+
+                expect({ kind, after: world.defined(kind) }).toEqual({ kind, after: ['probe'] });
+            }
+        });
+
+        test('asks a person through the dialogs of Ruimte and an overlay of its own, and tells them what it did', async () => {
+            const world = await open({}, { person: { prompt: 'Typed', pick: 'Second', overlay: { chose: 2 } } });
+            const { api } = world;
+            const overlay = api.defineOverlay<{ start: number }, { chose: number }>({ id: 'probe', title: 'Probe', component: LAZY });
+
+            expect(await api.host.confirm({ title: 'Remove it?', body: 'It goes for good' })).toBe(true);
+            expect(await api.host.prompt({ title: 'Its name?' })).toBe('Typed');
+            expect(await api.host.pick({ title: 'Which?', items: [{ at: 1 }, { at: 2 }], label: ({ at }) => (at === 1 ? 'First' : 'Second') })).toEqual({
+                at: 2
+            });
+            expect(await overlay.open({ start: 1 })).toEqual({ chose: 2 });
+
+            api.host.notify('Done');
+
+            expect(world.notified()).toEqual(['Done']);
+        });
+
+        test('still offers a slash command and a reference of client/, which are deprecated for those of server/', async () => {
+            const world = await open({});
+            const thing = { id: 'one', name: 'Thing one' };
+
+            world.api.defineSlashCommand({ name: 'probe', description: 'Says back what you typed', run: (args) => `You said ${args}` });
+            world.api.defineReference({ id: 'probe', title: 'Probe things', list: async () => [thing], read: async (item) => `${item.name} read` });
+
+            const { commands, references } = world.composer();
+
+            expect(commands.map(({ name, description }) => ({ name, description }))).toEqual([{ name: 'probe', description: 'Says back what you typed' }]);
+            expect(await commands[0]?.expand('hello')).toBe('You said hello');
+            expect(references.map(({ id, title }) => ({ id, title }))).toEqual([{ id: 'probe', title: 'Probe things' }]);
+            expect(await references[0]?.list()).toEqual([thing]);
+            expect(await references[0]?.read(thing)).toBe('Thing one read');
         });
     });
 }

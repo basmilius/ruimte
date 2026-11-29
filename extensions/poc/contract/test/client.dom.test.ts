@@ -3,7 +3,7 @@ import * as client from '@ruimte/extension/client';
 import { createTestHost, createTestServer, type TestNode } from '@ruimte/extension/testing';
 import * as ui from '@ruimte/extension/ui';
 import { createElement, useState } from 'react';
-import { clientContract, NAME, SEED, type SeedAgent, type WorldSeed } from '../contract/client';
+import { clientContract, NAME, SEED, type ComposerOffers, type DefinedKind, type SeedAgent, type WorldSeed } from '../contract/client';
 import type { ContractServer } from '../server';
 
 async function* streamOf(pieces: string[], end: WorldSeed['streamEnd'], signal: AbortSignal): AsyncGenerator<string> {
@@ -48,6 +48,13 @@ clientContract(async (permissions, seed = {}) => {
         ...(seed.nodes ?? []).flatMap((node) => ('view' in node && node.view !== undefined ? [{ id: node.view, kind: 'canvas', name: node.view }] : []))
     ];
     let stopped = false;
+    const sent: { chat: string; text: string }[] = [];
+    // The chats the machine runs, in the shape `chats.list` promises, as the machine's own rule reads them off the seed.
+    const chats = (seed.nodes ?? []).flatMap((node) =>
+        node.kind === 'chat' && node.agent !== undefined
+            ? [{ id: node.id, provider: node.agent.provider, status: agentOf(node.agent).agent?.status ?? 'idle', model: null, cwd: SEED.project.folder }]
+            : []
+    );
     const asked = Promise.withResolvers<void>();
     const start = Promise.withResolvers<void>();
     const host = await createTestHost({
@@ -62,6 +69,13 @@ clientContract(async (permissions, seed = {}) => {
         ...(seed.providers === undefined ? {} : { providers: seed.providers }),
         ...(seed.visible === undefined ? {} : { canvas: { visible: seed.visible } }),
         answers: {
+            'agents.run': () => ({ text: (seed.stream ?? []).join('') }),
+            'chats.list': () => chats,
+            'chats.send': (chat: string, text: string) => void sent.push({ chat, text }),
+            ...(seed.limits === undefined ? {} : { 'usage.limits': seed.limits }),
+            ...(seed.person === undefined
+                ? {}
+                : { confirm: true, prompt: seed.person.prompt, pick: seed.person.pick, overlays: { probe: () => seed.person?.overlay ?? null } }),
             ...(seed.server === undefined ? {} : { server: seed.server }),
             ...(seed.actions === undefined ? {} : { 'machine.run': seed.actions }),
             ...(seed.stream === undefined
@@ -140,9 +154,44 @@ clientContract(async (permissions, seed = {}) => {
                 close: async () => editor.close()
             };
         },
-        chooseProjectSetting: async (key, value) => host.setProjectSetting(key, value)
+        chooseProjectSetting: async (key, value) => host.setProjectSetting(key, value),
+        defined: (kind) =>
+            host.definitions.flatMap(({ kind: recorded, definition }) =>
+                recorded === DEFINED_KINDS[kind] ? [String((definition as { id?: string; language?: string }).id ?? definition.language)] : []
+            ),
+        composer: () => ({
+            commands: host.definitions.flatMap(({ kind, definition }) => {
+                const command = definition as unknown as { name: string; description: string; run(args: string): string | Promise<string> };
+
+                return kind === 'slashCommand'
+                    ? [{ name: command.name, description: command.description, expand: async (args: string) => command.run(args) }]
+                    : [];
+            }),
+            references: host.definitions.flatMap(({ kind, definition }) =>
+                kind === 'reference' ? [definition as unknown as ComposerOffers['references'][number]] : []
+            )
+        }),
+        fromServerEvent: async (name, payload) => host.emit(name, payload),
+        sent: () => [...sent],
+        notified: () => host.notifications.flatMap(({ text, tone }) => (tone === 'error' ? [] : [text]))
     };
 });
+
+/* What the test host records each define function under. */
+const DEFINED_KINDS: Record<DefinedKind, string> = {
+    definePanel: 'panel',
+    defineSidebarCard: 'sidebarCard',
+    defineFileViewer: 'fileViewer',
+    defineDiffViewer: 'diffViewer',
+    defineMarkdownBlock: 'markdownBlock',
+    defineToolResult: 'toolResult',
+    definePaletteSource: 'paletteSource',
+    defineCommand: 'command',
+    defineTemplate: 'template',
+    defineVoiceAction: 'voiceAction',
+    defineMenu: 'menu',
+    defineWidget: 'widget'
+};
 
 describe('a test host', () => {
     afterEach(() => {

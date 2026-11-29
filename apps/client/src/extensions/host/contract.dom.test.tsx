@@ -9,7 +9,7 @@ import { runAction } from '@/extensions/action-runs';
 import { DECORATION_COLORS, useEditorDecorations } from '@/extensions/editor-decorations';
 import { clientApiFor, type LoadedExtension } from '@/extensions/host/client-api';
 import * as ui from '@/extensions/host/extension-ui';
-import { useHostDialog } from '@/extensions/host/host-dialog-state';
+import { useHostDialog, useOverlays } from '@/extensions/host/host-dialog-state';
 import { forgetExtension, registerExtension } from '@/extensions/host/runtime';
 import { baseContext, nodeInfoOf, resolveSlot } from '@/extensions/slots';
 import { provideViewFocus } from '@/extensions/view-focus';
@@ -22,9 +22,10 @@ import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useSessions } from '@/state/sessions';
 import { useSnoozes } from '@/state/snooze';
+import { useTheme as useUiTheme } from '@/state/theme';
 import { useToasts } from '@/state/toasts';
 import { TransportError } from '@/transport';
-import { clientContract, NAME, SEED, type ContractScreen, type SeedNode } from '../../../../../extensions/poc/contract/contract/client';
+import { clientContract, NAME, SEED, type ContractScreen, type DefinedKind, type SeedNode } from '../../../../../extensions/poc/contract/contract/client';
 import { chatInfoOf } from '../../../testing/chat-info';
 import { clickOn, mount, until, type Mounted } from '../../../testing/dom';
 import { connectFakeMachine, FakeMachine } from '../../../testing/fake-machine';
@@ -32,6 +33,7 @@ import { fakeProvider } from '../../../testing/fake-provider';
 import { emptyCanvas } from '../../../testing/project-fixtures';
 
 const ID = 'poc.contract';
+const themeBefore = useUiTheme.getState().resolved;
 const mounts: Mounted[] = [];
 let disconnect: (() => void) | null = null;
 let stopAnswering: (() => void) | null = null;
@@ -48,6 +50,7 @@ afterEach(async () => {
     stopAnswering = null;
     forgetExtension(ID);
     delete document.documentElement.dataset.theme;
+    useUiTheme.setState({ resolved: themeBefore });
     useChats.setState({ byKey: {}, statusByKey: {} });
     useSessions.setState({ byKey: {} });
     useSnoozes.setState({ byKey: {} });
@@ -193,7 +196,16 @@ clientContract(async (permissions, seed = {}) => {
         ...(seed.provides === undefined ? {} : { provides: seed.provides })
     };
     // Linked by its author, which is where a proposed part works.
-    const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null, ...(seed.proposed === undefined ? {} : { dev: true }) };
+    // Its words come with it, so the surface reads none from a page that has no server.
+    const extension: LoadedExtension = {
+        manifest,
+        base: '/',
+        disposers: [],
+        settings: null,
+        words: {},
+        ...(seed.proposed === undefined ? {} : { dev: true })
+    };
+    const sent: { chat: string; text: string }[] = [];
     const machine = new FakeMachine();
     const stored = new Map<string, unknown>();
     const before = useToasts.getState().toasts.length;
@@ -225,6 +237,31 @@ clientContract(async (permissions, seed = {}) => {
         )
     }));
     answer('provider.list', () => ({ providers: (seed.providers ?? []).map((provider) => fakeProvider(provider.id, provider.name)) }));
+    answer('extension.agentRun', () => ({ text: (seed.stream ?? []).join('') }));
+    answer('chat.list', () => ({
+        chats: (seed.nodes ?? []).flatMap((node) =>
+            node.kind === 'chat' && node.agent !== undefined
+                ? [chatInfoOf(node.id, { provider: node.agent.provider, status: node.agent.doing === 'turn' ? 'running' : 'needs-you' })]
+                : []
+        )
+    }));
+    answer('chat.send', ({ chatId, text }) => {
+        sent.push({ chat: chatId, text });
+
+        return { queued: false };
+    });
+    // The windows of a plan as the machine reports them, which the client reads down to what the API promises.
+    answer('usage.limits', () => ({
+        providers: (seed.limits ?? []).map((limit) => ({
+            kind: limit.provider,
+            plan: limit.plan,
+            checkedAt: 1,
+            source: 'probe',
+            windows: limit.windows.map((window, index) => ({ id: `window-${index}`, kind: 'session', durationMs: 1, ...window })),
+            cost: null,
+            unavailable: null
+        }))
+    }));
     answer('extension.storageGet', ({ key }) => ({ value: stored.get(key) }));
     answer('extension.storageSet', ({ key, value }) => {
         if (value === undefined) {
@@ -331,9 +368,22 @@ clientContract(async (permissions, seed = {}) => {
         return {};
     });
     disconnect = connectFakeMachine(machine);
-    // A person says yes to what the extension asks, as a test host answers by default.
+    // A person says yes to what the extension asks, as a test host answers by default, and types or picks what the seed says.
+    const { person } = seed;
+    const stopDialogs = useHostDialog.subscribe(({ request }) =>
+        request?.answer(request.choices !== undefined ? (person?.pick ?? '') : request.field !== undefined ? (person?.prompt ?? '') : '')
+    );
+    const stopOverlays = useOverlays.subscribe(({ open }) => {
+        for (const overlay of open.filter((each) => !each.closing)) {
+            overlay.close(person?.overlay);
+        }
+    });
+
     stopAnswering?.();
-    stopAnswering = useHostDialog.subscribe(({ request }) => request?.answer(''));
+    stopAnswering = () => {
+        stopDialogs();
+        stopOverlays();
+    };
     registerExtension(extension);
     useProject.setState({ current: { ...useProject.getState().current, ...PROJECT } });
     // A canvas on screen, so a node on it is on a canvas of this window. The client's events follow the canvas in front
@@ -350,6 +400,7 @@ clientContract(async (permissions, seed = {}) => {
     });
     useDocument.setState({ activeViewId: SEED.view.id });
     document.documentElement.dataset.theme = 'dark';
+    useUiTheme.setState({ resolved: 'dark' });
     focusedCanvas().setState({
         viewId: SEED.view.id,
         nodes: Object.fromEntries(
@@ -529,9 +580,65 @@ clientContract(async (permissions, seed = {}) => {
                 .getState()
                 .toasts.slice(before)
                 .filter((toast) => toast.kind === 'error')
-                .map((toast) => ({ text: String(toast.title), detail: String(toast.description) }))
+                .map((toast) => ({ text: String(toast.title), detail: String(toast.description) })),
+        defined: (kind) => DEFINED[kind](useContributions.getState()),
+        composer: () => {
+            const { slashCommands, references } = useContributions.getState();
+            const own = (id: string): string | null => (id.startsWith(`${ID}/`) ? id.slice(ID.length + 1) : null);
+
+            return {
+                commands: slashCommands.flatMap((command) =>
+                    own(command.id) === null ? [] : [{ name: command.name, description: command.description, expand: command.expand }]
+                ),
+                references: references.flatMap((reference) => {
+                    const id = own(reference.id);
+
+                    return id === null ? [] : [{ id, title: reference.title, list: reference.list, read: reference.read }];
+                })
+            };
+        },
+        async fromServerEvent(name, payload) {
+            await act(async () => {
+                machine.emit('extension.message', { id: ID, name, payload });
+            });
+        },
+        sent: () => [...sent],
+        notified: () =>
+            useToasts
+                .getState()
+                .toasts.slice(before)
+                .filter((toast) => toast.kind !== 'error')
+                .map((toast) => String(toast.title))
     };
 });
+
+type Contributions = ReturnType<typeof useContributions.getState>;
+
+/* The ids of the extension's own, under a prefix of the list they are in. */
+function ownIds(entries: readonly { id: string }[], prefix = `${ID}/`): string[] {
+    return entries.flatMap((entry) => (entry.id.startsWith(prefix) ? [entry.id.slice(prefix.length)] : []));
+}
+
+/* Where the client host keeps what each define function registered, by the id the extension gave it. */
+const DEFINED: Record<DefinedKind, (state: Contributions) => string[]> = {
+    definePanel: (state) =>
+        ownIds(
+            state.panels.map((panel) => ({ id: panel.kind })),
+            `extension:${ID}/`
+        ),
+    defineSidebarCard: (state) => ownIds(state.sidebarCards),
+    defineFileViewer: (state) => ownIds(state.fileViewers),
+    defineDiffViewer: (state) => ownIds(state.diffViewers),
+    defineMarkdownBlock: (state) => ownIds(state.markdownBlocks),
+    defineToolResult: (state) => ownIds(state.toolResults),
+    definePaletteSource: (state) => ownIds(state.paletteSources),
+    // A view of its own adds a command to open it, under `view/`, which is no command the extension defined.
+    defineCommand: (state) => ownIds(state.commands, `extension:${ID}/`).filter((id) => !id.startsWith('view/')),
+    defineTemplate: (state) => ownIds(state.slotEntries, `${ID}/template/`),
+    defineVoiceAction: (state) => ownIds(state.voiceActions),
+    defineMenu: (state) => ownIds(state.slotEntries.filter((entry) => entry.kind === 'menu')),
+    defineWidget: (state) => ownIds(state.slotEntries.filter((entry) => entry.kind === 'widget'))
+};
 
 const PROJECT = {
     projectId: SEED.project.id,

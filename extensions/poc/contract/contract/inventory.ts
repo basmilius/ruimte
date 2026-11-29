@@ -4,7 +4,9 @@
  * does not hold yet is a known gap with its reason. `bun run check` fails for a row in neither list, so a call the API
  * gains lands with its scenario.
  */
+import { EXTENSION_SLOT_NAMES, extensionActionCall } from '@ruimte/contracts/extension-client';
 import type { ExtensionApiCoverage, ExtensionApiRow } from '@ruimte/contracts/extension-inventory';
+import { EXTENSION_ACTIONS } from '@ruimte/contracts/extension-permissions';
 
 const REFUSES = 'refuses every call without its permission, before anything else, in the words of Ruimte';
 const SLOT = 'tells a slot what is true at its place, and hands the same to run';
@@ -46,8 +48,70 @@ const FOLLOWS = 'hears a launch change and a project open and close in a shape o
 const PROJECT_SETTING = "puts a section in a project's settings, whose field a surface reads for the project in front";
 const NO_PROJECT_SETTING = "puts no section in a project's settings without projects.provide, the part named as proposed and the section listed";
 const CHOSEN = "reads what a person chose in a project's settings, and nothing while its manifest does not name the part";
+const EVERY_SLOT = 'tells an action in every slot what is true at its place, and hands the same to run';
+const MACHINE = 'answers each action of the machine with what the machine answered, in the shape its type promises';
+const CANVAS_WRITES =
+    'changes the canvas in front with canvas.write and a view with views.write, and tells what listens of each node it adds, changes and removes';
+const THROUGH_MACHINE = 'asks an agent once, lists the chats of the machine and sends one a message, each through the machine';
+const SURFACE = 'reads the machine, the theme, the nodes, a chat and its words in a surface, and hears an event there and what server/ says';
+const AGENTS_AND_LIMITS = 'reads the agents of the canvas in front and the plan windows of the machine with their permission';
+const HOOK_REFUSED = 'fails a surface that calls a hook without its permission, in the words of Ruimte';
+const REGISTERS = 'registers each surface, source and command where Ruimte keeps it, by the id it was given';
+const ASKS_PERSON = 'asks a person through the dialogs of Ruimte and an overlay of its own, and tells them what it did';
+const DEPRECATED = 'still offers a slash command and a reference of client/, which are deprecated for those of server/';
+
+/* Rows one scenario holds for every member of its kind: it walks the table of that kind and fails for a member it lacks. */
+const GENERATED: Readonly<Partial<Record<ExtensionApiRow, ExtensionApiCoverage>>> = {
+    ...Object.fromEntries(EXTENSION_SLOT_NAMES.map((slot) => [`client/slot/${slot}`, { scenario: EVERY_SLOT }])),
+    ...Object.fromEntries(
+        Object.keys(EXTENSION_ACTIONS).map((action) => [`client/call/${extensionActionCall(action)}`, { scenario: MACHINE, refusal: REFUSES }])
+    ),
+    ...Object.fromEntries(
+        [
+            'definePanel',
+            'defineSidebarCard',
+            'defineFileViewer',
+            'defineDiffViewer',
+            'defineMarkdownBlock',
+            'defineToolResult',
+            'definePaletteSource',
+            'defineCommand',
+            'defineTemplate',
+            'defineVoiceAction',
+            'defineMenu',
+            'defineWidget'
+        ].map((define) => [`client/provider/${define}`, { scenario: REGISTERS }])
+    ),
+    ...Object.fromEntries(
+        ['canvas.arrange', 'canvas.createBrowser', 'canvas.createFile', 'canvas.unlink', 'canvas.update', 'canvas.writeNote', 'views.rename'].map((call) => [
+            `client/call/${call}`,
+            { scenario: CANVAS_WRITES, refusal: REFUSES }
+        ])
+    ),
+    ...Object.fromEntries(['agents.run', 'chats.list', 'chats.send'].map((call) => [`client/call/${call}`, { scenario: THROUGH_MACHINE, refusal: REFUSES }])),
+    ...Object.fromEntries(
+        ['useChat', 'useEvent', 'useLocale', 'useMachine', 'useNodes', 'useServerEvent', 'useTheme'].map((hook) => [
+            `client/hook/${hook}`,
+            { scenario: SURFACE }
+        ])
+    ),
+    ...Object.fromEntries(['node.added', 'node.changed', 'node.removed'].map((event) => [`client/event/${event}`, { scenario: CANVAS_WRITES }])),
+    ...Object.fromEntries(['confirm', 'prompt', 'pick', 'notify'].map((call) => [`client/call/host.${call}`, { scenario: ASKS_PERSON }]))
+};
 
 export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, ExtensionApiCoverage>>> = {
+    ...GENERATED,
+    'client/call/canvas.select': { scenario: CANVAS_WRITES },
+    'client/hook/useAgents': { scenario: AGENTS_AND_LIMITS, refusal: HOOK_REFUSED },
+    'client/hook/useUsageLimits': { scenario: AGENTS_AND_LIMITS, refusal: HOOK_REFUSED },
+    'client/hook/useAgent': {
+        scenario: 'reads the agent of a chat and of a terminal its CLI runs in, and none of a plain terminal',
+        refusal: HOOK_REFUSED
+    },
+    'client/hook/useSubagents': { scenario: 'reads the sub-agents a chat has at work, with the node of a task it gave', refusal: HOOK_REFUSED },
+    'client/provider/defineOverlay': { scenario: ASKS_PERSON },
+    'client/provider/defineReference': { scenario: DEPRECATED },
+    'client/provider/defineSlashCommand': { scenario: DEPRECATED },
     'client/call/agents.start': { scenario: STARTS, refusal: REFUSES },
     'client/call/agents.stream': { scenario: 'ends a stream that fails after some pieces with that failure', refusal: REFUSES },
     'client/call/canvas.createNode': { scenario: NODE, refusal: REFUSES },
@@ -206,135 +270,24 @@ export const EXTENSION_API_KNOWN_GAPS: Readonly<Partial<Record<ExtensionApiRow, 
         'client/call/database.connections',
         'client/call/database.query'
     ]),
-    ...gaps('Only its refusal is held: what a machine action answers is translated per host (`machine-actions.ts`), outside the suite.', [
-        'client/call/artifacts.list',
-        'client/call/artifacts.publish',
-        'client/call/artifacts.read',
-        'client/call/browser.back',
-        'client/call/browser.forward',
-        'client/call/browser.inspect',
-        'client/call/browser.navigate',
-        'client/call/browser.reload',
-        'client/call/browser.screenshot',
-        'client/call/devices.inspect',
-        'client/call/devices.launch',
-        'client/call/devices.list',
-        'client/call/devices.screenshot',
-        'client/call/devices.tap',
-        'client/call/launches.list',
-        'client/call/launches.read',
-        'client/call/launches.restart',
-        'client/call/launches.start',
-        'client/call/launches.stop',
-        'client/call/routines.list',
-        'client/call/routines.pause',
-        'client/call/routines.resume',
-        'client/call/routines.run'
-    ]),
-    ...gaps('Only its refusal is held: no scenario makes this call with its permission yet.', [
-        'client/call/agents.run',
-        'client/call/canvas.arrange',
-        'client/call/canvas.createBrowser',
-        'client/call/canvas.createFile',
-        'client/call/canvas.unlink',
-        'client/call/canvas.update',
-        'client/call/canvas.writeNote',
-        'client/call/chats.list',
-        'client/call/chats.send',
-        'client/call/views.rename'
-    ]),
-    ...gaps('Asks a person or leaves the page, and the worlds of the suite have no person and no dialog.', [
-        'client/call/host.busy',
-        'client/call/host.confirm',
+    ...gaps('Leaves the page or reaches what a desktop app has, which the worlds of the suite, a page alone, do not.', [
         'client/call/host.copy',
-        'client/call/host.notify',
         'client/call/host.openSettings',
         'client/call/host.openUrl',
-        'client/call/host.pick',
-        'client/call/host.pickFolder',
-        'client/call/host.prompt'
+        'client/call/host.pickFolder'
     ]),
-    ...gaps('Moves the selection, the camera or an editor without an answer, and a world reads back none of the three for it yet.', [
+    ...gaps('Shows a spinner on nodes while work runs, and a world of the suite reads back no spinner yet.', ['client/call/host.busy']),
+    ...gaps('Moves the camera or an editor without an answer, and a world of the suite reads back neither for it yet.', [
         'client/call/canvas.reveal',
-        'client/call/canvas.select',
         'client/call/files.open'
     ]),
-    ...gaps('A hook has no Result: without its permission it fails the surface that draws it, which no world of the suite reads yet.', [
-        'client/call/Chat',
-        'client/hook/useAgent',
-        'client/hook/useAgents',
-        'client/hook/useSubagents',
-        'client/hook/useUsageLimits'
-    ]),
-    ...gaps('No scenario draws a surface that reads it yet.', [
-        'client/hook/useChat',
-        'client/hook/useEvent',
-        'client/hook/useLocale',
-        'client/hook/useMachine',
-        'client/hook/useNodes',
-        'client/hook/useServerEvent',
-        'client/hook/useTheme'
-    ]),
-    ...gaps('No world of the suite makes this happen yet: only a change of the selection and of the view in front are fired.', [
+    ...gaps(`Draws Ruimte's own chat on a chat core no world of the suite runs. Its refusal is held: ${HOOK_REFUSED}.`, ['client/call/Chat']),
+    ...gaps('No world of the suite makes this happen yet: it needs an agent to change or a project to open in front.', [
         'client/event/agent.status',
         'client/event/chat.turnFinished',
-        'client/event/node.added',
-        'client/event/node.changed',
-        'client/event/node.removed',
         'client/event/project.opened'
     ]),
-    ...gaps('The client draws it in a place of its own, which a world of the suite does not have yet.', [
-        'client/provider/defineCommand',
-        'client/provider/defineDiffViewer',
-        'client/provider/defineFileIcon',
-        'client/provider/defineFileViewer',
-        'client/provider/defineMarkdownBlock',
-        'client/provider/defineMenu',
-        'client/provider/defineOverlay',
-        'client/provider/definePaletteSource',
-        'client/provider/definePanel',
-        'client/provider/defineReference',
-        'client/provider/defineSidebarCard',
-        'client/provider/defineSlashCommand',
-        'client/provider/defineTemplate',
-        'client/provider/defineToolResult',
-        'client/provider/defineVoiceAction',
-        'client/provider/defineWidget'
-    ]),
-    ...gaps('The suite holds what a slot is told and runs at four places; this place has no scenario of its own yet.', [
-        'client/slot/browserMenu',
-        'client/slot/browserToolbar',
-        'client/slot/canvasMenu',
-        'client/slot/commandPalette',
-        'client/slot/composer',
-        'client/slot/diffToolbar',
-        'client/slot/editorMenu',
-        'client/slot/editorStatusBar',
-        'client/slot/editorToolbar',
-        'client/slot/emptyCanvas',
-        'client/slot/emptyThread',
-        'client/slot/fileBreadcrumb',
-        'client/slot/fileMenu',
-        'client/slot/fileRowBadge',
-        'client/slot/lineMenu',
-        'client/slot/messageActions',
-        'client/slot/nodeMenu',
-        'client/slot/noteToolbar',
-        'client/slot/panelHeader',
-        'client/slot/projectBanner',
-        'client/slot/projectMenu',
-        'client/slot/routineMenu',
-        'client/slot/sidebarFooter',
-        'client/slot/sidebarRow',
-        'client/slot/startScreen',
-        'client/slot/tabMenu',
-        'client/slot/terminalMenu',
-        'client/slot/terminalToolbar',
-        'client/slot/textMenu',
-        'client/slot/threadHeader',
-        'client/slot/toolActions',
-        'client/slot/viewMenu'
-    ]),
+    ...gaps("Adds an icon to a set of the client's own, which a world of the suite does not read yet.", ['client/provider/defineFileIcon']),
     ...gaps('Read by the pack, the store or the loader before any code of the extension runs, and a world of the suite starts after that.', [
         'manifest/contribution/activation',
         'manifest/contribution/api',
