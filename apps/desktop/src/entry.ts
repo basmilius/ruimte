@@ -15,7 +15,6 @@ import { MACHINE_ARGUMENT } from './machine-argument';
 import { decideMachineMode, hasInstallTraces, machineModeFile, parseModeOverride } from './machine-mode';
 import { installAgentActivity } from './main/activity';
 import { serveDevExtensionFiles } from './main/dev-extension-files';
-import { installDevcontainers } from './main/devcontainers';
 import { installDialogs } from './main/dialogs';
 import { ClientExtensions, installExtensions } from './main/extensions';
 import { installGuests, isBrowserGuest, isPreviewGuest, routePreviewLinks, sealPreviewSession } from './main/guests';
@@ -374,16 +373,6 @@ const secrets = installSecrets(
     localMachine ? { hand: (key) => handVoiceKey(machine.daemonPort, key), clear: () => clearVoiceKey(machine.daemonPort) } : null
 );
 installSpeech(ipc, { ruimteHome, repoRoot, send: (channel, payload) => windows.send(channel, payload), windows: () => windows.all() });
-if (machineMode === 'none' && (process.platform === 'darwin' || process.platform === 'linux')) {
-    installDevcontainers(ipc, {
-        userData: app.getPath('userData'),
-        home: app.getPath('home'),
-        // A checkout puts its own daemon in the container, so what is being worked on is what runs there.
-        checkout: app.isPackaged ? null : repoRoot,
-        version: app.getVersion(),
-        send: (start) => windows.send('devcontainer:changed', start)
-    });
-}
 // Without a machine of its own the app may still run its quiet one, for an extension that needs a machine here.
 const hostMachine =
     machineMode === 'none'

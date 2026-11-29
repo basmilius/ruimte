@@ -1,15 +1,20 @@
 import { messageOf } from '@adecore/ui';
 import type { MachineCandidate } from '@ruimte/contracts';
+import i18next from 'i18next';
 import { useEffect, useState } from 'react';
+import { useHostFolders, type HostFolder } from '@/machine-ui/host-folders';
+import { openFolderOn } from '@/project/open';
 import { usePulsarAccount } from '@/pulsar/account';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
 import { useProject } from '@/state/project';
+import { usePulsarMachines } from '@/state/pulsar-machines';
+import { useUi } from '@/state/ui';
 import { transportFor, type Transport } from '@/transport';
 import { orNull } from '@/transport-api/transport';
 import { useMachineAnswers } from '@/transport/features';
-import { peekHostLink, startHostLink } from '@/transport/host-transport';
+import { peekHostLink } from '@/transport/host-transport';
 import { useEndpointConnection } from '@/transport/status';
-import { joinStartedMachine, refreshAccountMachines } from '@/workspace/account-machines';
+import { joinStartedMachine, openAccountMachine, refreshAccountMachines } from '@/workspace/account-machines';
 
 /* Which place of which source, as the row and the detail name it. */
 export function candidateKey(candidate: MachineCandidate): string {
@@ -101,29 +106,54 @@ export function useMachineCandidates(): { projectId: string | null; candidates: 
     return { projectId, candidates: asks && listed?.projectId === projectId ? listed.candidates : [] };
 }
 
-/*
- * A folder the app picked, named on its quiet machine so the sources there are asked about it: that machine opens no
- * project. Starts the machine when it does not run, since a person asked.
- */
-export async function hostMachineFolder(folder: string): Promise<{ projectId: string; name: string }> {
-    return (await startHostLink()).request('extension.machineFolder', { folder });
+/* A place of the quiet machine, for the folder of `host-folders.ts` it was listed for. */
+export interface HostCandidate {
+    folder: HostFolder;
+    candidate: MachineCandidate;
 }
 
-/* The same places on the quiet machine of mode `none`, for a folder `hostMachineFolder` named. */
-export function useHostMachineCandidates(projectId: string | null): readonly MachineCandidate[] {
-    const [listed, setListed] = useState<Listed | null>(null);
+/* The same places on the quiet machine of mode `none`, for every folder a person picked there, in the order they picked. */
+export function useHostCandidates(): readonly HostCandidate[] {
+    const folders = useHostFolders((s) => s.folders);
+    const [listed, setListed] = useState<ReadonlyMap<string, Listed>>(new Map());
+    const ids = folders.map((folder) => folder.projectId).join('\n');
 
     useEffect(() => {
-        const link = projectId === null ? null : peekHostLink();
+        const link = peekHostLink();
 
-        if (link === null || projectId === null) {
+        if (link === null || ids === '') {
             return;
         }
 
-        return followCandidates(link, projectId, setListed);
-    }, [projectId]);
+        const stops = ids
+            .split('\n')
+            .map((projectId) =>
+                followCandidates(link, projectId, (update) => setListed((before) => new Map(before).set(projectId, update(before.get(projectId) ?? null))))
+            );
 
-    return listed !== null && listed.projectId === projectId ? listed.candidates : [];
+        return () => stops.forEach((stop) => stop());
+    }, [ids]);
+
+    return folders.flatMap((folder) => (listed.get(folder.projectId)?.candidates ?? []).map((candidate) => ({ folder, candidate })));
+}
+
+/*
+ * Opens the project's folder on a machine a source started, in this window, once the account lists that machine. Its
+ * link may take a moment after the join, so a person can try again from the same row.
+ */
+export async function openStartedMachine(machineId: string, folder: string): Promise<void> {
+    await refreshAccountMachines();
+
+    const machine = usePulsarMachines.getState().machines?.find((each) => each.id === machineId);
+
+    if (machine === undefined) {
+        throw new Error(i18next.t('settings:machines.sources.done.description'));
+    }
+
+    const endpoint = openAccountMachine(machine);
+
+    useUi.getState().setSettings({ open: false });
+    await openFolderOn(endpoint.id, folder);
 }
 
 export interface CandidateJoin {

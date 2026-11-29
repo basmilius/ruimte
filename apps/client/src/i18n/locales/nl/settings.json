@@ -2047,12 +2047,10 @@
         },
         "devcontainer": {
             "label": "Een map openen in een dev container",
-            "description": "Ruimte start de dev container van de map met Docker op deze computer, zet er een machine in en opent de map daar.",
+            "description": "Ruimte start de dev container van de map met Docker op deze computer en zet er een machine in. Daarna open je de map op die machine.",
             "signedOut": "Log eerst in. De nieuwe machine komt op het account waarmee je bent ingelogd.",
             "action": "Map kiezen",
-            "held": "Ruimte las dit uit de devcontainer.json in {{folder}}. Er draait niets tot je het goedkeurt, en na een wijziging van dat bestand vraagt Ruimte het opnieuw.",
-            "joined": "Hij staat op je account. Ruimte opent {{folder}} erop in dit venster.",
-            "open": "Map openen"
+            "nothing": "{{folder}} heeft geen devcontainer.json die Ruimte kan starten."
         },
         "listLabel": "Account en machines",
         "failed": "Kon de instellingen van het account niet tonen",
@@ -2102,6 +2100,7 @@
             "held": {
                 "title": "Dit op deze computer uitvoeren?",
                 "description": "{{source}} las dit uit een bestand in dit project. Er draait niets tot je het goedkeurt, en na een wijziging van dat bestand vraagt Ruimte het opnieuw.",
+                "read": "{{source}} las dit uit {{folder}}. Er draait niets tot je het goedkeurt, en na een wijziging daar vraagt Ruimte het opnieuw.",
                 "join": "De nieuwe machine op je account zetten",
                 "folder": "In {{folder}}",
                 "ask": "Dit draait na elkaar, in deze volgorde.",
@@ -2126,7 +2125,9 @@
             "done": {
                 "label": "De machine draait",
                 "description": "Zodra hij op je account staat, vind je hem in de lijst met machines.",
-                "joined": "Hij staat op je account, in de lijst met machines. Open hem daar."
+                "joined": "Hij staat op je account, in de lijst met machines. Open hem daar.",
+                "opens": "Hij staat op je account. Open {{folder}} erop in dit venster.",
+                "open": "Map openen"
             },
             "failed": {
                 "label": "De machine is niet gestart"
@@ -2352,6 +2353,13 @@
         "storeSoonBody": "Installeer tot die tijd een extensie die iemand met je deelde via Installeren vanaf schijf.",
         "fromDisk": "Installeren vanaf schijf",
         "fromDiskBody": "Kies een .rex-bestand dat iemand met je deelde. Je ziet wat het vraagt voordat je het installeert.",
+        "tabs": "Delen van de instellingen",
+        "host": {
+            "label": "Extensies op deze computer",
+            "description": "Deze app heeft geen eigen machine, dus start hij er een alleen voor extensies, zodra er een nodig is. Start hem om hier een extensie te ontwikkelen.",
+            "running": "Hij draait, voor de extensies die hem nodig hebben en voor een die je hier ontwikkelt.",
+            "start": "Starten"
+        },
         "chooseFile": "Bestand kiezen…",
         "reviewed": "beoordeeld op {{date}}",
         "asksTo": "Deze extensie vraagt om",

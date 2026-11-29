@@ -1,4 +1,4 @@
-import { Button, EmptyState, Icon, Pill, SectionLabel, Switch } from '@adecore/ui';
+import { Button, EmptyState, Icon, messageOf, Pill, SectionLabel, Switch } from '@adecore/ui';
 import { ConfirmDialog, MasterDetail, MasterItem, SettingsRow } from '@adecore/ui/settings';
 import { isExtensionPermission } from '@ruimte/contracts';
 import type { InstalledClientExtension } from '@ruimte/desktop-bridge';
@@ -29,8 +29,11 @@ import {
 } from '@/extensions/store';
 import { SettingsSection } from '@/machines/SettingsSection';
 import { useContributions } from '@/state/extension-registry';
+import { hasQuietHost } from '@/state/local-machine';
 import { useToasts } from '@/state/toasts';
 import { IS_STATION } from '@/station';
+import { orNull } from '@/transport-api/transport';
+import { startHostLink } from '@/transport/host-transport';
 
 const BROWSE = 'browse';
 const DISK = 'disk';
@@ -168,6 +171,52 @@ function BrowseDetail({ onShown }: { onShown: (id: string) => void }) {
 }
 
 /* A pack from a file: one an author sent, or one the store has not reviewed yet. */
+/*
+ * Without a machine of its own, what an extension runs on this computer runs on the quiet machine, which starts only
+ * for an extension that needs it. An author who develops one against it starts it here first.
+ */
+function HostMachineSection() {
+    const { t } = useTranslation('settings');
+    const [running, setRunning] = useState<boolean | null>(null);
+    const [failure, setFailure] = useState<string | null>(null);
+
+    useEffect(() => {
+        void orNull('desktop', desktop()?.host?.connection() ?? Promise.resolve(null)).then((connection) => setRunning(connection !== null));
+    }, []);
+
+    return (
+        <SettingsSection>
+            <SettingsRow
+                label={t('extensions.host.label')}
+                description={
+                    failure === null ? (
+                        t(running === true ? 'extensions.host.running' : 'extensions.host.description')
+                    ) : (
+                        <span className="break-words text-status-error" role="alert">
+                            {failure}
+                        </span>
+                    )
+                }
+                control={
+                    running === false ? (
+                        <Button
+                            onClick={() => {
+                                setFailure(null);
+                                startHostLink().then(
+                                    () => setRunning(true),
+                                    (e: unknown) => setFailure(messageOf(e))
+                                );
+                            }}
+                        >
+                            {t('extensions.host.start')}
+                        </Button>
+                    ) : null
+                }
+            />
+        </SettingsSection>
+    );
+}
+
 function DiskDetail({ onShown }: { onShown: (id: string) => void }) {
     const { t } = useTranslation('settings');
     const input = useRef<HTMLInputElement>(null);
@@ -192,6 +241,7 @@ function DiskDetail({ onShown }: { onShown: (id: string) => void }) {
             >
                 {t('extensions.fromDiskBody')}
             </EmptyState>
+            {hasQuietHost() && <HostMachineSection />}
             <input
                 ref={input}
                 type="file"

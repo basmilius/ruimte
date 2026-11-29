@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { ExtensionManifestSchema, needsHost } from '@ruimte/contracts';
+import { ExtensionManifestSchema, MACHINE_BUILT_IN_MANIFESTS, needsHost } from '@ruimte/contracts';
 import type { HostConnection } from '@ruimte/desktop-bridge';
 import { EXTENSION_STORE } from '@ruimte/service/home';
 
@@ -38,9 +38,11 @@ async function manifestIn(folder: string, read: ReadText): Promise<ReturnType<ty
 /*
  * Whether an extension on the host needs it, read from what its store keeps on disk so the host does not have to run
  * to say: one that is on and lists a provider of `HOST_PROVIDER_KINDS`. A dev link is read as the daemon reads it, in
- * place of what is installed under the same id, and may use a proposed part; an installed one may not.
+ * place of what is installed or built in under the same id, and may use a proposed part; an installed one may not. A
+ * built-in of the machine comes from the manifests the daemon carries (`MACHINE_BUILT_IN_MANIFESTS`) and is on unless
+ * a person turned it off there.
  */
-export async function hostNeeded(home: string, read: ReadText): Promise<boolean> {
+export async function hostNeeded(home: string, read: ReadText, builtIns: readonly unknown[] = MACHINE_BUILT_IN_MANIFESTS): Promise<boolean> {
     const root = join(home, EXTENSION_STORE.folder);
     const links = parsed(await read(join(root, EXTENSION_STORE.links)));
     const linked =
@@ -51,6 +53,16 @@ export async function hostNeeded(home: string, read: ReadText): Promise<boolean>
         const manifest = off.includes(id) ? null : await manifestIn(folder, read);
 
         if (manifest !== null && needsHost(manifest, true)) {
+            return true;
+        }
+    }
+
+    const builtInsOff = strings(parsed(await read(join(root, EXTENSION_STORE.builtInsOff))));
+
+    for (const builtIn of builtIns) {
+        const manifest = ExtensionManifestSchema.safeParse(builtIn);
+
+        if (manifest.success && !builtInsOff.includes(manifest.data.id) && !linked.some(([id]) => id === manifest.data.id) && needsHost(manifest.data, true)) {
             return true;
         }
     }

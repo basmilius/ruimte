@@ -51,7 +51,8 @@ beforeAll(async () => {
             return realFetch(input);
         }
 
-        return new Response(Bun.file(`${import.meta.dir}/../../../../extensions/dev/trackline/locales/${name}.json`));
+        // As text: the page's own Response reads a Bun file as the name of a Blob.
+        return new Response(await Bun.file(`${import.meta.dir}/../../../../extensions/dev/trackline/locales/${name}.json`).text());
     }) as typeof fetch;
 
     machine.answer('extension.call', async ({ method, args }) => ({ result: SERVER[method]?.(...(args as string[])) ?? null }));
@@ -139,19 +140,30 @@ describe('activation', () => {
     });
 });
 
-describe('settings in groups', () => {
-    test('draws a titled card per group, and every key still reads by itself', async () => {
+describe('settings in tabs', () => {
+    test('draws the first tab with a titled card per group, and the tab of its own component once picked', async () => {
         const { SchemaSettings } = await import('@/extensions/SchemaSettings');
+        const { clickOn } = await import('../../testing/dom');
         const page = mount();
+        const tab = (label: string) => [...page.host.querySelectorAll<HTMLElement>('[role="tab"]')].find((each) => each.textContent === label) ?? null;
 
         await page.render(<SchemaSettings id="dev.trackline" />);
 
         const text = page.host.textContent ?? '';
 
-        expect(text.indexOf('Issues')).toBeLessThan(text.indexOf('Only mine'));
+        expect([...page.host.querySelectorAll('[role="tab"]')].map((each) => each.textContent)).toEqual(['Issues', 'Account']);
+        expect(tab('Issues')?.getAttribute('aria-selected')).toBe('true');
         expect(text.indexOf('Only mine')).toBeLessThan(text.indexOf('Closed issues'));
         expect(text.indexOf('Closed issues')).toBeLessThan(text.indexOf('As Trackline lists them'));
-        expect(useContributions.getState().extensionSchemas[0]?.groups.map((group) => group.title)).toEqual(['Issues', 'Order']);
+        expect(text).not.toContain('Connected as');
+
+        await clickOn(tab('Account'));
+        await until(() => page.host.textContent?.includes('Connected as mira') === true);
+
+        expect(page.host.textContent).not.toContain('Only mine');
+        expect(page.host.textContent).toContain('Disconnect');
+        // Every key of every tab still reads by itself.
+        expect(useContributions.getState().extensionSchemas[0]?.fields.map((field) => field.key)).toEqual(['mine', 'closed', 'order']);
         await page.unmount();
     });
 

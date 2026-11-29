@@ -2047,12 +2047,10 @@
         },
         "devcontainer": {
             "label": "Open a folder in a dev container",
-            "description": "Ruimte starts the folder's dev container with Docker on this computer, puts a machine in it, and opens the folder there.",
+            "description": "Ruimte starts the folder's dev container with Docker on this computer and puts a machine in it. Then you open the folder on that machine.",
             "signedOut": "Sign in first. The new machine joins the account you are signed in to.",
             "action": "Choose folder",
-            "held": "Ruimte read this from the devcontainer.json in {{folder}}. Nothing runs until you approve it, and a change to that file asks you again.",
-            "joined": "It is on your account. Ruimte opens {{folder}} on it in this window.",
-            "open": "Open folder"
+            "nothing": "{{folder}} has no devcontainer.json that Ruimte can start."
         },
         "listLabel": "Account and machines",
         "failed": "Could not show the account settings",
@@ -2102,6 +2100,7 @@
             "held": {
                 "title": "Run this on this computer?",
                 "description": "{{source}} read this from a file in this project. Nothing runs until you approve it, and a change to that file asks you again.",
+                "read": "{{source}} read this from {{folder}}. Nothing runs until you approve it, and a change there asks you again.",
                 "join": "Put the new machine on your account",
                 "folder": "In {{folder}}",
                 "ask": "These run one after another, in this order.",
@@ -2126,7 +2125,9 @@
             "done": {
                 "label": "The machine runs",
                 "description": "Once it is on your account, it is in the list of machines.",
-                "joined": "It is on your account, in the list of machines. Open it from there."
+                "joined": "It is on your account, in the list of machines. Open it from there.",
+                "opens": "It is on your account. Open {{folder}} on it in this window.",
+                "open": "Open folder"
             },
             "failed": {
                 "label": "The machine did not start"
@@ -2352,6 +2353,13 @@
         "storeSoonBody": "Until then, install an extension someone shared with you from Install from disk.",
         "fromDisk": "Install from disk",
         "fromDiskBody": "Choose a .rex file someone shared with you. You see what it asks for before you install it.",
+        "tabs": "Parts of its settings",
+        "host": {
+            "label": "Extensions on this computer",
+            "description": "This app has no machine of its own, so it starts one for extensions alone, once one needs it. Start it to develop an extension here.",
+            "running": "It runs, for the extensions that need it and for one you develop here.",
+            "start": "Start"
+        },
         "chooseFile": "Choose file…",
         "reviewed": "reviewed {{date}}",
         "asksTo": "This extension asks to",

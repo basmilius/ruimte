@@ -11,8 +11,7 @@ const SOURCE_MANIFEST = {
     version: '0.1.0',
     api: EXTENSION_API_VERSION,
     permissions: { 'machines.provide': 'Starts machines' },
-    provides: { machineSources: ['boxes'] },
-    proposed: ['machineSources']
+    provides: { machineSources: ['boxes'] }
 };
 const PLAIN_MANIFEST = { id: 'acme.plain', name: 'Plain', version: '0.1.0', api: EXTENSION_API_VERSION };
 
@@ -22,7 +21,7 @@ function disk(files: Record<string, unknown>): (path: string) => Promise<string 
 
 describe('whether the app needs its quiet machine', () => {
     test('not without an extension there, or with one that lists no machine source', async () => {
-        expect(await hostNeeded(HOME, disk({}))).toBe(false);
+        expect(await hostNeeded(HOME, disk({}), [])).toBe(false);
         expect(
             await hostNeeded(
                 HOME,
@@ -30,7 +29,8 @@ describe('whether the app needs its quiet machine', () => {
                     [join(STORE, 'installed.json')]: ['acme.plain'],
                     [join(STORE, 'acme.plain', 'current.json')]: { hash: 'a', enabled: true },
                     [join(STORE, 'acme.plain', 'versions', 'a', 'manifest.json')]: PLAIN_MANIFEST
-                })
+                }),
+                [PLAIN_MANIFEST]
             )
         ).toBe(false);
     });
@@ -38,18 +38,36 @@ describe('whether the app needs its quiet machine', () => {
     test('for a dev link of a machine source that is on, read from the folder it links', async () => {
         const links = { [join(STORE, 'dev-links.json')]: { 'acme.boxes': '/work/boxes/dist' }, ['/work/boxes/dist/manifest.json']: SOURCE_MANIFEST };
 
-        expect(await hostNeeded(HOME, disk(links))).toBe(true);
-        expect(await hostNeeded(HOME, disk({ ...links, [join(STORE, 'dev-links-off.json')]: ['acme.boxes'] }))).toBe(false);
+        expect(await hostNeeded(HOME, disk(links), [])).toBe(true);
+        expect(await hostNeeded(HOME, disk({ ...links, [join(STORE, 'dev-links-off.json')]: ['acme.boxes'] }), [])).toBe(false);
     });
 
-    test('not for an installed one that is off, or one whose proposed part an install cannot use', async () => {
+    test('for a built-in of the machine that lists a machine source, unless a person turned it off or a dev link is off in its place', async () => {
+        expect(await hostNeeded(HOME, disk({}), [SOURCE_MANIFEST])).toBe(true);
+        expect(await hostNeeded(HOME, disk({ [join(STORE, 'built-ins-off.json')]: ['acme.boxes'] }), [SOURCE_MANIFEST])).toBe(false);
+        expect(
+            await hostNeeded(
+                HOME,
+                disk({
+                    [join(STORE, 'dev-links.json')]: { 'acme.boxes': '/work/boxes/dist' },
+                    [join(STORE, 'dev-links-off.json')]: ['acme.boxes'],
+                    ['/work/boxes/dist/manifest.json']: SOURCE_MANIFEST
+                }),
+                [SOURCE_MANIFEST]
+            )
+        ).toBe(false);
+        // The daemon of this checkout carries Dev Containers.
+        expect(await hostNeeded(HOME, disk({}))).toBe(true);
+    });
+
+    test('for an installed one that is on, and not for one that is off', async () => {
         const installed = {
             [join(STORE, 'installed.json')]: ['acme.boxes'],
             [join(STORE, 'acme.boxes', 'versions', 'b', 'manifest.json')]: SOURCE_MANIFEST
         };
 
-        expect(await hostNeeded(HOME, disk({ ...installed, [join(STORE, 'acme.boxes', 'current.json')]: { hash: 'b', enabled: false } }))).toBe(false);
-        expect(await hostNeeded(HOME, disk({ ...installed, [join(STORE, 'acme.boxes', 'current.json')]: { hash: 'b', enabled: true } }))).toBe(false);
+        expect(await hostNeeded(HOME, disk({ ...installed, [join(STORE, 'acme.boxes', 'current.json')]: { hash: 'b', enabled: false } }), [])).toBe(false);
+        expect(await hostNeeded(HOME, disk({ ...installed, [join(STORE, 'acme.boxes', 'current.json')]: { hash: 'b', enabled: true } }), [])).toBe(true);
     });
 });
 

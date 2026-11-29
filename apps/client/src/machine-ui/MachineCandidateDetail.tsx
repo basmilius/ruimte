@@ -1,10 +1,18 @@
-import { Button, Icon } from '@adecore/ui';
+import { Button, Icon, messageOf } from '@adecore/ui';
 import { DetailHeader, SettingsRow } from '@adecore/ui/settings';
 import type { MachineCandidate, MachineStartProgram } from '@ruimte/contracts';
 import { Container } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { underWay, useCandidateActions, useCandidateJoin, type CandidateActions, type CandidateJoin } from '@/machine-ui/machine-candidates';
+import {
+    openStartedMachine,
+    underWay,
+    useCandidateActions,
+    useCandidateJoin,
+    type CandidateActions,
+    type CandidateJoin,
+    type CandidateMachine
+} from '@/machine-ui/machine-candidates';
 import { SettingsSection } from '@/machines/SettingsSection';
 
 function Program({ program }: { program: MachineStartProgram }) {
@@ -33,9 +41,44 @@ interface MachineCandidateDetailProps {
     joined?: { text: string; open(): void };
 }
 
-/* A place an extension of this computer's machine can start a machine in, for the project on screen. */
-export function ProjectCandidateDetail({ projectId, candidate }: { projectId: string; candidate: MachineCandidate }) {
-    return <MachineCandidateDetail candidate={candidate} actions={useCandidateActions(projectId, candidate)} join={useCandidateJoin(projectId, candidate)} />;
+interface ProjectCandidateDetailProps {
+    projectId: string;
+    candidate: MachineCandidate;
+    machine: CandidateMachine;
+    /* The folder the quiet machine was asked about, which is no project on screen. */
+    folder?: string;
+}
+
+/*
+ * A place an extension of this computer can start a machine in: for the project on screen on the machine of mode
+ * `local`, or for a folder a person picked on the quiet machine of mode `none`. Once the new machine joined, the folder
+ * the source named opens on it.
+ */
+export function ProjectCandidateDetail({ projectId, candidate, machine, folder }: ProjectCandidateDetailProps) {
+    const { t } = useTranslation('settings');
+    const actions = useCandidateActions(projectId, candidate, machine);
+    const [openFailure, setOpenFailure] = useState<string | null>(null);
+    const { machine: started, folder: opens } = candidate;
+
+    return (
+        <MachineCandidateDetail
+            candidate={candidate}
+            actions={{ ...actions, failure: actions.failure ?? openFailure }}
+            join={useCandidateJoin(projectId, candidate, machine)}
+            {...(folder === undefined ? {} : { heldDescription: t('machines.sources.held.read', { source: candidate.source.title, folder }) })}
+            {...(started === undefined || opens === undefined
+                ? {}
+                : {
+                      joined: {
+                          text: t('machines.sources.done.opens', { folder: opens }),
+                          open() {
+                              setOpenFailure(null);
+                              openStartedMachine(started, opens).catch((e: unknown) => setOpenFailure(messageOf(e)));
+                          }
+                      }
+                  })}
+        />
+    );
 }
 
 /*
@@ -79,7 +122,7 @@ export function MachineCandidateDetail({ candidate, actions, join, heldDescripti
                 control={
                     candidate.join === 'joined' && joined !== undefined ? (
                         <Button variant="secondary" onClick={joined.open}>
-                            {t('machines.devcontainer.open')}
+                            {t('machines.sources.done.open')}
                         </Button>
                     ) : undefined
                 }

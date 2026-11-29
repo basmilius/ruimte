@@ -478,6 +478,13 @@ clientContract(async (permissions, seed = {}) => {
                 .getState()
                 .settingsSections.filter((section) => section.id === ID)
                 .map((section) => section.id),
+        settingsTabs: () =>
+            useContributions
+                .getState()
+                .extensionSchemas.filter((schema) => schema.id === ID)
+                .flatMap((schema) =>
+                    schema.tabs.map((tab) => ({ label: tab.label, fields: tab.groups.flatMap((group) => group.fields.map((each) => each.label)) }))
+                ),
         projectSettings: () =>
             useContributions
                 .getState()

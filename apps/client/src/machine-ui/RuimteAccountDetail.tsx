@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isDesktop } from '@/desktop/bridge';
 import { DeleteAccountDialog } from '@/machine-ui/DeleteAccountDialog';
-import { offersDevcontainers, pickDevcontainerFolder, useDevcontainers } from '@/machine-ui/devcontainers';
+import { offersHostFolders, pickHostFolder, useHostFolders } from '@/machine-ui/host-folders';
 import { LinkMachineDialog } from '@/machine-ui/LinkMachineDialog';
 import { ProviderButton, SignInButtons } from '@/machine-ui/SignInButtons';
 import { SettingsSection } from '@/machines/SettingsSection';
@@ -191,17 +191,17 @@ function AddMachineSection() {
                     </Button>
                 }
             />
-            {offersDevcontainers() && <DevcontainerRow />}
+            {offersHostFolders() && <DevcontainerRow />}
             <LinkMachineDialog nested open={linkOpen} initialCode={null} onOpenChange={setLinkOpen} />
         </SettingsSection>
     );
 }
 
-/* A folder whose dev container this app starts itself, with a machine in it that joins the account signed in here. */
+/* A folder whose dev container the quiet machine starts, with a machine in it that joins the account signed in here. */
 function DevcontainerRow() {
     const { t } = useTranslation('settings');
     const signedIn = usePulsarAccount((s) => s.status === 'signed-in');
-    const failure = useDevcontainers((s) => s.failure);
+    const failure = useHostFolders((s) => s.failure);
 
     return (
         <SettingsRow
@@ -217,7 +217,7 @@ function DevcontainerRow() {
                 )
             }
             control={
-                <Button disabled={!signedIn} onClick={() => void pickDevcontainerFolder()}>
+                <Button disabled={!signedIn} onClick={() => void pickHostFolder()}>
                     <Icon icon={Container} size={12} /> {t('machines.devcontainer.action')}
                 </Button>
             }

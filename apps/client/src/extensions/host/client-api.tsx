@@ -18,6 +18,7 @@ import {
     isArgumentErrorCode,
     lazyComponentProblem,
     missingPermissionMessage,
+    settingsTabsProblem,
     type ExtensionActionInput,
     type ExtensionActionName,
     type ExtensionActionOutput,
@@ -170,7 +171,8 @@ function frameHostFor(extension: LoadedExtension, path: string): ComponentType {
 
                 const { ruimte: callId, method, args = [] } = event.data;
 
-                void extensionRequest(transport, 'extension.call', { id: extension.manifest.id, method, args })
+                void serverLinkOf(extension.manifest.id, transport)
+                    .then((link) => extensionRequest(link, 'extension.call', { id: extension.manifest.id, method, args }))
                     .then(({ result }) => frame.current?.contentWindow?.postMessage({ ruimte: callId, result }, '*'))
                     .catch((e: unknown) => frame.current?.contentWindow?.postMessage({ ruimte: callId, error: String(e) }, '*'));
             };
@@ -499,11 +501,14 @@ function callServer(
 ): Promise<ExtensionResult<unknown>> {
     return settle(`server ${method}`, async () => {
         const { id } = extension.manifest;
-        // Without a machine of its own, the app runs the `server/` of what it installed on its quiet machine.
-        const link = (useInstalledExtensions.getState().onHost?.includes(id) === true ? await hostLink() : null) ?? transport;
 
-        return (await extensionRequest(link, 'extension.call', { id, method, args })).result;
+        return (await extensionRequest(await serverLinkOf(id, transport), 'extension.call', { id, method, args })).result;
     });
+}
+
+/* Without a machine of its own, the app runs the `server/` of what its quiet machine holds there, and the rest on the machine in front. */
+async function serverLinkOf<Link extends Pick<Transport, 'request' | 'connection'>>(id: string, transport: Link): Promise<Link | Transport> {
+    return (useInstalledExtensions.getState().onHost?.includes(id) === true ? await hostLink() : null) ?? transport;
 }
 
 /*
@@ -1051,11 +1056,34 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 | { component: LazyComponent; keywords?: string[]; section?: PublicClient.SettingsSection }
                 | { fields: SettingField[] }
                 | { groups: SettingGroup[] }
+                | { tabs: PublicClient.SettingsTab[] }
         ) {
+            if ('tabs' in settings) {
+                const problem = settingsTabsProblem(settings.tabs);
+
+                if (problem !== null) {
+                    throw new TypeError(`defineExtensionSettings ${id}: ${problem}`);
+                }
+
+                const tabs = settings.tabs.map((tab) => {
+                    if ('component' in tab) {
+                        assertLazy(tab, `defineExtensionSettings ${id}, tab ${tab.id}`);
+
+                        return { id: tab.id, label: tab.label, groups: [], component: surfaceOf(extension, tab) as ComponentType };
+                    }
+
+                    return { id: tab.id, label: tab.label, groups: 'groups' in tab ? tab.groups : [{ fields: tab.fields }], component: null };
+                });
+
+                add('extensionSchemas', { id, groups: [], tabs, fields: tabs.flatMap((tab) => tab.groups.flatMap((group) => group.fields)) });
+
+                return;
+            }
+
             if ('fields' in settings || 'groups' in settings) {
                 const groups = 'groups' in settings ? settings.groups : [{ fields: settings.fields }];
 
-                add('extensionSchemas', { id, groups, fields: groups.flatMap((group) => group.fields) });
+                add('extensionSchemas', { id, groups, tabs: [], fields: groups.flatMap((group) => group.fields) });
 
                 return;
             }

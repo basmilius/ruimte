@@ -200,11 +200,21 @@ export interface BuiltInThemeContribution {
     thumbnailUrl: string;
 }
 
+/* A tab of an extension's settings page: groups Ruimte draws, or the extension's own component. */
+export interface ExtensionSettingsTab {
+    id: string;
+    label: string;
+    groups: readonly SettingGroup[];
+    component: ComponentType | null;
+}
+
 interface ExtensionSchemaContribution {
     id: string;
-    // Every field of every group, for a lookup by key.
+    // Every field of every group and tab, for a lookup by key.
     fields: readonly SettingField[];
     groups: readonly SettingGroup[];
+    // Empty for a page without tabs, which draws `groups`.
+    tabs: readonly ExtensionSettingsTab[];
 }
 
 /* The section an extension has in the settings of a project, whose pane reads the project from the dialog it draws in. */

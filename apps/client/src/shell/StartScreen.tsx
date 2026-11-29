@@ -8,7 +8,7 @@ import { chatsProjects, openableRows, recentProjects, type ProjectMenuRow } from
 import { runCommand } from '@/commands/key-dispatch';
 import { STRIP_PADDING_PX, isDesktop } from '@/desktop/bridge';
 import { AddMachineDialog } from '@/machine-ui/AddMachineDialog';
-import { offersDevcontainers, pickDevcontainerFolder } from '@/machine-ui/devcontainers';
+import { offersHostFolders, pickHostFolder } from '@/machine-ui/host-folders';
 import { LinkMachineDialog } from '@/machine-ui/LinkMachineDialog';
 import { SignInButtons } from '@/machine-ui/SignInButtons';
 import { useMachineIcon } from '@/machines/machine-icon';
@@ -253,18 +253,15 @@ function StartContent() {
 
     // In the app that runs no machine of its own: a folder of this computer, in a dev container with a machine of its own.
     const devcontainerTile = (disabled: boolean) =>
-        offersDevcontainers() && (
+        offersHostFolders() && (
             <Tile
                 icon={<Icon icon={Container} size={16} />}
                 title={t('start.devcontainer')}
                 description={t('start.devcontainerHint')}
                 disabled={disabled || accountStatus !== 'signed-in'}
                 onClick={() =>
-                    void pickDevcontainerFolder().then((picked) => {
-                        if (picked) {
-                            useUi.getState().setSettings({ open: true, section: 'machines' });
-                        }
-                    })
+                    // A pick that went nowhere says why in the same place.
+                    void pickHostFolder().then(() => useUi.getState().setSettings({ open: true, section: 'machines' }))
                 }
             />
         );

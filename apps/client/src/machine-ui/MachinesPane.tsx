@@ -1,13 +1,13 @@
 import { Skeleton, Button, ErrorBoundary, Icon, SectionLabel } from '@adecore/ui';
 import { MasterDetail, MasterItem } from '@adecore/ui/settings';
+import type { MachineCandidate } from '@ruimte/contracts';
 import { Laptop, Plus } from 'lucide-react';
 import { Fragment, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isDesktop } from '@/desktop/bridge';
 import { AccountAvatar } from '@/machine-ui/AccountAvatar';
-import { DevcontainerDetail } from '@/machine-ui/DevcontainerDetail';
-import { useDevcontainers, useWatchDevcontainers } from '@/machine-ui/devcontainers';
-import { candidateKey, useMachineCandidates } from '@/machine-ui/machine-candidates';
+import { useHostFolders } from '@/machine-ui/host-folders';
+import { candidateKey, useHostCandidates, useMachineCandidates, type CandidateMachine } from '@/machine-ui/machine-candidates';
 import { ProjectCandidateDetail } from '@/machine-ui/MachineCandidateDetail';
 import { MachineCandidateItem } from '@/machine-ui/MachineCandidateItem';
 import { MachineDetail } from '@/machine-ui/MachineDetail';
@@ -23,6 +23,20 @@ import { hasLocalMachine } from '@/state/local-machine';
 import { usePulsarMachines } from '@/state/pulsar-machines';
 import { useUi } from '@/state/ui';
 import { forgetAccountMachines, refreshAccountMachines } from '@/workspace/account-machines';
+
+/* A place listed in the pane, with the machine that lists it and the project it was asked about there. */
+interface ListedCandidate {
+    machine: CandidateMachine;
+    projectId: string;
+    /* The folder a person picked, for a place of the quiet machine. */
+    folder?: string;
+    candidate: MachineCandidate;
+}
+
+// Two folders on the quiet machine can each have a place of the same source and id.
+function listedKey({ machine, projectId, candidate }: ListedCandidate): string {
+    return [machine, projectId, candidateKey(candidate)].join('\n');
+}
 
 /*
  * The Ruimte account and one list of machines beside the detail of what is picked. The list joins the
@@ -55,27 +69,27 @@ export function MachinesPane() {
     const currentEntry = current.kind === 'machine' ? (entries.find((entry) => entry.id === current.id) ?? null) : null;
 
     // A place an extension can start a machine in is no machine yet, so it is picked apart from the machines and wins while it is listed.
+    // The machine of mode `local` lists them for the project on screen, the quiet one of mode `none` for each folder a person picked.
     const { projectId, candidates } = useMachineCandidates();
+    const hostCandidates = useHostCandidates();
+    const listedCandidates: ListedCandidate[] = [
+        ...(projectId === null ? [] : candidates.map((candidate) => ({ machine: 'local' as const, projectId, candidate }))),
+        ...hostCandidates.map(({ folder, candidate }) => ({ machine: 'host' as const, projectId: folder.projectId, folder: folder.folder, candidate }))
+    ];
     const [pickedCandidate, setPickedCandidate] = useState<string | null>(null);
-    const currentCandidate = candidates.find((candidate) => candidateKey(candidate) === pickedCandidate) ?? null;
+    const currentCandidate = listedCandidates.find((listed) => listedKey(listed) === pickedCandidate) ?? null;
     const pick = (next: MachinePick): void => {
         setPickedCandidate(null);
         setPicked(next);
     };
 
-    // A folder this app starts in a dev container itself, which shows the same way; a folder just picked comes into view.
-    useWatchDevcontainers();
-    const devcontainers = useDevcontainers((s) => s.starts);
-    const focusedDevcontainer = useDevcontainers((s) => s.focused);
-    const currentDevcontainer = devcontainers.find((start) => candidateKey(start.candidate) === pickedCandidate) ?? null;
-    const listedCandidates = [...candidates, ...devcontainers.map((start) => start.candidate)];
-    const [seenFocus, setSeenFocus] = useState<typeof focusedDevcontainer>(null);
-    if (focusedDevcontainer !== seenFocus) {
-        setSeenFocus(focusedDevcontainer);
-        const focused = devcontainers.find((start) => start.id === focusedDevcontainer?.id);
-        if (focused !== undefined) {
-            setPickedCandidate(candidateKey(focused.candidate));
-        }
+    // A folder just picked comes into view once the quiet machine listed what it offers there.
+    const focusedFolder = useHostFolders((s) => s.focused);
+    const [seenFocus, setSeenFocus] = useState<typeof focusedFolder>(null);
+    const focusedCandidate = listedCandidates.find((listed) => listed.machine === 'host' && listed.projectId === focusedFolder?.projectId);
+    if (focusedFolder !== seenFocus && focusedCandidate !== undefined) {
+        setSeenFocus(focusedFolder);
+        setPickedCandidate(listedKey(focusedCandidate));
     }
 
     const [seenTarget, setSeenTarget] = useState<string | null>(null);
@@ -88,7 +102,7 @@ export function MachinesPane() {
         }
     }
 
-    const shown = currentCandidate === null && currentDevcontainer === null ? current.kind : 'candidate';
+    const shown = currentCandidate === null ? current.kind : 'candidate';
 
     const list = (
         <>
@@ -141,12 +155,13 @@ export function MachinesPane() {
                     <Skeleton className="w-24" />
                 </div>
             )}
-            {listedCandidates.map((candidate, index) => {
-                const before = listedCandidates[index - 1]?.source;
+            {listedCandidates.map((listed, index) => {
+                const { candidate } = listed;
+                const before = listedCandidates[index - 1]?.candidate.source;
                 const opensSource = before?.extension !== candidate.source.extension || before.id !== candidate.source.id;
 
                 return (
-                    <Fragment key={candidateKey(candidate)}>
+                    <Fragment key={listedKey(listed)}>
                         {opensSource && (
                             <div className="mt-2 flex min-w-0 shrink-0 items-center border-t border-border pt-2.5 pl-3">
                                 <SectionLabel className="grow">{t('machines.sources.title', { source: candidate.source.title })}</SectionLabel>
@@ -154,8 +169,8 @@ export function MachinesPane() {
                         )}
                         <MachineCandidateItem
                             candidate={candidate}
-                            selected={shown === 'candidate' && pickedCandidate === candidateKey(candidate)}
-                            onSelect={() => setPickedCandidate(candidateKey(candidate))}
+                            selected={shown === 'candidate' && pickedCandidate === listedKey(listed)}
+                            onSelect={() => setPickedCandidate(listedKey(listed))}
                         />
                     </Fragment>
                 );
@@ -176,10 +191,14 @@ export function MachinesPane() {
             detail={
                 <ErrorBoundary label={t('machines.failed')} resetKeys={[shown, currentEntry?.id, pickedCandidate]}>
                     <div className="flex min-w-0 flex-col gap-7">
-                        {currentDevcontainer !== null ? (
-                            <DevcontainerDetail key={currentDevcontainer.id} start={currentDevcontainer} />
-                        ) : currentCandidate !== null && projectId !== null ? (
-                            <ProjectCandidateDetail key={candidateKey(currentCandidate)} projectId={projectId} candidate={currentCandidate} />
+                        {currentCandidate !== null ? (
+                            <ProjectCandidateDetail
+                                key={listedKey(currentCandidate)}
+                                projectId={currentCandidate.projectId}
+                                candidate={currentCandidate.candidate}
+                                machine={currentCandidate.machine}
+                                {...(currentCandidate.folder === undefined ? {} : { folder: currentCandidate.folder })}
+                            />
                         ) : current.kind === 'this-computer' ? (
                             <ThisComputerDetail />
                         ) : currentEntry !== null ? (
