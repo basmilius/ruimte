@@ -54,7 +54,7 @@ beforeEach(() => {
 afterEach(async () => {
     await mounted.unmount();
     windowWithBridge.ruimteDesktop = before;
-    useInstalledExtensions.setState({ installed: [], failures: {}, provenance: {} });
+    useInstalledExtensions.setState({ installed: [], failures: {}, provenance: {}, machineBuiltIns: [] });
 });
 
 describe('the list of extensions', () => {
@@ -69,6 +69,30 @@ describe('the list of extensions', () => {
 
         expect(places).not.toContain(-1);
         expect(places).toEqual([...places].sort((left, right) => left - right));
+    });
+
+    test('lists a built-in of the machine once under Built-in, with its server part on that machine', async () => {
+        const manifest = { id: 'ruimte.fixture', name: 'Fixture', version: '1.0.0', api: 1, publisher: 'Ruimte' };
+
+        useInstalledExtensions.setState({
+            machineBuiltIns: [
+                { manifest, enabled: true },
+                { manifest: { ...manifest, id: 'ruimte.pets', name: 'Pets' }, enabled: true }
+            ]
+        });
+        await mounted.render(<ExtensionsPane />);
+        await until(() => mounted.host.textContent?.includes('Fixture') ?? false);
+
+        const nav = mounted.host.querySelector('nav')?.textContent ?? '';
+
+        expect(nav.indexOf('Fixture')).toBeGreaterThan(nav.indexOf('Built-in'));
+        // The client's own Pets and the machine's are one row.
+        expect(nav.split('Pets')).toHaveLength(2);
+
+        buttonNamed(mounted.host, 'Fixture')?.click();
+        await until(() => mounted.host.querySelector('[role="switch"][aria-label="On"]') !== null);
+
+        expect(mounted.host.querySelector('header')?.textContent).toContain('Built-in');
     });
 
     test('lists the test extensions by name, whatever order the machine linked them in', async () => {

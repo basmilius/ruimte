@@ -3,7 +3,7 @@ import type { InstalledClientExtension } from '@ruimte/desktop-bridge';
 import { desktop } from '@/desktop/bridge';
 import { wantsLoading, watchActivation } from '@/extensions/activation';
 import type { LoadedExtension } from '@/extensions/host/client-api';
-import { provenanceOf, useInstalledExtensions } from '@/extensions/installed';
+import { machineBuiltInsOf, provenanceOf, useInstalledExtensions } from '@/extensions/installed';
 import { extensionsInSafeMode } from '@/extensions/safe-mode';
 import { machineExtensions } from '@/extensions/station-files';
 import { refreshExtensionTheme } from '@/extensions/themes';
@@ -291,8 +291,11 @@ function dropStylesheet(id: string): void {
     document.getElementById(stylesheetId(id))?.remove();
 }
 
-/* What `ruimte extension dev` linked on this machine. A window on another machine has no such folder to read. */
-export async function followDevLinks(machineExtensions: readonly ExtensionInfo[]): Promise<void> {
+/*
+ * What `ruimte extension dev` linked on the machine on this computer, and the built-ins it carries: the machine of mode
+ * `local`, or the quiet one of mode `none` (`onHost`). A window on another machine has no such folder to read.
+ */
+export async function followDevLinks(machineExtensions: readonly ExtensionInfo[], onHost = false): Promise<void> {
     const bridge = desktop()?.extensions;
 
     if (bridge === undefined) {
@@ -302,7 +305,11 @@ export async function followDevLinks(machineExtensions: readonly ExtensionInfo[]
     const linked = machineExtensions.filter((entry) => entry.devFolder !== undefined);
     const known = await bridge.list();
 
-    useInstalledExtensions.setState({ provenance: provenanceOf(machineExtensions) });
+    useInstalledExtensions.setState({
+        provenance: provenanceOf(machineExtensions),
+        machineBuiltIns: machineBuiltInsOf(machineExtensions),
+        ...(onHost ? { onHost: machineExtensions.map((entry) => entry.manifest.id) } : {})
+    });
 
     for (const entry of known.filter((each) => each.dev && !linked.some((link) => link.manifest.id === each.manifest.id))) {
         await bridge.unlink(entry.manifest.id);

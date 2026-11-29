@@ -12,6 +12,23 @@ export interface ExtensionsState {
 
     /* Where the machine says each came from, by id. Absent until a machine that tells it answered. */
     provenance?: Readonly<Record<string, ExtensionProvenance>>;
+
+    /* The built-ins of the machine on this computer, which come with it and are in no list of the shell. */
+    machineBuiltIns?: readonly MachineBuiltInEntry[];
+
+    /* What the quiet machine of an app in machine mode `none` holds, by id. Absent until it answered once. */
+    onHost?: readonly string[];
+}
+
+/* A built-in of a machine as Settings lists it: only its `server/` runs, on that machine. */
+export interface MachineBuiltInEntry {
+    manifest: ExtensionInfo['manifest'];
+    enabled: boolean;
+}
+
+/* The built-ins a machine listed: the provenance it gives them is the machine's own word, never the manifest's. */
+export function machineBuiltInsOf(listed: readonly ExtensionInfo[]): MachineBuiltInEntry[] {
+    return listed.flatMap((info) => (extensionProvenanceOf(info.provenance) === 'built-in' ? [{ manifest: info.manifest, enabled: info.enabled }] : []));
 }
 
 export function provenanceOf(listed: readonly ExtensionInfo[]): Record<string, ExtensionProvenance> {

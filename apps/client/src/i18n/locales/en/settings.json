@@ -2058,8 +2058,8 @@
         "failed": "Could not show the account settings",
         "thisComputer": {
             "row": "This computer",
-            "none": "Only connects to your machines",
-            "subtitle": "Ruimte only connects to the machines on your account.",
+            "none": "Only containers and your machines",
+            "subtitle": "Ruimte works only with containers and the machines on your account. No projects or agents run on this computer itself.",
             "setUp": {
                 "label": "Run a machine on this computer",
                 "description": "Projects, terminals and agents run here, and you can open them from your other computers and your phone. Ruimte restarts once to set this up.",

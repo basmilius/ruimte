@@ -4,6 +4,7 @@ import i18next from 'i18next';
 import { LOCAL_ENDPOINT_ID, useEndpoints, type Endpoint } from '@/state/endpoints';
 import { endpointForAccountMachine, rowForAccountMachine, usePulsarMachines } from '@/state/pulsar-machines';
 import { serverInfoOf, useServers } from '@/state/server';
+import type { Transport } from '@/transport-api/transport';
 import { transportFor } from '@/transport/index';
 import { usePulsarAccount, withAccessToken } from '../pulsar/account';
 import { accountRefusalText } from '../pulsar/account-refusal';
@@ -56,9 +57,8 @@ export interface StartedMachine {
 // The joins under way, so two parts of the window that look at the same place post one registration.
 const joins = new Map<string, Promise<void>>();
 
-async function postStartedMachine(started: StartedMachine): Promise<void> {
+async function postStartedMachine(started: StartedMachine, link: Transport | null): Promise<void> {
     const account = usePulsarAccount.getState().account;
-    const link = transportFor(LOCAL_ENDPOINT_ID);
 
     if (!account || !link) {
         throw new Error(i18next.t('machines:account.signInAndConnect'));
@@ -73,9 +73,10 @@ async function postStartedMachine(started: StartedMachine): Promise<void> {
 
 /*
  * The machine a start made signed itself onto the account, and this client posts that with its own session, as it
- * does for the machine it runs beside. The machine on this computer only hands the registration over.
+ * does for the machine it runs beside. The machine on this computer only hands the registration over: the machine of
+ * mode `local`, or `link` to the quiet machine of mode `none`.
  */
-export function joinStartedMachine(started: StartedMachine): Promise<void> {
+export function joinStartedMachine(started: StartedMachine, link: Transport | null = transportFor(LOCAL_ENDPOINT_ID)): Promise<void> {
     const key = [started.projectId, started.extension, started.source, started.candidate].join('\n');
     const under = joins.get(key);
 
@@ -83,7 +84,7 @@ export function joinStartedMachine(started: StartedMachine): Promise<void> {
         return under;
     }
 
-    const join = postStartedMachine(started).finally(() => joins.delete(key));
+    const join = postStartedMachine(started, link).finally(() => joins.delete(key));
 
     joins.set(key, join);
 

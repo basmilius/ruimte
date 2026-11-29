@@ -2058,8 +2058,8 @@
         "failed": "Kon de instellingen van het account niet tonen",
         "thisComputer": {
             "row": "Deze computer",
-            "none": "Verbindt alleen met je machines",
-            "subtitle": "Ruimte verbindt alleen met de machines op je account.",
+            "none": "Alleen containers en je machines",
+            "subtitle": "Ruimte werkt alleen met containers en de machines op je account. Op deze computer zelf draaien geen projecten of agents.",
             "setUp": {
                 "label": "Een machine op deze computer draaien",
                 "description": "Projecten, terminals en agents draaien hier, en je opent ze ook vanaf je andere computers en je telefoon. Ruimte start één keer opnieuw om dit in te stellen.",

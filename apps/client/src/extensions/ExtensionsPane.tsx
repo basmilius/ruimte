@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { desktop } from '@/desktop/bridge';
 import { readDisabled } from '@/extensions/built-ins';
 import { ExtensionTile } from '@/extensions/ExtensionTile';
+import type { MachineBuiltInEntry } from '@/extensions/installed';
 import { extensionIconUrl, extensionsInSafeMode, syncExtensions, useInstalledExtensions, type ExtensionsState } from '@/extensions/loader';
 import { SchemaSettings } from '@/extensions/SchemaSettings';
 import {
@@ -307,24 +308,30 @@ function StoreDetail({ onShown }: { onShown: (id: string) => void }) {
     );
 }
 
+/*
+ * A built-in is one id across the client and the machine: the client runs its `client/`, the machine its `server/`. A
+ * switch turns off both parts, the machine's on the machine that listed it.
+ */
 function BuiltInDetail({ id }: { id: string }) {
     const { t } = useTranslation('settings');
     const entry = useContributions((state) => state.builtIns.find((each) => each.id === id));
-    const [enabled, setEnabled] = useState(() => !readDisabled().includes(id));
+    const onMachine = useInstalledExtensions((state) => machineBuiltInsIn(state).find((each) => each.manifest.id === id));
+    const [enabled, setEnabled] = useState(() => (entry === undefined ? (onMachine?.enabled ?? true) : !readDisabled().includes(id)));
+    const manifest = entry?.manifest ?? onMachine?.manifest;
 
-    if (entry === undefined) {
+    if (manifest === undefined) {
         return null;
     }
 
     return (
         <div className={DETAIL}>
             <ExtensionHeader
-                icon={entry.icon}
-                color={entry.manifest.color}
-                name={entry.manifest.name}
-                meta={[entry.manifest.publisher, entry.manifest.version]}
+                icon={entry?.icon}
+                color={manifest.color}
+                name={manifest.name}
+                meta={[manifest.publisher, manifest.version]}
                 badge={t('extensions.builtIn')}
-                description={entry.manifest.description}
+                description={manifest.description}
             />
             <SettingsSection>
                 <SettingsRow
@@ -334,8 +341,20 @@ function BuiltInDetail({ id }: { id: string }) {
                             checked={enabled}
                             label={t('extensions.enabled')}
                             onCheckedChange={(next) => {
-                                entry.setEnabled(next);
+                                entry?.setEnabled(next);
                                 setEnabled(next);
+
+                                if (onMachine !== undefined) {
+                                    void setExtensionEnabled(id, next).then(({ machineFailure }) => {
+                                        if (machineFailure !== null) {
+                                            useToasts.getState().show({
+                                                kind: 'error',
+                                                title: t('extensions.machineKept', { name: manifest.name }),
+                                                description: machineFailure
+                                            });
+                                        }
+                                    });
+                                }
                             }}
                         />
                     }
@@ -343,6 +362,19 @@ function BuiltInDetail({ id }: { id: string }) {
             </SettingsSection>
         </div>
     );
+}
+
+/*
+ * The built-ins of the machine on this computer: what it listed, and on Station what the machine in front lists as one.
+ * Each is the machine's word, never the manifest's.
+ */
+function machineBuiltInsIn(state: ExtensionsState): MachineBuiltInEntry[] {
+    const listed = state.installed.filter((entry) => !entry.dev && state.provenance?.[entry.manifest.id] === 'built-in');
+
+    return [
+        ...(state.machineBuiltIns ?? []),
+        ...listed.filter((entry) => !(state.machineBuiltIns ?? []).some((each) => each.manifest.id === entry.manifest.id))
+    ];
 }
 
 /* One of Ruimte's own development extensions, which only the machine says: its manifest could claim anything. */
@@ -459,15 +491,23 @@ function InstalledGroup({
 export function ExtensionsPane() {
     const { t } = useTranslation('settings');
     const installed = useInstalledExtensions((state) => state.installed);
-    const builtIns = useContributions((state) => state.builtIns);
+    const clientBuiltIns = useContributions((state) => state.builtIns);
+    const extensions = useInstalledExtensions();
     const [selected, setSelected] = useState(BROWSE);
-    const provenance = useInstalledExtensions((state) => state.provenance);
+    const { provenance } = extensions;
     // The checkout links them in the order its folders list, which reads as no order at all.
     const testing = installed
         .filter((entry) => entry.dev && provenance?.[entry.manifest.id] === 'development')
         .sort((a, b) => a.manifest.name.localeCompare(b.manifest.name));
     const developing = installed.filter((entry) => entry.dev && !testing.includes(entry));
-    const fromStore = installed.filter((entry) => !entry.dev);
+    const fromStore = installed.filter((entry) => !entry.dev && provenance?.[entry.manifest.id] !== 'built-in');
+    // Listed once, whether it brings a `client/`, a `server/` or both.
+    const builtIns = [
+        ...clientBuiltIns.map((entry) => ({ id: entry.id, name: entry.manifest.name, color: entry.manifest.color, icon: entry.icon })),
+        ...machineBuiltInsIn(extensions)
+            .filter((entry) => !clientBuiltIns.some((each) => each.id === entry.manifest.id))
+            .map((entry) => ({ id: entry.manifest.id, name: entry.manifest.name, color: entry.manifest.color, icon: undefined }))
+    ];
 
     useEffect(() => {
         void syncExtensions();
@@ -501,8 +541,8 @@ export function ExtensionsPane() {
                     {builtIns.length > 0 && <SectionLabel className="px-3 pt-3 pb-1">{t('extensions.builtIn')}</SectionLabel>}
                     {builtIns.map((entry) => (
                         <MasterItem key={entry.id} selected={selected === entry.id} onSelect={() => setSelected(entry.id)}>
-                            <ExtensionTile icon={entry.icon} color={entry.manifest.color} size={LIST_ROW_TILE} />
-                            {entry.manifest.name}
+                            <ExtensionTile icon={entry.icon} color={entry.color} size={LIST_ROW_TILE} />
+                            {entry.name}
                         </MasterItem>
                     ))}
                 </>

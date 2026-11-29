@@ -59,6 +59,7 @@ import { ExtensionChat } from '@/extensions/host/ExtensionChat';
 import { askHost, openOverlay, type OpenOverlay } from '@/extensions/host/host-dialog-state';
 import { useMachineStorage } from '@/extensions/host/machine-storage';
 import { namedIcon } from '@/extensions/host/named-icon';
+import { useInstalledExtensions } from '@/extensions/installed';
 import { fetchGrammar } from '@/extensions/languages';
 import { extensionRequest } from '@/extensions/machine-request';
 import { ProjectSchemaSettings } from '@/extensions/ProjectSchemaSettings';
@@ -89,6 +90,7 @@ import { openFileLink } from '@/surface/panels/file-links';
 import { machineTransport, TransportError, type Transport } from '@/transport';
 import { fireAndForget, orNull } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
+import { hostLink } from '@/transport/host-transport';
 import { useFocusedMachine } from '@/workspace/connections';
 import type * as PublicClient from '../../../../../packages/extension/client';
 
@@ -495,9 +497,13 @@ function callServer(
     method: string,
     args: unknown[]
 ): Promise<ExtensionResult<unknown>> {
-    return settle(`server ${method}`, () =>
-        extensionRequest(transport, 'extension.call', { id: extension.manifest.id, method, args }).then(({ result }) => result)
-    );
+    return settle(`server ${method}`, async () => {
+        const { id } = extension.manifest;
+        // Without a machine of its own, the app runs the `server/` of what it installed on its quiet machine.
+        const link = (useInstalledExtensions.getState().onHost?.includes(id) === true ? await hostLink() : null) ?? transport;
+
+        return (await extensionRequest(link, 'extension.call', { id, method, args })).result;
+    });
 }
 
 /*
