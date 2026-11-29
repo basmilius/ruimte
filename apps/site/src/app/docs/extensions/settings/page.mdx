@@ -105,7 +105,46 @@ defineExtensionSettings({
 
 <SettingsOwnPage />
 
-One call takes `component`, `fields` or `groups`, never two of them. With `fields` or `groups` beside it, Ruimte leaves `component` out and draws only the fields. For fields and a component of your own on one page, call `defineExtensionSettings` twice. Ruimte draws the fields first and your component below them.
+One call takes `component`, `fields`, `groups` or `tabs`, never two of them. With `fields`, `groups` or `tabs` beside it, Ruimte leaves `component` out and draws only the fields. For fields and a component of your own on one page, call `defineExtensionSettings` twice. Ruimte draws the fields first and your component below them.
+
+### Tabs
+
+A page with more to set than fits one screen gets tabs, as Ruimte's own pages have. Each tab holds `fields`, `groups` or a `component` of your own:
+
+```ts
+defineExtensionSettings({
+    tabs: [
+        {
+            id: 'summaries',
+            label: 'Summaries',
+            groups: [
+                {
+                    title: 'Length',
+                    fields: [
+                        {
+                            key: 'summaryLength',
+                            type: 'select',
+                            label: 'Length',
+                            default: 'short',
+                            options: [
+                                { value: 'short', label: 'Short' },
+                                { value: 'long', label: 'Long' }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            id: 'account',
+            label: 'Account',
+            component: () => import('./AccountSettings')
+        }
+    ]
+});
+```
+
+The first tab is in front when the page opens. A page has at most eight tabs, each with an id of its own, and a key is unique across all of them. `useSetting` reads a field of any tab. The tabs stand on your page under Settings, Extensions, below its permissions.
 
 [Add a settings page](/docs/extensions/how-to/settings) builds both kinds of page.
 

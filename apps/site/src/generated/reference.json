@@ -207,10 +207,16 @@
                 "code": "export interface SettingsSection {\n    /** The group of the navigation it stands in. */\n    group: 'workspace' | 'ai';\n    /** The id of the section of Ruimte it follows, such as `views`; at the end of its group without one, or when Ruimte has none of that id. */\n    after?: string;\n    /** A Lucide icon; your `assets/icon.svg` without one. */\n    icon?: string;\n    label: string;\n    description: string;\n    search?: { id: string; label: string; description: string }[];\n}"
             },
             {
+                "name": "SettingsTab",
+                "kind": "type",
+                "doc": "A tab of your page under Settings, Extensions, as Ruimte's own pages have them: `fields` (one card) or `groups` (a card per group) that Ruimte draws, or your own `component`.",
+                "code": "export type SettingsTab = { id: string; label: string } & ({ fields: SettingField[] } | { groups: SettingGroup[] } | { component: LazyComponent });"
+            },
+            {
                 "name": "defineExtensionSettings",
                 "kind": "function",
-                "doc": "Your own component, or `fields` (one card) or `groups` (a card per group) that Ruimte draws. One call takes one of the three: with `fields` or `groups` beside it, `component` is left out. Read a field with `useSetting`; keys are unique across groups.",
-                "code": "export function defineExtensionSettings(\n    settings: { component: LazyComponent; keywords?: string[]; section?: SettingsSection } | { fields: SettingField[] } | { groups: SettingGroup[] }\n): void;"
+                "doc": "Your own component, or `fields` (one card) or `groups` (a card per group) that Ruimte draws, or `tabs` of either, at most eight with ids of their own. One call takes one of the four: with `fields`, `groups` or `tabs` beside it, `component` is left out. Read a field with `useSetting`; keys are unique across groups and tabs.",
+                "code": "export function defineExtensionSettings(\n    settings:\n        | { component: LazyComponent; keywords?: string[]; section?: SettingsSection }\n        | { fields: SettingField[] }\n        | { groups: SettingGroup[] }\n        | { tabs: SettingsTab[] }\n): void;"
             },
             {
                 "name": "useSetting",
@@ -917,7 +923,7 @@
                 "name": "MachineStart",
                 "kind": "interface",
                 "doc": "How a machine gets into a place and starts there. The extension describes it; Ruimte runs it, after a person approved it.",
-                "code": "export interface MachineStart {\n    /**\n     * In order, at most 16. A step that ends with another code than 0 ends the start. Every program, and `inside`, runs\n     * with `RUIMTE_BROKER_URL` in its environment: the broker the machine that starts it dials, or `off` for none, and\n     * `RUIMTE_BROKER_ADVERTISE_URL` when clients reach that broker under another address. A daemon reads the same\n     * names, so hand them to the new machine as they are (an engine's `--env RUIMTE_BROKER_URL` without a value) and\n     * the app that reaches this machine reaches that one.\n     */\n    steps: MachineStep[];\n    /**\n     * How Ruimte runs a command where the new machine lives, such as the `exec` of a container engine with the name of\n     * the container. After the steps, Ruimte appends a command of its own and its arguments to `args` and runs that:\n     * it has the new machine sign itself onto the account of the machine that started it, which the person's approval\n     * of the start covers. The extension never sees the command's answer. Leave it out for a machine that is on the\n     * account already, or that a person adds with `ruimte login`.\n     */\n    inside?: SpawnDescription;\n    /** A digest of every file that decides what runs. A change to it asks a person again. */\n    fingerprint: string;\n}"
+                "code": "export interface MachineStart {\n    /**\n     * In order, at most 16. A step that ends with another code than 0 ends the start. Every program, and `inside`, runs\n     * with `RUIMTE_BROKER_URL` in its environment: the broker the machine that starts it dials, or `off` for none, and\n     * `RUIMTE_BROKER_ADVERTISE_URL` when clients reach that broker under another address. A daemon reads the same\n     * names, so hand them to the new machine as they are (an engine's `--env RUIMTE_BROKER_URL` without a value) and\n     * the app that reaches this machine reaches that one.\n     */\n    steps: MachineStep[];\n    /**\n     * How Ruimte runs a command where the new machine lives, such as the `exec` of a container engine with the name of\n     * the container. After the steps, Ruimte appends a command of its own and its arguments to `args` and runs that:\n     * it has the new machine sign itself onto the account of the machine that started it, which the person's approval\n     * of the start covers. The extension never sees the command's answer. Leave it out for a machine that is on the\n     * account already, or that a person adds with `ruimte login`.\n     */\n    inside?: SpawnDescription;\n    /** The project's folder where the new machine lives, which the app offers to open there once it joined. */\n    folder?: string;\n    /** A digest of every file that decides what runs. A change to it asks a person again. */\n    fingerprint: string;\n}"
             },
             {
                 "name": "PrepareContext",
@@ -928,7 +934,7 @@
             {
                 "name": "defineMachineSource",
                 "kind": "function",
-                "doc": "Needs `machines.provide`. Proposed: name `machineSources` under `proposed` in the manifest, and the id under `provides.machineSources`. Its places show in Settings, Machines of the app on this computer, under `title`. A start asks `start` what to run, and runs it only after a person approved the programs, their folder, their variables and the fingerprint together. The new machine has an identity of its own and signs itself onto the account of the machine that started it, through `inside`, on that same approval: no call hands an extension a key, a token, a registration or a connection to it, and nothing mounts the login of a CLI on this computer into it. A start with `inside` on a machine that is on no account ends before anything runs. Ruimte stops or removes nothing a start made. At most 16 places per source. Throws for an id the manifest does not list.",
+                "doc": "Needs `machines.provide`, and the id under `provides.machineSources`. Its places show in Settings, Machines of the app on this computer, under `title`; an app that runs no machine of its own asks them about a folder a person picked. A start asks `start` what to run, and runs it only after a person approved the programs, their folder, their variables and the fingerprint together. The new machine has an identity of its own and signs itself onto the account of the machine that started it, through `inside`, on that same approval: no call hands an extension a key, a token, a registration or a connection to it, and nothing mounts the login of a CLI on this computer into it. A start with `inside` on a machine that is on no account ends before anything runs. Ruimte stops or removes nothing a start made. At most 16 places per source. Throws for an id the manifest does not list.",
                 "code": "export function defineMachineSource(source: {\n    id: string;\n    title: string;\n    list(project: ProjectInfo): MachineCandidate[] | Promise<MachineCandidate[]>;\n    start(candidate: MachineCandidate, context: PrepareContext): MachineStart | Promise<MachineStart>;\n}): void;"
             },
             {
@@ -1040,10 +1046,22 @@
                 "code": "export const secrets: {\n    get(key: string): Promise<string | undefined>;\n    set(key: string, value: string): Promise<void>;\n};"
             },
             {
+                "name": "LinuxArch",
+                "kind": "type",
+                "doc": null,
+                "code": "export type LinuxArch = 'arm64' | 'x64';"
+            },
+            {
+                "name": "LinuxRuntime",
+                "kind": "interface",
+                "doc": "Ruimte for Linux of the version this machine runs, for a machine source that puts a machine somewhere that runs Linux.",
+                "code": "export interface LinuxRuntime {\n    version: string;\n    /** The folder on this computer that holds `ruimte` once `step` ran. Mount it read only. */\n    folder: string;\n    /**\n     * The step that puts it there, first among the steps of your start. Ruimte describes it: from a checkout of Ruimte it\n     * compiles that checkout, and otherwise it downloads the package of this version from npm once and checks it. It\n     * does nothing when the folder is current, so run it on every start.\n     */\n    step: MachineStep;\n}"
+            },
+            {
                 "name": "machine",
                 "kind": "const",
                 "doc": null,
-                "code": "export const machine: {\n    platform: string;\n    dataFolder: string;\n    /** An action of the machine in a project, such as `launch.start`, within what your manifest asks for. */\n    run<Name extends MachineActionName>(project: ProjectRef, action: Name, input: MachineInput<Name>): Promise<Result<MachineOutput<Name>>>;\n};"
+                "code": "export const machine: {\n    platform: string;\n    dataFolder: string;\n    /** An action of the machine in a project, such as `launch.start`, within what your manifest asks for. */\n    run<Name extends MachineActionName>(project: ProjectRef, action: Name, input: MachineInput<Name>): Promise<Result<MachineOutput<Name>>>;\n    /**\n     * Needs `machines.provide`. Where Ruimte for Linux of this machine's version comes from, for `arch` (this computer's\n     * own without one). Answers `unavailable`, with a reason a person reads, when that version has none to get.\n     */\n    linuxRuntime(options?: { arch?: LinuxArch }): Promise<Result<LinuxRuntime>>;\n};"
             },
             {
                 "name": "defineLanguageServer",
@@ -1177,7 +1195,7 @@
                 "name": "TestServerAnswers",
                 "kind": "interface",
                 "doc": "What the machine answers `server/` in a test. Each answer gets what `server/` asked and returns the value; throw `refusal(code, message)` to answer a failure. A call nothing answers is `unavailable`.",
-                "code": "export interface TestServerAnswers {\n    'agents.run'?(options: { prompt: string; context?: string[]; provider?: string }): Answer<{ text: string }>;\n    /** `near` holds only the first node, as the machine only uses that one. */\n    'agents.start'?(options: {\n        project?: ProjectRef;\n        folder?: string;\n        view?: ViewRef;\n        near?: NodeRef[];\n        prompt?: string;\n        provider?: string;\n        title?: string;\n        hidden?: boolean;\n    }): Answer<NodeRef>;\n    'chats.list'?(): Answer<ChatSummary[]>;\n    'chats.read'?(chatId: string): Answer<string>;\n    'chats.send'?(chatId: string, text: string): Answer<void>;\n    'terminals.read'?(terminal: NodeRef): Answer<string>;\n    'machine.run'?: { [Name in MachineActionName]?: (input: MachineInput<Name>, project: ProjectRef) => Answer<MachineOutput<Name>> };\n}"
+                "code": "export interface TestServerAnswers {\n    'agents.run'?(options: { prompt: string; context?: string[]; provider?: string }): Answer<{ text: string }>;\n    /** `near` holds only the first node, as the machine only uses that one. */\n    'agents.start'?(options: {\n        project?: ProjectRef;\n        folder?: string;\n        view?: ViewRef;\n        near?: NodeRef[];\n        prompt?: string;\n        provider?: string;\n        title?: string;\n        hidden?: boolean;\n    }): Answer<NodeRef>;\n    'chats.list'?(): Answer<ChatSummary[]>;\n    'chats.read'?(chatId: string): Answer<string>;\n    'chats.send'?(chatId: string, text: string): Answer<void>;\n    'terminals.read'?(terminal: NodeRef): Answer<string>;\n    'machine.run'?: { [Name in MachineActionName]?: (input: MachineInput<Name>, project: ProjectRef) => Answer<MachineOutput<Name>> };\n    /** What `machine.linuxRuntime` answers, with `arch` as `server/` gave it. */\n    'machine.linuxRuntime'?(options: { arch?: LinuxArch }): Answer<LinuxRuntime>;\n}"
             },
             {
                 "name": "TestTerminal",
@@ -1195,7 +1213,7 @@
                 "name": "TestAsk",
                 "kind": "interface",
                 "doc": "A call of `server/` to the machine, with what it was answered.",
-                "code": "export interface TestAsk {\n    method:\n        | 'agents.run'\n        | 'agents.start'\n        | 'chats.list'\n        | 'chats.read'\n        | 'chats.send'\n        | 'terminals.read'\n        | 'terminals.open'\n        | 'terminals.write'\n        | 'files.readText'\n        | 'files.list'\n        | 'files.watch'\n        | 'problems.report'\n        | 'problems.clear'\n        | 'machine.run'\n        | 'defineLanguageServer';\n    args: Json[];\n    result: Result<unknown>;\n}"
+                "code": "export interface TestAsk {\n    method:\n        | 'agents.run'\n        | 'agents.start'\n        | 'chats.list'\n        | 'chats.read'\n        | 'chats.send'\n        | 'terminals.read'\n        | 'terminals.open'\n        | 'terminals.write'\n        | 'files.readText'\n        | 'files.list'\n        | 'files.watch'\n        | 'problems.report'\n        | 'problems.clear'\n        | 'machine.run'\n        | 'machine.linuxRuntime'\n        | 'defineLanguageServer';\n    args: Json[];\n    result: Result<unknown>;\n}"
             },
             {
                 "name": "Method",

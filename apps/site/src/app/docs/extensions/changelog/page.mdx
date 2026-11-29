@@ -6,6 +6,15 @@ export const metadata = { title: 'Changes to the API' };
 
 API version `1` is a preview. It goes to a small group of invited developers first, and it can still change before Ruimte offers extensions to everyone. Every change lands on this page, newest first, with what an extension has to do about it.
 
+## 1, preview, machine sources are stable, and tabs for settings (November 2026)
+
+- `defineMachineSource` is no longer a proposed part, so an installed extension can use it. A manifest that still names `machineSources` under `proposed` keeps working.
+- `machine.linuxRuntime` in `server/` says where Ruimte for Linux of the machine's own version comes from, as a folder to mount and a step that puts it there. It needs `machines.provide`.
+- `start` of a machine source may answer `folder`, where the project is on the new machine, and the app offers to open it there once the machine joined.
+- In the app without a machine of its own, machine sources run on a small machine Ruimte starts for extensions alone, asked about a folder the person picked.
+- `defineExtensionSettings` takes `tabs`, each with fields, groups or a component of your own.
+- An extension needs no change. One that names `machineSources` under `proposed` can drop it.
+
 ## 1, preview, a started machine joins the account (November 2026)
 
 - `inside` replaces `login` in what `start` of a machine source answers. It says how Ruimte runs a command where the new machine lives. With it, the new machine joins the person's account on their approval of the start, with no page and no code.

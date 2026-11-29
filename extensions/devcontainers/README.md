@@ -2,9 +2,11 @@
 
 A project with a `devcontainer.json` gets a machine of Ruimte inside its container. You start it from Settings, Machines, approve the programs once, and the machine joins your account. The app on this computer then reaches it like any other machine, and your agents and terminals work in Linux, in the project's own image.
 
-It is a machine source (`defineMachineSource`) with only a `server/`, on the public extension API. Machine sources are a proposed part, so it runs as a dev link and cannot be installed yet. `bun dev` links it.
+It is a machine source (`defineMachineSource`) with only a `server/`, on the public extension API and nothing proposed. It comes with Ruimte as a built-in of the machine (`BUILT_IN_EXTENSION_FOLDERS`), and `bun dev` links it, so a save loads it again. A person turns it off under Settings, Extensions.
 
-What it reads, the names and the programs are `@ruimte/devcontainer` (`packages/devcontainer`), which `extension pack` bundles into it. The desktop app that runs no machine of its own uses the same package to start a folder's dev container itself, with Docker on the computer it runs on, and puts that machine on the account the app is signed in to (`apps/desktop/CLAUDE.md`). Everything below holds for both, except where the machine comes from.
+The desktop app that runs no machine of its own runs it on the small machine it starts for extensions alone. There you pick a folder first, from the start screen or from Settings, Machines, Account ("Open a folder in a dev container"), and the new machine joins the account the app is signed in to. The rows, the approval and the join are the same as in the app with a machine.
+
+What it reads, the names and the programs are `@ruimte/devcontainer` (`packages/devcontainer`), bundled into it.
 
 ## What it reads
 
@@ -82,11 +84,11 @@ docker volume rm ruimte-devcontainer-<folder>-<digest>-machine ruimte-devcontain
 
 ## How the machine gets in
 
-The origin names where Ruimte for Linux comes from. Everything else only mounts the folder it names at `/opt/ruimte`, read only.
+`machine.linuxRuntime()` says where Ruimte for Linux comes from: a folder on this computer and the step that fills it, which is the first step of the start. The container gets that folder at `/opt/ruimte`, read only. The architecture is this computer's.
 
-From a checkout, `bun dev` sets `RUIMTE_DEV_CHECKOUT`, and the first step is `bun apps/server/scripts/compile.ts --target linux-<arch>`. That cross-compiles this checkout's daemon into `apps/server/dist/linux-<arch>` on every start, so the container runs the code you are working on. It takes about three seconds on an Apple silicon Mac once Bun has the Linux runtime (the first time it downloads 52 MB), and the folder is 149 MB. The architecture is this computer's.
+A machine run from a checkout of Ruimte compiles that checkout's daemon into `apps/server/dist/linux-<arch>`, so the container runs the code you are working on. It compiles only after a file it was compiled from changed. A compile takes about three seconds on an Apple silicon Mac once Bun has the Linux runtime (the first time it downloads 52 MB), and the folder is 149 MB.
 
-Without that variable the extension has no origin, and a start says so. The desktop app in machine mode `none` has a second one: outside a checkout it downloads the published `@ruimte/linux-arm64` or `@ruimte/linux-x64` of its own version once, checks it against the `sha512` npm states, and mounts its `bin` folder. A version npm has no package of says so before anything runs.
+An installed Ruimte downloads the published `@ruimte/linux-arm64` or `@ruimte/linux-x64` of its own version once, into the machine's home, checks it against the `sha512` npm states, and mounts its `bin` folder. A version npm has no package of says so before anything runs.
 
 The binary is Bun's build for glibc. An image on musl, such as Alpine, fails at step 7.
 

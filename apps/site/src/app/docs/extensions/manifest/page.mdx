@@ -81,14 +81,13 @@ A proposed part is open before its shape is settled. It can change or go in any 
 - `ruimte extension pack` builds the pack and warns that an install refuses it. `ruimte extension publish` stops.
 - An installed extension that names one does not load. Settings, Extensions shows why on its row.
 
-The machine decides this on where it knows an extension came from, never on the manifest.
+The machine decides this on where it knows an extension came from, never on the manifest. A part that left this list, such as `machineSources`, may stay under `proposed` in a manifest written before, and holds nothing back.
 
 | Part | What it opens |
 | --- | --- |
 | `terminalProfiles` | `provides.terminalProfiles` and `defineTerminalProfile` |
 | `launchSources` | `provides.launchSources` and `defineLaunchSource` |
 | `problemSources` | `provides.problemSources`, `defineProblemSource` and `problems` |
-| `machineSources` | `provides.machineSources` and `defineMachineSource` |
 | `notificationChannels` | `provides.notificationChannels` and `defineNotificationChannel` |
 | `uiSources` | `provides.uiSources` and `defineUiSource` |
 | `references` | `provides.references` and `defineReference` in `server/` |
