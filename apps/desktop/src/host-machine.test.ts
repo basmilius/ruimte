@@ -36,7 +36,7 @@ describe('whether the app needs its quiet machine', () => {
     });
 
     test('for a dev link of a machine source that is on, read from the folder it links', async () => {
-        const links = { [join(STORE, 'dev-links.json')]: { 'acme.boxes': '/work/boxes/dist' }, ['/work/boxes/dist/manifest.json']: SOURCE_MANIFEST };
+        const links = { [join(STORE, 'dev-links.json')]: { 'acme.boxes': '/work/boxes/dist' }, [join('/work/boxes/dist', 'manifest.json')]: SOURCE_MANIFEST };
 
         expect(await hostNeeded(HOME, disk(links), [])).toBe(true);
         expect(await hostNeeded(HOME, disk({ ...links, [join(STORE, 'dev-links-off.json')]: ['acme.boxes'] }), [])).toBe(false);
@@ -51,7 +51,7 @@ describe('whether the app needs its quiet machine', () => {
                 disk({
                     [join(STORE, 'dev-links.json')]: { 'acme.boxes': '/work/boxes/dist' },
                     [join(STORE, 'dev-links-off.json')]: ['acme.boxes'],
-                    ['/work/boxes/dist/manifest.json']: SOURCE_MANIFEST
+                    [join('/work/boxes/dist', 'manifest.json')]: SOURCE_MANIFEST
                 }),
                 [SOURCE_MANIFEST]
             )
