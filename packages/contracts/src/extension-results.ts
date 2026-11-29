@@ -1,5 +1,6 @@
 import type { AgentStatus, ChatInfo } from '@adecore/agent-contracts';
 import { EXTENSION_ERROR_CODES } from './extension-vocabularies.generated.ts';
+import { sessionStatus, type SessionReading } from './session-status.ts';
 
 /*
  * A daemon refuses an extension under one of the `ExtensionErrorCode`s of `@ruimte/extension`, and a host turns any other
@@ -66,6 +67,13 @@ export function extensionAgentStatus(status: AgentStatus | (string & {}) | null 
     }
 
     return status === 'idle' ? 'idle' : 'stopped';
+}
+
+/* A terminal as an extension reads it: a shell with no live agent in it rests, since nothing there works for a person. */
+export function extensionTerminalStatus(state: SessionReading | undefined, needsYou = false): ExtensionAgentStatus {
+    const status = sessionStatus(state);
+
+    return extensionAgentStatus(status === 'running' && state?.agent?.live !== true ? 'idle' : status, needsYou);
 }
 
 export interface ExtensionChatSummary {

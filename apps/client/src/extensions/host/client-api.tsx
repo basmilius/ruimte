@@ -11,6 +11,7 @@ import {
     extensionActionCall,
     extensionAgentStatus,
     extensionCallPermission,
+    extensionTerminalStatus,
     extensionChatOf,
     extensionErrorCodeOf,
     extensionProjectPath,
@@ -82,7 +83,7 @@ import {
     type SlotEntry,
     type SlotName
 } from '@/state/extension-registry';
-import { endpointKey } from '@/state/keys';
+import { endpointKey, endpointOfNode } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { nodeStatus, nodeWaitAsk, useSessions } from '@/state/sessions';
 import { useTheme as useUiTheme } from '@/state/theme';
@@ -1447,11 +1448,15 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
             return Object.values(nodes)
                 .filter((node) => node.kind === 'chat' || node.kind === 'terminal')
-                .map((node) => ({
-                    id: node.id,
-                    title: node.title,
-                    status: extensionAgentStatus(nodeStatus(node, sessions, chats, endpointId), nodeWaitAsk(node, sessions, chats, endpointId) !== null)
-                }));
+                .map((node) => {
+                    const needsYou = nodeWaitAsk(node, sessions, chats, endpointId) !== null;
+                    const status =
+                        node.kind === 'terminal'
+                            ? extensionTerminalStatus(sessions[endpointKey(endpointOfNode(node, endpointId), node.id)], needsYou)
+                            : extensionAgentStatus(nodeStatus(node, sessions, chats, endpointId), needsYou);
+
+                    return { id: node.id, title: node.title, status };
+                });
         },
         storage: {
             get<Value extends PublicClient.Json>(key: string): Value | undefined {

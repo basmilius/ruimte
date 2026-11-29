@@ -521,7 +521,7 @@
             {
                 "name": "useAgents",
                 "kind": "function",
-                "doc": "Needs the permission `agents.status`.",
+                "doc": "Needs the permission `agents.status`. Every chat and terminal on the canvas; a terminal whose command is no agent reads as `idle` while its shell runs.",
                 "code": "export function useAgents(): { id: string; title: string; status: AgentStatus }[];"
             },
             {

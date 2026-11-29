@@ -6934,7 +6934,6 @@ var NODE_ACCENT_COLORS = {
   pink: "#e60076",
   rose: "#ec003f"
 };
-
 // packages/contracts/src/extension-results.ts
 function extensionAgentStatus(status, needsYou = false) {
   if (needsYou || status === "needs-you") {

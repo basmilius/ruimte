@@ -1,5 +1,5 @@
 import { useChats } from '@adecore/agents-react/state';
-import { extensionAgentStatus, extensionChatOf, sessionStatus, type ExtensionAgentStatus } from '@ruimte/contracts';
+import { extensionChatOf, extensionTerminalStatus, type ExtensionAgentStatus } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
 import { nodeInfoOf, type NodeInfo } from '@/extensions/slots';
 import { defaultCanvases, focusedCanvas, type CanvasState } from '@/state/canvas';
@@ -133,10 +133,10 @@ function start(): void {
     });
     useSessions.subscribe((state, previous) => {
         for (const [key, row] of Object.entries(state.byKey)) {
-            const status = sessionStatus(row);
+            const status = extensionTerminalStatus(row);
 
-            if (status !== sessionStatus(previous.byKey[key]) && inThisWorkspace(key)) {
-                emit('agent.status', { nodeId: splitKey(key).id, status: extensionAgentStatus(status) });
+            if (status !== extensionTerminalStatus(previous.byKey[key]) && inThisWorkspace(key)) {
+                emit('agent.status', { nodeId: splitKey(key).id, status });
             }
         }
     });

@@ -143,7 +143,6 @@ function extensionPointRefusal(manifest, side, define, id, proposedAllowed) {
   const { kind } = found;
   return proposedPartRefusal(manifest, kind, proposedAllowed) ?? ((manifest.provides?.[kind] ?? []).includes(id) ? null : `${define} got ${id}, which manifest.json does not list under provides.${kind}`);
 }
-
 // apps/server/src/extensions/policy.ts
 var STORAGE_ASKS = new Set(["storage.get", "storage.set", "storage.delete"]);
 var SCHEDULE_NEEDS_CLOCK = "schedule needs the permission clock in manifest.json";

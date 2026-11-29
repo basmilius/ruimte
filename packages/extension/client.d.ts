@@ -536,7 +536,10 @@ export interface ClientEvents {
 
 export function useEvent<Name extends keyof ClientEvents>(name: Name, listener: (event: ClientEvents[Name]) => void): void;
 export function onEvent<Name extends keyof ClientEvents>(name: Name, listener: (event: ClientEvents[Name]) => void): () => void;
-/** Needs the permission `agents.status`. */
+/**
+ * Needs the permission `agents.status`. Every chat and terminal on the canvas; a terminal whose command is no agent reads as
+ * `idle` while its shell runs.
+ */
 export function useAgents(): { id: string; title: string; status: AgentStatus }[];
 /**
  * Needs the permission `agents.status`. The agent of a node, or of a chat or terminal open as a view of its own, by its id. Null
