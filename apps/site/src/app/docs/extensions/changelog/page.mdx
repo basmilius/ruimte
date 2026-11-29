@@ -6,6 +6,14 @@ export const metadata = { title: 'Changes to the API' };
 
 API version `1` is a preview. It goes to a small group of invited developers first, and it can still change before Ruimte offers extensions to everyone. Every change lands on this page, newest first, with what an extension has to do about it.
 
+## 1, preview, one name for every permission that supplies something (November 2026)
+
+- A permission that lets an extension supply something is called `<area>.provide` now. Two names of API version `1` changed: `agents.tools` is `tools.provide`, and `languages.servers` is `languages.provide`. The earlier names keep working until the next version of the API, and Settings shows the new ones.
+- The proposed parts of this preview take their new names at once: `terminals.profiles` is `terminals.provide`, and `composer.provide` splits into `references.provide` for `#` and `commands.provide` for `/`.
+- `defineProjectSettings`, `defineLanguage` and `defineEditorDecoration` in `client/` ask a permission now, `projects.provide`, `languages.provide` and `editor.provide`, and list their ids under `provides` in `projectSettings`, `languages` and `editorDecorations`. A section of a project's settings has an `id` of its own.
+- `defineReference` and `defineSlashCommand` of `client/` are deprecated. Use the ones of `server/`, which also reach a phone and a window that did not load your `client/`. The ones of `client/` keep working until the next version of the API.
+- An extension that asks for `agents.tools` or `languages.servers` needs no change, and can move to the new name. One that uses one of the three proposed parts of `client/` adds its permission and its ids to the manifest, and an `id` to its section of a project's settings.
+
 ## 1, preview, machine sources are stable, and tabs for settings (November 2026)
 
 - `defineMachineSource` is no longer a proposed part, so an installed extension can use it. A manifest that still names `machineSources` under `proposed` keeps working.

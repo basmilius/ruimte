@@ -206,7 +206,7 @@ defineLanguage({
 
 A file whose language Ruimte already knows keeps it, and so does a language Ruimte has a grammar for. A grammar stays loaded until the window reloads, so reload after you change one.
 
-This is a [proposed part](/docs/extensions/manifest#proposed-parts): name `languages` under `proposed`. In a test, `host.languageOf(path)` answers the id of your language for a file.
+This is a [proposed part](/docs/extensions/manifest#proposed-parts): name `languages` under `proposed`, list the id under `provides.languages` and ask for `languages.provide`, the permission a language server of yours takes too. In a test, `host.languageOf(path)` answers the id of your language for a file.
 
 ## Marks in the editor's margin
 
@@ -236,7 +236,7 @@ A decoration only reads. `provide` gets the file's `path`, `name` and `extension
 
 Marks keep their lines while a person types and move with the text. They are yours to refresh after a save, for example from a `files.watch`.
 
-This is a [proposed part](/docs/extensions/manifest#proposed-parts): name `editorDecorations` under `proposed`. In a test, `host.openEditor(path)` opens a file as an editor would, and its `decorations()` are what the margin shows.
+This is a [proposed part](/docs/extensions/manifest#proposed-parts): name `editorDecorations` under `proposed`, list the id under `provides.editorDecorations` and ask for `editor.provide`. In a test, `host.openEditor(path)` opens a file as an editor would, and its `decorations()` are what the margin shows.
 
 ## Settings, storage and words
 

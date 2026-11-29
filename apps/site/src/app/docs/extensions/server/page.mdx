@@ -163,7 +163,7 @@ if (opened.ok) {
 
 ## Terminal profiles
 
-A terminal profile is a kind of terminal your extension adds to the menu of a new terminal. It is a [proposed part](/docs/extensions/manifest#proposed-parts): name `terminalProfiles` under `proposed`, list the id under `provides.terminalProfiles` and ask for `terminals.profiles`.
+A terminal profile is a kind of terminal your extension adds to the menu of a new terminal. It is a [proposed part](/docs/extensions/manifest#proposed-parts): name `terminalProfiles` under `proposed`, list the id under `provides.terminalProfiles` and ask for `terminals.provide`.
 
 ```ts
 defineTerminalProfile({
@@ -356,7 +356,7 @@ return {
 
 ## References and slash commands
 
-`defineReference` and `defineSlashCommand` of `client/` add to `#` and `/` in a chat, in the window that loaded your client part. The same two in `server/` add them from the machine, so they show in every client of it, such as a phone. Both are [proposed parts](/docs/extensions/manifest#proposed-parts): name `references` and `slashCommands` under `proposed`, list the ids and the names under `provides` and ask for `composer.provide`.
+`defineReference` and `defineSlashCommand` add to `#` and `/` in a chat from the machine, so they show in every client of it, such as a phone and a window that did not load your client part. Both are [proposed parts](/docs/extensions/manifest#proposed-parts): name `references` and `slashCommands` under `proposed`, list the ids and the names under `provides`, and ask for `references.provide` and `commands.provide`. The two of `client/` are deprecated and work until the next version of the API.
 
 ```ts
 defineReference({
@@ -530,7 +530,7 @@ const reported = await problems.report(project, 'rules', [
 
 ## Language servers
 
-With `languages.servers`, an extension adds a language server for a language Ruimte does not know:
+With `languages.provide`, an extension adds a language server for a language Ruimte does not know. A manifest of an earlier API may ask for it as `languages.servers`.
 
 ```ts
 const added = await defineLanguageServer({

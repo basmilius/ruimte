@@ -131,13 +131,13 @@
             {
                 "name": "defineSlashCommand",
                 "kind": "function",
-                "doc": "After `/` in a chat. It expands into the prompt, and the person still sends it.",
+                "doc": "After `/` in a chat. It expands into the prompt, and the person still sends it. @deprecated Use `defineSlashCommand` of `@ruimte/extension/server`, which also reaches a phone and a window that did not load `client/`. This one keeps working until the next `api`.",
                 "code": "export function defineSlashCommand(command: { name: string; description: string; run(args: string): string | Promise<string> }): void;"
             },
             {
                 "name": "defineReference",
                 "kind": "function",
-                "doc": "Things from outside the project for `#` in a chat. Picking one puts what `read` answers in the prompt.",
+                "doc": "Things from outside the project for `#` in a chat. Picking one puts what `read` answers in the prompt. @deprecated Use `defineReference` of `@ruimte/extension/server`, which also reaches a phone and a window that did not load `client/`. This one keeps working until the next `api`.",
                 "code": "export function defineReference(reference: {\n    id: string;\n    title: string;\n    list(): Promise<{ id: string; name: string }[]>;\n    read(item: { id: string; name: string }): Promise<string>;\n}): void;"
             },
             {
@@ -149,7 +149,7 @@
             {
                 "name": "defineLanguage",
                 "kind": "function",
-                "doc": "A language of your own: the files it covers and the TextMate grammar the editor and the viewer color them with, so a language pack is more than a language server. `id` is what a language server of yours names under `languages`, in lowercase letters, digits and dashes. `extensions` are without the dot and `filenames` are whole names, such as `Lintelfile`. `grammar` is the path of a JSON file in your pack, at most 512 KB, read when the first such file opens. A language Ruimte knows itself keeps its own grammar. Proposed: name `languages` under `proposed` in the manifest.",
+                "doc": "A language of your own: the files it covers and the TextMate grammar the editor and the viewer color them with, so a language pack is more than a language server. `id` is what a language server of yours names under `languages`, in lowercase letters, digits and dashes. `extensions` are without the dot and `filenames` are whole names, such as `Lintelfile`. `grammar` is the path of a JSON file in your pack, at most 512 KB, read when the first such file opens. A language Ruimte knows itself keeps its own grammar. Needs `languages.provide`. Proposed: name `languages` under `proposed` in the manifest, and the id under `provides.languages`.",
                 "code": "export function defineLanguage(language: { id: string; name: string; extensions: string[]; filenames?: string[]; grammar: string }): void;"
             },
             {
@@ -161,7 +161,7 @@
             {
                 "name": "defineEditorDecoration",
                 "kind": "function",
-                "doc": "Marks in the margin of the editor, such as coverage or what a linter found. Ruimte asks `provide` for a file when it opens in an editor, and again for every open file after `refresh()`. It reads only: you are told which file, never its text or the selection, and change nothing in it. At most 2000 marks per file; a mark with a line below 1 or a kind Ruimte does not know is left out. Proposed: name `editorDecorations` under `proposed` in the manifest.",
+                "doc": "Marks in the margin of the editor, such as coverage or what a linter found. Ruimte asks `provide` for a file when it opens in an editor, and again for every open file after `refresh()`. It reads only: you are told which file, never its text or the selection, and change nothing in it. At most 2000 marks per file; a mark with a line below 1 or a kind Ruimte does not know is left out. Needs `editor.provide`. Proposed: name `editorDecorations` under `proposed` in the manifest, and the id under `provides.editorDecorations`.",
                 "code": "export function defineEditorDecoration(decoration: { id: string; provide(file: FileInfo): EditorDecoration[] | Promise<EditorDecoration[]> }): {\n    /** The marks changed: Ruimte asks `provide` again for every file that is open in an editor. */\n    refresh(): void;\n};"
             },
             {
@@ -228,12 +228,12 @@
                 "name": "ProjectSettings",
                 "kind": "type",
                 "doc": "A section of a project's settings: `fields` (one card) or `groups` (a card per group) that Ruimte draws.",
-                "code": "export type ProjectSettings = {\n    /** The name of the section; the name of the extension without one. */\n    title?: string;\n    description?: string;\n    /** A Lucide icon; your `assets/icon.svg` without one. */\n    icon?: string;\n} & ({ fields: SettingField[] } | { groups: SettingGroup[] });"
+                "code": "export type ProjectSettings = {\n    /** What the manifest lists the section under in `provides.projectSettings`. */\n    id: string;\n    /** The name of the section; the name of the extension without one. */\n    title?: string;\n    description?: string;\n    /** A Lucide icon; your `assets/icon.svg` without one. */\n    icon?: string;\n} & ({ fields: SettingField[] } | { groups: SettingGroup[] });"
             },
             {
                 "name": "defineProjectSettings",
                 "kind": "function",
-                "doc": "A section in the settings of a project, for a choice that belongs to one project, such as the service its shells open in. What a person chooses is kept on the machine per project, never in the project file, so every computer that opens the project reads the same. Read a field with `useProjectSetting`, and from `server/` with `projectSettings.get`. Proposed: name `projectSettings` under `proposed` in the manifest.",
+                "doc": "A section in the settings of a project, for a choice that belongs to one project, such as the service its shells open in. What a person chooses is kept on the machine per project, never in the project file, so every computer that opens the project reads the same. Read a field with `useProjectSetting`, and from `server/` with `projectSettings.get`; the keys of all your sections are one set. Needs `projects.provide`. Proposed: name `projectSettings` under `proposed` in the manifest, and the id under `provides.projectSettings`.",
                 "code": "export function defineProjectSettings(settings: ProjectSettings): void;"
             },
             {
@@ -856,7 +856,7 @@
             {
                 "name": "defineAgentTool",
                 "kind": "function",
-                "doc": "Needs `agents.tools`. Any agent Ruimte starts on this machine can then find it with `tool_list` and call it with `tool_run`. Having it starts `server/` with the machine, since an agent can only find what is running. It answers in text. Type `Input` after `parameters`, a JSON Schema.",
+                "doc": "Needs `tools.provide`, which an older manifest asks for as `agents.tools`. Any agent Ruimte starts on this machine can then find it with `tool_list` and call it with `tool_run`. Having it starts `server/` with the machine, since an agent can only find what is running. It answers in text. Type `Input` after `parameters`, a JSON Schema.",
                 "code": "export function defineAgentTool<Input extends object = { [key: string]: Json | undefined }>(tool: {\n    id: string;\n    description: string;\n    parameters?: object;\n    run(input: Input, context: { caller: string }): string | Promise<string>;\n}): void;"
             },
             {
@@ -892,7 +892,7 @@
             {
                 "name": "defineTerminalProfile",
                 "kind": "function",
-                "doc": "Needs `terminals.profiles`. Proposed: name `terminalProfiles` under `proposed` in the manifest, and the id under `provides.terminalProfiles`, which is how the menu of a new terminal lists it before `server/` runs. Picking it starts `server/` and asks `spawn`; `available` hides it in a project where it has nothing to open, asked while `server/` runs. Throws for an id the manifest does not list.",
+                "doc": "Needs `terminals.provide`. Proposed: name `terminalProfiles` under `proposed` in the manifest, and the id under `provides.terminalProfiles`, which is how the menu of a new terminal lists it before `server/` runs. Picking it starts `server/` and asks `spawn`; `available` hides it in a project where it has nothing to open, asked while `server/` runs. Throws for an id the manifest does not list.",
                 "code": "export function defineTerminalProfile(profile: {\n    id: string;\n    title: string;\n    /** A Lucide name. */\n    icon?: string;\n    available?(project: ProjectInfo): boolean | Promise<boolean>;\n    spawn(context: { project: ProjectInfo; cwd: string }): SpawnDescription | Promise<SpawnDescription>;\n}): void;"
             },
             {
@@ -970,13 +970,13 @@
             {
                 "name": "defineReference",
                 "kind": "function",
-                "doc": "Needs `composer.provide`. Proposed: name `references` under `proposed` in the manifest, and the id under `provides.references`. Things from outside the project for `#` in a chat, as `defineReference` of `client/` offers them, from the machine: they also show on a phone and in a window that did not load your `client/`. Picking one puts what `read` answers in the prompt, which the person still sends. `list` answers at most 200 things, and `read` at most 100,000 characters. A reference both parts define under one id shows once. Throws for an id the manifest does not list.",
+                "doc": "Needs `references.provide`. Proposed: name `references` under `proposed` in the manifest, and the id under `provides.references`. Things from outside the project for `#` in a chat, from the machine: they also show on a phone and in a window that did not load your `client/`, and take the place of the deprecated one of `client/`. Picking one puts what `read` answers in the prompt, which the person still sends. `list` answers at most 200 things, and `read` at most 100,000 characters. A reference both parts define under one id shows once. Throws for an id the manifest does not list.",
                 "code": "export function defineReference(reference: {\n    id: string;\n    title: string;\n    list(context: { project: ProjectInfo }): ReferenceItem[] | Promise<ReferenceItem[]>;\n    read(item: ReferenceItem, context: { project: ProjectInfo }): string | Promise<string>;\n}): void;"
             },
             {
                 "name": "defineSlashCommand",
                 "kind": "function",
-                "doc": "Needs `composer.provide`. Proposed: name `slashCommands` under `proposed` in the manifest, and the name under `provides.slashCommands`. After `/` in a chat, as `defineSlashCommand` of `client/` offers it, from the machine. `name` is of lowercase letters, digits and dashes. It expands into the prompt, at most 100,000 characters, and the person still sends it: a command starts nothing and sends nothing. A command both parts define under one name shows once. Throws for a name the manifest does not list.",
+                "doc": "Needs `commands.provide`. Proposed: name `slashCommands` under `proposed` in the manifest, and the name under `provides.slashCommands`. After `/` in a chat, from the machine, in the place of the deprecated one of `client/`. `name` is of lowercase letters, digits and dashes. It expands into the prompt, at most 100,000 characters, and the person still sends it: a command starts nothing and sends nothing. A command both parts define under one name shows once. Throws for a name the manifest does not list.",
                 "code": "export function defineSlashCommand(command: {\n    name: string;\n    description: string;\n    run(args: string, context: { project: ProjectInfo }): string | Promise<string>;\n}): void;"
             },
             {
@@ -1066,7 +1066,7 @@
             {
                 "name": "defineLanguageServer",
                 "kind": "function",
-                "doc": "Needs `languages.servers`. Adds a server, listed in Settings like one a person added, and started without asking: installing the extension was the approval. Calling it again with the same name changes it, and removing the extension removes it unless a person edited it.",
+                "doc": "Needs `languages.provide`, which an older manifest asks for as `languages.servers`. Adds a server, listed in Settings like one a person added, and started without asking: installing the extension was the approval. Calling it again with the same name changes it, and removing the extension removes it unless a person edited it.",
                 "code": "export function defineLanguageServer(server: {\n    name: string;\n    command: string;\n    args?: string[];\n    env?: Record<string, string>;\n    languages: string[];\n    patterns: string[];\n}): Promise<Result<void>>;"
             },
             {
