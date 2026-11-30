@@ -3,6 +3,9 @@ import type { Clock } from '@adecore/agents/coordination';
 import type { ChatProvider, CliDetection, ProviderAccountsOptions, ProviderAccountsService } from '@adecore/agents/providers';
 import type { LimitsUpdate, UsageMonitorOptions } from '@adecore/agents/usage';
 import type { MachineHome } from '../disk/machine-home.ts';
+import type { MachineBuiltIn } from '../extensions/built-ins.ts';
+import type { LinuxRuntimes } from '../extensions/linux-runtime.ts';
+import type { RunMachineStep } from '../extensions/machine-steps.ts';
 import type { Checkpoints } from '../git/checkpoints.ts';
 import type { WorktreeAgents } from '../git/worktree-merge.ts';
 import type { Worktrees } from '../git/worktrees.ts';
@@ -116,6 +119,15 @@ export interface DaemonSeams {
         model(): Promise<string | null>;
         sessionFs(): Promise<SessionFs>;
     };
+    /* The built-in extensions the daemon carries (`extensions/built-ins.ts`); a test brings a fixture of its own or none. */
+    builtIns: readonly MachineBuiltIn[];
+    /* The folders of the checkout whose extensions are Ruimte's own development extensions; none in a compiled daemon. */
+    developmentExtensions: readonly string[];
+    /* Runs one program of a machine start an extension described, to its end. */
+    machineSteps: RunMachineStep;
+    /* Where Ruimte for Linux comes from for a machine source: this checkout compiled, or npm for a compiled daemon. */
+    linuxRuntimes(home: string): LinuxRuntimes;
+
     /* The links to other machines, which a test replaces by one it controls. */
     remote: {
         connections(real: RemoteConnections): Pick<RemoteConnections, 'link'>;

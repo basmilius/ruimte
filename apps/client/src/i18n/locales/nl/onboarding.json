@@ -88,15 +88,15 @@
         "description": "Taken van de eerste start: hoe Ruimte werkt, agent-CLI's en computer use."
     },
     "firstRun": {
-        "body": "Ruimte kan je projecten en agents op deze computer draaien, of alleen de machines op je account openen.",
+        "body": "Ruimte kan je projecten en agents op deze computer draaien, of alleen werken met containers en de machines op je account.",
         "choices": "Hoe Ruimte op deze computer draait",
         "local": {
             "title": "Agents op deze computer draaien",
             "description": "Projecten, terminals en agents draaien hier. Je opent ze ook vanaf je andere computers en je telefoon."
         },
         "none": {
-            "title": "Alleen verbinden met mijn machines",
-            "description": "Log in en open de machines op je account. Op deze computer draaien geen agents."
+            "title": "Alleen containers en mijn machines",
+            "description": "Log in en open de machines op je account, of een map in een container. Op deze computer zelf draaien geen projecten of agents."
         },
         "note": "Ruimte start één keer opnieuw. Wijzig dit later onder Instellingen › Account.",
         "continue": "Doorgaan",

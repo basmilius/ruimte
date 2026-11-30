@@ -1,0 +1,14 @@
+{
+    "accountConnected": "Connected as {{name}}",
+    "accountDescription": "Trackline keeps your key on the machine, where only you can read it.",
+    "accountDisconnect": "Disconnect",
+    "accountNone": "Not connected",
+    "accountTitle": "Trackline account",
+    "connect": "Connect your account with Connect Trackline in the command palette.",
+    "none": "No issues to show.",
+    "open_one": "{{count}} open issue",
+    "open_other": "{{count}} open issues",
+    "pick": "Add an issue from the canvas menu.",
+    "place": "Put on the canvas",
+    "working": "a chat is working on it"
+}

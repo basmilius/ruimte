@@ -224,6 +224,23 @@ describe('ExtensionStore', () => {
         expect(await store.get(id)).toBeNull();
     });
 
+    test('leaves a link that starts off off until a person turns it on, and on over every link after that', async () => {
+        const store = new ExtensionStore(join(root, 'starts-off'));
+        const folder = join(root, 'projects', 'starts-off');
+        const id = 'acme.breaks';
+
+        mkdirSync(folder, { recursive: true });
+        writeFileSync(join(folder, 'manifest.json'), manifestOf(id));
+        await store.link(folder, undefined, true);
+
+        expect((await store.get(id))?.enabled).toBe(false);
+
+        await store.setEnabled(id, true);
+        await store.link(folder, undefined, true);
+
+        expect((await store.get(id))?.enabled).toBe(true);
+    });
+
     test('keeps who owns a dev link over a restart of the machine, and unlinks only for exactly that run', async () => {
         const home = join(root, 'owned-restart');
         const first = join(root, 'projects', 'restart-first');
@@ -393,5 +410,60 @@ describe('ExtensionStore', () => {
 
         expect(await store.get(id)).toBeNull();
         expect(await store.list()).toEqual([]);
+    });
+});
+
+describe('a built-in of the machine', () => {
+    const id = 'ruimte.fixture';
+    const builtIn = { manifest: JSON.parse(manifestOf(id)), server: 'export default {};\n' };
+
+    test('lists beside what is installed, with its files written out once, and is built-in to the host alone', async () => {
+        const home = join(root, 'built-in');
+        const store = new ExtensionStore(home, undefined, [builtIn]);
+
+        await store.install(packOf('acme.other'));
+
+        const listed = await store.get(id);
+
+        expect(await idsIn(store)).toEqual(['acme.other', id]);
+        expect(listed).toMatchObject({ manifest: builtIn.manifest, enabled: true, builtIn: true });
+        expect(readFileSync(join(listed?.folder ?? '', 'server', 'index.js'), 'utf8')).toBe(builtIn.server);
+        expect(store.serverEntry(listed as NonNullable<typeof listed>)).toBe(join(listed?.folder ?? '', 'server', 'index.js'));
+        expect(await new ExtensionHost({ store }).list()).toContainEqual(
+            expect.objectContaining({ provenance: 'built-in', hasServer: true, hasClient: false })
+        );
+        // A daemon without it knows nothing of it, whatever its files left behind.
+        expect(await new ExtensionStore(home).get(id)).toBeNull();
+    });
+
+    test('is turned off per machine, and cannot be installed over or removed', async () => {
+        const home = join(root, 'built-in-off');
+        const store = new ExtensionStore(home, undefined, [builtIn]);
+
+        await store.setEnabled(id, false);
+
+        expect((await new ExtensionStore(home, undefined, [builtIn]).get(id))?.enabled).toBe(false);
+        await expect(store.install(packOf(id))).rejects.toMatchObject({ code: 'built-in' });
+        await expect(store.remove(id)).rejects.toMatchObject({ code: 'built-in' });
+
+        await store.setEnabled(id, true);
+
+        expect((await store.get(id))?.enabled).toBe(true);
+    });
+
+    test('gives way to a dev link of its id while there is one', async () => {
+        const store = new ExtensionStore(join(root, 'built-in-linked'), undefined, [builtIn]);
+        const folder = join(root, 'projects', 'built-in-linked');
+
+        mkdirSync(folder, { recursive: true });
+        writeFileSync(join(folder, 'manifest.json'), manifestOf(id, '0.2.0'));
+        await store.link(folder);
+
+        expect(await store.get(id)).toMatchObject({ devFolder: folder, manifest: { version: '0.2.0' } });
+        expect((await store.get(id))?.builtIn).toBeUndefined();
+
+        await store.unlink(id);
+
+        expect(await store.get(id)).toMatchObject({ builtIn: true, manifest: { version: '0.1.0' } });
     });
 });

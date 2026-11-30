@@ -72,6 +72,8 @@ describe('parseServerArgs', () => {
         expect(() => parseServerArgs(['status', '--node', 'chat-1'], {})).toThrow('--node only goes with notify');
         expect(parseServerArgs(['status', '--json', '--check'], {})).toMatchObject({ command: 'status', json: true, check: true });
         expect(parseServerArgs(['status'], {}).json).toBeUndefined();
+        expect(parseServerArgs(['join', 'account-1'], {})).toMatchObject({ command: 'join', args: ['account-1'] });
+        expect(() => parseServerArgs(['join'], {})).toThrow('Usage: ruimte join <account id>');
         expect(() => parseServerArgs(['login', '--json'], {})).toThrow('--json and --check only go with status');
         expect(() => parseServerArgs(['--port', '1', 'service', 'install'], {})).toThrow('Usage: ruimte service');
         expect(parseServerArgs(['extension', 'pack', '--port=1'], {})).toMatchObject({ command: 'extension', args: ['pack', '--port=1'] });
@@ -112,6 +114,23 @@ describe('parseServerArgs', () => {
         expect(parseServerArgs(['--no-broker', '--broker', 'wss://broker.example.com'], {}).broker).toEqual({ mode: 'off' });
         expect(parseServerArgs([], { RUIMTE_BROKER_URL: 'off' }).broker).toEqual({ mode: 'off' });
         expect(parseServerArgs(['--broker', 'off'], {}).broker).toEqual({ mode: 'off' });
+    });
+
+    test('--host-role keeps the machine on loopback with no door, no broker and no hooks, whatever else is asked', () => {
+        const config = parseServerArgs(
+            ['--host-role', '--host', '0.0.0.0', '--broker', 'wss://broker.example.com', '--broker-advertise', 'wss://b.example.com'],
+            {
+                RUIMTE_BROKER_URL: 'wss://broker.example.com'
+            }
+        );
+
+        expect(config.hostRole).toBe(true);
+        expect(config.host).toBe('127.0.0.1');
+        expect(config.broker).toEqual({ mode: 'off' });
+        expect(config.brokerAdvertise).toBeNull();
+        expect(config.lanDoorOff).toBe(true);
+        expect(config.installHooks).toBe(false);
+        expect(parseServerArgs([], {}).hostRole).toBe(false);
     });
 
     test('rejects a port that is not a number', () => {

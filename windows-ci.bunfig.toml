@@ -9,6 +9,7 @@ pathIgnorePatterns = [
     "**/docs/reports/**",
     "extensions/*/test/**",
     "extensions/poc/*/test/**",
+    "extensions/dev/*/test/**",
     # Reads every source file, and says the same on every platform.
     "apps/client/src/state/view-nodes.test.ts",
     # These boot a whole test daemon per test, with the same result on a slow runner.
@@ -24,6 +25,7 @@ pathIgnorePatterns = [
     "apps/server/src/context/deliver-message.test.ts",
     "apps/server/src/extensions/extension-chat.test.ts",
     "apps/server/src/handlers/skill.test.ts",
+    "apps/server/src/host-role.test.ts",
     "apps/server/src/outbox/closed-project.test.ts",
     "apps/server/src/outbox/deliver-answer.test.ts",
     "apps/server/src/outbox/deliver-lost-work.test.ts",

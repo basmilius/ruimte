@@ -2,9 +2,16 @@ import { useChats, useProvidersStore } from '@adecore/agents-react/state';
 import { ErrorBoundary } from '@adecore/ui';
 import * as format from '@adecore/ui/format';
 import {
+    extensionPointOf,
+    extensionPointRefusal,
+    hasExtensionPermission,
+    editorDecorationsOf,
+    languageProblem,
+    projectSettingKey,
     extensionActionCall,
     extensionAgentStatus,
     extensionCallPermission,
+    extensionTerminalStatus,
     extensionChatOf,
     extensionErrorCodeOf,
     extensionProjectPath,
@@ -14,6 +21,7 @@ import {
     isArgumentErrorCode,
     lazyComponentProblem,
     missingPermissionMessage,
+    settingsTabsProblem,
     type ExtensionActionInput,
     type ExtensionActionName,
     type ExtensionActionOutput,
@@ -30,6 +38,7 @@ import { createContext, createElement, lazy, Suspense, use, useContext, useEffec
 import { useTranslation } from 'react-i18next';
 import { create } from 'zustand';
 import { accentColor } from '@/canvas-model/accents';
+import { registerGrammar } from '@/code-highlighter';
 import { folderWatches } from '@/controllers/fs-watch';
 import { databaseConnections } from '@/database/connections';
 import { desktop } from '@/desktop/bridge';
@@ -54,7 +63,10 @@ import { ExtensionChat } from '@/extensions/host/ExtensionChat';
 import { askHost, openOverlay, type OpenOverlay } from '@/extensions/host/host-dialog-state';
 import { useMachineStorage } from '@/extensions/host/machine-storage';
 import { namedIcon } from '@/extensions/host/named-icon';
+import { useInstalledExtensions } from '@/extensions/installed';
+import { fetchGrammar } from '@/extensions/languages';
 import { extensionRequest } from '@/extensions/machine-request';
+import { ProjectSchemaSettings } from '@/extensions/ProjectSchemaSettings';
 import { baseContext, nodeInfoIn, useNodeInfo, useNodeSources, type NodeInfo } from '@/extensions/slots';
 import { focusView } from '@/extensions/view-focus';
 import { isUnderFolder } from '@/paths/file-path';
@@ -71,7 +83,7 @@ import {
     type SlotEntry,
     type SlotName
 } from '@/state/extension-registry';
-import { endpointKey } from '@/state/keys';
+import { endpointKey, endpointOfNode } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { nodeStatus, nodeWaitAsk, useSessions } from '@/state/sessions';
 import { useTheme as useUiTheme } from '@/state/theme';
@@ -82,6 +94,7 @@ import { openFileLink } from '@/surface/panels/file-links';
 import { machineTransport, TransportError, type Transport } from '@/transport';
 import { fireAndForget, orNull } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
+import { hostLink } from '@/transport/host-transport';
 import { useFocusedMachine } from '@/workspace/connections';
 import type * as PublicClient from '../../../../../packages/extension/client';
 
@@ -161,7 +174,8 @@ function frameHostFor(extension: LoadedExtension, path: string): ComponentType {
 
                 const { ruimte: callId, method, args = [] } = event.data;
 
-                void extensionRequest(transport, 'extension.call', { id: extension.manifest.id, method, args })
+                void serverLinkOf(extension.manifest.id, transport)
+                    .then((link) => extensionRequest(link, 'extension.call', { id: extension.manifest.id, method, args }))
                     .then(({ result }) => frame.current?.contentWindow?.postMessage({ ruimte: callId, result }, '*'))
                     .catch((e: unknown) => frame.current?.contentWindow?.postMessage({ ruimte: callId, error: String(e) }, '*'));
             };
@@ -460,7 +474,7 @@ const ARRANGE_GAP = 40;
 const NEW_NODE_SIZE = { width: 420, height: 300 };
 
 function hasPermission(extension: LoadedExtension, permission: string): boolean {
-    return Object.hasOwn(extension.manifest.permissions ?? {}, permission);
+    return hasExtensionPermission(extension.manifest.permissions, permission);
 }
 
 /* A hook has no Result to answer, so a missing permission fails the surface that draws it. */
@@ -488,9 +502,16 @@ function callServer(
     method: string,
     args: unknown[]
 ): Promise<ExtensionResult<unknown>> {
-    return settle(`server ${method}`, () =>
-        extensionRequest(transport, 'extension.call', { id: extension.manifest.id, method, args }).then(({ result }) => result)
-    );
+    return settle(`server ${method}`, async () => {
+        const { id } = extension.manifest;
+
+        return (await extensionRequest(await serverLinkOf(id, transport), 'extension.call', { id, method, args })).result;
+    });
+}
+
+/* Without a machine of its own, the app runs the `server/` of what its quiet machine holds there, and the rest on the machine in front. */
+async function serverLinkOf<Link extends Pick<Transport, 'request' | 'connection'>>(id: string, transport: Link): Promise<Link | Transport> {
+    return (useInstalledExtensions.getState().onHost?.includes(id) === true ? await hostLink() : null) ?? transport;
 }
 
 /*
@@ -617,6 +638,20 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
         if (permission !== null) {
             permit(permission);
+        }
+    };
+    // A point registers at the top of the module, where a Result has nobody to read it, so one it may not register throws.
+    const mayProvide = (define: string, provided: string): void => {
+        const permission = extensionPointOf('client', define)?.point.permission;
+
+        if (permission !== undefined && !hasPermission(extension, permission)) {
+            throw new Error(missingPermissionMessage(extension.manifest.name, permission));
+        }
+
+        const refused = extensionPointRefusal(extension.manifest, 'client', define, provided, extension.dev === true || extension.builtIn === true);
+
+        if (refused !== null) {
+            throw new Error(refused);
         }
     };
     // A callback of a load that was taken down or replaced reads, writes and changes nothing any more.
@@ -939,6 +974,54 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 component: surfaceOf(extension, viewer) as ComponentType<{ file: { path: string; name: string; extension: string }; diff: string }>
             });
         },
+        defineLanguage(language: { id: string; name: string; extensions: string[]; filenames?: string[]; grammar: string }) {
+            mayProvide('defineLanguage', language.id);
+
+            const problem = languageProblem(language);
+
+            if (problem !== null) {
+                throw new TypeError(problem);
+            }
+
+            add('languages', {
+                id: `${id}/${language.id}`,
+                language: language.id,
+                name: language.name,
+                extensions: language.extensions,
+                filenames: language.filenames ?? []
+            });
+            hold(registerGrammar(language.id, () => fetchGrammar(`${extension.base}${language.grammar}`), reportFailure(`defineLanguage ${language.id}`)));
+        },
+        defineEditorDecoration(decoration: {
+            id: string;
+            provide: (file: PublicClient.FileInfo) => PublicClient.EditorDecoration[] | Promise<PublicClient.EditorDecoration[]>;
+        }) {
+            mayProvide('defineEditorDecoration', decoration.id);
+
+            const listeners = new Set<() => void>();
+
+            add('editorDecorations', {
+                id: `${id}/${decoration.id}`,
+                // Only the file goes to the extension, and only marks of the fixed set come back.
+                provide: async (file) => (live() ? editorDecorationsOf(await decoration.provide({ ...file })) : []),
+                onRefresh(listener) {
+                    listeners.add(listener);
+
+                    return () => {
+                        listeners.delete(listener);
+                    };
+                },
+                onFailure: reportFailure(`defineEditorDecoration ${decoration.id}`)
+            });
+
+            return {
+                refresh: whileLive(() => {
+                    for (const listener of [...listeners]) {
+                        listener();
+                    }
+                })
+            };
+        },
         defineFileIcon(icon: { extensions: string[]; path: string }) {
             hold(addFileIcons(`${extension.base}${icon.path}`, icon.extensions));
         },
@@ -982,11 +1065,34 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 | { component: LazyComponent; keywords?: string[]; section?: PublicClient.SettingsSection }
                 | { fields: SettingField[] }
                 | { groups: SettingGroup[] }
+                | { tabs: PublicClient.SettingsTab[] }
         ) {
+            if ('tabs' in settings) {
+                const problem = settingsTabsProblem(settings.tabs);
+
+                if (problem !== null) {
+                    throw new TypeError(`defineExtensionSettings ${id}: ${problem}`);
+                }
+
+                const tabs = settings.tabs.map((tab) => {
+                    if ('component' in tab) {
+                        assertLazy(tab, `defineExtensionSettings ${id}, tab ${tab.id}`);
+
+                        return { id: tab.id, label: tab.label, groups: [], component: surfaceOf(extension, tab) as ComponentType };
+                    }
+
+                    return { id: tab.id, label: tab.label, groups: 'groups' in tab ? tab.groups : [{ fields: tab.fields }], component: null };
+                });
+
+                add('extensionSchemas', { id, groups: [], tabs, fields: tabs.flatMap((tab) => tab.groups.flatMap((group) => group.fields)) });
+
+                return;
+            }
+
             if ('fields' in settings || 'groups' in settings) {
                 const groups = 'groups' in settings ? settings.groups : [{ fields: settings.fields }];
 
-                add('extensionSchemas', { id, groups, fields: groups.flatMap((group) => group.fields) });
+                add('extensionSchemas', { id, groups, tabs: [], fields: groups.flatMap((group) => group.fields) });
 
                 return;
             }
@@ -1026,6 +1132,25 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             }
 
             add('extensionSettings', { id, component, keywords: settings.keywords ?? [] });
+        },
+        defineProjectSettings(settings: PublicClient.ProjectSettings) {
+            mayProvide('defineProjectSettings', settings.id);
+
+            const groups = 'groups' in settings ? settings.groups : [{ fields: settings.fields }];
+            const sectionId = `${id}/${settings.id}`;
+
+            add('projectSettings', {
+                id: sectionId,
+                extension: id,
+                icon: iconOf(settings.icon, extension),
+                title: settings.title ?? extension.manifest.name,
+                description: settings.description ?? extension.manifest.description ?? '',
+                groups,
+                fields: groups.flatMap((group) => group.fields),
+                component: function ExtensionProjectSettings() {
+                    return <ProjectSchemaSettings id={sectionId} />;
+                }
+            });
         },
         defineAction(action: {
             id: string;
@@ -1225,6 +1350,20 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
             return useExtensionStorage(settingKey(extensionNow.manifest.id, key), initial as Value);
         },
+        useProjectSetting<Value>(key: string): Value {
+            const extensionNow = useExtension();
+            const fields = useContributions(
+                (state) =>
+                    state.projectSettings.find((section) => section.extension === extensionNow.manifest.id && section.fields.some((field) => field.key === key))
+                        ?.fields
+            );
+            const initial = fields?.find((field) => field.key === key)?.default;
+            const { transport, endpointId } = useFocusedMachine();
+            const projectId = useProject((state) => state.current?.projectId ?? '');
+            const stored = useMachineStorage(transport, endpointId, extensionNow.manifest.id, projectSettingKey(projectId, key), initial, storageFailed);
+
+            return stored[0] as Value;
+        },
         useMachine() {
             return { id: useFocusedMachine().endpointId };
         },
@@ -1309,11 +1448,15 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
             return Object.values(nodes)
                 .filter((node) => node.kind === 'chat' || node.kind === 'terminal')
-                .map((node) => ({
-                    id: node.id,
-                    title: node.title,
-                    status: extensionAgentStatus(nodeStatus(node, sessions, chats, endpointId), nodeWaitAsk(node, sessions, chats, endpointId) !== null)
-                }));
+                .map((node) => {
+                    const needsYou = nodeWaitAsk(node, sessions, chats, endpointId) !== null;
+                    const status =
+                        node.kind === 'terminal'
+                            ? extensionTerminalStatus(sessions[endpointKey(endpointOfNode(node, endpointId), node.id)], needsYou)
+                            : extensionAgentStatus(nodeStatus(node, sessions, chats, endpointId), needsYou);
+
+                    return { id: node.id, title: node.title, status };
+                });
         },
         storage: {
             get<Value extends PublicClient.Json>(key: string): Value | undefined {
@@ -1513,7 +1656,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     }));
                 })
         },
-        launches: machineActions(['launch.list', 'launch.read', 'launch.start', 'launch.restart', 'launch.stop']),
+        launches: machineActions(['launch.list', 'launch.read', 'launch.start', 'launch.restart', 'launch.stop', 'launch.create', 'launch.edit']),
         routines: machineActions(['routine.list', 'routine.run', 'routine.pause', 'routine.resume']),
         artifacts: machineActions(['artifact.list', 'artifact.read', 'artifact.publish']),
         browser: machineActions(['browser.inspect', 'browser.navigate', 'browser.back', 'browser.forward', 'browser.reload', 'browser.screenshot']),
@@ -1523,15 +1666,47 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 settle('terminals.read', () => {
                     return readNodeText(terminal.id, 'terminal');
                 }),
-            // Opens a shell and types nothing: only a person types in a terminal.
-            open: (options?: { title?: string; cwd?: string; near?: { id: string }[] }) =>
-                attempt('terminals.open', () => {
-                    return createdNode(
-                        canvasInFront().addNode('terminal', besideNode(options?.near?.[0]?.id), {
-                            ...(options?.title === undefined ? {} : { title: options.title }),
-                            ...(options?.cwd === undefined ? {} : { cwd: options.cwd })
-                        })
-                    );
+            // The machine makes and starts it, and writes down that this extension opened it: that record is what `write` goes by.
+            open: (options?: { profile?: string; title?: string; cwd?: string; near?: { id: string }[] }) =>
+                settle('terminals.open', async () => {
+                    const canvas = canvasInFront();
+                    const { link } = callScope();
+                    const beside = options?.near?.[0]?.id;
+
+                    if (!machineAnswers(link.connection, 'extension.terminalOpen')) {
+                        if (options?.profile !== undefined) {
+                            throw new Refused('unavailable', 'This machine starts no terminal profiles');
+                        }
+
+                        return createdNode(
+                            canvas.addNode('terminal', besideNode(beside), {
+                                ...(options?.title === undefined ? {} : { title: options.title }),
+                                ...(options?.cwd === undefined ? {} : { cwd: options.cwd })
+                            })
+                        );
+                    }
+
+                    const { nodeId } = await extensionRequest(link, 'extension.terminalOpen', {
+                        id,
+                        projectId: currentProjectId(),
+                        ...(canvas.viewId === null ? {} : { viewId: canvas.viewId }),
+                        ...(beside === undefined ? {} : { beside }),
+                        ...(options?.profile === undefined ? {} : { profile: options.profile }),
+                        ...(options?.title === undefined ? {} : { title: options.title }),
+                        ...(options?.cwd === undefined ? {} : { cwd: options.cwd })
+                    });
+
+                    return { id: nodeId };
+                }),
+            write: (terminal: { id: string }, text: string) =>
+                settle('terminals.write', async () => {
+                    const { link } = callScope();
+
+                    if (!machineAnswers(link.connection, 'extension.terminalWrite')) {
+                        throw new Refused('unavailable', 'This machine types into no terminal for an extension');
+                    }
+
+                    await extensionRequest(link, 'extension.terminalWrite', { id, nodeId: terminal.id, text });
                 })
         },
         database: {
@@ -1568,7 +1743,8 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             send: (chatId: string, text: string) =>
                 settle('chats.send', async () => {
                     await callScope().link.request('chat.send', { chatId, text });
-                })
+                }),
+            ...machineActions(['chat.inspect'])
         },
         views: {
             open: whileLive((view: { id: string }) => {

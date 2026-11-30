@@ -50,7 +50,7 @@ describe('the first start of a new install', () => {
     test('asks before anything else, with this computer running agents chosen', async () => {
         await open();
         expect(radio('Run agents on this computer')?.getAttribute('aria-checked')).toBe('true');
-        expect(radio('Only connect to my machines')?.getAttribute('aria-checked')).toBe('false');
+        expect(radio('Only containers and my machines')?.getAttribute('aria-checked')).toBe('false');
         expect(text()).not.toContain('Open folder');
     });
 
@@ -65,7 +65,7 @@ describe('the first start of a new install', () => {
 
     test('connecting only sends none and leaves the welcome for the machine that never comes', async () => {
         await open();
-        await clickOn(radio('Only connect to my machines'));
+        await clickOn(radio('Only containers and my machines'));
         await clickOn(button('Continue'));
         expect(chosen).toEqual(['none']);
         expect(useSettings.getState().onboardingSkipWelcome).toBe(false);

@@ -10,6 +10,8 @@ export const EXTENSION_ACTIONS: Readonly<Record<ExtensionActionName, string>> = 
     'launch.start': 'launches.run',
     'launch.restart': 'launches.run',
     'launch.stop': 'launches.run',
+    'launch.create': 'launches.write',
+    'launch.edit': 'launches.write',
     'routine.list': 'routines.read',
     'routine.run': 'routines.run',
     'routine.pause': 'routines.run',
@@ -27,10 +29,14 @@ export const EXTENSION_ACTIONS: Readonly<Record<ExtensionActionName, string>> = 
     'device.inspect': 'devices.control',
     'device.screenshot': 'devices.control',
     'device.tap': 'devices.control',
-    'device.launch': 'devices.control'
+    'device.launch': 'devices.control',
+    'chat.inspect': 'chats.read'
 };
 
-/* Every permission a manifest may ask for, beside `net:<host>`. Each opens something; a name not here opens nothing. */
+/*
+ * Every permission a manifest may ask for, beside `net:<host>`. Each opens something; a name not here opens nothing. One
+ * that lets an extension supply something is `<area>.provide`.
+ */
 export const EXTENSION_PERMISSIONS: readonly string[] = [
     'canvas.write',
     'views.write',
@@ -40,12 +46,25 @@ export const EXTENSION_PERMISSIONS: readonly string[] = [
     'context.read',
     'database.read',
     'devices.control',
-    'languages.servers',
+    'editor.provide',
+    'languages.provide',
     'launches.read',
     'launches.run',
+    'launches.write',
+    'launches.provide',
     'routines.read',
     'routines.run',
+    'problems.provide',
+    'machines.provide',
+    'notifications.provide',
+    'ui.provide',
+    'references.provide',
+    'commands.provide',
+    'projects.read',
+    'projects.provide',
     'terminals.read',
+    'terminals.write',
+    'terminals.provide',
     'files.read',
     'files.write',
     'git.read',
@@ -54,10 +73,35 @@ export const EXTENSION_PERMISSIONS: readonly string[] = [
     'agents.run',
     'agents.start',
     'agents.status',
-    'agents.tools',
+    'agents.provide',
+    'tools.provide',
     'usage.read',
     'clock'
 ];
+
+/*
+ * The names of an earlier `api` that a manifest may still ask for, each with the permission it is now. It opens what the
+ * new name opens and Settings shows the new one. The next `api` drops them.
+ */
+export const EXTENSION_PERMISSION_ALIASES: Readonly<Record<string, string>> = {
+    'agents.tools': 'tools.provide',
+    'languages.servers': 'languages.provide'
+};
+
+/* The name a permission goes by now: the one it stands for when it is an alias, otherwise itself. */
+export function extensionPermissionName(permission: string): string {
+    return Object.hasOwn(EXTENSION_PERMISSION_ALIASES, permission) ? (EXTENSION_PERMISSION_ALIASES[permission] ?? permission) : permission;
+}
+
+/* The permissions a manifest asks for, by the names they go by now, so one asked for under an alias opens the same. */
+export function grantedPermissions(permissions: Readonly<Record<string, string>> | undefined): ReadonlySet<string> {
+    return new Set(Object.keys(permissions ?? {}).map(extensionPermissionName));
+}
+
+/* Whether a manifest asks for a permission, under its name or under an alias of it. */
+export function hasExtensionPermission(permissions: Readonly<Record<string, string>> | undefined, permission: string): boolean {
+    return Object.keys(permissions ?? {}).some((asked) => extensionPermissionName(asked) === permission);
+}
 
 const NET_PREFIX = 'net:';
 
@@ -75,9 +119,9 @@ export function extensionFrameHost(permission: string): string | null {
     return host.length <= 253 && FRAME_HOST.test(host) ? host : null;
 }
 
-/* Whether a permission opens something: one of the list, or `net:` with a host name. */
+/* Whether a permission opens something: one of the list or an alias of one, or `net:` with a host name. */
 export function isExtensionPermission(permission: string): boolean {
-    return EXTENSION_PERMISSIONS.includes(permission) || extensionFrameHost(permission) !== null;
+    return EXTENSION_PERMISSIONS.includes(extensionPermissionName(permission)) || extensionFrameHost(permission) !== null;
 }
 
 /* What a manifest asks for that this Ruimte does not know, one line per permission. */

@@ -1307,6 +1307,10 @@
                 "description": "Of work without a break."
             }
         },
+        "notificationChannels": {
+            "label": "Notify through {{title}}",
+            "description": "Also sends what your phone would get, when an agent needs you, finishes or reaches a usage limit. It waits while you are at this computer."
+        },
         "notify": {
             "title": "Notify me about",
             "preview": "Preview: {{event}}",
@@ -2041,12 +2045,19 @@
             "enterCode": "Enter code",
             "short": "Add"
         },
+        "devcontainer": {
+            "label": "Open a folder in a dev container",
+            "description": "Ruimte starts the folder's dev container with Docker on this computer and puts a machine in it. Then you open the folder on that machine.",
+            "signedOut": "Sign in first. The new machine joins the account you are signed in to.",
+            "action": "Choose folder",
+            "nothing": "{{folder}} has no devcontainer.json that Ruimte can start."
+        },
         "listLabel": "Account and machines",
         "failed": "Could not show the account settings",
         "thisComputer": {
             "row": "This computer",
-            "none": "Only connects to your machines",
-            "subtitle": "Ruimte only connects to the machines on your account.",
+            "none": "Only containers and your machines",
+            "subtitle": "Ruimte works only with containers and the machines on your account. No projects or agents run on this computer itself.",
             "setUp": {
                 "label": "Run a machine on this computer",
                 "description": "Projects, terminals and agents run here, and you can open them from your other computers and your phone. Ruimte restarts once to set this up.",
@@ -2057,6 +2068,76 @@
                 "description": "Every window closes and opens again. Agents on your other machines keep working.",
                 "action": "Restart",
                 "failed": "Ruimte could not restart to run a machine here. Try again."
+            }
+        },
+        "sources": {
+            "title": "From {{source}}",
+            "subtitle": "{{place}}, from {{source}}",
+            "stop": "Stop",
+            "row": {
+                "idle": "Not started",
+                "running": "A machine runs here",
+                "preparing": "Getting ready",
+                "held": "Waits for your approval",
+                "starting": "Starting",
+                "joining": "Joining your account",
+                "done": "Started",
+                "failed": "Did not start",
+                "stopped": "Stopped"
+            },
+            "start": {
+                "label": "Start a machine here",
+                "description": "You see what runs on this computer before anything starts.",
+                "action": "Start"
+            },
+            "running": {
+                "label": "A machine already runs here",
+                "description": "Once it is on your account, it is in the list of machines."
+            },
+            "preparing": {
+                "label": "Asking {{source}} what to run"
+            },
+            "held": {
+                "title": "Run this on this computer?",
+                "description": "{{source}} read this from a file in this project. Nothing runs until you approve it, and a change to that file asks you again.",
+                "read": "{{source}} read this from {{folder}}. Nothing runs until you approve it, and a change there asks you again.",
+                "join": "Put the new machine on your account",
+                "folder": "In {{folder}}",
+                "ask": "These run one after another, in this order.",
+                "joins": "Your approval also puts the new machine on your account.",
+                "approve": "Approve and start",
+                "cancel": "Cancel"
+            },
+            "starting": {
+                "label": "Starting the machine"
+            },
+            "joining": {
+                "label": "Putting the new machine on your account",
+                "signIn": {
+                    "label": "Sign in to put the new machine on your account",
+                    "description": "The machine runs. Sign in to your account in this app, and Ruimte adds it."
+                },
+                "failed": {
+                    "label": "The new machine is not on your account yet",
+                    "retry": "Try again"
+                }
+            },
+            "done": {
+                "label": "The machine runs",
+                "description": "Once it is on your account, it is in the list of machines.",
+                "joined": "It is on your account, in the list of machines. Open it from there.",
+                "opens": "It is on your account. Open {{folder}} on it in this window.",
+                "open": "Open folder"
+            },
+            "failed": {
+                "label": "The machine did not start"
+            },
+            "stopped": {
+                "label": "Stopped",
+                "description": "Ruimte removed nothing the start had made."
+            },
+            "log": {
+                "title": "What it wrote"
             }
         }
     },
@@ -2125,6 +2206,9 @@
         }
     },
     "providers": {
+        "extensionAgent": {
+            "notInstalled": "Not installed"
+        },
         "nanogpt": {
             "description": "Chat with the models your NanoGPT subscription includes. Requests use only your subscription, never pay as you go.",
             "footer": "The key stays on this machine and is never shown again. Every tool a model asks for needs your approval.",
@@ -2269,6 +2353,13 @@
         "storeSoonBody": "Until then, install an extension someone shared with you from Install from disk.",
         "fromDisk": "Install from disk",
         "fromDiskBody": "Choose a .rex file someone shared with you. You see what it asks for before you install it.",
+        "tabs": "Parts of its settings",
+        "host": {
+            "label": "Extensions on this computer",
+            "description": "This app has no machine of its own, so it starts one for extensions alone, once one needs it. Start it to develop an extension here.",
+            "running": "It runs, for the extensions that need it and for one you develop here.",
+            "start": "Start"
+        },
         "chooseFile": "Choose file…",
         "reviewed": "reviewed {{date}}",
         "asksTo": "This extension asks to",
@@ -2297,6 +2388,8 @@
         "noPermissions": "Asks for nothing extra.",
         "removeDescription": "Removes it and what it stored from this computer.",
         "groupDevelopment": "In development",
+        "groupTest": "Test extensions",
+        "testExtension": "Test extension",
         "groupInstalled": "Installed",
         "builtIn": "Built-in",
         "development": "Development",

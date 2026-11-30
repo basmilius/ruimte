@@ -15,6 +15,7 @@ import {
     wordsOver,
     type ExtensionWords
 } from '@ruimte/contracts/extension-client';
+import { grantedPermissions } from '@ruimte/contracts/extension-permissions';
 import { CANVAS_GRID, DEFAULT_TITLES, groupFrame, NODE_SIZE } from '@ruimte/contracts/node-defaults';
 import type * as PublicClient from '../../../../packages/extension/client';
 import type * as PublicServer from '../../../../packages/extension/server';
@@ -116,9 +117,11 @@ export function wire<Value>(value: unknown): Value {
     return value === undefined ? (undefined as Value) : (JSON.parse(JSON.stringify(value)) as Value);
 }
 
-function manifestIn(folder: string): { id?: string; name?: string; permissions?: Record<string, string> } {
+type TestManifest = NonNullable<Options['manifest']>;
+
+function manifestIn(folder: string): TestManifest {
     try {
-        return JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8')) as { id?: string; name?: string; permissions?: Record<string, string> };
+        return JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8')) as TestManifest;
     } catch {
         return {};
     }
@@ -157,6 +160,8 @@ export class TestHost {
     readonly viewAgents = new Map<string, { agent?: Partial<PublicClient.AgentInfo>; subagents?: PublicTesting.TestSubagent[] }>();
     readonly providers: { id: string; name: string }[];
     readonly focused: string[] = [];
+    // What asks the decorations of each editor a test opened again, which `refresh` of a decoration runs.
+    readonly editors = new Set<() => void>();
     canvasView: PublicClient.CanvasView;
     readonly watches = new Set<{ path: string; listener: () => void }>();
     readonly edges: { from: string; to: string }[] = [];
@@ -172,6 +177,8 @@ export class TestHost {
     readonly panels: PublicTesting.TestHost['panels'] = {};
     readonly copied: string[] = [];
     readonly calls: PublicTesting.TestCall[] = [];
+    readonly terminals: PublicTesting.TestTerminal[] = [];
+    readonly manifest: TestManifest & { id: string };
     readonly logs: string[] = [];
     readonly storage: { computer: Record<string, Json>; project: Record<string, Json>; machine: Record<string, Json> };
     readonly settings: Record<string, boolean | string>;
@@ -199,9 +206,10 @@ export class TestHost {
                   };
 
         this.id = manifest.id ?? 'test.extension';
+        this.manifest = { ...manifest, id: this.id };
         this.name = manifest.name ?? this.id;
         this.folder = folder;
-        this.permissions = new Set(Object.keys(manifest.permissions ?? {}));
+        this.permissions = grantedPermissions(manifest.permissions);
         this.answers = options.answers ?? {};
         this.language = options.language ?? 'en';
         this.theme = options.theme ?? 'dark';

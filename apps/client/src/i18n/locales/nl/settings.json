@@ -1307,6 +1307,10 @@
                 "description": "Werken zonder pauze."
             }
         },
+        "notificationChannels": {
+            "label": "Melden via {{title}}",
+            "description": "Stuurt ook wat je telefoon zou krijgen, als een agent je nodig heeft, klaar is of een gebruikslimiet bereikt. Het wacht zolang je achter deze computer zit."
+        },
         "notify": {
             "title": "Meldingen over",
             "preview": "Voorbeeld: {{event}}",
@@ -2041,12 +2045,19 @@
             "enterCode": "Code invoeren",
             "short": "Toevoegen"
         },
+        "devcontainer": {
+            "label": "Een map openen in een dev container",
+            "description": "Ruimte start de dev container van de map met Docker op deze computer en zet er een machine in. Daarna open je de map op die machine.",
+            "signedOut": "Log eerst in. De nieuwe machine komt op het account waarmee je bent ingelogd.",
+            "action": "Map kiezen",
+            "nothing": "{{folder}} heeft geen devcontainer.json die Ruimte kan starten."
+        },
         "listLabel": "Account en machines",
         "failed": "Kon de instellingen van het account niet tonen",
         "thisComputer": {
             "row": "Deze computer",
-            "none": "Verbindt alleen met je machines",
-            "subtitle": "Ruimte verbindt alleen met de machines op je account.",
+            "none": "Alleen containers en je machines",
+            "subtitle": "Ruimte werkt alleen met containers en de machines op je account. Op deze computer zelf draaien geen projecten of agents.",
             "setUp": {
                 "label": "Een machine op deze computer draaien",
                 "description": "Projecten, terminals en agents draaien hier, en je opent ze ook vanaf je andere computers en je telefoon. Ruimte start één keer opnieuw om dit in te stellen.",
@@ -2057,6 +2068,76 @@
                 "description": "Alle vensters sluiten en openen opnieuw. Agents op je andere machines werken door.",
                 "action": "Opnieuw starten",
                 "failed": "Ruimte kon niet opnieuw starten om hier een machine te draaien. Probeer het opnieuw."
+            }
+        },
+        "sources": {
+            "title": "Van {{source}}",
+            "subtitle": "{{place}}, van {{source}}",
+            "stop": "Stoppen",
+            "row": {
+                "idle": "Niet gestart",
+                "running": "Hier draait een machine",
+                "preparing": "Bezig met voorbereiden",
+                "held": "Wacht op je goedkeuring",
+                "starting": "Bezig met starten",
+                "joining": "Komt op je account",
+                "done": "Gestart",
+                "failed": "Niet gestart",
+                "stopped": "Gestopt"
+            },
+            "start": {
+                "label": "Hier een machine starten",
+                "description": "Je ziet wat er op deze computer draait voordat er iets start.",
+                "action": "Starten"
+            },
+            "running": {
+                "label": "Hier draait al een machine",
+                "description": "Zodra die op je account staat, vind je hem in de lijst met machines."
+            },
+            "preparing": {
+                "label": "{{source}} wordt gevraagd wat er moet draaien"
+            },
+            "held": {
+                "title": "Dit op deze computer uitvoeren?",
+                "description": "{{source}} las dit uit een bestand in dit project. Er draait niets tot je het goedkeurt, en na een wijziging van dat bestand vraagt Ruimte het opnieuw.",
+                "read": "{{source}} las dit uit {{folder}}. Er draait niets tot je het goedkeurt, en na een wijziging daar vraagt Ruimte het opnieuw.",
+                "join": "De nieuwe machine op je account zetten",
+                "folder": "In {{folder}}",
+                "ask": "Dit draait na elkaar, in deze volgorde.",
+                "joins": "Met je goedkeuring komt de nieuwe machine ook op je account.",
+                "approve": "Goedkeuren en starten",
+                "cancel": "Annuleren"
+            },
+            "starting": {
+                "label": "De machine start"
+            },
+            "joining": {
+                "label": "De nieuwe machine komt op je account",
+                "signIn": {
+                    "label": "Log in om de nieuwe machine op je account te zetten",
+                    "description": "De machine draait. Log in deze app in op je account, dan voegt Ruimte hem toe."
+                },
+                "failed": {
+                    "label": "De nieuwe machine staat nog niet op je account",
+                    "retry": "Opnieuw proberen"
+                }
+            },
+            "done": {
+                "label": "De machine draait",
+                "description": "Zodra hij op je account staat, vind je hem in de lijst met machines.",
+                "joined": "Hij staat op je account, in de lijst met machines. Open hem daar.",
+                "opens": "Hij staat op je account. Open {{folder}} erop in dit venster.",
+                "open": "Map openen"
+            },
+            "failed": {
+                "label": "De machine is niet gestart"
+            },
+            "stopped": {
+                "label": "Gestopt",
+                "description": "Ruimte heeft niets verwijderd van wat de start had gemaakt."
+            },
+            "log": {
+                "title": "Wat het schreef"
             }
         }
     },
@@ -2125,6 +2206,9 @@
         }
     },
     "providers": {
+        "extensionAgent": {
+            "notInstalled": "Niet geïnstalleerd"
+        },
         "nanogpt": {
             "description": "Chat met de modellen die je NanoGPT-abonnement bevat. Verzoeken gaan alleen via je abonnement, nooit via pay as you go.",
             "footer": "De sleutel blijft op deze machine en wordt nooit meer getoond. Elke tool die een model vraagt, heeft jouw goedkeuring nodig.",
@@ -2269,6 +2353,13 @@
         "storeSoonBody": "Installeer tot die tijd een extensie die iemand met je deelde via Installeren vanaf schijf.",
         "fromDisk": "Installeren vanaf schijf",
         "fromDiskBody": "Kies een .rex-bestand dat iemand met je deelde. Je ziet wat het vraagt voordat je het installeert.",
+        "tabs": "Delen van de instellingen",
+        "host": {
+            "label": "Extensies op deze computer",
+            "description": "Deze app heeft geen eigen machine, dus start hij er een alleen voor extensies, zodra er een nodig is. Start hem om hier een extensie te ontwikkelen.",
+            "running": "Hij draait, voor de extensies die hem nodig hebben en voor een die je hier ontwikkelt.",
+            "start": "Starten"
+        },
         "chooseFile": "Bestand kiezen…",
         "reviewed": "beoordeeld op {{date}}",
         "asksTo": "Deze extensie vraagt om",
@@ -2297,6 +2388,8 @@
         "noPermissions": "Vraagt nergens extra om.",
         "removeDescription": "Verwijdert de extensie en wat die bewaarde van deze computer.",
         "groupDevelopment": "In ontwikkeling",
+        "groupTest": "Testextensies",
+        "testExtension": "Testextensie",
         "groupInstalled": "Geïnstalleerd",
         "builtIn": "Ingebouwd",
         "development": "Ontwikkeling",

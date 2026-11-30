@@ -17,18 +17,31 @@ import { untilChecked } from '../until-test-helpers.ts';
 import { openAiLive } from '../voice/openai-live.ts';
 import { loopbackUrls, type DaemonRuntime } from '../wiring/runtime.ts';
 import type { DaemonSeams } from '../wiring/seams.ts';
+import { FakeMachineSteps } from './fake-machine-steps.ts';
 
 /* The configuration of a daemon in a test: its own home, nothing fetched, no hooks written, nobody reached from outside. */
-export function testConfig(home: string): ServerConfig {
+export function testConfig(home: string, hostRole = false): ServerConfig {
     return parseServerArgs(
-        ['--no-hooks', '--no-price-fetch', '--no-model-fetch', '--no-stun', '--no-broker', '--no-lan', '--port', '0', '--label', 'test-machine'],
+        [
+            '--no-hooks',
+            '--no-price-fetch',
+            '--no-model-fetch',
+            '--no-stun',
+            '--no-broker',
+            '--no-lan',
+            '--port',
+            '0',
+            '--label',
+            'test-machine',
+            ...(hostRole ? ['--host-role'] : [])
+        ],
         { RUIMTE_HOME: home }
     );
 }
 
 /* Where a test daemon runs from: the URLs a session is told, on a port nothing listens on. */
-export function testRuntime(home: string): DaemonRuntime {
-    return { config: testConfig(home), compiled: false, sourceDir: join(import.meta.dir, '..'), ...loopbackUrls(4210) };
+export function testRuntime(home: string, hostRole = false): DaemonRuntime {
+    return { config: testConfig(home, hostRole), compiled: false, sourceDir: join(import.meta.dir, '..'), ...loopbackUrls(4210) };
 }
 
 /* Git as a folder outside any repository answers it, without asking git. */
@@ -107,6 +120,8 @@ export interface TestFakes {
     /* Every piece of work owed since boot, kept after the worker took it off the outbox. */
     enqueued: OutboxWork[];
     drops: Promise<void>[];
+    /* The programs a machine start asked to run, none of which ran. */
+    machineSteps: FakeMachineSteps;
     /* Resolves once `check` holds, looked at again each time `recheck` runs. */
     until(check: () => boolean): Promise<void>;
     recheck(): void;
@@ -145,7 +160,8 @@ export function testSeams(choices: TestSeamChoices, overrides: Partial<DaemonSea
     const alerts: string[] = [];
     const enqueued: OutboxWork[] = [];
     const drops: Promise<void>[] = [];
-    const fakes: TestFakes = { adapter, claude, codex, chatEnvs, chatCommands, alerts, enqueued, drops, until, recheck };
+    const machineSteps = new FakeMachineSteps();
+    const fakes: TestFakes = { adapter, claude, codex, chatEnvs, chatCommands, alerts, enqueued, drops, machineSteps, until, recheck };
     const seams: DaemonSeams = {
         clock,
         random: () => 0.5,
@@ -198,6 +214,17 @@ export function testSeams(choices: TestSeamChoices, overrides: Partial<DaemonSea
         voiceLive: openAiLive(),
         power: NO_POWER,
         machine: { model: async () => null, sessionFs: nodeSessionFs },
+        builtIns: [],
+        developmentExtensions: [],
+        machineSteps: machineSteps.run,
+        // A folder no test reads, behind a step `FakeMachineSteps` runs like any other.
+        linuxRuntimes: () => ({
+            describe: async (arch) => ({
+                version: '0.0.0-test',
+                folder: `/ruimte-test/linux-${arch}`,
+                step: { title: 'Get Ruimte for Linux', spawn: { command: 'ruimte-test-linux-runtime', args: [arch] } }
+            })
+        }),
         remote: { connections: (real) => real, reconnect: (real) => real },
         peerNotify: (real) => real,
         observers: {

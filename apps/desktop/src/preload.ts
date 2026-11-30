@@ -54,6 +54,14 @@ const quickLookBridge = {
     closeFilePreview: () => send('quick-look:close')
 } satisfies Pick<DesktopBridge, 'previewFile' | 'closeFilePreview'>;
 
+/* The quiet machine beside a shell that runs no machine, which the page reaches for extensions alone. */
+const hostBridge = {
+    host: {
+        connection: () => invoke('host:connection'),
+        start: () => invoke('host:start')
+    }
+} satisfies Pick<DesktopBridge, 'host'>;
+
 const bridge = {
     extensions: {
         list: () => invoke('extensions:list'),
@@ -172,6 +180,7 @@ const bridge = {
     },
     ...(machineMode === 'local' ? localMachineBridge : {}),
     ...(machineMode === 'local' && process.platform === 'darwin' ? quickLookBridge : {}),
+    ...(machineMode === 'none' ? hostBridge : {}),
     pulsar: {
         addressBook: () => invoke('pulsar:address-book'),
         listen: () => invoke('pulsar:login-listen'),

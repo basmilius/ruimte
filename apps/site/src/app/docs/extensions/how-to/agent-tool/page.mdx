@@ -15,7 +15,7 @@ manifest.json
 server/index.ts
 ```
 
-A tool needs the permission `agents.tools`:
+A tool needs the permission `tools.provide`:
 
 ```json
 {
@@ -27,12 +27,12 @@ A tool needs the permission `agents.tools`:
     "description": "Your tracker's open tickets, for you and your agents.",
     "color": "#ea580c",
     "permissions": {
-        "agents.tools": "Lets your agents read the open tickets"
+        "tools.provide": "Lets your agents read the open tickets"
     }
 }
 ```
 
-With `agents.tools`, Ruimte starts the server part with the machine, since an agent can only find a tool that runs.
+With `tools.provide`, Ruimte starts the server part with the machine, since an agent can only find a tool that runs. A manifest written for an earlier API may ask for it as `agents.tools`.
 
 ## Define the tool
 
@@ -82,6 +82,6 @@ Every agent Ruimte starts gets Ruimte's own tools, `tool_list` and `tool_run` am
 
 ## Check it
 
-Run `bun run dev`, then ask a chat on the machine which tickets are open. It calls `tool_list`, finds yours, and runs it. When it does not, check that the manifest names `agents.tools`, and that `bun run dev` printed no error from the server part.
+Run `bun run dev`, then ask a chat on the machine which tickets are open. It calls `tool_list`, finds yours, and runs it. When it does not, check that the manifest names `tools.provide`, and that `bun run dev` printed no error from the server part.
 
 A person can reach the same work by voice. [Chats and agents](/docs/extensions/chats-and-agents#voice) has `defineVoiceAction`, which you describe the same way.

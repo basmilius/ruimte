@@ -5,7 +5,7 @@ import { DEFAULT_STUN_SERVER, brokerUrlProblem, type BrokerOverride } from '@rui
 import { DEFAULT_PORT, ruimteHome } from '@ruimte/service/runtime';
 import { MCP_URL_VARIABLE } from './ruimte-mcp.ts';
 
-const COMMANDS = ['serve', 'login', 'logout', 'status', 'extension', 'service', 'closed-lid', 'notify', 'voice', 'version'] as const;
+const COMMANDS = ['serve', 'login', 'logout', 'join', 'status', 'extension', 'service', 'closed-lid', 'notify', 'voice', 'version'] as const;
 type Command = (typeof COMMANDS)[number];
 
 function isCommand(value: string): value is Command {
@@ -42,7 +42,9 @@ export interface ServerConfig {
     externalPort: number;
     // Started by the background service (`RUIMTE_SERVICE=1` in its definition), which starts it again when it exits.
     underService: boolean;
-    // `login` puts it on an account with a code; `status` says how the running daemon is reached;
+    // `--host-role`: the quiet machine of a desktop app in machine mode `none` (`src/host-role.ts`).
+    hostRole: boolean;
+    // `login` puts it on an account with a code; `join` signs it onto the account whoever started it names; `status` says how the running daemon is reached;
     // `service` installs, removes or reports the background service; `closed-lid` installs or removes the sudoers rule behind keep awake
     // with the lid closed; `notify` raises a notification; `voice` sets the key of Voice run by the daemon; `version` prints the version.
     command: Command;
@@ -144,6 +146,7 @@ export function parseServerArgs(argv: string[], env: Record<string, string | und
             'lan-port': { type: 'string' },
             'no-lan': { type: 'boolean', default: false },
             'external-port': { type: 'string' },
+            'host-role': { type: 'boolean', default: false },
             node: { type: 'string' },
             json: { type: 'boolean', default: false },
             check: { type: 'boolean', default: false },
@@ -174,6 +177,10 @@ export function parseServerArgs(argv: string[], env: Record<string, string | und
         throw new Error('Usage: ruimte voice key set|clear|status');
     }
 
+    if (command === 'join' && positionals.length !== 2) {
+        throw new Error('Usage: ruimte join <account id>');
+    }
+
     if (command === 'closed-lid' && positionals.length !== 2) {
         throw new Error('Usage: ruimte closed-lid install|remove');
     }
@@ -197,23 +204,27 @@ export function parseServerArgs(argv: string[], env: Record<string, string | und
         throw new Error(`Invalid --external-port: ${values['external-port']}`);
     }
 
+    const hostRole = values['host-role'];
+
+    // The host role reaches nobody but the app beside it, whatever else the flags or the environment say.
     return {
-        host: values.host,
+        host: hostRole ? DEFAULT_HOST : values.host,
         port,
         home: ruimteHome(env),
-        installHooks: !values['no-hooks'],
+        installHooks: !values['no-hooks'] && !hostRole,
         label: values.label ?? env.RUIMTE_LABEL ?? hostname(),
         priceFetch: !values['no-price-fetch'],
         modelFetch: !values['no-model-fetch'],
         stun: values['no-stun'] ? [] : values.stun.length > 0 ? values.stun : [DEFAULT_STUN_SERVER],
         directPorts: values['direct-ports'] === undefined ? null : parsePortRange(values['direct-ports']),
         directHostAddresses: values['direct-host-address'],
-        broker: parseBrokerOverride(values['no-broker'], values.broker ?? env.RUIMTE_BROKER_URL),
-        brokerAdvertise: parseBrokerUrl(values['broker-advertise'] ?? env.RUIMTE_BROKER_ADVERTISE_URL, '--broker-advertise'),
+        broker: hostRole ? { mode: 'off' } : parseBrokerOverride(values['no-broker'], values.broker ?? env.RUIMTE_BROKER_URL),
+        brokerAdvertise: hostRole ? null : parseBrokerUrl(values['broker-advertise'] ?? env.RUIMTE_BROKER_ADVERTISE_URL, '--broker-advertise'),
         lanPort,
-        lanDoorOff: values['no-lan'],
+        lanDoorOff: values['no-lan'] || hostRole,
         externalPort,
         underService: env.RUIMTE_SERVICE === '1',
+        hostRole,
         command,
         args: cli || service ? argv.slice(1) : positionals.slice(1),
         ...(values.node === undefined ? {} : { node: values.node }),

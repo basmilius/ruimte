@@ -32,6 +32,21 @@ The `dev` script runs on port `4211` with `RUIMTE_HOME` from `RUIMTE_DEV_HOME` (
 | `--broker-advertise <url>` | the broker | The broker URL clients are told in `endpoint.info`, when they reach it under another name (`RUIMTE_BROKER_ADVERTISE_URL`). |
 | `--lan-port <port>` | `--port` plus 10 | The port of the door on the local network; `0` lets the system pick one. |
 | `--no-lan` | off | Keep the door on the local network closed, whatever the machine's setting says. |
+| `--host-role` | off | Run as the quiet machine of a desktop app in machine mode `none` (see "The host role"). |
+
+### The host role
+
+The desktop app in machine mode `none` starts a daemon with `--host-role`, as its own child, on port `4213` (`4214` from a checkout) with `RUIMTE_HOME` at `<userData>/host-machine`. It exists for the extensions that need a machine on this computer, and for nothing else:
+
+- It stays on loopback with the door on the local network and the broker off and installs no hooks, whatever the other flags or the environment say (`config.ts`). Nobody reaches it but a process with its local secret, which is the app.
+- It refuses every `project.*` request and `endpoint.signRegistration` with `host-role` and a plain reason, and `POST /machine/registration` and `/machine/link` with 409 (`src/host-role.ts`). So it opens no project and never goes on an account; `ruimte login` and `ruimte join` against it fail.
+- Its machine sources are asked about a folder the app picked, which `extension.machineFolder` names under a project id (`HostFolders`, in memory). A machine a start makes joins the account the app named with `extension.machineStart` (`account`), the only machine that reads that field.
+
+A dev link reaches it as it reaches any daemon: `RUIMTE_HOME="<userData>/host-machine" ruimte extension dev --port 4214` (`4213` for an installed app) from the extension's folder, while the app runs it. It runs while the Dev Containers built-in is on, and Settings, Extensions, Install from disk starts it otherwise.
+
+### Ruimte for Linux
+
+`machine.linuxRuntime` of an extension's `server/` answers where Ruimte for Linux of this daemon's version comes from (`src/extensions/linux-runtime.ts`, the seam `linuxRuntimes`): a folder to mount read only and the step of a start that fills it. From a checkout the step is `scripts/compile.ts --target linux-<arch> --unless-current`, which compiles into `dist/linux-<arch>` and skips itself while no file the last compile read changed (`dist/linux-<arch>.inputs.json`, from Bun's metafile). A compiled daemon asks npm for `@ruimte/linux-<arch>` of its own version when a start is described, refuses a version npm has none of with a plain reason, and its step is `ruimte linux-runtime` (`src/cli/linux-runtime.ts`), which downloads the package once into `$RUIMTE_HOME/linux-runtimes/<version>-linux-<arch>`, holds it to the `sha512` npm states and unpacks it with `tar`.
 
 `GET /health` answers `{ ok: true, version, build, service }`, where `service` says whether the daemon runs as the background service. `POST /hooks/<claude|codex|grok|copilot|antigravity>` takes a hook payload from an agent CLI; other kinds answer 404. Everything else goes over `/ws` in the frames of `packages/contracts`.
 
@@ -87,6 +102,7 @@ A machine without the desktop app runs the same binary from npm (`packages/npm`)
 ```sh
 npx ruimte                                # the daemon, with every flag above
 npx ruimte login                          # onto an account with a code
+npx ruimte join <account id>              # signs it onto that account and prints the registration
 npx ruimte status                         # how clients reach it (--check, --json)
 npx ruimte logout                         # off its account again
 npx ruimte service install [flags]        # the background service for this user
@@ -230,6 +246,8 @@ $RUIMTE_HOME/
     overlay.json                   the words of the helper's menu bar item and its menu
     agent.sock, screenshots/       the helper's own (apps/computer-use/README.md); captures swept after an hour
   browser/                         the profile of the pages the daemon runs for clients without a browser
+  linux-runtimes/<version>-linux-<arch>/
+                                   Ruimte for Linux from npm, which a machine source mounts into a container (see "Ruimte for Linux")
   screenshots/                     pngs `browser_shot` and `device_shot` wrote, swept after a day
   device-captures/                 a person's screenshots and recordings of a device, read over `bytes.read`, swept after a week
     placed/                        the screenshots a person placed on a canvas (`device.importCapture`), never swept
@@ -586,7 +604,7 @@ Read state lives in `push-attention.json`; a client acknowledges what a focused 
 
 ### One account per machine
 
-A machine is on at most one account. It joins one only by signing a registration: `endpoint.signRegistration` (owner only) or `POST /machine/registration` for `ruimte login`. The account is written to `auth.json` before the signature leaves. Another account gets `machine-has-account` until a person leaves the first with `endpoint.leaveAccount` or `ruimte logout`, both local secret only. `endpoint.info` names the account only on the local secret.
+A machine is on at most one account. It joins one only by signing a registration: `endpoint.signRegistration` (owner only) or `POST /machine/registration` for `ruimte login` and `ruimte join`. `ruimte join <account id>` is for whoever started the machine and already knows the account: it waits up to 30 seconds for the daemon, also for one that holds its port and still answers 503 while it starts, has it sign, and prints the registration as JSON for a client of that account to post. It needs no network, and a machine source's start runs it in the place it started (`docs/EXTENSIONS.md`). The account is written to `auth.json` before the signature leaves. Another account gets `machine-has-account` until a person leaves the first with `endpoint.leaveAccount` or `ruimte logout`, both local secret only. `endpoint.info` names the account only on the local secret.
 
 A client the machine does not know gets in on a v2 statement (`src/pulsar/statement.ts`) that names this machine's own key and holds its signature. `AuthStore.admitStatement` decides:
 

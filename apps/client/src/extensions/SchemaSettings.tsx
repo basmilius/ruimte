@@ -1,11 +1,11 @@
 import { Input, Select, Switch } from '@adecore/ui';
-import { SettingsRow } from '@adecore/ui/settings';
-import { useSyncExternalStore } from 'react';
+import { SettingsRow, SettingsTabs } from '@adecore/ui/settings';
+import { createElement, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { settingKey, subscribeStorage, writeExtensionStorage } from '@/extensions/host/extension-storage';
 import { useInstalledExtensions } from '@/extensions/loader';
 import { SettingsSection } from '@/machines/SettingsSection';
-import { useContributions, type SettingField } from '@/state/extension-registry';
+import { useContributions, type ExtensionSettingsTab, type SettingField, type SettingGroup } from '@/state/extension-registry';
 import { storedText } from '@/state/stored-json';
 import { useToasts } from '@/state/toasts';
 
@@ -22,32 +22,38 @@ function Field({ id, field }: { id: string; field: SettingField }) {
         }
     };
 
+    return <SettingFieldRow field={field} value={value} onChange={write} />;
+}
+
+interface SettingFieldRowProps {
+    field: SettingField;
+    value: boolean | string;
+    onChange(next: boolean | string): void;
+    searchId?: string;
+}
+
+/* One field an extension named, as the row of a setting, wherever its value is kept. */
+export function SettingFieldRow({ field, value, onChange, searchId }: SettingFieldRowProps) {
     return (
         <SettingsRow
             label={field.label}
+            {...(searchId === undefined ? {} : { searchId })}
             {...(field.description === undefined ? {} : { description: field.description })}
             control={
                 field.type === 'boolean' ? (
-                    <Switch checked={value === true} label={field.label} onCheckedChange={write} />
+                    <Switch checked={value === true} label={field.label} onCheckedChange={onChange} />
                 ) : field.type === 'select' ? (
-                    <Select value={String(value)} label={field.label} align="end" items={[...(field.options ?? [])]} onValueChange={write} />
+                    <Select value={String(value)} label={field.label} align="end" items={[...(field.options ?? [])]} onValueChange={onChange} />
                 ) : (
-                    <Input aria-label={field.label} value={String(value)} onChange={(event) => write(event.target.value)} />
+                    <Input aria-label={field.label} value={String(value)} onChange={(event) => onChange(event.target.value)} />
                 )
             }
         />
     );
 }
 
-/* Fields an extension named, in rows like any other setting and in sections when it groups them, so a simple one needs no React. */
-export function SchemaSettings({ id }: { id: string }) {
-    const schema = useContributions((state) => state.extensionSchemas.find((each) => each.id === id));
-
-    if (schema === undefined) {
-        return null;
-    }
-
-    return schema.groups.map((group, index) => (
+function Groups({ id, groups }: { id: string; groups: readonly SettingGroup[] }) {
+    return groups.map((group, index) => (
         <SettingsSection
             key={group.title ?? index}
             {...(group.title === undefined ? {} : { title: group.title })}
@@ -58,4 +64,41 @@ export function SchemaSettings({ id }: { id: string }) {
             ))}
         </SettingsSection>
     ));
+}
+
+/* The tabs of an extension's page, as Ruimte's own settings pages have them; the first is in front when the page opens. */
+function Tabs({ id, tabs }: { id: string; tabs: readonly ExtensionSettingsTab[] }) {
+    const { t } = useTranslation('settings');
+    const [picked, setPicked] = useState<string | null>(null);
+    const tab = tabs.find((each) => each.id === picked) ?? tabs[0];
+
+    if (tab === undefined) {
+        return null;
+    }
+
+    return (
+        <>
+            <SettingsTabs
+                value={tab.id}
+                tabs={tabs.map((each) => ({ id: each.id, label: each.label }))}
+                label={t('extensions.tabs')}
+                onValueChange={setPicked}
+            />
+            {tab.component === null ? <Groups id={id} groups={tab.groups} /> : createElement(tab.component)}
+        </>
+    );
+}
+
+/*
+ * Fields an extension named, in rows like any other setting, in sections when it groups them and in tabs when it has
+ * more than one page of them, so a simple one needs no React.
+ */
+export function SchemaSettings({ id }: { id: string }) {
+    const schema = useContributions((state) => state.extensionSchemas.find((each) => each.id === id));
+
+    if (schema === undefined) {
+        return null;
+    }
+
+    return schema.tabs.length > 0 ? <Tabs id={id} tabs={schema.tabs} /> : <Groups id={id} groups={schema.groups} />;
 }

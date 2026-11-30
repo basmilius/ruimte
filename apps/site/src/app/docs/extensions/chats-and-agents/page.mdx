@@ -36,39 +36,35 @@ The `threadHeader`, `emptyThread`, `composer`, `messageActions` and `toolActions
 
 ## In a prompt
 
-`defineSlashCommand` adds a command after `/`. What `run` answers goes into the prompt, and the person still sends it:
+`defineSlashCommand` in the server part adds a command after `/`. What `run` answers goes into the prompt, and the person still sends it:
 
 ```ts
 defineSlashCommand({
-    name: 'review',
-    description: 'Ask for a review of the open diff',
-    run: async () => {
-        const diff = await git.diff({
-            path: 'src/app.ts'
-        });
-
-        return diff.ok ? `Review this diff:\n\n${diff.value.diff}` : 'Review the last change';
-    }
+    name: 'triage',
+    description: 'Ask for a ticket written from what you describe',
+    run: (args) => `Write this up as a ticket with steps to reproduce: ${args.trim() || 'what we just found'}`
 });
 ```
 
-`defineReference` adds things from outside the project to `#`. Picking one puts what `read` answers in the prompt:
+`defineReference` in the server part adds things from outside the project to `#`. Picking one puts what `read` answers in the prompt:
 
 ```ts
 defineReference({
     id: 'tickets',
     title: 'Tickets',
-    list: async () => {
-        const tickets = await openTickets();
+    async list({ project }) {
+        const tickets = await ticketsOf(project.folder);
 
         return tickets.map((ticket) => ({
             id: ticket.id,
             name: ticket.title
         }));
     },
-    read: async (item) => (await ticket(item.id)).body
+    read: (item) => textOf(item.id)
 });
 ```
+
+Both come from the machine, so they show on a phone and in a window that did not load your client part. They need `commands.provide` and `references.provide` ([References and slash commands](/docs/extensions/server#references-and-slash-commands)). The two of `client/` are deprecated and work until the next version of the API.
 
 ## Running an agent
 
@@ -141,6 +137,18 @@ For the pieces of a chat without an agent behind them, such as the answer of `ag
 
 With `chats.read`, `chats.list()` and `chats.read(id)` read every chat. With `chats.send`, `chats.send(id, text)` sends a message that wakes the chat. `useChat(id)` follows one chat's status in a component, and `useAgents()` (with `agents.status`) every agent on the canvas. A status is one of `idle`, `running`, `needsYou` and `stopped`, the same word in the client and the server part.
 
+`chats.inspect({ chat })`, also with `chats.read`, says what a chat of the project runs on: its provider, model and permission mode, whether a turn runs, how many messages are queued, and how many sub-agents and background commands it has. `waitsOn` is `approval`, `question` or `null`. You learn that the agent waits, never what it asked, because answering is the person's. From `server/` it is `machine.run(project, 'chat.inspect', { chat })`.
+
+```ts
+const state = await chats.inspect({
+    chat: chatId
+});
+
+if (state.ok && state.value.waitsOn === 'approval') {
+    showBadge(chatId);
+}
+```
+
 `useAgent(node)` reads one agent closely, also with `agents.status`. It takes a node, or a chat or terminal open as a view of its own, and answers `null` where no agent runs, such as a terminal whose command is no agent:
 
 ```tsx
@@ -173,7 +181,7 @@ defineAgentTool({
 });
 ```
 
-A tool answers in text. Offering one needs `agents.tools`, and starts the server part with the machine, since an agent can only find what runs.
+A tool answers in text. Offering one needs `tools.provide`, and starts the server part with the machine, since an agent can only find what runs.
 
 <AgentTool />
 
