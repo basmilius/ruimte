@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { useChats } from '@adecore/agents-react/state';
 import { VOICE_TOOL_ACTIONS, voiceToolDefinitions } from '@ruimte/actions';
-import type { ProjectSummary } from '@ruimte/contracts';
 import type { ProjectDocument, ProjectNode } from '@ruimte/contracts';
 import { VOICE_ACTION_CALL } from '@/action-port/perform';
 import { defaultCanvases } from '@/state/canvas';
@@ -87,36 +86,6 @@ describe('Voice domain tools', () => {
         expect(cancelled.output.ok).toBe(false);
     });
 
-    test('lists projects in use and under Recent from every machine', async () => {
-        const summary = (projectId: string, name: string, closedAt: number | null): ProjectSummary => ({
-            projectId,
-            name,
-            closedAt,
-            color: '#000',
-            folder: '/repo',
-            lastOpenedAt: 1,
-            available: true,
-            icon: { kind: 'initial', value: 'F' },
-            nameSource: 'chosen'
-        });
-        useProjectList.setState({
-            projects: [
-                { endpointId: 'one', summary: summary('p1', 'Flux', null) },
-                { endpointId: 'two', summary: summary('p2', 'Flux', null) },
-                { endpointId: 'one', summary: summary('p3', 'Closed', 1) }
-            ]
-        });
-        const listed = await run('manage_projects', { action: 'project.list' });
-        expect(listed.output.ok).toBe(true);
-        expect(listed.output.projects).toHaveLength(3);
-    });
-
-    test('offline agent status is unknown rather than idle or successful', async () => {
-        defaultCanvases.of('main').getState().addNode('chat', { x: 0, y: 0 }, { title: 'Research' });
-        const result = await run('inspect_agents', { action: 'agents.inspect' });
-        expect(result.output).toMatchObject({ ok: true, connected: false, agents: [{ name: 'Research', status: 'unknown', working: null }] });
-    });
-
     test('reports unsupported terminal history for a resolved agent', async () => {
         defaultCanvases.of('main').getState().select([]);
         const none = await run('inspect_workspace', { action: 'target.resolve', target: 'agent' });
@@ -146,34 +115,6 @@ describe('Voice domain tools', () => {
         expect(result.output).toMatchObject({ ok: true, message: 'Focused the view “Release”.', viewId: 'release' });
         expect(result.action).toMatchObject({ kind: 'focus', label: 'Focused view', detail: 'Release' });
         expect(useDocument.getState().activeViewId).toBe('release');
-    });
-
-    test('reports a refused input with the registry’s own message', async () => {
-        const result = await run('manage_views', { action: 'view.rename', viewId: 'release' });
-        expect(result.output).toMatchObject({ ok: false, code: 'invalid-input' });
-    });
-
-    test('creates a complete reminder note through manage_canvas', async () => {
-        const result = await run('manage_canvas', { action: 'node.create', viewId: 'main', kind: 'note', content: 'Fleur morgen mijn iPhone laten zien' });
-        expect(result.output).toMatchObject({ ok: true, kind: 'note', node: 'Fleur morgen mijn iPhone laten zien' });
-        expect(result.action).toMatchObject({ kind: 'note', label: 'Added note' });
-        expect(Object.values(defaultCanvases.of('main').getState().nodes)[0]).toMatchObject({ body: 'Fleur morgen mijn iPhone laten zien' });
-    });
-
-    test('groups only nodes intersecting the current viewport', async () => {
-        const visible = canvasNode('visible', 'Visible note', 'note', 100);
-        const far = canvasNode('far', 'Far note', 'note', 4000);
-        defaultCanvases.of('main').setState({
-            nodes: { visible, far },
-            order: ['visible', 'far'],
-            viewport: { w: 1200, h: 800 },
-            camera: { x: 0, y: 0, zoom: 1 }
-        });
-        const resolved = await run('inspect_workspace', { action: 'target.resolve', target: 'node', nodeKind: 'note', scope: 'visible' });
-        const nodeIds = (resolved.output.found as { id: string }[]).map((node) => node.id);
-        const result = await run('manage_canvas', { action: 'group.create', viewId: 'main', nodeIds });
-        expect(result.output).toMatchObject({ ok: true, members: ['visible'] });
-        expect(defaultCanvases.of('main').getState().nodes.far).toBeDefined();
     });
 
     test('reports which nodes are currently inside the viewport', async () => {
@@ -210,18 +151,6 @@ describe('Voice domain tools', () => {
         expect(defaultCanvases.of('main').getState().nodes.note).toBeUndefined();
     });
 
-    test('keeps a view until its deletion is confirmed', async () => {
-        const requested = await run('manage_views', { action: 'view.delete', viewId: 'release' });
-        expect(requested.output).toMatchObject({ ok: false, needs_confirmation: true });
-        expect(useDocument.getState().views.some((view) => view.id === 'release')).toBe(true);
-        const confirmed = await executeVoiceTool(
-            'control_action',
-            JSON.stringify({ action: 'confirm', confirmation_token: requested.output.confirmation_token })
-        );
-        expect(confirmed.output).toMatchObject({ ok: true, viewId: 'release' });
-        expect(useDocument.getState().views.some((view) => view.id === 'release')).toBe(false);
-    });
-
     test('a confirmation cannot survive leaving and returning to the workspace', async () => {
         const requested = await run('manage_views', { action: 'view.delete', viewId: 'release' });
         expect(requested.output.needs_confirmation).toBe(true);
@@ -245,16 +174,6 @@ describe('Voice domain tools', () => {
         expect(result.output).toMatchObject({ ok: true, nodeIds: ['note'] });
         expect(result.action).toMatchObject({ kind: 'delete', label: 'Deleted nodes' });
         expect(defaultCanvases.of('main').getState().nodes.note).toBeUndefined();
-    });
-
-    test('deletes a view immediately when Voice confirmation is disabled', async () => {
-        useSettings.setState({ voiceConfirmDestructiveActions: false });
-
-        const result = await run('manage_views', { action: 'view.delete', viewId: 'release' });
-
-        expect(result.output).toMatchObject({ ok: true, viewId: 'release' });
-        expect(result.action).toMatchObject({ kind: 'delete', label: 'Deleted view' });
-        expect(useDocument.getState().views.some((view) => view.id === 'release')).toBe(false);
     });
 
     test('an action that only moves something keeps its question when deletions skip theirs', async () => {

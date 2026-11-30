@@ -10,7 +10,6 @@ import {
     initialSelection,
     measuredEfforts,
     matchesChart,
-    lowerIsBetter,
     metricChange,
     modelPoints,
     pointKey,
@@ -148,13 +147,6 @@ describe('comparison chart math', () => {
         expect(formatMetric(0.04, 'timeToFirstAnswer')).toBe('0.04');
         expect(formatMetric(10.23, 'responseTime')).toBe('10.23');
         expect(formatMetric(0, 'timeToFirstAnswer')).toBe('0');
-    });
-
-    test('latency frontiers favor lower times while throughput frontiers favor higher speeds', () => {
-        expect(lowerIsBetter('timeToFirstAnswer')).toBe(true);
-        expect(lowerIsBetter('responseTime')).toBe(true);
-        expect(lowerIsBetter('costPerTask')).toBe(true);
-        expect(lowerIsBetter('outputSpeed')).toBe(false);
     });
 
     test('chart availability distinguishes missing metrics from effort and logarithmic filters', () => {

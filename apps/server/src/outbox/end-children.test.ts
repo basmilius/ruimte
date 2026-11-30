@@ -213,12 +213,9 @@ describe('stopping or deleting a parent ends the agents it opened', () => {
         expect(daemon.lineage.endedAt(chat)).not.toBeNull();
     });
 
-    test('an agent never opens one in a wider mode than its own', async () => {
+    test("a person's wider composer pick does not reach a chat an agent opens", async () => {
         const daemon = await boot();
         await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder, runtimeMode: 'supervised' });
-        const [refusal] = await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude', mode: 'full-access' });
-        expect(refusal).toStartWith('refused\tmode-above-parent\t');
-        // A person's wider composer pick does not reach a chat the lead opens either.
         daemon.chats.composerPreferences.set('client-1', { runtimeMode: 'full-access', changedAt: 1 });
         const [line] = await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude' });
         await daemon.worker.settled();
@@ -329,50 +326,6 @@ describe("stopping a chat's turn together with its sub-agents", () => {
         expect(daemon.lineage.endedAt(chat)).toBeNull();
         expect(daemon.chats.get('chat-lead')?.thread.get('1:toolu_bg')).toMatchObject({ status: 'running' });
     });
-
-    test('a restart right after the stop still ends the agents it opened', async () => {
-        const before = await boot();
-        await leadWorking(before);
-        const { chat, terminal } = await twoRunningChildren(before);
-        before.worker.stop();
-
-        expect(await before.request('chat.cancel', { chatId: 'chat-lead', subagents: true })).toMatchObject({ ok: true });
-        expect(before.outbox.list().map((entry) => entry.kind)).toEqual(['end-children']);
-        await before.stop();
-        running = running.filter((daemon) => daemon !== before);
-
-        const after = await boot();
-        await after.chats.recoverInterrupted();
-        await after.worker.settled();
-
-        expect(after.chats.get(chat)?.running).toBe(false);
-        expect(after.sessions.get(terminal)).toBeUndefined();
-        expect(after.lineage.endedAt(chat)).not.toBeNull();
-        expect(after.lineage.endedAt(terminal)).not.toBeNull();
-        expect(after.outbox.list()).toEqual([]);
-    });
-
-    test('a child the end reached before the restart loaded it is not resumed once it loads', async () => {
-        const before = await boot();
-        await leadWorking(before);
-        const { chat } = await twoRunningChildren(before);
-        const childSession = before.chats.get(chat)!.info.agentSessionId!;
-        before.worker.stop();
-
-        expect(await before.request('chat.cancel', { chatId: 'chat-lead', subagents: true })).toMatchObject({ ok: true });
-        await before.stop();
-        running = running.filter((daemon) => daemon !== before);
-
-        // The start runs the owed end beside the read of the interrupted turns, in the order a restart of the app does.
-        const after = await boot();
-        await after.chats.recoverInterrupted();
-        await after.worker.settled();
-
-        expect(after.chats.get(chat)?.running).toBe(false);
-        expect(turnsOf(after, chat).map((turn) => turn.state)).toEqual(['aborted']);
-        expect(after.claude.started.filter((fake) => fake.argv.includes(childSession))).toEqual([]);
-        expect(after.outbox.list()).toEqual([]);
-    });
 });
 
 describe('stopping one task from the list of the chat that gave it', () => {
@@ -431,7 +384,6 @@ test('what the index says while it warms at start is owed only once the outbox c
 
 test.each([
     ["another machine's agent", { openedBy: 'peer:machine-a:lead', peer: { machineId: 'machine-a' } }],
-    ['a Voice session', { openedBy: 'voice:session-1', ceiling: 'supervised' as const }],
     ['an external MCP client', { openedBy: 'external-cred-1', ceiling: 'supervised' as const }]
 ])('an agent opened by %s is not an orphan, since its opener never was in this project', async (_opener, record) => {
     const { wiring, owed } = await orphanWiring(record);

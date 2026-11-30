@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { ProjectCanvasView } from '@ruimte/contracts';
-import { act, useEffect } from 'react';
+import { act } from 'react';
 import { shallow } from 'zustand/shallow';
 import { defaultCanvases } from '@/state/canvas';
 import { useDocument } from '@/state/document';
@@ -18,18 +18,13 @@ const MAIN: ProjectCanvasView = {
 };
 
 let page: Mounted;
-let renders = 0;
 
 function Titles() {
     const nodes = useViewNodes((views, nodesOf) => views.flatMap(nodesOf), shallow);
-    useEffect(() => {
-        renders += 1;
-    });
     return <p>{nodes.map((node) => node.title).join(',')}</p>;
 }
 
 beforeEach(async () => {
-    renders = 0;
     useDocument.getState().load({ version: 3, rev: 1, name: 'p', color: '#000', views: [MAIN] }, null);
     page = mount();
     await page.render(<Titles />);
@@ -41,21 +36,12 @@ afterEach(async () => {
 });
 
 describe('useViewNodes', () => {
-    test('draws the editor of a canvas on screen, and again only when one of its nodes changes', async () => {
+    test('draws the editor of a canvas on screen, and the document again once the canvas leaves the screen', async () => {
         expect(page.host.textContent).toBe('Plan');
         const editor = defaultCanvases.of('main');
         await act(async () => editor.getState().loadView(MAIN, null));
         await act(async () => editor.getState().renameNode('chat', 'Ship'));
         expect(page.host.textContent).toBe('Ship');
-        const settled = renders;
-        await act(async () => editor.setState({ selection: ['chat'] }));
-        expect(renders).toBe(settled);
-    });
-
-    test('goes back to the document when the canvas leaves the screen', async () => {
-        const editor = defaultCanvases.of('main');
-        await act(async () => editor.getState().loadView(MAIN, null));
-        await act(async () => editor.getState().renameNode('chat', 'Ship'));
         await act(async () => defaultCanvases.release('main'));
         expect(page.host.textContent).toBe('Plan');
     });

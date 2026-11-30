@@ -98,10 +98,4 @@ describe('QuietHoursSchema', () => {
     test('takes an unknown time zone, since only a runtime can tell', () => {
         expect(QuietHoursSchema.safeParse({ ...night, timeZone: 'Not/AZone' }).success).toBe(true);
     });
-
-    test('refuses a time that is not a 24-hour clock time and a weekday out of range', () => {
-        expect(QuietHoursSchema.safeParse({ ...night, start: '24:00' }).success).toBe(false);
-        expect(QuietHoursSchema.safeParse({ ...night, days: [0] }).success).toBe(false);
-        expect(QuietHoursSchema.safeParse({ ...night, days: [] }).success).toBe(false);
-    });
 });

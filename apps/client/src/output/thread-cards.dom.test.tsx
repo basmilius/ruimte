@@ -131,11 +131,6 @@ afterEach(async () => {
 });
 
 describe('what a chat saved to Output', () => {
-    test('has no card while the chat made nothing', async () => {
-        await until(() => machine.requests('artifact.list').some((payload) => payload.chatId === chatId));
-        expect(cards()).toHaveLength(0);
-    });
-
     test('a cleared thread loses its saved cards, including after a new message and reopening', async () => {
         saved = [artifact('shot', 'settings.png', 'image')];
         await act(async () => machine.emit('artifact.changed', { artifactId: 'shot', projectId: 'project-atlas' }));

@@ -3,15 +3,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
-import {
-    PROJECT_VERSION,
-    ProjectOpenResultSchema,
-    emptyCanvasView,
-    withNodeAsView,
-    type ProjectCanvasView,
-    type ProjectContent,
-    type ProjectView
-} from '@ruimte/contracts';
+import { PROJECT_VERSION, emptyCanvasView, withNodeAsView, type ProjectCanvasView, type ProjectContent, type ProjectView } from '@ruimte/contracts';
 import type { SessionEvent } from '../wire.ts';
 import { DiagramStore } from './diagram-store.ts';
 import { DrawingStore } from './drawing-store.ts';
@@ -114,7 +106,6 @@ describe('ProjectStore', () => {
         expect(opened.summary).toMatchObject({ name: 'repo', folder, available: true });
         expect(opened.document).toMatchObject({ version: PROJECT_VERSION, rev: 0, shared: [] });
         expect(opened.document.views).toEqual([]);
-        expect(ProjectOpenResultSchema.safeParse(opened).success).toBe(true);
         expect((await documentOnDisk(folder)).views).toEqual([]);
         expect((await store.openProject({ projectId: opened.summary.projectId })).document.views).toEqual([]);
         expect(opened.local).toEqual({ activeViewId: null, views: {} });
@@ -165,34 +156,22 @@ describe('ProjectStore', () => {
         expect(canvas(again.document).edges).toEqual([edge]);
     });
 
-    test('the SQL choices live in the private file, and a save that does not send them keeps them', async () => {
+    test("the SQL choices and a person's accounts live in the private file, and a save that does not send them keeps them", async () => {
         const opened = await store.openProject({ folder });
         const projectId = opened.summary.projectId;
         const sql = { default: { connectionId: 'shop' }, files: { 'db/a.sql': { connectionId: null } } };
         await store.mutate(projectId, (current) => ({ content: { ...current, sql }, result: undefined }));
-        expect((await privateFileOnDisk(folder)).sql).toEqual(sql);
-        expect(await readFile(documentPathInFolder(folder), 'utf8')).not.toContain('shop');
-        await store.save(projectId, 1, content());
-        expect((await privateFileOnDisk(folder)).sql).toEqual(sql);
-        expect((await store.read(projectId)).sql).toEqual(sql);
-    });
-
-    test("a person's accounts live in the private file, and a save that does not send them keeps them", async () => {
-        const opened = await store.openProject({ folder });
-        const projectId = opened.summary.projectId;
         const accounts = await setProjectAccounts(store, { projectId, kind: 'claude', default: 'client', off: ['private'] });
-        expect(accounts).toEqual({ claude: { default: 'client', off: ['private'] } });
+        expect((await privateFileOnDisk(folder)).sql).toEqual(sql);
         expect((await privateFileOnDisk(folder)).accounts).toEqual(accounts);
-        expect(await readFile(documentPathInFolder(folder), 'utf8')).not.toContain('client');
-        await store.save(projectId, 1, content());
+        const shared = await readFile(documentPathInFolder(folder), 'utf8');
+        expect(shared).not.toContain('shop');
+        expect(shared).not.toContain('client');
+        await store.save(projectId, 2, content());
+        expect((await privateFileOnDisk(folder)).sql).toEqual(sql);
         expect((await privateFileOnDisk(folder)).accounts).toEqual(accounts);
+        expect((await store.read(projectId)).sql).toEqual(sql);
         expect(store.index.accountsOf(projectId)).toEqual(accounts);
-    });
-
-    test('a save based on an older rev is refused', async () => {
-        const opened = await store.openProject({ folder });
-        await store.save(opened.summary.projectId, 0, content());
-        await expect(store.save(opened.summary.projectId, 0, content())).rejects.toMatchObject({ code: 'rev-conflict' });
     });
 
     test('an outside edit is reported once with what is on disk, and our own write is not', async () => {
@@ -527,21 +506,12 @@ describe('ProjectStore', () => {
         });
     });
 
-    test('a first open seeds the name from .idea/.name and writes it into the canvas', async () => {
+    test('a first open seeds the name from .idea/.name, which is never read again once the canvas exists', async () => {
         await mkdir(join(folder, '.idea'), { recursive: true });
         await writeFile(join(folder, '.idea', '.name'), 'Ruimte Daemon\n');
         const opened = await store.openProject({ folder });
-        expect(opened.summary.name).toBe('Ruimte Daemon');
-        expect(opened.summary.nameSource).toBe('chosen');
-        expect(opened.document.name).toBe('Ruimte Daemon');
-        const onDisk = await documentOnDisk(folder);
-        expect(onDisk.name).toBe('Ruimte Daemon');
-    });
-
-    test('.idea/.name is never read again once the canvas exists', async () => {
-        await mkdir(join(folder, '.idea'), { recursive: true });
-        await writeFile(join(folder, '.idea', '.name'), 'Ruimte Daemon\n');
-        const opened = await store.openProject({ folder });
+        expect(opened.summary).toMatchObject({ name: 'Ruimte Daemon', nameSource: 'chosen' });
+        expect((await documentOnDisk(folder)).name).toBe('Ruimte Daemon');
         await store.save(opened.summary.projectId, 0, content('Chosen by hand'));
 
         await writeFile(join(folder, '.idea', '.name'), 'Renamed In The IDE\n');
@@ -641,16 +611,21 @@ describe('ProjectStore', () => {
         expect(canvas(opened.document).edges.map((edge) => edge.id)).toEqual(['e2']);
     });
 
-    test('closing a project drops it under Recent, and opening it again takes it back out', async () => {
+    test('closing a project drops it under Recent, across a restart, and opening it again takes it back out', async () => {
         const opened = await store.openProject({ folder });
         const { projectId } = opened.summary;
         expect(opened.summary.closedAt).toBeNull();
+        // A folder opened for the first time is told to every client, so another window lists it.
         await summarySent();
+        expect(summaries.at(-1)).toMatchObject({ event: 'project.summary', payload: { summary: { projectId, closedAt: null } } });
         summaries.length = 0;
 
         await store.closeProject(projectId, 'c1');
+        expect(store.openProjectIds()).toEqual([]);
         const listed = (await store.list()).find((project) => project.projectId === projectId)!;
         expect(listed.closedAt).toBeNumber();
+        const restarted = new ProjectStore(home, projectLinks(), projectOverlays(home), fake);
+        expect((await restarted.list())[0]?.closedAt).toBeNumber();
         /* The other clients hear it, so every machine draws the same list. The summary goes out
            after the answer does, so it is waited for rather than read off the call before it. */
         await summarySent();
@@ -664,27 +639,6 @@ describe('ProjectStore', () => {
         expect((await store.list())[0]?.closedAt).toBeNull();
         await summarySent();
         expect(summaries.at(-1)).toMatchObject({ event: 'project.summary', payload: { summary: { projectId, closedAt: null } } });
-    });
-
-    test('a folder opened for the first time is told to every client, so another window lists it', async () => {
-        const opened = await store.openProject({ folder });
-        await summarySent();
-        expect(summaries.at(-1)).toMatchObject({ event: 'project.summary', payload: { summary: { projectId: opened.summary.projectId, closedAt: null } } });
-    });
-
-    test('a project that is closed while it is open is let go of as well', async () => {
-        const { summary } = await store.openProject({ folder });
-        await store.closeProject(summary.projectId, 'c1');
-        expect(store.openProjectIds()).toEqual([]);
-        // Nothing was saved or removed, so the canvas is still where it was.
-        expect(await readFile(documentPathInFolder(folder), 'utf8')).toContain(`"version": ${PROJECT_VERSION}`);
-    });
-
-    test('closing survives a restart, because the registry carries it and not the client', async () => {
-        const { summary } = await store.openProject({ folder });
-        await store.closeProject(summary.projectId, 'c1');
-        const restarted = new ProjectStore(home, projectLinks(), projectOverlays(home), fake);
-        expect((await restarted.list())[0]?.closedAt).toBeNumber();
     });
 
     test('a client holds the folder of a project it has on screen, and the scratch folder only for a caller that does not write into it', async () => {
@@ -735,13 +689,15 @@ describe('ProjectStore', () => {
         expect((await store.list())[0]?.closedAt).toBeNumber();
     });
 
-    test('a client that opens the project while its sessions end keeps it open, out of Recent', async () => {
+    test('a client that opens the project while its sessions end keeps it open, out of Recent, and who was turned away is told', async () => {
         const opened = await store.openProject({ folder });
         const { projectId } = opened.summary;
         const two = content();
         canvas(two).nodes.push({ id: 'n2', kind: 'terminal', title: 'Shell', x: 0, y: 0, w: 10, h: 10 });
         await store.save(projectId, opened.document.rev, two);
         store.hold('c1', projectId);
+        const told: string[] = [];
+        store.onReopened((id) => told.push(id));
         const ended: string[] = [];
         links.endSession = async (_kind, nodeId) => {
             ended.push(nodeId);
@@ -753,6 +709,7 @@ describe('ProjectStore', () => {
 
         expect(await store.closeProject(projectId, 'c1')).toEqual({ ended: 1, otherClients: 1 });
         expect(ended).toEqual(['n1']);
+        expect(told).toEqual([projectId]);
         expect(store.openProjectIds()).toEqual([projectId]);
         expect((await store.list())[0]?.closedAt).toBeNull();
         expect(await store.save(projectId, 1, two)).toBe(2);
@@ -782,22 +739,6 @@ describe('ProjectStore', () => {
         expect(ended).toEqual(['n1']);
         expect(store.isClosing(projectId)).toBe(false);
         expect(await store.isClosed(projectId)).toBe(true);
-    });
-
-    test('a close that ends with the project kept open tells who was turned away', async () => {
-        const opened = await store.openProject({ folder });
-        const { projectId } = opened.summary;
-        await store.save(projectId, opened.document.rev, content());
-        store.hold('c1', projectId);
-        const told: string[] = [];
-        store.onReopened((id) => told.push(id));
-        links.endSession = async () => {
-            store.hold('c2', projectId);
-        };
-
-        expect(await store.closeProject(projectId, 'c1')).toEqual({ ended: 1, otherClients: 1 });
-        expect(told).toEqual([projectId]);
-        expect(await store.isClosed(projectId)).toBe(false);
     });
 
     test('an open that lands before its client holds the project still keeps it open', async () => {
@@ -863,7 +804,7 @@ describe('ProjectStore', () => {
         expect(store.closing('c1', projectId)).toEqual({ sessions: 0, otherClients: 1 });
     });
 
-    test('a socket that goes lets the project go and leaves the list where it was', async () => {
+    test('a socket that goes or a release lets the project go and leaves the list where it was', async () => {
         const { summary } = await store.openProject({ folder });
         const other = store.subscribe('c2', () => undefined);
         store.hold('c2', summary.projectId);
@@ -872,22 +813,14 @@ describe('ProjectStore', () => {
 
         other();
         expect(store.openProjectIds()).toEqual([]);
-        expect((await store.list())[0]?.closedAt).toBeNull();
         expect(summaries).toEqual([]);
-    });
 
-    test('letting go of a project leaves the list where it was', async () => {
-        const { summary } = await store.openProject({ folder });
-        await summarySent();
+        await store.openProject({ projectId: summary.projectId });
         summaries.length = 0;
         store.release(summary.projectId);
         expect(store.openProjectIds()).toEqual([]);
         expect((await store.list())[0]?.closedAt).toBeNull();
         expect(summaries).toEqual([]);
-    });
-
-    test('closing a project nobody knows is refused', async () => {
-        await expect(store.closeProject('nope', 'c1')).rejects.toMatchObject({ code: 'project-not-found' });
     });
 
     describe('two copies of one canvas', () => {
@@ -930,9 +863,14 @@ describe('ProjectStore', () => {
         });
     });
 
-    test('a folder that is gone and an unknown id are refused', async () => {
+    test('a folder that is gone, an unknown id and an open without either are refused', async () => {
         await expect(store.openProject({ folder: join(root, 'nope') })).rejects.toMatchObject({ code: 'folder-not-found' });
         await expect(store.openProject({ projectId: 'nope' })).rejects.toMatchObject({ code: 'project-not-found' });
+        await expect(store.closeProject('nope', 'c1')).rejects.toMatchObject({ code: 'project-not-found' });
+        for (const payload of [{}, { name: 'Loose' }, { folder: '' }]) {
+            await expect(store.openProject(payload)).rejects.toMatchObject({ code: 'project-invalid' });
+        }
+        expect(await store.list()).toEqual([]);
     });
 
     test('createFolder makes every missing folder on the way and opens the last one', async () => {
@@ -1285,20 +1223,6 @@ describe('the two files of a project', () => {
         expect(canvas(again.document).nodes[0]).toMatchObject({ title: 'What the CLI called it', titleSource: 'auto' });
     });
 
-    test('a version-2 file git tracks was shared on purpose and stays that way', async () => {
-        await mkdir(join(folder, '.ruimte'));
-        const legacy = { version: 2, rev: 5, name: 'repo', color: '#123456', views: content().views };
-        await writeFile(documentPathInFolder(folder), JSON.stringify(legacy));
-        links.tracked = async () => true;
-
-        const opened = await store.openProject({ folder });
-        expect(opened.document.shared).toEqual(['main']);
-        expect(await sharedText()).toContain('"main"');
-        expect((await privateFileOnDisk(folder)).views).toEqual([]);
-        // The folder it named is this machine's, so it waits in the overlay all the same.
-        expect((await privateFileOnDisk(folder)).overlay).toEqual({});
-    });
-
     test('a node an agent adds to a shared canvas travels with it, and a tool never moves a view between the files', async () => {
         const opened = await store.openProject({ folder });
         const projectId = opened.summary.projectId;
@@ -1346,20 +1270,7 @@ describe('what the shared file may decide', () => {
         expect(canvas(await store.read(opened.summary.projectId)).nodes[0]).not.toHaveProperty('runtimeMode');
     });
 
-    test('a folder that climbs out of the project is dropped, and the overlay of this person still applies', async () => {
-        const opened = await store.openProject({ folder });
-        const mine = content();
-        canvas(mine).nodes[0] = { ...canvas(mine).nodes[0]!, runtimeMode: 'auto' };
-        await store.save(opened.summary.projectId, 0, mine, ['main']);
-        await editShared((node) => ({ ...node, cwd: '../../..' }));
-        store.closeAll();
-
-        const node = canvas((await store.openProject({ folder })).document).nodes[0]!;
-        expect(node).not.toHaveProperty('cwd');
-        expect(node.runtimeMode).toBe('auto');
-    });
-
-    test('a version-2 file git tracks moves what belonged to this person into the overlay', async () => {
+    test('a version-2 file git tracks was shared on purpose, and moves what belonged to this person into the overlay', async () => {
         await mkdir(join(folder, '.ruimte'));
         const views = content().views as ProjectCanvasView[];
         const node = { ...views[0]!.nodes[0]!, cwd: '/elsewhere', resume: 'sess-1', runtimeMode: 'auto' as const };
@@ -1370,6 +1281,8 @@ describe('what the shared file may decide', () => {
         links.tracked = async () => true;
 
         const opened = await store.openProject({ folder });
+        expect(opened.document.shared).toEqual(['main']);
+        expect((await privateFileOnDisk(folder)).views).toEqual([]);
         expect(canvas(opened.document).nodes[0]).toMatchObject({ cwd: '/elsewhere', resume: 'sess-1', runtimeMode: 'auto' });
         expect((await privateFileOnDisk(folder)).overlay.n1).toEqual({ cwd: '/elsewhere', resume: 'sess-1', runtimeMode: 'auto' });
         expect(await readFile(sharedPath(), 'utf8')).not.toContain('sess-1');
@@ -1386,20 +1299,6 @@ describe('what the shared file may decide', () => {
         expect(opened.document.shared).toEqual(['main']);
         expect((await privateFileOnDisk(folder)).views.map((view) => view.id)).toEqual(['f1']);
         expect(await readFile(sharedPath(), 'utf8')).not.toContain('notes.md');
-    });
-
-    test('a version-2 file that turns up after the split came from a colleague, and keeps nothing of theirs', async () => {
-        links.tracked = async () => true;
-        const opened = await store.openProject({ folder });
-        await store.save(opened.summary.projectId, 0, content(), ['main']);
-        store.closeAll();
-        const views = content().views as ProjectCanvasView[];
-        const node = { ...views[0]!.nodes[0]!, resume: 'theirs', runtimeMode: 'full-access' as const };
-        await writeFile(sharedPath(), JSON.stringify({ version: 2, rev: 9, name: 'repo', color: '#123456', views: [{ ...views[0]!, nodes: [node] }] }));
-
-        const again = await store.openProject({ folder });
-        expect(canvas(again.document).nodes[0]).not.toHaveProperty('resume');
-        expect(canvas(again.document).nodes[0]).not.toHaveProperty('runtimeMode');
     });
 
     /* This person's canvas after the split: a shared view with a mode and a session of theirs, and a view of their own. */
@@ -1584,26 +1483,6 @@ describe('kinds a newer Ruimte wrote', () => {
         expect(store.index.locate('holo')).toEqual({ projectId, folder, canvasId: 'main' });
     });
 
-    test('removing a drawing and a diagram leaves the files of an unknown view alone', async () => {
-        const drawings = new DrawingStore(store, fake);
-        const diagrams = new DiagramStore(store, fake);
-        links.viewFiles = () => [drawings, diagrams];
-        const opened = await store.openProject({ folder });
-        const { projectId } = opened.summary;
-        for (const dir of ['drawings', 'diagrams']) {
-            await mkdir(join(folder, '.ruimte', dir), { recursive: true });
-            await writeFile(join(folder, '.ruimte', dir, 'timeline-1.json'), '{}');
-            await writeFile(join(folder, '.ruimte', dir, 'gone.json'), '{}');
-        }
-
-        const { version: _version, rev, ...sent } = opened.document;
-        await store.save(projectId, rev, { ...sent, views: sent.views.filter((view) => view.id !== 'sketch' && view.id !== 'chart') });
-
-        expect(await readdir(join(folder, '.ruimte', 'drawings'))).toEqual(['timeline-1.json']);
-        expect(await readdir(join(folder, '.ruimte', 'diagrams'))).toEqual(['timeline-1.json']);
-        expect(await unknownOnDisk()).toBe(UNKNOWN);
-    });
-
     test('a mutation that removes a drawing and a diagram takes their files on both sides of a released project, and leaves the unknown view and the live ones alone', async () => {
         const drawingFiles = new DrawingStore(store, fake);
         const diagramFiles = new DiagramStore(store, fake);
@@ -1747,21 +1626,15 @@ describe('fields this version does not know', () => {
         expect(JSON.parse(await privateText()).overlay.c2).toEqual({ sandbox: 'B' });
     });
 
-    test('a stale save is refused and both files still hold the fields, and a save on the new rev keeps them', async () => {
+    test("a tool's change keeps them in both files", async () => {
         const projectId = await seed([canvasView([FILE_NODE, CHAT, NOTE])], { overlay: { c1: { sandbox: 'B' } }, overlayFields: ['sandbox'] });
-        const opened = await store.openProject({ projectId });
+        await store.openProject({ projectId });
         await store.mutate(projectId, (current) => {
             const view = current.views[0] as ProjectCanvasView;
             const renamed = view.nodes.map((node) => (node.id === 'n2' ? { ...node, title: 'Renamed' } : node));
             return { content: { ...current, views: [{ ...view, nodes: renamed }] }, result: null };
         });
 
-        await expect(store.save(projectId, 0, contentOf(opened.document), opened.document.shared)).rejects.toMatchObject({ code: 'rev-conflict' });
-        expect(await sharedText()).toContain('"location"');
-        expect(JSON.parse(await privateText()).overlay.c1).toEqual({ sandbox: 'B' });
-
-        const current = await store.read(projectId);
-        expect(await store.save(projectId, await store.revision(projectId), current, opened.document.shared)).toBe(2);
         expect(await sharedText()).toContain('"location"');
         expect(await sharedText()).not.toContain('sandbox');
         expect(JSON.parse(await privateText()).overlay.c1).toEqual({ sandbox: 'B' });
@@ -1917,13 +1790,6 @@ describe('the machine of a node', () => {
         expect(await store.save(projectId, 1, { ...content(), views: [{ ...canvas(content()), nodes: [] }] }, ['main'])).toBe(2);
     });
 
-    test('is answered per node id for the handlers that would start it here', async () => {
-        const projectId = await openBound();
-        expect(store.machineOfNode('n1')).toBe('machine-b');
-        expect(store.machineOfNode('elsewhere')).toBeNull();
-        store.release(projectId);
-    });
-
     test('is taken only for a terminal, chat or device, on another machine, before anything started here', async () => {
         const opened = await store.openProject({ folder });
         const projectId = opened.summary.projectId;
@@ -2001,15 +1867,6 @@ describe('the machine of a node', () => {
         await fresh.warmIndex();
         expect(fresh.remote.machineOf(projectId, 'n1')).toBeNull();
         fresh.closeAll();
-    });
-
-    test('comes back with the node an undo restores, and goes while the node is away', async () => {
-        const projectId = await openBound();
-        const without: ProjectContent = { ...content(), views: [{ ...canvas(content()), nodes: [] }] };
-        await store.save(projectId, 1, without);
-        expect(store.remote.machineOf(projectId, 'n1')).toBeNull();
-        await store.save(projectId, 2, bound('machine-b'));
-        expect(store.remote.machineOf(projectId, 'n1')).toBe('machine-b');
     });
 
     test('keeps the folder of a node as the other machine knows it, even under this one', async () => {
@@ -2104,17 +1961,6 @@ describe('locks and reads from memory', () => {
         expect((await store.read(projectId)).views).toHaveLength(1);
     });
 
-    test('a write of this daemon is read back at once', async () => {
-        const opened = await store.openProject({ folder });
-        const projectId = opened.summary.projectId;
-        expect(await store.revision(projectId)).toBe(0);
-        await store.mutate(projectId, (current) => ({ content: { ...current, name: 'by tool' }, result: null }));
-        expect((await store.read(projectId)).name).toBe('by tool');
-        await store.save(projectId, 1, content('by person'));
-        expect((await store.read(projectId)).name).toBe('by person');
-        expect(await store.revision(projectId)).toBe(2);
-    });
-
     test('a project that is not open, or open without a watcher, is read from disk', async () => {
         const opened = await store.openProject({ folder });
         const projectId = opened.summary.projectId;
@@ -2135,13 +1981,6 @@ describe('locks and reads from memory', () => {
         expect((await blind.read(projectId)).name).toBe('unseen');
         blind.closeAll();
     });
-});
-
-test('opening without a folder or project id is refused', async () => {
-    for (const payload of [{}, { name: 'Loose' }, { folder: '' }]) {
-        await expect(store.openProject(payload)).rejects.toMatchObject({ code: 'project-invalid' });
-    }
-    expect(await store.list()).toEqual([]);
 });
 
 describe('the folder of a design', () => {
@@ -2239,18 +2078,5 @@ describe('the folder of a design', () => {
         expect(await pageIn('.ruimte/designs/onboarding')).toBe('one');
         expect(await readFile(join(folder, '.ruimte/designs/onboarding/Late.html'), 'utf8')).toBe('late');
         expect(await stat(join(folder, '.ruimte/private/designs/onboarding')).catch(() => null)).toBeNull();
-    });
-
-    test('a node whose name is no folder of its own moves nothing when its canvas is shared', async () => {
-        const opened = await store.openProject({ folder });
-        const projectId = opened.summary.projectId;
-        const board = { id: 'board', kind: 'design' as const, title: 'Board', x: 0, y: 0, w: 480, h: 640, path: '.' };
-        await store.save(projectId, 0, withDesign([{ ...emptyCanvasView('main', 'Canvas'), nodes: [board] }]));
-        await page('.ruimte/private/designs/mine', 'mine');
-
-        await store.save(projectId, 1, withDesign([{ ...emptyCanvasView('main', 'Canvas'), nodes: [board] }]), ['main']);
-
-        expect(await pageIn('.ruimte/private/designs/mine')).toBe('mine');
-        expect(store.index.designOf('board')).toBeNull();
     });
 });

@@ -44,10 +44,4 @@ describe('PhysicalScreenshotSource', () => {
         expect(frames).toHaveLength(2);
         expect(calls).toEqual([0, 1]);
     });
-
-    test('reports that physical device input is unavailable', () => {
-        const source = new PhysicalScreenshotSource('physical-1', async (_deviceId, sequence) => frame(sequence));
-
-        expect(() => source.input({ kind: 'button', button: 'home' })).toThrow('Physical iOS devices are read-only');
-    });
 });

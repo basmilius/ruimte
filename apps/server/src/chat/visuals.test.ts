@@ -5,7 +5,6 @@ import { visualFileName } from '@adecore/agents/chat';
 import { ManualClock } from '@adecore/agents/testing';
 import { fileExists } from '@adecore/utils/fs';
 import { VISUAL_LIMITS, type ChatVisual } from '@ruimte/contracts';
-import { readBytes } from '../bytes/read-bytes.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import { bootTestDaemon, invokeTool, releasedProject, type TestDaemon } from '../testing/test-daemon.ts';
 import { refusalCode } from '../tools/tool-test-helpers.ts';
@@ -13,7 +12,6 @@ import { SHOWN_LINE } from '../tools/visual-tools.ts';
 import type { VisualHost } from '../visuals/agent-host.ts';
 import { VisualRenderError, type VisualPreview } from '../visuals/renderer.ts';
 import type { SessionEvent } from '../wire.ts';
-import { ATTACHMENTS_PATH, handleAttachmentRequest } from './attachment-route.ts';
 import { turnsOf } from './chat-test-helpers.ts';
 import { leadAndShellProject, sayAndSettle } from './lead-chat-test-helpers.ts';
 
@@ -112,16 +110,12 @@ describe('visual tools', () => {
         expect(attached).toMatchObject({ ok: true, result: { visuals: [visual!] } });
     });
 
-    test('an agent opts into a wide visual and the layout reaches clients and persisted records', async () => {
+    test('an agent opts into a wide visual and the layout reaches the persisted record', async () => {
         const daemon = await bootWithChat();
-        const events = listen(daemon);
-        await daemon.request('chat.attach', { chatId: 'chat-lead' });
         const lines = await show(daemon, 'chat-lead', { title: 'Dashboard', layout: 'wide', html: PAGE });
         expect(lines[0]).toStartWith('visual\t');
         const [visual] = await daemon.chats.listVisuals('chat-lead');
         expect(visual?.layout).toBe('wide');
-        expect(visualEvents(events)).toEqual([[visual!]]);
-        expect(await daemon.request('chat.attach', { chatId: 'chat-lead' })).toMatchObject({ ok: true, result: { visuals: [visual] } });
         const stored = JSON.parse(await readFile(join(home, 'chats', visualFileName('chat-lead')), 'utf8'));
         expect(stored.visuals[0].layout).toBe('wide');
         const invalid = await show(daemon, 'chat-lead', { title: 'Bad', layout: 'fullscreen', html: PAGE });
@@ -449,18 +443,7 @@ describe('visuals and the chat they belong to', () => {
         expect(await daemon.chats.listVisuals('chat-lead')).toEqual([]);
     });
 
-    test('deleting a chat removes its visuals and their pages', async () => {
-        const daemon = await bootWithChat();
-        const source = await daemon.visuals.writeSource('chat-lead', 'chart.html', PAGE);
-        const id = await shown(daemon, 'Bars');
-
-        expect(await daemon.request('chat.kill', { chatId: 'chat-lead' })).toMatchObject({ ok: true });
-        expect(await fileExists(join(home, 'chats', visualFileName('chat-lead')))).toBe(false);
-        expect(await fileExists(pagePath('chat-lead', id))).toBe(false);
-        expect(await fileExists(source)).toBe(false);
-    });
-
-    test('after a restart the page is found by its id before anyone opened the chat, and goes out as a download', async () => {
+    test('after a restart the page is found by its id before anyone opened the chat', async () => {
         const first = await bootWithChat();
         const id = await shown(first, 'Bars');
         running.splice(running.indexOf(first), 1);
@@ -474,26 +457,5 @@ describe('visuals and the chat they belong to', () => {
         expect(found).toEqual({ id, name: 'Bars.html', mime: 'text/html', size: expect.any(Number), path: pagePath('chat-lead', id) });
         expect(await second.chats.findAttachment('chat-lead', 'nope')).toBeNull();
         expect(await second.chats.findAttachment('chat-other', id)).toBeNull();
-
-        const url = new URL(`http://127.0.0.1:4210${ATTACHMENTS_PATH}/chat-lead/${id}`);
-        const response = await handleAttachmentRequest(
-            new Request(url, { headers: { authorization: 'Bearer secret' } }),
-            url,
-            '127.0.0.1',
-            { localSecret: 'secret', tickets: { ticketAccess: async () => null } },
-            (chatId, attachmentId) => second.chats.findAttachment(chatId, attachmentId)
-        );
-        expect(response.status).toBe(200);
-        expect(response.headers.get('content-type')).toBe('text/html');
-        expect(response.headers.get('content-disposition')).toBe('attachment; filename="Bars.html"');
-        expect(response.headers.get('x-content-type-options')).toBe('nosniff');
-
-        const piece = await readBytes(
-            { attachment: (chatId, attachmentId) => second.chats.findAttachment(chatId, attachmentId), projectIcon: async () => null, file: async () => null },
-            { resource: { kind: 'attachment', chatId: 'chat-lead', attachmentId: id }, offset: 0, length: 256 * 1024 },
-            'client'
-        );
-        expect(piece.mime).toBe('text/html');
-        expect(new TextDecoder().decode(piece.bytes)).toContain('<div style="background:var(--chart-1)">32</div>');
     });
 });

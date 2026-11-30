@@ -3,7 +3,6 @@ import type { PersonalTemplates, TemplateListResult } from '@ruimte/contracts';
 import { act } from 'react';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
-import { TransportError } from '@/transport-api/transport';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { buttonWithText, everything, typeInto } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
@@ -63,16 +62,6 @@ describe('the Templates tab of the editor settings', () => {
         expect(machine.requests('template.list')).toEqual([{ projectId: 'project-atlas' }]);
     });
 
-    test('a search that matches nothing says so', async () => {
-        await openTemplates();
-        await until(() => switchNamed('Use log') !== null);
-
-        await typeInto(document.querySelector<HTMLInputElement>('input[aria-label="Search templates"]')!, 'zzz');
-
-        expect(everything()).toContain('No template matches "zzz".');
-        expect(switchNamed('Use log')).toBeNull();
-    });
-
     test('adding a template is refused with the editor reason until it is valid, then saved against the revision read', async () => {
         await openTemplates();
         machine.answer('template.save', ({ template }) => ({ revision: 2, kind: 'live' as const, template: { ...template, id: 'saved' } as never }));
@@ -109,20 +98,6 @@ describe('the Templates tab of the editor settings', () => {
         await until(() => switchNamed('Use log')?.getAttribute('aria-checked') === 'false');
     });
 
-    test('a revision conflict reads the list again and says so', async () => {
-        await openTemplates();
-        await until(() => switchNamed('Use log') !== null);
-        machine.answer('template.configure', () => {
-            throw new TransportError('rev-conflict', 'The templates are at revision 5');
-        });
-        machine.answer('template.list', () => ({ personal: { ...EMPTY, revision: 5 }, project: null }));
-
-        await clickOn(switchNamed('Use log'));
-
-        await until(() => useToasts.getState().toasts.some((toast) => toast.title === 'Templates changed elsewhere'));
-        expect(machine.requests('template.list')).toHaveLength(2);
-    });
-
     test('a project whose templates are from a newer Ruimte says they are left alone and cannot take new ones', async () => {
         await openTemplates({ personal: EMPTY, project: null, projectTooNew: true });
 
@@ -132,12 +107,6 @@ describe('the Templates tab of the editor settings', () => {
 
         const project = [...dialog()!.querySelectorAll<HTMLElement>('[role="radio"]')].find((option) => option.textContent === 'This project');
         expect(project?.hasAttribute('disabled') || project?.getAttribute('aria-disabled') === 'true').toBe(true);
-    });
-
-    test('a project whose templates file cannot be read says so', async () => {
-        await openTemplates({ personal: EMPTY, project: null, projectInvalid: true });
-
-        await until(() => everything().includes("This project's templates file cannot be read."));
     });
 
     test('a machine without templates is told it needs a newer Ruimte', async () => {

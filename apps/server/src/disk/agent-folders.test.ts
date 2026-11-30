@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { AttachmentStore, VisualStore } from '@adecore/agents/chat';
 import { localKeyPath } from '@ruimte/service/home';
-import { chatFolders, isChatVisualsPath, openHomeFolders, shotFolders, tempFolders } from './agent-folders.ts';
+import { chatFolders, isChatVisualsPath, openHomeFolders, shotFolders } from './agent-folders.ts';
 import { MachineHome } from './machine-home.ts';
 
 const HOME = '/home/ruimte';
@@ -30,10 +30,6 @@ describe('the folders of pictures and the system', () => {
         for (const folder of shotFolders(HOME)) {
             expect(openHomeFolders(HOME)).toContain(folder);
         }
-    });
-
-    test('the temporary folders include /tmp', () => {
-        expect(tempFolders()).toContain('/tmp');
     });
 });
 

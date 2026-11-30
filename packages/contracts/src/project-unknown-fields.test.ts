@@ -63,8 +63,12 @@ function expectKept(document: { views: readonly ProjectView[] }): void {
 }
 
 describe('fields of a stored entry this version does not know', () => {
-    test('the document keeps them', () => {
-        expectKept(ProjectDocumentSchema.parse(structuredClone(NEWER_DOCUMENT)));
+    test('the document keeps them, and writes a file view and a separator out unchanged', () => {
+        const document = ProjectDocumentSchema.parse(structuredClone(NEWER_DOCUMENT));
+        expectKept(document);
+        const stored = storedViewsOf(document.views) as Record<string, unknown>[];
+        expect(stored[2]).toEqual(NEWER_DOCUMENT.views[2] as never);
+        expect(stored[3]).toEqual(NEWER_DOCUMENT.views[3] as never);
     });
 
     test('a save, an open and a change event keep them', () => {
@@ -92,21 +96,10 @@ describe('fields of a stored entry this version does not know', () => {
         expectKept(changed.document);
     });
 
-    test('the file view gets written out unchanged', () => {
-        const document = ProjectDocumentSchema.parse(structuredClone(NEWER_DOCUMENT));
-        const stored = storedViewsOf(document.views) as Record<string, unknown>[];
-        expect(stored[2]).toEqual(NEWER_DOCUMENT.views[2] as never);
-        expect(stored[3]).toEqual(NEWER_DOCUMENT.views[3] as never);
-    });
-
     test('a node of an unknown kind still wraps around what it read', () => {
         const node = canvasOf(ProjectDocumentSchema.parse(structuredClone(NEWER_DOCUMENT)).views).nodes[1]!;
         expect(node).toMatchObject({ kind: 'unknown', id: 'holo', raw: { kind: 'hologram', beam: { color: 'teal' } } });
         expect(node).not.toHaveProperty('beam');
-    });
-
-    test('the overlay keeps a private field of a newer Ruimte', () => {
-        expect(ProjectNodeOverlaySchema.parse({ cwd: 'src', sandbox: 'B' })).toEqual({ cwd: 'src', sandbox: 'B' } as never);
     });
 
     test('a loose pick drops the node keys it did not pick instead of leaving them unchecked', () => {

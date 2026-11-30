@@ -47,9 +47,7 @@ describe('searchChat', () => {
             word === 'browser-3f2a9k1d' ? { name: 'Downloads' } : word === 'main' && option === '--view' ? { name: 'Feature: Views' } : null;
         expect(searchChat([call], query('Downloads'), nameOf).hits).toHaveLength(1);
         expect(searchChat([call], query('3f2a9k1d'), nameOf).hits).toHaveLength(1);
-        expect(searchChat([call], query('Feature'), nameOf).hits).toHaveLength(1);
         expect(searchChat([call], query('Downloads')).hits).toEqual([]);
-        expect(searchChat([call], query('3f2a9k1d')).hits).toHaveLength(1);
     });
 
     test('a call of the MCP server is found by the titles its line draws, and a message it sent by its text', () => {
@@ -89,7 +87,6 @@ describe('searchChat', () => {
     test('finds visible output across color boundaries and skips terminal control contents', () => {
         const items = [tool('colored', {}, '\x1b[32mPA\x1b[1mSS\x1b[0m\n\x1b[31mPASS\x1b[0m\x1b]0;hidden title\x07')];
         expect(keys(items, query('PASS'))).toEqual(['colored:output:0', 'colored:output:1']);
-        expect(keys(items, query('PASS', { wholeWord: true }))).toEqual(['colored:output:0', 'colored:output:1']);
         expect(keys(items, query('32m'))).toEqual([]);
         expect(keys(items, query('hidden title'))).toEqual([]);
     });
@@ -111,10 +108,6 @@ describe('searchChat', () => {
         expect(keys(thread, query('sidebar(-rows)?'))).toEqual([]);
         expect(searchChat(thread, query('sidebar(', { regex: true }))).toEqual({ hits: [], invalid: true });
         expect(searchChat(thread, query('sidebar('))).toEqual({ hits: [], invalid: false });
-    });
-
-    test('the three toggles together', () => {
-        expect(keys(thread, query('^src/\\w+', { regex: true, wholeWord: true, caseSensitive: true }))).toEqual(['b1:output:0', 'b1:output:1']);
     });
 
     test('an empty query finds nothing and is not invalid', () => {

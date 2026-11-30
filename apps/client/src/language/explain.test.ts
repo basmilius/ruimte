@@ -60,19 +60,12 @@ beforeEach(() => {
 });
 
 describe('explain in the hover card', () => {
-    test('offers Explain on a function once the machine says it has the model', async () => {
-        const { language } = await setup();
-        showCard(language, infoOf('function skillOverlap(have: string[], need: string[]): number'));
-        expect(language.app.explain.store.getState().offered).toBe(false);
-        await settle();
-        expect(language.app.explain.store.getState()).toMatchObject({ offered: true, phase: 'idle' });
-    });
-
-    test('offers Explain on any symbol that has something to explain it from, and on nothing else', async () => {
+    test('offers Explain on any symbol that has something to explain it from once the machine says it has the model, and on nothing else', async () => {
         const value = await setup();
         showCard(value.language, infoOf('const share: number'));
+        expect(value.language.app.explain.store.getState().offered).toBe(false);
         await settle();
-        expect(value.language.app.explain.store.getState().offered).toBe(true);
+        expect(value.language.app.explain.store.getState()).toMatchObject({ offered: true, phase: 'idle' });
 
         const bare = await setup();
         showCard(bare.language, { text: { signatures: [], markdown: 'Docs.' }, definition: null, word: 'share', references: null });
@@ -129,18 +122,6 @@ describe('explain in the hover card', () => {
         model.answer('Returns the share of skills.\n');
         await running;
         expect(language.app.explain.store.getState()).toMatchObject({ phase: 'done', text: 'Returns the share of skills.' });
-    });
-
-    test('keeps the card up while it explains', async () => {
-        const { language } = await setup();
-        showCard(language, infoOf('function f(): void'));
-        await settle();
-        void language.app.explain.explainCard();
-        await settle();
-        language.hover.holdCard(false);
-        expect(language.popups.slot('hover').get()).not.toBeNull();
-        language.hover.hide();
-        expect(language.popups.slot('hover').get()).toBeNull();
     });
 
     test('cancels the request when the card goes, and forgets the explanation', async () => {

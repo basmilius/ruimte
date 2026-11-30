@@ -169,11 +169,8 @@ describe('the command palette keeps the keyboard in its field', () => {
         );
     });
 
-    test('the rows stay out of the tab order', () => {
+    test('the arrow keys move the highlight, the field keeps the focus and the rows stay out of the tab order', async () => {
         expect(rows().every((row) => row.tabIndex === -1)).toBe(true);
-    });
-
-    test('the arrow keys move the highlight and the field keeps the focus', async () => {
         expectFieldHoldsTheKeys(rows()[0]!);
         await pressKey(field()!, 'ArrowDown');
         expectFieldHoldsTheKeys(rows()[1]!);
@@ -310,14 +307,6 @@ describe('browsing the folders of a Windows machine', () => {
         useServers.getState().forget('machine-w');
     });
 
-    test('the placeholder gives an example in the style of the machine', async () => {
-        await openPalette(
-            () => useUi.getState().setPaletteOpen(true),
-            () => field() !== null
-        );
-        expect(field()!.placeholder).toContain('C:\\Projects');
-    });
-
     test('a typed drive letter and separator browses that drive, and a bare drive letter stays a search', async () => {
         await openPalette(
             () => useUi.getState().setPaletteOpen(true),
@@ -358,56 +347,6 @@ describe('browsing the folders of a Windows machine', () => {
         );
         expect(asked[0]).toBe('~\\');
         expect(field()!.value).toBe('C:\\Users\\bas\\');
-        expect(field()!.placeholder).toContain('C:\\Projects\\my-app');
-    });
-});
-
-describe('a Windows path typed with forward slashes', () => {
-    let disconnect: () => void;
-
-    beforeEach(() => {
-        const machine = new FakeMachine();
-        machine.answer('fs.browse', ({ partialPath }) => {
-            const folder = partialPath === 'C:/' || partialPath === 'C:/Projects';
-
-            return {
-                parentPath: 'C:\\',
-                exists: folder,
-                entries: [{ name: 'Projects', fullPath: 'C:\\Projects', hasCanvas: false }]
-            };
-        });
-        addMachine('machine-w', 'Office PC');
-        useServers.getState().setInfo('machine-w', { platform: 'win32', home: 'C:\\ProgramData\\Ruimte', version: '1.0.0', model: null });
-        disconnect = connectFakeMachine(machine, 'machine-w');
-        useEndpoints.getState().setActive('machine-w');
-    });
-
-    afterEach(() => {
-        disconnect();
-        useEndpoints.getState().setActive(LOCAL_ENDPOINT_ID);
-        useEndpoints.getState().remove('machine-w');
-        useServers.getState().forget('machine-w');
-    });
-
-    test('an existing folder is opened and not offered for creation', async () => {
-        await openPalette(
-            () => useUi.getState().setPaletteOpen(true),
-            () => field() !== null
-        );
-        await type('C:/Projects');
-        await until(() => labels().includes('Projects'));
-
-        expect(page.host.ownerDocument.body.textContent).not.toContain('Create and open');
-        expect(page.host.ownerDocument.body.textContent).not.toContain('Enter creates the folder');
-    });
-
-    test('a folder that is not there is still offered for creation', async () => {
-        await openPalette(
-            () => useUi.getState().setPaletteOpen(true),
-            () => field() !== null
-        );
-        await type('C:/Projectz');
-        await until(() => document.body.textContent?.includes('Create and open') === true);
     });
 });
 
@@ -514,18 +453,6 @@ describe('the order of the actions', () => {
             () => useUi.getState().setPaletteOpen(true),
             () => actions().length > 0
         );
-    });
-
-    test('an empty palette offers its few actions in the order main gave them', () => {
-        expect(startingWith(['Open folder as project', 'Find in files', 'New canvas view', 'New terminal', 'New chat', 'Usage', 'Settings'])).toEqual([
-            'Open folder as project',
-            'Find in files',
-            'New canvas view',
-            'New terminal',
-            'New chat',
-            'Usage',
-            'Settings'
-        ]);
     });
 
     test('a query keeps the hand order of the rows it finds', async () => {

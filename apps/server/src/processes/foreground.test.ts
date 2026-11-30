@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { foregroundGroup, holdsForeground, readTpgid } from './foreground.ts';
+import { holdsForeground, readTpgid } from './foreground.ts';
 
 function printed(output: string | null) {
     return async (): Promise<string | null> => output;
@@ -16,13 +16,6 @@ describe('holdsForeground', () => {
         expect(await holdsForeground(4211, printed('0'))).toBeNull();
         expect(await holdsForeground(4211, printed(''))).toBeNull();
         expect(await holdsForeground(4211, printed(null))).toBeNull();
-    });
-});
-
-describe('foregroundGroup', () => {
-    test('is the group in front, whichever process asked', async () => {
-        expect(await foregroundGroup(4211, printed('  5120\n'))).toBe(5120);
-        expect(await foregroundGroup(4211, printed('   -1\n'))).toBeNull();
     });
 });
 

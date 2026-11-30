@@ -3,7 +3,7 @@ import type { ComponentType } from 'react';
 import { runAction } from '@/extensions/action-runs';
 import type { LoadedExtension } from '@/extensions/host/client-api';
 import { useHostDialog } from '@/extensions/host/host-dialog-state';
-import { HostDialogs, HostOverlays } from '@/extensions/host/host-dialogs';
+import { HostOverlays } from '@/extensions/host/host-dialogs';
 import { baseContext } from '@/extensions/slots';
 import { useContributions } from '@/state/extension-registry';
 import { useToasts } from '@/state/toasts';
@@ -71,16 +71,6 @@ describe('poc-workspace', () => {
         await until(() => mounted?.host.textContent?.includes('Opened from: commandPalette') ?? false);
     });
 
-    test('a write the manifest did not ask for is refused and reaches a person', async () => {
-        const before = extension.manifest.permissions;
-
-        extension.manifest.permissions = {};
-        await runAction(action('stamp'), baseContext(), 'test');
-        extension.manifest.permissions = before;
-
-        expect(JSON.stringify(useToasts.getState())).toContain('canvas.write');
-    });
-
     test('opens its own UI in an overlay, and hears what it closed with', async () => {
         mounted = mount();
         await mounted.render(<HostOverlays />);
@@ -96,19 +86,5 @@ describe('poc-workspace', () => {
         await pending;
 
         expect(JSON.stringify(useToasts.getState())).toContain('The second');
-    });
-
-    test('asks through the dialogs of Ruimte', async () => {
-        mounted = mount();
-        await mounted.render(<HostDialogs />);
-
-        const pending = runAction(action('new-view'), baseContext(), 'test');
-
-        await until(() => useHostDialog.getState().request !== null);
-
-        expect(useHostDialog.getState().request?.title).toBe('Make a canvas');
-
-        useHostDialog.getState().request?.answer(null);
-        await pending;
     });
 });

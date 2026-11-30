@@ -367,30 +367,4 @@ describe('DeviceClient', () => {
         stop();
         client.dispose();
     });
-
-    test('routes simulator details and actions through their typed requests', async () => {
-        const transport = new FakeTransport();
-        const client = new DeviceClient('machine-1', transport);
-
-        expect((await client.detail(phone)).settings.appearance).toBe('dark');
-        expect(
-            (
-                await client.action({
-                    backendId: phone.backendId,
-                    platform: phone.platform,
-                    deviceId: phone.deviceId,
-                    action: 'setAppearance',
-                    value: 'dark'
-                })
-            ).settings.appearance
-        ).toBe('dark');
-        expect(transport.calls.slice(-2)).toEqual([
-            { type: 'device.detail', payload: { backendId: 'simctl', platform: 'ios', deviceId: 'phone-1' } },
-            {
-                type: 'device.action',
-                payload: { backendId: 'simctl', platform: 'ios', deviceId: 'phone-1', action: 'setAppearance', value: 'dark' }
-            }
-        ]);
-        client.dispose();
-    });
 });

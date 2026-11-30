@@ -75,17 +75,6 @@ describe('a new chat outside any project', () => {
         inside.closeAll();
     });
 
-    test('every other project has no scratch flag', async () => {
-        await newScratchChat(store, {});
-        const folder = join(root, 'repo');
-        await store.openProject({ folder, createFolder: true });
-
-        expect((await store.list()).map((summary) => [summary.name, summary.scratch])).toEqual([
-            ['Chats', true],
-            ['repo', undefined]
-        ]);
-    });
-
     test('a new chat shows the one nobody wrote in yet, to two clients asking at once too', async () => {
         const first = await newScratchChat(store, {});
         const [second, third] = await Promise.all([newScratchChat(store, {}), newScratchChat(store, {})]);

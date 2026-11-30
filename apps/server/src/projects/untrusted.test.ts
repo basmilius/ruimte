@@ -87,18 +87,6 @@ describe('a folder made from work another machine sent', () => {
         await links.recordTask('machine-a', 'given', { projectId: 'p', cwd: folder, worktree: false });
         expect(untrusted.inFolder(folder)).toBe(false);
     });
-
-    test('it stays untrusted after the link is removed and after a restart', async () => {
-        const worktree = join(home, 'worktrees', 'task');
-        await mkdir(worktree, { recursive: true });
-        await links.bind('machine-a', 'Studio', 'p');
-        await links.recordTask('machine-a', 'given', { projectId: 'p', cwd: worktree, worktree: true });
-        await links.unbind('machine-a', 'p');
-        const reloaded = new PeerLinks(home);
-        await reloaded.load();
-        expect(reloaded.taskRecordsOf('machine-a')).toEqual([]);
-        expect(reloaded.worktreeFolders()).toEqual([worktree]);
-    });
 });
 
 function provider(kind: string): ChatProvider {

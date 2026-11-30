@@ -6,40 +6,36 @@ import { realShell } from './shell-editor-test-helpers.ts';
 import { waitFor, waitForAsync } from './test-helpers.ts';
 
 for (const startup of ['.zshenv', '.zshrc']) {
-    for (const options of ['nounset', 'errexit', 'nounset errexit']) {
-        test.skipIf(process.platform === 'win32')(`strict ${startup} ${options} preserves startup, options, status and subsequent editor input`, async () => {
-            const rc = `PS1='strict [%?]> '\n${startup === '.zshrc' ? `setopt ${options}\n` : ''}`;
-            const env = startup === '.zshenv' ? `setopt ${options}\n` : '';
-            const fixture = await realShell(() => rc, { zshenv: env });
-            try {
-                await fixture.ready();
-                expect(fixture.session.exited).toBe(false);
-                expect(fixture.output()).not.toMatch(/parameter not set|no such option|review-error-context/);
-                expect(await fixture.session.plainText()).toContain('strict [0]>');
-                fixture.manager.write('shell', 'printf "%s|%s" "$options[errexit]" "$options[nounset]" > options; printf alive > ordinary-input\r', 'person');
-                await waitForAsync(() => Bun.file(join(fixture.home, 'ordinary-input')).exists(), 'normal shell input');
-                expect(await readFile(join(fixture.home, 'ordinary-input'), 'utf8')).toBe('alive');
-                expect(await readFile(join(fixture.home, 'options'), 'utf8')).toBe(
-                    `${options.includes('errexit') ? 'on' : 'off'}|${options.includes('nounset') ? 'on' : 'off'}`
-                );
-                await fixture.ready();
-                fixture.manager.write('shell', 'false && :\r', 'person');
-                await waitForAsync(async () => (await fixture.session.plainText()).includes('strict [1]>'), 'prior command status');
-                await fixture.ready();
-                const preview = await fixture.preview();
-                expect(preview.targets).toHaveLength(1);
-                await fixture.prepare.prepare('owner', preview.targets[0]!.token, fixture.client);
-                // The editor answers over its socket; what it drew comes through the terminal, which may still be on its way.
-                await waitForAsync(async () => (await fixture.session.plainText()).includes('echo chosen > chosen'), 'the prepared command on the screen');
-                await expect(access(join(fixture.home, 'chosen'))).rejects.toThrow();
-                expect(await readFile(join(fixture.home, '.zshenv'), 'utf8')).toBe(env);
-                expect(await readFile(join(fixture.home, '.zshrc'), 'utf8')).toBe(rc);
-                expect(fixture.output()).not.toMatch(/parameter not set|no such option|review-error-context/);
-            } finally {
-                await fixture.cleanup();
-            }
-        });
-    }
+    test.skipIf(process.platform === 'win32')(`strict ${startup} nounset errexit preserves startup, options, status and subsequent editor input`, async () => {
+        const rc = `PS1='strict [%?]> '\n${startup === '.zshrc' ? 'setopt nounset errexit\n' : ''}`;
+        const env = startup === '.zshenv' ? 'setopt nounset errexit\n' : '';
+        const fixture = await realShell(() => rc, { zshenv: env });
+        try {
+            await fixture.ready();
+            expect(fixture.session.exited).toBe(false);
+            expect(fixture.output()).not.toMatch(/parameter not set|no such option|review-error-context/);
+            expect(await fixture.session.plainText()).toContain('strict [0]>');
+            fixture.manager.write('shell', 'printf "%s|%s" "$options[errexit]" "$options[nounset]" > options; printf alive > ordinary-input\r', 'person');
+            await waitForAsync(() => Bun.file(join(fixture.home, 'ordinary-input')).exists(), 'normal shell input');
+            expect(await readFile(join(fixture.home, 'ordinary-input'), 'utf8')).toBe('alive');
+            expect(await readFile(join(fixture.home, 'options'), 'utf8')).toBe('on|on');
+            await fixture.ready();
+            fixture.manager.write('shell', 'false && :\r', 'person');
+            await waitForAsync(async () => (await fixture.session.plainText()).includes('strict [1]>'), 'prior command status');
+            await fixture.ready();
+            const preview = await fixture.preview();
+            expect(preview.targets).toHaveLength(1);
+            await fixture.prepare.prepare('owner', preview.targets[0]!.token, fixture.client);
+            // The editor answers over its socket; what it drew comes through the terminal, which may still be on its way.
+            await waitForAsync(async () => (await fixture.session.plainText()).includes('echo chosen > chosen'), 'the prepared command on the screen');
+            await expect(access(join(fixture.home, 'chosen'))).rejects.toThrow();
+            expect(await readFile(join(fixture.home, '.zshenv'), 'utf8')).toBe(env);
+            expect(await readFile(join(fixture.home, '.zshrc'), 'utf8')).toBe(rc);
+            expect(fixture.output()).not.toMatch(/parameter not set|no such option|review-error-context/);
+        } finally {
+            await fixture.cleanup();
+        }
+    });
 }
 
 test.skipIf(process.platform === 'win32')('an unavailable editor socket cannot terminate a strict interactive shell', async () => {

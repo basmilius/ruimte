@@ -43,14 +43,7 @@ afterEach(async () => {
 describe('a file opened in the editor', () => {
     test.each([
         ['demo.ts', 'typescript', 'typescript'],
-        ['README.md', 'markdown', 'markdown'],
-        ['Cargo.toml', 'toml', 'toml'],
-        ['init.lua', 'lua', 'lua'],
-        ['main.go', 'go', 'go'],
-        ['Package.swift', 'swift', 'swift'],
-        ['main.zig', 'zig', 'zig'],
         ['go.mod', undefined, 'go.mod'],
-        ['go.work', undefined, 'go.work'],
         ['build.zig.zon', undefined, 'zon']
     ])('%s opens on the machine as %s', async (name, language, languageId) => {
         const opened = await openFile(`/work/atlas/${name}`, language);

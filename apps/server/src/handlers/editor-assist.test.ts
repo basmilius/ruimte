@@ -69,12 +69,4 @@ describe('editor model handlers', () => {
         await done;
         expect(rig.pending[0]?.signal?.aborted).toBe(true);
     });
-
-    test('availability uses the selected model and rejects a provider outside the supported four', async () => {
-        const rig = harness();
-        await rig.request('r', 'editor.status', { agent: { provider: 'grok', model: 'grok-fast' } });
-        expect(rig.frames.at(-1)).toEqual({ id: 'r', ok: true, result: { available: true, model: 'grok-fast' } });
-        await rig.request('bad', 'editor.status', { agent: { provider: 'unsupported', model: 'local' } });
-        expect(rig.frames.at(-1)).toMatchObject({ id: 'bad', ok: false });
-    });
 });

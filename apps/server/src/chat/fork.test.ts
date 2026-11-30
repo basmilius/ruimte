@@ -407,10 +407,11 @@ describe('forkChat', () => {
         await expect(forkChat(deps, { chatId: 'chat-lead', turnId: 'turn-1' })).rejects.toMatchObject({ code: 'chat-unsupported' });
     });
 
-    test('the bookmarks go along on the messages up to the cut and no further', async () => {
+    test('the sidecars are copied once, from the original to the fork, with the bookmarks up to the cut and no further', async () => {
         const items = [turn('turn-1', { lastUuid: 'u-1' }), user('user-1', 'turn-1'), turn('turn-2', { lastUuid: 'u-2' }), user('user-2', 'turn-2')];
         const { deps, asked } = stub({ info: info('claude'), items });
-        await forkChat(deps, { chatId: 'chat-lead', turnId: 'turn-1' });
+        const result = await forkChat(deps, { chatId: 'chat-lead', turnId: 'turn-1' });
+        expect(asked.sidecars.map(({ from, to }) => [from, to])).toEqual([['chat-lead', result.info.chatId]]);
         const { kept } = asked.sidecars[0]!;
         expect(items.filter((item) => kept.item(item.id)).map((item) => item.id)).toEqual(['turn-1', 'user-1']);
     });
@@ -452,12 +453,6 @@ describe('forkChat', () => {
                 .filter((candidate) => kept.visual(candidate))
                 .map((candidate) => candidate.id)
         ).toEqual(['in-turn', 'before']);
-    });
-
-    test('the sidecars of the original are copied once, from the original to the fork', async () => {
-        const { deps, asked } = stub({ info: info('claude'), items: [turn('turn-1', { lastUuid: 'u-1' })] });
-        const result = await forkChat(deps, { chatId: 'chat-lead', turnId: 'turn-1' });
-        expect(asked.sidecars.map(({ from, to }) => [from, to])).toEqual([['chat-lead', result.info.chatId]]);
     });
 
     test('a fork into another CLI reads as much of the conversation as the window of its model allows', async () => {

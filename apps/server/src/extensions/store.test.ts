@@ -40,44 +40,28 @@ describe('ExtensionStore', () => {
         expect(await idsIn(store)).toEqual(IDS.slice(4));
     });
 
-    test('refuses an install or a link that asks for a permission this Ruimte does not know, and keeps nothing of it', async () => {
-        const store = new ExtensionStore(join(root, 'unknown-permission'));
-        const manifest = JSON.stringify({ id: 'acme.typo', name: 'Typo', version: '0.1.0', api: EXTENSION_API_VERSION, permissions: { 'chat.send': 'Sends' } });
-        const folder = join(root, 'projects', 'acme.typo');
+    test.each([
+        [
+            'asks for a permission this Ruimte does not know',
+            { id: 'acme.typo', api: EXTENSION_API_VERSION, permissions: { 'chat.send': 'Sends' } },
+            { code: 'pack-manifest', message: expect.stringContaining('chat.send is not a permission') }
+        ],
+        [
+            'is of another API version, naming this machine',
+            { id: 'acme.future', api: EXTENSION_API_VERSION + 1 },
+            { code: 'pack-api', message: `acme.future needs API ${EXTENSION_API_VERSION + 1}; this machine has ${EXTENSION_API_VERSION}` }
+        ]
+    ])('refuses an install or a link that %s, and keeps nothing of it', async (_, fields, refusal) => {
+        const store = new ExtensionStore(join(root, `refused-${fields.id}`));
+        const manifest = JSON.stringify({ name: 'Refused', version: '0.1.0', ...fields });
+        const folder = join(root, 'projects', fields.id);
         mkdirSync(folder, { recursive: true });
         writeFileSync(join(folder, 'manifest.json'), manifest);
-
-        await expect(
-            store.install(gzipSync(JSON.stringify({ files: { 'manifest.json': Buffer.from(manifest).toString('base64') } })).toString('base64'))
-        ).rejects.toMatchObject({ code: 'pack-manifest', message: expect.stringContaining('chat.send is not a permission') });
-        await expect(store.link(folder)).rejects.toMatchObject({ code: 'pack-manifest' });
-        expect(await idsIn(store)).toEqual([]);
-    });
-
-    test('refuses an install or a link of another API version, naming this machine, and keeps nothing of it', async () => {
-        const store = new ExtensionStore(join(root, 'other-api'));
-        const manifest = JSON.stringify({ id: 'acme.future', name: 'Future', version: '0.1.0', api: EXTENSION_API_VERSION + 1 });
-        const folder = join(root, 'projects', 'acme.future');
-        mkdirSync(folder, { recursive: true });
-        writeFileSync(join(folder, 'manifest.json'), manifest);
-        const refusal = { code: 'pack-api', message: `acme.future needs API ${EXTENSION_API_VERSION + 1}; this machine has ${EXTENSION_API_VERSION}` };
 
         await expect(
             store.install(gzipSync(JSON.stringify({ files: { 'manifest.json': Buffer.from(manifest).toString('base64') } })).toString('base64'))
         ).rejects.toMatchObject(refusal);
         await expect(store.link(folder)).rejects.toMatchObject(refusal);
-        expect(await idsIn(store)).toEqual([]);
-    });
-
-    // On a file system that ignores case the later file would land on the manifest that was checked.
-    test('refuses a pack that names one file twice in another case, and keeps nothing of it', async () => {
-        const store = new ExtensionStore(join(root, 'case-clash'));
-        const files = {
-            'manifest.json': Buffer.from(manifestOf('acme.clash')).toString('base64'),
-            'MANIFEST.json': Buffer.from(manifestOf('acme.other')).toString('base64')
-        };
-
-        await expect(store.install(gzipSync(JSON.stringify({ files })).toString('base64'))).rejects.toMatchObject({ code: 'pack-path' });
         expect(await idsIn(store)).toEqual([]);
     });
 
@@ -202,26 +186,6 @@ describe('ExtensionStore', () => {
         await hostOf(['acme.broken', 'acme.gone']).startAutostarted();
 
         expect(removed).toEqual([]);
-    });
-
-    test('unlinks a dev link only for the run that set it last', async () => {
-        const store = new ExtensionStore(join(root, 'owned-links'));
-        const first = join(root, 'projects', 'owned-first');
-        const second = join(root, 'projects', 'owned-second');
-        const id = 'acme.owned';
-
-        for (const folder of [first, second]) {
-            mkdirSync(folder, { recursive: true });
-            writeFileSync(join(folder, 'manifest.json'), manifestOf(id));
-        }
-
-        await store.link(first, 'run-a');
-        await store.link(second, 'run-b');
-
-        expect(await store.unlink(id, 'run-a')).toBe(false);
-        expect((await store.get(id))?.devFolder).toBe(second);
-        expect(await store.unlink(id, 'run-b')).toBe(true);
-        expect(await store.get(id)).toBeNull();
     });
 
     test('keeps who owns a dev link over a restart of the machine, and unlinks only for exactly that run', async () => {

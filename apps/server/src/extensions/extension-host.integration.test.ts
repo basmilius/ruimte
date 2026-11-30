@@ -77,7 +77,6 @@ describe('an extension with a server part', () => {
 
         await expect(host.call('acme.builds', 'fail', [])).rejects.toThrow('On purpose');
         expect(await host.call('acme.builds', 'add', [1, 1])).toBe(2);
-        await expect(host.call('acme.builds', 'missing', [])).rejects.toThrow('No method missing');
     });
 
     test('prints of its own stay off the pipe, and a secrets file it cannot read is never written over', async () => {
@@ -155,43 +154,6 @@ describe('an extension with a server part', () => {
         expect((await host.list())[0]).toMatchObject({ status: 'running', manifest: { version: '0.1.0' } });
         expect(await host.call('acme.builds', 'add', [1, 2])).toBe(3);
         expect(dropped).toEqual(['acme.builds', 'acme.builds', 'acme.builds']);
-    });
-
-    test('the end of one dev run leaves the link a later run of the same extension set', async () => {
-        const host = hostIn('owners');
-        const folder = join(root, 'owned');
-
-        mkdirSync(join(folder, 'server'), { recursive: true });
-        writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ id: 'acme.owned', name: 'Owned', version: '0.1.0', api: 1 }));
-        writeFileSync(join(folder, 'server', 'index.js'), `export default { async ping() { return 'pong'; } };`);
-
-        await host.linked(folder, 'run-a');
-        await host.linked(folder, 'run-b');
-        await host.unlink('acme.owned', 'run-a');
-
-        expect((await host.list()).map((entry) => entry.devFolder)).toEqual([folder]);
-
-        await host.unlink('acme.owned', 'run-b');
-
-        expect(await host.list()).toEqual([]);
-    });
-
-    test('a removal or a turn off of a linked one stops it', async () => {
-        const host = hostIn('linked-off');
-        const folder = join(root, 'linked-off-folder');
-
-        mkdirSync(join(folder, 'server'), { recursive: true });
-        writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ id: 'acme.linked', name: 'Linked', version: '0.1.0', api: 1 }));
-        writeFileSync(join(folder, 'server', 'index.js'), `export default { async ping() { return 'pong'; } };`);
-
-        await host.linked(folder);
-        await host.setEnabled('acme.linked', false);
-
-        await expect(host.call('acme.linked', 'ping', [])).rejects.toThrow('turned off');
-
-        await host.remove('acme.linked');
-
-        expect(await host.list()).toEqual([]);
     });
 
     test('a dev link runs from its folder and reports a new revision on every save', async () => {

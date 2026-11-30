@@ -137,7 +137,7 @@ afterEach(async () => {
 });
 
 describe('the agent submenu', () => {
-    test('a CLI with several accounts offers each one that is on, and a CLI with one stays a row', async () => {
+    test('a CLI with several accounts offers each one that is on, a CLI with one stays a row, and one not installed is not offered', async () => {
         await start();
         await openAgentMenu('Agent (Chat)');
         await until(() => menuItem('Work') !== null);
@@ -146,6 +146,7 @@ describe('the agent submenu', () => {
         expect(labels).toContain('Codex');
         expect(labels).not.toContain('Old');
         expect(labels).not.toContain('Claude Code');
+        expect(labels).not.toContain('Grok');
         const groups = [...document.querySelectorAll('[role="menu"] [role="group"]')].map((group) => group.textContent);
         expect(groups.some((text) => text?.startsWith('Claude Code'))).toBe(true);
     });
@@ -170,34 +171,19 @@ describe('the agent submenu', () => {
         );
         expect(rows).toEqual(['Claude Code', 'Codex', '--', 'Antigravity', 'Grok', '--', 'Claude API', 'NanoGPT']);
     });
-
-    test('a CLI that is not installed is not offered', async () => {
-        await start();
-        await openAgentMenu('Agent (Chat)');
-        await until(() => menuItem('Codex') !== null);
-        expect(menuItems().map((item) => item.textContent?.trim())).not.toContain('Grok');
-    });
-
-    test('picking an account starts the chat on it', async () => {
-        await start();
-        await openAgentMenu('Agent (Chat)');
-        await until(() => menuItem('Work') !== null);
-        expect(await pick('Work', 'chat')).toMatchObject({ provider: 'claude', account: 'claude_work' });
-    });
 });
 
 describe('a turned-off default account', () => {
-    for (const target of ['Agent (Chat)', 'Agent (Terminal)'] as const) {
-        test(`${target} lists only the accounts that are on`, async () => {
-            await start(() => ({ accounts: DEFAULT_OFF, statuses: [] }));
-            await openAgentMenu(target);
-            await until(() => groupRows('Claude Code').length > 0);
-            expect(groupRows('Claude Code')).toEqual(['Side', 'Work']);
-            expect(submenuLabels()).not.toContain('Personal');
-            // The group stands apart from the row of Codex.
-            expect(submenuSeparators()).toBe(1);
-        });
-    }
+    test('Agent (Terminal) lists only the accounts that are on, and a pick starts the terminal on it', async () => {
+        await start(() => ({ accounts: DEFAULT_OFF, statuses: [] }));
+        await openAgentMenu('Agent (Terminal)');
+        await until(() => groupRows('Claude Code').length > 0);
+        expect(groupRows('Claude Code')).toEqual(['Side', 'Work']);
+        expect(submenuLabels()).not.toContain('Personal');
+        // The group stands apart from the row of Codex.
+        expect(submenuSeparators()).toBe(1);
+        expect(await pick('Work', 'terminal')).toMatchObject({ provider: 'claude', account: 'claude_work' });
+    });
 
     for (const from of ['dock', 'canvas', 'sidebar'] as const) {
         test(`picking an account from the ${from} starts the chat on it`, async () => {
@@ -210,13 +196,6 @@ describe('a turned-off default account', () => {
             expect(machine.chatsMade()[0]).toMatchObject({ provider: 'claude', account: 'claude_side' });
         });
     }
-
-    test('picking an account in Agent (Terminal) starts the terminal on it', async () => {
-        await start(() => ({ accounts: DEFAULT_OFF, statuses: [] }));
-        await openAgentMenu('Agent (Terminal)');
-        await until(() => menuItem('Work') !== null);
-        expect(await pick('Work', 'terminal')).toMatchObject({ provider: 'claude', account: 'claude_work' });
-    });
 });
 
 describe('the number of accounts that are on', () => {

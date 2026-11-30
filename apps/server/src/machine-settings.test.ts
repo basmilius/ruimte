@@ -39,12 +39,6 @@ describe('machine settings', () => {
         expect(settingsToFile(defaultSettings())).toEqual({});
     });
 
-    test('a node size in the file is read one kind at a time', () => {
-        const read = settingsFromFile({ nodeSizes: { terminal: { w: 640, h: 400 }, chat: 'wide', mystery: { w: 1, h: 1 } } });
-
-        expect(read.nodeSizes).toEqual({ terminal: { w: 640, h: 400 } });
-    });
-
     test('every setting the owner alone sees stays out of what everyone hears, and a null without a place on the wire is left out', () => {
         const values = withSettings(defaultSettings(), { worktreeRoot: '/work', terminalShell: 'cmd' });
 

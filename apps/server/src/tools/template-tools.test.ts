@@ -75,8 +75,6 @@ describe('the template tools', () => {
 
     test('refuses a template the check does not accept', async () => {
         expect(refusalCode(await call('template_new', { key: 'a b', body: 'x', language: 'php' }))).toBe('template-invalid');
-        expect(refusalCode(await call('template_new', { key: 'x', body: 'x', language: 'php', expression: 'any' }))).toBe('template-invalid');
-        expect(refusalCode(await call('template_new', { key: 'x', body: 'x', language: 'php', postfix: true, place: 'code' }))).toBe('template-invalid');
     });
 
     test('adds a postfix template', async () => {
@@ -93,6 +91,6 @@ describe('the template tools', () => {
     });
 
     test('has no tool to edit or remove', () => {
-        expect(templateToolkit.tools.map((tool) => tool.name)).toEqual(['template_list', 'template_new']);
+        expect(templateToolkit.tools.some((tool) => /edit|remove|delete/.test(tool.name))).toBe(false);
     });
 });

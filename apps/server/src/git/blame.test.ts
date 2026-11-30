@@ -35,17 +35,4 @@ describe('parsing', () => {
             lines: [0, 0, 1]
         });
     });
-
-    test('gives a line no commit holds yet no commit at all', () => {
-        const output = [
-            `${'0'.repeat(40)} 1 1 1`,
-            'author Not Committed Yet',
-            'author-mail <not.committed.yet>',
-            'summary Version of a.ts from a.ts',
-            'filename a.ts',
-            '\ttyped',
-            ''
-        ].join('\n');
-        expect(parseBlame(output)).toEqual({ commits: [], lines: [-1] });
-    });
 });

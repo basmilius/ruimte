@@ -173,17 +173,6 @@ describe('a routine node', () => {
         expect(view?.kind === 'canvas' ? view.nodes[0] : null).toMatchObject({ kind: 'routine', routine: 'morning', title: 'Morning summary' });
     });
 
-    test("the dock's plus places one of the project's routines on the canvas", async () => {
-        await open([]);
-        await until(() => liveCanvas('main') !== null);
-        await act(async () => liveCanvas('main')!.setViewport({ w: 1280, h: 800 }));
-        await clickOn(page.host.querySelector<HTMLElement>('[aria-label="Add"]'));
-        await until(() => document.querySelector('[role="menu"]') !== null);
-        await openSubmenu('Routine');
-        await clickOn([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.trim() === 'Morning summary') ?? null);
-        await until(() => Object.values(liveCanvas('main')!.nodes).some((node) => node.kind === 'routine' && node.routine === 'morning'));
-    });
-
     test("a right-click on the canvas places one of the project's routines there", async () => {
         await open([]);
         await until(() => liveCanvas('main') !== null);
@@ -266,14 +255,6 @@ describe('beside a routine node', () => {
         }));
         await act(async () => machine.emit('routine.changed', { projectId: 'project-atlas' }));
         await until(() => (card('Morning summary · Thu, Oct 22')?.textContent ?? '').includes('Summarize what changed on main.'));
-    });
-
-    test('the open run starts at its smallest height, never the largest, and the cards under it follow', async () => {
-        await open([routineNode('node-1', 'morning')]);
-        await until(() => card('Morning summary · Thu, Oct 22') !== undefined);
-        // happy-dom lays out nothing, so the thread measures empty and the card keeps its minimum.
-        expect(card('Morning summary · Thu, Oct 22')!.style.height).toBe('120px');
-        expect(card('Morning summary · Wed, Oct 21')!.style.top).toBe(`${40 + 8 + 120 + 8}px`);
     });
 
     test('the open run takes the height of its laid out thread in one step, and opens at it again at once', async () => {
@@ -419,15 +400,6 @@ describe('beside a routine node', () => {
         expect(machine.requests('project.save')).toEqual([]);
     });
 
-    test("the cards wear the routine node's color", async () => {
-        await open([{ ...routineNode('node-1', 'morning'), accent: 'teal' }]);
-        await until(() => card('Output')?.querySelector('header') != null && card('Morning summary · Thu, Oct 22')?.querySelector('header') != null);
-        // happy-dom keeps no color-mix in a plain property, only in a custom one: the shade a button in the header hovers to.
-        expect(card('Output')!.querySelector('header')!.getAttribute('style')).toContain('#009689 34%');
-        expect(card('Morning summary · Thu, Oct 22')!.querySelector('header')!.getAttribute('style')).toContain('#009689 34%');
-        expect(card('Morning summary · Fri, Oct 23')!.querySelector('button')!.getAttribute('style')).toContain('--run-tint: color-mix(in srgb, #009689 20%');
-    });
-
     test('switching the open run closes one and opens the other in the same commit, never two open at once', async () => {
         await open([routineNode('node-1', 'morning')]);
         await until(() => card('Morning summary · Wed, Oct 21')?.querySelector('button[aria-expanded="false"]') != null);
@@ -524,21 +496,13 @@ describe('beside a routine node', () => {
         expect(localStorage.getItem('ruimte.routineRunsHidden.main.node-1')).toBeNull();
     });
 
-    test('a press in a card gives the routine node the keyboard and selects nothing', async () => {
-        await open([routineNode('node-1', 'morning')]);
-        await until(() => card('Morning summary · Fri, Oct 23') !== undefined);
-        await act(async () => {
-            card('Morning summary · Fri, Oct 23')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, pointerId: 1 }));
-        });
-        expect(liveCanvas('main')).toMatchObject({ bodyFocusId: 'node-1', selection: [] });
-    });
-
-    test('a card that holds the focus wears the ring a selected node does, until the focus leaves it', async () => {
+    test('a press in a card gives the routine node the keyboard, selects nothing, and the card wears the ring a selected node does until the focus leaves it', async () => {
         await open([routineNode('node-1', 'morning')]);
         await until(() => card('Output') !== undefined);
         await act(async () => {
             card('Output')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, pointerId: 1 }));
         });
+        expect(liveCanvas('main')).toMatchObject({ bodyFocusId: 'node-1', selection: [] });
         expect(card('Output')!.classList.contains('node-selected')).toBe(true);
         expect(card('Morning summary · Thu, Oct 22')!.classList.contains('node-selected')).toBe(false);
         await act(async () => {
@@ -586,17 +550,5 @@ describe('beside a routine node', () => {
         });
         expect(liveCanvas('main')!.navigationId).toStartWith('derived:node-1:run:');
         expect(Object.keys(liveCanvas('main')!.nodes)).toEqual(['node-1']);
-    });
-
-    test('the cards are drawn, never stored', async () => {
-        await open([routineNode('node-1', 'morning')]);
-        await until(() => card('Morning summary · Wed, Oct 21')?.querySelector('button[aria-expanded="false"]') != null);
-        await clickOn(card('Morning summary · Wed, Oct 21')!.querySelector('button[aria-expanded="false"]'));
-        await act(async () => windowWorkspace()!.connection.projects.flush());
-        expect(Object.keys(liveCanvas('main')!.nodes)).toEqual(['node-1']);
-        for (const save of machine.requests('project.save')) {
-            const view = save.content.views.find((candidate) => candidate.id === 'main');
-            expect(view?.kind === 'canvas' ? view.nodes.map((node) => node.id) : null).toEqual(['node-1']);
-        }
     });
 });

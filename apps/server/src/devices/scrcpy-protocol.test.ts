@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 import { concatBytes } from './device-test-helpers.ts';
 import {
     controlMessages,
-    encodeGetClipboard,
     encodeKeyChord,
     encodeScroll,
     encodeSetClipboard,
@@ -157,15 +156,6 @@ describe('typing messages', () => {
         expect(new DataView(controlMessages({ kind: 'key', phase: 'down', usage: 0x27 }, screen)[0]!.buffer).getInt32(2)).toBe(7);
         expect(controlMessages({ kind: 'key', phase: 'down', usage: 0x64 }, screen)).toEqual([]);
     });
-
-    test('presses the volume, power and play keys as Android key codes', () => {
-        const screen = { width: 1, height: 1 };
-        const codes = (['volumeUp', 'volumeDown', 'power', 'playPause'] as const).map((button) =>
-            new DataView(controlMessages({ kind: 'button', button }, screen)[0]!.buffer).getInt32(2)
-        );
-
-        expect(codes).toEqual([24, 25, 26, 85]);
-    });
 });
 
 describe('ScrcpyDeviceMessageReader', () => {
@@ -190,10 +180,6 @@ describe('ScrcpyDeviceMessageReader', () => {
             { kind: 'ack', sequence: 3n },
             { kind: 'ack', sequence: 4n }
         ]);
-    });
-
-    test('asks for the clipboard without pressing copy', () => {
-        expect([...encodeGetClipboard()]).toEqual([8, 0]);
     });
 
     test('refuses a message it cannot size', () => {

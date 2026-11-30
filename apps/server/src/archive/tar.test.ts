@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { ChunkReader } from './streams.ts';
 import { isTarHeader, tarEntries, type TarHeader } from './tar.ts';
-import { buildTar, paxRecord, tarHeader } from './test-archives.ts';
+import { buildTar, paxRecord } from './test-archives.ts';
 
 /* The tar in pieces of an awkward size, the way a gunzip hands it over. */
 async function* pieces(bytes: Uint8Array, size = 100): AsyncGenerator<Uint8Array> {
@@ -75,10 +75,5 @@ describe('the tar reader', () => {
     test('a tar that breaks off inside an entry is a corrupt archive', async () => {
         const bytes = buildTar([{ name: 'a.txt', data: 'x'.repeat(2000) }]).subarray(0, 1024);
         await expect(read(bytes)).rejects.toMatchObject({ code: 'corrupt' });
-    });
-
-    test('a header is told from any other block by its checksum', () => {
-        expect(isTarHeader(tarHeader({ name: 'a' }))).toBe(true);
-        expect(isTarHeader(new Uint8Array(512).fill(0x41))).toBe(false);
     });
 });

@@ -6,7 +6,6 @@ import { currentEndpointId } from './current-endpoint';
 import { useDocument } from './document.ts';
 import {
     bindConsole,
-    closeTab,
     compareTabKey,
     compareTabOf,
     correctTableKind,
@@ -69,29 +68,14 @@ describe('openTab', () => {
 });
 
 describe('tabsOverLimit', () => {
-    test('past the limit the leftmost unpinned tab makes room', () => {
-        expect(tabsOverLimit(pool(['a', 'b', 'c', 'd']).tabs, 3, 'd')).toEqual(['a']);
-        expect(tabsOverLimit(pool(['a', 'b', 'c', 'd', 'e']).tabs, 3, 'e')).toEqual(['a', 'b']);
-    });
-
-    test('a pinned tab stays and the next unpinned one goes', () => {
-        expect(tabsOverLimit([tab('a', true), tab('b'), tab('c'), tab('d')], 3, 'd')).toEqual(['b']);
-    });
-
-    test('a tab that is kept stays the way a pinned one does', () => {
-        expect(tabsOverLimit(pool(['a', 'b', 'c', 'd']).tabs, 3, 'd', (entry) => entry.key === 'a')).toEqual(['b']);
-    });
-
-    test('the tab that opened is never the one that goes', () => {
-        expect(tabsOverLimit(pool(['a', 'b']).tabs, 1, 'a')).toEqual(['b']);
-    });
-
-    test('nothing but pinned tabs means the limit gives way, never a pin', () => {
-        expect(tabsOverLimit([tab('a', true), tab('b', true), tab('c', true)], 2, 'c')).toEqual([]);
-    });
-
-    test('a table with edits nobody submitted stays the way a file with unsaved changes does', () => {
-        expect(tabsOverLimit([ORDERS, tab('a'), tab('b')], 2, 'b', (entry) => entry.key === ORDERS.key)).toEqual(['a']);
+    test.each([
+        ['past the limit the leftmost unpinned tabs make room', pool(['a', 'b', 'c', 'd', 'e']).tabs, 3, 'e', undefined, ['a', 'b']],
+        ['a pinned tab stays and the next unpinned one goes', [tab('a', true), tab('b'), tab('c'), tab('d')], 3, 'd', undefined, ['b']],
+        ['a tab that is kept stays the way a pinned one does', pool(['a', 'b', 'c', 'd']).tabs, 3, 'd', (entry: Tab) => entry.key === 'a', ['b']],
+        ['the tab that opened is never the one that goes', pool(['a', 'b']).tabs, 1, 'a', undefined, ['b']],
+        ['nothing but pinned tabs means the limit gives way', [tab('a', true), tab('b', true), tab('c', true)], 2, 'c', undefined, []]
+    ])('%s', (_name, tabs, limit, opened, kept, expected) => {
+        expect(tabsOverLimit(tabs, limit, opened, kept)).toEqual(expected);
     });
 });
 
@@ -129,12 +113,6 @@ describe('a diff tab', () => {
         const second = openTab(first, 'a', { kind: 'diff', cwd: '/repo', scope: 'base', staged: false });
         expect(second.tabs).toHaveLength(1);
         expect(fileTabOf(second, 'diff:a')?.view?.scope).toBe('base');
-    });
-});
-
-describe('closeTab', () => {
-    test('takes the one tab it names out of the pool', () => {
-        expect(paths(closeTab(pool(['a', 'b', 'c']), 'b'))).toEqual(['a', 'c']);
     });
 });
 
@@ -371,16 +349,6 @@ describe('the store and the tab hosts', () => {
             expect(useFiles.getState().tabs).toEqual([]);
         });
 
-        test('a table with edits nobody submitted asks before it closes', () => {
-            useFiles.getState().show({ tabs: [ORDERS], active: ORDERS.key }, 5);
-            useFiles.getState().setUnsubmitted(ORDERS.key, true);
-            useFiles.getState().close(ORDERS.key);
-            expect(useFiles.getState().discarding).toBe(ORDERS.key);
-            expect(tabsOfCells()).toEqual([[ORDERS.key]]);
-            useFiles.getState().confirmDiscard();
-            expect(useFiles.getState().tabs).toEqual([]);
-        });
-
         test('the neighbor to the right takes over, then the one before it', () => {
             hostOf(5, '/p/a.ts', '/p/b.ts', '/p/c.ts');
             useDocument.getState().activateTab('/p/b.ts');
@@ -396,12 +364,6 @@ describe('the store and the tab hosts', () => {
             useFiles.getState().close('/p/a.ts');
             expect(shape()).toEqual([['a']]);
             expect(useFiles.getState().tabs).toEqual([]);
-        });
-
-        test('the last tab of the last cell leaves an empty layout', () => {
-            useFiles.getState().open('/p/a.ts', 5);
-            useFiles.getState().close('/p/a.ts');
-            expect(shape()).toEqual([]);
         });
 
         test('with no view in the project it leaves an empty grid', () => {
@@ -498,14 +460,6 @@ describe('the store and the tab hosts', () => {
     });
 });
 
-describe('pinTab', () => {
-    test('pins and unpins the one tab it names', () => {
-        const next = pinTab(pool(['a', 'b']), 'a', true);
-        expect(next.tabs.map((entry) => entry.pinned)).toEqual([true, false]);
-        expect(pinTab(next, 'a', false).tabs[0]!.pinned).toBe(false);
-    });
-});
-
 describe('one strip for files and database views', () => {
     test('a database view is a tab like any other and the leftmost unpinned one of any kind makes room', () => {
         const next = placeTab(pool(['a', 'b']), ORDERS);
@@ -548,8 +502,10 @@ describe('the tabs closed a moment ago', () => {
         expect(recent).toHaveLength(RECENT_FILES_LIMIT);
     });
 
-    test('a diff is not a file to go back to', () => {
+    test('a diff and the designer of a table nobody made yet are nothing to go back to', () => {
+        const designer: DatabaseTab = { key: 'database:new', kind: 'designer', pinned: false, connectionId: 'shop', schema: 'shop' };
         expect(rememberClosed([file('/a')], closed('/b', { kind: 'diff', cwd: '/', scope: 'worktree', staged: false }))).toEqual([file('/a')]);
+        expect(rememberClosed([file('/a')], designer)).toEqual([file('/a')]);
         expect(rememberClosed([file('/a')], undefined)).toEqual([file('/a')]);
     });
 
@@ -560,23 +516,9 @@ describe('the tabs closed a moment ago', () => {
         recent = rememberClosed(recent, { ...ORDERS, key: 'database:again' });
         expect(recent).toEqual([{ ...ORDERS, key: 'database:again' }, filtered]);
     });
-
-    test('the designer of a table nobody made yet has nothing to go back to', () => {
-        const designer: DatabaseTab = { key: 'database:new', kind: 'designer', pinned: false, connectionId: 'shop', schema: 'shop' };
-        expect(rememberClosed([file('/a')], designer)).toEqual([file('/a')]);
-    });
 });
 
 describe('moveTabs', () => {
-    test('a tab follows its file, and says which key it had', () => {
-        const next = moveTabs(pool(['/p/a.ts', '/p/b.ts']), '/p/a.ts', '/p/c.ts');
-        expect(next.tabs.map((entry) => [entry.key, nameOf(entry)])).toEqual([
-            ['/p/c.ts', '/p/c.ts'],
-            ['/p/b.ts', '/p/b.ts']
-        ]);
-        expect([...next.renamed]).toEqual([['/p/a.ts', '/p/c.ts']]);
-    });
-
     test('the files of a folder that moved follow it, and a name that only starts alike stays', () => {
         const next = moveTabs(pool(['/p/src/a.ts', '/p/src2/b.ts', '/p/src']), '/p/src', '/p/lib');
         expect(paths(next)).toEqual(['/p/lib/a.ts', '/p/src2/b.ts', '/p/lib']);

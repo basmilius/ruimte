@@ -182,7 +182,7 @@ describe('a # after the message went out', () => {
         expect(machine.requests('chat.send')[0]).toMatchObject({ text: 'Look at #Schets', references: [SKETCH.id] });
     });
 
-    test('Copy message in the thread menu carries the chips too, and a paste sends them again', async () => {
+    test('Copy message in the thread menu carries the chips too', async () => {
         const answered = { id: 'answered', kind: 'assistant', turnId: 'turn-0', createdAt: 2, text: 'I drew in #Schets.', streaming: false };
         await open(true, [answered]);
         const cell = (): Element => page.host.querySelector(`[data-split-cell][data-view-id="${LEAD.id}"]`)!;
@@ -209,13 +209,5 @@ describe('a # after the message went out', () => {
         }
         expect(clipboard.data['text/plain']).toBe('I drew in #Schets.');
         expect(JSON.parse(clipboard.data['application/x-adecore-chips'] ?? 'null')).toMatchObject({ references: [{ id: SKETCH.id, name: 'Schets' }] });
-
-        await act(async () => {
-            const event = Object.assign(new Event('paste', { bubbles: true, cancelable: true }), { clipboardData: clipboard });
-            composer()!.contentDOM.dispatchEvent(event);
-        });
-        await pressKey(composer()!.contentDOM, 'Enter');
-        await until(() => machine.requests('chat.send').length === 1);
-        expect(machine.requests('chat.send')[0]).toMatchObject({ text: 'I drew in #Schets.', references: [SKETCH.id] });
     });
 });

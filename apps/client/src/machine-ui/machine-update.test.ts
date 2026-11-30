@@ -18,15 +18,11 @@ function pending(work: number | null, answered = false): BackgroundServiceState 
 }
 
 describe('machineUpdatePrompt', () => {
-    test('says how much a restart ends', () => {
+    test('says how much a restart ends, and still asks when the machine cannot say what runs', () => {
         expect(machineUpdatePrompt(pending(3), BRIDGE)).toEqual({
             title: 'Ruimte was updated',
             description: 'Restart this machine now? This ends 3 running terminals and agents.'
         });
-        expect(machineUpdatePrompt(pending(1), BRIDGE)?.description).toBe('Restart this machine now? This ends 1 running terminal or agent.');
-    });
-
-    test('still asks when the machine cannot say what runs', () => {
         expect(machineUpdatePrompt(pending(null), BRIDGE)?.description).toBe('Restart this machine now? This ends the terminals and agents running on it.');
     });
 
@@ -56,17 +52,14 @@ describe('the question asked again', () => {
         useMachineUpdateAgain.setState({ again: null });
     });
 
-    test('asks once answered, with the count of now rather than the one from the start', () => {
+    test('asks once answered, with the count of now rather than the one from the start, and not once the restart is no longer pending', () => {
+        expect(machineUpdatePrompt(STATE, BRIDGE, { work: 1 })).toBeNull();
         expect(machineUpdatePrompt(pending(2, true), BRIDGE, { work: 5 })?.description).toBe(
             'Restart this machine now? This ends 5 running terminals and agents.'
         );
         expect(machineUpdatePrompt(pending(2, true), BRIDGE, { work: null })?.description).toBe(
             'Restart this machine now? This ends the terminals and agents running on it.'
         );
-    });
-
-    test('asks nothing once the restart is no longer pending', () => {
-        expect(machineUpdatePrompt(STATE, BRIDGE, { work: 1 })).toBeNull();
     });
 
     test('counts what runs on the machine when it is asked', async () => {

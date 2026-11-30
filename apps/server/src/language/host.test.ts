@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { chmod, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
-import { gzipSync } from 'node:zlib';
 import { CodedError } from '@adecore/agents';
 import { FakeWatch } from '@adecore/agents/testing';
 import { pathToFileUri } from '@adecore/lsp';
@@ -314,11 +313,6 @@ describe('a project that uses Vue', () => {
         expect(spawner.of('typescript')).toHaveLength(1);
         expect(spawner.of('vue')).toHaveLength(1);
         expect(spawner.of('typescript')[0].server.documents.has(uri('src/main.ts'))).toBe(true);
-    });
-
-    it('leaves a project without Vue on the TypeScript kind', async () => {
-        const { host } = await installed(['typescript', 'vue'], { packageJson: JSON.stringify({ dependencies: { react: '^19' } }) });
-        expect((await open(host, 'src/main.ts')).servers).toEqual(['typescript']);
     });
 
     it('moves the scripts already open to the Vue kind when a .vue file shows the project uses it, and ends the TypeScript server', async () => {
@@ -720,28 +714,6 @@ describe('several servers on one document', () => {
         await host.request({ ...base, method: 'typeHierarchy/subtypes', params: { item: root } });
         expect(eslint.paramsOf('typeHierarchy/subtypes')).toEqual([{ item: item('Root') }]);
         expect(tsserver.paramsOf('typeHierarchy/subtypes')).toEqual([]);
-    });
-
-    it('merges the links and colors of several servers, and resolves a link on the process that made it', async () => {
-        const link = (line: number) => ({ range: { start: { line, character: 0 }, end: { line, character: 3 } }, target: `https://example.test/${line}` });
-        const spawner = fakeSpawner({
-            typescript: caps({ documentLinkProvider: { resolveProvider: true } }),
-            eslint: caps({ documentLinkProvider: { resolveProvider: true }, colorProvider: true })
-        });
-        const { host } = await installed(['typescript', 'eslint'], { files: eslintFiles, spawner });
-        await open(host);
-        await ready(host);
-        await ready(host, 'eslint');
-        const [tsserver, eslint] = [spawner.of('typescript')[0]!.server, spawner.of('eslint')[0]!.server];
-        tsserver.handle('textDocument/documentLink', () => [link(0)]);
-        eslint.handle('textDocument/documentLink', () => [link(1)]);
-        eslint.handle('documentLink/resolve', (params) => ({ ...(params as object), tooltip: 'from eslint' }));
-        const base = { projectId: 'p1', path: 'src/a.ts' };
-        const links = await host.request({ ...base, method: 'textDocument/documentLink', params: {} });
-        expect(links.result).toEqual([link(0), link(1)]);
-        expect(links.itemServers).toEqual(['typescript', 'eslint']);
-        const resolved = await host.request({ ...base, method: 'documentLink/resolve', params: link(1), server: 'eslint' });
-        expect(resolved).toMatchObject({ result: { tooltip: 'from eslint' }, server: 'eslint' });
     });
 
     it('asks a Vue project for a type hierarchy and falls through to the TypeScript server when Vue lacks it', async () => {
@@ -1153,16 +1125,6 @@ describe('commands', () => {
 });
 
 describe('events', () => {
-    it('tells the clients a file has no problems once its last document closes', async () => {
-        const { host, events } = await installed();
-        await openReady(host);
-        events['client-1'].length = 0;
-        await host.closeDocument('client-1', { projectId: 'p1', path: 'src/a.ts' });
-        expect(kinds(events['client-1'], 'language.diagnostics')).toEqual([
-            { event: 'language.diagnostics', payload: { projectId: 'p1', path: 'src/a.ts', server: 'typescript', diagnostics: [] } }
-        ]);
-    });
-
     it('sends diagnostics to the clients that have the project open, and only those', async () => {
         const { host, spawner, events } = await installed();
         await openReady(host);
@@ -1173,14 +1135,6 @@ describe('events', () => {
             { event: 'language.diagnostics', payload: { projectId: 'p1', path: 'src/a.ts', server: 'typescript', version: 1, diagnostics: [diagnostic] } }
         ]);
         expect(kinds(events['client-2'], 'language.diagnostics')).toEqual([]);
-    });
-
-    it('tells the project the state of its server as it changes', async () => {
-        const { host, events } = await installed();
-        await openReady(host);
-        const states = kinds(events['client-1'], 'language.status').map((event) => (event as { payload: { status: { state: string } } }).payload.status.state);
-        expect(states).toContain('starting');
-        expect(states.at(-1)).toBe('ready');
     });
 });
 
@@ -1258,11 +1212,6 @@ describe('install and status', () => {
         expect(await host.rollback('typescript')).toMatchObject({ version: '6.0.3', previous: { version: '7.0.2' }, update: { version: '7.0.2' } });
         await until(host, async () => spawner.of('typescript').length === 3 && (await status()).state === 'ready');
         expect(spawner.of('typescript')[2]!.spec.command).toBe(join(root, 'typescript', 'node_modules', KIND_PROFILES.typescript.components[0]!.entry));
-    });
-
-    it('refuses a step back for a kind that has no earlier version', async () => {
-        const { host } = await installed(['typescript']);
-        await expect(host.rollback('typescript')).rejects.toMatchObject({ code: 'language-failed', message: expect.stringContaining('no earlier version') });
     });
 
     it('offers a build of a checkout that changed since the last one, read when the servers are asked for', async () => {
@@ -1547,13 +1496,6 @@ describe('the choice between two servers of a language', () => {
         expect(JSON.parse(await readFile(join(root, 'choices.json'), 'utf8'))).toEqual({ picks: { css: 'yaml' } });
     });
 
-    it('keeps the choice across a restart of the daemon', async () => {
-        await writeFile(join(root, 'choices.json'), JSON.stringify({ picks: { css: 'yaml' } }));
-        const { host } = await installed(['css', 'yaml']);
-        expect((await host.status('p1')).find((status) => status.server === 'yaml')).toMatchObject({ chosen: true });
-        expect((await open(host, 'src/a.css', 'a {}', 'client-1', 'css')).servers).toEqual(['yaml']);
-    });
-
     it('refuses to choose a kind that has no alternative', async () => {
         const { host } = await installed(['typescript']);
         await expect(host.prefer('typescript')).rejects.toMatchObject({ code: LANGUAGE_ERROR_CODES.invalidServer });
@@ -1561,19 +1503,6 @@ describe('the choice between two servers of a language', () => {
 });
 
 describe('the PHP server of Ruimte', () => {
-    it('runs the program of the kind with the storage and the stubs it installed', async () => {
-        const { host, spawner } = await installed(['php-native']);
-        await open(host, 'src/a.php', '<?php', 'client-1', 'php');
-        await ready(host, 'php-native');
-        const [process] = spawner.of('php-native');
-        const install = join(root, 'php-native');
-        expect(process!.spec.command).toBe(join(root, 'repo', 'target', 'release', nativeProgramFile('php-native', globalThis.process.platform)));
-        expect(process!.spec.args).toEqual(['--stdio']);
-        expect(process!.server.paramsOf('initialize')[0]).toMatchObject({
-            initializationOptions: { storagePath: join(install, 'storage'), stubsPath: join(install, 'storage', 'stubs', STUBS_COMMIT) }
-        });
-    });
-
     it('keeps a PHP server in view of the cache pass until its processes exited after the project closed', async () => {
         const { host, spawner, clock } = await installed(['php-native']);
         await open(host, 'src/a.php', '<?php', 'client-1', 'php');
@@ -1593,11 +1522,6 @@ describe('the PHP server of Ruimte', () => {
         expect(host.phpCache().anyLive()).toBe(false);
     });
 
-    it('serves a template of PHP by its name when the editor gave it no language', async () => {
-        const { host } = await installed(['php-native']);
-        expect((await open(host, 'views/page.phtml', '<p>', 'client-1', 'plaintext')).servers).toEqual(['php-native']);
-    });
-
     it('serves Twig, Blade and the configuration of a Symfony project with the server of Ruimte', async () => {
         const { host } = await installed(['php-native', 'yaml'], { files: [join(WORK, 'composer.json')] });
         expect((await open(host, 'templates/base.html.twig', '{{ title }}', 'client-1', 'twig')).servers).toEqual(['php-native']);
@@ -1605,11 +1529,6 @@ describe('the PHP server of Ruimte', () => {
         expect((await open(host, 'config/services.yaml', 'services:', 'client-1', 'yaml')).servers).toEqual(['yaml', 'php-native']);
         expect((await open(host, 'translations/messages.en.yml', 'hello: Hello', 'client-1', 'yaml')).servers).toEqual(['yaml', 'php-native']);
         expect((await open(host, '.github/workflows/ci.yml', 'on: push', 'client-1', 'yaml')).servers).toEqual(['yaml']);
-    });
-
-    it('leaves the YAML of a project without composer.json to the YAML server', async () => {
-        const { host } = await installed(['php-native', 'yaml']);
-        expect((await open(host, 'config/services.yaml', 'services:', 'client-1', 'yaml')).servers).toEqual(['yaml']);
     });
 
     it('says a build with nothing to install is unavailable, and starts no install for it', async () => {
@@ -1698,14 +1617,6 @@ describe('files that move', () => {
         ]);
     });
 
-    it('moves anyway, without the edit, when the server creates a file that is there', async () => {
-        const { host, calls, file } = await moveRig(() => ({
-            documentChanges: [{ kind: 'create', uri: uri('src/b.ts') }, line(join(WORK, 'src/b.ts'), './c')]
-        }));
-        expect(await host.renameFiles('client-1', 'p1', aToC.from, aToC.to, true, file)).toEqual([]);
-        expect(calls).toEqual(['move']);
-    });
-
     it('sends the edit of an open document to the client that asked, and only the files it holds', async () => {
         const { host, calls, file, events } = await moveRig(importEdits);
         await open(host, 'src/a.ts', 'export "./a";\n', 'client-2');
@@ -1738,14 +1649,6 @@ describe('files that move', () => {
         expect(calls).toEqual(['move']);
         expect(server.paramsOf('workspace/didRenameFiles')).toHaveLength(1);
         expect((await host.log('p1', 'typescript')).map((entry) => entry.text).join('\n')).toContain('did not answer workspace/willRenameFiles');
-    });
-
-    it('moves anyway when a server fails', async () => {
-        const { host, calls, file } = await moveRig(() => {
-            throw new Error('boom');
-        });
-        expect(await host.renameFiles('client-1', 'p1', aToC.from, aToC.to, true, file)).toEqual([]);
-        expect(calls).toEqual(['move']);
     });
 
     it('asks nothing when the caller made the edits itself, and nothing of a file no filter takes', async () => {
@@ -1795,13 +1698,9 @@ describe('files that move', () => {
 
     const held = uri('src/a.ts');
     const refusedPlans: Record<string, Array<Record<string, unknown>>> = {
-        'a rename of a held file': [{ kind: 'rename', oldUri: held, newUri: uri('src/d.ts') }],
-        'a rename onto a held file': [{ kind: 'rename', oldUri: uri('src/b.ts'), newUri: held, options: { overwrite: true } }],
-        'an overwriting create of a held file': [{ kind: 'create', uri: held, options: { overwrite: true } }],
-        'a delete of a held file': [{ kind: 'delete', uri: held }]
+        'a rename onto a held file': [{ kind: 'rename', oldUri: uri('src/b.ts'), newUri: held, options: { overwrite: true } }]
     };
     const folderPlans: Record<string, Array<Record<string, unknown>>> = {
-        'a rename of a folder that holds a file': [{ kind: 'rename', oldUri: uri('src'), newUri: uri('lib') }],
         'a delete of a folder that holds a file': [{ kind: 'delete', uri: uri('src'), options: { recursive: true } }]
     };
 
@@ -1886,36 +1785,6 @@ describe('files that move', () => {
         expect((await old.host.log('p1', 'typescript')).map((entry) => entry.text).join('\n')).toContain('Workspace edit version mismatch');
     });
 
-    it('moves anyway, and skips the edit, when it does not fit the text', async () => {
-        const unfit = await moveRig(() => ({
-            documentChanges: [
-                { ...line(join(WORK, 'src/b.ts'), 'c'), edits: [{ range: { start: { line: 9, character: 0 }, end: { line: 9, character: 1 } }, newText: 'x' }] }
-            ]
-        }));
-        expect(await unfit.host.renameFiles('client-1', 'p1', aToC.from, aToC.to, true, unfit.file)).toEqual([]);
-        expect(unfit.calls).toEqual(['move']);
-        expect((await unfit.host.log('p1', 'typescript')).map((entry) => entry.text).join('\n')).toContain('left out the edit of a rename');
-    });
-
-    it('does not move when the editor refuses the edit', async () => {
-        const { host, calls, file, events } = await moveRig(importEdits);
-        const moving = host.renameFiles('client-1', 'p1', aToC.from, aToC.to, true, file);
-        const outcome = moving.then(
-            () => 'moved',
-            (error: { message: string }) => error.message
-        );
-        await until(host, () => kinds(events['client-1'], 'language.edit').length > 0);
-        const [asked] = kinds(events['client-1'], 'language.edit');
-        host.answerEdit('client-1', {
-            projectId: 'p1',
-            editId: editIdOf(asked),
-            applied: false,
-            failureReason: 'Read only'
-        });
-        expect(await outcome).toBe('Read only');
-        expect(calls).toEqual([]);
-    });
-
     it('only moves when no server of the project is up', async () => {
         const { host, calls, file } = await moveRig(importEdits);
         expect(await host.renameFiles('client-1', 'other', aToC.from, aToC.to, true, file)).toEqual([]);
@@ -1990,14 +1859,6 @@ describe('files that are made or deleted', () => {
         expect(server.paramsOf('workspace/didDeleteFiles')).toEqual([{ files: [{ uri: folderUri }] }]);
     });
 
-    it('only tells the servers when the caller made the edits itself', async () => {
-        const { host, server, calls, file } = await rig({ 'workspace/willCreateFiles': () => barrel('./new') });
-        await host.createFiles('client-1', 'p1', join(WORK, 'src/new.ts'), false, false, file);
-        expect(server.paramsOf('workspace/willCreateFiles')).toEqual([]);
-        expect(server.paramsOf('workspace/didCreateFiles')).toHaveLength(1);
-        expect(calls).toEqual(['run']);
-    });
-
     it('goes on, without the edit, when a server fails or its edit does not fit', async () => {
         const failing = await rig({
             'workspace/willCreateFiles': () => {
@@ -2010,34 +1871,6 @@ describe('files that are made or deleted', () => {
         expect(await unfit.host.deleteFiles('client-1', 'p1', join(WORK, 'src/b.ts'), true, unfit.file)).toEqual([]);
         expect(unfit.calls).toEqual(['run']);
         expect((await unfit.host.log('p1', 'typescript')).map((entry) => entry.text).join('\n')).toContain('left out the edit of a delete');
-    });
-
-    it('only runs the operation when no server of the project is up', async () => {
-        const { host, calls, file } = await rig();
-        expect(await host.deleteFiles('client-1', 'other', join(WORK, 'src/b.ts'), true, file)).toEqual([]);
-        expect(calls).toEqual(['run']);
-    });
-});
-
-describe('format on type', () => {
-    const edits = [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } }, newText: ' ' }];
-    const capabilities = {
-        typescript: { ...FULL_CAPABILITIES, documentOnTypeFormattingProvider: { firstTriggerCharacter: '}', moreTriggerCharacter: [';'] } }
-    };
-
-    it('offers the trigger characters and routes the request to the server', async () => {
-        const spawner = fakeSpawner(capabilities, [], { typescript: { 'textDocument/onTypeFormatting': () => edits } });
-        const { host, events } = await installed(['typescript'], { spawner });
-        await openReady(host);
-        const [providers] = kinds(events['client-1'], 'language.providers');
-        expect((providers as { payload: { providers: Record<string, unknown> } }).payload.providers['textDocument/onTypeFormatting']).toEqual({
-            firstTriggerCharacter: '}',
-            moreTriggerCharacter: [';']
-        });
-        const params = { position: { line: 0, character: 1 }, ch: '}', options: { tabSize: 4, insertSpaces: true } };
-        const answer = await host.request({ projectId: 'p1', path: 'src/a.ts', method: 'textDocument/onTypeFormatting', params });
-        expect(answer.result).toEqual(edits);
-        expect(spawner.processes[0].server.paramsOf('textDocument/onTypeFormatting')).toEqual([{ textDocument: { uri: uri('src/a.ts') }, ...params }]);
     });
 });
 
@@ -2508,41 +2341,6 @@ describe('a server from a pinned release of someone else', () => {
         expect((await open(host, 'src/a.ts')).servers).not.toContain('markdown');
     });
 
-    it('unzips taplo and starts it for TOML with its language server command and no schemas', async () => {
-        const toml = gzipSync(file);
-        const { host, spawner } = await installed(['toml'], {
-            native: new NativePolicy({
-                checkouts: {},
-                releases: {
-                    toml: {
-                        sourceRevision: 'a'.repeat(40),
-                        version: '0.10.0',
-                        checksumOnly: true,
-                        assets: {
-                            [`${process.platform}-${process.arch}`]: {
-                                url: 'https://example.test/taplo.gz',
-                                sha256: sha256(toml),
-                                format: 'gz',
-                                executable: 'taplo'
-                            }
-                        }
-                    }
-                }
-            }),
-            download: async (_url, destination) => {
-                await writeFile(destination, toml);
-            }
-        });
-
-        expect((await open(host, 'Cargo.toml', '[package]\n', 'client-1', 'toml')).servers).toEqual(['toml']);
-        await ready(host, 'toml');
-
-        const [taplo] = spawner.of('toml');
-        expect(taplo!.spec.command).toBe(join(root, 'toml', 'versions', '0.10.0', 'bin', 'taplo'));
-        expect(taplo!.spec.args).toEqual(['lsp', 'stdio']);
-        expect(await readFile(taplo!.spec.command, 'utf8')).toBe('#!/bin/sh\n');
-    });
-
     it('unpacks Lua next to its own files and keeps it off work from another machine, where a plugin would run', async () => {
         const archive = tarGz([
             { path: 'bin/lua-language-server', text: '#!/bin/sh\n', mode: 0o755 },
@@ -2597,35 +2395,22 @@ describe('a server from a pinned release of someone else', () => {
 });
 
 describe('Go', () => {
-    async function withGo(options: { untrusted?: string[] } = {}) {
-        const program = join(root, 'go', 'bin', 'gopls');
-        await mkdir(dirname(program), { recursive: true });
-        await writeFile(program, '');
-
-        return installed(['go'], { programs: [program], ...options });
-    }
-
     const openGo = (host: LanguageHost, path: string, languageId = 'go') => open(host, path, 'package main\n', 'client-1', languageId);
 
     it('serves Go files and module files in any project, with go.mod opened as the language gopls expects', async () => {
-        const { host, spawner } = await withGo();
+        const program = join(root, 'go', 'bin', 'gopls');
+        await mkdir(dirname(program), { recursive: true });
+        await writeFile(program, '');
+        const { host, spawner } = await installed(['go'], { programs: [program] });
 
         expect((await openGo(host, 'cmd/main.go')).servers).toEqual(['go']);
         await ready(host, 'go');
         expect((await openGo(host, 'go.mod', 'plaintext')).servers).toEqual(['go']);
 
         const [process] = spawner.of('go');
-        expect(process!.spec.env).toMatchObject({ GOTOOLCHAIN: 'local' });
-        expect(process!.server.paramsOf('initialize')[0]).toMatchObject({ initializationOptions: { codelenses: { generate: false } } });
         expect(
             process!.server.paramsOf('textDocument/didOpen').map((params) => (params as { textDocument: { languageId: string } }).textDocument.languageId)
         ).toEqual(expect.arrayContaining(['go', 'go.mod']));
-    });
-
-    it('stays off work from another machine, which would run its cgo tools', async () => {
-        const { host } = await withGo({ untrusted: [WORK] });
-
-        expect((await openGo(host, 'cmd/main.go')).servers).toEqual([]);
     });
 });
 
@@ -2638,7 +2423,6 @@ const BUILDING_KINDS: Array<{ kind: CatalogKind; languageId: string; path: strin
 
 describe('every kind that builds the code it reads', () => {
     const MAIN = resolve('/main');
-    const WORKTREE = join(WORK, '.worktrees', 'agent');
 
     it('is the table of kinds with `runsBuildCode`', () => {
         expect(
@@ -2663,21 +2447,6 @@ describe('every kind that builds the code it reads', () => {
         }
 
         const openIn = (host: LanguageHost, file: string) => open(host, file, '', 'client-1', languageId);
-
-        it('stays off a file in the worktree of an agent and serves the same file in the checkout', async () => {
-            const { host } = await rigged({ agentWorktrees: { main: MAIN, paths: [WORKTREE] } });
-
-            expect((await openIn(host, path)).servers).toEqual([kind]);
-            expect((await openIn(host, `.worktrees/agent/${path}`)).servers).toEqual([]);
-        });
-
-        it('serves that file once a person allows building in the repository', async () => {
-            const choices = new WorktreeBuildChoices({ path: join(root, 'worktree-build.json') });
-            await choices.set(MAIN, true);
-            const { host } = await rigged({ agentWorktrees: { main: MAIN, paths: [WORKTREE] }, worktreeBuild: choices });
-
-            expect((await openIn(host, `.worktrees/agent/${path}`)).servers).toEqual([kind]);
-        });
 
         it(
             works

@@ -102,33 +102,22 @@ describe('splitContent', () => {
         expect(split.private.overlay).toEqual({ n1: { title: 'Fix the login' }, c1: { resume: 'sess-1', name: 'Refactor auth' } });
     });
 
-    test('a session renaming a shared node leaves the shared file as it was', () => {
-        const named = (title: string) => content([canvas('main', [node('n1', { title, titleSource: 'auto' })])]);
-        const before = splitContent(named('First prompt'), ['main'], 1);
-        const after = splitContent(named('What the CLI called it'), ['main'], 2);
-        expect(after.shared).toEqual(before.shared);
-    });
-
     test('a kind without a name of its own keeps the name a session gave in the shared file', () => {
         const main = { ...canvas('main'), name: 'Named', titleSource: 'auto' } as ProjectView;
         expect(splitContent(content([main]), ['main'], 1).shared.views[0]).toEqual(main);
     });
 
-    test('a folder inside the project travels and one outside it does not', () => {
-        const split = splitContent(content([canvas('main', [node('in', { cwd: './apps/server' }), node('out', { cwd: '/etc' })])]), ['main'], 1);
+    test('a folder inside the project travels, and one outside it or climbing out of it does not', () => {
+        const nodes = [
+            node('in', { cwd: './apps/server' }),
+            node('out', { cwd: '/etc' }),
+            node('up', { cwd: './a/../../etc' }),
+            node('down', { cwd: 'a/../b' })
+        ];
+        const split = splitContent(content([canvas('main', nodes)]), ['main'], 1);
         const shared = split.shared.views[0] as ProjectCanvasView;
-        expect(shared.nodes[0]!.cwd).toBe('./apps/server');
-        expect(shared.nodes[1]!.cwd).toBeUndefined();
-        expect(split.private.overlay.out).toEqual({ cwd: '/etc' });
-        expect(split.private.overlay.in).toBeUndefined();
-    });
-
-    test('a relative folder that climbs out of the project stays behind like an absolute one', () => {
-        const split = splitContent(content([canvas('main', [node('up', { cwd: './a/../../etc' }), node('down', { cwd: 'a/../b' })])]), ['main'], 1);
-        const shared = split.shared.views[0] as ProjectCanvasView;
-        expect(shared.nodes[0]!.cwd).toBeUndefined();
-        expect(split.private.overlay.up).toEqual({ cwd: './a/../../etc' });
-        expect(shared.nodes[1]!.cwd).toBe('a/../b');
+        expect(shared.nodes.map((entry) => entry.cwd)).toEqual(['./apps/server', undefined, undefined, 'a/../b']);
+        expect(split.private.overlay).toEqual({ out: { cwd: '/etc' }, up: { cwd: './a/../../etc' } });
     });
 
     test('a chat view holds its session under its own id, since a view id and a node id are one namespace', () => {
@@ -137,21 +126,17 @@ describe('splitContent', () => {
         expect(split.private.overlay.c1).toEqual({ resume: 'sess-9' });
     });
 
-    test('a file view pointing off the project folder is kept back however it was asked for', () => {
+    test('a file view pointing off the project folder or climbing out of it is kept back however it was asked for', () => {
         const outside: ProjectView = { kind: 'file', id: 'f1', name: 'notes', path: '/home/bas/notes.md' };
         const inside: ProjectView = { kind: 'file', id: 'f2', name: 'readme', path: 'README.md' };
+        const climbing: ProjectView = { kind: 'file', id: 'f3', name: 'notes', path: '../x' };
         expect(viewShareRefusal(outside)).toBe('path-outside-project');
-        expect(canShareView(inside)).toBe(true);
-        const split = splitContent(content([outside, inside]), ['f1', 'f2'], 1);
-        expect(split.shared.views.map((view) => view.id)).toEqual(['f2']);
-        expect(split.private.views.map((view) => view.id)).toEqual(['f1']);
-    });
-
-    test('a file view that climbs out of the project folder is kept back like an absolute one', () => {
-        const climbing: ProjectView = { kind: 'file', id: 'f1', name: 'notes', path: '../x' };
         expect(viewShareRefusal(climbing)).toBe('path-outside-project');
+        expect(canShareView(inside)).toBe(true);
         expect(canShareView({ ...climbing, path: 'docs/../README.md' })).toBe(true);
-        expect(splitContent(content([climbing]), ['f1'], 1).shared.views).toEqual([]);
+        const split = splitContent(content([outside, inside, climbing]), ['f1', 'f2', 'f3'], 1);
+        expect(split.shared.views.map((view) => view.id)).toEqual(['f2']);
+        expect(split.private.views.map((view) => view.id)).toEqual(['f1', 'f3']);
     });
 
     test('a design whose folder is off the project folder is kept back, and one inside it travels with its chat', () => {
@@ -280,16 +265,10 @@ describe('splitContent', () => {
         expect(flagged.private.flags).toEqual({ main: 'red', n1: 'blue', mine: 'green' });
     });
 
-    test('a flag whose view or node is gone goes with it, and no flags leave no key behind', () => {
-        const split = splitContent({ ...content([canvas('main', [node('n1')])]), flags: { n1: 'red', gone: 'blue' } }, [], 1);
-        expect(split.private.flags).toEqual({ n1: 'red' });
+    test('a flag whose view or node is gone goes with it, a color this version does not know stays, and no flags leave no key behind', () => {
+        const split = splitContent({ ...content([canvas('main', [node('n1')])]), flags: { n1: 'red', main: 'ultraviolet', gone: 'blue' } }, [], 1);
+        expect(split.private.flags).toEqual({ n1: 'red', main: 'ultraviolet' });
         expect('flags' in splitContent({ ...content([canvas('main')]), flags: { gone: 'blue' } }, [], 1).private).toBe(false);
-        expect('flags' in splitContent(content([canvas('main')]), [], 1).private).toBe(false);
-    });
-
-    test('a color this version does not know is kept for the Ruimte that wrote it', () => {
-        const split = splitContent({ ...content([canvas('main')]), flags: { main: 'ultraviolet' } }, [], 1);
-        expect(split.private.flags).toEqual({ main: 'ultraviolet' });
     });
 
     test('the SQL choices stay in the private file, since they name connections, and none leave no key behind', () => {
@@ -307,11 +286,6 @@ describe('splitContent', () => {
         expect(JSON.stringify(split.shared)).not.toContain('client');
         expect(mergeFiles(null, split.private, fallback).content.accounts).toEqual(accounts);
         expect('accounts' in splitContent({ ...content([canvas('main')]), accounts: {} }, [], 1).private).toBe(false);
-    });
-
-    test('an id in the list that names no view of this project is ignored', () => {
-        const split = splitContent(content([canvas('main')]), ['main', 'ghost'], 1);
-        expect(split.shared.views.map((view) => view.id)).toEqual(['main']);
     });
 });
 
@@ -346,8 +320,12 @@ describe('the machine a node runs on', () => {
 });
 
 describe('mergeFiles', () => {
-    test('what the split took apart comes back the same, overlay and order included', () => {
-        const before = content([canvas('main', [node('n1', { resume: 'sess-1', cwd: '/etc' })]), chatView('c1', { resume: 'sess-2' }), canvas('own')]);
+    test('what the split took apart comes back the same, overlay, order, flags and SQL choices included', () => {
+        const before = {
+            ...content([canvas('main', [node('n1', { resume: 'sess-1', cwd: '/etc' })]), chatView('c1', { resume: 'sess-2' }), canvas('own')]),
+            flags: { main: 'red', n1: 'blue', c1: 'green' },
+            sql: { files: { 'a.sql': { connectionId: null } } }
+        };
         const split = splitContent(before, ['main', 'c1'], 3);
         expect(mergeFiles(split.shared, split.private, fallback)).toEqual({ content: before, shared: ['main', 'c1'], overlayFields: [] });
     });
@@ -368,18 +346,6 @@ describe('mergeFiles', () => {
         ]);
         const merged = mergeFiles(shared, { ...EMPTY_PRIVATE_FILE, overlay: { n1: { title: 'Mine' }, c1: { name: 'Also mine' } } }, fallback);
         expect(merged.content.views).toEqual(shared.views);
-    });
-
-    test('the flags come back over both files', () => {
-        const before = { ...content([canvas('main', [node('n1')]), chatView('c1')]), flags: { main: 'red', n1: 'blue', c1: 'green' } };
-        const split = splitContent(before, ['main'], 2);
-        expect(mergeFiles(split.shared, split.private, fallback).content).toEqual(before);
-    });
-
-    test('the SQL choices come back from the private file', () => {
-        const before = { ...content([canvas('main')]), sql: { files: { 'a.sql': { connectionId: null } } } };
-        const split = splitContent(before, [], 2);
-        expect(mergeFiles(split.shared, split.private, fallback).content).toEqual(before);
     });
 
     test('a shared view the private file never heard of falls in behind the one before it', () => {
@@ -575,11 +541,6 @@ describe('an artifact view', () => {
         expect(JSON.stringify(split.shared)).not.toContain('art-1');
     });
 
-    test('its node keeps the reference on the way in from the file', () => {
-        const parsed = parsedSharedFile([view]);
-        expect(parsed.views[0]).toEqual(view);
-    });
-
     test('comes back unchanged through a Ruimte that does not know the kind', () => {
         const older = { kind: 'unknown', id: 'view-out', name: 'Morning summary', raw: view };
         const split = splitContent(content([canvas('main'), older as never]), ['main'], 2);
@@ -603,12 +564,6 @@ describe('a routine node', () => {
         const split = splitContent(content([canvas('main', [older as never])]), ['main'], 2);
         expect(storedViewsOf(split.shared.views)).toEqual([canvas('main', [frame as never])]);
         expect(split.private.overlay).toEqual({});
-    });
-
-    test('in a private canvas stays in the private file whole', () => {
-        const split = splitContent(content([canvas('main', [frame as never])]), [], 1);
-        expect(split.shared.views).toEqual([]);
-        expect(storedViewsOf(split.private.views)).toEqual([canvas('main', [frame as never])]);
     });
 });
 

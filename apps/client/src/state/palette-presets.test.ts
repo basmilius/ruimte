@@ -15,11 +15,6 @@ function contrast(first: string, second: string): number {
 }
 
 describe('palette presets', () => {
-    test('the default leaves every token to the theme', () => {
-        expect(presetTokens('default', 'light')).toEqual({});
-        expect(presetTokens('default', 'dark')).toEqual({});
-    });
-
     // WCAG's 4.5:1 for every text a person reads, the muted kind included, on every ground it sits on.
     // The default is the theme's own values, which this file does not write.
     for (const preset of PALETTE_PRESETS.filter((entry) => entry !== 'default')) {

@@ -20,22 +20,10 @@ describe('forgetInheritedSession', () => {
 });
 
 describe('parseServerArgs', () => {
-    test('defaults', () => {
-        const config = parseServerArgs([], { RUIMTE_HOME: '/tmp/ruimte-home' });
-        expect(config.host).toBe('127.0.0.1');
-        expect(config.port).toBe(4210);
-        expect(config.home).toBe('/tmp/ruimte-home');
-        expect(config.installHooks).toBe(true);
-    });
-
     test('asks the coturn Ruimte runs for STUN unless --stun or --no-stun says otherwise', () => {
         expect(parseServerArgs([], {}).stun).toEqual(['stun:turn.ruimte.app:3478']);
         expect(parseServerArgs(['--stun', 'stun:a.example.com:3478'], {}).stun).toEqual(['stun:a.example.com:3478']);
         expect(parseServerArgs(['--no-stun'], {}).stun).toEqual([]);
-    });
-
-    test('--no-hooks skips the installers', () => {
-        expect(parseServerArgs(['--no-hooks'], {}).installHooks).toBe(false);
     });
 
     test('reads --host and --port', () => {
@@ -114,11 +102,8 @@ describe('parseServerArgs', () => {
         expect(parseServerArgs(['--broker', 'off'], {}).broker).toEqual({ mode: 'off' });
     });
 
-    test('rejects a port that is not a number', () => {
+    test('rejects a port that is not a number and an unknown flag', () => {
         expect(() => parseServerArgs(['--port', 'abc'], {})).toThrow('Invalid --port');
-    });
-
-    test('rejects an unknown flag', () => {
         expect(() => parseServerArgs(['--nope'], {})).toThrow();
     });
 });

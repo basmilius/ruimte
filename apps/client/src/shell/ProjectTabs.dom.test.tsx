@@ -227,7 +227,7 @@ async function openTabMenu(key: string): Promise<void> {
 }
 
 describe('pinning a project tab', () => {
-    test('a pinned tab moves to the front, keeps its name, loses its close button, and is kept in the address of the window', async () => {
+    test('a pinned tab moves to the front, keeps its name, loses its close button and is kept in the address of the window, until Unpin tab', async () => {
         expect(tabOrder()).toEqual([BEHIND, SHOWN]);
         await openTabMenu(SHOWN);
         await clickOn(menuItem('Pin tab'));
@@ -236,12 +236,7 @@ describe('pinning a project tab', () => {
         expect(tab(SHOWN)!.querySelector('button')).toBeNull();
         expect(tab(SHOWN)!.textContent).toContain('Atlas');
         expect(new URLSearchParams(location.search).get('state')).toBe(JSON.stringify({ tabs: [SHOWN, BEHIND], pinned: [SHOWN] }));
-    });
 
-    test('Unpin tab gives a tab its close button back', async () => {
-        await openTabMenu(SHOWN);
-        await clickOn(menuItem('Pin tab'));
-        await until(() => tab(SHOWN)?.hasAttribute('data-pinned') === true);
         await openTabMenu(SHOWN);
         await clickOn(menuItem('Unpin tab'));
         await until(() => tab(SHOWN)?.hasAttribute('data-pinned') === false);
@@ -261,12 +256,13 @@ function insertion(): HTMLElement | null {
     return page.host.querySelector<HTMLElement>('[data-tab-insertion]');
 }
 
-/* A press and its release on a tab; true when the press was kept from starting a text selection. */
-async function pressTab(element: HTMLElement, init: MouseEventInit): Promise<boolean> {
-    const down = new MouseEvent('mousedown', { ...init, bubbles: true, cancelable: true });
+/* A shift-click on a tab; true when the press was kept from starting a text selection. */
+async function shiftClick(element: HTMLElement): Promise<boolean> {
+    const init: MouseEventInit = { button: 0, shiftKey: true, bubbles: true, cancelable: true };
+    const down = new MouseEvent('mousedown', init);
     await act(async () => {
         element.dispatchEvent(down);
-        element.dispatchEvent(new MouseEvent(init.button === 1 ? 'auxclick' : 'click', { ...init, bubbles: true, cancelable: true }));
+        element.dispatchEvent(new MouseEvent('click', init));
     });
     return down.defaultPrevented;
 }
@@ -275,25 +271,21 @@ function closeQuestion(name: string): HTMLElement | null {
     return [...document.querySelectorAll<HTMLElement>('[role="dialog"]')].find((dialog) => dialog.textContent?.includes(`Close ${name}?`)) ?? null;
 }
 
-const CLOSING_PRESSES: Array<[string, MouseEventInit]> = [
-    ['a shift-click', { button: 0, shiftKey: true }],
-    ['a middle click', { button: 1 }]
-];
-
+/* A middle click and a pinned tab's close button are ADE CORE's; the shift-click is this strip's own. */
 describe('closing a project tab without its close button', () => {
-    test.each(CLOSING_PRESSES)('%s on a tab in the back asks to close it and leaves the shown project selected', async (_name, init) => {
-        expect(await pressTab(tab(BEHIND)!, init)).toBe(true);
+    test('a shift-click on a tab in the back asks to close it and leaves the shown project selected', async () => {
+        expect(await shiftClick(tab(BEHIND)!)).toBe(true);
         await until(() => closeQuestion('Borealis') !== null);
         expect(machine.requests('project.closing')).toEqual([{ projectId: 'project-borealis' }]);
         expect(tab(SHOWN)!.getAttribute('aria-selected')).toBe('true');
         expect(machine.requests('project.open')).toHaveLength(1);
     });
 
-    test.each(CLOSING_PRESSES)('%s leaves a pinned tab open', async (_name, init) => {
+    test('a shift-click leaves a pinned tab open', async () => {
         await openTabMenu(BEHIND);
         await clickOn(menuItem('Pin tab'));
         await until(() => tab(BEHIND)?.hasAttribute('data-pinned') === true);
-        await pressTab(tab(BEHIND)!, init);
+        await shiftClick(tab(BEHIND)!);
         expect(machine.requests('project.closing')).toEqual([]);
         expect(closeQuestion('Borealis')).toBeNull();
     });
@@ -322,24 +314,6 @@ describe('reordering project tabs', () => {
         expect(insertion()).toBeNull();
         expect(tabOrder()).toEqual([SHOWN, BEHIND]);
         expect(new URLSearchParams(location.search).get('state')).toBe(JSON.stringify([SHOWN, BEHIND]));
-    });
-
-    test('a cancelled drag leaves the order as it was', async () => {
-        layOut();
-        const element = tab(BEHIND)!;
-        const at = (type: string, x: number) => pointer(type, x, 10);
-        await act(async () => {
-            element.dispatchEvent(at('pointerdown', 50));
-        });
-        await act(async () => {
-            element.dispatchEvent(at('pointermove', 180));
-        });
-        expect(insertion()).not.toBeNull();
-        await act(async () => {
-            element.dispatchEvent(at('pointercancel', 180));
-        });
-        expect(insertion()).toBeNull();
-        expect(tabOrder()).toEqual([BEHIND, SHOWN]);
     });
 
     test('the tab menu moves a tab one place, and offers no move past the end', async () => {

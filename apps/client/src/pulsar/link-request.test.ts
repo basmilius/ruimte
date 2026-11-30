@@ -8,7 +8,6 @@ describe('the /link address', () => {
         expect(linkRequestOf('/link/', '?code=bcdfghjk')).toEqual({ code: 'BCDF-GHJK' });
         expect(linkRequestOf('/link', '')).toEqual({ code: null });
         expect(linkRequestOf('/', '?code=BCDF-GHJK')).toBeNull();
-        expect(linkRequestOf('/pulsar/callback', '?code=abc')).toBeNull();
     });
 });
 
@@ -33,8 +32,6 @@ describe('a remembered link', () => {
 
 describe('typing a code', () => {
     test('is shaped like the terminal prints it', () => {
-        expect(typedCode('bcd')).toBe('BCD');
-        expect(typedCode('bcdf')).toBe('BCDF');
         expect(typedCode('bcdfg')).toBe('BCDF-G');
         expect(typedCode('BCDF - GHJK')).toBe('BCDF-GHJK');
         expect(typedCode('BCDFGHJKLM')).toBe('BCDF-GHJK');

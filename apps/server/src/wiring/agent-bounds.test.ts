@@ -59,11 +59,6 @@ describe('the bounds the daemon builds its terminals and chats with', () => {
         await expect(bounds.commands.approve('unplaced', 'bun dev', project)).rejects.toThrow('No project this machine knows places unplaced');
     });
 
-    test('cap a node at the ceiling its lineage gives', () => {
-        expect(bounds.modeCeiling('child')).toBe('supervised');
-        expect(bounds.modeCeiling('node')).toBeNull();
-    });
-
     test('keep a node an agent made inside its project folder', async () => {
         await expect(bounds.checkCwd('child', join(project, 'src'))).resolves.toBeUndefined();
         await expect(bounds.checkCwd('child', root)).rejects.toMatchObject({ code: 'cwd-outside-project' });

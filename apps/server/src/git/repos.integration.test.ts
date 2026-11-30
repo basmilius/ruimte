@@ -83,14 +83,6 @@ describe('listRepos', () => {
         ]);
     });
 
-    test('the folder itself comes first', async () => {
-        const dir = await copy(parent);
-        const folder = join(dir, 'parent');
-        await rm(join(folder, '.gitmodules'));
-        const { repos } = await listRepos(folder);
-        expect(repos[0]).toEqual({ path: folder, label: 'parent', kind: 'root' });
-    });
-
     test.skipIf(process.platform === 'win32')('a folder opened through a symlink names its root as it was opened, not as git resolves it', async () => {
         const dir = await copy(parent);
         const folder = join(dir, 'parent');

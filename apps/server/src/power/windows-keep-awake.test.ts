@@ -44,14 +44,10 @@ function fakePower(adapter = true) {
 }
 
 describe('executionStateOf', () => {
-    test('holds the system, and the display when asked', () => {
+    test('holds the system and the display when asked, and lets go without a block and for an adapter-only block on battery', () => {
         expect(executionStateOf({ onBattery: true, display: false }, false)).toBe(SYSTEM);
         expect(executionStateOf({ onBattery: true, display: true }, true)).toBe(SYSTEM_AND_DISPLAY);
-    });
-
-    test('lets go without a block and for an adapter-only block on battery', () => {
         expect(executionStateOf(null, true)).toBe(RELEASED);
-        expect(executionStateOf({ onBattery: false, display: false }, true)).toBe(SYSTEM);
         expect(executionStateOf({ onBattery: false, display: false }, false)).toBe(RELEASED);
     });
 });

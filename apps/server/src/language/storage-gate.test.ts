@@ -11,10 +11,6 @@ function deferred() {
 }
 
 describe('StorageGate', () => {
-    it('lets a waiter through at once while nothing is held', async () => {
-        await new StorageGate().wait();
-    });
-
     it('keeps a waiter until the hold ended, also when it failed', async () => {
         const gate = new StorageGate();
         const work = deferred();

@@ -154,9 +154,13 @@ describe('ActiveTransport', () => {
         expect(await answer).toEqual({ time: 7 });
     });
 
-    test('without a socket a request says so instead of hanging', async () => {
-        const { transport } = setup();
+    test('without a socket, or on one the pool dropped, a request says so instead of hanging', async () => {
+        const { pool, transport } = setup();
         await expect(transport.request('server.ping', {})).rejects.toMatchObject({ code: 'not-connected' });
+        expect(transport.status).toBe('closed');
+        pool.hold(endpoint('a'));
+        pool.drop('a');
+        await expect(transport.request('server.ping', {})).rejects.toBeInstanceOf(TransportError);
         expect(transport.status).toBe('closed');
     });
 
@@ -165,10 +169,14 @@ describe('ActiveTransport', () => {
         pool.hold(endpoint('a'));
         pool.hold(endpoint('b'));
         const seen: string[] = [];
-        transport.on('session.output', (payload) => seen.push(payload.sessionId));
+        const off = transport.on('session.output', (payload) => seen.push(payload.sessionId));
 
         socketOf('a').emit('session.output', output('on-a'));
         activate('b');
+        socketOf('a').emit('session.output', output('on-a'));
+        socketOf('b').emit('session.output', output('on-b'));
+        // Once unsubscribed it is off every socket.
+        off();
         socketOf('a').emit('session.output', output('on-a'));
         socketOf('b').emit('session.output', output('on-b'));
 
@@ -190,21 +198,6 @@ describe('ActiveTransport', () => {
         socketOf('b').emitBrowserFrame('on-b');
 
         expect(seen).toEqual(['on-a', 'on-b']);
-    });
-
-    test('a handler that unsubscribes is off every socket', () => {
-        const { pool, transport, socketOf, activate } = setup();
-        pool.hold(endpoint('a'));
-        pool.hold(endpoint('b'));
-        const seen: string[] = [];
-        const off = transport.on('session.output', (payload) => seen.push(payload.sessionId));
-        activate('b');
-        off();
-
-        socketOf('a').emit('session.output', output('on-a'));
-        socketOf('b').emit('session.output', output('on-b'));
-
-        expect(seen).toEqual([]);
     });
 
     test('the status follows the active machine, and a switch is news even between two open sockets', () => {
@@ -245,16 +238,6 @@ describe('ActiveTransport', () => {
         expect(transport.status).toBe('open');
         void transport.request('server.ping', {});
         expect(socketOf('a').pending).toHaveLength(1);
-    });
-
-    test('a request on a socket the pool dropped is refused', async () => {
-        const { pool, transport } = setup();
-        pool.hold(endpoint('a'));
-        pool.drop('a');
-
-        const failure = await transport.request('server.ping', {}).catch((e: unknown) => e);
-        expect(failure).toBeInstanceOf(TransportError);
-        expect(transport.status).toBe('closed');
     });
 
     test('a list asked while the same one is on its way rides on it, and one asked after the answer goes out', async () => {

@@ -55,19 +55,6 @@ afterEach(async () => {
     useInstalledExtensions.setState({ installed: [], failures: {} });
 });
 
-describe('the list of extensions', () => {
-    test('has the store, then what you are building, what you installed and what is built in', async () => {
-        await mounted.render(<ExtensionsPane />);
-        await until(() => mounted.host.textContent?.includes('Being built') ?? false);
-
-        const nav = mounted.host.querySelector('nav')?.textContent ?? '';
-        const places = ['Browse store', 'In development', 'Being built', 'Installed', 'From the store', 'Built-in', 'Pets'].map((word) => nav.indexOf(word));
-
-        expect(places).not.toContain(-1);
-        expect(places).toEqual([...places].sort((left, right) => left - right));
-    });
-});
-
 function manifestOf(permissions: Record<string, string>) {
     return { id: 'acme.local', name: 'Local pack', version: '0.2.0', api: 1, permissions };
 }

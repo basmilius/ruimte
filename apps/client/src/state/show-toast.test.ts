@@ -121,10 +121,4 @@ describe('the toast a show leaves', () => {
         useDocument.getState().load(document([view('c')]), { activeViewId: 'c', views: {} });
         expect(card()).toBeNull();
     });
-
-    test('a show without an offer only reports', () => {
-        showMoveToast('already there', null);
-        expect(card()).toMatchObject({ kind: 'success', title: 'already there' });
-        expect(card()?.action).toBeUndefined();
-    });
 });

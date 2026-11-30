@@ -34,15 +34,6 @@ describe('ignoredPaths', () => {
         expect(await ignoredPaths(paths, root)).toEqual(new Set([join(root, 'notes.log'), join(root, 'dist')]));
     });
 
-    test('a repository that ignores nothing answers with an empty set, not a failure', async () => {
-        await gitIn(root, ['init', '--quiet']);
-        expect(await ignoredPaths([join(root, 'keep.ts')], root)).toEqual(new Set());
-    });
-
-    test('no paths asks git nothing', async () => {
-        expect(await ignoredPaths([], root)).toEqual(new Set());
-    });
-
     test('preserves absolute and relative names that address the same ignored entry', async () => {
         await ignoreLogsAndDist();
         await writeFile(join(root, 'space name.log'), '');

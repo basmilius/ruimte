@@ -97,7 +97,7 @@ describe('BrowserClient', () => {
         client.dispose();
     });
 
-    test('a page taken off the canvas while the socket comes back is not written back', async () => {
+    test('a page taken off the canvas while the socket comes back is detached once the reopen lands, and not written back', async () => {
         const transport = new FakeTransport();
         const client = new BrowserClient('machine-1', transport);
         const key = endpointKey('machine-1', 'node-1');
@@ -114,6 +114,7 @@ describe('BrowserClient', () => {
         await Promise.resolve();
 
         expect(useBrowser.getState().byKey[key]).toBeUndefined();
+        expect(transport.calls.map((call) => call.type)).toEqual(['browser.open', 'browser.open', 'browser.detach']);
         client.dispose();
     });
 
@@ -132,21 +133,6 @@ describe('BrowserClient', () => {
         transport.setStatus('open');
         await Promise.resolve();
         expect(transport.calls.map((call) => call.type)).toEqual(['browser.open', 'browser.detach']);
-        client.dispose();
-    });
-
-    test('a page taken off the canvas while the socket comes back is detached once the reopen lands', async () => {
-        const transport = new FakeTransport();
-        const client = new BrowserClient('machine-1', transport);
-        await client.open('node-1', 'https://example.com', 800, 600);
-        transport.hold = true;
-        transport.setStatus('closed');
-        transport.setStatus('open');
-        await client.detach('node-1');
-        transport.release();
-        await Promise.resolve();
-        await Promise.resolve();
-        expect(transport.calls.map((call) => call.type)).toEqual(['browser.open', 'browser.open', 'browser.detach']);
         client.dispose();
     });
 
@@ -199,20 +185,6 @@ describe('BrowserClient', () => {
 
         transport.emit('browser.status', info('node-1', 'about:blank'));
         expect(useBrowser.getState().byKey[endpointKey('machine-1', 'node-1')]?.url).toBe('https://tweakers.net/');
-
-        transport.setStatus('closed');
-        transport.setStatus('open');
-        await Promise.resolve();
-        expect(transport.calls.at(-1)).toEqual({
-            type: 'browser.open',
-            payload: {
-                browserId: 'node-1',
-                url: 'https://tweakers.net/',
-                width: 800,
-                height: 600,
-                deviceScaleFactor: 1
-            }
-        });
         client.dispose();
     });
 

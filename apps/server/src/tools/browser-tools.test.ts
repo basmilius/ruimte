@@ -53,22 +53,20 @@ describe('browser', () => {
         expect((await fx.nodeOnDisk('page-blank'))?.url).toBe('https://example.com/start');
     });
 
-    test('reload hard asks past the cache, and the plain one does not', async () => {
+    test('history sends its action to the page, and only a hard reload asks past the cache', async () => {
         const id = await ownPage();
         await fx.invoke('browser_history', { action: 'reload', id, hard: true });
         await fx.invoke('browser_history', { action: 'reload', id });
-        expect(fx.driven.map((call) => call.action)).toEqual([
-            { kind: 'reload', ignoreCache: true },
-            { kind: 'reload', ignoreCache: false }
-        ]);
-    });
-
-    test('back, forward and stop are the page words they say they are', async () => {
-        const id = await ownPage();
         await fx.invoke('browser_history', { action: 'back', id });
         await fx.invoke('browser_history', { action: 'forward', id });
         await fx.invoke('browser_history', { action: 'stop', id });
-        expect(fx.driven.map((call) => call.action.kind)).toEqual(['back', 'forward', 'stop']);
+        expect(fx.driven.map((call) => call.action)).toEqual([
+            { kind: 'reload', ignoreCache: true },
+            { kind: 'reload', ignoreCache: false },
+            { kind: 'back' },
+            { kind: 'forward' },
+            { kind: 'stop' }
+        ]);
     });
 
     test('nobody with the page on screen is an answer and not a failure', async () => {

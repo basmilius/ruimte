@@ -29,27 +29,13 @@ afterEach(async () => {
 });
 
 describe('the break reminder toast', () => {
-    test('says how long the work went on and offers Take a break and Later', async () => {
+    test('says how long the work went on, offers Later, and Take a break closes it and ends the stretch', async () => {
         stop = startBreakReminder({ idleState: async () => 'active', focused: () => true, now: () => NOW });
         await until(() => everything().includes('Time for a break?'));
         expect(everything()).toContain('You have worked 55 min without a break.');
-        expect(buttonWithText('Take a break')).not.toBeNull();
         expect(buttonWithText('Later')).not.toBeNull();
-    });
-
-    test('Take a break closes it and ends the stretch', async () => {
-        stop = startBreakReminder({ idleState: async () => 'active', focused: () => true, now: () => NOW });
-        await until(() => buttonWithText('Take a break') !== null);
         await clickOn(buttonWithText('Take a break'));
         await until(() => !everything().includes('Time for a break?'));
         expect(localStorage.getItem('ruimte.break-reminder')).toBeNull();
-    });
-
-    test('Later closes it and keeps the stretch going', async () => {
-        stop = startBreakReminder({ idleState: async () => 'active', focused: () => true, now: () => NOW });
-        await until(() => buttonWithText('Later') !== null);
-        await clickOn(buttonWithText('Later'));
-        await until(() => !everything().includes('Time for a break?'));
-        expect(JSON.parse(localStorage.getItem('ruimte.break-reminder') ?? '{}')).toMatchObject({ extraMs: 15 * 60_000, stage: 'waiting' });
     });
 });

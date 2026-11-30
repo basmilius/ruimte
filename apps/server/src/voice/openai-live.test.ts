@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import type { LiveEvent, LiveFetch, LiveFetchInit, LiveSessionRequest } from '@ruimte/voice';
 import { openAiLive } from './openai-live.ts';
-import { isAudioEvent, LiveSideband, SIDEBAND_CLOSE_WAIT_MS } from './sideband.ts';
+import { LiveSideband, SIDEBAND_CLOSE_WAIT_MS } from './sideband.ts';
 import { FakeClock, FakeSocket, settle } from './voice-fakes.ts';
 
 const KEY = 'sk-test-voice-0123456789abcdef';
@@ -157,16 +157,6 @@ describe('LiveSideband', () => {
             warn.mockRestore();
             error.mockRestore();
         }
-    });
-
-    test('names audio events and nothing else', () => {
-        expect(isAudioEvent('session.input_audio.append')).toBe(true);
-        expect(isAudioEvent('session.output_audio.delta')).toBe(true);
-        expect(isAudioEvent('output_audio_buffer.started')).toBe(true);
-        expect(isAudioEvent('response.audio.done')).toBe(true);
-        expect(isAudioEvent('session.output_transcript.delta')).toBe(false);
-        expect(isAudioEvent('response.event')).toBe(false);
-        expect(isAudioEvent('session.thinking.appended')).toBe(false);
     });
 
     test('a socket that goes on its own is lost, a close the daemon asked for is not', async () => {

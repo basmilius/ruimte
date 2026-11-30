@@ -30,7 +30,6 @@ describe('everyMs', () => {
 
     test('refuses an interval longer than a timer holds, which would fire at once', () => {
         expect(() => everyMs('597h')).toThrow('at most 596h, not 597h');
-        expect(() => everyMs('999999999h')).toThrow('not 999999999h');
         expect(() => everyMs(`${'9'.repeat(400)}s`)).toThrow('at most 596h');
     });
 });

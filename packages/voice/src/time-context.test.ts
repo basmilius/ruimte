@@ -10,18 +10,15 @@ describe('timeContext', () => {
         );
     });
 
-    test('shows a zone this runtime does not know in UTC and says so', () => {
+    test('shows a zone this runtime does not know in UTC and says so, its name cut to what a zone name can be', () => {
         const context = timeContext(NOW, 'Mars/Olympus');
 
         expect(context).toContain('IANA time zone: unknown (Mars/Olympus), shown in UTC.');
         expect(context).toContain('Wednesday, 21 October 2026 at 22:30:00 UTC');
+        expect(timeContext(NOW, 'x'.repeat(200))).toContain(`unknown (${'x'.repeat(64)}), shown in UTC`);
     });
 
     test('names a caller that does not know its zone as unknown', () => {
         expect(timeContext(NOW, null)).toContain('IANA time zone: unknown. UTC time: 2026-10-21T22:30:00.000Z.');
-    });
-
-    test('cuts a zone name that is too long to be one', () => {
-        expect(timeContext(NOW, 'x'.repeat(200))).toContain(`unknown (${'x'.repeat(64)}), shown in UTC`);
     });
 });

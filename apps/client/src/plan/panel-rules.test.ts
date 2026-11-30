@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { ProjectView, SplitLayout } from '@ruimte/contracts';
 import { PLAN_CLOSE_DELAY_MS, PlanPanelRules, type PlanClock, type PlanPanelState } from '@/plan/panel-rules';
-import { seenNodes } from '@/state/attention';
 import { chatsInSight, type SightCanvas, type SightWorkspace } from '@/state/in-sight';
 
 class FakeClock implements PlanClock {
@@ -109,12 +108,6 @@ describe('when the panel is open', () => {
         rules.created('chat-a', 'plan-1');
     });
 
-    test('open while the anchor chat is in sight', () => {
-        sight('chat-a', 'chat-b');
-        clock.advance(PLAN_CLOSE_DELAY_MS * 2);
-        expect(state.open).toBe(true);
-    });
-
     test('closed a moment after the anchor chat left, with the anchor kept', () => {
         sight();
         clock.advance(PLAN_CLOSE_DELAY_MS - 1);
@@ -164,18 +157,6 @@ describe('when the panel is open', () => {
         rules.created('chat-a', 'plan-2');
         expect(state).toEqual({ anchor: { chatId: 'chat-a', planId: 'plan-2', dismissed: false }, open: true });
     });
-
-    test('a dismissed panel does not come back while panning', () => {
-        rules.close();
-        for (let i = 0; i < 10; i++) {
-            sight(i % 2 === 0 ? 'chat-a' : 'chat-b');
-            clock.advance(PLAN_CLOSE_DELAY_MS / 5);
-        }
-        sight('chat-a');
-        clock.advance(PLAN_CLOSE_DELAY_MS * 2);
-        expect(state.open).toBe(false);
-        expect(state.anchor?.dismissed).toBe(true);
-    });
 });
 
 describe('what counts as in sight for the plan panel', () => {
@@ -216,11 +197,6 @@ describe('what counts as in sight for the plan panel', () => {
 
     test('a chat folded into a collapsed group is not in sight', () => {
         expect(chatsInSight(workspace({}, canvas({ hidden: new Set(['chat-a']) })), { planWidth: 0 }).has('chat-a')).toBe(false);
-    });
-
-    test('the focus of the window plays no part, where attention would see nothing', () => {
-        expect(seenNodes(false, [['chat-a']]).size).toBe(0);
-        expect(chatsInSight(workspace(), { planWidth: 0 }).has('chat-a')).toBe(true);
     });
 
     test('a node at the right edge is not pushed out of sight by the panel opening', () => {

@@ -28,13 +28,13 @@ describe('listenForLogin', () => {
 
     test('a login that waits too long, or is cancelled, rejects and closes the port', async () => {
         const slow = await listenForLogin({ timeoutMs: 20 });
-        expect(slow.callback).rejects.toThrow('took too long');
+        await expect(slow.callback).rejects.toThrow('took too long');
         await slow.callback.catch(() => undefined);
         expect(await fetch(slow.redirectUri).catch(() => null)).toBeNull();
 
         const cancelled = await listenForLogin();
         cancelled.cancel();
-        expect(cancelled.callback).rejects.toThrow('cancelled');
+        await expect(cancelled.callback).rejects.toThrow('cancelled');
         await cancelled.callback.catch(() => undefined);
         expect(await fetch(cancelled.redirectUri).catch(() => null)).toBeNull();
     });

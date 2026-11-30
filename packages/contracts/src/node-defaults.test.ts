@@ -58,25 +58,18 @@ describe('groupFrame', () => {
         });
     });
 
-    test('holds every member, wherever they sit', () => {
+    test('holds every member and lands on the grid, whatever the members do, and nothing to hold is no frame', () => {
         const frame = groupFrame([
-            { x: -400, y: 40, w: 200, h: 100 },
-            { x: 600, y: -80, w: 320, h: 240 }
+            { x: -400.3, y: 40, w: 200, h: 100 },
+            { x: 600, y: -80.7, w: 320.5, h: 240 }
         ])!;
         expect(frame.x).toBeLessThan(-400);
         expect(frame.y).toBeLessThan(-80);
         expect(frame.x + frame.w).toBeGreaterThan(920);
         expect(frame.y + frame.h).toBeGreaterThan(160);
-    });
-
-    test('lands on the grid, whatever the members do', () => {
-        const frame = groupFrame([{ x: 3.7, y: -11.2, w: 101.5, h: 99.9 }])!;
         for (const value of [frame.x, frame.y, frame.w, frame.h]) {
             expect(Math.abs(value % CANVAS_GRID)).toBe(0);
         }
-    });
-
-    test('nothing to hold is no frame', () => {
         expect(groupFrame([])).toBeNull();
     });
 });

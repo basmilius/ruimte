@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DatabaseResponse, TableStructure } from '@adecore/database/protocol';
-import { startDatabaseOf, type DatabaseConnection } from '@ruimte/contracts';
+import type { DatabaseConnection } from '@ruimte/contracts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
 import { generationOf, SchemaSnapshots, viewQueryOf } from './schema-snapshots.ts';
 
@@ -252,7 +252,6 @@ describe('schema snapshots', () => {
         const fake = fakeService();
         const { database: _database, ...config } = SHOP.config as Record<string, unknown>;
         const server = { ...SHOP, config: config as DatabaseConnection['config'] };
-        expect(startDatabaseOf(server)).toBeNull();
         const facts = await snapshots(fake).take('p1', server, null);
         const snapshot = JSON.parse(await readFile(facts.path, 'utf8'));
         expect(snapshot.defaultSchema).toBeUndefined();

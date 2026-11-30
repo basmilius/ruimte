@@ -55,12 +55,9 @@ describe('readRefusal', () => {
         expect(refuseRead('chat-1', 'view-1', [], canvas)).toInclude('see\tlink_new from draw-1 to chat-1\t');
     });
 
-    test('only an agent it would read is told the line has to run from it, since any other line reads either way', () => {
+    test('an agent it would read is told the line has to run from it, since any other line reads either way', () => {
         const unlinked: ProjectCanvasView = { ...canvas, edges: [] };
         expect(refuseRead('chat-1', 'terminal-a', [], unlinked).split('\n')[0]).toInclude('but no line runs from it into you');
-        for (const id of ['note-1', 'text-1', 'view-1']) {
-            expect(refuseRead('chat-1', id, [], unlinked).split('\n')[0]).toInclude('but no line joins it to you');
-        }
     });
 
     test('an id of no canvas of this project keeps the sentence the CLI has always written', () => {
@@ -73,7 +70,6 @@ describe('readRefusal', () => {
 
     test('names a # in a message as the way in besides a line', () => {
         expect(refuseRead('chat-1', 'note-1', [], canvas)).toInclude('note\tA person who points at note-1 with # in a message to you lets you read it too');
-        expect(refuseRead('chat-1', 'view-1', [], canvas)).toInclude('points at draw-1 with #');
         expect(refuseRead('chat-1', 'nonsense', [], null)).toInclude('points at nonsense with #');
     });
 

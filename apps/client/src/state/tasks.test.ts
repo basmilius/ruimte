@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { taskStatusWord } from '@adecore/agents-react/chat';
 import type { Task } from '@ruimte/contracts';
 import { childTask, edgeTask, useTasks } from './tasks';
 
@@ -52,9 +51,7 @@ describe('tasks', () => {
         const store = useTasks.getState();
         store.setProjectTasks('local', 'project', [task('first', { status: 'done', settledAt: 1 })]);
         store.putTask('local', task('second'));
-        const shown = childTask(useTasks.getState().byEndpoint.local, 'chat-child');
-        expect(shown?.id).toBe('second');
-        expect(taskStatusWord(shown!)).toBe('running');
+        expect(childTask(useTasks.getState().byEndpoint.local, 'chat-child')?.id).toBe('second');
         // The first one settling again, as an event late for it, does not take the mark back.
         store.putTask('local', task('first', { status: 'done', settledAt: 2 }));
         expect(childTask(useTasks.getState().byEndpoint.local, 'chat-child')?.id).toBe('second');

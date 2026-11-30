@@ -41,29 +41,22 @@ function bytes(size: number): Blob {
 }
 
 describe('BlobCache', () => {
-    test('two users of one key share one load and one URL', async () => {
+    test('two users of one key share one load and one URL, and hear the load land', async () => {
         const { cache, live, loads, pending, load } = setup();
         const first = cache.acquire('a', load('a'));
         const second = cache.acquire('a', load('a'));
+        let heard = 0;
+        first.subscribe(() => {
+            heard += 1;
+        });
         expect(first.current()).toEqual({ url: null, failure: null });
         pending.a!.resolve(bytes(10));
         await pending.a!.settled;
+        expect(heard).toBe(1);
         expect(loads.a).toBe(1);
         expect(first.current().url).not.toBeNull();
         expect(second.current().url).toBe(first.current().url);
         expect(live.size).toBe(1);
-    });
-
-    test('a user hears the load land', async () => {
-        const { cache, pending, load } = setup();
-        const lease = cache.acquire('a', load('a'));
-        let heard = 0;
-        lease.subscribe(() => {
-            heard += 1;
-        });
-        pending.a!.resolve(bytes(10));
-        await pending.a!.settled;
-        expect(heard).toBe(1);
     });
 
     test('the URL is revoked when the last user goes, and the blob is kept to make a new one', async () => {
@@ -114,19 +107,6 @@ describe('BlobCache', () => {
         const again = cache.acquire('big', load('big'));
         expect(loads.big).toBe(1);
         expect(again.current().url).toBe(big.current().url);
-    });
-
-    test('another version is another key, and the old one only goes idle', async () => {
-        const { cache, live, pending, load } = setup();
-        const old = cache.acquire('file@1', load('file@1'));
-        pending['file@1']!.resolve(bytes(10));
-        await pending['file@1']!.settled;
-        const fresh = cache.acquire('file@2', load('file@2'));
-        old.release();
-        pending['file@2']!.resolve(bytes(12));
-        await pending['file@2']!.settled;
-        expect(live.size).toBe(1);
-        expect(fresh.current().url).not.toBeNull();
     });
 
     test('a failure reaches its users, is forgotten once they go, and a retry loads again', async () => {

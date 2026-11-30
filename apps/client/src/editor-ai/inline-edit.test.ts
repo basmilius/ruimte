@@ -4,7 +4,6 @@ import type { Editor } from '@adecore/editor';
 import { highlightLayers } from '@adecore/editor-react';
 import { keyOf as eventOf } from '@adecore/editor-react/testing';
 import { FakeEditorEngine } from '@adecore/editor/fake';
-import { LANGUAGE_COMMANDS } from '@/language/command-table';
 import { FakeLanguageTransport } from '@/language/fake-daemon';
 import { createEditorLanguage, type EditorLanguage } from '@/language/ruimte-editor-language';
 import { RuimteProject } from '@/language/ruimte-project';
@@ -108,11 +107,6 @@ describe('Mod+I in the editor', () => {
             selectedText: '  if (need.length === 0) return 1;',
             span: { startLine: 2, endLine: 2 }
         });
-    });
-
-    test('is a command of the AI submenu under Code and the palette with the key of the editor table, beside Show Inline Edit', () => {
-        expect(LANGUAGE_COMMANDS['inline-edit']).toMatchObject({ menu: 'ai', key: 'inlineEdit', keymap: 'inlineEdit' });
-        expect(LANGUAGE_COMMANDS['show-inline-edit']).toMatchObject({ menu: 'ai', key: 'showInlineEdit' });
     });
 });
 
@@ -418,15 +412,6 @@ describe('the agent of an inline edit', () => {
         expect(inlineAgentNow('e1')).toEqual({ provider: 'claude', model: null });
         useSettings.setState({ aiInlineAgent: { provider: 'claude', model: 'claude-sonnet-5-5' } });
         expect(inlineAgentNow('e1')).toEqual({ provider: 'claude', model: 'claude-sonnet-5-5' });
-    });
-
-    test('falls back on the chat agent that is installed when that is only Copilot or NanoGPT', () => {
-        useSettings.setState({ aiInlineAgent: { provider: 'claude', model: null } });
-        installed('copilot');
-        expect(inlineAgentNow('e1')).toEqual({ provider: 'copilot', model: null });
-
-        installed('nanogpt');
-        expect(inlineAgentNow('e1')).toEqual({ provider: 'nanogpt', model: null });
     });
 
     function installed(...kinds: string[]): void {

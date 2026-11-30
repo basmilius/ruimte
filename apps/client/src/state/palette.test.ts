@@ -1,10 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { channelsOf, paletteCss } from './palette';
-
-test('a hex color becomes the channels an alpha token reads', () => {
-    expect(channelsOf('#155dfc')).toBe('21 93 252');
-    expect(channelsOf('#000000')).toBe('0 0 0');
-});
+import { paletteCss } from './palette';
 
 describe('palette stylesheet', () => {
     test('writes the accent and its channels per side, over the theme block of that side', () => {

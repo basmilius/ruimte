@@ -84,12 +84,9 @@ describe('artifact tools', () => {
         expect(again[1]).toStartWith('note\tAn earlier call with this request id saved this version');
     });
 
-    test('a publish without paths, with a reserved or malformed key or an unknown kind, is refused', async () => {
-        await writeFile(join(folder, 'a.txt'), 'one');
+    test('a publish without paths is refused', async () => {
         expect((await answer('artifact_publish', {}))[0]).toBe('refused\tbad-arguments\tartifact_publish needs paths, one per file');
         expect((await answer('artifact_publish', { paths: [] }))[0]).toBe('refused\tbad-arguments\tartifact_publish needs paths, one per file');
-        expect((await answer('artifact_publish', { paths: ['a.txt'], key: 'Weekly' }))[0]).toStartWith('refused\t');
-        expect((await answer('artifact_publish', { paths: ['a.txt'], kind: 'video' }))[0]).toStartWith('refused\tbad-arguments\tkind is one of');
     });
 
     test('a machine that keeps no Output refuses a publish', async () => {

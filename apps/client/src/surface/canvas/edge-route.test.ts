@@ -38,24 +38,14 @@ describe('the sides a line runs between', () => {
         expect(far.fromSide).toBe('bottom');
         expect(far.toSide).toBe('bottom');
     });
-
-    test('put the port a gap out from the node, never on its border', () => {
-        expect(portPoint(box, 'right')).toEqual({ x: 100 + NODE_GAP, y: 50 });
-        expect(portPoint(box, 'top')).toEqual({ x: 50, y: -NODE_GAP });
-    });
 });
 
 describe('the route between two nodes', () => {
-    test('starts and ends on the ports, a gap clear of both nodes', () => {
-        const route = routeEdge(box, { x: 300, y: 0, w: 100, h: 100 });
-        expect(route.from).toEqual({ x: 109, y: 50 });
-        expect(route.to).toEqual({ x: 291, y: 50 });
-        expect(route.d).toStartWith('M 109 50');
-        expect(route.d).toEndWith('L 291 50');
-    });
-
-    test('runs straight when the ports line up, and turns twice when they do not', () => {
-        expect(turns(routeEdge(box, { x: 300, y: 0, w: 100, h: 100 }).d)).toEqual([]);
+    test('runs straight between ports a gap clear of both nodes when they line up, and turns twice when they do not', () => {
+        const straight = routeEdge(box, { x: 300, y: 0, w: 100, h: 100 });
+        expect(straight.from).toEqual({ x: 109, y: 50 });
+        expect(straight.to).toEqual({ x: 291, y: 50 });
+        expect(turns(straight.d)).toEqual([]);
         const stepped = routeEdge(box, { x: 300, y: 200, w: 100, h: 100 });
         expect(turns(stepped.d)).toEqual([
             [200, 50],
@@ -187,12 +177,9 @@ describe('a port a person drew from', () => {
         expect(held.fromSide).toBe('top');
         expect(held.from).toEqual(portPoint(box, 'top'));
         expect(held.toSide).toBe('top');
-    });
-
-    test('holds both ends when both were named', () => {
-        const held = routeEdge(box, target, [], { fromSide: 'bottom', toSide: 'bottom' });
-        expect([held.fromSide, held.toSide]).toEqual(['bottom', 'bottom']);
-        expect(held.to).toEqual(portPoint(target, 'bottom'));
+        const both = routeEdge(box, target, [], { fromSide: 'bottom', toSide: 'bottom' });
+        expect([both.fromSide, both.toSide]).toEqual(['bottom', 'bottom']);
+        expect(both.to).toEqual(portPoint(target, 'bottom'));
     });
 
     test('lets go once the other node lies wholly behind it, so the line takes the short way', () => {

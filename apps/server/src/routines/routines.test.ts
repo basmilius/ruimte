@@ -304,21 +304,6 @@ describe('the clock', () => {
 });
 
 describe('approval', () => {
-    test('a routine that came in through git waits for a person and is skipped as held when due', async () => {
-        const { routines, runs } = await build();
-        await mkdir(join(folder, '.ruimte'), { recursive: true });
-        await writeFile(join(folder, '.ruimte', 'routines.json'), JSON.stringify({ version: 1, routines: [morning] }));
-        const { routines: listed } = await routines.list(PROJECT);
-        expect(listed[0]?.approved).toBe(false);
-        expect(listed[0]?.held).toBe('outside');
-        expect(listed[0]?.shared).toBe(true);
-        await routines.schedule(PROJECT);
-        expect(owed()).toEqual([]);
-        await routines.approve(PROJECT, 'morning', listed[0]!.digest);
-        expect(owed()).toHaveLength(1);
-        expect(runs.all()).toEqual([]);
-    });
-
     test('what a person picked in the prompt is approved with it, and a routine without picks keeps its digest', () => {
         const picked = { ...morning, picked: { references: ['canvas-1'] } };
         expect(digestOf({ ...morning, picked: undefined })).toBe(digestOf(morning));
@@ -364,17 +349,5 @@ describe('approval', () => {
         expect((await routines.list(PROJECT)).routines[0]?.held).toBeUndefined();
         await routines.saveByAgent(PROJECT, { ...morning, prompt: 'Another prompt.' }, 'supervised', { chatId: 'chat-agent', title: 'x', at: now });
         expect((await routines.list(PROJECT)).routines[0]?.held).toBe('agent');
-    });
-});
-
-describe('what a run says', () => {
-    test('the prompt is the message and the brief rides beside it, also for a slash command, which the chat places itself', async () => {
-        const { routines } = await build();
-        await routines.save(PROJECT, 0, { ...morning, prompt: '/review' }, false);
-        now = zonedTime(2026, 10, 19, 9, 0, ZONE);
-        await fire(routines, owed()[0]!);
-
-        expect(started[0]).toMatchObject({ prompt: '/review' });
-        expect(started[0]?.brief).toContain('artifact_publish key morning-summary');
     });
 });

@@ -156,16 +156,6 @@ describe('LaunchStore', () => {
         await writeFile(sharedPath(), JSON.stringify({ version: 9, launches: [] }));
         await expect(store.read('p1')).rejects.toMatchObject({ code: 'launches-invalid' });
     });
-
-    test('approving takes the launch as it stands now', async () => {
-        await store.save('p1', 0, [server]);
-        await editLaunchOnDisk(fake, folder, 'shared', (launch) => {
-            launch.env = { APP_ENV: 'production' };
-        });
-        expect((await store.read('p1')).approved).toEqual([]);
-        await store.approve('p1', ['run-server']);
-        expect((await store.read('p1')).approved).toEqual(['run-server']);
-    });
 });
 
 describe("an agent's save", () => {

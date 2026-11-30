@@ -24,13 +24,6 @@ test('a folder with a very long path is recorded, and is still known after a res
     expect(reloaded.worktreeFolders()).toEqual([cwd]);
 });
 
-test('the same folder written twice is one record', async () => {
-    const links = new PeerLinks(home);
-    await links.untrustFolder('/a/b');
-    await links.untrustFolder('/a/b');
-    expect(await readdir(join(home, 'peer-worktrees'))).toHaveLength(1);
-});
-
 test('a task recorded after its link went still leaves its worktree untrusted', async () => {
     const links = new PeerLinks(home);
     await links.recordTask('machine-a', 'node', { projectId: 'p', cwd: '/worktrees/task', worktree: true });

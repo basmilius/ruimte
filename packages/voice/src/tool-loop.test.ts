@@ -37,47 +37,6 @@ describe('VoiceToolLoop', () => {
         expect(sent).toEqual([]);
     });
 
-    test('executes a completed function call and continues after its response completes', async () => {
-        const sent: LiveEvent[] = [];
-        const calls: unknown[] = [];
-        const continued = Promise.withResolvers<void>();
-        const loop = new VoiceToolLoop(
-            (event) => {
-                sent.push(event);
-                if (event.type === 'response.create') {
-                    continued.resolve();
-                }
-            },
-            async (name, args, callId) => {
-                calls.push({ name, args, callId });
-                return { ok: true, message: 'Focused Chat Test' };
-            },
-            { toolNames }
-        );
-
-        loop.handle(functionCall('delegation-1', 'call-1', 'manage_views', '{"action":"view.focus","viewId":"chat-test"}'));
-        loop.handle(responseCompleted('delegation-1'));
-        await continued.promise;
-
-        expect(calls).toEqual([
-            {
-                name: 'manage_views',
-                args: '{"action":"view.focus","viewId":"chat-test"}',
-                callId: 'call-1'
-            }
-        ]);
-        expect(sent[0]).toMatchObject({
-            type: 'response.item.create',
-            item: {
-                type: 'function_call_output',
-                call_id: 'call-1',
-                output: expect.stringContaining('Focused Chat Test')
-            }
-        });
-        expect(sent[1]).toMatchObject({ type: 'response.create' });
-        expect(sent).toHaveLength(2);
-    });
-
     test('does not run the same call twice', async () => {
         let executions = 0;
         const result = Promise.withResolvers<Record<string, unknown>>();

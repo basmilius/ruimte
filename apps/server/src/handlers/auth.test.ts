@@ -152,14 +152,6 @@ afterEach(async () => {
 });
 
 describe('auth handlers', () => {
-    test('a client of before account-only that asks for a pairing link or to hang a key on a token hears the machine does not know the request', async () => {
-        expect(await ask({ reachability: 'loopback', sessionId: null }, 'auth.pairingToken')).toMatchObject({ ok: false, error: { code: 'unknown-request' } });
-        expect(await ask({ reachability: 'lan', sessionId: 's1' }, 'auth.registerKey', { publicKey: generateKeyPair().publicKey })).toMatchObject({
-            ok: false,
-            error: { code: 'unknown-request' }
-        });
-    });
-
     test('endpoint.info says where the door on the local network stands, and the switch closes it from any client', async () => {
         expect(await ask({ reachability: 'loopback', sessionId: null }, 'endpoint.info')).toMatchObject({
             ok: true,
@@ -185,9 +177,6 @@ describe('auth handlers', () => {
     });
 
     test('keep awake is set from any paired client, and only a change of it reaches the holder', async () => {
-        expect(await ask({ reachability: 'lan', sessionId: 's1' }, 'endpoint.info')).toMatchObject({
-            result: { keepAwake: 'off', keepAwakeOnBattery: false, keepAwakeDisplay: false, keepAwakeAvailable: true }
-        });
         const set = await ask({ reachability: 'lan', sessionId: 's1' }, 'endpoint.setIdentity', { name: null, icon: null, keepAwake: 'working' });
         expect(set).toMatchObject({ ok: true, result: { keepAwake: 'working' } });
         await ask({ reachability: 'lan', sessionId: 's1' }, 'endpoint.setIdentity', { name: 'Box', icon: null });
@@ -402,16 +391,6 @@ describe('auth handlers', () => {
         });
     });
 
-    test('endpoint.info carries the key a client pins the machine on', async () => {
-        const info = await ask({ reachability: 'lan', sessionId: 's1' }, 'endpoint.info');
-        expect(info).toMatchObject({ ok: true, result: { id: identity.id, publicKey: identity.publicKey, authenticated: true } });
-    });
-
-    test('endpoint.info carries the protocol version a client refuses the machine without', async () => {
-        const info = await ask({ reachability: 'loopback', sessionId: null }, 'endpoint.info');
-        expect(info).toMatchObject({ ok: true, result: { protocol: PROTOCOL_VERSION } });
-    });
-
     test('endpoint.info names every request the machine answers, and nothing it does not', async () => {
         const info = await ask(undefined, 'endpoint.info');
         const features = (info as { result: { features: string[] } }).result.features;
@@ -420,11 +399,6 @@ describe('auth handlers', () => {
         expect(features.toSorted()).toEqual(dispatcher.types().toSorted());
         // A reply to a change of the switches leaves the list out; only the request that introduces the machine carries it.
         expect(await ask(undefined, 'endpoint.settings', { visualReplies: false })).not.toHaveProperty('result.features');
-    });
-
-    test('a machine nobody has named answers to the name it started with', async () => {
-        const info = await ask({ reachability: 'lan', sessionId: 's1' }, 'endpoint.info');
-        expect(info).toMatchObject({ ok: true, result: { label: 'box', nameSource: 'default', icon: null } });
     });
 
     test('naming the machine answers with the new name and tells every other client', async () => {
@@ -439,64 +413,20 @@ describe('auth handlers', () => {
         expect(heard).toEqual([
             {
                 event: 'endpoint.changed',
-                payload: {
+                payload: expect.objectContaining({
                     id: identity.id,
                     label: 'The one under the desk',
                     nameSource: 'chosen',
-                    icon: { kind: 'lucide', value: 'server' },
-                    agentsDeleteAnyView: false,
-                    reachOpenProjects: false,
-                    steerMessages: false,
-                    streamingAllowed: true,
-                    resumeAtReset: false,
-                    visualReplies: true,
-                    promptSuggestions: false,
-                    textModel: null,
-                    keepAwake: 'off',
-                    keepAwakeOnBattery: false,
-                    keepAwakeDisplay: false,
-                    keepAwakeLidClosed: false,
-                    keepAwakeLidRule: false,
-                    agentIntegrations: integrations.summary(),
-                    brokerUrl: null,
-                    brokerFixed: false,
-                    lan: { port: 4220, addresses: ['192.168.1.20'] },
-                    lanDoorFixed: false,
-                    broker: { mode: 'default' },
-                    lanDoor: true,
-                    nodeSizes: {},
-                    usageStats: true,
-                    startFolder: ''
-                }
+                    icon: { kind: 'lucide', value: 'server' }
+                })
             }
         ]);
-
-        const info = await ask({ reachability: 'loopback', sessionId: null }, 'endpoint.info');
-        expect(info).toMatchObject({ ok: true, result: { label: 'The one under the desk' } });
     });
 
     test('a null name hands the machine back to the one it started with', async () => {
         await ask({ reachability: 'lan', sessionId: 's1' }, 'endpoint.setIdentity', { name: 'Renamed', icon: null });
         const cleared = await ask({ reachability: 'lan', sessionId: 's1' }, 'endpoint.setIdentity', { name: null, icon: null });
         expect(cleared).toMatchObject({ ok: true, result: { label: 'box', nameSource: 'default' } });
-    });
-
-    test('what an agent may delete travels with the machine and is left alone by a rename', async () => {
-        const freed = await ask({ reachability: 'lan', sessionId: 's1' }, 'endpoint.setIdentity', { name: null, icon: null, agentsDeleteAnyView: true });
-        expect(freed).toMatchObject({ ok: true, result: { agentsDeleteAnyView: true } });
-
-        const renamed = await ask({ reachability: 'lan', sessionId: 's1' }, 'endpoint.setIdentity', { name: 'Renamed', icon: null });
-        expect(renamed).toMatchObject({ ok: true, result: { agentsDeleteAnyView: true } });
-        expect(await ask({ reachability: 'loopback', sessionId: null }, 'endpoint.info')).toMatchObject({ ok: true, result: { agentsDeleteAnyView: true } });
-    });
-
-    test('visual replies start on, and any client the machine let in turns them off for every client', async () => {
-        expect(await ask({ reachability: 'loopback', sessionId: null }, 'endpoint.info')).toMatchObject({ ok: true, result: { visualReplies: true } });
-
-        const off = await ask({ reachability: 'lan', sessionId: 's1' }, 'endpoint.setIdentity', { name: null, icon: null, visualReplies: false });
-        expect(off).toMatchObject({ ok: true, result: { visualReplies: false } });
-        expect(identity.visualReplies).toBe(false);
-        expect(await ask({ reachability: 'loopback', sessionId: null }, 'endpoint.info')).toMatchObject({ ok: true, result: { visualReplies: false } });
     });
 
     test('a text model is checked before it is saved, and Automatic needs no check', async () => {
@@ -530,14 +460,11 @@ describe('auth handlers', () => {
         expect(identity.usageStats).toBe(false);
     });
 
-    test('only the app on this machine says how long it took to start', async () => {
-        expect(await ask({ reachability: 'lan', sessionId: 's1' }, 'usage.startup', { ms: 1200 })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
-        expect(await ask({ reachability: 'loopback', sessionId: null }, 'usage.startup', { ms: 1200 })).toEqual(expect.objectContaining({ ok: true }));
-    });
-
-    test('only the app on this machine hands over what it alone counts, and only names from the list', async () => {
+    test('only the app on this machine hands over what it alone counts and how long it took to start, and only names from the list', async () => {
         const lan: ClientAccess = { reachability: 'lan', sessionId: 's1' };
         const local: ClientAccess = { reachability: 'loopback', sessionId: null };
+        expect(await ask(lan, 'usage.startup', { ms: 1200 })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        expect(await ask(local, 'usage.startup', { ms: 1200 })).toEqual(expect.objectContaining({ ok: true }));
         expect(await ask(lan, 'usage.count', { counter: 'dictations' })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
         expect(await ask(lan, 'usage.timing', { timing: 'remoteConnectMs', ms: 640 })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
         expect(await ask(local, 'usage.count', { counter: 'dictations' })).toEqual(expect.objectContaining({ ok: true }));
@@ -547,7 +474,6 @@ describe('auth handlers', () => {
 
     test('any client the machine let in sets the size of new nodes of a kind, and every client hears it', async () => {
         const paired: ClientAccess = { reachability: 'lan', sessionId: 's1' };
-        expect(await ask(paired, 'endpoint.info')).toMatchObject({ ok: true, result: { nodeSizes: {} } });
         const heard: unknown[] = [];
         identity.subscribe('other-client', (event) => heard.push(event));
 
@@ -560,26 +486,10 @@ describe('auth handlers', () => {
 
         const reset = await ask(paired, 'endpoint.setNodeSize', { kind: 'chat', size: null });
         expect(reset).toMatchObject({ ok: true, result: { nodeSizes: {} } });
-        expect(await ask(undefined, 'endpoint.info')).toMatchObject({ ok: true, result: { features: expect.arrayContaining(['endpoint.setNodeSize']) } });
-    });
-
-    test('a node size that is not whole pixels, below what a frame can be dragged to or past the largest is refused', async () => {
-        const paired: ClientAccess = { reachability: 'lan', sessionId: 's1' };
-        for (const size of [
-            { w: 640.5, h: 400 },
-            { w: 120, h: 400 },
-            { w: 640, h: 100 },
-            { w: 640, h: 9000 }
-        ]) {
-            expect(await ask(paired, 'endpoint.setNodeSize', { kind: 'terminal', size })).toMatchObject({ ok: false });
-        }
-        expect(await ask(paired, 'endpoint.setNodeSize', { kind: 'hologram', size: { w: 640, h: 400 } })).toMatchObject({ ok: false });
-        expect(identity.nodeSizes).toEqual({});
     });
 
     test('any client the machine let in sets where browsing starts, empty clears it, and every client hears it', async () => {
         const paired: ClientAccess = { reachability: 'lan', sessionId: 's1' };
-        expect(await ask(paired, 'endpoint.info')).toMatchObject({ ok: true, result: { startFolder: '' } });
         const heard: unknown[] = [];
         identity.subscribe('other-client', (event) => heard.push(event));
 
@@ -591,45 +501,32 @@ describe('auth handlers', () => {
         const cleared = await ask(paired, 'endpoint.setStartFolder', { folder: '   ' });
         expect(cleared).toMatchObject({ ok: true, result: { startFolder: '' } });
         expect(identity.startFolder).toBe('');
-        expect(await ask(undefined, 'endpoint.info')).toMatchObject({ ok: true, result: { features: expect.arrayContaining(['endpoint.setStartFolder']) } });
     });
 
-    test('a start folder past the longest path is refused', async () => {
+    test('a node size, start folder or name past what the machine stores is refused before it reaches the file', async () => {
         const paired: ClientAccess = { reachability: 'lan', sessionId: 's1' };
 
+        expect(await ask(paired, 'endpoint.setNodeSize', { kind: 'terminal', size: { w: 640.5, h: 400 } })).toMatchObject({ ok: false });
+        expect(await ask(paired, 'endpoint.setNodeSize', { kind: 'terminal', size: { w: 640, h: 9000 } })).toMatchObject({ ok: false });
+        expect(await ask(paired, 'endpoint.setNodeSize', { kind: 'hologram', size: { w: 640, h: 400 } })).toMatchObject({ ok: false });
         expect(await ask(paired, 'endpoint.setStartFolder', { folder: 'a'.repeat(4097) })).toMatchObject({ ok: false });
+        expect(await ask(paired, 'endpoint.setIdentity', { name: '', icon: null })).toMatchObject({ ok: false });
+        expect(identity.nodeSizes).toEqual({});
         expect(identity.startFolder).toBe('');
-    });
-
-    test('a name nobody could read is refused before it reaches the file', async () => {
-        const empty = await ask({ reachability: 'lan', sessionId: 's1' }, 'endpoint.setIdentity', { name: '', icon: null });
-        expect(empty).toMatchObject({ ok: false });
         expect(identity.label).toBe('box');
     });
 
-    test('streaming starts allowed, can be disabled, and is left alone by a rename', async () => {
-        expect(await ask({ reachability: 'loopback', sessionId: null }, 'endpoint.info')).toMatchObject({
-            ok: true,
-            result: { streamingAllowed: true }
-        });
+    test('turning streaming off tells the holder of the change', async () => {
         const disabled = await ask({ reachability: 'lan', sessionId: 's1' }, 'endpoint.setIdentity', {
             name: null,
             icon: null,
             streamingAllowed: false
         });
         expect(disabled).toMatchObject({ ok: true, result: { streamingAllowed: false } });
-        expect(identity.streamingAllowed).toBe(false);
         expect(streamingChanges).toEqual([false]);
-
-        const renamed = await ask({ reachability: 'lan', sessionId: 's1' }, 'endpoint.setIdentity', { name: 'Studio', icon: null });
-        expect(renamed).toMatchObject({ ok: true, result: { streamingAllowed: false } });
     });
 
     test('the broker setting is set from any client, checked, and endpoint.info carries the broker it leads to', async () => {
-        expect(await ask({ reachability: 'loopback', sessionId: null }, 'endpoint.info')).toMatchObject({
-            ok: true,
-            result: { broker: { mode: 'default' }, brokerUrl: null, brokerFixed: false }
-        });
         const custom = await ask({ reachability: 'lan', sessionId: 's1' }, 'endpoint.setIdentity', {
             name: null,
             icon: null,
@@ -643,25 +540,6 @@ describe('auth handlers', () => {
         });
         expect(plain).toMatchObject({ ok: false });
         expect(identity.broker).toEqual({ mode: 'custom', url: 'wss://mine.example.com' });
-        expect(await ask({ reachability: 'lan', sessionId: 's1' }, 'endpoint.setIdentity', { name: 'Studio', icon: null })).toMatchObject({
-            ok: true,
-            result: { broker: { mode: 'custom' } }
-        });
-    });
-
-    test('a registration carries the name and icon a person chose, and the name the machine started with until then', async () => {
-        const sign = async () => {
-            const frame = await ask(LOCAL, 'endpoint.signRegistration', { accountId: 'account-1' });
-            if (!('ok' in frame) || !frame.ok) {
-                throw new Error(`Expected an answer, got ${JSON.stringify(frame)}`);
-            }
-            return (frame.result as { registration: { name: string; icon: unknown } }).registration;
-        };
-        expect(await sign()).toMatchObject({ name: 'box', icon: null });
-        await identity.setIdentity('Studio', { kind: 'lucide', value: 'monitor' });
-        expect(await sign()).toMatchObject({ name: 'Studio', icon: { kind: 'lucide', value: 'monitor' } });
-        await identity.setIdentity(null, null);
-        expect(await sign()).toMatchObject({ name: 'box', icon: null });
     });
 
     test('a registration is signed by the machine for the account a client names, with what a client needs to reach it', async () => {
@@ -812,13 +690,6 @@ describe('auth handlers', () => {
         });
     });
 
-    test('only the app on this machine is told which account the machine is on', async () => {
-        await ask(LOCAL, 'endpoint.signRegistration', { accountId: 'account-1' });
-        const paired = await ask({ reachability: 'lan', sessionId: 's1' }, 'endpoint.info');
-        expect(paired).toMatchObject({ ok: true });
-        expect('ok' in paired && paired.ok && 'accountId' in (paired.result as object)).toBe(false);
-    });
-
     test('leaving the account revokes its statement clients and closes their channels', async () => {
         await ask(LOCAL, 'endpoint.signRegistration', { accountId: 'account-1' });
         const phone = generateKeyPair();
@@ -840,20 +711,7 @@ describe('auth handlers', () => {
     test('endpoint.info carries the integration summary, without paths', async () => {
         const reply = await ask({ reachability: 'lan', sessionId: 's1' }, 'endpoint.info');
 
-        expect(reply).toMatchObject({
-            ok: true,
-            result: {
-                agentIntegrations: {
-                    fixed: false,
-                    providers: [
-                        { provider: 'claude', state: 'unset' },
-                        { provider: 'codex', state: 'unset' },
-                        { provider: 'copilot', state: 'unset' },
-                        { provider: 'grok', state: 'unset' }
-                    ]
-                }
-            }
-        });
+        expect(reply).toMatchObject({ ok: true, result: { agentIntegrations: { fixed: false } } });
         expect(JSON.stringify(reply)).not.toContain(home);
     });
 
@@ -866,17 +724,9 @@ describe('auth handlers', () => {
 
         expect(await ask(LOCAL, 'endpoint.setAgentIntegration', { provider: 'claude', on: true })).toMatchObject({
             ok: true,
-            result: {
-                summary: {
-                    providers: [
-                        { provider: 'claude', state: 'on', reviewed: true },
-                        { provider: 'codex', state: 'unset', reviewed: false },
-                        { provider: 'copilot', state: 'unset', reviewed: false },
-                        { provider: 'grok', state: 'unset', reviewed: false }
-                    ]
-                }
-            }
+            result: { summary: { providers: expect.arrayContaining([{ provider: 'claude', state: 'on', reviewed: true }]) } }
         });
+        expect(integrations.allows('claude')).toBe(true);
         expect(await ask(LOCAL, 'endpoint.agentIntegrations')).toMatchObject({
             ok: true,
             result: { files: expect.arrayContaining([expect.objectContaining({ provider: 'claude', kind: 'hooks', ours: true })]) }

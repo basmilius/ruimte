@@ -72,15 +72,10 @@ afterEach(async () => {
 });
 
 describe('opening a project with three chats', () => {
-    test('every view of the project folder rides on the one ask for its repositories while it is out', async () => {
+    test('every view of the project folder rides on one ask for its repositories and one watch, whose status the chats take', async () => {
         await until(() => machine.requests('git.watch').length > 0);
         await quiet();
         expect(machine.requests('git.repos')).toEqual([{ folder: FOLDER }]);
-    });
-
-    test('the chats that join a watch on their folder while it opens take its status and ask for none', async () => {
-        await until(() => machine.requests('git.watch').length > 0);
-        await quiet();
         expect(machine.requests('git.watch')).toEqual([{ cwd: FOLDER, status: true }]);
         expect(machine.requests('git.status')).toEqual([]);
     });

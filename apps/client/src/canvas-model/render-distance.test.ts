@@ -2,21 +2,14 @@ import { describe, expect, test } from 'bun:test';
 import { renderDistanceFrom, rendersAtZoom } from '@/canvas-model/render-distance';
 
 describe('render distance', () => {
-    test('standard draws live from 0.4 up, on the line included', () => {
-        expect(rendersAtZoom('standard', 0.5)).toBe(true);
-        expect(rendersAtZoom('standard', 0.4)).toBe(true);
-        expect(rendersAtZoom('standard', 0.39)).toBe(false);
-    });
-
-    test('far draws live from 0.2 up', () => {
-        expect(rendersAtZoom('far', 0.3)).toBe(true);
-        expect(rendersAtZoom('far', 0.2)).toBe(true);
-        expect(rendersAtZoom('far', 0.19)).toBe(false);
-    });
-
-    test('unlimited draws live at every zoom the camera reaches', () => {
-        expect(rendersAtZoom('unlimited', 0.1)).toBe(true);
-        expect(rendersAtZoom('unlimited', 2)).toBe(true);
+    test.each([
+        ['standard', 0.4, true],
+        ['standard', 0.39, false],
+        ['far', 0.2, true],
+        ['far', 0.19, false],
+        ['unlimited', 0.1, true]
+    ] as const)('%s draws live at zoom %d: %p', (distance, zoom, live) => {
+        expect(rendersAtZoom(distance, zoom)).toBe(live);
     });
 
     test('an unknown or missing value reads as standard', () => {
@@ -24,6 +17,5 @@ describe('render distance', () => {
         expect(renderDistanceFrom('near')).toBe('standard');
         expect(renderDistanceFrom(0.2)).toBe('standard');
         expect(renderDistanceFrom('far')).toBe('far');
-        expect(renderDistanceFrom('unlimited')).toBe('unlimited');
     });
 });

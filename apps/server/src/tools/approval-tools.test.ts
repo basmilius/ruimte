@@ -160,6 +160,9 @@ describe('with the box on', () => {
         for (const kind of ['chat', 'command', 'launch', 'routine', 'mode']) {
             expect(text).toContain(`\t${kind}\tp1\t`);
         }
+        // A held command or a launch is listed in words that say it runs a shell command, and which one.
+        expect(text).toContain('A terminal holds the shell command npm run dev');
+        expect(text).toContain('Approving lets it run the shell command bun dev in /nowhere/p1');
     });
 
     test('lists only the projects of its scope', async () => {
@@ -189,13 +192,6 @@ describe('with the box on', () => {
         expect(given.calls.commands).toEqual(['term-1/npm run dev']);
         expect(given.calls.launches).toEqual(['p1/serve/bun dev']);
         expect(given.calls.routines).toEqual(['p1/morning/abc/true']);
-    });
-
-    test('lists the command a held command or a launch would run, in words that say it runs a shell command', async () => {
-        const { text } = await run(caller(), 'approval_list', {});
-
-        expect(text).toContain('A terminal holds the shell command npm run dev');
-        expect(text).toContain('Approving lets it run the shell command bun dev in /nowhere/p1');
     });
 
     test('approves a held command and a launch only as listed, and refuses once either changed', async () => {

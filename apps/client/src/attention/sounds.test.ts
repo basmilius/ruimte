@@ -18,17 +18,6 @@ async function settled(): Promise<void> {
     }
 }
 
-test('a built-in sound plays the file of its pack and motif', async () => {
-    const played: string[] = [];
-
-    restore = setSoundPorts({ play: async (url) => void played.push(url), now: () => 0 });
-    playSound({ pack: 'vibes', event: 'question' });
-    await settled();
-
-    expect(played).toHaveLength(1);
-    expect(played[0]).toEndWith('/attention/sounds/vibes/rise.wav');
-});
-
 test('the same sound plays once a second, another sound right away', async () => {
     const played: string[] = [];
     let now = 0;

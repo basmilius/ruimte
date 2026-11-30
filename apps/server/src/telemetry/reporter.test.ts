@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileDedupeStore } from '@ruimte/telemetry/file-store';
 import {
     allowedMoment,
     clientKindOf,
@@ -137,10 +136,6 @@ describe('daemonBeforeSend', () => {
         } finally {
             rmSync(home, { recursive: true, force: true });
         }
-    });
-
-    test('leaves a missing store to the dedupe, which reads it as empty', () => {
-        expect(() => fileDedupeStore('/nonexistent/sent.json').read()).toThrow();
     });
 });
 

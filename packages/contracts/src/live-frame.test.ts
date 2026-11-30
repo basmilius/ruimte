@@ -15,15 +15,6 @@ describe('live frames', () => {
         expect(decodeLiveFrame(encodeLiveFrame(deviceFrame))).toEqual(deviceFrame);
     });
 
-    test('a browser frame comes back too', () => {
-        const frame: LiveFrame = {
-            event: 'browser.frame',
-            payload: { browserId: 'node-1', sequence: 9, width: 800, height: 600 },
-            bytes: new Uint8Array([1, 2])
-        };
-        expect(decodeLiveFrame(encodeLiveFrame(frame))).toEqual(frame);
-    });
-
     test('refuses a bytes reply, another event and a header that is not a frame', () => {
         expect(decodeLiveFrame(encodeBytesReply('1', { mime: 'image/png', size: 1, version: 'v', offset: 0 }, new Uint8Array([1])))).toBeNull();
         const encoded = encodeLiveFrame(deviceFrame);

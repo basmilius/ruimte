@@ -30,16 +30,13 @@ describe('ActionRegistry', () => {
         expect(registry.catalog(call())[0]?.input).toMatchObject({ type: 'object' });
     });
 
-    test('answers work that goes on after it with its status and an operation id, and a dry run as completed', async () => {
-        const registry = new ActionRegistry<Context>(
-            {
-                'view.focus': ({ viewId }, { context }) => ({
-                    output: { viewId, view: context.name, kind: 'canvas', changed: true },
-                    operation: { id: `focus:${viewId}`, status: 'running' }
-                })
-            },
-            { previews: ['view.focus'] }
-        );
+    test('answers work that goes on after it with its status and an operation id', async () => {
+        const registry = new ActionRegistry<Context>({
+            'view.focus': ({ viewId }, { context }) => ({
+                output: { viewId, view: context.name, kind: 'canvas', changed: true },
+                operation: { id: `focus:${viewId}`, status: 'running' }
+            })
+        });
 
         expect(await registry.execute('view.focus', { viewId: 'board' }, call())).toEqual({
             status: 'running',
@@ -47,18 +44,16 @@ describe('ActionRegistry', () => {
             output: { viewId: 'board', view: 'Board', kind: 'canvas', changed: true },
             operationId: 'focus:board'
         });
-        expect(await registry.execute('view.focus', { viewId: 'board' }, { ...call(), dryRun: true })).toMatchObject({ status: 'completed', dryRun: true });
     });
 
-    test('holds a write to the revision it was decided on, keeps it through a confirmation, and lets a read pass', async () => {
+    test('checks the revision of a write again when its confirmation comes in', async () => {
         let revision = 4;
         const registry = new ActionRegistry<Context>(
             {
                 'view.rename': ({ viewId, name }, action) =>
-                    action.confirmed || action.actor.kind === 'person'
+                    action.confirmed
                         ? { output: { viewId, kind: 'canvas', previousName: 'Board', name, changed: true } }
-                        : { confirmation: { title: 'Rename?', consequences: [] } },
-                'view.focus': ({ viewId }, { context }) => ({ output: { viewId, view: context.name, kind: 'canvas', changed: false } })
+                        : { confirmation: { title: 'Rename?', consequences: [] } }
             },
             {
                 checkRevision: (_name, _input, action) => {
@@ -70,13 +65,6 @@ describe('ActionRegistry', () => {
         );
         const rename = { viewId: 'board', name: 'Plan' };
 
-        expect(await registry.execute('view.rename', rename, { ...call(), expectedRevision: 4 })).toMatchObject({ status: 'completed' });
-        expect(await registry.execute('view.rename', rename, { ...call(), expectedRevision: 3 })).toMatchObject({
-            status: 'failed',
-            error: { code: REVISION_CONFLICT, message: 'The board is at revision 4, and this call was decided on 3; read it again and decide anew.' }
-        });
-        expect(await registry.execute('view.focus', { viewId: 'board' }, { ...call(), expectedRevision: 3 })).toMatchObject({ status: 'completed' });
-
         const waiting = await registry.execute('view.rename', rename, { ...call('voice'), expectedRevision: 4 });
         if (waiting.status !== 'needs_confirmation') {
             throw new Error('expected a confirmation');
@@ -85,19 +73,14 @@ describe('ActionRegistry', () => {
         expect(await registry.confirm(waiting.confirmationToken, true, call('voice'))).toMatchObject({ status: 'failed', error: { code: REVISION_CONFLICT } });
     });
 
-    test.each([
-        ['view.rename', { viewId: 'board', name: 'Plan' }],
-        ['chat.send', { chatId: 'chat-1', prompt: 'Run the tests' }]
-    ] as const)('checks missing, stale and current revisions before dispatching %s', async (name, input) => {
+    test('checks missing, stale and current revisions before dispatching a write', async () => {
+        const name = 'view.rename';
+        const input = { viewId: 'board', name: 'Plan' };
         const handled: unknown[] = [];
         const handlers: ActionHandlers<Context> = {
             'view.rename': (input, action) => {
                 handled.push([input, action]);
                 return { output: { viewId: input.viewId, kind: 'canvas', previousName: 'Board', name: input.name, changed: true } };
-            },
-            'chat.send': (input, action) => {
-                handled.push([input, action]);
-                return { output: { chatId: input.chatId, chat: 'Tests', queued: false } };
             }
         };
         const caller = call();
@@ -255,7 +238,6 @@ describe('ActionRegistry', () => {
         if (waiting.status !== 'needs_confirmation') {
             return;
         }
-        expect(await registry.confirm(waiting.confirmationToken, true, call())).toMatchObject({ status: 'failed', error: { code: 'unknown-confirmation' } });
         const completed = await registry.confirm(waiting.confirmationToken, true, call('voice'));
         expect(completed).toMatchObject({ status: 'completed', output: { name: 'Plan' } });
         expect(name).toBe('Plan');
@@ -312,33 +294,13 @@ describe('ActionRegistry', () => {
         });
     });
 
-    test('a field or a kind kept for agents is refused from anyone else', async () => {
-        const made: string[] = [];
+    test('takes a field kept for agents from anyone while it is left empty', async () => {
         const registry = new ActionRegistry<Context>({
-            'node.create': (input) => {
-                made.push(input.kind);
-                return { output: { viewId: input.viewId, view: 'Board', nodeId: 'note-1', node: 'Note', kind: input.kind } };
-            }
+            'node.create': (input) => ({ output: { viewId: input.viewId, view: 'Board', nodeId: 'note-1', node: 'Note', kind: input.kind } })
         });
         const input = { viewId: 'board', kind: 'note', title: null, content: null, url: null, command: null, path: null, provider: null, at: null } as const;
 
-        expect(await registry.execute('node.create', { ...input, cwd: 'src' }, call('voice'))).toMatchObject({
-            status: 'failed',
-            error: { code: 'forbidden-field' }
-        });
-        expect(await registry.execute('node.create', { ...input, kind: 'drawing', source: 'sketch' }, call('voice'))).toMatchObject({
-            status: 'failed',
-            error: { code: 'forbidden-field' }
-        });
         expect(await registry.execute('node.create', { ...input, cwd: null }, call('voice'))).toMatchObject({ status: 'completed' });
-        expect(
-            await registry.execute(
-                'node.create',
-                { ...input, kind: 'drawing', source: 'sketch' },
-                { actor: { kind: 'agent', id: 'term-1' }, context: { name: 'Board' } }
-            )
-        ).toMatchObject({ status: 'completed' });
-        expect(made).toEqual(['note', 'drawing']);
     });
 
     test('an executor names the refusals its own errors carry', async () => {

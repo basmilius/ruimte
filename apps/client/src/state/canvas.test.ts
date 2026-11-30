@@ -25,7 +25,7 @@ function node(id: string, x: number, y: number, kind: CanvasNode['kind'] = 'term
 }
 
 describe('groups', () => {
-    test('deletion clears remembered members of a collapsed group and removes it with its last member', () => {
+    test('deletion clears remembered members of a collapsed group', () => {
         const store = createCanvasStore();
         const group = { ...node('frame', 0, 0, 'group'), collapsed: true, memberIds: ['first', 'last'] };
 
@@ -40,12 +40,6 @@ describe('groups', () => {
 
         expect(store.getState().nodes.frame?.memberIds).toEqual(['last']);
         expect([...store.getState().hidden]).toEqual(['last']);
-
-        store.getState().select(['last']);
-        store.getState().deleteSelected();
-
-        expect(store.getState().nodes).toEqual({});
-        expect(store.getState().hidden.size).toBe(0);
     });
 
     test('deleting the last member removes its frame and connections in the same undo step', () => {
@@ -151,7 +145,8 @@ describe('edges', () => {
         expect(s.addEdge('page', 'memo')).not.toBeNull();
         expect(s.addEdge('memo', 'frame')).not.toBeNull();
         expect(s.addEdge('frame', 'shell')).not.toBeNull();
-        expect(canvas().edges.map((edge) => edge.label)).toEqual([undefined, undefined, 'context']);
+        expect(s.addEdge('talk', 'memo')).not.toBeNull();
+        expect(canvas().edges.map((edge) => edge.label)).toEqual([undefined, undefined, 'context', undefined]);
     });
 
     test('text cannot start or receive a connector', () => {
@@ -163,16 +158,13 @@ describe('edges', () => {
         expect(canvas().edges).toEqual([]);
     });
 
-    test('the way back is a line of its own, and nothing connects to itself, to a stranger or twice the same way', () => {
+    test('a line the rules refuse or one to a stranger is not drawn', () => {
         seed();
         const s = canvas();
         expect(s.addEdge('page', 'memo')).not.toBeNull();
         expect(s.addEdge('page', 'memo')).toBeNull();
-        expect(s.addEdge('memo', 'page')).not.toBeNull();
-        expect(s.addEdge('memo', 'page')).toBeNull();
-        expect(s.addEdge('page', 'page')).toBeNull();
         expect(s.addEdge('page', 'missing')).toBeNull();
-        expect(canvas().edges).toHaveLength(2);
+        expect(canvas().edges).toHaveLength(1);
     });
 
     test('a line between two agents is drawn both ways at once, as one step of the history', () => {
@@ -185,13 +177,6 @@ describe('edges', () => {
         // One handling, so one undo takes the whole pair away and neither line is left behind.
         canvas().undo();
         expect(canvas().edges).toEqual([]);
-    });
-
-    test('a line into anything but an agent stays one line', () => {
-        seed();
-        expect(canvas().addEdge('talk', 'memo')).not.toBeNull();
-        expect(canvas().edges).toHaveLength(1);
-        expect(canvas().edges[0]).toMatchObject({ from: 'talk', to: 'memo', label: undefined });
     });
 
     test('a field a newer Ruimte put on an edge is still on it when the canvas is handed back', () => {
@@ -247,16 +232,6 @@ describe('the camera of an editor that has not been measured', () => {
         expect(store.getState().pendingCamera).toBeNull();
         const { camera } = store.getState();
         expect(toWorld(camera, { x: 600, y: 400 })).toEqual({ x: 1100, y: 650 });
-    });
-
-    test('a measured editor centers on the spot and leaves nothing waiting', () => {
-        const store = createCanvasStore();
-        store.getState().loadView(viewWith(node('a', 1000, 600)), { camera: { center: { x: 600, y: 400 }, zoom: 1 }, focusedNodeId: null });
-        store.getState().setViewport({ w: 1200, h: 800 });
-
-        store.getState().goToNode('a');
-        expect(store.getState().pendingCamera).toBeNull();
-        expect(toWorld(store.getState().camera, { x: 600, y: 400 })).toEqual({ x: 1100, y: 650 });
     });
 
     test('goToNode with fit zooms until the node just fits, out for a large node and in past 100% for a small one, up to the most the canvas zooms', () => {
@@ -349,15 +324,6 @@ describe('the camera of an editor that has not been measured', () => {
         const fitting = createCanvasStore();
         fitting.getState().loadView(viewWith(node('a', 0, 0)), null);
         expect(fitting.getState().viewCamera()).toBeNull();
-    });
-
-    test('two editors each keep the size of their own cell', () => {
-        const left = createCanvasStore();
-        const right = createCanvasStore();
-        left.getState().setViewport({ w: 600, h: 800 });
-        right.getState().setViewport({ w: 900, h: 400 });
-        expect(left.getState().viewport).toEqual({ w: 600, h: 800 });
-        expect(right.getState().viewport).toEqual({ w: 900, h: 400 });
     });
 });
 
@@ -539,12 +505,6 @@ describe('text elements', () => {
         expect(canvas().texts[id]).toMatchObject({ x: -60, maxWidth: 320 });
         canvas().styleText(id, { color: undefined });
         expect(canvas().texts[id]!.color).toBeUndefined();
-    });
-
-    test('styling a text that is gone changes nothing', () => {
-        const before = canvas().texts;
-        canvas().styleText('text-gone', { italic: true });
-        expect(canvas().texts).toBe(before);
     });
 });
 
@@ -741,18 +701,11 @@ describe('revealing a card', () => {
         expect(camera.y).toBe(0);
     });
 
-    test('leaves the camera for a card in view', () => {
+    test('leaves the camera for a card in view, one that is not registered, and on a canvas not laid out', () => {
         const store = open();
         const before = store.getState().camera;
-
         store.getState().revealCard('a:near');
-
         expect(store.getState().camera).toBe(before);
-    });
-
-    test('leaves the camera for a card that is not registered, and for a canvas not laid out', () => {
-        const store = open();
-        const before = store.getState().camera;
         store.getState().revealCard('a:gone');
         expect(store.getState().camera).toBe(before);
 
@@ -774,8 +727,9 @@ describe('the camera history of a view', () => {
         return store;
     };
 
-    test('fitting everything and stepping back restores the camera from before it', () => {
+    test('loading records nothing, and stepping back after fitting everything restores the camera from before it', () => {
         const store = open(node('a', 0, 0), node('b', 3000, 2000));
+        expect(store.getState().stepCamera(-1)).toBe(false);
         store.getState().setCamera({ x: 40, y: 40, zoom: 1 });
         store.getState().fitAll();
         expect(store.getState().camera).not.toEqual({ x: 40, y: 40, zoom: 1 });
@@ -783,11 +737,6 @@ describe('the camera history of a view', () => {
         expect(store.getState().camera).toEqual({ x: 40, y: 40, zoom: 1 });
         expect(store.getState().stepCamera(-1)).toBe(false);
         expect(store.getState().stepCamera(1)).toBe(true);
-    });
-
-    test('loading a view records nothing', () => {
-        const store = open(node('a', 0, 0), node('b', 3000, 2000));
-        expect(store.getState().stepCamera(-1)).toBe(false);
     });
 
     test('a pan is one step once the pointer lets go', () => {

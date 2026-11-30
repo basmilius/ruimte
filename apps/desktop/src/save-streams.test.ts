@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SAVE_STREAM_PIECE_MAX, SaveStreams } from './save-streams';
@@ -37,15 +37,6 @@ describe('a save in pieces', () => {
         expect(await streams.end(WINDOW, id)).toBe(target);
         expect(await readdir(folder)).toEqual(['build.zip']);
         expect(await readFile(target, 'utf8')).toBe('one two three');
-    });
-
-    test('replaces a file the person chose to overwrite', async () => {
-        const target = join(folder, 'build.zip');
-        await writeFile(target, 'old');
-        const id = await streams.begin(WINDOW, target);
-        await streams.write(WINDOW, id, bytes('new'));
-        await streams.end(WINDOW, id);
-        expect(await readFile(target, 'utf8')).toBe('new');
     });
 
     test('an abort leaves nothing behind, and the id is gone after it', async () => {

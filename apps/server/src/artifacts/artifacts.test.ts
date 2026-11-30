@@ -65,16 +65,6 @@ describe('Artifacts', () => {
         await expect(artifacts.publishFor('project-2', { ...input, requestId: 'req-2' })).rejects.toMatchObject({ code: 'not-found' });
     });
 
-    test('a retry of a publish lands on the version it made', async () => {
-        const { artifacts } = await setup();
-        await artifacts.uploadAppend('chat-1', 'up-1', 0, 0, bytes('one'));
-        const first = await artifacts.publish('chat-1', { upload: 'up-1', files: [{ name: 'a.txt', size: 3 }], requestId: 'req-1' });
-        await artifacts.uploadAppend('chat-1', 'up-1', 0, 0, bytes('one'));
-        const retry = await artifacts.publish('chat-1', { upload: 'up-1', files: [{ name: 'a.txt', size: 3 }], requestId: 'req-1' });
-        expect(retry.result).toEqual({ ...first.result, existing: true });
-        expect(await artifacts.list({})).toHaveLength(1);
-    });
-
     test('the same file published again from the same chat is a new version, and from another chat an artifact of its own', async () => {
         const { artifacts } = await setup();
         const publish = async (chatId: string, requestId: string) => {

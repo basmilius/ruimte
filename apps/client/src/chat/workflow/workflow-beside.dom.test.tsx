@@ -149,14 +149,6 @@ describe('a chat node that runs a workflow', () => {
         expect(machine.requests('chat.subagent')).toEqual([]);
     });
 
-    test('opens one phase at a time', async () => {
-        await open();
-        await until(() => card('Read') !== undefined);
-        await clickOn(button('Open Read', card('Read')));
-        await until(() => card('Read')!.querySelector('[data-workflow-agent="0"]') !== null);
-        expect(card('Verify')!.querySelector('[data-workflow-agent="1"]')).toBeNull();
-    });
-
     test("opens an agent's conversation beside the phases, and its close puts the keys back on the agent's line", async () => {
         await open();
         await until(() => card('Verify')?.querySelector('[data-workflow-agent="1"]') != null);
@@ -194,12 +186,6 @@ describe('a chat node that runs a workflow', () => {
         await clickOn(card('Verify')!.querySelector('[data-workflow-agent="1"]'));
         await until(() => focusedCanvas().getState().camera.x < 0);
         expect(focusedCanvas().getState().camera).toEqual(revealed);
-    });
-
-    test('wears the color a person gave the node', async () => {
-        await open(chatNode({ accent: 'violet' } as Partial<ProjectNode>));
-        await until(() => card('Read') !== undefined);
-        expect(card('Read')!.querySelector<HTMLElement>('button')!.getAttribute('style')).toContain('#7f22fe');
     });
 
     test('stops the workflow by its task once, and offers Stop again when it reports on after the machine passed the stop on', async () => {

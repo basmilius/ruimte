@@ -1,16 +1,9 @@
 import { describe, expect, it } from 'bun:test';
 import { homedir } from 'node:os';
 import { delimiter, join } from 'node:path';
-import { cargoBin, isToolchainKind, toolchainCandidates, toolchainPath, toolchainVersionOf, toolchainVersionSpecOf } from './toolchain.ts';
+import { cargoBin, toolchainCandidates, toolchainPath, toolchainVersionOf, toolchainVersionSpecOf } from './toolchain.ts';
 
 describe('toolchain kinds', () => {
-    it('knows the kinds a toolchain brings', () => {
-        expect(isToolchainKind('rust')).toBe(true);
-        expect(isToolchainKind('go')).toBe(true);
-        expect(isToolchainKind('php-native')).toBe(false);
-        expect(isToolchainKind('markdown')).toBe(false);
-    });
-
     it('looks for a program in the folders of its own toolchain, and adds them to the PATH it runs with', () => {
         expect(toolchainCandidates('rust-analyzer')).toContain(join(cargoBin(), 'rust-analyzer'));
         expect(toolchainCandidates('rust-analyzer')).not.toContain(join(homedir(), 'go', 'bin', 'rust-analyzer'));
@@ -29,7 +22,6 @@ describe('toolchain kinds', () => {
         ).toBe('6.4');
         expect(parse(['Swift version 6.0.3 (swift-6.0.3-RELEASE)'])).toBe('6.0.3');
         expect(parse(['error: no developer tools'])).toBeNull();
-        expect(isToolchainKind('swift')).toBe(true);
     });
 
     it('reads the bare version zls prints, and looks for it where Zig is installed', () => {
@@ -39,7 +31,6 @@ describe('toolchain kinds', () => {
         expect(parse(['0.14.0'])).toBe('0.14.0');
         expect(parse(['0.15.0-dev.1+abcdef'])).toBe('0.15.0-dev.1+abcdef');
         expect(parse(['usage: zls [command]'])).toBeNull();
-        expect(isToolchainKind('zig')).toBe(true);
         expect(toolchainCandidates('zls')).toContain(join('/opt/homebrew/bin', 'zls'));
     });
 

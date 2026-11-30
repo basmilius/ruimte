@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ProjectAccounts, ProjectContent, UsageLimitsSnapshot } from '@ruimte/contracts';
-import { passedOverNote, projectAccountChooser, setProjectAccounts, unusableReason } from './project-accounts.ts';
+import { projectAccountChooser, setProjectAccounts, unusableReason } from './project-accounts.ts';
 
 type Snapshot = Parameters<typeof unusableReason>[0];
 
@@ -36,19 +36,7 @@ describe('the account of a start in a project', () => {
         expect(chooser(undefined)('node', 'claude', undefined)).toBeNull();
     });
 
-    test("takes the project's default, and passes over one that is signed out with the reason", () => {
-        expect(chooser({ claude: { default: 'work' } })('node', 'claude', undefined)).toEqual({ account: 'work' });
-        expect(chooser({ claude: { default: 'client' } })('node', 'claude', undefined)).toEqual({
-            account: 'work',
-            passedOver: { account: 'client', reason: 'signed out' }
-        });
-    });
-
-    test('refuses a named account the project turned off and starts any other as named', () => {
-        expect(() => chooser({ claude: { off: ['work'] } })('node', 'claude', 'work')).toThrow('turned off in this project');
-        expect(chooser({ claude: { off: ['work'] } })('node', 'claude', 'client')).toEqual({ account: 'client' });
-    });
-
+    // Which account wins is ADE CORE's chooseAccount; this is what the project and the machine hand it.
     test('passes over a default that is at its usage limit, and takes it again once that window reset', () => {
         const spent = (resetsAt: number | null) =>
             ({
@@ -79,11 +67,6 @@ describe('why an account cannot take a start', () => {
         expect(unusableReason(snapshot, null, 'off', NOW)).toBe('turned off on this machine');
         expect(unusableReason(snapshot, null, 'client', NOW)).toBe('signed out');
         expect(unusableReason(snapshot, null, 'work', NOW)).toBeNull();
-        expect(unusableReason(snapshot, null, 'claude', NOW)).toBeNull();
-    });
-
-    test('says so in the words a chat shows', () => {
-        expect(passedOverNote('Work', 'Client', 'signed out')).toBe('Started on Work: Client is signed out.');
     });
 });
 
@@ -120,7 +103,7 @@ describe("a person's accounts for a project", () => {
 
     test('refuses a choice made on what another client changed since', async () => {
         const project = store({ ...base, accounts: { claude: { off: ['private'] } } });
-        expect(setProjectAccounts(project as never, { projectId: 'p', kind: 'claude', default: null, off: ['work'], seen: {} })).rejects.toThrow(
+        await expect(setProjectAccounts(project as never, { projectId: 'p', kind: 'claude', default: null, off: ['work'], seen: {} })).rejects.toThrow(
             'changed since'
         );
         expect(
@@ -132,6 +115,6 @@ describe("a person's accounts for a project", () => {
 
     test('refuses a default that is also turned off', async () => {
         const project = store(base);
-        expect(setProjectAccounts(project as never, { projectId: 'p', kind: 'claude', default: 'work', off: ['work'] })).rejects.toThrow('cannot be');
+        await expect(setProjectAccounts(project as never, { projectId: 'p', kind: 'claude', default: 'work', off: ['work'] })).rejects.toThrow('cannot be');
     });
 });

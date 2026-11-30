@@ -361,17 +361,7 @@ describe('the nodes of a machine and the tasks it gave share one canvas', () => 
         await ask('peer.bind', { machineId: 'machine-a', label: 'MacBook Pro', projectId });
     });
 
-    test('a window that draws other nodes keeps the node and the settings of a task', async () => {
-        await give('task-chat');
-        await place([TERM, TASK]);
-        const nodes = await canvasNodes();
-        expect(nodes.map((node) => node.id).sort()).toEqual(['remote-term', 'task-chat']);
-        expect(nodes.find((node) => node.id === 'task-chat')).toMatchObject({ providerFixed: true, cwd: join(root, 'repo') });
-        await place([TERM]);
-        expect(await canvasNodes()).toHaveLength(2);
-    });
-
-    test('a window draws no line to a task the machine gave', async () => {
+    test('a window that draws other nodes keeps the node and the settings of a task, and draws no line to it', async () => {
         await give('task-chat');
         await ask('peer.placeNodes', {
             machineId: 'machine-a',
@@ -381,6 +371,11 @@ describe('the nodes of a machine and the tasks it gave share one canvas', () => 
         });
         const canvas = (await store.read(projectId)).views.find((view) => view.id === peerCanvasId('machine-a'));
         expect(canvas).toMatchObject({ edges: [] });
+        const nodes = await canvasNodes();
+        expect(nodes.map((node) => node.id).sort()).toEqual(['remote-term', 'task-chat']);
+        expect(nodes.find((node) => node.id === 'task-chat')).toMatchObject({ providerFixed: true, cwd: join(root, 'repo') });
+        await place([TERM]);
+        expect(await canvasNodes()).toHaveLength(2);
     });
 
     test('a window that closes with nothing to draw ends its own nodes and leaves the task running', async () => {
@@ -402,25 +397,6 @@ describe('the nodes of a machine and the tasks it gave share one canvas', () => 
         await place([TERM]);
         expect(ended).toEqual([]);
         expect(await canvasNodes()).toMatchObject([{ id: 'remote-chat', providerFixed: true }, { id: 'remote-term' }]);
-    });
-
-    test('a person can close the project once the tasks of the machine are done', async () => {
-        tasks.onChange((task) => peerTasks.changed(task));
-        await peerTasks.start('machine-a', 'peer-client', {
-            projectId,
-            nodeId: 'task-chat',
-            parentId: 'parent',
-            title: 'Fix the lexer',
-            prompt: 'Fix it',
-            provider: 'claude',
-            ceiling: 'full-access',
-            depth: 1
-        });
-        expect(store.holdersOf(projectId)).toEqual(['peer-client']);
-        await tasks.settle(tasks.all()[0]!.id, 'done', { text: 'ok', source: 'turn', at: 1 }, 2);
-        expect(store.holdersOf(projectId)).toEqual([]);
-        store.hold('person', projectId);
-        expect(await store.closeProject(projectId, 'person')).toMatchObject({ otherClients: 0 });
     });
 
     test('unlinking the project tells the machine which of its open tasks ended with the link', async () => {

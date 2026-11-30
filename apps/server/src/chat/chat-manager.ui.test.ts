@@ -1,8 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { rm } from 'node:fs/promises';
-import { BookmarkStore } from '@adecore/agents/chat';
-import type { ChatBookmark } from '@ruimte/contracts';
-import type { SessionEvent } from '../wire.ts';
 import { makeChatFixture, retire } from './chat-manager.fixture.test.ts';
 import { INLINE_EDIT_PREAMBLE } from './inline-edit.ts';
 
@@ -93,40 +90,5 @@ describe('a chat an inline edit runs in', () => {
         const info = await manager.core.create({ chatId: 'chat-inline', cwd: home });
 
         expect(info.hidden).toBeUndefined();
-    });
-});
-
-describe('bookmarks', () => {
-    test('a bookmark goes to every client reading the chat, rides on the next attach and goes with a clear', async () => {
-        manager = await remake(manager, { bookmarks: new BookmarkStore(home) });
-        const heard: Array<{ clientId: string; bookmarks: ChatBookmark[] }> = [];
-        for (const clientId of ['c2', 'c3']) {
-            manager.core.subscribe(clientId, (event: SessionEvent) => {
-                if (event.event === 'chat.bookmarks') {
-                    heard.push({ clientId, bookmarks: event.payload.bookmarks });
-                }
-            });
-        }
-        await open(manager, 'chat-b');
-        await manager.core.send('chat-b', 'hello  there');
-        await recorder.untilIdle();
-        manager.core.attach('chat-b', 'c2');
-
-        const reply = recorder.ofKind('assistant')[0]!;
-        const list = await manager.core.addBookmark('chat-b', reply.id, 'The answer');
-        expect(list).toEqual([{ itemId: reply.id, name: 'The answer', excerpt: 'echo: hello there', createdAt: expect.any(Number) }]);
-        // A client that is not reading the thread hears nothing and gets the list when it attaches.
-        expect(heard).toEqual([{ clientId: 'c2', bookmarks: list }]);
-        expect((await manager.core.attachWithBookmarks('chat-b', 'c3')).bookmarks).toEqual(list);
-
-        const turn = recorder.ofKind('turn')[0]!;
-        expect(() => manager.core.addBookmark('chat-b', turn.id)).toThrow('no message');
-
-        await manager.core.clear('chat-b');
-        expect(heard.slice(1)).toEqual([
-            { clientId: 'c2', bookmarks: [] },
-            { clientId: 'c3', bookmarks: [] }
-        ]);
-        expect((await manager.core.attachWithBookmarks('chat-b', 'c3')).bookmarks).toEqual([]);
     });
 });

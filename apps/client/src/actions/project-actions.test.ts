@@ -132,8 +132,8 @@ describe('project actions', () => {
         expect(calls.opened).toEqual(['mac:old']);
     });
 
-    test.each(['failed', 'cancelled', 'replaced'] as const)('a %s switch is not reported as success', async (outcome) => {
-        const { registry } = fake([listed('atlas', 'Atlas')], { open: async () => outcome });
+    test('a switch that did not finish is not reported as success', async () => {
+        const { registry } = fake([listed('atlas', 'Atlas')], { open: async () => 'cancelled' });
         expect(await registry.execute('project.switch', { endpointId: 'mac', projectId: 'atlas' }, VOICE_ACTION_CALL)).toMatchObject({
             error: { code: 'project-switch-failed' }
         });

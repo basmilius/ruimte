@@ -19,16 +19,13 @@ function fakeFrame(state: { destroyed?: boolean; detached?: boolean } = {}): Fak
 }
 
 describe('runGuestEdit', () => {
-    test('selects all inside the guest frame, whatever holds the focus', () => {
+    test.each([
+        ['select-all', 'selectAll'],
+        ['copy', 'copy']
+    ] as const)('runs %s inside the guest frame as a gesture, whatever holds the focus', (edit, command) => {
         const frame = fakeFrame();
-        runGuestEdit(frame, 'select-all');
-        expect(frame.calls).toEqual([{ code: "document.execCommand('selectAll')", userGesture: true }]);
-    });
-
-    test('copies inside the guest frame as a gesture, so the page may write the clipboard', () => {
-        const frame = fakeFrame();
-        runGuestEdit(frame, 'copy');
-        expect(frame.calls).toEqual([{ code: "document.execCommand('copy')", userGesture: true }]);
+        runGuestEdit(frame, edit);
+        expect(frame.calls).toEqual([{ code: `document.execCommand('${command}')`, userGesture: true }]);
     });
 
     test('a page that refuses the script is not an error', async () => {
@@ -39,14 +36,10 @@ describe('runGuestEdit', () => {
 });
 
 describe('editFrameOf', () => {
-    test('acts in the frame the right-click landed in', () => {
+    test('acts in the frame the right-click landed in, and in the main frame once that one left its page', () => {
         const clicked = fakeFrame();
         const main = fakeFrame();
         expect(editFrameOf(clicked, main)).toBe(clicked);
-    });
-
-    test('falls back to the main frame once the clicked frame left its page', () => {
-        const main = fakeFrame();
         expect(editFrameOf(undefined, main)).toBe(main);
         expect(editFrameOf(fakeFrame({ detached: true }), main)).toBe(main);
         expect(editFrameOf(fakeFrame({ destroyed: true }), main)).toBe(main);

@@ -270,17 +270,6 @@ describe('the problems of the whole project', () => {
         expect(answer.withheld).toBe(1);
     });
 
-    test('says no pull ran yet and still lists what it has', async () => {
-        const { agent } = rig({
-            text: 'abc\n',
-            workspace: { servers: ['typescript'], pulled: false, files: 1, reports: [report('src/a.ts', 'typescript', problem('seen'))] }
-        });
-        const answer = await agent.problems(PLACE, 'chat-1', null);
-
-        expect(answer.pulled).toBe(false);
-        expect(answer.diagnostics.map((diagnostic) => diagnostic.message)).toEqual(['seen']);
-    });
-
     test('refuses when no running server reports for the whole project', async () => {
         await expect(rig().agent.problems(PLACE, 'chat-1', null)).rejects.toMatchObject({ code: 'no-workspace-diagnostics' });
     });

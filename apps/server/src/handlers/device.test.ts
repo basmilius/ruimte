@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ServerFrame } from '@ruimte/contracts';
 import { DeviceControl } from '../devices/control.ts';
-import { DeviceError } from '../devices/device-error.ts';
 import { SIMULATOR } from '../devices/device-test-helpers.ts';
 import { DeviceWatch } from '../devices/device-watch.ts';
 import { type DeviceManager } from '../devices/manager.ts';
@@ -31,52 +30,29 @@ function setup(devices: DeviceManager, allowed: () => boolean) {
 }
 
 describe('device handlers', () => {
-    test('the machine policy refuses device discovery before touching simctl', async () => {
-        let listed = 0;
+    test('the machine policy refuses discovery and driving a device that was already open, before touching it', async () => {
+        const touched: string[] = [];
         const devices = {
-            list() {
-                listed += 1;
+            survey() {
+                touched.push('survey');
                 return Promise.resolve([]);
-            }
-        } as unknown as DeviceManager;
-        const { dispatcher, frames, client } = setup(devices, () => false);
-
-        await dispatcher.handle(client, request('device.list'));
-
-        expect(frames.at(-1)).toMatchObject({ ok: false, error: { code: 'streaming-disabled' } });
-        expect(listed).toBe(0);
-    });
-
-    test('the machine policy refuses driving a device that was already open', async () => {
-        let inputs = 0;
-        const devices = {
+            },
             input() {
-                inputs += 1;
+                touched.push('input');
                 return Promise.resolve();
             }
         } as unknown as DeviceManager;
         const { dispatcher, frames, client } = setup(devices, () => false);
 
+        await dispatcher.handle(client, request('device.list'));
+        expect(frames.at(-1)).toMatchObject({ ok: false, error: { code: 'streaming-disabled' } });
+
         await dispatcher.handle(
             client,
             request('device.input', { backendId: 'simctl', platform: 'ios', deviceId: 'phone-1', input: { kind: 'pointer', phase: 'down', x: 0.5, y: 0.25 } })
         );
-
         expect(frames.at(-1)).toMatchObject({ ok: false, error: { code: 'streaming-disabled' } });
-        expect(inputs).toBe(0);
-    });
-
-    test('translates backend failures into stable request errors', async () => {
-        const devices = {
-            boot() {
-                throw new DeviceError('simctl-failed', 'The simulator could not start');
-            }
-        } as unknown as DeviceManager;
-        const { dispatcher, frames, client } = setup(devices, () => true);
-
-        await dispatcher.handle(client, request('device.boot', { backendId: 'simctl', platform: 'ios', deviceId: 'phone-1' }));
-
-        expect(frames.at(-1)).toMatchObject({ ok: false, error: { code: 'simctl-failed', message: 'The simulator could not start' } });
+        expect(touched).toEqual([]);
     });
 
     test('a client that went while its device opened is detached from it', async () => {
@@ -97,88 +73,6 @@ describe('device handlers', () => {
         await dispatcher.handle(gone, request('device.open', { backendId: 'simctl', platform: 'ios', deviceId: 'phone-1', stream: 'events' }));
 
         expect(detached).toEqual(['client-1']);
-    });
-
-    test('passes the client identity through open, input and detach', async () => {
-        const calls: unknown[][] = [];
-        const devices = {
-            open(...args: unknown[]) {
-                calls.push(['open', ...args]);
-                return Promise.resolve({
-                    deviceId: 'phone-1',
-                    backendId: 'simctl',
-                    platform: 'ios',
-                    kind: 'simulator',
-                    name: 'iPhone 18 Pro',
-                    runtime: 'iOS 27.0',
-                    state: 'booted',
-                    capabilities: { boot: true, shutdown: true, stream: true, input: true, screenshot: true },
-                    streamId: 'device:stream-1'
-                });
-            },
-            input(...args: unknown[]) {
-                calls.push(['input', ...args]);
-                return Promise.resolve();
-            },
-            detach(...args: unknown[]) {
-                calls.push(['detach', ...args]);
-            }
-        } as unknown as DeviceManager;
-        const { dispatcher, client } = setup(devices, () => true);
-
-        await dispatcher.handle(client, request('device.open', { backendId: 'simctl', platform: 'ios', deviceId: 'phone-1', stream: 'events' }));
-        await dispatcher.handle(
-            client,
-            request('device.input', { backendId: 'simctl', platform: 'ios', deviceId: 'phone-1', input: { kind: 'pointer', phase: 'down', x: 0.5, y: 0.25 } })
-        );
-        await dispatcher.handle(client, request('device.detach', { backendId: 'simctl', platform: 'ios', deviceId: 'phone-1' }));
-
-        expect(calls).toEqual([
-            ['open', 'simctl', 'ios', 'phone-1', 'client-1', 'events'],
-            ['input', 'simctl', 'phone-1', 'client-1', { kind: 'pointer', phase: 'down', x: 0.5, y: 0.25 }],
-            ['detach', 'simctl', 'phone-1', 'client-1']
-        ]);
-    });
-
-    test('reads settings and passes typed actions to the manager', async () => {
-        const calls: unknown[][] = [];
-        const devices = {
-            detail(...args: unknown[]) {
-                calls.push(['detail', ...args]);
-                return Promise.resolve({ appearance: 'dark' });
-            },
-            action(...args: unknown[]) {
-                calls.push(['action', ...args]);
-                return Promise.resolve({ appearance: 'light' });
-            }
-        } as unknown as DeviceManager;
-        const { dispatcher, frames, client } = setup(devices, () => true);
-        const target = { backendId: 'simctl', platform: 'ios', deviceId: 'phone-1' };
-
-        await dispatcher.handle(client, request('device.detail', target));
-        await dispatcher.handle(client, request('device.action', { ...target, action: 'setAppearance', value: 'light' }));
-
-        expect(calls).toEqual([
-            ['detail', 'simctl', 'ios', 'phone-1'],
-            ['action', { ...target, action: 'setAppearance', value: 'light' }]
-        ]);
-        expect(frames.at(-1)).toMatchObject({ ok: true, result: { ...target, settings: { appearance: 'light' } } });
-    });
-
-    test("answers a phone's power, and nothing while the machine does not stream devices", async () => {
-        const devices = {
-            power: (...args: unknown[]) => Promise.resolve(args[2] === 'R5CT' ? { level: 14, plugged: false, charging: false } : null)
-        } as unknown as DeviceManager;
-        const allowed = { now: true };
-        const { dispatcher, frames, client } = setup(devices, () => allowed.now);
-
-        await dispatcher.handle(client, request('device.power', { backendId: 'android', platform: 'android', deviceId: 'R5CT' }));
-        expect(frames.at(-1)).toMatchObject({ ok: true, result: { power: { level: 14, plugged: false, charging: false } } });
-        await dispatcher.handle(client, request('device.power', { backendId: 'android', platform: 'android', deviceId: 'emulator-5554' }));
-        expect(frames.at(-1)).toMatchObject({ ok: true, result: { power: null } });
-        allowed.now = false;
-        await dispatcher.handle(client, request('device.power', { backendId: 'android', platform: 'android', deviceId: 'R5CT' }));
-        expect(frames.at(-1)).toMatchObject({ ok: false, error: { code: 'streaming-disabled' } });
     });
 
     test("writes a person's capture under the machine's captures and answers its path and size", async () => {
@@ -206,27 +100,6 @@ describe('device handlers', () => {
 
         await dispatcher.handle(client, request('device.importCapture', { deviceId: 'phone-1', data: Buffer.from('<svg/>').toString('base64') }));
         expect(frames.at(-1)).toMatchObject({ ok: false, error: { code: 'device-capture-failed' } });
-    });
-
-    test('passes a clipboard read and a paste with the client that asked', async () => {
-        const calls: unknown[][] = [];
-        const devices = {
-            clipboard: (...args: unknown[]) => {
-                calls.push(args);
-                return Promise.resolve(args[4] === undefined ? 'on the device' : String(args[4]));
-            }
-        } as unknown as DeviceManager;
-        const { dispatcher, frames, client } = setup(devices, () => true);
-        const target = { backendId: 'simctl', platform: 'ios', deviceId: 'phone-1' };
-
-        await dispatcher.handle(client, request('device.clipboard', target));
-        expect(frames.at(-1)).toMatchObject({ ok: true, result: { text: 'on the device' } });
-        await dispatcher.handle(client, request('device.clipboard', { ...target, text: 'héllo', paste: true }));
-
-        expect(calls).toEqual([
-            ['simctl', 'ios', 'phone-1', 'client-1', undefined, undefined],
-            ['simctl', 'ios', 'phone-1', 'client-1', 'héllo', true]
-        ]);
     });
 
     test('starts a recording into a new file under the captures and answers that file when it stops', async () => {

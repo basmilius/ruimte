@@ -154,17 +154,9 @@ describe('a task that waits for another machine', () => {
         await until(() => !pillOf(PARENT.id).includes('Waiting for') && !bodyOf(CHILD.id).includes('not started'));
     });
 
-    test('does not mount the node of a task the machine has not taken yet, though the link is open', async () => {
-        await act(async () => here.emit('remote.status', status('open', [CHILD.id])));
+    test('does not mount the node of an open task before any standing came, nor while the open link has not taken it, and mounts it once it did', async () => {
         await until(() => bodyOf(CHILD.id).includes('Task: Run the tests · not started'));
-        expect(there.requests('session.create').filter((request) => request.sessionId === CHILD.id)).toEqual([]);
-        expect(there.requests('session.attach').filter((request) => request.sessionId === CHILD.id)).toEqual([]);
-        await act(async () => here.emit('remote.status', status('open', [])));
-        await until(() => !bodyOf(CHILD.id).includes('not started'));
-        await until(() => there.requests('session.attach').some((request) => request.sessionId === CHILD.id));
-    });
-
-    test('does not mount the node of an open task before any standing came, and mounts it once the machine took the task', async () => {
+        await act(async () => here.emit('remote.status', status('open', [CHILD.id])));
         await until(() => bodyOf(CHILD.id).includes('Task: Run the tests · not started'));
         expect(there.requests('session.create').filter((request) => request.sessionId === CHILD.id)).toEqual([]);
         expect(there.requests('session.attach').filter((request) => request.sessionId === CHILD.id)).toEqual([]);

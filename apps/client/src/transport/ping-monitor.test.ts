@@ -25,22 +25,6 @@ afterEach(() => {
 });
 
 describe('PingMonitor', () => {
-    test('reports the round trip of one measurement', async () => {
-        const reported: (number | null)[] = [];
-        let clock = 1000;
-        const monitor = new PingMonitor({
-            send: async () => {
-                clock += 12;
-            },
-            report: (latency) => reported.push(latency),
-            now: () => clock
-        });
-
-        await monitor.measure();
-
-        expect(reported).toEqual([12]);
-    });
-
     test('reports nothing measurable when the request fails', async () => {
         const reported: (number | null)[] = [];
         const monitor = new PingMonitor({

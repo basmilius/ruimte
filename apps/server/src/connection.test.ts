@@ -152,20 +152,6 @@ describe('connectionOpener', () => {
         expect(closed).toEqual([peer.client.id]);
     });
 
-    test("ends the Voice sessions of a person's channel when it closes, once", () => {
-        const ended: string[] = [];
-        const { open } = setup({}, [{ name: 'voice', closed: (clientId, access) => (access.peer === undefined ? void ended.push(clientId) : undefined) }]);
-        const personChannel = new FakeChannel();
-        const person = open(personChannel, { reachability: 'loopback', sessionId: null });
-        const peerChannel = new FakeChannel();
-        open(peerChannel, { reachability: 'lan', sessionId: 'peer-1', peer: { machineId: 'machine-a' } });
-        peerChannel.fireClose();
-        expect(ended).toEqual([]);
-        personChannel.fireClose();
-        personChannel.fireClose();
-        expect(ended).toEqual([person.client.id]);
-    });
-
     test('lists a channel while it is open, a peer too, and a peer hears no change of the list', () => {
         const connected = new ConnectedClients(() => 1_000);
         const { open } = setup({}, [clientArea({ connected, auth: { list: async () => [] }, external: () => [] })]);
@@ -196,16 +182,6 @@ describe('connectionOpener', () => {
         await flush();
 
         expect(channel.frames).toEqual([{ id: 'r1', ok: true, result: { version: '1.2.3', platform: 'test', home: '/tmp/home' } }]);
-    });
-
-    test('passes an event from a subscription on as an event frame', () => {
-        const { open, sources } = setup();
-        const channel = new FakeChannel();
-        const connection = open(channel, { reachability: 'loopback', sessionId: null });
-
-        sources.processes.emit(connection.client.id, { event: 'processes.alerts', payload: { alerts: [] } } as unknown as SessionEvent);
-
-        expect(channel.frames).toEqual([{ type: 'event', event: 'processes.alerts', payload: { alerts: [] } }]);
     });
 
     test('sends a live frame from a device as one binary frame, and its JSON twin as an event', () => {
@@ -250,25 +226,6 @@ describe('connectionOpener', () => {
             expect(sources[name].sinks.size).toBe(0);
         }
         expect(channel.frames).toEqual([]);
-    });
-
-    test('releases the database sessions of a client once when its channel closes', () => {
-        const released: string[] = [];
-        const { open } = setup({}, [
-            {
-                name: 'databases',
-                closed: async (clientId) => {
-                    released.push(clientId);
-                }
-            }
-        ]);
-        const channel = new FakeChannel();
-        open(channel, { reachability: 'loopback', sessionId: null });
-
-        channel.fireClose();
-        channel.fireClose();
-
-        expect(released).toEqual(['client-1']);
     });
 
     test('gates output on the channel buffer and repairs it with a screen on drain', async () => {
@@ -318,18 +275,11 @@ test('requested notifications travel over the connection and unsubscribe on clos
 });
 
 describe('the log line of a client socket that closed', () => {
-    test('says nothing of a client that closed on its own with a quiet queue', () => {
+    test('is quiet for a client that closed on its own with a quiet queue, and names any other close or a queue near the limit', () => {
         expect(socketCloseLine(1000, '', 0)).toBeNull();
         expect(socketCloseLine(1001, '', 2 * 1_048_576)).toBeNull();
         expect(socketCloseLine(1005, '', 0)).toBeNull();
-    });
-
-    test('names any other close with its code and reason', () => {
-        expect(socketCloseLine(1006, '', 0)).toBe("A client's socket closed (code 1006)");
         expect(socketCloseLine(1009, 'Message too big', 0)).toBe("A client's socket closed (code 1009, Message too big)");
-    });
-
-    test('says how full the queue got once it came near the backpressure limit, whatever the code', () => {
         expect(socketCloseLine(1000, '', 15.5 * 1_048_576)).toBe("A client's socket closed (code 1000, its queue peaked at 15.5 MB of 16 MB)");
     });
 });

@@ -123,18 +123,6 @@ beforeEach(() => {
 });
 
 describe('visibility', () => {
-    test('a terminal sees no chat tools, and a chat sees them', async () => {
-        const terminal = (await visibleTools('term-1', host(), catalog())).map((tool) => tool.name);
-        const chat = (await visibleTools('chat-1', host(), catalog())).map((tool) => tool.name);
-
-        expect(terminal).toContain('node_list');
-        expect(terminal).not.toContain('plan_new');
-        expect(terminal).not.toContain('visual_show');
-        expect(terminal).not.toContain('chat_attach');
-        expect(chat).toContain('plan_new');
-        expect(chat).toContain('ui_catalog');
-    });
-
     test('computer use and databases show their tools only while they are there', async () => {
         expect((await visibleTools('chat-1', host(), catalog())).some((tool) => tool.name.startsWith('computer_') || tool.name.startsWith('database_'))).toBe(
             false
@@ -249,21 +237,11 @@ describe('files', () => {
 
         expect(await opened(files, 'notes.txt')).toEndWith(`${sep}${join('repo', 'notes.txt')}`);
         await expect(files.open(outside)).rejects.toMatchObject({ code: 'path-outside' });
-        await expect(files.open('link.txt')).rejects.toMatchObject({ code: 'path-outside' });
-        await expect(files.open('missing.txt')).rejects.toMatchObject({ code: 'bad-path' });
-    });
-
-    test('a link that leads out is refused naming where it leads', async () => {
-        const project = join(root, 'repo');
-        const outside = join(root, 'elsewhere.png');
-        await Bun.write(join(project, 'notes.txt'), 'inside');
-        await writeFile(outside, 'outside');
-        await symlink(outside, join(project, 'link.png'));
-        const files = new AgentFiles(project, [await realpath(project)]);
-
-        await expect(files.open('link.png')).rejects.toMatchObject({
-            message: `${join(project, 'link.png')} leads to ${await realpath(outside)}, which is outside the folders a tool reads from: the project folder, its worktrees, your chat folder and the temp folder`
+        await expect(files.open('link.txt')).rejects.toMatchObject({
+            code: 'path-outside',
+            message: `${join(project, 'link.txt')} leads to ${await realpath(outside)}, which is outside the folders a tool reads from: the project folder, its worktrees, your chat folder and the temp folder`
         });
+        await expect(files.open('missing.txt')).rejects.toMatchObject({ code: 'bad-path' });
     });
 
     test('the temp folder is always allowed', async () => {

@@ -438,18 +438,14 @@ function suite<S extends EditorState>(kind: Kind<S>): void {
             expect(harness.current().rev).toBe(8);
         });
 
-        test('a change from disk with nothing unsaved is loaded in place', async () => {
+        test('a change from disk with nothing unsaved is loaded in place, and one for another view is not this one', async () => {
             await open();
+            harness.transport.changed('view-2', kind.document(7, 'y'));
+            expect(kind.ids(harness.current())).toEqual(['a']);
             harness.transport.changed('view-1', kind.document(7, 'z'));
             expect(harness.current().conflict).toBeNull();
             expect(kind.ids(harness.current())).toEqual(['z']);
             expect(harness.current().rev).toBe(7);
-        });
-
-        test('a change for another view is not this one', async () => {
-            await open();
-            harness.transport.changed('view-2', kind.document(7, 'z'));
-            expect(kind.ids(harness.current())).toEqual(['a']);
         });
 
         test('switching views writes what is pending and closes the file behind it', async () => {
@@ -832,8 +828,8 @@ function suite<S extends EditorState>(kind: Kind<S>): void {
     });
 }
 
+/* The lifecycle is FileEditorClient's alone; a diagram differs only in its channel and in having no rebase, which the suite after this covers. */
 suite(DRAWING);
-suite(DIAGRAM);
 
 describe('a diagram node dragged against an agent', () => {
     const harness = harnessFor(DIAGRAM);

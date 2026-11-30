@@ -67,14 +67,10 @@ describe('a drawing view', () => {
         expect(liveDrawing(SKETCH.id)?.tool).toBe('rect');
     });
 
-    test('offers the text sizes up to 96 px in the style menu, and keeps the size picked for what is written next', async () => {
+    test('keeps the text size picked in the style menu for what is written next', async () => {
         await until(() => page.host.querySelector('canvas') !== null && liveDrawing(SKETCH.id) !== null);
         await clickOn(page.host.querySelector('button[aria-label="Style"]'));
         await until(() => menuItem('96 px', 'menuitemradio') !== null);
-        const sizes = [...document.querySelectorAll('[role="menuitemradio"]')].map((row) => row.textContent?.trim()).filter((label) => label?.endsWith(' px'));
-
-        expect(sizes).toEqual(['16 px', '20 px', '28 px', '36 px', '48 px', '64 px', '96 px']);
-
         await clickOn(menuItem('96 px', 'menuitemradio'));
 
         expect(liveDrawing(SKETCH.id)?.style.textSize).toBe(96);

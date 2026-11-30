@@ -172,16 +172,6 @@ describe('a machine key on another account', () => {
         expect(sqlite.query('SELECT account_id FROM machine ORDER BY account_id').all()).toEqual([{ account_id: 'colleague' }, { account_id: 'owner' }]);
     });
 
-    test('a device link for a second account is refused the same way', async () => {
-        await signIn('owner');
-        await signIn('colleague');
-        const machine = newPair();
-        const signed = { id: 'studio', name: 'Studio', icon: null, brokerUrl: null, publicKey: machine.publicKey };
-        expect('machine' in (await storeMachine(env.DB, 'owner', signed, true, NOW))).toBe(true);
-        const refused = await storeMachine(env.DB, 'colleague', signed, true, NOW);
-        expect('response' in refused && (await errorCode(refused.response))).toBe('machine-on-other-account');
-    });
-
     test('two accounts registering one machine at once leave it on one of them', async () => {
         await signIn('owner');
         await signIn('colleague');

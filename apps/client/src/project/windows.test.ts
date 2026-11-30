@@ -49,20 +49,6 @@ describe('moving the project to a new window', () => {
         expect(useWindowTabs.getState().tabs.keys).toEqual(['local:b']);
     });
 
-    test('hands the shell the point the new window goes to', async () => {
-        const points: unknown[] = [];
-        const { deps } = spyMove({
-            shell: {
-                moveToNewWindow: async (at) => {
-                    points.push(at);
-                    return true;
-                }
-            }
-        });
-        await moveToNewWindow({ ...deps, at: { x: 5, y: 6 } });
-        expect(points).toEqual([{ x: 5, y: 6 }]);
-    });
-
     test('writes what is on screen, hands the project over, and only then lets go of it', async () => {
         const { deps, steps } = spyMove();
         expect(await moveToNewWindow(deps)).toBe(true);

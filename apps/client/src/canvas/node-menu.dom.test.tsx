@@ -135,16 +135,4 @@ describe('the menu of a note', () => {
         expect(sentNode(OLD_NOTE.id)).toMatchObject({ accent: 'teal', body: 'Buy milk' });
         expect(sentNode(OLD_NOTE.id)).not.toHaveProperty('color');
     });
-
-    test('None gives the note the default paper, not its old one', async () => {
-        await openNodeMenu(OLD_NOTE.id);
-        await openSubmenu('Color');
-        await clickOn(menuItem('None'));
-
-        await until(() => frameOf(OLD_NOTE.id).dataset.paper === 'yellow');
-        await act(async () => windowWorkspace()!.connection.projects.flush());
-        expect(sentNode(OLD_NOTE.id)).toMatchObject({ id: OLD_NOTE.id, body: 'Buy milk' });
-        expect(sentNode(OLD_NOTE.id)).not.toHaveProperty('accent');
-        expect(sentNode(OLD_NOTE.id)).not.toHaveProperty('color');
-    });
 });

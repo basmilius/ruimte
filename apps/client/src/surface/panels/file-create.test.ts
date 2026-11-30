@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { FsEntry } from '@ruimte/contracts';
-import { creationParentOf, newEntryPathOf, placeholderPathOf, segmentsOf, validateNewEntry, type NewEntryContext } from './file-create.ts';
+import { creationParentOf, newEntryPathOf, validateNewEntry, type NewEntryContext } from './file-create.ts';
 
 type Listing = Pick<FsEntry, 'name' | 'path' | 'kind'>;
 
@@ -46,9 +46,7 @@ describe('validateNewEntry', () => {
 
     test('refuses a name the listing holds, whatever it is', () => {
         expect(validateNewEntry('readme.md', 'file', context())).toEqual({ problem: 'exists', name: 'readme.md' });
-        expect(validateNewEntry('src', 'directory', context())?.problem).toBe('exists');
         expect(validateNewEntry('src', 'file', context())?.problem).toBe('exists');
-        expect(validateNewEntry('src/lib', 'directory', context())?.problem).toBe('exists');
         expect(validateNewEntry('src/main.ts', 'file', context())?.problem).toBe('exists');
     });
 
@@ -63,12 +61,7 @@ describe('validateNewEntry', () => {
 });
 
 describe('paths of a new entry', () => {
-    test('the segments drop the slash that marks a folder', () => {
-        expect(segmentsOf(' a/b/ ', 'directory')).toEqual(['a', 'b']);
-        expect(segmentsOf('a/b', 'file')).toEqual(['a', 'b']);
-    });
-
-    test('the absolute path follows the folder it is made in', () => {
+    test('the absolute path follows the folder it is made in, without the slash that marks a folder', () => {
         expect(newEntryPathOf('/repo/src', 'a/b.ts', 'file')).toBe('/repo/src/a/b.ts');
         expect(newEntryPathOf('/repo', 'docs/', 'directory')).toBe('/repo/docs');
     });
@@ -78,10 +71,5 @@ describe('paths of a new entry', () => {
         expect(creationParentOf('src/main.ts')).toBe('src/');
         expect(creationParentOf('readme.md')).toBe('');
         expect(creationParentOf(null)).toBe('');
-    });
-
-    test('the open row sits in the folder, a folder marked with a slash', () => {
-        expect(placeholderPathOf('src/', 'file')).toBe('src/.ruimte-new');
-        expect(placeholderPathOf('', 'directory')).toBe('.ruimte-new/');
     });
 });

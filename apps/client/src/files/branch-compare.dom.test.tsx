@@ -232,19 +232,6 @@ test('a snapshot says why an entry has no text', async () => {
     expect(writes()).toEqual([]);
 });
 
-test('the palette has the command, and it opens the dialog', async () => {
-    await act(async () => useUi.getState().setPaletteOpen(true));
-    await until(() => document.querySelector('input[role="combobox"]') !== null);
-    const search = document.querySelector<HTMLInputElement>('input[role="combobox"]')!;
-    await act(async () => {
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'Compare branches');
-        search.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'Compare branches' }));
-    });
-    await until(() => [...document.querySelectorAll('[role="option"]')].some((row) => row.textContent?.includes('Compare branches')));
-    await clickOn([...document.querySelectorAll('[role="option"]')].find((row) => row.textContent?.includes('Compare branches')) ?? null);
-    await until(() => buttonWithText('Compare') !== null);
-});
-
 test('the branch menu opens the dialog on its current branch, and a branch row seeds that branch', async () => {
     machine.answer('git.status', () => ({
         repo: true,

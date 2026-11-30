@@ -156,19 +156,13 @@ describe('a person changing a plan', () => {
         expect(transport.applied).toEqual([]);
     });
 
-    test('a refusal from the machine puts the plan back', async () => {
-        transport.refuseApply = true;
-        const client = new PlanClient(() => transport, sink);
-        await expect(client.apply('local', 'chat-a', 'p', [{ op: 'set', ids: ['one'], state: 'done' }])).rejects.toThrow('Only the agent checks "one"');
-        expect(plansOf('local', 'chat-a')[0]!.items[0]).not.toHaveProperty('state');
-    });
-
-    test('a plan put back keeps the rev the machine has, so the next change of the agent still lands', async () => {
+    test('a refusal from the machine puts the plan back at the rev the machine has, so the next change of the agent still lands', async () => {
         transport.refuseApply = true;
         const client = new PlanClient(() => transport, sink);
         for (let attempt = 0; attempt < 2; attempt += 1) {
-            await expect(client.apply('local', 'chat-a', 'p', [{ op: 'set', ids: ['one'], state: 'done' }])).rejects.toThrow();
+            await expect(client.apply('local', 'chat-a', 'p', [{ op: 'set', ids: ['one'], state: 'done' }])).rejects.toThrow('Only the agent checks "one"');
         }
+        expect(plansOf('local', 'chat-a')[0]!.items[0]).not.toHaveProperty('state');
         expect(plansOf('local', 'chat-a')[0]!.rev).toBe(1);
         const byAgent = {
             ...planOf('p', '2026-09-16T10:00:00Z', 2),

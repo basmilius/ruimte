@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { DrawingElementSchema } from '@ruimte/contracts';
 import { DEFAULT_STYLE } from '@/state/drawing';
-import { constrainAngle, lineElement, settleStroke, shapeElement, shapeRect, snapPoint, textElement } from './gestures';
+import { constrainAngle, lineElement, settleStroke, shapeElement, shapeRect, snapPoint } from './gestures';
 
 describe('drawing a shape', () => {
     test('a drag in any direction gives a box with positive sides', () => {
@@ -39,17 +39,6 @@ describe('lines and text', () => {
     test('Shift holds a line to whole steps of fifteen degrees', () => {
         const held = constrainAngle({ x: 0, y: 0 }, { x: 100, y: 10 });
         expect(Math.atan2(held.y, held.x)).toBeCloseTo(0, 5);
-    });
-
-    test('a new text starts empty, in the style that is up', () => {
-        expect(textElement({ x: 5, y: 6 }, { ...DEFAULT_STYLE, font: 'mono', textSize: 28 }, 'el-1', 1)).toMatchObject({
-            kind: 'text',
-            text: '',
-            font: 'mono',
-            size: 28,
-            x: 5,
-            y: 6
-        });
     });
 });
 

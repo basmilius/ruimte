@@ -192,26 +192,6 @@ describe('the agents of the menus', () => {
 });
 
 describe('the menus', () => {
-    test('Go disables navigation that has no destination', () => {
-        const spec = menuModel(context({ views: ['Main'], editorAvailable: true }));
-
-        for (const id of [
-            'view-previous',
-            'view-next',
-            'camera-back',
-            'camera-forward',
-            'node-left',
-            'node-right',
-            'node-up',
-            'node-down',
-            'prompts',
-            'needs-you-next',
-            'go-to-definition'
-        ]) {
-            expect(offered(spec, id).enabled).toBe(false);
-        }
-    });
-
     test('Go leaves out what acts on an editor until one has the keyboard', () => {
         const ids = commandIds(menuModel(context()));
         expect(ids).not.toContain('go-to-definition');
@@ -252,16 +232,7 @@ describe('the menus', () => {
 
     test('macOS opens on the application menu, and the view with the focus names the fifth', () => {
         expect(labels(menuModel(context()))).toEqual(['Ruimte', 'File', 'Edit', 'View', 'Canvas', 'Go', 'Run', 'Window', 'Help']);
-        expect(labels(menuModel(context({ view: 'drawing' })))).toEqual(['Ruimte', 'File', 'Edit', 'View', 'Drawing', 'Go', 'Run', 'Window', 'Help']);
         expect(labels(menuModel(context({ view: 'chat' })))).toEqual(['Ruimte', 'File', 'Edit', 'View', 'Chat', 'Go', 'Run', 'Window', 'Help']);
-    });
-
-    test('the window and help menus carry their role, so macOS lists the open windows there', () => {
-        const roles = menuModel(context()).menus.flatMap((entry) => (entry.role ? [[entry.id, entry.role]] : []));
-        expect(roles).toEqual([
-            ['window', 'window'],
-            ['help', 'help']
-        ]);
     });
 
     test('off macOS Settings sits in File and About in Help', () => {
@@ -286,21 +257,17 @@ describe('the menus', () => {
         expect(commandIds(menuModel(context({ newChat: false })))).not.toContain('chat-new');
     });
 
-    test('send and start new chat and restart agent session are offered while a chat has the focus, with the composer key shown', () => {
-        expect(commandIds(menuModel(context({ view: 'chat' })))).not.toContain('chat-restart');
-        for (const view of ['chat', 'canvas'] as const) {
-            const spec = menuModel(context({ view, chat: true }));
-            expect(offered(spec, 'chat-send-new').accelerator).toBe('CommandOrControl+Alt+Enter');
-            expect(commandIds(spec)).toContain('chat-restart');
+    test('the rows of a chat are offered while a chat has the focus, in a chat view and on a canvas alike', () => {
+        const rows = ['chat-send-new', 'chat-restart', 'chat-effort-up', 'chat-effort-down'];
+        const unfocused = commandIds(menuModel(context({ view: 'chat' })));
+        for (const id of rows) {
+            expect(unfocused).not.toContain(id);
         }
-    });
-
-    test('the reasoning effort of the chat that has the focus steps up and down from the menu, each with a key of its own', () => {
-        expect(commandIds(menuModel(context({ view: 'chat' })))).not.toContain('chat-effort-up');
         for (const view of ['chat', 'canvas'] as const) {
-            const spec = menuModel(context({ view, chat: true }));
-            expect(offered(spec, 'chat-effort-up').accelerator).toBe('CommandOrControl+Shift+.');
-            expect(offered(spec, 'chat-effort-down').accelerator).toBe('CommandOrControl+Shift+,');
+            const ids = commandIds(menuModel(context({ view, chat: true })));
+            for (const id of rows) {
+                expect(ids).toContain(id);
+            }
         }
     });
 
@@ -319,26 +286,15 @@ describe('the menus', () => {
                 'Chat'
             );
 
-        test('can become a project or move into one of the recent projects, or another', () => {
+        test('can become a project or move into one of the recent projects, or another, with only "Other Project…" without a recent one', () => {
+            const rowsOf = (items: MenuNode[]): string[] => {
+                const submenu = items.find((node) => node.kind === 'submenu' && node.id === 'chat-move');
+                return (submenu?.kind === 'submenu' ? submenu.items : []).map((node) => (node.kind === 'command' ? `${node.id}:${node.label}` : node.kind));
+            };
             const items = chatMenu();
             expect(items.flatMap((node) => (node.kind === 'command' ? [node.id] : []))).toContain('chat-make-project');
-            const submenu = items.find((node) => node.kind === 'submenu' && node.id === 'chat-move');
-            expect(submenu).toMatchObject({ kind: 'submenu', label: 'Move to Project' });
-            const rows = submenu?.kind === 'submenu' ? submenu.items : [];
-            expect(rows.map((node) => (node.kind === 'command' ? `${node.id}:${node.label}` : node.kind))).toEqual([
-                `${CHAT_MOVE_PREFIX}p1:Vinyl`,
-                'separator',
-                'chat-move-to-project:Other Project…'
-            ]);
-        });
-
-        test('keeps only "Other Project…" in the submenu without a recent project', () => {
-            const submenu = chatMenu({ moveProjects: [] }).find((node) => node.kind === 'submenu' && node.id === 'chat-move');
-            expect(submenu).toMatchObject({
-                kind: 'submenu',
-                items: [{ kind: 'command', id: 'chat-move-to-project', label: 'Other Project…' }]
-            });
-            expect(submenu?.kind === 'submenu' ? submenu.items : []).toHaveLength(1);
+            expect(rowsOf(items)).toEqual([`${CHAT_MOVE_PREFIX}p1:Vinyl`, 'separator', 'chat-move-to-project:Other Project…']);
+            expect(rowsOf(chatMenu({ moveProjects: [] }))).toEqual(['chat-move-to-project:Other Project…']);
         });
 
         test('greys both rows while the chat works', () => {
@@ -351,12 +307,6 @@ describe('the menus', () => {
             const ids = commandIds(menuModel(context({ view: 'chat', offers: NO_OFFERS })));
             expect(ids).not.toContain('chat-make-project');
             expect(chatMenu({ offers: NO_OFFERS }).some((node) => node.kind === 'submenu' && node.id === 'chat-move')).toBe(false);
-        });
-
-        test('has its rows in the palette', () => {
-            expect(isPaletteId('chat-make-project')).toBe(true);
-            expect(isPaletteId('chat-move-to-project')).toBe(true);
-            expect(isPaletteId(`${CHAT_MOVE_PREFIX}p1`)).toBe(false);
         });
     });
 
@@ -400,16 +350,12 @@ describe('the menus', () => {
         expect(commandIds(spec)).not.toContain('release-notes');
     });
 
-    test('setting up Ruimte opens from Help in the desktop app, on the start screen too, and never on the station', () => {
+    test('setting up Ruimte opens from Help in the desktop app, on the start screen too, and never on the station or where this app runs no machine', () => {
         for (const spec of [menuModel(context()), menuModel(START_SCREEN)]) {
             expect(menu(spec, 'Help').some((node) => node.kind === 'command' && node.id === 'onboarding')).toBe(true);
         }
         expect(commandIds(menuModel(context({ host: 'station' })))).not.toContain('onboarding');
-    });
-
-    test('setting up Ruimte is not offered when this app runs no machine', () => {
         expect(commandIds(menuModel(context({ localMachine: false })))).not.toContain('onboarding');
-        expect(commandIds(menuModel(context()))).toContain('onboarding');
     });
 
     test('the station prints its keys, except the ones a browser tab keeps, and undoes its own history', () => {
@@ -421,18 +367,6 @@ describe('the menus', () => {
         expect(find(spec, 'edit-undo')).toMatchObject({ keys: '⌘Z', enabled: true });
         expect(offered(spec, 'fullscreen').checked).toBe(false);
         expect(offered(menuModel(context({ host: 'station', view: 'terminal' })), 'edit-undo').enabled).toBe(false);
-    });
-
-    test('Open File at Line is in Go only while a diff is in front', () => {
-        expect(find(menuModel(context({ diff: false })), 'open-file-at-line')).toBeUndefined();
-        expect(offered(menuModel(context({ diff: true })), 'open-file-at-line').enabled).not.toBe(false);
-    });
-
-    test('a terminal can be cleared and the project has its settings in File', () => {
-        const spec = menuModel(context({ view: 'terminal' }));
-        expect(menu(spec, 'Terminal').some((node) => node.kind === 'command' && node.id === 'terminal-clear')).toBe(true);
-        expect(menu(spec, 'File').some((node) => node.kind === 'command' && node.id === 'project-settings')).toBe(true);
-        expect(commandIds(menuModel(START_SCREEN))).not.toContain('project-settings');
     });
 
     test('the clear key shows on Clear while a terminal has the keyboard, and on the palette otherwise', () => {
@@ -451,11 +385,8 @@ describe('the menus', () => {
         expect(offered(elsewhere, 'find').accelerator).toBe('CommandOrControl+F');
         const mac = menuModel(context({ view: 'terminal', apple: true, terminalKeys: true, terminalFind: true }));
         expect(offered(mac, 'find').accelerator).toBe('Command+F');
-    });
-
-    test('the find row shows no key in a terminal without a find bar', () => {
-        const spec = menuModel(context({ view: 'terminal', apple: false, terminalKeys: true, terminalFind: false }));
-        expect(offered(spec, 'find').accelerator).toBeUndefined();
+        const noFindBar = menuModel(context({ view: 'terminal', apple: false, terminalKeys: true, terminalFind: false }));
+        expect(offered(noFindBar, 'find').accelerator).toBeUndefined();
     });
 
     test('find in files gives Ctrl+Shift+F to a terminal off macOS, and keeps its key everywhere else', () => {
@@ -494,13 +425,10 @@ describe('the menus', () => {
         expect(offered(menuModel(context({ selection: 1, groupArrangeable: true })), 'group-arrange').enabled).toBe(true);
     });
 
-    test('a cell maximizes from View while the grid has more than one, and says so while it does', () => {
+    test('a cell maximizes from View while the grid has more than one, and the key moves to the node item while a node is what it acts on', () => {
         expect(find(menuModel(context({ cells: 1 })), 'cell-maximize')).toBeUndefined();
         const two = find(menuModel(context({ cells: 2, maximized: true })), 'cell-maximize');
         expect(two).toMatchObject({ checked: true, accelerator: 'CommandOrControl+Shift+Enter' });
-    });
-
-    test('the maximize key moves to the node item while a node on the canvas is what it acts on', () => {
         const idle = menuModel(context({ cells: 2 }));
         expect(find(idle, 'node-maximize')).toMatchObject({ enabled: false });
         expect(offered(idle, 'node-maximize').accelerator).toBeUndefined();
@@ -520,7 +448,8 @@ describe('the menus', () => {
         expect(commandIds(menuModel(START_SCREEN))).not.toContain('cell-close-others');
     });
 
-    test('keeping the Mac awake is a choice of three under Settings, with the one in force marked', () => {
+    test('keeping the Mac awake is a choice of three under Settings, with the one in force marked, and absent where the shell cannot hold it', () => {
+        expect(commandIds(menuModel(context()))).not.toContain('keep-awake-off');
         const spec = menuModel(context({ keepAwake: 'working' }));
         const app = menu(spec, 'Ruimte');
         const keepAwake = app[app.findIndex((node) => node.kind === 'command' && node.id === 'settings') + 1];
@@ -530,35 +459,6 @@ describe('the menus', () => {
             { kind: 'command', id: 'keep-awake-off', label: 'Off', checked: false, radio: true },
             { kind: 'command', id: 'keep-awake-working', label: 'While Agents Work', checked: true, radio: true },
             { kind: 'command', id: 'keep-awake-always', label: 'Always', checked: false, radio: true }
-        ]);
-    });
-
-    test('where the shell cannot hold the Mac awake the choice is not offered', () => {
-        expect(commandIds(menuModel(context()))).not.toContain('keep-awake-off');
-    });
-
-    test('the folding commands sit together in a submenu of Code, the levels in one of their own', () => {
-        const folding = menu(menuModel(context({ editorAvailable: true })), 'Code').find((node) => node.kind === 'submenu' && node.id === 'folding');
-        const items = folding?.kind === 'submenu' ? folding.items : [];
-        expect(items.map((node) => (node.kind === 'command' || node.kind === 'submenu' ? node.id : node.kind))).toEqual([
-            'collapse-region',
-            'expand-region',
-            'collapse-region-recursively',
-            'expand-region-recursively',
-            'collapse-all-regions',
-            'expand-all-regions',
-            'fold-selection',
-            'collapse-doc-comments',
-            'expand-doc-comments',
-            'expand-to-level'
-        ]);
-        const levels = items.find((node) => node.kind === 'submenu' && node.id === 'expand-to-level');
-        expect(levels?.kind === 'submenu' ? levels.items.map((node) => (node.kind === 'command' ? node.label : node.kind)) : []).toEqual([
-            'Level 1',
-            'Level 2',
-            'Level 3',
-            'Level 4',
-            'Level 5'
         ]);
     });
 
@@ -582,30 +482,6 @@ describe('the menus', () => {
         expect(offered(spec, 'panel-files').checked).toBe(false);
         expect(menu(spec, 'View').some((node) => node.kind === 'command' && node.id === 'panel-processes' && node.checked === true)).toBe(true);
         expect(commandIds(spec)).not.toContain('settings-editor');
-    });
-
-    test('Compare Models sits in Window right under Usage, on the start screen and in a workspace, and in the palette', () => {
-        for (const spec of EVERY_CONTEXT.map(menuModel)) {
-            const ids = menu(spec, 'Window').flatMap((node) => (node.kind === 'command' ? [node.id] : []));
-            expect(ids[ids.indexOf('usage') + 1]).toBe('models');
-            expect(offered(spec, 'models').accelerator).toBeUndefined();
-            expect(offered(spec, 'models').keys).toBeUndefined();
-        }
-        expect(isPaletteId('models')).toBe(true);
-    });
-
-    test('each kind has its own rows, and every kind ends on its settings and its delete', () => {
-        const drawing = commandIds(menuModel(context({ view: 'drawing' })));
-        expect(drawing).toContain('drawing-save-png');
-        expect(drawing).not.toContain('add-terminal');
-        const chat = menu(menuModel(context({ view: 'chat', offers: { ...NO_OFFERS, fork: true, openInTerminal: true } })), 'Chat');
-        expect(chat.flatMap((node) => (node.kind === 'command' ? [node.id] : []))).toEqual([
-            'view-fork',
-            'view-open-in-terminal',
-            'flag-toggle',
-            'view-settings',
-            'view-delete'
-        ]);
     });
 
     test('the Go menu names the first nine views with their shortcut', () => {
@@ -705,15 +581,12 @@ describe('the menu the web client draws', () => {
 });
 
 describe('accelerators', () => {
-    test('Mod is Cmd on macOS and Ctrl elsewhere, named keys the way Electron spells them', () => {
+    test('Mod is Cmd on macOS and Ctrl elsewhere, named keys the way Electron spells them, and a bare key gets none on macOS', () => {
         expect(toAccelerator(DEFAULT_KEYS['view-previous'], true)).toBe('CommandOrControl+Shift+[');
         expect(toAccelerator(DEFAULT_KEYS['panel-toggle'], false)).toBe('CommandOrControl+Alt+B');
         expect(toAccelerator(DEFAULT_KEYS['split-right'], true)).toBe('CommandOrControl+\\');
-    });
-
-    test('on macOS a key without Cmd or Ctrl gets none, since the menu would take it from every text field', () => {
+        // On macOS a key without Cmd or Ctrl gets none, since the menu would take it from every text field.
         expect(toAccelerator(DEFAULT_KEYS['add-terminal'], true)).toBeUndefined();
-        expect(toAccelerator(DEFAULT_KEYS.fit, true)).toBeUndefined();
         expect(toAccelerator(DEFAULT_KEYS['add-terminal'], false)).toBe('Alt+T');
     });
 

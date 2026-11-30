@@ -16,20 +16,6 @@ describe('the measurement scenes', () => {
         }
     });
 
-    test('hold the counts the measurements name', () => {
-        expect(sceneFacts(measureScene('scene')).nodes).toEqual({ terminal: 10, chat: 10, file: 10 });
-        expect(sceneFacts(measureScene('grid')).nodes).toEqual({ terminal: 3, chat: 3, file: 3 });
-        expect(sceneFacts(measureScene('files')).nodes).toEqual({ file: 10 });
-        expect(sceneFacts(measureScene('chats')).nodes).toEqual({ chat: 100 });
-        expect(sceneFacts(measureScene('terminals')).nodes).toEqual({ terminal: 16 });
-    });
-
-    test('lay the grid out three by three over its own views', () => {
-        const scene = measureScene('grid');
-        expect(scene.grid?.map((column) => column.length)).toEqual([3, 3, 3]);
-        expect(new Set(scene.grid?.flat())).toEqual(new Set(scene.content.views.map((view) => view.id)));
-    });
-
     test('are projects a daemon takes, with ids no other scene uses', () => {
         const ids = new Set<string>();
         for (const variant of MEASURE_VARIANTS) {

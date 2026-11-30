@@ -12,17 +12,12 @@ describe('shellQuotedPaths on a POSIX shell', () => {
         expect(shellQuotedPaths(['/tmp/$HOME'], 'linux')).toBe("'/tmp/$HOME' ");
         expect(shellQuotedPaths(['/tmp/wow!.txt'], 'linux')).toBe("'/tmp/wow!.txt' ");
         expect(shellQuotedPaths(['/Users/bas/Bureaublad/één.png'], 'darwin')).toBe("'/Users/bas/Bureaublad/één.png' ");
-    });
-
-    test('a single quote in a path is closed, escaped and opened again', () => {
+        // A single quote in a path is closed, escaped and opened again.
         expect(shellQuotedPaths(["/tmp/bas's file"], 'darwin')).toBe("'/tmp/bas'\\''s file' ");
     });
 
-    test('several paths are joined with one space and end on one', () => {
+    test('several paths are joined with one space and end on one, and an unknown platform is POSIX', () => {
         expect(shellQuotedPaths(['/a/b.png', '/c d/e.png'], 'darwin')).toBe("/a/b.png '/c d/e.png' ");
-    });
-
-    test('an unknown platform is POSIX', () => {
         expect(shellQuotedPaths(['/a b'], null)).toBe("'/a b' ");
     });
 });
@@ -55,15 +50,12 @@ describe('shellQuotedPaths on Windows', () => {
 });
 
 describe('hasControlCharacter', () => {
-    test('finds an escape, a carriage return, a newline, DEL and a C1 control in a name', () => {
+    test('finds an escape, a carriage return, a newline, DEL and a C1 control in a name, and leaves spaces, quotes and letters of any script alone', () => {
+        expect(hasControlCharacter("/tmp/bas's één 日本語.png")).toBe(false);
         expect(hasControlCharacter('/tmp/a\x1b[201~rm -rf ~')).toBe(true);
         expect(hasControlCharacter('/tmp/a\rb')).toBe(true);
         expect(hasControlCharacter('/tmp/a\nb')).toBe(true);
         expect(hasControlCharacter('/tmp/a\x7fb')).toBe(true);
         expect(hasControlCharacter('/tmp/a\x9bb')).toBe(true);
-    });
-
-    test('leaves spaces, quotes and letters of any script alone', () => {
-        expect(hasControlCharacter("/tmp/bas's één 日本語.png")).toBe(false);
     });
 });

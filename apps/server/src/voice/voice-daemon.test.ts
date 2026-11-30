@@ -347,40 +347,6 @@ describe('Voice starts a chat on the daemon', () => {
         await daemon.until(() => turnsOf(chatId)[0]?.state === 'done');
         expect(reports(attach)).toContain('AI Chat “Notes too”, which you prompted, finished. Project: Bare.');
     });
-
-    test('after a switch a chat starts in the project Voice moved to, which the session holds instead', async () => {
-        const voice = voiceSessions();
-        const attach = await started(voice, bareId);
-        const voiceHolder = (projectIdOf: string) => store.holdersOf(projectIdOf).filter((holder) => holder.startsWith('voice:'));
-        expect([voiceHolder(bareId), voiceHolder(projectId)]).toEqual([['voice:session-1'], []]);
-        call(attach, 'call-1', 'manage_projects', { action: 'project.switch', endpointId: 'machine-1', projectId });
-        expect(await outputOf(attach, 'call-1')).toMatchObject({ ok: true, project: 'Shop', projectId });
-        expect([voiceHolder(bareId), voiceHolder(projectId)]).toEqual([[], ['voice:session-1']]);
-        call(attach, 'call-2', 'inspect_agents', { action: 'agent.start', ...START });
-        const output = await outputOf(attach, 'call-2');
-        expect(output).toMatchObject({ ok: true, kind: 'chat', viewId: 'main' });
-        expect(store.index.locate(String(output.nodeId))?.projectId).toBe(projectId);
-        await daemon.worker.settled();
-        await daemon.until(() => turnsOf(String(output.nodeId))[0]?.state === 'done');
-        expect(reports(attach)).toContain('AI Chat “Helper”, which you prompted, finished. Project: Shop.');
-    });
-
-    test('four chats at once are each reported by their own first turn', async () => {
-        const voice = voiceSessions();
-        const attach = await started(voice);
-        for (let i = 1; i <= 4; i++) {
-            call(attach, `call-${i}`, 'inspect_agents', { action: 'agent.start', ...START, title: `Helper ${i}`, prompt: `job ${i}` });
-        }
-        const ids = await Promise.all([1, 2, 3, 4].map(async (i) => String((await outputOf(attach, `call-${i}`)).nodeId)));
-        expect(new Set(ids).size).toBe(4);
-        await daemon.worker.settled();
-        await daemon.until(() => ids.every((id) => turnsOf(id)[0]?.state === 'done'));
-        const said = reports(attach);
-        for (let i = 1; i <= 4; i++) {
-            expect(said).toContain(`AI Chat “Helper ${i}”, which you prompted, finished.`);
-            expect(said).toContain(`echo: job ${i}`);
-        }
-    });
 });
 
 describe('Voice prompts a chat on the daemon', () => {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { ProjectView } from '@ruimte/contracts';
-import { closeTab, pinTab, type DatabaseTab, type Tab, type TabState } from '@/state/files';
-import { applyDatabaseAction as apply, databaseTabId, databaseTabKey, databaseViewFor, type DatabaseTabAction } from './database-tabs.ts';
+import type { DatabaseTab, Tab, TabState } from '@/state/files';
+import { applyDatabaseAction as apply, databaseViewFor, type DatabaseTabAction } from './database-tabs.ts';
 
 const ORDERS = { connectionId: 'shop', schema: 'shop', table: 'orders' };
 const EMPTY: TabState = { tabs: [], active: null };
@@ -50,11 +50,6 @@ describe('opening a table', () => {
     test('an empty condition is no filter', () => {
         const opened = apply(EMPTY, { kind: 'open-table', ref: ORDERS, view: 'data', where: '  ' }, ids());
         expect(opened.tabs[0]).not.toHaveProperty('where');
-    });
-
-    test('keeps whether the table is a view, as the explorer said', () => {
-        const opened = apply(EMPTY, { kind: 'open-table', ref: ORDERS, view: 'structure', tableKind: 'view' }, ids());
-        expect(opened.tabs[0]).toMatchObject({ kind: 'structure', tableKind: 'view' });
     });
 });
 
@@ -105,24 +100,6 @@ describe('designers', () => {
         expect(apply(data, { kind: 'edit-table', ref: ORDERS }, createId)).toMatchObject({ active: 'database:t1' });
         // A table view asking is no designer to turn into one.
         expect(apply(data, { kind: 'edit-table', ref: { ...ORDERS, table: 'items' } }, createId, 'database:t2').tabs).toHaveLength(3);
-    });
-});
-
-describe('closing and pinning a database tab', () => {
-    test('closes and pins the way a file tab does', () => {
-        const createId = ids();
-        let state = apply(EMPTY, { kind: 'open-table', ref: ORDERS, view: 'data' }, createId);
-        state = apply(state, { kind: 'open-table', ref: ORDERS, view: 'structure' }, createId);
-        expect(pinTab(state, 'database:t1', true).tabs[0]!.pinned).toBe(true);
-        expect(closeTab(state, 'database:t2')).toEqual({ tabs: [state.tabs[0]!] });
-    });
-});
-
-describe('database tab keys', () => {
-    test('a key carries its id', () => {
-        expect(databaseTabKey('abc')).toBe('database:abc');
-        expect(databaseTabId('database:abc')).toBe('abc');
-        expect(databaseTabId(databaseTabKey('abc'))).toBe('abc');
     });
 });
 

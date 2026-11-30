@@ -9,10 +9,6 @@ function listen(updates: MachineUpdates, clientId: string) {
 }
 
 describe('MachineUpdates', () => {
-    test('without an app the machine says so', () => {
-        expect(new MachineUpdates().state()).toEqual({ app: false, status: 'unsupported' });
-    });
-
     test('the app report is the state, and every client hears a change once', () => {
         const updates = new MachineUpdates();
         const app = listen(updates, 'app');

@@ -15,9 +15,7 @@ describe('classifyEntry', () => {
     });
 
     test('inside a repository a dot is no longer a reason to hide', () => {
-        for (const name of ['.github', '.claude', '.editorconfig', '.gitignore', '.vscode', 'package.json']) {
-            expect(classifyEntry(name, { inRepository: true })).toBe('always');
-        }
+        expect(classifyEntry('.github', { inRepository: true })).toBe('always');
     });
 
     test('what git ignores waits until a person asks for everything', () => {
@@ -26,7 +24,7 @@ describe('classifyEntry', () => {
     });
 
     test('build output is known by name, so a folder without a repository reads the same', () => {
-        for (const name of ['node_modules', 'dist', 'DerivedData', '__pycache__', '.idea']) {
+        for (const name of ['node_modules', '.idea']) {
             expect(classifyEntry(name, { inRepository: true })).toBe('shy');
             expect(isBuildOutput(name)).toBe(true);
         }

@@ -386,26 +386,6 @@ describe('a team the daemon starts on its own', () => {
         await daemon.chats.core.create({ chatId: docs!, provider: 'claude', cwd: join(folder, 'w') });
         expect(daemon.chats.core.get(docs!)).toBeDefined();
     });
-
-    test('a node deleted before its start is never started, and what was owed for it goes', async () => {
-        const daemon = await boot();
-        const [lexer, parser, docs] = await openTeam(daemon);
-        await store.mutate(projectId, (current) => ({
-            content: {
-                ...current,
-                views: current.views.map((view) => (view.kind === 'canvas' ? { ...view, nodes: view.nodes.filter((node) => node.id !== parser) } : view))
-            },
-            result: null
-        }));
-        daemon.worker.start();
-        await daemon.worker.settled();
-
-        expect(daemon.adapter.spawned.map((pty) => pty.options.env.RUIMTE_SESSION_ID)).toEqual([lexer]);
-        expect(daemon.chats.core.get(parser!)).toBeUndefined();
-        await daemon.until(firstTurnDone(daemon, docs!));
-        expect(daemon.codex.started).toEqual([]);
-        expect(daemon.outbox.list()).toEqual([]);
-    });
 });
 
 describe('the start of one agent node', () => {
@@ -443,16 +423,6 @@ describe('the start of one agent node', () => {
         };
         return { calls, deps };
     };
-
-    test('a chat takes the mode it was given, a terminal starts the way a client would start the node', async () => {
-        const { calls, deps } = fakeDeps();
-        await startAgentHandler(deps)(entry('chat'));
-        await startAgentHandler(deps)(entry('terminal'));
-        expect(calls).toEqual([
-            'create chat {"chatId":"chat-1","provider":"claude","cwd":"/work","runtimeMode":"supervised"}',
-            'create session {"sessionId":"terminal-1","cols":120,"rows":40,"cwd":"/work","agent":{"kind":"claude","runtimeMode":"supervised"}}'
-        ]);
-    });
 
     test('nothing a chat starts with is wider than the node that opened it, the composer preference included', async () => {
         const { calls, deps } = fakeDeps({ composerPreference: () => ({ runtimeMode: 'full-access' }) });

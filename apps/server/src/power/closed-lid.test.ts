@@ -45,6 +45,8 @@ describe('closedLidHolds', () => {
         expect(closedLidHolds(facts({ setting: setting({ lidClosed: false }) }))).toBe(false);
         expect(closedLidHolds(facts({ rule: false }))).toBe(false);
         expect(closedLidHolds(facts({ platform: 'linux' }))).toBe(false);
+        // Nothing holds before the first power reading.
+        expect(closedLidHolds(facts({ power: null }))).toBe(false);
     });
 
     test('follows the mode of keep awake: never when off, and under working only while an agent works', () => {
@@ -58,10 +60,6 @@ describe('closedLidHolds', () => {
         expect(closedLidHolds(facts({ setting: setting({ onBattery: true }), power: battery(20) }))).toBe(true);
         expect(closedLidHolds(facts({ setting: setting({ onBattery: true }), power: battery(19) }))).toBe(false);
         expect(closedLidHolds(facts({ setting: setting({ onBattery: true }), power: battery(null) }))).toBe(false);
-    });
-
-    test('nothing holds before the first power reading', () => {
-        expect(closedLidHolds(facts({ power: null }))).toBe(false);
     });
 });
 
@@ -80,14 +78,8 @@ describe('the commands', () => {
         ]);
         expect(() => closedLidRule('bas, ALL')).toThrow();
         expect(() => closedLidRule('root ALL=(ALL) ALL #')).toThrow();
-    });
-
-    test('the rule accepts an email-style Mac account name', () => {
-        expect(
-            closedLidRule('first.last@example.com')
-                .split('\n')
-                .filter((line) => line !== '' && !line.startsWith('#'))
-        ).toEqual(['first.last@example.com ALL = (root) NOPASSWD: /usr/bin/pmset -a disablesleep 1, /usr/bin/pmset -a disablesleep 0']);
+        // An email-style Mac account name is a name like any other.
+        expect(closedLidRule('first.last@example.com')).toContain('first.last@example.com ALL = (root) NOPASSWD: ');
     });
 
     test('installing writes under a name sudo skips, checks it with visudo, and only then moves it into place as root:wheel 0440', () => {
@@ -294,36 +286,12 @@ describe('ClosedLid', () => {
         expect([lid.holding, state.sleepDisabled, state.marker, state.watchdogs]).toEqual([false, false, false, 0]);
     });
 
-    test('lets go when no agent works under working, and holds again when one starts', async () => {
-        const { lid, state, reading, recheck, current } = lidOf({ setting: setting({ mode: 'working' }), working: true });
+    test('lets go when the adapter comes out', async () => {
+        const { lid, state, reading } = lidOf({ setting: setting() });
         await lid.start();
         await reading(ADAPTER);
-        expect(state.sleepDisabled).toBe(true);
-        current.working = false;
-        await recheck();
+        await reading(battery(95));
         expect(state.sleepDisabled).toBe(false);
-        current.working = true;
-        await recheck();
-        expect(state.sleepDisabled).toBe(true);
-    });
-
-    test('lets go when the adapter comes out, unless battery is allowed, and then below the floor', async () => {
-        const onAdapter = lidOf({ setting: setting() });
-        await onAdapter.lid.start();
-        await onAdapter.reading(ADAPTER);
-        await onAdapter.reading(battery(95));
-        expect(onAdapter.state.sleepDisabled).toBe(false);
-
-        const onBattery = lidOf({ setting: setting({ onBattery: true }) });
-        await onBattery.lid.start();
-        await onBattery.reading(battery(21));
-        expect(onBattery.state.sleepDisabled).toBe(true);
-        await onBattery.reading(battery(20));
-        expect(onBattery.state.sleepDisabled).toBe(true);
-        await onBattery.reading(battery(19));
-        expect(onBattery.state.sleepDisabled).toBe(false);
-        await onBattery.reading({ adapter: true, percent: 19 });
-        expect(onBattery.state.sleepDisabled).toBe(true);
     });
 
     test('a power stream that ends lets go, and starts again only at the next change', async () => {

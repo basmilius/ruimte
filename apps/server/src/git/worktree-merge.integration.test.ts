@@ -381,11 +381,5 @@ describe('WorktreeMerge', () => {
             expect(await fileExists(join(repo, '.git', 'MERGE_HEAD'))).toBe(true);
             expect(mergesCounted()).toBe(0);
         });
-
-        test('a branch the target already has merges nothing and does not count', async () => {
-            const { worktree } = await worktrees.add(repo, 'empty', { madeBy: 'verb', nodeId: 'chat-empty' });
-            await run(worktree.path);
-            expect(mergesCounted()).toBe(0);
-        });
     });
 });

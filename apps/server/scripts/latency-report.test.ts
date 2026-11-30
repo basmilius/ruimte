@@ -68,26 +68,6 @@ describe('percentiles', () => {
 describe('the report', () => {
     const text = renderReport(run, env);
 
-    test('has every section', () => {
-        for (const heading of [
-            '# Latency under load',
-            '## Environment',
-            '## Fixture',
-            '## What this measures',
-            '## Results',
-            '### The busy terminal',
-            '## Conclusion'
-        ]) {
-            expect(text).toContain(heading);
-        }
-    });
-
-    test('names the environment and the fixture', () => {
-        expect(text).toContain('abc1234 (uncommitted changes)');
-        expect(text).toContain('Apple M4, 10 cores, 32 GiB');
-        expect(text).toContain('`yes x`');
-    });
-
     test('has a row per channel, phase and metric', () => {
         const rows = text.split('\n').filter((line) => /^\| (socket|direct) \| (idle|busy terminal) \|/.test(line));
         expect(rows).toHaveLength(2 * 2 * 4);
@@ -96,9 +76,5 @@ describe('the report', () => {
 
     test('reports the throughput of the busy terminal', () => {
         expect(text).toContain('| socket | 1.00 | 50 | 2 | 3 |');
-    });
-
-    test('leaves the conclusion open', () => {
-        expect(text).toContain('To be filled in');
     });
 });

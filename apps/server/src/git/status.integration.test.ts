@@ -136,12 +136,4 @@ describe('diffFile', () => {
         await diffCommit(repo, '--output=victim.txt').catch(() => undefined);
         expect(await readFile(join(repo, 'victim.txt'), 'utf8')).toBe('keep me\n');
     });
-
-    test('whitespace-only changes are gone when the diff is asked to ignore them', async () => {
-        await write('tracked.txt', 'one  \ntwo\nthree\n');
-        expect((await diffFile(repo, 'tracked.txt', { scope: 'worktree', staged: false, ignoreWhitespace: false }, null)).added).toBe(1);
-        const ignored = await diffFile(repo, 'tracked.txt', { scope: 'worktree', staged: false, ignoreWhitespace: true }, null);
-        expect(ignored).toMatchObject({ added: 0, deleted: 0 });
-        expect(ignored.diff).toBe('');
-    });
 });

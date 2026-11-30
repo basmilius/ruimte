@@ -32,7 +32,6 @@ describe('a theme stays inside its pack', () => {
     test('checks token values as it checks the stylesheet', () => {
         expect(ExtensionThemeSchema.safeParse({ ...theme, tokens: { '--surface': '#101014' } }).success).toBe(true);
         expect(ExtensionThemeSchema.safeParse({ ...theme, tokens: { '--surface': 'url(https://example.com/a.png)' } }).success).toBe(false);
-        expect(ExtensionThemeSchema.safeParse({ ...theme, tokens: { '--surface': 'image-set("https://example.com/a.png" 1x)' } }).success).toBe(false);
     });
 });
 

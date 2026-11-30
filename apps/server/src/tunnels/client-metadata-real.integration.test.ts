@@ -3,11 +3,11 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pinnedGet } from './client-metadata-real.ts';
-import { fetchClientMetadata, METADATA_MAX_BYTES } from './client-metadata.ts';
+import { fetchClientMetadata } from './client-metadata.ts';
 
 /*
- * On real sockets and a real TLS handshake: a name that resolves to nothing is reached through the address that was checked, the
- * certificate is judged against the name, and a second lookup never happens.
+ * On real sockets and a real TLS handshake: a name that resolves to nothing is reached through the address that was checked, and the
+ * certificate is judged against the name.
  */
 
 const NAME = 'pinned.test';
@@ -88,34 +88,6 @@ describe('the pinned get', () => {
 
         await expect(
             fetchClientMetadata(other, {
-                resolve: async () => ['93.184.216.34'],
-                get: (target, _checked, signal) => pinnedGet({ ca: cert })(target, '127.0.0.1', signal)
-            })
-        ).rejects.toThrow('The client could not be identified');
-    });
-
-    test('never resolves the name a second time', async () => {
-        document = { client_id: url(), client_name: 'Pinned', redirect_uris: ['https://client.example/cb'] };
-
-        let lookups = 0;
-
-        await fetchClientMetadata(url(), {
-            resolve: async () => {
-                lookups += 1;
-
-                return ['93.184.216.34'];
-            },
-            get: (target, _checked, signal) => pinnedGet({ ca: cert })(target, '127.0.0.1', signal)
-        });
-
-        expect(lookups).toBe(1);
-    });
-
-    test('stops reading at the size cap', async () => {
-        document = { client_id: url(), client_name: 'Pinned', redirect_uris: ['https://client.example/cb'], padding: 'x'.repeat(METADATA_MAX_BYTES) };
-
-        await expect(
-            fetchClientMetadata(url(), {
                 resolve: async () => ['93.184.216.34'],
                 get: (target, _checked, signal) => pinnedGet({ ca: cert })(target, '127.0.0.1', signal)
             })

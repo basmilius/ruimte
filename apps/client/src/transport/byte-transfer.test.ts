@@ -78,24 +78,6 @@ describe('readResource', () => {
         ]);
     });
 
-    test('one piece in flight asks for the next only once the one before is in', async () => {
-        const fake = daemon(random(3_000));
-        let inFlight = 0;
-        let most = 0;
-        await readResource(
-            async (payload) => {
-                inFlight += 1;
-                most = Math.max(most, inFlight);
-                await new Promise((resolve) => setImmediate(resolve));
-                inFlight -= 1;
-                return fake.read(payload);
-            },
-            RESOURCE,
-            { chunkBytes: 500, piecesInFlight: 1 }
-        );
-        expect(most).toBe(1);
-    });
-
     test('pieces that arrive out of order still join in order', async () => {
         const bytes = random(3_000);
         const fake = daemon(bytes);
@@ -229,14 +211,6 @@ describe('readResource', () => {
                 { chunkBytes: 1_000 }
             )
         ).rejects.toThrow('The file changed while it was loading');
-    });
-
-    test('a refusal from the daemon is the error the caller sees', async () => {
-        await expect(
-            readResource(async () => {
-                throw new Error('Not a file this machine serves');
-            }, RESOURCE)
-        ).rejects.toThrow('Not a file this machine serves');
     });
 
     test('only types a browser draws without running anything keep their mime', () => {

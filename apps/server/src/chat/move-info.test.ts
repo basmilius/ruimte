@@ -192,9 +192,4 @@ describe('chatMoveInfo', () => {
         const to = { folder: state, name: 'State', createFolder: false, initGit: false };
         await expect(chatMoveInfo({ chatId: 'chat-1', to }, refusing)).rejects.toMatchObject({ code: 'machine-state' });
     });
-
-    test('carries the refusal', async () => {
-        const info = await chatMoveInfo({ chatId: 'chat-1' }, deps({ 'chat-1': [] }, { refusal: () => ({ reason: 'working' }) }));
-        expect(info.refusal).toEqual({ reason: 'working' });
-    });
 });

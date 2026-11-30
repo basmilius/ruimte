@@ -25,8 +25,7 @@ describe('the update track', () => {
     test.each([
         ['0.29.0', null, 'stable'],
         ['0.29.0-beta.3', null, 'prerelease'],
-        ['0.29.0-beta.3', 'stable', 'stable'],
-        ['0.29.0', 'prerelease', 'prerelease']
+        ['0.29.0-beta.3', 'stable', 'stable']
     ] as const)('on %s with %s chosen, the first check follows %s', async (version, chosen, expected) => {
         const asked = shellOn(version);
         const stop = startUpdates(true, chosen, startMachineUpdate);

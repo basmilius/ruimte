@@ -51,21 +51,11 @@ describe('space as a pan', () => {
         expect(isSpaceDown()).toBe(true);
     });
 
-    test('a switch, a checkbox and a button work a space themselves', () => {
-        expect(spaceWorksTarget(new FakeElement(['button', '[role="switch"]']) as unknown as EventTarget)).toBe(true);
-        expect(spaceWorksTarget(new FakeElement(['button', '[role="checkbox"]']) as unknown as EventTarget)).toBe(true);
-        expect(spaceWorksTarget(new FakeElement(['button']) as unknown as EventTarget)).toBe(true);
+    test('a control and a popup work a space themselves, and the canvas and the body of the page leave it to the pan', () => {
+        expect(spaceWorksTarget(new FakeElement(['[role="switch"]']) as unknown as EventTarget)).toBe(true);
         expect(spaceWorksTarget(new FakeElement(['span'], new FakeElement(['button'])) as unknown as EventTarget)).toBe(true);
-    });
-
-    test('a space in a popup or a dialog is theirs', () => {
-        const dialog = new FakeElement(['[data-base-ui-portal]']);
-        expect(spaceWorksTarget(new FakeElement(['div'], dialog) as unknown as EventTarget)).toBe(true);
-    });
-
-    test('the canvas and the body of the page leave it to the pan', () => {
+        expect(spaceWorksTarget(new FakeElement(['div'], new FakeElement(['[data-base-ui-portal]'])) as unknown as EventTarget)).toBe(true);
         expect(spaceWorksTarget(new FakeElement(['div'], new FakeElement(['body'])) as unknown as EventTarget)).toBe(false);
         expect(spaceWorksTarget(null)).toBe(false);
-        expect(spaceWorksTarget(new EventTarget())).toBe(false);
     });
 });

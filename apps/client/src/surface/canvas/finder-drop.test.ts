@@ -37,19 +37,13 @@ afterEach(() => {
 });
 
 describe('finderPaths', () => {
-    test('a canvas leaves a folder out', () => {
+    test('a canvas leaves a folder out and a terminal keeps it, since it can change into it', () => {
         bridge();
         serve('loopback');
+        const transfer = dragOf({ path: '/work/a.png', directory: false }, { path: '/work/dir', directory: true });
 
-        expect(finderPaths(dragOf({ path: '/work/a.png', directory: false }, { path: '/work/dir', directory: true }), 'machine')).toEqual(['/work/a.png']);
-    });
-
-    test('a terminal keeps a folder, since it can change into it', () => {
-        bridge();
-        serve('loopback');
-
-        const paths = finderPaths(dragOf({ path: '/work/a.png', directory: false }, { path: '/work/dir', directory: true }), 'machine', { folders: true });
-        expect(paths).toEqual(['/work/a.png', '/work/dir']);
+        expect(finderPaths(transfer, 'machine')).toEqual(['/work/a.png']);
+        expect(finderPaths(transfer, 'machine', { folders: true })).toEqual(['/work/a.png', '/work/dir']);
     });
 
     test('a project on another machine types nothing and says so in the words of a terminal', () => {
@@ -62,19 +56,12 @@ describe('finderPaths', () => {
         expect(toast?.description).toBe('It cannot read files from Finder. Type or paste a path on that machine.');
     });
 
-    test('a window without the desktop shell types nothing and says to type the path', () => {
+    test('a window without the desktop shell takes nothing and words the toast for the target', () => {
         globals.window = {};
         serve('loopback');
 
         expect(finderPaths(dragOf({ path: '/work/a.png', directory: false }), 'machine', { refusal: 'terminal' })).toEqual([]);
-        expect(useToasts.getState().toasts[0]?.description).toBe('Type or paste the path.');
-    });
-
-    test('a canvas keeps the words about the Files panel', () => {
-        globals.window = {};
-        serve('loopback');
-
         finderPaths(dragOf({ path: '/work/a.png', directory: false }), 'machine');
-        expect(useToasts.getState().toasts[0]?.description).toBe('Open it from the Files panel.');
+        expect(useToasts.getState().toasts.map((toast) => toast.description)).toEqual(['Type or paste the path.', 'Open it from the Files panel.']);
     });
 });

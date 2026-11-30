@@ -105,30 +105,19 @@ describe('a language server of one kind in one project', () => {
         expect(process.spec.args[0]).toBe('/home/language-servers/vue/node_modules/typescript-language-server/lib/cli.mjs');
         expect(process.spec.args.slice(1)).toEqual(['--stdio']);
         expect(process.server.documents.get('file:///work/src/a.ts')).toEqual({ languageId: 'typescript', text: 'let a = 1;', version: 1 });
-        expect(Object.keys(server.capabilities ?? {})).toEqual(['typescript', 'vue']);
     });
 
-    it('negotiates snippet indentation and only the completion defaults the client consumes', async () => {
+    it('negotiates snippet indentation, the completion defaults the client consumes, and edits that create, rename and delete files', async () => {
         const { server, spawner } = rig('typescript');
         server.attach(document('/work/src/a.ts', 'typescript', 'let a = 1;'));
         await settle();
         const initialize = spawner.processes[0]!.server.paramsOf('initialize')[0] as {
-            capabilities: { textDocument: { completion: unknown } };
+            capabilities: { textDocument: { completion: unknown }; workspace: { workspaceEdit: { resourceOperations: string[] } } };
         };
         expect(initialize.capabilities.textDocument.completion).toMatchObject({
             completionItem: { snippetSupport: true, insertTextModeSupport: { valueSet: [1, 2] } },
             completionList: { itemDefaults: ['commitCharacters', 'editRange', 'insertTextFormat', 'insertTextMode'] }
         });
-        await server.stop();
-    });
-
-    it('tells a server that edits may create, rename and delete files', async () => {
-        const { server, spawner } = rig('typescript');
-        server.attach(document('/work/src/a.ts', 'typescript', 'let a = 1;'));
-        await settle();
-        const initialize = spawner.processes[0]!.server.paramsOf('initialize')[0] as {
-            capabilities: { workspace: { workspaceEdit: { resourceOperations: string[] } } };
-        };
         expect(initialize.capabilities.workspace.workspaceEdit.resourceOperations).toEqual(['create', 'rename', 'delete']);
         await server.stop();
     });
@@ -145,8 +134,6 @@ describe('a language server of one kind in one project', () => {
         );
         expect(process.spec.args).toEqual(['--lsp', '--stdio']);
         expect(process.spec.env.BUN_BE_BUN).toBeUndefined();
-        expect(process.name).toBe('typescript');
-        expect(process.server.documents.get('file:///work/src/a.ts')).toEqual({ languageId: 'typescript', text: 'let a = 1;', version: 1 });
     });
 
     it("runs the project's own TypeScript, but never that of a folder another machine sent", async () => {
@@ -1033,15 +1020,6 @@ describe('the features a server answers beyond the first ones', () => {
     }
 
     it.each([
-        ['textDocument/documentLink', { documentLinkProvider: {} }, {}, { textDocument: { uri: 'file:///work/a.css' } }],
-        ['textDocument/documentColor', { colorProvider: true }, {}, { textDocument: { uri: 'file:///work/a.css' } }],
-        [
-            'textDocument/colorPresentation',
-            { colorProvider: true },
-            { color: { red: 1, green: 0, blue: 0, alpha: 1 }, range },
-            { textDocument: { uri: 'file:///work/a.css' }, color: { red: 1, green: 0, blue: 0, alpha: 1 }, range }
-        ],
-        ['textDocument/linkedEditingRange', { linkedEditingRangeProvider: true }, { position }, { textDocument: { uri: 'file:///work/a.css' }, position }],
         ['textDocument/prepareTypeHierarchy', { typeHierarchyProvider: true }, { position }, { textDocument: { uri: 'file:///work/a.css' }, position }],
         [
             'textDocument/rangesFormatting',

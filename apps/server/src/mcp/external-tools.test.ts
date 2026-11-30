@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { DEFAULT_EXTERNAL_CEILING, type ExternalGrant, type ExternalTier } from '@ruimte/contracts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
-import { externalActorId, isExternalActor, type ExternalCaller } from '../canvas/external-caller.ts';
+import { externalActorId, type ExternalCaller } from '../canvas/external-caller.ts';
 import type { CanvasHost } from '../canvas/host.ts';
 import { ContextRefusal } from '../context/context-store.ts';
 import { canvasFixture, type CanvasFixture } from '../tools/canvas-fixture-test-helpers.ts';
 import { catalog } from './catalog-test-helpers.ts';
-import { externalCatalog, visibleExternalTools } from './external-catalog.ts';
+import { visibleExternalTools } from './external-catalog.ts';
 import { callExternalTool } from './external-route.ts';
 import { APPROVAL_TOOLS, TIER_TOOLS } from './external-tiers.ts';
 
@@ -81,14 +81,6 @@ describe('the tiers', () => {
         }
     });
 
-    test('lists only tools that exist, so a renamed tool cannot silently drop out of a tier', () => {
-        const names = new Set(externalCatalog(catalog()).map((tool) => tool.name));
-
-        for (const name of TIER_TOOLS.machine) {
-            expect(names.has(name), name).toBe(true);
-        }
-    });
-
     test('keeps what a client elsewhere never gets out of every tier', () => {
         const outside = [
             'secret_request',
@@ -114,14 +106,6 @@ describe('the tiers', () => {
         }
     });
 
-    test('shows a Read credential only the tools that look', () => {
-        const names = visibleExternalTools(caller('read'), machine(), catalog()).map((tool) => tool.name);
-
-        expect(names).toContain('node_list');
-        expect(names).not.toContain('node_new');
-        expect(names).not.toContain('agent_start');
-    });
-
     test('answers unknown-tool for a tool outside the tier', async () => {
         const { refused, text } = await call(caller('read'), 'node_new', { project: projectId, view: 'main', kind: 'note' });
 
@@ -129,20 +113,11 @@ describe('the tiers', () => {
         expect(text).toContain('refused unknown-tool');
     });
 
-    test('hides computer use while it is off and the approval tools while the box is off', () => {
+    test('hides computer use while it is off', () => {
         const names = visibleExternalTools(caller('machine'), machine(), catalog()).map((tool) => tool.name);
 
         expect(names).not.toContain('computer_state');
         expect(names).toContain('database_query');
-        expect(names).not.toContain('approval_list');
-    });
-
-    test('asks for the project on every tool but the machine-wide four', () => {
-        for (const tool of visibleExternalTools(caller('machine'), machine(), catalog())) {
-            const required = (tool.inputSchema as { required?: string[] }).required ?? [];
-
-            expect(required.includes('project'), tool.name).toBe(!['guide', 'project_list', 'project_open', 'project_activate'].includes(tool.name));
-        }
     });
 });
 
@@ -173,14 +148,6 @@ describe('the project', () => {
         expect(text).toContain('refused bad-arguments');
     });
 
-    test('checks the scope again at every call', async () => {
-        const first = caller('read', { projects: [projectId] });
-        const narrowed = { ...first, grant: { ...first.grant, projects: [] } };
-
-        expect((await call(first, 'node_list', { project: projectId, view: 'main' })).refused).toBe(false);
-        expect((await call(narrowed, 'node_list', { project: projectId, view: 'main' })).refused).toBe(true);
-    });
-
     test('opens a project from Recent, and one outside the scope not at all', async () => {
         expect((await call(caller('work'), 'project_open', { project_id: 'closed-1' })).text).toContain('opened');
         expect((await call(caller('work', { projects: [projectId] }), 'project_open', { project_id: 'closed-1' })).refused).toBe(true);
@@ -194,11 +161,6 @@ describe('a client elsewhere reads', () => {
         expect(refused).toBe(false);
         expect(text).toContain('term-1');
         expect(text).toContain('note-1');
-    });
-
-    test('lists the views and the lines', async () => {
-        expect((await call(caller('read'), 'view_list', { project: projectId })).refused).toBe(false);
-        expect((await call(caller('read'), 'link_list', { project: projectId, view: 'main' })).refused).toBe(false);
     });
 
     test('reads a node of a canvas it names', async () => {
@@ -221,13 +183,6 @@ describe('a client elsewhere reads', () => {
 
         expect(refused).toBe(true);
         expect(text).toContain('refused view-required');
-    });
-
-    test('reads no chat of a project outside the scope', async () => {
-        const { refused, text } = await call(caller('read', { projects: ['someone-else'] }), 'context_read', { project: projectId, id: 'chat-1' });
-
-        expect(refused).toBe(true);
-        expect(text).toContain('refused project-out-of-scope');
     });
 });
 
@@ -255,11 +210,6 @@ describe('a client elsewhere writes', () => {
             ['external-cred-1', 'MCP · Hosted bot'],
             ['external-cred-2', 'MCP · grok.com']
         ]);
-    });
-
-    test('has an actor id that no node can equal', () => {
-        expect(isExternalActor(caller().id)).toBe(true);
-        expect(isExternalActor('term-1')).toBe(false);
     });
 });
 

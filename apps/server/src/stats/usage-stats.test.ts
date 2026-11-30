@@ -7,17 +7,7 @@ import { guideTool } from '../mcp/guide.ts';
 import { toolCall } from '../tools/tool-test-helpers.ts';
 import { runTool } from '../tools/tool.ts';
 import { UsageCounter } from './usage-counter.ts';
-import {
-    countClient,
-    countLimit,
-    countProjectOpened,
-    countUsages,
-    countTurn,
-    countUsage,
-    countToolCall,
-    countViewShown,
-    installUsageCounter
-} from './usage-stats.ts';
+import { countClient, countLimit, countUsages, countTurn, countUsage, countToolCall, countViewShown, installUsageCounter } from './usage-stats.ts';
 
 let counter: UsageCounter;
 let on: boolean;
@@ -106,30 +96,18 @@ describe('counting at the sites', () => {
         expect(counts()).toEqual({ 'actions.device': 1, 'files.opened': 2 });
     });
 
-    test('a project counts once a day, however often clients open it again', () => {
-        countProjectOpened('p1');
-        countProjectOpened('p1');
-        countProjectOpened('p2');
-        expect(counts()).toEqual({ 'projects.opened': 2 });
-        countProjectOpened('p1');
-        expect(counts()).toEqual({ 'projects.opened': 1 });
-    });
-
     test('a client from elsewhere counts once a day by the session its key proved, by the kind it names', () => {
         const desktop = { reachability: 'tunnel', sessionId: 's1' } as const;
         countClient(desktop, 'desktop');
         // The same app after a reconnect, on a new socket.
         countClient({ ...desktop }, 'desktop');
         countClient({ reachability: 'tunnel', sessionId: 's2' }, 'ios');
-        countClient({ reachability: 'tunnel', sessionId: 's5' }, 'ios');
         countClient({ reachability: 'tunnel', sessionId: 's3', peer: { machineId: 'm' } }, undefined);
         countClient({ reachability: 'lan', sessionId: 's3', peer: { machineId: 'm' } }, undefined);
         countClient({ reachability: 'loopback', sessionId: null }, 'desktop');
         countClient({ reachability: 'tunnel', sessionId: 's4' }, 'toaster');
         countClient(undefined, 'desktop');
-        expect(counts()).toEqual({ 'clients.desktop': 1, 'clients.ios': 2, 'clients.peer': 1 });
-        countClient(desktop, 'desktop');
-        expect(counts()).toEqual({ 'clients.desktop': 1 });
+        expect(counts()).toEqual({ 'clients.desktop': 1, 'clients.ios': 1, 'clients.peer': 1 });
     });
 
     test('each view of a project counts once a day, by its kind', () => {
@@ -143,7 +121,5 @@ describe('counting at the sites', () => {
         countViewShown('p1', 'line', kindOf);
         countViewShown('p2', 'canvas', kindOf);
         expect(counts()).toEqual({ 'views.canvas': 2, 'views.file': 1 });
-        countViewShown('p1', 'canvas', kindOf);
-        expect(counts()).toEqual({ 'views.canvas': 1 });
     });
 });

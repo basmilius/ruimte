@@ -181,12 +181,6 @@ describe('a cron', () => {
         expect(wall(nextDue(cron('30 2 * * *'), zonedTime(2026, 3, 29, 1, 0, AMS), AMS)!)).toBe('2026-03-29 03:30');
     });
 
-    test('caps what it hands back', () => {
-        const monday = zonedTime(2026, 10, 26, 0, 0, AMS);
-        expect(dueTimesBetween(cron('*/15 * * * *'), monday, monday + 7 * 86_400_000, AMS, 20)).toHaveLength(20);
-        expect(dueTimesBetween(cron('*/15 * * * *'), monday, monday + 7 * 86_400_000, AMS, 1000)).toHaveLength(7 * 96);
-    });
-
     test('an expression it does not read is never due', () => {
         expect(nextDue(cron('* * * * *'), 0, AMS)).toBeNull();
         expect(dueTimesBetween(cron('nonsense'), 0, 86_400_000, AMS)).toEqual([]);

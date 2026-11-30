@@ -34,24 +34,11 @@ describe('deriveContextSources', () => {
     };
     const texts = { t1: { id: 't1', x: 0, y: 0, text: 'First line\nsecond', size: 18 } };
 
-    test('a file is its path on the daemon machine, never its contents', () => {
-        const sources = deriveContextSources(nodes, texts, [{ id: 'e1', from: 'readme', to: 'chat' }], '/home/bas/app');
-        expect(sources.get('chat')).toEqual([{ id: 'readme', kind: 'file', title: 'README.md', text: '/home/bas/app/docs/README.md' }]);
-    });
-
-    test('a file outside the folder keeps the absolute path it was stored with', () => {
-        const sources = deriveContextSources(nodes, texts, [{ id: 'e1', from: 'outside', to: 'chat' }], '/home/bas/app');
-        expect(sources.get('chat')).toEqual([{ id: 'outside', kind: 'file', title: 'hosts', text: '/etc/hosts' }]);
-    });
-
-    test('a file in a project with no folder falls back to what it stored', () => {
-        const sources = deriveContextSources(nodes, texts, [{ id: 'e1', from: 'readme', to: 'chat' }]);
-        expect(sources.get('chat')).toEqual([{ id: 'readme', kind: 'file', title: 'README.md', text: 'docs/README.md' }]);
-    });
-
-    test('a note is a text source with its title and body', () => {
-        const sources = deriveContextSources(nodes, texts, [{ id: 'e1', from: 'note', to: 'chat' }]);
-        expect(sources.get('chat')).toEqual([{ id: 'note', kind: 'text', title: 'Plan', text: '# Plan\n\nShip it.' }]);
+    test('a file is its path on the daemon machine, never its contents; outside the folder or without one it is the stored path', () => {
+        const fileOf = (from: string, folder?: string) => deriveContextSources(nodes, texts, [{ id: 'e1', from, to: 'chat' }], folder).get('chat');
+        expect(fileOf('readme', '/home/bas/app')).toEqual([{ id: 'readme', kind: 'file', title: 'README.md', text: '/home/bas/app/docs/README.md' }]);
+        expect(fileOf('outside', '/home/bas/app')).toEqual([{ id: 'outside', kind: 'file', title: 'hosts', text: '/etc/hosts' }]);
+        expect(fileOf('readme')).toEqual([{ id: 'readme', kind: 'file', title: 'README.md', text: 'docs/README.md' }]);
     });
 
     test('a drawing is read by the view it mirrors, a terminal by its own id', () => {
@@ -70,8 +57,8 @@ describe('deriveContextSources', () => {
         expect(sources.get('shell')).toEqual([{ id: 'diagram-1', kind: 'diagram', title: 'Flow', nodeId: 'flow' }]);
     });
 
-    test('a diagram node that mirrors nothing yet is only a line', () => {
-        const loose = { ...nodes, empty: node('empty', 'diagram') };
+    test.each(['diagram', 'device'] as const)('a %s node that points at nothing yet is only a line', (kind) => {
+        const loose = { ...nodes, empty: node('empty', kind) };
         expect(deriveContextSources(loose, texts, [{ id: 'e1', from: 'empty', to: 'chat' }]).size).toBe(0);
     });
 
@@ -86,27 +73,16 @@ describe('deriveContextSources', () => {
         expect(sources.get('shell')).toEqual([{ id: 't1', kind: 'text', title: 'First line', text: 'First line\nsecond' }]);
     });
 
-    test('a note reads the same whichever way the line was drawn', () => {
-        const source: ContextSource = { id: 'note', kind: 'text', title: 'Plan', text: '# Plan\n\nShip it.' };
-        expect(deriveContextSources(nodes, texts, [{ id: 'e1', from: 'note', to: 'chat' }]).get('chat')).toEqual([source]);
-        expect(deriveContextSources(nodes, texts, [{ id: 'e1', from: 'chat', to: 'note' }]).get('chat')).toEqual([source]);
-    });
-
-    test('a device linked from the agent is the device the agent works on, and reads either way', () => {
-        const source: ContextSource = {
-            id: 'phone',
-            kind: 'device',
-            title: 'iPhone 17 Pro',
-            device: { platform: 'ios', kind: 'simulator', name: 'iPhone 17 Pro', runtime: 'iOS 26.2' }
-        };
-        expect(deriveContextSources(nodes, texts, [{ id: 'e1', from: 'phone', to: 'chat' }]).get('chat')).toEqual([source]);
-        expect(deriveContextSources(nodes, texts, [{ id: 'e1', from: 'chat', to: 'phone' }]).get('chat')).toEqual([source]);
-    });
-
-    test('a browser reads the same whichever way the line was drawn', () => {
-        const source: ContextSource = { id: 'page', kind: 'browser', title: 'page', text: 'https://ruimte.app' };
-        expect(deriveContextSources(nodes, texts, [{ id: 'e1', from: 'page', to: 'chat' }]).get('chat')).toEqual([source]);
-        expect(deriveContextSources(nodes, texts, [{ id: 'e1', from: 'chat', to: 'page' }]).get('chat')).toEqual([source]);
+    test.each<[string, ContextSource]>([
+        ['note', { id: 'note', kind: 'text', title: 'Plan', text: '# Plan\n\nShip it.' }],
+        [
+            'phone',
+            { id: 'phone', kind: 'device', title: 'iPhone 17 Pro', device: { platform: 'ios', kind: 'simulator', name: 'iPhone 17 Pro', runtime: 'iOS 26.2' } }
+        ],
+        ['page', { id: 'page', kind: 'browser', title: 'page', text: 'https://ruimte.app' }]
+    ])('%s reads the same whichever way the line was drawn', (id, source) => {
+        expect(deriveContextSources(nodes, texts, [{ id: 'e1', from: id, to: 'chat' }]).get('chat')).toEqual([source]);
+        expect(deriveContextSources(nodes, texts, [{ id: 'e1', from: 'chat', to: id }]).get('chat')).toEqual([source]);
     });
 
     test('an origin line carries context too: a role says what a line means, never who may read it', () => {
@@ -126,11 +102,6 @@ describe('deriveContextSources', () => {
             { id: 'e2', from: 'chat', to: 'note' }
         ];
         expect(deriveContextSources(nodes, texts, edges).get('chat')).toHaveLength(1);
-    });
-
-    test('a device node that points at nothing is only a line', () => {
-        const loose = { ...nodes, empty: node('empty', 'device') };
-        expect(deriveContextSources(loose, texts, [{ id: 'e1', from: 'empty', to: 'chat' }]).size).toBe(0);
     });
 });
 

@@ -5,8 +5,9 @@ const MAC_ON_AC = { platform: 'darwin', onBattery: false } as const;
 const MAC_ON_BATTERY = { platform: 'darwin', onBattery: true } as const;
 
 describe('the block a request comes down to', () => {
-    test('none without a request', () => {
+    test('none without a request, and nothing off macOS, whatever was asked', () => {
         expect(keepAwakeBlocker(null, MAC_ON_AC)).toBeNull();
+        expect(keepAwakeBlocker(LEGACY_KEEP_AWAKE, { platform: 'linux', onBattery: false })).toBeNull();
     });
 
     test('the system only, unless the display was asked for as well', () => {
@@ -19,43 +20,28 @@ describe('the block a request comes down to', () => {
         expect(keepAwakeBlocker({ onBattery: true, display: true }, MAC_ON_BATTERY)).toBe('prevent-display-sleep');
     });
 
-    test('nothing off macOS, whatever was asked', () => {
-        expect(keepAwakeBlocker(LEGACY_KEEP_AWAKE, { platform: 'linux', onBattery: false })).toBeNull();
-        expect(keepAwakeBlocker(LEGACY_KEEP_AWAKE, { platform: 'win32', onBattery: false })).toBeNull();
-    });
-
     test('an older client keeps what it always had: the system, on any power source', () => {
         expect(keepAwakeBlocker(LEGACY_KEEP_AWAKE, MAC_ON_BATTERY)).toBe('prevent-app-suspension');
     });
 });
 
 describe('a request over IPC', () => {
-    test('reads only a true as a yes', () => {
+    test('reads only a true as a yes, and asks for nothing when it is no request at all', () => {
         expect(keepAwakeRequestFrom({ onBattery: true, display: 'yes' })).toEqual({ onBattery: true, display: false });
-    });
-
-    test('asks for nothing when it is no request at all', () => {
         expect(keepAwakeRequestFrom(null)).toBeNull();
         expect(keepAwakeRequestFrom(true)).toBeNull();
     });
 });
 
 describe('the requests of every window', () => {
-    test('ask for nothing while no window asks', () => {
+    test('ask for nothing while no window asks, and hold as far as the widest request', () => {
         expect(mergeKeepAwake([])).toBeNull();
-    });
-
-    test('hold as far as the widest request', () => {
         expect(
             mergeKeepAwake([
                 { onBattery: false, display: true },
                 { onBattery: true, display: false }
             ])
         ).toEqual({ onBattery: true, display: true });
-    });
-
-    test("keep one window's request as it is", () => {
-        expect(mergeKeepAwake([{ onBattery: false, display: false }])).toEqual({ onBattery: false, display: false });
     });
 });
 

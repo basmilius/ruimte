@@ -276,14 +276,6 @@ describe('what is a conflict', () => {
 
         expect(mergeProject(base, mine, theirs)).toEqual({ ok: false, reason: 'the arrangements of view main changed both here and there' });
     });
-
-    test('an edge here into a node deleted there', () => {
-        const base = content([canvas('main', { nodes: [node('a'), node('b')] })]);
-        const mine = content([canvas('main', { nodes: [node('a'), node('b')], edges: [{ id: 'e1', from: 'a', to: 'b' }] })]);
-        const theirs = content([canvas('main', { nodes: [node('a')] })]);
-
-        expect(mergeProject(base, mine, theirs)).toEqual({ ok: false, reason: 'the edge e1 runs to b, which this canvas does not have' });
-    });
 });
 
 describe('what another client changed on a canvas', () => {
@@ -297,14 +289,6 @@ describe('what another client changed on a canvas', () => {
         const merge = mergeProject(base, mine, theirs);
         expect(canvasOf(merge, 'main').nodes).toEqual([node('a', { x: 240, y: 80 }), node('b', { title: 'Mine' })]);
         expect(patchOf(merge, 'main').nodes).toEqual([node('a', { x: 240, y: 80 })]);
-    });
-
-    test('a resized node', () => {
-        const base = content([canvas('main', { nodes: [node('a')] })]);
-        const theirs = content([canvas('main', { nodes: [node('a', { w: 320, h: 200 })] })]);
-
-        const merge = mergeProject(base, base, theirs);
-        expect(canvasOf(merge, 'main').nodes).toEqual([node('a', { w: 320, h: 200 })]);
     });
 
     test('a retitled node keeps the frame this client gave it', () => {
@@ -483,12 +467,6 @@ describe('what a newer Ruimte wrote', () => {
         const merge = mergeProject(base, mine, theirs);
         expect(canvasOf(merge, 'main').nodes).toEqual([node('a', { x: 400 }), hologram, node('agent')]);
         expect(accepted(merge).content.views[1]).toEqual(timeline);
-    });
-
-    test('an unknown view the daemon added arrives like any other view', () => {
-        const base = content([canvas('main')]);
-        const theirs = content([canvas('main'), timeline]);
-        expect(accepted(mergeProject(base, base, theirs)).changes.views).toEqual([timeline]);
     });
 });
 

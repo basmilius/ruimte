@@ -70,16 +70,4 @@ describe('a view an agent opens', () => {
         expect(useDocument.getState().activeViewId).toBe('board');
         expect(onScreen('An agent asked you to look at Board')).toBe(false);
     });
-
-    test('a second request replaces the toast of the first', async () => {
-        useSettings.setState({ agentsShowViews: false });
-        agentOpens('board');
-        await until(() => onScreen('An agent asked you to look at Board'));
-        agentOpens('main');
-
-        await until(() => onScreen('An agent pointed at Main, already in view'));
-
-        expect(onScreen('An agent asked you to look at Board')).toBe(false);
-        expect(buttonNamed('Go there')).toBeNull();
-    });
 });

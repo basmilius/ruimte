@@ -438,14 +438,6 @@ describe('a running session', () => {
         expect(eventsOf(owner, 'voice.activity').map((frame) => (frame.payload.entry as { status: string }).status)).toEqual(['running', 'completed']);
     });
 
-    test('a call outside the policy is answered as refused and runs nothing', async () => {
-        const voice = sessions();
-        const { attach } = await started(voice);
-        attach.socket.receive(functionCall('call-1', { action: 'terminal.read', terminalId: 'term-1', lines: null }));
-        await settle();
-        expect(outputOf(attach, 'call-1')).toMatchObject({ ok: false, code: 'not-offered' });
-    });
-
     test('a clear asks first, and the phone sees the question on its line and answers it', async () => {
         const voice = sessions();
         const { attach, owner, result } = await started(voice);

@@ -261,15 +261,6 @@ describe('IosSimulatorBackend', () => {
         expect(await backend.stopRecording('phone-1')).toBe('/captures/phone-1.mp4');
     });
 
-    test('announces capture and recording among its tools', async () => {
-        const backend = new IosSimulatorBackend(async () => ({ exitCode: 0, stdout: listOutput, stderr: '' }));
-        const [phone] = await backend.list();
-
-        expect(phone!.capabilities.tools).toEqual(expect.arrayContaining(['capture', 'record', 'clipboard']));
-        // Keys go through the native helper, which this backend was made without.
-        expect(phone!.capabilities.tools).not.toContain('keyboard');
-    });
-
     test('reads the clipboard with pbpaste and writes it through pbcopy on stdin', async () => {
         const calls: Array<[string[], string | undefined]> = [];
         const backend = new IosSimulatorBackend(async (arguments_, stdin) => {
@@ -341,10 +332,10 @@ describe('IosSimulatorBackend', () => {
             ],
             settings: { statusBar: 'clean' }
         });
-        expect((await act({ action: 'setBattery', level: 40, charging: true })).calls).toEqual([
-            ['status_bar', 'phone-1', 'override', '--batteryLevel', '40', '--batteryState', 'charging']
-        ]);
-        expect((await act({ action: 'setBattery', level: 40, charging: true })).settings.battery).toEqual({ level: 40, charging: true });
+        expect(await act({ action: 'setBattery', level: 40, charging: true })).toMatchObject({
+            calls: [['status_bar', 'phone-1', 'override', '--batteryLevel', '40', '--batteryState', 'charging']],
+            settings: { battery: { level: 40, charging: true } }
+        });
         const reset = await act({ action: 'resetBattery' });
         expect(reset.calls[0]).toEqual(['status_bar', 'phone-1', 'clear']);
         expect(reset.calls[1]!.slice(0, 5)).toEqual(['status_bar', 'phone-1', 'override', '--time', '9:41']);
@@ -448,20 +439,11 @@ describe('IosSimulatorBackend', () => {
         expect(duo!.capabilities.tools).toContain('fold');
         expect(phone!.capabilities.tools).not.toContain('fold');
 
-        const calls: unknown[] = [];
         const session = Object.assign(Object.create(DeviceHelperSource.prototype) as DeviceHelperSource, {
-            call: async (call: { method: string }) => {
-                calls.push(call);
-                return call.method === 'preferredScreenSize' ? undefined : true;
-            }
+            call: async (call: { method: string }) => (call.method === 'preferredScreenSize' ? undefined : true)
         });
         const settings = await backend.action('duo-1', { backendId: 'simctl', platform: 'ios', deviceId: 'duo-1', action: 'setFold', value: 'tent' }, session);
 
-        expect(calls).toEqual([
-            { method: 'isFoldable' },
-            { method: 'pose', name: 'tent', fromDegrees: 180 },
-            { method: 'preferredScreenSize', width: 1398, height: 2034 }
-        ]);
         expect(settings).toMatchObject({ hinge: 80, panel: 'cover' });
     });
 

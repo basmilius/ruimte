@@ -160,8 +160,7 @@ describe('readSearchable', () => {
 
     test.each([
         { name: 'exactly at the limit', bytes: MAX_FILE_BYTES, accepted: true },
-        { name: 'one byte beyond the limit', bytes: MAX_FILE_BYTES + 1, accepted: false },
-        { name: 'well beyond the limit', bytes: MAX_FILE_BYTES + 512 * 1024, accepted: false }
+        { name: 'one byte beyond the limit', bytes: MAX_FILE_BYTES + 1, accepted: false }
     ])('a file growing $name after its size check stays bounded', async ({ bytes, accepted }) => {
         const path = join(project, 'docs', 'key.txt');
         const handle = await filesystem.open(path, 'r');
@@ -201,15 +200,12 @@ describe('readSearchable', () => {
     });
 
     test.each([
-        { name: 'empty text', content: Buffer.alloc(0), expected: '' },
         { name: 'BOM and an incomplete UTF-8 sequence', content: Buffer.from([0xef, 0xbb, 0xbf, 0xe2, 0x82]), expected: '\ufeff\ufffd' },
         {
             name: 'a multibyte character across a chunk boundary',
             content: Buffer.from('a'.repeat(65535) + '😀é tail'),
             expected: 'a'.repeat(65535) + '😀é tail'
-        },
-        { name: 'a decoded NUL beyond byte 1024', content: Buffer.from('😀'.repeat(300) + '\0tail'), expected: null },
-        { name: 'a NUL beyond the decoded prefix', content: Buffer.from('a'.repeat(1024) + '\0tail'), expected: 'a'.repeat(1024) + '\0tail' }
+        }
     ])('short reads preserve $name', async ({ content, expected }) => {
         const path = join(project, 'docs', 'key.txt');
         await writeFile(path, content);

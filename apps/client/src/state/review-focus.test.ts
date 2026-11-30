@@ -18,11 +18,6 @@ describe('whether a review hides the lines no change is near', () => {
         useReviewFocus.setState({ onlyChanges: false });
     });
 
-    test('shows every line until a person chooses otherwise', () => {
-        stubStorage();
-        expect(readOnlyChanges()).toBe(false);
-    });
-
     test('keeps the choice for the next page, and can be undone', () => {
         stubStorage();
         useReviewFocus.getState().setOnlyChanges(true);

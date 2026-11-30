@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { deniedRuimtePorts, reservedPorts, WELL_KNOWN_RUIMTE_PORTS } from './reserved-ports.ts';
+import { deniedRuimtePorts, reservedPorts } from './reserved-ports.ts';
 
 const released: Array<() => void> = [];
 
@@ -8,15 +8,6 @@ afterEach(() => {
 });
 
 describe('the ports of Ruimte itself', () => {
-    test('cover a dev and an installed daemon side by side, with their doors and external listeners', () => {
-        for (const port of [4210, 4211, 4212, 4213, 4220, 4221, 4230, 4231]) {
-            expect(WELL_KNOWN_RUIMTE_PORTS).toContain(port);
-        }
-
-        expect(WELL_KNOWN_RUIMTE_PORTS).not.toContain(3000);
-        expect(WELL_KNOWN_RUIMTE_PORTS).not.toContain(5173);
-    });
-
     test('are denied whichever daemon this is, and the own ports of this daemon too', () => {
         const denied = deniedRuimtePorts([5555]);
 

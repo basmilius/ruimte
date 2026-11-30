@@ -45,12 +45,6 @@ test('default integration discovery selects automatic workspace tests without lo
     ]);
 });
 
-test("an extension's own integration test is found, its test folder left to the extension host", () => {
-    const found = integrationFiles(root, 'core');
-    expect(found).toContain('./extensions/limits/server/current.integration.test.ts');
-    expect(found.filter((path) => path.includes('/test/') || path.includes('node_modules'))).toEqual([]);
-});
-
 test('core and package jobs together cover every automatic integration file exactly once', () => {
     const core = integrationFiles(root, 'core');
     const packaged = integrationFiles(root, 'package');

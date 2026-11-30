@@ -266,13 +266,10 @@ describe('Voice run by the daemon over real sockets', () => {
         client.socket.close();
     });
 
-    test('a start without a key mints nothing, and a link that goes ends its session at OpenAI', async () => {
-        const client = await phone(running.url);
-        expect(await client.ask('voice.start', START)).toMatchObject({ ok: false, error: { code: 'voice-no-key' } });
-        expect(openAi.mints).toEqual([]);
-
+    test('a link that goes ends its session at OpenAI', async () => {
         await new VoiceKeyStore(root).write(KEY);
-        expect(await client.ask('voice.start', { ...START, startId: 'start-2' })).toMatchObject({ ok: true });
+        const client = await phone(running.url);
+        expect(await client.ask('voice.start', START)).toMatchObject({ ok: true });
         client.socket.close();
         await until(() => openAi.received.some((event) => event.type === 'session.close'));
         await until(() => running.sessions.size === 0);

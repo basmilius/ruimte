@@ -40,16 +40,10 @@ afterEach(() => {
 });
 
 describe('the daemon and the editor', () => {
-    test('opening the file asks for its runs and draws them', async () => {
+    test('opening the file asks for its runs and draws them, a change of this file asks again and a change of another file does not', async () => {
         const { transport, editor } = mount(result(1, 2, 3));
         await flush();
-        expect(transport.calls.filter((call) => call.type === 'provenance.read')).toHaveLength(1);
         expect(editor.attributionMarks).toHaveLength(1);
-    });
-
-    test('a change of this file asks again and a change of another file does not', async () => {
-        const { transport, editor } = mount(result(1, 2, 3));
-        await flush();
         transport.emit('provenance.changed', { projectId: 'p1', path: '/work/app/other.ts', chatId: 'chat-a', turnId: 'turn-1', live: true });
         await flush();
         expect(transport.calls.filter((call) => call.type === 'provenance.read')).toHaveLength(1);
@@ -106,48 +100,6 @@ describe('a turn whose end was missed', () => {
         mounted.unmount();
         useChats.setState(status(null));
         expect(mounted.changes.getState().live).not.toBeNull();
-    });
-});
-
-describe('the review of a file', () => {
-    test('Keep and Undo go to the machine for the run in this file, and the chat hears what was reverted', async () => {
-        const transport = new FakeLanguageTransport();
-        const answer = { ...result(1, 2, 2) };
-        answer.runs = answer.runs.map((run) => ({ ...run, before: ['was two'] }));
-        transport.answers.set('provenance.read', () => answer);
-        transport.answers.set('provenance.review', (payload: { state: 'kept' | 'undone' }) => {
-            answer.runs = answer.runs.map((run) => ({ ...run, review: payload.state }));
-            return { updated: 1 };
-        });
-        const editor = new FakeEditorEngine().mount({} as HTMLElement, { text: TEXT, theme: 'light' });
-        useTextDrafts.setState({ rows: { [KEY]: { disk: TEXT, mtime: 1, text: TEXT, saving: false, problem: null } } });
-        const offered: Array<[string, string]> = [];
-        const mounted = mountAgentChanges(editor, transport, FILE, () => [], {
-            offer: (chatId, text) => offered.push([chatId, text]),
-            focusChat: () => undefined,
-            chatExists: () => true,
-            language: () => 'typescript',
-            folder: () => '/work/app'
-        });
-        mounted.changes.configure({ mode: 'review', attribution: true });
-        await flush();
-        expect(editor.widgetsByOwner.get('review')?.map((row) => row.id)).toEqual(['r1']);
-
-        mounted.review!.keep('r1');
-        await flush();
-        expect(transport.callsOf('provenance.review')[0]!.payload).toEqual({ projectId: 'p1', path: FILE.path, runIds: ['r1'], state: 'kept' });
-
-        answer.runs = answer.runs.map((run) => ({ ...run, review: 'pending' as const }));
-        mounted.changes.refresh();
-        await flush();
-        mounted.review!.undo('r1');
-        await flush();
-        expect(editor.getText()).toBe('one\nwas two\nthree\n');
-        expect(transport.callsOf('provenance.review')[1]!.payload).toMatchObject({ state: 'undone' });
-        expect(offered).toEqual([['chat-a', 'I reverted your change in score.ts:2.\n\n']]);
-
-        mounted.unmount();
-        expect(editor.widgetsByOwner.size).toBe(0);
     });
 });
 

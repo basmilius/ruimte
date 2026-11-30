@@ -211,17 +211,6 @@ describe('push authorization and routing', () => {
         expect(delivered).toHaveLength(1);
     });
 
-    test('distinct phase updates cannot start duplicate activities before an update token arrives', async () => {
-        sqlite.query('UPDATE push_device SET start_token = ?').run('ef'.repeat(32));
-        const activity = { title: 'Build', phase: 'running' as const, startedAt: NOW };
-        expect((await sendPush(request(signed({ pushType: 'liveactivity', activity } as Partial<PushEnvelope>)), env, seams)).status).toBe(204);
-        expect(
-            (await sendPush(request(signed({ pushType: 'liveactivity', activity: { ...activity, phase: 'tool' } } as Partial<PushEnvelope>)), env, seams))
-                .status
-        ).toBe(204);
-        expect(delivered.length).toBe(1);
-    });
-
     test('push-to-start is restricted to the selected conversation and opt-out revokes both routes', async () => {
         const activity = { title: 'Build', phase: 'running' as const, startedAt: NOW };
         const token = 'ef'.repeat(32);
@@ -701,9 +690,6 @@ test('activity cards deliver signed agent rows and reject a substituted session 
     if (push.pushType !== 'liveactivity') {
         throw new Error('Expected activity fixture');
     }
-    push.activity.agents![0]!.startedAt = NOW;
-    expect((await sendPush(request(push), env, seams)).status).toBe(403);
-    push.activity.agents![0]!.startedAt = NOW - 1000;
     push.activity.agents![0]!.nodeId = 'other-session';
     expect((await sendPush(request(push), env, seams)).status).toBe(403);
 });

@@ -28,9 +28,17 @@ describe('ProjectFolderWatch', () => {
         watch.on(native('/work/one/.ruimte')).emit('project.json');
         watch.on(native('/work/one/.ruimte')).emit('project.json');
         watch.on(native('/work/two/.ruimte')).emit('notes.txt');
+        // The project folder itself is heard only for .ruimte, and the private folder only for its file.
+        watch.on(native('/work/two')).emit('project.json');
+        watch.on(native('/work/two/.ruimte/private')).emit('notes.txt');
         await watch.settle();
 
         expect(heard).toEqual(['one']);
+
+        watch.on(native('/work/two/.ruimte/private')).emit('project.json');
+        await watch.settle();
+
+        expect(heard).toEqual(['one', 'two']);
     });
 
     test('lets go of a project that left the list and keeps the others', () => {
@@ -55,16 +63,6 @@ describe('ProjectFolderWatch', () => {
         expect(watch.openOn(native('/work/two'))).toHaveLength(0);
         expect(watch.openOn(native('/work/two/.ruimte'))).toHaveLength(0);
         expect(watch.openOn(native('/work/two/.ruimte/private'))).toHaveLength(0);
-    });
-
-    test('hears nothing of the project folder itself but its .ruimte folder', async () => {
-        const { watch, heard, folders } = setup();
-        folders.sync(new Map([['one', native('/work/one')]]));
-        watch.on(native('/work/one')).emit('project.json');
-        watch.on(native('/work/one')).emit('README.md');
-        await watch.settle();
-
-        expect(heard).toEqual([]);
     });
 
     test('watches .ruimte and its private folder again after .ruimte was removed and made anew', async () => {
@@ -120,173 +118,7 @@ describe('ProjectFolderWatch', () => {
         expect(watch.openOn(native('/work/one/.ruimte/private'))).toHaveLength(0);
     });
 
-    test('watches a .ruimte folder that is made after the watch began', async () => {
-        const watch = new FakeWatch();
-        const heard: string[] = [];
-        let ruimteMade = false;
-        const folders = new ProjectFolderWatch(
-            {
-                schedule: watch.schedule,
-                watch: (path, options, listener) => {
-                    if (path.includes(native('/.ruimte')) && !ruimteMade) {
-                        throw new Error('ENOENT');
-                    }
-
-                    return watch.watch(path, options, listener);
-                }
-            },
-            (projectId) => void heard.push(projectId)
-        );
-        folders.sync(new Map([['one', native('/work/one')]]));
-
-        expect(watch.openOn(native('/work/one/.ruimte'))).toHaveLength(0);
-
-        ruimteMade = true;
-        watch.on(native('/work/one')).emit('.ruimte', 'rename');
-        await watch.settle();
-
-        expect(watch.openOn(native('/work/one/.ruimte'))).toHaveLength(1);
-        expect(watch.openOn(native('/work/one/.ruimte/private'))).toHaveLength(1);
-        expect(heard).toEqual(['one']);
-
-        watch.on(native('/work/one/.ruimte')).emit('project.json');
-        await watch.settle();
-
-        expect(heard).toEqual(['one', 'one']);
-    });
-
-    test('hears the private file of a project too, and no other file in that folder', async () => {
-        const { watch, heard, folders } = setup();
-        folders.sync(new Map([['one', native('/work/one')]]));
-        watch.on(native('/work/one/.ruimte/private')).emit('notes.txt');
-        await watch.settle();
-
-        expect(heard).toEqual([]);
-
-        watch.on(native('/work/one/.ruimte/private')).emit('project.json');
-        await watch.settle();
-
-        expect(heard).toEqual(['one']);
-    });
-
-    test('watches a private folder that is made after the watch began, and hears the file already in it', async () => {
-        const watch = new FakeWatch();
-        const heard: string[] = [];
-        let privateMade = false;
-        const folders = new ProjectFolderWatch(
-            {
-                schedule: watch.schedule,
-                watch: (path, options, listener) => {
-                    if (path.endsWith(native('/private')) && !privateMade) {
-                        throw new Error('ENOENT');
-                    }
-
-                    return watch.watch(path, options, listener);
-                }
-            },
-            (projectId) => void heard.push(projectId)
-        );
-        folders.sync(new Map([['one', native('/work/one')]]));
-
-        expect(watch.openOn(native('/work/one/.ruimte/private'))).toHaveLength(0);
-
-        privateMade = true;
-        watch.on(native('/work/one/.ruimte')).emit('private', 'rename');
-        await watch.settle();
-
-        expect(watch.openOn(native('/work/one/.ruimte/private'))).toHaveLength(1);
-        expect(heard).toEqual(['one']);
-
-        watch.on(native('/work/one/.ruimte')).emit('private', 'rename');
-
-        expect(watch.openOn(native('/work/one/.ruimte/private'))).toHaveLength(1);
-
-        watch.on(native('/work/one/.ruimte/private')).emit('project.json');
-        await watch.settle();
-
-        expect(heard).toEqual(['one', 'one']);
-
-        folders.close();
-
-        expect(watch.openOn(native('/work/one/.ruimte/private'))).toHaveLength(0);
-    });
-
-    test('watches a private folder again after it was removed and made anew', async () => {
-        const watch = new FakeWatch();
-        const heard: string[] = [];
-        let privateExists = true;
-        let opened = 0;
-        const folders = new ProjectFolderWatch(
-            {
-                schedule: watch.schedule,
-                watch: (path, options, listener) => {
-                    if (path.endsWith(native('/private'))) {
-                        if (!privateExists) {
-                            throw new Error('ENOENT');
-                        }
-
-                        opened++;
-                    }
-
-                    return watch.watch(path, options, listener);
-                }
-            },
-            (projectId) => void heard.push(projectId)
-        );
-        folders.sync(new Map([['one', native('/work/one')]]));
-
-        expect(opened).toBe(1);
-
-        privateExists = false;
-        watch.on(native('/work/one/.ruimte')).emit('private', 'rename');
-
-        expect(watch.openOn(native('/work/one/.ruimte/private'))).toHaveLength(0);
-
-        privateExists = true;
-        watch.on(native('/work/one/.ruimte')).emit('private', 'rename');
-        await watch.settle();
-
-        expect(opened).toBe(2);
-        expect(watch.openOn(native('/work/one/.ruimte/private'))).toHaveLength(1);
-        expect(heard).toEqual(['one']);
-
-        watch.on(native('/work/one/.ruimte/private')).emit('project.json');
-        await watch.settle();
-
-        expect(heard).toEqual(['one', 'one']);
-
-        folders.close();
-
-        expect(watch.openOn(native('/work/one/.ruimte/private'))).toHaveLength(0);
-    });
-
-    test('tells that the project changed when the private folder was removed and not made again', async () => {
-        const watch = new FakeWatch();
-        const heard: string[] = [];
-        let privateExists = true;
-        const folders = new ProjectFolderWatch(
-            {
-                schedule: watch.schedule,
-                watch: (path, options, listener) => {
-                    if (path.endsWith(native('/private')) && !privateExists) {
-                        throw new Error('ENOENT');
-                    }
-
-                    return watch.watch(path, options, listener);
-                }
-            },
-            (projectId) => void heard.push(projectId)
-        );
-        folders.sync(new Map([['one', native('/work/one')]]));
-
-        privateExists = false;
-        watch.on(native('/work/one/.ruimte')).emit('private', 'rename');
-        await watch.settle();
-
-        expect(watch.openOn(native('/work/one/.ruimte/private'))).toHaveLength(0);
-        expect(heard).toEqual(['one']);
-    });
-
+    // Every depth of the chain is armed by the same code, so .ruimte stands for the private folder too.
     test('replaces a private watcher that died when the folder was removed and made in one go', () => {
         const { watch, folders } = setup();
         folders.sync(new Map([['one', native('/work/one')]]));

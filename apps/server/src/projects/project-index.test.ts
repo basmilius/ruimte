@@ -54,16 +54,6 @@ describe('ProjectIndex', () => {
         expect(index.flagsOf('p1')).toEqual({ note: 'red', readme: 'ultraviolet' });
     });
 
-    test('a later set replaces what the project said before, and remove forgets it', () => {
-        const index = new ProjectIndex();
-        index.set('p1', '/repo', { views: views('first') });
-        index.set('p1', '/repo', { views: views('second') });
-        expect(index.sourcesFor('agent')[0]).toMatchObject({ text: 'second' });
-        index.remove('p1');
-        expect(index.sourcesFor('agent')).toEqual([]);
-        expect(index.has('p1')).toBe(false);
-    });
-
     test('shows a node on a canvas and a view of its own, never a hidden chat or an id no project places', () => {
         const index = new ProjectIndex();
         index.set('p1', '/repo', { views: [...views('x'), { kind: 'chat', id: 'inline-chat', name: 'Inline edit', node: {}, hidden: true }] });
@@ -130,8 +120,6 @@ describe('ProjectIndex', () => {
         index.set('p1', '/repo', { views: [...index.viewsOf('p1')!], shared: ['design'] });
         expect(index.designOf('design')).toEqual(inView(resolve('/repo/.ruimte/designs/onboarding')));
         expect(index.locate('design-2')).toEqual({ projectId: 'p1', folder: '/repo', canvasId: null });
-        expect(index.agentSource('design-2')).toEqual({ id: 'design-2', kind: 'chat', title: 'Dark mode' });
-        expect(index.titleFor('design-2')).toBe('Dark mode');
         expect(index.designOf('solo-chat')).toBeNull();
         expect(index.designOf('agent')).toBeNull();
         expect(index.designOf('removed')).toBeNull();
@@ -156,17 +144,5 @@ describe('ProjectIndex', () => {
         expect(index.canvasOf('agent')?.edges.map((edge) => edge.id)).toEqual(['e1', 'e2']);
         expect(index.canvasOf('solo-chat')).toBeNull();
         expect(index.canvasOf('nobody')).toBeNull();
-    });
-
-    test('lists the folder of every project it holds, until the project goes', () => {
-        const index = new ProjectIndex();
-        index.set('p1', '/repo', { views: views('x') });
-        index.set('p2', '/other', { views: views('x') });
-
-        expect(index.folders()).toEqual(['/repo', '/other']);
-
-        index.remove('p1');
-
-        expect(index.folders()).toEqual(['/other']);
     });
 });

@@ -46,16 +46,13 @@ describe('problemEvent', () => {
         expect(shellBeforeSend({ home: '/Users/jane', username: 'jane', hostname: 'box' }, memoryDedupeStore())(event)?.extra).toEqual(event.extra);
     });
 
-    test('says which step of the service failed', () => {
-        const event = problemEvent({ kind: 'service-fallback', step: 'install', reason: 'Bootstrap failed: 5' });
-        expect(event.tags).toEqual({ problem: 'service-fallback', step: 'install' });
-        expect(event.fingerprint).toEqual(['service-fallback', 'install']);
-    });
-
-    test('says why the account session was cleared', () => {
-        const event = problemEvent({ kind: 'session-cleared', reason: 'bad-signature' });
-        expect(event.tags).toEqual({ problem: 'session-cleared', reason: 'bad-signature' });
-        expect(event.fingerprint).toEqual(['session-cleared', 'bad-signature']);
+    test('says which step of the service failed, and why the account session was cleared', () => {
+        const fallback = problemEvent({ kind: 'service-fallback', step: 'install', reason: 'Bootstrap failed: 5' });
+        expect(fallback.tags).toEqual({ problem: 'service-fallback', step: 'install' });
+        expect(fallback.fingerprint).toEqual(['service-fallback', 'install']);
+        const cleared = problemEvent({ kind: 'session-cleared', reason: 'bad-signature' });
+        expect(cleared.tags).toEqual({ problem: 'session-cleared', reason: 'bad-signature' });
+        expect(cleared.fingerprint).toEqual(['session-cleared', 'bad-signature']);
     });
 });
 

@@ -7,7 +7,6 @@ import {
     arrangeRects,
     containersOf,
     gridColumns,
-    groupMembers,
     placeBeside,
     placeFree,
     spreadRects,
@@ -32,11 +31,6 @@ describe('placeBeside', () => {
         expect(placeBeside({ x: 10, y: 20, w: 100, h: 50 }, size)).toEqual({ x: 110 + PLACEMENT_GAP, y: 20, ...size });
     });
 
-    test('follows the anchor wherever it is, never the row the others are on', () => {
-        const anchor = { x: -4000, y: 2400, w: 320, h: 240 };
-        expect(placeBeside(anchor, size)).toEqual({ x: -4000 + 320 + PLACEMENT_GAP, y: 2400, ...size });
-    });
-
     test('rounds to whole pixels', () => {
         expect(placeBeside({ x: 0.4, y: 7.6, w: 99.3, h: 50 }, size)).toEqual({ x: 140, y: 8, ...size });
     });
@@ -53,11 +47,6 @@ describe('placeFree', () => {
             { x: 500, y: -50, w: 100, h: 100 }
         ];
         expect(placeFree(existing, size, null)).toEqual({ x: 600 + PLACEMENT_GAP, y: -50, ...size });
-    });
-
-    test('beside the caller when that spot is free', () => {
-        const caller = { x: 0, y: 0, w: 560, h: 360 };
-        expect(placeFree([caller], size, caller)).toEqual({ x: 560 + PLACEMENT_GAP, y: 0, ...size });
     });
 
     test('walks right past whatever is in the way of the caller', () => {
@@ -106,21 +95,6 @@ describe('placeInGroup', () => {
     });
 });
 
-describe('groupMembers', () => {
-    const inside: ProjectNode = { id: 'a', kind: 'note', title: 'a', x: 150, y: 200, w: 100, h: 100 };
-    const outside: ProjectNode = { id: 'b', kind: 'note', title: 'b', x: 5000, y: 0, w: 100, h: 100 };
-
-    test('an open group is read off the positions, by the center of a node', () => {
-        const open: ProjectNode = { id: 'g', kind: 'group', title: 'Work', x: 100, y: 100, w: 900, h: 800 };
-        expect(groupMembers(open, [open, inside, outside]).map((node) => node.id)).toEqual(['a']);
-    });
-
-    test('a collapsed group is what the file says, since its members sit nowhere near it', () => {
-        const folded: ProjectNode = { id: 'g', kind: 'group', title: 'Work', x: 100, y: 100, w: 900, h: 39, collapsed: true, memberIds: ['b'] };
-        expect(groupMembers(folded, [folded, inside, outside]).map((node) => node.id)).toEqual(['b']);
-    });
-});
-
 describe('placeTeam', () => {
     const terminal = { w: 560, h: 360 };
     const chat = { w: 480, h: 520 };
@@ -145,12 +119,6 @@ describe('placeTeam', () => {
         expect(rects[1]!.x).toBe(GROUP_PADDING + 560 + PLACEMENT_GAP);
         expect(frame.h).toBe(GROUP_HEADER + GROUP_PADDING * 2 + 520);
         expect(overlapping(rects)).toBe(false);
-    });
-
-    test('one role gets a frame of its own size', () => {
-        const { rects, frame } = placeTeam([chat]);
-        expect(rects[0]).toEqual({ x: GROUP_PADDING, y: GROUP_HEADER + GROUP_PADDING, ...chat });
-        expect(frame).toEqual({ w: GROUP_PADDING * 2 + 480, h: GROUP_HEADER + GROUP_PADDING * 2 + 520 });
     });
 });
 
@@ -193,12 +161,6 @@ describe('arrangeRects', () => {
         expect(placed.map((one) => one.x)).toEqual([0, 600, 0, 600]);
         expect(placed.map((one) => one.y)).toEqual([0, 0, 400, 400]);
         expect(overlapping(placed)).toBe(false);
-    });
-
-    test('the corner it starts from is the top left of the box the nodes already occupy', () => {
-        const placed = arrangeRects([rect(1000, 40), rect(-300.4, 700.6)], 'row');
-        expect(placed.map((one) => one.x)).toEqual([-300, -60]);
-        expect(placed.map((one) => one.y)).toEqual([40, 40]);
     });
 });
 

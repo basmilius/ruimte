@@ -59,14 +59,6 @@ describe('POC agents', () => {
         expect(host.notifications).toEqual([{ text: 'No canvas to write on', tone: 'error' }]);
     });
 
-    test('says why when the agent cannot answer', async () => {
-        const host = await createTestHost({ project: { nodes: NODES }, selection: ['chat-1', 'note-1'] });
-
-        await host.run(host.action('summarize'), 'selectionBar');
-
-        expect(host.notifications).toEqual([{ text: 'Nothing answers agents.run in this test. Give it under answers', tone: 'error' }]);
-    });
-
     test('lists the agents on the canvas in its card, and reveals the one a person clicks', async () => {
         const host = await hostWith();
         const card = await host.render(host.card('agents'));

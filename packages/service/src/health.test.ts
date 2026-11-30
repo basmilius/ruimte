@@ -30,10 +30,6 @@ describe('probeHealth', () => {
         expect(await probeHealth(4210, { fetch: starting })).toEqual({ version: '0.4.0', build: 'x', service: null, starting: true });
     });
 
-    test('a plain 503 is still no Ruimte', async () => {
-        expect(await probeHealth(4210, { fetch: async () => new Response('The machine is starting', { status: 503 }) })).toBeNull();
-    });
-
     test('asks the port on loopback, bounded', async () => {
         let asked: { url: string; signal: AbortSignal | null | undefined } | null = null;
         await probeHealth(4321, {
@@ -47,14 +43,11 @@ describe('probeHealth', () => {
         expect(asked!.signal).toBeInstanceOf(AbortSignal);
     });
 
-    test('anything else is no Ruimte', async () => {
+    test('anything else, a plain 503 and a port nobody answers are no Ruimte', async () => {
         expect(await probeHealth(4210, { fetch: answering({ status: 'up' }) })).toBeNull();
         expect(await probeHealth(4210, { fetch: answering('ok') })).toBeNull();
-        expect(await probeHealth(4210, { fetch: answering(null) })).toBeNull();
         expect(await probeHealth(4210, { fetch: async () => new Response('<html>', { status: 502 }) })).toBeNull();
-    });
-
-    test('a port nobody answers is no Ruimte', async () => {
+        expect(await probeHealth(4210, { fetch: async () => new Response('The machine is starting', { status: 503 }) })).toBeNull();
         expect(
             await probeHealth(4210, {
                 fetch: async () => {

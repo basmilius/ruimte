@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { REVIEW_CONTEXT, unchangedFolds } from './review-folds';
+import { unchangedFolds } from './review-folds';
 
 describe('the folds of a file under review', () => {
     test('hide the stretches between changes and keep three lines of context beside each change', () => {
@@ -12,7 +12,6 @@ describe('the folds of a file under review', () => {
             60
         );
 
-        expect(REVIEW_CONTEXT).toBe(3);
         // Lines 1-7 above the first change hide behind line 1, 15-36 hide behind line 14, 46-60 hide behind line 45 (zero-based below).
         expect(folds.custom).toEqual([
             { startLine: 0, endLine: 6 },

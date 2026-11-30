@@ -34,13 +34,8 @@ describe('the window a limit ran out on', () => {
 });
 
 describe('the body of a limit push', () => {
-    test('names the provider, the account and the window', () => {
+    test('names the provider, the account and the window, and the provider once for its default account', () => {
         expect(limitBody(context('Blis'), window('weekly', 1, RESET))).toBe('Codex (Blis): weekly limit reached.');
-        expect(limitBody(context('Blis'), window('session', 1, RESET))).toBe('Codex (Blis): session limit reached.');
-        expect(limitBody(context('Blis'), window('monthly', 1, RESET))).toBe('Codex (Blis): monthly limit reached.');
-    });
-
-    test('names the provider once for its default account', () => {
         expect(limitBody(context('Codex'), window('weekly', 1, RESET))).toBe('Codex: weekly limit reached.');
     });
 

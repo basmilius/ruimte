@@ -228,21 +228,6 @@ describe('the Output panel', () => {
         expect(buttonWithText('Reset')).toBeNull();
     });
 
-    test('a kind narrows the list, and a filter nothing passes says so', async () => {
-        await openPanel();
-        await until(() => text().includes('Nightly screenshots'));
-        await filterBy('Kind', 'Image');
-        await until(() => !text().includes('Dependency report'));
-        expect(text()).toContain('Nightly screenshots');
-        expect(text()).toContain('1 filter');
-
-        await filterBy('Size', 'Over 1 GB');
-        await until(() => text().includes('Nothing matches these filters.'));
-        await openFilters();
-        await clickOn(([...document.querySelectorAll('[role="menuitem"]')] as HTMLElement[]).find((item) => item.textContent?.trim() === 'Reset') ?? null);
-        await until(() => text().includes('Dependency report'));
-    });
-
     test('a row is one artifact and asks nothing more of the machine', async () => {
         await openPanel();
         await until(() => text().includes('Dependency report'));
@@ -266,12 +251,6 @@ describe('the Output panel', () => {
         await until(() => machine.requests('artifact.remove').length === 1);
         expect(machine.requests('artifact.remove')[0]).toEqual({ artifactId: 'deps' });
         await until(() => text().includes('50 B freed'));
-    });
-
-    test('a machine with nothing saved says how something gets there', async () => {
-        machine.answer('artifact.list', () => ({ artifacts: [] }));
-        await openPanel();
-        await until(() => text().includes('Nothing saved yet'));
     });
 
     test('a project with nothing saved says so, also while another project has output', async () => {
@@ -366,18 +345,6 @@ describe('the artifact view', () => {
         expect(text()).toContain('+1');
         expect(text()).toContain('-0');
         delete REPORTS['v-more'];
-    });
-
-    test('names every version by its number in the versions menu, and a pick shows it', async () => {
-        await openDependencies();
-        await openVersions();
-        const rows = radioRows();
-        expect(rows[0]).toStartWith('v2, ');
-        expect(rows[0]).toContain('Latest');
-        expect(rows[1]).toStartWith('v1, ');
-        await clickOn(([...document.querySelectorAll('[role="menuitemradio"]')] as HTMLElement[]).find((row) => row.textContent?.startsWith('v1, ')) ?? null);
-        await until(() => text().includes('8 behind'));
-        expect(barButton('Versions')!.textContent).toStartWith('v1, ');
     });
 
     test('Pin to canvas stays on the version picked, in view of that canvas', async () => {

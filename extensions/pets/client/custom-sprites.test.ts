@@ -224,33 +224,22 @@ describe('a figure of strips per state', () => {
 describe('a sprite read back from storage', () => {
     const good = { id: 'ok', name: 'ok', image: STRIP, frameSize: 16, frames: 4 };
 
-    test('passes only as an import would take it now', () => {
+    test('passes only as an import would take it now, and one from before strips per state stands in its one strip', () => {
         expect(storedSpriteOf(good)).toEqual(good);
+        expect(stripsOf(storedSpriteOf(good)!)).toEqual({ stand: STAND });
         expect(storedSpriteOf({ ...good, image: webpLossless(32, 16), frames: 2 })).toEqual({ ...good, image: webpLossless(32, 16), frames: 2 });
     });
 
-    test('drops other bytes behind a PNG type', () => {
-        expect(storedSpriteOf({ ...good, image: `data:image/png;base64,${btoa('<svg onload="x()"></svg>')}` })).toBeNull();
-    });
-
-    test('drops a type that is no PNG or WebP, and anything that is no data URL', () => {
-        expect(storedSpriteOf({ ...good, image: 'data:image/svg+xml;base64,PHN2Zz4=' })).toBeNull();
-        expect(storedSpriteOf({ ...good, image: '../../etc/passwd' })).toBeNull();
-    });
-
-    test('drops an image over the byte limit', () => {
-        expect(storedSpriteOf({ ...good, image: png(64, 16, SHEET_LIMITS.bytes + 3) })).toBeNull();
-    });
-
-    test('drops a sprite whose image is not cut the way it says', () => {
-        expect(storedSpriteOf({ ...good, frames: 2 })).toBeNull();
-        expect(storedSpriteOf({ ...good, frameSize: 32 })).toBeNull();
-    });
-
-    test('drops an image whose own size is outside the limits, whatever is stored beside it', () => {
-        expect(storedSpriteOf({ ...good, image: png(4096, 256 * 2), frameSize: 16, frames: 4 })).toBeNull();
-        expect(storedSpriteOf({ ...good, image: png(16 * 20, 16), frames: 4 })).toBeNull();
-        expect(storedSpriteOf({ ...good, image: png(4, 4), frameSize: 16, frames: 4 })).toBeNull();
+    test.each([
+        ['other bytes behind a PNG type', { image: `data:image/png;base64,${btoa('<svg onload="x()"></svg>')}` }],
+        ['a type that is no PNG or WebP', { image: 'data:image/svg+xml;base64,PHN2Zz4=' }],
+        ['what is no data URL', { image: '../../etc/passwd' }],
+        ['an image over the byte limit', { image: png(64, 16, SHEET_LIMITS.bytes + 3) }],
+        ['an image not cut the way it says', { frames: 2 }],
+        ['an image whose own size is outside the limits, whatever is stored beside it', { image: png(4096, 256 * 2), frameSize: 16, frames: 4 }],
+        ['a standing strip that does not pass, whatever its other strips are', { frames: 2, strips: { work: WORK } }]
+    ])('drops %s', (_what, change) => {
+        expect(storedSpriteOf({ ...good, ...change })).toBeNull();
     });
 
     test('keeps the ones that pass and drops the rest of a hand-edited key', () => {
@@ -265,15 +254,6 @@ describe('a sprite read back from storage', () => {
         );
         usePetSprites.getState().reload();
         expect(usePetSprites.getState().sprites.map((sprite) => sprite.id)).toEqual(['ok']);
-    });
-
-    test('of a client from before strips per state is a figure that stands in its one strip and plays it in every state', () => {
-        const legacy = storedSpriteOf(good)!;
-        expect(legacy).toEqual(good);
-        expect(stripsOf(legacy)).toEqual({ stand: STAND });
-        for (const pose of ['stand', 'walk', 'work', 'wait', 'sleep', 'stopped'] as const) {
-            expect(stripFor(legacy, pose)).toEqual({ pose: 'stand', strip: legacy });
-        }
     });
 
     test('keeps the strips of other states that pass, and drops one that does not, or a state it does not know, alone', () => {
@@ -302,10 +282,6 @@ describe('a sprite read back from storage', () => {
         localStorage.setItem(SPRITES_KEY, JSON.stringify([good, { ...good, name: 'twin' }]));
         usePetSprites.getState().reload();
         expect(usePetSprites.getState().sprites.map((sprite) => sprite.name)).toEqual(['ok']);
-    });
-
-    test('drops a figure whose standing strip does not pass, whatever its other strips are', () => {
-        expect(storedSpriteOf({ ...good, frames: 2, strips: { work: WORK } })).toBeNull();
     });
 
     test('keeps no more figures, nor more room, than an import would', () => {

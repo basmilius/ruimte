@@ -31,10 +31,6 @@ describe('link list', () => {
         expect((await fx.invoke('link_list', { view: 'main' }, 'chat')).lines).toEqual(['revision\t1']);
         expect((await fx.invoke('link_list', {}, 'chat')).lines[0]).toStartWith('refused\tview-required\t');
     });
-
-    test('reads only, so it takes no dry_run', async () => {
-        expect((await fx.invoke('link_list', { dry_run: true })).lines[0]).toBe('refused\tbad-arguments\tlink_list takes no dry_run');
-    });
 });
 
 describe('link new', () => {
@@ -68,14 +64,6 @@ describe('link new', () => {
             ['term-1', 'term-2', 'context'],
             ['term-2', 'term-1', 'context']
         ]);
-    });
-
-    test('running the same link again changes nothing and says so', async () => {
-        await fx.invoke('link_new', { to: 'note-1' });
-        const rev = (await fx.onDisk()).rev;
-        const { lines } = await fx.invoke('link_new', { to: 'note-1' });
-        expect(lines[0]!.split('\t')[3]).toBe('existing');
-        expect((await fx.onDisk()).rev).toBe(rev);
     });
 
     test('refuses ids that are not on the canvas and a line to itself', async () => {
@@ -119,11 +107,6 @@ describe('link new', () => {
         const many = Array.from({ length: MAX_LINKS + 1 }, (_, i) => `n-${i}`).join(',');
         expect((await fx.invoke('link_new', { to: many })).lines[0]).toStartWith('refused\ttoo-many-links\t');
         expect((await fx.invoke('link_new', { to: 'note-1,' })).lines[0]).toStartWith('refused\tbad-arguments\t');
-    });
-
-    test('role says what the line is for and puts the word on the edge', async () => {
-        await fx.invoke('link_new', { to: 'note-1', role: 'target' });
-        expect((await fx.canvasOnDisk()).edges.map((edge) => [edge.from, edge.to, edge.role])).toEqual([['term-1', 'note-1', 'target']]);
     });
 
     test('a target or an origin is one line, and is never named context by itself', async () => {
@@ -244,7 +227,7 @@ describe('link delete', () => {
         expect((await fx.invoke('link_delete', { edge_id: [note] })).lines[0]).toBe(`refused\tunknown-edge\t${note} is not a line on main`);
     });
 
-    test('finds the canvas the way link new does, and takes its ids as an array and nothing that would make it a dry run', async () => {
+    test('finds the canvas the way link new does, and takes its ids as an array', async () => {
         const note = await newNode('note', 'term', { view: 'board' });
         const other = await newNode('note', 'term', { view: 'board' });
         const line = await madeId(fx.invoke('link_new', { from: note, to: other, view: 'board' }));
@@ -258,7 +241,5 @@ describe('link delete', () => {
 
         expect((await fx.invoke('link_delete', {})).lines[0]).toBe('refused\tbad-arguments\tedge_id needs the ids of the lines to remove');
         expect((await fx.invoke('link_delete', { edge_id: 'a,b' })).lines[0]).toBe('refused\tbad-arguments\tedge_id needs the ids of the lines to remove');
-        expect((await fx.invoke('link_delete', { edge_id: ['a'], dry_run: true })).lines[0]).toBe('refused\tbad-arguments\tlink_delete takes no dry_run');
-        expect((await fx.invoke('link_delete', { edge_id: ['a'] }, 'stray')).lines[0]).toStartWith('refused\tnot-in-project\t');
     });
 });

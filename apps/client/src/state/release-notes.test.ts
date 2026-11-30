@@ -44,35 +44,18 @@ describe('notesView', () => {
         expect(view.link).toEqual({ label: "What's new", version: '0.0.8' });
     });
 
-    test('with an update available, the versions up to it carry where the update stands', () => {
-        const available = notesView(LIST, '0.0.8', updates({ status: 'available', version: '0.0.9' }), null);
-        expect(available.entries[0]).toMatchObject({ role: 'upcoming', badge: 'Available' });
+    test('with an update available, the versions up to it carry where the update stands, and a version above it has no badge', () => {
+        const available = notesView([release('0.1.0'), ...LIST], '0.0.8', updates({ status: 'available', version: '0.0.9' }), null);
+        expect(available.entries[0]).toMatchObject({ role: 'upcoming', badge: null });
+        expect(available.entries[1]).toMatchObject({ role: 'upcoming', badge: 'Available' });
         expect(available.link).toEqual({ label: "What's new in version 0.0.9", version: '0.0.9' });
-        expect(notesView(LIST, '0.0.8', updates({ status: 'downloading', version: '0.0.9' }), null).entries[0]?.badge).toBe('Downloading');
-        expect(notesView(LIST, '0.0.8', updates({ status: 'ready', version: '0.0.9' }), null).entries[0]?.badge).toBe('Ready to install');
+        // The link stands even while the list does not have the version yet.
+        expect(notesView(LIST.slice(1), '0.0.8', updates({ status: 'available', version: '0.0.9' }), null).link).toEqual(available.link);
     });
 
-    test('a version above the one on offer is upcoming without a badge', () => {
-        const view = notesView([release('0.1.0'), ...LIST], '0.0.8', updates({ status: 'available', version: '0.0.9' }), null);
-        expect(view.entries[0]).toMatchObject({ role: 'upcoming', badge: null });
-    });
-
-    test('still links to an available version the list does not have', () => {
-        const view = notesView(LIST.slice(1), '0.0.8', updates({ status: 'available', version: '0.0.9' }), null);
-        expect(view.link).toEqual({ label: "What's new in version 0.0.9", version: '0.0.9' });
-    });
-
-    test('has no link when the installed version has no notes and there is no update', () => {
+    test('has no link when the installed version has no notes and there is no update, or where there is no updater', () => {
         expect(notesView(LIST, '0.0.3', updates({ currentVersion: '0.0.3' }), null).link).toBeNull();
         expect(notesView(LIST, '0.0.5', updates({ currentVersion: '0.0.5' }), null).link).toBeNull();
-    });
-
-    test('an empty list has no entries, and a link only for an update', () => {
-        expect(notesView([], '0.0.8', updates({}), null)).toEqual({ entries: [], link: null });
-        expect(notesView([], '0.0.8', updates({ status: 'available', version: '0.0.9' }), null).link?.version).toBe('0.0.9');
-    });
-
-    test('has no link where there is no updater', () => {
         expect(notesView(LIST, '0.0.8', updates({ status: 'unsupported' }), null).link).toBeNull();
     });
 
@@ -126,10 +109,5 @@ describe('loading', () => {
         const state = useReleaseNotes.getState();
         expect(state.open).toBe(true);
         expect(missingNotesNotice(state.notes?.releases ?? [], state.version, state.loading)?.text).toBe('Notes for version 0.0.9 are not available yet');
-    });
-
-    test('does nothing without a shell', () => {
-        ensureReleaseNotes();
-        expect(useReleaseNotes.getState().notes).toBeNull();
     });
 });

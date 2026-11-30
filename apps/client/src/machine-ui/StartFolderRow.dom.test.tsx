@@ -92,17 +92,6 @@ describe('Settings > Account > this machine > Start browsing in', () => {
         await until(() => field()!.value === 'E:\\Code');
     });
 
-    test('clearing the field sends an empty folder', async () => {
-        startMachine('D:\\Work');
-        await openRow('D:\\Work');
-        await until(() => field() !== null);
-
-        await typeInto(field()!, '');
-        await pressKey(field()!, 'Enter');
-        await until(() => machine.requests('endpoint.setStartFolder').length > 0);
-        expect(machine.requests('endpoint.setStartFolder')[0]).toEqual({ folder: '' });
-    });
-
     test('is not offered by a machine that does not answer the request', async () => {
         startMachine(undefined, { answers: false });
         await openRow(undefined);

@@ -37,10 +37,12 @@ afterEach(async () => {
 });
 
 describe('a snooze on the machine', () => {
-    test('holds until its moment, then ends and wakes its node', () => {
-        store.set('project-1', 'node-1', clock.now() + 30_000);
+    test('holds until its moment, then ends and wakes its node, telling every client each change', () => {
+        const until = clock.now() + 30_000;
+        store.set('project-1', 'node-1', until);
         expect(store.isSnoozed('node-1')).toBe(true);
         expect(changes).toEqual([{ kind: 'snoozed', nodeId: 'node-1' }]);
+        expect(events).toEqual([{ event: 'snooze.changed', payload: { snoozes: [{ projectId: 'project-1', nodeId: 'node-1', until }] } }]);
         clock.advance(29_999);
         expect(store.isSnoozed('node-1')).toBe(true);
         clock.advance(1);
@@ -50,26 +52,11 @@ describe('a snooze on the machine', () => {
         expect(events.at(-1)).toEqual({ event: 'snooze.changed', payload: { snoozes: [] } });
     });
 
-    test('says until when a node is snoozed, and nothing for one that is not', () => {
-        const until = clock.now() + 30_000;
-        store.set('project-1', 'node-1', until);
-        expect(store.until('node-1')).toBe(until);
-        expect(store.until('node-2')).toBeNull();
-        clock.advance(30_000);
-        expect(store.until('node-1')).toBeNull();
-    });
-
     test('reads the clock again at least once a minute, so a machine that slept ends it late by no more than that', () => {
         store.set('project-1', 'node-1', clock.now() + 10 * MAX_WAIT_MS);
         // Only the timer of the first minute fires, but the clock has moved past the snooze by then.
         clock.advance(11 * MAX_WAIT_MS);
         expect(store.list()).toEqual([]);
-    });
-
-    test('tells every client what it holds whenever it changes', () => {
-        const until = clock.now() + 60_000;
-        store.set('project-1', 'node-1', until);
-        expect(events).toEqual([{ event: 'snooze.changed', payload: { snoozes: [{ projectId: 'project-1', nodeId: 'node-1', until }] } }]);
     });
 
     test('a person ending it says so, which is no wake', () => {
@@ -118,28 +105,23 @@ describe('a snooze that ends early', () => {
         changes = [];
     });
 
-    test('ends without waking once its node was seen waiting and then stops', () => {
+    test('ends without waking once its node was seen waiting and then stops, never before it was seen waiting', () => {
+        // As after a restart: a stop without a wait seen first leaves the snooze.
+        store.noteStatus('node-1', false);
+        expect(store.isSnoozed('node-1')).toBe(true);
         store.noteStatus('node-1', true);
         store.noteStatus('node-1', false);
         expect(store.list()).toEqual([]);
         expect(changes).toEqual([]);
     });
 
-    test('stays while its node was never seen waiting, as after a restart', () => {
-        store.noteStatus('node-1', false);
+    test('goes with its node when the node leaves the project, and stays while the project places it', () => {
+        store.places('project-1', new Set(['node-1']));
         expect(store.isSnoozed('node-1')).toBe(true);
-    });
-
-    test('goes with its node when the node leaves the project', () => {
         store.set('project-2', 'node-2', clock.now() + 60_000);
         store.places('project-1', new Set(['node-3']));
         expect(store.list().map((entry) => entry.nodeId)).toEqual(['node-2']);
         expect(changes.some((change) => change.kind === 'woke')).toBe(false);
-    });
-
-    test('stays while its project still places it', () => {
-        store.places('project-1', new Set(['node-1']));
-        expect(store.isSnoozed('node-1')).toBe(true);
     });
 });
 

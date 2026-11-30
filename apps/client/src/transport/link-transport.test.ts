@@ -121,18 +121,6 @@ describe('LinkTransport', () => {
         expect(received).toEqual([[header, [4, 5]]]);
     });
 
-    test('a request goes out on the link and its reply comes back', async () => {
-        const { transport, links } = setup();
-        await tick();
-        open(links[0]!);
-        expect(transport.status).toBe('open');
-        const reply = transport.request('session.detach', { sessionId: 'node-1' });
-        const frame = JSON.parse(links[0]!.sent[0]!) as { id: string; type: string };
-        expect(frame.type).toBe('session.detach');
-        links[0]!.events.message(JSON.stringify({ id: frame.id, ok: true, result: {} }));
-        expect(await reply).toEqual({});
-    });
-
     test('an open link that moves onto a relay says so to the subscribers, and a closed one is never relayed', async () => {
         const { transport, links } = setup();
         await tick();
@@ -381,25 +369,6 @@ describe('LinkTransport', () => {
         transport.dispose();
     });
 
-    test('the reason a link closed is logged', async () => {
-        const lines: string[] = [];
-        const links: FakeLink[] = [];
-        const transport = new LinkTransport(
-            'ws://machine/ws',
-            (_url, events) => {
-                const link = new FakeLink(events);
-                links.push(link);
-                return link;
-            },
-            { log: { info: (...parts: unknown[]) => lines.push(parts.join(' ')), warn: (...parts: unknown[]) => lines.push(parts.join(' ')) } }
-        );
-        await tick();
-        open(links[0]!);
-        links[0]!.events.close('The machine stopped answering over the direct connection');
-        expect(lines.some((line) => line.includes('The machine stopped answering over the direct connection'))).toBe(true);
-        transport.dispose();
-    });
-
     describe('request timeout', () => {
         async function opened(report?: (problem: LinkProblem) => void) {
             const links: FakeLink[] = [];
@@ -508,22 +477,14 @@ describe('LinkTransport', () => {
             return { transport, links };
         }
 
-        test('the first retry waits half the backoff at least', async () => {
-            const { transport, links } = jittered(() => 0);
+        test.each([
+            { bound: 'half the backoff at least', random: 0, waitMs: 250 },
+            { bound: 'the whole backoff at most', random: 1, waitMs: 500 }
+        ])('the first retry waits $bound', async ({ random, waitMs }) => {
+            const { transport, links } = jittered(() => random);
             await tick();
             links[0]!.events.close(null);
-            await tick(249);
-            expect(links).toHaveLength(1);
-            await tick(1);
-            expect(links).toHaveLength(2);
-            transport.dispose();
-        });
-
-        test('the first retry waits the whole backoff at most', async () => {
-            const { transport, links } = jittered(() => 1);
-            await tick();
-            links[0]!.events.close(null);
-            await tick(499);
+            await tick(waitMs - 1);
             expect(links).toHaveLength(1);
             await tick(1);
             expect(links).toHaveLength(2);

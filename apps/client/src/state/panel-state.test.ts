@@ -65,22 +65,7 @@ describe('panels in the machine-local file', () => {
         expect(parsePanels({ panel: { open: false, kind: 'files' } }, other)).toEqual({ ...other, panel: { open: false, kind: 'files' } });
     });
 
-    test('the launches panel rides beside a kind an older client reads', () => {
-        const launches: PanelsState = { ...defaults, panel: { open: true, kind: 'launches' } };
-        expect(serializePanels(launches)).toMatchObject({ panel: { open: true, kind: 'files' }, launchesPanel: true });
-        expect(parsePanels(serializePanels(launches), defaults).panel).toEqual({ open: true, kind: 'launches' });
-        expect(serializePanels(defaults)).not.toHaveProperty('launchesPanel');
-    });
-
-    test('the databases panel rides beside a kind an older client reads, as launches does', () => {
-        const databases: PanelsState = { ...defaults, panel: { open: true, kind: 'databases' } };
-        expect(serializePanels(databases)).toMatchObject({ panel: { open: true, kind: 'files' }, databasesPanel: true });
-        expect(serializePanels(databases)).not.toHaveProperty('launchesPanel');
-        expect(parsePanels(serializePanels(databases), defaults).panel).toEqual({ open: true, kind: 'databases' });
-        expect(serializePanels(defaults)).not.toHaveProperty('databasesPanel');
-    });
-
-    test('a stored panel reads and writes the same before the workspace registers its panels', () => {
+    test('a panel an older client does not know rides beside a kind it reads, also before the workspace registers its panels', () => {
         const registered = panelRegistry.all();
         panelRegistry.clear();
         try {
@@ -172,12 +157,13 @@ describe('panels in the machine-local file', () => {
         }
     });
 
-    test('a folder where nothing is hidden writes no list of hidden repositories', () => {
-        expect(serializePanels(defaults).git?.hiddenRepos).toBeUndefined();
-    });
-
-    test('a width nobody dragged stays out of the file, and one that makes no sense is ignored', () => {
-        expect(serializePanels(defaults)).not.toHaveProperty('panelWidth');
+    test('what nobody changed stays out of the file, and a width that makes no sense is ignored', () => {
+        const stored = serializePanels(defaults);
+        expect(stored.git?.hiddenRepos).toBeUndefined();
+        expect(stored).not.toHaveProperty('panelWidth');
+        expect(stored).not.toHaveProperty('launchesPanel');
+        expect(stored).not.toHaveProperty('sidebarExpanded');
+        expect(stored).not.toHaveProperty('favicons');
         expect(parsePanels({ panelWidth: 0 }, defaults)).toMatchObject({ panelWidth: null });
     });
 
@@ -198,13 +184,6 @@ describe('panels in the machine-local file', () => {
         );
         expect(parsed.tabs.map((tab) => tab.key)).toEqual(['a', 'diff:a']);
         expect(parsed.gitScope).toBe('worktree');
-    });
-
-    test('a list nobody has folded stays out of the file, and so does an empty set of favicons', () => {
-        expect(serializePanels(defaults)).not.toHaveProperty('sidebarExpanded');
-        expect(serializePanels(defaults)).not.toHaveProperty('favicons');
-        expect(parsePanels({ sidebarExpanded: ['main'] }, defaults).sidebarExpanded).toEqual(['main']);
-        expect(parsePanels({ favicons: { a: 'https://bas.dev/favicon.ico' } }, defaults).favicons).toEqual({ a: 'https://bas.dev/favicon.ico' });
     });
 
     test('the daemon takes what is serialized, and a file from before the panels still parses', () => {

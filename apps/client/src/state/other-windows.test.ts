@@ -15,33 +15,23 @@ function fakeTarget() {
 }
 
 describe('followOtherWindows', () => {
-    test('reads again when another window writes the key, and not for another key', () => {
+    test('reads again when another window writes the key or clears the storage, and not for another key', () => {
         const target = fakeTarget();
         let reads = 0;
         followOtherWindows('ruimte.settings', () => reads++, target as unknown as Window);
         target.write('ruimte.theme');
         expect(reads).toBe(0);
         target.write('ruimte.settings');
-        expect(reads).toBe(1);
-    });
-
-    test('reads again when the whole storage was cleared', () => {
-        const target = fakeTarget();
-        let reads = 0;
-        followOtherWindows('ruimte.settings', () => reads++, target as unknown as Window);
         target.write(null);
-        expect(reads).toBe(1);
+        expect(reads).toBe(2);
     });
 
-    test('stops listening when asked', () => {
+    test('stops listening when asked, and does nothing where there is no page', () => {
         const target = fakeTarget();
         const stop = followOtherWindows('ruimte.settings', () => undefined, target as unknown as Window);
         expect(target.size).toBe(1);
         stop();
         expect(target.size).toBe(0);
-    });
-
-    test('does nothing where there is no page', () => {
         expect(() => followOtherWindows('ruimte.settings', () => undefined, null)()).not.toThrow();
     });
 });

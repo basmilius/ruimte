@@ -5,18 +5,15 @@ import { readPanelHeight, writePanelHeight } from './panel-height';
 import { RuimteProject } from './ruimte-project';
 
 describe('the height of the peek and call hierarchy panel', () => {
-    test('is nothing until a person has dragged it', () => {
-        expect(readPanelHeight(memoryStorage())).toBeUndefined();
-    });
-
     test('comes back as written, in whole pixels', () => {
         const storage = memoryStorage();
         writePanelHeight(240.4, storage);
         expect(readPanelHeight(storage)).toBe(240);
     });
 
-    test('ignores a value that is no height', () => {
+    test('is nothing until a person has dragged it, and ignores a value that is no height', () => {
         const storage = memoryStorage();
+        expect(readPanelHeight(storage)).toBeUndefined();
         storage.setItem('ruimte.language.panel-height', 'tall');
         expect(readPanelHeight(storage)).toBeUndefined();
         storage.setItem('ruimte.language.panel-height', '-3');

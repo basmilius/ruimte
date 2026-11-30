@@ -2,11 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { DEFAULT_MICROPHONE_ID, microphoneConstraints, openMicrophoneStream } from '@/audio/microphone';
 
 describe('microphone selection', () => {
-    test('leaves device selection to the operating system by default', () => {
+    test('leaves device selection to the operating system by default, and requests a selected microphone exactly', () => {
         expect(microphoneConstraints(DEFAULT_MICROPHONE_ID)).toEqual({ audio: { echoCancellation: true, noiseSuppression: true } });
-    });
-
-    test('requests the selected microphone exactly', () => {
         expect(microphoneConstraints('iphone')).toEqual({
             audio: { echoCancellation: true, noiseSuppression: true, deviceId: { exact: 'iphone' } }
         });

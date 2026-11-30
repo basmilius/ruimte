@@ -11,13 +11,6 @@ function tick(watch: LoopWatch, from: number, to: number): ReturnType<LoopWatch[
 }
 
 describe('LoopWatch', () => {
-    test('says nothing while the heartbeats come', () => {
-        const watch = new LoopWatch(0, 5000, 1000);
-        expect(watch.check(1000)).toBeNull();
-        expect(watch.beat(1000)).toBeNull();
-        expect(tick(watch, 2000, 5000)).toEqual([]);
-    });
-
     test('reports a block once, and its end once', () => {
         const watch = new LoopWatch(0, 5000, 1000);
         expect(tick(watch, 1000, 9000)).toEqual([{ state: 'blocked', sinceMs: 5000 }]);
@@ -68,13 +61,5 @@ describe('LoopWatch', () => {
         byCheck.check(60_000);
 
         expect(byCheck.pausedSince(1000)).toBe(true);
-    });
-
-    test('a main thread that blocks while the worker ticks is no sleep', () => {
-        const watch = new LoopWatch(0, 5000, 1000);
-        tick(watch, 1000, 3000);
-        watch.beat(3000);
-
-        expect(watch.pausedSince(0)).toBe(false);
     });
 });

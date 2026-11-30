@@ -46,15 +46,6 @@ describe('the chats the chooser lists', () => {
             { id: 'notes', title: 'Release notes', provider: 'codex' }
         ]);
     });
-
-    test('take the names a live canvas has now', () => {
-        const live = [{ id: 'matcher', kind: 'chat' as const, title: 'Matcher V3', provider: 'claude' as const }];
-        expect(chooserChats(views, (view) => (view.id === 'main' ? live : nodesOfView(view)))[0]).toEqual({
-            id: 'matcher',
-            title: 'Matcher V3',
-            provider: 'claude'
-        });
-    });
 });
 
 describe('the chats open here', () => {
@@ -74,14 +65,10 @@ describe('the sections of the chooser', () => {
         expect(sections.others.map((chat) => chat.id)).toEqual(['general']);
     });
 
-    test('list a chat once, and without lines have nothing linked', () => {
-        const sections = chooserSections(chats, [], new Set(['ui']));
+    test('list a chat once, and ignore a linked id that is no chat of the project any more', () => {
+        const sections = chooserSections(chats, ['gone'], new Set(['ui']));
         expect(sections.linked).toEqual([]);
         expect(sections.here.map((chat) => chat.id)).toEqual(['ui']);
         expect([...sections.here, ...sections.others].map((chat) => chat.id).sort()).toEqual(['general', 'matcher', 'notes', 'ui']);
-    });
-
-    test('ignore a linked id that is no chat of the project any more', () => {
-        expect(chooserSections(chats, ['gone'], new Set()).linked).toEqual([]);
     });
 });

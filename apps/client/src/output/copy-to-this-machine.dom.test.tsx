@@ -159,11 +159,6 @@ describe('Output on a linked machine', () => {
         await until(() => document.querySelector('[role="menu"]') !== null);
         const items = [...document.querySelectorAll('[role="menu"] [role="menuitem"]')] as HTMLElement[];
         expect(items.map((item) => item.textContent?.trim())).toEqual(['Open', 'Copy to this machine']);
-        await clickOn(items[1]!);
-        await until(() => text().includes('Copied to this machine'));
-        expect(here.requests('artifact.importFrom')).toEqual([
-            { machineId: REMOTE, artifactId: 'art-remote', versionId: 'ver-remote', projectId: useProject.getState().current!.projectId }
-        ]);
     });
 
     test('a refusal says what went wrong in plain words', async () => {

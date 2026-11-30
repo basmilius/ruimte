@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ProjectContent } from '@ruimte/contracts';
-import { ownViewOf, refuseMissingNodes, refuseOwnView } from './own-view.ts';
+import { ownViewOf, refuseMissingNodes } from './own-view.ts';
 
 /* The project of the session this came from: a canvas with a chat on it, and a second chat that
    stands in the sidebar as a view of its own. */
@@ -31,17 +31,6 @@ describe('ownViewOf', () => {
         expect(ownViewOf(content, 'sketch-1')).toBeNull();
         expect(ownViewOf(content, 'chat-on-main')).toBeNull();
         expect(ownViewOf(content, 'ghost')).toBeNull();
-    });
-});
-
-describe('refuseOwnView', () => {
-    test('says what the id is and closes the question of another canvas in the same sentence', () => {
-        const refusal = refuseOwnView(ownViewOf(content, 'chat-of-its-own')!, 'no line can be drawn into it', ['node\tchat-on-main\tchat\tPlanner']);
-        expect(refusal.code).toBe('not-on-a-canvas');
-        expect(refusal.message).toBe(
-            'chat-of-its-own is a chat that is a view of its own, not a node on any canvas of this project, so no line can be drawn into it'
-        );
-        expect(refusal.lines).toEqual(['node\tchat-on-main\tchat\tPlanner']);
     });
 });
 

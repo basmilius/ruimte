@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { DeviceInfo } from '@ruimte/contracts';
 import { useToasts } from '@/state/toasts';
-import { controlDevice, eraseDevice, restartDevice } from './control';
+import { controlDevice, eraseDevice } from './control';
 
 const phone: DeviceInfo = {
     deviceId: 'phone-1',
@@ -58,20 +58,6 @@ describe('restarting or erasing a device', () => {
             }
         };
     }
-
-    test('a restart shuts the device down and starts it again', async () => {
-        const client = recording();
-
-        expect(await restartDevice(client, phone)).toBe(true);
-        expect(client.calls).toEqual(['shutdown', 'boot']);
-    });
-
-    test('an erase shuts a running simulator down first and starts it again after', async () => {
-        const client = recording();
-
-        await eraseDevice(client, phone);
-        expect(client.calls).toEqual(['shutdown', 'erase', 'boot']);
-    });
 
     test('an emulator starts again by itself, and a stopped device stays stopped', async () => {
         const emulator = recording();

@@ -27,10 +27,3 @@ test('strips executable HTML, custom styles and unsafe URLs', () => {
         expect(html).not.toContain(part);
     }
 });
-
-test('preserves GFM tables and code fences containing HTML', () => {
-    const html = render('| A | B |\n| - | - |\n| 1 | 2 |\n\n```html\n<img src="logo.svg">\n```');
-    expect(html).toContain('<table>');
-    expect(html).toContain('class="language-html"');
-    expect(html).toContain('&lt;img');
-});

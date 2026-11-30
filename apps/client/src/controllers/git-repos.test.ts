@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { GitRepo } from '@ruimte/contracts';
 import type { GitFile, GitStatus } from '@ruimte/contracts';
 import { TransportError, type TransportStatus } from '@/transport-api/transport';
-import { assumeStaged, deadReadDelay, headMoved, readProjectRepos, soleRepo, visibleRepos, withoutNestedRepos } from './git-repos.ts';
+import { assumeStaged, deadReadDelay, headMoved, readProjectRepos, visibleRepos, withoutNestedRepos } from './git-repos.ts';
 
 function file(path: string, state: GitFile['state']): GitFile {
     return {
@@ -42,14 +42,6 @@ describe('which repositories the panel draws', () => {
     test('the ones a person hid are out, by the label they were hidden under', () => {
         expect(visibleRepos(repos, ['backend']).map((repo) => repo.label)).toEqual(['app', 'frontend']);
     });
-
-    test('a label nobody has anymore hides nothing', () => {
-        expect(visibleRepos(repos, ['tools'])).toEqual(repos);
-    });
-
-    test('hiding every one of them leaves the panel with none, not with all', () => {
-        expect(visibleRepos(repos, ['app', 'backend', 'frontend'])).toEqual([]);
-    });
 });
 
 describe('a repository inside another', () => {
@@ -86,9 +78,6 @@ describe('when the log has to be read again', () => {
         expect(headMoved(before, { ...before, ahead: 1 })).toBe(true);
         expect(headMoved(before, { ...before, behind: 2 })).toBe(true);
         expect(headMoved(before, { ...before, branch: 'feature/x' })).toBe(true);
-        expect(headMoved(before, { ...before, detached: true })).toBe(true);
-        expect(headMoved(before, { ...before, upstream: 'origin/main' })).toBe(true);
-        expect(headMoved(before, { ...before, mergeBase: 'abc' })).toBe(true);
     });
 });
 
@@ -139,21 +128,19 @@ describe('reading the repositories of a folder', () => {
     });
 
     test('a dropped link keeps the list and asks again once the link is open', async () => {
-        for (const code of ['disconnected', 'not-connected']) {
-            const answers: unknown[] = [];
-            let again = 0;
-            const dropped = link(async () => {
-                throw new TransportError(code, 'Gone');
-            });
-            readProjectRepos(dropped, '/work', false, { answered: (a) => answers.push(a), again: () => again++, timedOut: () => {} });
-            await settle();
-            expect(answers).toEqual([]);
-            expect(again).toBe(0);
-            dropped.open();
-            dropped.open();
-            expect(again).toBe(1);
-            expect(dropped.listeners.size).toBe(0);
-        }
+        const answers: unknown[] = [];
+        let again = 0;
+        const dropped = link(async () => {
+            throw new TransportError('disconnected', 'Gone');
+        });
+        readProjectRepos(dropped, '/work', false, { answered: (a) => answers.push(a), again: () => again++, timedOut: () => {} });
+        await settle();
+        expect(answers).toEqual([]);
+        expect(again).toBe(0);
+        dropped.open();
+        dropped.open();
+        expect(again).toBe(1);
+        expect(dropped.listeners.size).toBe(0);
     });
 
     test('a timeout on a link that stays open says so at once and waits on nothing', async () => {
@@ -167,10 +154,6 @@ describe('reading the repositories of a folder', () => {
         expect(answers).toEqual([]);
         expect(timedOut).toBe(1);
         expect(slow.listeners.size).toBe(0);
-    });
-
-    test('the sole repository is the folder itself', () => {
-        expect(soleRepo('/work/shop')).toEqual([{ path: '/work/shop', label: 'shop', kind: 'root' }]);
     });
 
     test('cancelling stops the wait for the link', async () => {

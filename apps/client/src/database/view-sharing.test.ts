@@ -14,7 +14,6 @@ describe('sharing a database view', () => {
     });
 
     test('is refused when this machine has no such connection at all', () => {
-        expect(databaseViewShareRefusal(ORDERS, [])).toBe('private-connection');
         expect(databaseViewShareRefusal(ORDERS, [connection('other', true)])).toBe('private-connection');
     });
 

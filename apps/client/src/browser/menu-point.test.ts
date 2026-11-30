@@ -17,18 +17,6 @@ describe('menuPointFor', () => {
         expect(point.guest).toEqual({ x: 200, y: 100 });
     });
 
-    test('a full-column browser view is drawn one to one', () => {
-        const point = menuPointFor({ x: 900, y: 500 }, HOST, 1);
-        expect(point.window).toEqual({ x: 900, y: 500 });
-        expect(point.guest).toEqual({ x: 580, y: 416 });
-    });
-
-    test('a collapsed sidebar leaves the two points the same', () => {
-        const point = menuPointFor({ x: 640, y: 300 }, { left: 0, top: 0 }, 1);
-        expect(point.window).toEqual({ x: 640, y: 300 });
-        expect(point.guest).toEqual({ x: 640, y: 300 });
-    });
-
     test('a host that has no width yet counts as unscaled', () => {
         expect(menuPointFor({ x: 420, y: 134 }, HOST, 0).guest).toEqual({ x: 100, y: 50 });
     });

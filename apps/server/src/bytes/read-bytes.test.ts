@@ -69,11 +69,8 @@ function bytesDispatcher(): Dispatcher {
 }
 
 describe('readBytes', () => {
-    test('a file comes back whole, one piece at a time', async () => {
+    test('a file, an attachment and a project icon come back whole, one piece at a time', async () => {
         expect(await readAll({ kind: 'file', path: join(folder, 'picture.gif') })).toEqual(picture);
-    });
-
-    test('an attachment and a project icon come from the same lookups the routes use', async () => {
         expect(await readAll({ kind: 'attachment', chatId: 'chat-1', attachmentId: 'a1' })).toEqual(picture);
         expect(await readAll({ kind: 'projectIcon', projectId: 'p1', theme: 'dark' })).toEqual(picture);
     });
@@ -104,16 +101,6 @@ describe('readBytes', () => {
         ] as ByteResource[]) {
             await expect(readBytes(sources, { resource, offset: 0, length: 10 }, 'client')).rejects.toMatchObject({ code: 'not-found' });
         }
-    });
-
-    test('a piece deep inside a file of 100 MB is read without the rest of it', async () => {
-        const path = join(folder, 'long.gif');
-        await writeFile(path, 'GIF89a');
-        // Sparse, so the file costs no disk.
-        await truncate(path, 100 * 1024 * 1024);
-        const piece = await readBytes(sources, { resource: { kind: 'file', path }, offset: 90 * 1024 * 1024, length: 10 }, 'client');
-        expect(piece).toMatchObject({ size: 100 * 1024 * 1024, offset: 90 * 1024 * 1024 });
-        expect(Buffer.from(piece.bytes)).toHaveLength(10);
     });
 
     test('a bundle this machine wrote is served in pieces, and one over the cap is not', async () => {

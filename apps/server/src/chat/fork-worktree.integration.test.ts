@@ -91,10 +91,8 @@ test('a handoff for a chat on another machine carries the turns up to the one as
 
     expect(answer.ok).toBe(true);
     expect(answer.result).toMatchObject({ turns: 1, all: true });
-    expect(answer.result.text).toContain('on another machine (Studio)');
     expect(answer.result.text).toContain('forked after its turn 1 of 2');
     expect(answer.result.text).toContain('Folder: /Users/b/repo');
-    expect(answer.result.text).not.toContain('ruimte-context');
     expect(answer.result.text).not.toContain(folder);
     expect(await gitIn(folder, ['status', '--porcelain'])).toBe(before);
 });

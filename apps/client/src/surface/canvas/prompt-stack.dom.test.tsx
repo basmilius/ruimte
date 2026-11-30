@@ -122,26 +122,14 @@ describe('the prompt stack of a canvas', () => {
         await until(() => stackCard() !== null);
     });
 
-    test('opens on the prompts shortcut and puts the keyboard on the card', async () => {
-        await clickOn(stackButton('Fold prompt'));
-        await pressKey(document.body, 'p', { [MOD]: true, shiftKey: true });
-
-        expect(stackCard()).not.toBeNull();
-        expect(stackCard()!.contains(document.activeElement)).toBe(true);
-    });
-
-    test('snoozing from the row snoozes the node that asks, and leaves the way back in its place', async () => {
+    test('snoozing from the row snoozes the node that asks, and Unsnooze in the list ends the snooze and brings the card back', async () => {
         await snoozeFromRow();
 
         expect(machine.requests('snooze.set').map((payload) => payload.nodeId)).toEqual([WRITER.id]);
-        expect(snoozedButton()).not.toBeNull();
         expect(snoozedButton()!.textContent).toContain('1 snoozed');
         expect(menuContext('station').promptStack).toBe(false);
         expect(menuContext('station').somethingWaits).toBe(false);
-    });
 
-    test('Unsnooze in the list ends the snooze and brings the card back', async () => {
-        await snoozeFromRow();
         await clickOn(snoozedButton());
         await until(() => menuItem('Unsnooze Writer') !== null);
 
@@ -192,13 +180,14 @@ describe('the prompt stack of a canvas', () => {
         expect(document.activeElement).toBe(stackButton('Open prompt'));
     });
 
-    test('Escape after the shortcut opened a folded stack hands the keyboard back to where it was', async () => {
+    test('the prompts shortcut opens a folded stack on the card, and Escape hands the keyboard back to where it was', async () => {
         const field = document.createElement('input');
         canvas.page.host.append(field);
         field.focus();
         await pressKey(field, 'p', { [MOD]: true, shiftKey: true });
         await clickOn(stackButton('Fold prompt'));
         await pressKey(document.activeElement!, 'p', { [MOD]: true, shiftKey: true });
+        expect(stackCard()!.contains(document.activeElement)).toBe(true);
         await pressKey(document.activeElement!, 'Escape');
 
         expect(document.activeElement).toBe(field);

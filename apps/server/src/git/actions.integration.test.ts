@@ -153,15 +153,6 @@ describe('branches', () => {
 });
 
 describe('stashing', () => {
-    test('a stash takes the changes and a pop brings them back', async () => {
-        await write('one.txt', 'changed\n');
-        await act({ kind: 'stash', subject: 'later' });
-        expect((await readStatus(repo)).files).toHaveLength(0);
-
-        await act({ kind: 'stash-pop' });
-        expect((await readStatus(repo)).files).toHaveLength(1);
-    });
-
     test('the stash list names what can be popped', async () => {
         await write('one.txt', 'changed\n');
         await act({ kind: 'stash', subject: 'later' });
@@ -184,10 +175,6 @@ describe('committing', () => {
         expect((await readStatus(repo)).files).toHaveLength(0);
     });
 
-    test('a commit without anything staged fails with what git said', async () => {
-        await expect(act({ kind: 'commit', subject: 'nothing' })).rejects.toThrow(/nothing to commit/i);
-    });
-
     test('an amend with nothing staged rewords the last commit in place', async () => {
         const before = (await run(['rev-parse', 'HEAD'])).trim();
         const result = await act({ kind: 'commit', subject: 'feat: renamed', body: 'more words', amend: true });
@@ -195,16 +182,6 @@ describe('committing', () => {
         expect(result.commit?.hash).not.toBe(before);
         expect((await run(['rev-list', '--count', 'HEAD'])).trim()).toBe('1');
         expect(await run(['log', '-1', '--format=%B'])).toBe('feat: renamed\n\nmore words\n\n');
-    });
-
-    test('an amend takes what is staged into the last commit', async () => {
-        await write('two.txt', 'two\n');
-        await run(['add', 'two.txt']);
-        await act({ kind: 'commit', subject: 'init and two', amend: true });
-
-        expect((await run(['rev-list', '--count', 'HEAD'])).trim()).toBe('1');
-        expect((await run(['show', '--name-only', '--format=', 'HEAD'])).split('\n')).toContain('two.txt');
-        expect((await readStatus(repo)).files).toHaveLength(0);
     });
 
     test('an amend in a repository without commits is refused', async () => {

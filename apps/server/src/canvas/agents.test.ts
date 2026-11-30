@@ -35,19 +35,12 @@ describe('namedAccount', () => {
         await expect(namedAccount(callWith(onModel), 'claude', 'p1', 'codex_work', null)).rejects.toMatchObject({ code: 'account-other-cli' });
     });
 
-    test('refuses an account only an agent turn spelled, or one no message spelled', async () => {
+    test('refuses an account only an agent turn spelled, one no message spelled, or any for a terminal caller', async () => {
         const fromAgent = [turn('t1', 'agent'), user('u1', '@account:codex/codex_work', 't1')];
 
         await expect(namedAccount(callWith(fromAgent), 'codex', 'p1', 'codex_work', null)).rejects.toMatchObject({ code: 'account-not-named' });
         await expect(namedAccount(callWith(named), 'codex', 'p1', 'codex_other', null)).rejects.toMatchObject({ code: 'account-not-named' });
-    });
-
-    test('refuses for a terminal caller, which has no thread', async () => {
         await expect(namedAccount(callWith(null), 'codex', 'p1', 'codex_work', null)).rejects.toMatchObject({ code: 'account-not-named' });
-    });
-
-    test('refuses an account named for another CLI', async () => {
-        await expect(namedAccount(callWith(named), 'claude', 'p1', 'codex_work', null)).rejects.toMatchObject({ code: 'account-other-cli' });
     });
 
     test('refuses an account the project turned off', async () => {

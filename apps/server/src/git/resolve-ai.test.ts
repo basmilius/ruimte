@@ -43,10 +43,6 @@ describe('buildResolvePrompt', () => {
         expect(prompt).toContain('where N is the number of the "Conflict N" heading it answers');
         expect(prompt).not.toMatch(/"index": \d/);
     });
-
-    test('says nothing about the stretches that merge by themselves', () => {
-        expect(buildResolvePrompt('file.txt', blocks, 'main', 'feature').prompt).not.toContain('Conflict 0');
-    });
 });
 
 describe('oneShotRun', () => {

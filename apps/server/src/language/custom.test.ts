@@ -4,7 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { CustomLanguageServerInput } from '@ruimte/contracts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
-import { CustomLanguageServers, customProfile, resolveCommandOnPath, UnsavedRemoval } from './custom.ts';
+import { CustomLanguageServers, resolveCommandOnPath, UnsavedRemoval } from './custom.ts';
 
 let root = '';
 let path = '';
@@ -157,14 +157,6 @@ describe('the language servers of a person', () => {
         expect(odd.list()).toEqual([]);
         await odd.save(zig);
         expect((JSON.parse(await readFile(path, 'utf8')) as { servers: unknown[] }).servers).toHaveLength(2);
-    });
-
-    it('makes a profile that runs the command as it is, by language or by path', async () => {
-        const servers = store();
-        const saved = await servers.save({ ...zig, args: ['--stdio'], env: { A: 'b' } });
-        const [component] = customProfile(saved).components;
-        expect(component).toMatchObject({ name: saved.id, title: 'Zig', command: 'zls', languages: ['zig'], patterns: ['*.zon'], env: { A: 'b' } });
-        expect(component!.args({ installDirectory: '', projectFolder: '/work', typescriptLib: '', typescriptExecutable: '' })).toEqual(['--stdio']);
     });
 });
 

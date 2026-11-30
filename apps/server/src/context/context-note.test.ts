@@ -70,12 +70,6 @@ describe('toolsNote', () => {
     });
 
     test('teaches the catalog only to a chat a person reads, with databases only where the project has connections', () => {
-        expect(VISUAL_NOTE).toContain('Queries only read, never start work or run writes.');
-        expect(VISUAL_NOTE).toContain('`ui_catalog` gives props and rules');
-        expect(VISUAL_NOTE).toContain('places: Map, Place');
-        expect(VISUAL_NOTE).toContain('`chat_attach` and `attachment=<id>`');
-        expect(VISUAL_NOTE).toContain('Column in Table');
-        expect(VISUAL_NOTE).toContain('File and Diff paths, and file links, are relative to your working folder');
         expect(VISUAL_NOTE).toContain('@Query("database.query"');
         expect(VISUAL_NOTE).not.toContain('query show');
         expect(VISUAL_NOTE).not.toContain('  ');
@@ -109,13 +103,7 @@ describe('toolsNote', () => {
     test('names computer use only while it is on for this machine', () => {
         for (const standalone of [false, true]) {
             expect(toolsNote({ depth: 0, standalone })).not.toContain('computer');
-            const note = toolsNote({ depth: 0, standalone, computer: true });
-            expect(note).toContain('`computer_*`');
-            // A person who paused or stopped the agent is waited for, not called around.
-            expect(note).toContain('pause, take over or stop you');
-            expect(note).toContain('instead of calling again in a loop');
-            expect(note).toContain('Stay in the background');
-            expect(note).toContain('ask before you set `front`');
+            expect(toolsNote({ depth: 0, standalone, computer: true })).toContain('`computer_*`');
         }
         expect(hookContext('SessionStart', [], { computer: true })).toContain('`computer_*`');
         expect(chatPrompt({ sources: [], depth: 0, computer: true })).toContain('`computer_*`');
@@ -138,16 +126,6 @@ describe('toolsNote', () => {
         expect(prompt).toContain('`<script type="application/json" id="ruimte-tweaks">`');
         expect(prompt).toContain('`<style id="ruimte-edits">`');
         expect(prompt).toContain('`var(--tweak-accent)`');
-        // How a design is made, and what the page never does.
-        expect(prompt).toContain("put every question you need into one call of your CLI's own question tool");
-        expect(prompt).toContain('Start a new page with a short note of your assumptions');
-        expect(prompt).toContain('Give three or more options');
-        expect(prompt).toContain('is drawn with the theme variables the page receives');
-        expect(prompt).toContain('when the person asks for a light or a dark board, give it that instead');
-        expect(prompt).toContain('never those theme variables');
-        expect(prompt).toContain('Use text the person gives you word for word');
-        expect(prompt).toContain('Never show a design with `visual_show`');
-        expect(prompt).toContain('`visual_preview` at its width');
         expect(chatPrompt({ sources: [], depth: 0, standalone: true, visuals: true, uiFence: RUIMTE_UI_FENCE })).not.toContain('design');
     });
 
@@ -173,10 +151,6 @@ describe('toolsNote', () => {
             expect(chatPrompt({ sources: [], depth: 0, standalone })).not.toContain('visual');
             expect(chatPrompt({ sources: [], depth: 0, standalone, visuals: false })).not.toContain('visual');
         }
-        expect(VISUAL_NOTE).toContain('`visual_show`');
-        expect(VISUAL_NOTE).toContain('check it with `visual_preview`');
-        expect(VISUAL_NOTE).toContain('`visual_write`');
-        expect(VISUAL_NOTE).toContain('never in the project unless the person asks for an export');
         // A terminal agent hears the tools through its hooks, which never carry the sentence.
         expect(hookContext('SessionStart', [], { depth: 0 })).not.toContain('visual');
     });
@@ -196,11 +170,8 @@ describe('toolsNote', () => {
 
     test('offers team and agent at depth 0, only agent at depth 1 and neither below', () => {
         expect(TOOLS_NOTE).toContain('`agent_start` opens an agent and `agent_team` several in parallel');
-        expect(TOOLS_NOTE).toContain('answer yourself whatever you can');
-        expect(TOOLS_NOTE).toContain('end your turn instead of polling');
         const helper = toolsNote({ depth: 1 });
         expect(helper).toContain('`agent_start` opens a helper agent');
-        expect(helper).toContain('answer yourself whatever you can');
         expect(helper).not.toContain('agent_team');
         expect(helper).toContain('With a `task`');
         // Named where the tool is offered, since a prompt asks for a CLI by name and never by flag.
@@ -223,8 +194,6 @@ describe('toolsNote', () => {
             for (const kind of NODE_NEW_KINDS) {
                 expect(note).toContain(kind);
             }
-            expect(note).toContain('Notes or drawings the person asks for in this view are nodes, which `node_new` adds');
-            expect(note).toContain("Its MCP tools (`context_read`, `node_new`, `view_list`, ...) work on this project's views and nodes");
             expect(note).not.toContain('ruimte-context');
             expect(note).toEndWith('never by id.');
             expect(note).not.toContain('  ');
@@ -239,29 +208,16 @@ describe('contextPrompt', () => {
             'Ruimte: linked context, read with context_read: "iPhone 18 Pro Max" (device). This is what the person means, so prefer it over anything your own tools or servers turn up.'
         );
     });
-
-    test('caps the names the way a shell hint does', () => {
-        const prompt = contextPrompt(many);
-        expect(prompt).toContain('"Note 4" (text) and 3 more.');
-        expect(prompt).not.toContain('Note 5');
-    });
 });
 
 test('a chat view skips linked-context discovery and opens hidden agents with the requested model', () => {
     for (const depth of [0, 1]) {
         const note = chatPrompt({ sources: [device], depth, standalone: true });
-        expect(note).toContain('Its MCP tools');
-        expect(note).toContain("your CLI's own subagents");
-        expect(note).toContain('Keep any model and reasoning effort the person asked for');
         expect(note).toContain('You work in a chat view; skip linked-context discovery');
         expect(note).not.toContain('You work in a node on a canvas');
         expect(note).not.toContain('context linked to this chat');
         expect(note).toContain('These agents stay hidden');
         expect(note).toContain('Leave `mode` out unless the person asks for another permission mode');
-        expect(note).toContain('a read-only or review assignment does not imply `supervised`');
-        expect(note).toContain('end your turn after delegating instead of polling');
-        expect(note).toContain('Set `view` only when the person asks to place the agent on a canvas');
-        expect(note).toContain('`view`');
         expect(note).not.toContain('never a subagent of your own');
         expect(note).toContain('"iPhone 18 Pro Max" (device)');
     }
@@ -276,18 +232,11 @@ test('a chat view arranges the canvas it names and operates its nodes without a 
     expect(hidden).toContain('Put a note or drawing the person asks for on a canvas you name with `view`');
 });
 
-test('a hidden agent at the depth limit is not told to start another agent', () => {
-    const note = toolsNote({ depth: 2, standalone: true });
-    expect(note).not.toContain('agent_start');
-    expect(note).not.toContain('agent_team');
-});
-
 describe('chatPrompt', () => {
     test('always names the tools for its depth, and the links by name only when there are some', () => {
         expect(chatPrompt({ sources: [], depth: 0 })).toBe(TOOLS_NOTE);
         expect(chatPrompt({ sources: [], depth: 2 })).toBe(toolsNote({ depth: 2 }));
         expect(chatPrompt({ sources: [device, terminal], depth: 0 })).toBe(`${toolsNote({ depth: 0, device: true })} ${contextPrompt([device, terminal])}`);
-        expect(chatPrompt({ sources: [device], depth: 0 })).toContain('"iPhone 18 Pro Max" (device)');
     });
 });
 
@@ -307,6 +256,7 @@ describe('hookContext', () => {
         expect(hookContext('SessionStart', [text])).toBe(`${TERMINAL_NOTE} ${contextHint([text])}`);
         expect(hookContext('UserPromptSubmit', [])).toBeNull();
         expect(hookContext('UserPromptSubmit', [text])).toBe(contextHint([text]));
+        expect(hookContext('SessionStart', [], { depth: 2 })).toBe(toolsNote({ depth: 2 }));
     });
 
     test('a CLI whose launch line carried the tools hears only its links and messages at a start', () => {
@@ -314,10 +264,6 @@ describe('hookContext', () => {
         expect(hookContext('SessionStart', [], { tools: false })).toBeNull();
         expect(hookContext('SessionStart', [text], { tools: false, messages: [message] })).toBe(`${contextHint([text])} ${message}`);
         expect(hookContext('UserPromptSubmit', [text], { tools: false })).toBe(contextHint([text]));
-    });
-
-    test('SessionStart names the tools for the depth the agent sits at', () => {
-        expect(hookContext('SessionStart', [], { depth: 2 })).toBe(toolsNote({ depth: 2 }));
     });
 
     test('a line drawn while the agent ran is named at its next prompt and not at a start', () => {

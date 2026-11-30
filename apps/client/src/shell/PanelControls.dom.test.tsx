@@ -76,16 +76,12 @@ afterEach(async () => {
 });
 
 describe('the git button in the toolbar', () => {
-    test('carries a dot and says how many changes the checkout has while the panel is closed', async () => {
+    test('carries a dot and says how many changes the checkout has while the panel is closed, and loses it once the checkout is clean', async () => {
         await open({ thisMachine: true });
         await until(() => gitButton()?.getAttribute('aria-label') === 'Git, 2 changes');
         expect(dotOn(gitButton())).toBe(true);
         expect(machine.requests('git.watch')).toContainEqual({ cwd: FOLDER, status: true });
-    });
 
-    test('loses the dot once the checkout is clean again', async () => {
-        await open({ thisMachine: true });
-        await until(() => dotOn(gitButton()));
         await act(async () => machine.emit('git.status', { cwd: FOLDER, status: status([]) }));
         await until(() => gitButton()?.getAttribute('aria-label') === 'Git');
         expect(dotOn(gitButton())).toBe(false);

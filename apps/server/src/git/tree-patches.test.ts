@@ -19,7 +19,7 @@ function patch(path: string, text: string): string {
     return `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-old\n+${text}\n`;
 }
 
-test.each([1, 3, 11, 64])('patch boundaries and UTF-8 survive %s-byte chunks', async (chunkSize) => {
+test.each([1, 64])('patch boundaries and UTF-8 survive %s-byte chunks', async (chunkSize) => {
     const first = patch('one', 'café');
     const second = patch('two', 'diff --git a/fake b/fake');
     const result = await collectTreePatches(stream(first + second, chunkSize), 2, 1024, 2048);

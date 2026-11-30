@@ -96,14 +96,13 @@ describe('lanSignaling', () => {
         await settle();
         expect(socket.sent).toEqual([{ type: 'hello', nonce: NONCE }]);
         expect(sentClientKey()).toBe(false);
-    });
 
-    test('the pinned key with a signature it did not make is refused the same way', async () => {
-        const { socket, log, proof, sentClientKey } = setup();
-        socket.deliver(proof(newKey()));
+        // The pinned key with a signature it did not make is refused the same way.
+        const forged = setup();
+        forged.socket.deliver(forged.proof(newKey()));
         await settle();
-        expect(log.failures).toEqual([i18next.t('machines:lan.notProven')]);
-        expect(sentClientKey()).toBe(false);
+        expect(forged.log.failures).toEqual([i18next.t('machines:lan.notProven')]);
+        expect(forged.sentClientKey()).toBe(false);
     });
 
     test('a door that names another machine is refused, and one is believed under any id while the row knows none', async () => {
