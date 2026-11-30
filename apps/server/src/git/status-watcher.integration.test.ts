@@ -7,10 +7,10 @@ import type { GitChangedEvent, GitStatusEvent } from '@ruimte/contracts';
 import { MAX_CHANGED_PATHS } from '../disk/shared-watch.ts';
 import { SharedWatch } from '../disk/shared-watch.ts';
 import { FolderWatcher } from '../fs/watch.ts';
-import * as runner from './run.ts';
+import { RepositoryRoots } from './repository-roots.ts';
 import { GitStatusWatcher } from './status-watcher.ts';
-import { forgetBase, readStatus } from './status.ts';
-import { initRepo } from './test-repo.ts';
+import { forgetBase, readStatus, readStatusAt } from './status.ts';
+import { gitIn, initRepo } from './test-repo.ts';
 
 let root: string;
 let repo: string;
@@ -276,7 +276,7 @@ describe('GitStatusWatcher', () => {
         };
         const first = watcher.status(repo);
         await inside;
-        const lookups = spyOn(runner, 'repositoryRoot');
+        const lookups = spyOn(RepositoryRoots.prototype, 'of');
         try {
             const asked = [watcher.status(repo), watcher.status(repo), watcher.status(repo)];
             expect(lookups).toHaveBeenCalledTimes(3);
@@ -316,6 +316,57 @@ describe('GitStatusWatcher', () => {
 
         expect(events.map((event) => event.status.files.map((file) => file.path))).toEqual([['a.txt']]);
         files.detachAll('c1');
+    });
+
+    test('twenty clients that come back at once ask git for the checkout root once', async () => {
+        // Reads the way the daemon does, from the root it was handed, so every root lookup counted is the watcher's.
+        const daemonLike = new GitStatusWatcher('darwin', fake, () => clock, readStatusAt);
+        const spawned = spyOn(Bun, 'spawn');
+        try {
+            await Promise.all(Array.from({ length: 20 }, (_, i) => daemonLike.watch(`c${i}`, repo).then(() => daemonLike.status(repo))));
+            // The run helpers always hand Bun.spawn the argument list.
+            const commands = spawned.mock.calls.map(([command]) => (command as string[]).join(' '));
+
+            expect(commands.filter((line) => line.includes('rev-parse --show-toplevel'))).toHaveLength(1);
+            // The size check that opens a watch, so the twenty share one.
+            expect(commands.filter((line) => line.includes('ls-files'))).toHaveLength(1);
+        } finally {
+            spawned.mockRestore();
+            for (let i = 0; i < 20; i++) {
+                daemonLike.detachAll(`c${i}`);
+            }
+        }
+    });
+
+    test('a commit in another worktree reads no status of the main checkout, its own HEAD, branch and packed refs do', async () => {
+        const other = join(root, 'other');
+        const metadata = join(repo, '.git');
+        await gitIn(repo, ['worktree', 'add', '--quiet', '-b', 'other', other]);
+        await watcher.watch('c1', repo);
+        await watcher.watch('c1', other);
+        await Promise.all([watcher.status(repo), watcher.status(other)]);
+        runs = 0;
+
+        for (const path of [
+            join('worktrees', 'other', 'index'),
+            join('worktrees', 'other', 'logs', 'HEAD'),
+            join('refs', 'heads', 'other'),
+            join('logs', 'refs', 'heads', 'other')
+        ]) {
+            fake.on(repo).emit(join('.git', path));
+        }
+        await fake.settle();
+        expect(runs).toBe(0);
+
+        for (const path of [join('.git', 'HEAD'), join('.git', 'refs', 'heads', 'main'), join('.git', 'packed-refs')]) {
+            fake.on(repo).emit(path);
+            await fake.settle();
+        }
+        expect(runs).toBe(3);
+
+        fake.on(metadata).emit(join('worktrees', 'other', 'HEAD'));
+        await fake.settle();
+        expect(runs).toBe(4);
     });
 
     test('a status asked by hand that differs from the last one reaches every client watching', async () => {
