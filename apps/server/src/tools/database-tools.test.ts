@@ -400,6 +400,9 @@ describe('UI database access', () => {
     });
     test('a captured target must be the fingerprint, never the connection target itself', async () => {
         const grants = await agents.captureUiAccess(place());
+        expect(grants[0]!.target).toMatch(/^[a-f\d]{64}$/);
+        expect(JSON.stringify(grants)).not.toContain('127.0.0.1');
+        expect(JSON.stringify(grants)).not.toContain('written-in-the-file');
         const raw = grants.map((grant) =>
             grant.id === 'local' ? { ...grant, target: connectionTarget(connections.find((entry) => entry.id === 'local')!.config) } : grant
         );
@@ -509,11 +512,4 @@ describe('a write grant follows where the connection points', () => {
         await expect(agents.setAccess('p1', 'local', 'write', 'client-1', false)).rejects.toThrow('Only a person on this machine');
         expect(await agents.setAccess('p1', 'gone', 'off', 'client-1', false)).toEqual({ access: {} });
     });
-});
-
-test('UI access snapshots contain connection fingerprints, never target configuration', async () => {
-    const grants = await agents.captureUiAccess({ projectId: 'p1', folder });
-    expect(grants[0]!.target).toMatch(/^[a-f\d]{64}$/);
-    expect(JSON.stringify(grants)).not.toContain('127.0.0.1');
-    expect(JSON.stringify(grants)).not.toContain('written-in-the-file');
 });

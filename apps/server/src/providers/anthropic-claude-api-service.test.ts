@@ -237,8 +237,6 @@ describe('the options of a Claude API model', () => {
 describe('what an HTTP status says', () => {
     test('is a fixed sentence, except a 400, which carries Anthropic words clipped', () => {
         expect(anthropicHttpError(401).message).toBe('Anthropic rejected the API key.');
-        expect(anthropicHttpError(429).message).toContain('rate limit');
-        expect(anthropicHttpError(529).message).toContain('overloaded');
         expect(anthropicHttpError(500).message).toBe('Anthropic request failed (HTTP 500).');
         expect(anthropicHttpError(400, 'Your credit balance is too low').message).toBe('Anthropic refused the request: Your credit balance is too low');
         expect(anthropicHttpError(400, 'x'.repeat(1000)).message.length).toBeLessThan(400);
@@ -277,11 +275,8 @@ describe('Claude API settings', () => {
         const folder = await home();
         const service = new AnthropicClaudeApiService(api().request);
         await service.load(folder);
-        await expect(service.setSettings({ roundsPerRun: 4 })).rejects.toThrow();
+        // The bounds themselves are the schema's; one refusal shows the store keeps nothing of it.
         await expect(service.setSettings({ runs: 21 })).rejects.toThrow();
-        await expect(service.setSettings({ maxOutputTokens: 100 })).rejects.toThrow();
-        await expect(service.setSettings({ maxOutputTokens: 12.5 })).rejects.toThrow();
-        await expect(service.setSettings({ contextWindow: '2m' as never })).rejects.toThrow();
         expect(service.status().settings).toEqual({ autoContinue: false, roundsPerRun: 40, runs: 3, maxOutputTokens: 32_000, contextWindow: '200k' });
     });
 

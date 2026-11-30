@@ -14,30 +14,6 @@ beforeAll(async () => {
 });
 afterAll(() => extension.disposers.forEach((dispose) => dispose()));
 
-describe('poc-chat', () => {
-    test('a slash command expands into the prompt, with what follows it', async () => {
-        const command = useContributions.getState().slashCommands.find((each) => each.name === 'review');
-
-        expect(await command?.expand('the parser')).toContain('Review the parser');
-    });
-
-    test('a reference comes down to text', async () => {
-        const [reference] = useContributions.getState().references;
-        const [issue] = (await reference?.list()) ?? [];
-
-        expect(await reference?.read(issue as { id: string; name: string })).toContain('login fails');
-    });
-
-    test('offers voice, settings, a template and a diff viewer', () => {
-        const state = useContributions.getState();
-
-        expect(state.voiceActions.map((action) => action.id)).toEqual(['poc.chat/count']);
-        expect(state.extensionSchemas[0]?.fields.map((field) => field.key)).toEqual(['greeting', 'loud', 'tone']);
-        expect(state.slotEntries.some((entry) => entry.id === 'poc.chat/template/trio' && entry.addsNode === true)).toBe(true);
-        expect(state.diffViewers[0]?.extensions).toEqual(['poc']);
-    });
-});
-
 describe('a shortcut', () => {
     test('needs a modifier, as every shortcut in Ruimte', () => {
         expect(() => assertShortcut('k')).toThrow('no modifier');

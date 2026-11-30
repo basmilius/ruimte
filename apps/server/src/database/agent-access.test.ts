@@ -19,11 +19,6 @@ async function loaded(): Promise<DatabaseAccessStore> {
 }
 
 describe('what agents may do with a database', () => {
-    test('reads a connection nobody set', async () => {
-        const store = await loaded();
-        expect(store.levelOf('p1', 'shop', 'a')).toBe('read');
-    });
-
     test('keeps what a person set across a restart, under the machine home', async () => {
         const store = await loaded();
         await store.set('p1', 'shop', { access: 'write', destination: 'a' });

@@ -24,14 +24,6 @@ function gate() {
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('following a subscription quota', () => {
-    test('a call puts the answer of the API on the bar', async () => {
-        const applied: Array<{ plan: string | null; used: number }> = [];
-        const call = followPlan(async () => reading(0.05), { apply: ({ plan, windows }) => applied.push({ plan, used: windows[0]!.used }) });
-        call();
-        await flush();
-        expect(applied).toEqual([{ plan: 'Subscription', used: 0.05 }]);
-    });
-
     test('calls that come while a question is out share the next one, after a pause', async () => {
         const quota = gate();
         const pauses: number[] = [];

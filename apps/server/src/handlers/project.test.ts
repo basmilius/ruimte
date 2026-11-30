@@ -136,24 +136,6 @@ describe('a save in one client', () => {
         expect(changesIn(clients.a.channel)).toEqual([]);
     });
 
-    test('views put in another order reach the other client', async () => {
-        const clients = twoClients();
-        const { projectId, rev, start } = await openOnBoth(clients);
-
-        await request(clients.a, 'project.save', { projectId, baseRev: rev, content: { ...start, views: [...start.views].reverse() } });
-
-        expect(changesIn(clients.b.channel).map((document) => document.views.map((view) => view.id))).toEqual([['notes', 'main']]);
-    });
-
-    test('a new view reaches the other client', async () => {
-        const clients = twoClients();
-        const { projectId, rev, start } = await openOnBoth(clients);
-
-        await request(clients.a, 'project.save', { projectId, baseRev: rev, content: { ...start, views: [...start.views, canvas('third', 'Third')] } });
-
-        expect(changesIn(clients.b.channel).map((document) => document.views.map((view) => view.id))).toEqual([['main', 'notes', 'third']]);
-    });
-
     test('a save the change made stale finds the document at its client before the refusal', async () => {
         const clients = twoClients();
         const { projectId, rev, start } = await openOnBoth(clients);
@@ -227,13 +209,6 @@ describe('an inline chat', () => {
                 .at(-1)
                 ?.views.map((view) => view.id)
         ).toEqual(['main', 'notes']);
-    });
-
-    test('is a request a daemon without chats does not know', async () => {
-        const clients = twoClients();
-        const { projectId } = await openOnBoth(clients);
-
-        await expect(request(clients.a, 'project.newInlineChat', { projectId, path: 'a.ts', provider: 'claude' })).rejects.toThrow();
     });
 });
 

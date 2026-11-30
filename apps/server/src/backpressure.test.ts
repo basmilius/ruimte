@@ -87,13 +87,6 @@ function flush(): Promise<void> {
 }
 
 describe('OutputGate', () => {
-    test('output flows while the socket keeps up', () => {
-        const { socket, gate } = setup();
-        gate.send(output('a', 'one'));
-        gate.send(output('a', 'two'));
-        expect(socket.of('session.output').map((payload) => payload.data)).toEqual(['one', 'two']);
-    });
-
     test('output stops above the high-water mark and the sessions that lost it are marked', () => {
         const { socket, gate } = setup();
         socket.buffered = HIGH_WATER_MARK + 1;

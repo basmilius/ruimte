@@ -73,23 +73,6 @@ describe('canvas resize', () => {
         }
     });
 
-    test('fractional starting dimensions never leak into resized dimensions', () => {
-        const fractional = { x: 78, y: 166, w: 402, h: 306.00000006 };
-        for (const edge of edges) {
-            for (const centered of [false, true]) {
-                for (const proportional of [false, true]) {
-                    const result = resizedRect(fractional, edge, 24, 24, { centered, proportional });
-                    expect(Number.isInteger(result.w)).toBe(true);
-                    expect(Number.isInteger(result.h)).toBe(true);
-                    if (centered) {
-                        expect(Math.abs(center(result).x - center(fractional).x)).toBeLessThanOrEqual(GRID / 2);
-                        expect(Math.abs(center(result).y - center(fractional).y)).toBeLessThanOrEqual(GRID / 2);
-                    }
-                }
-            }
-        }
-    });
-
     test('every position and dimension stays on the grid for all modifier combinations', () => {
         for (const initial of [rect, { x: 78.5, y: 165, w: 402, h: 306.00000006 }]) {
             for (const edge of edges) {

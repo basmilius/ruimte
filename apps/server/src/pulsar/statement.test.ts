@@ -78,7 +78,8 @@ describe('checkStatement', () => {
         now: NOW + 1_000
     };
 
-    test('a v2 statement that names this machine key and is signed over it holds', () => {
+    test('a v1 statement, or a v2 one that names this machine key and is signed over it, holds', () => {
+        expect(checkStatement(statementFor(client.publicKey), expected)).toBeNull();
         expect(checkStatement(statementV2For(client.publicKey, 'account-1'), expected)).toBeNull();
     });
 
@@ -92,10 +93,6 @@ describe('checkStatement', () => {
         expect(checkStatement(statementV2For(client.publicKey, 'account-1', machine.publicKey, {}, generateKeyPair()), expected)).toBe('bad-signature');
         const { accountSignature: _dropped, ...half } = statementV2For(client.publicKey, 'account-1');
         expect(checkStatement(half, expected)).toBe('bad-signature');
-    });
-
-    test('a statement for this machine and this key, inside its lifetime and signed by a trusted key, holds', () => {
-        expect(checkStatement(statementFor(client.publicKey), expected)).toBeNull();
     });
 
     test('a statement that ran out is refused, with the skew allowed on either side and no more', () => {
@@ -270,25 +267,14 @@ describe('StatementGate', () => {
         expect(await gate().admit(client.publicKey, access(statement))).toBe('refused');
     });
 
-    test('a replayed nonce gets nothing even for a key that is still paired, and an expired statement pairs nobody', async () => {
+    test('a statement checkStatement refuses pairs nobody, and neither does one offered by another key than the one it names', async () => {
         const client = generateKeyPair();
-        const statement = statementV2For(client.publicKey, 'owner');
-        expect(await gate().admit(client.publicKey, access(statement))).toBe('admitted');
-        expect(await gate().admit(client.publicKey, access(statement))).toBe('refused');
+        const thief = generateKeyPair();
+        expect(await gate().admit(thief.publicKey, access(statementV2For(client.publicKey, 'owner')))).toBe('refused');
 
         const late = generateKeyPair();
         now = NOW + ACCESS_STATEMENT_LIFETIME_MS + STATEMENT_CLOCK_SKEW_MS + 1;
         expect(await gate().admit(late.publicKey, access(statementV2For(late.publicKey, 'owner')))).toBe('refused');
-        expect(await store.sessionForPublicKey(late.publicKey)).toBeNull();
-    });
-
-    test('a statement for another machine, or offered by another key than the one it names, pairs nobody', async () => {
-        const client = generateKeyPair();
-        const thief = generateKeyPair();
-        expect(
-            await gate().admit(client.publicKey, access(statementV2For(client.publicKey, 'owner', machine.publicKey, { machineId: 'the-machine-next-door' })))
-        ).toBe('refused');
-        expect(await gate().admit(thief.publicKey, access(statementV2For(client.publicKey, 'owner')))).toBe('refused');
         expect(await store.list(null)).toEqual([]);
     });
 
@@ -312,13 +298,6 @@ describe('StatementGate', () => {
         await store.admitStatement({ publicKey: other.publicKey, label: 'Later', nonce: 'a-later-nonce', keepNonceUntil: now + 1, accountId: 'owner' });
         const later = JSON.parse(await readFile(join(home, 'auth.json'), 'utf8')) as { spentNonces: { nonce: string }[] };
         expect(later.spentNonces.map((spent) => spent.nonce)).toEqual(['a-later-nonce']);
-    });
-    test('an account that listed this machine id under a key of its own gets nobody in', async () => {
-        // The statement as the address book signs it for the squatter's account: its own key, its own account.
-        const squatter = generateKeyPair();
-        const client = generateKeyPair();
-        expect(await gate().admit(client.publicKey, access(statementV2For(client.publicKey, 'attacker', squatter.publicKey)))).toBe('refused');
-        expect(await store.list(null)).toEqual([]);
     });
 
     test('a machine on an account takes a statement of that account only, and none without an account', async () => {

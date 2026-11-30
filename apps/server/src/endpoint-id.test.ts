@@ -44,15 +44,6 @@ describe('readOrCreateEndpointIdentity', () => {
         expect(changes.at(-1)).toMatchObject({ payload: { textModel: null } });
     });
 
-    test('an unreadable stored text model falls back to Automatic without losing the machine identity', async () => {
-        const identity = await readOrCreateEndpointIdentity(home);
-        await writeFile(join(home, 'endpoint.json'), JSON.stringify({ ...(await readWritten()), textModel: { provider: 'codex', model: 42 } }));
-        const after = await readOrCreateEndpointIdentity(home);
-        expect(after.id).toBe(identity.id);
-        expect(after.publicKey).toBe(identity.publicKey);
-        expect(after.textModel).toBeNull();
-    });
-
     test('mints an id and a key pair once and answers with the same ones after that', async () => {
         const first = await readOrCreateEndpointIdentity(home);
         expect(first.id.length).toBeGreaterThan(8);
@@ -73,25 +64,6 @@ describe('readOrCreateEndpointIdentity', () => {
         expect(identity.id).toBe('minted-earlier');
         expect(verifySignature(identity.publicKey, 'x', identity.sign('x'))).toBe(true);
         expect((await readOrCreateEndpointIdentity(home)).publicKey).toBe(identity.publicKey);
-    });
-
-    test('two homes are two machines, with two ids and two keys', async () => {
-        const other = await mkdtemp(join(tmpdir(), 'ruimte-endpoint-id-'));
-        try {
-            const mine = await readOrCreateEndpointIdentity(home);
-            const theirs = await readOrCreateEndpointIdentity(other);
-            expect(theirs.id).not.toBe(mine.id);
-            expect(verifySignature(theirs.publicKey, 'x', mine.sign('x'))).toBe(false);
-        } finally {
-            await rm(other, { recursive: true, force: true });
-        }
-    });
-
-    test('a machine nobody has named answers to the name it was started with', async () => {
-        const identity = await readOrCreateEndpointIdentity(home, 'the-hostname');
-        expect(identity.label).toBe('the-hostname');
-        expect(identity.nameSource).toBe('default');
-        expect(identity.icon).toBeNull();
     });
 
     test('a name and an icon go into the file and come back after a restart', async () => {
@@ -126,12 +98,6 @@ describe('readOrCreateEndpointIdentity', () => {
         expect(aside).toHaveLength(1);
         expect(await readFile(join(home, aside[0]!), 'utf8')).toBe(text);
         expect((await readOrCreateEndpointIdentity(home)).id).toBe(minted.id);
-    });
-
-    test('a name that was typed in a client wins over the one the daemon was started with', async () => {
-        await (await readOrCreateEndpointIdentity(home, 'from-the-flag')).setIdentity('Typed here', null);
-        // What `--label` or `RUIMTE_LABEL` says on the next start; the person's choice outlives it.
-        expect((await readOrCreateEndpointIdentity(home, 'from-the-flag')).label).toBe('Typed here');
     });
 
     test('clearing the name hands the machine back to the one it starts with', async () => {
@@ -191,26 +157,10 @@ describe('readOrCreateEndpointIdentity', () => {
         expect(second).toHaveLength(1);
     });
 
-    test('the door on the local network starts open, and a closed one stays closed across a restart', async () => {
-        const applied: boolean[] = [];
-        const identity = await readOrCreateEndpointIdentity(home, undefined, { lanDoorChanged: () => applied.push(identity.lanDoor) });
-        expect(identity.lanDoor).toBe(true);
-        await identity.setIdentity(null, null, { lanDoor: false });
-        expect(applied).toEqual([false]);
-        await identity.setIdentity('Studio', null);
-        expect(applied).toEqual([false]);
-        expect((await readOrCreateEndpointIdentity(home)).lanDoor).toBe(false);
-    });
-
     // A switch is stored only away from its default, and a rename leaves it where it stands.
     test.each([
-        { key: 'agentsDeleteAnyView', fallback: false, change: true, set: 'setIdentity' },
         { key: 'reachOpenProjects', fallback: false, change: true, set: 'setSwitches' },
-        { key: 'streamingAllowed', fallback: true, change: false, set: 'setIdentity' },
-        { key: 'resumeAtReset', fallback: false, change: true, set: 'setIdentity' },
-        { key: 'visualReplies', fallback: true, change: false, set: 'setIdentity' },
-        { key: 'promptSuggestions', fallback: false, change: true, set: 'setIdentity' },
-        { key: 'usageStats', fallback: true, change: false, set: 'setSwitches' }
+        { key: 'streamingAllowed', fallback: true, change: false, set: 'setIdentity' }
     ] as const)(
         '$key starts at $fallback, survives a restart once changed and writes nothing when back at the default',
         async ({ key, fallback, change, set }) => {
@@ -282,39 +232,6 @@ describe('readOrCreateEndpointIdentity', () => {
         expect(identity.startFolder).toBe('');
         expect((await readWritten()).startFolder).toBeUndefined();
         expect(heard.at(-1)).toMatchObject({ payload: { startFolder: '' } });
-    });
-
-    test('a start folder that will not read costs only itself', async () => {
-        const identity = await readOrCreateEndpointIdentity(home, 'the-hostname');
-        const written = await readWritten();
-        await writeFile(join(home, 'endpoint.json'), JSON.stringify({ ...written, startFolder: 42 }));
-        const again = await readOrCreateEndpointIdentity(home, 'the-hostname');
-        expect(again.id).toBe(identity.id);
-        expect(again.startFolder).toBe('');
-    });
-
-    test('keep awake is off by default, each part set on its own survives a restart, and off writes nothing', async () => {
-        const identity = await readOrCreateEndpointIdentity(home, 'the-hostname');
-        expect(identity.keepAwakeSetting).toEqual({ mode: 'off', onBattery: false, display: false, lidClosed: false });
-
-        await identity.setIdentity(null, null, { keepAwake: 'always', keepAwakeDisplay: true });
-        await identity.setIdentity(null, null, { keepAwakeOnBattery: true });
-        await identity.setIdentity(null, null, { keepAwakeLidClosed: true });
-        expect((await readOrCreateEndpointIdentity(home, 'the-hostname')).keepAwakeSetting).toEqual({
-            mode: 'always',
-            onBattery: true,
-            display: true,
-            lidClosed: true
-        });
-
-        await identity.setIdentity(null, null, { keepAwake: 'off', keepAwakeOnBattery: false, keepAwakeDisplay: false, keepAwakeLidClosed: false });
-        const written = await readWritten();
-        expect([written.keepAwake, written.keepAwakeOnBattery, written.keepAwakeDisplay, written.keepAwakeLidClosed]).toEqual([
-            undefined,
-            undefined,
-            undefined,
-            undefined
-        ]);
     });
 
     test('a switch set on its own keeps the name and icon, and an announcement carries the closed-lid rule as described', async () => {

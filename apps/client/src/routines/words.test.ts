@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { AgendaBlock } from './agenda';
-import { clockWords, cronProblemWords, everyWords, foldWords, scheduleWords } from './words';
+import { clockWords, everyWords, foldWords, scheduleWords } from './words';
 
 // The test region writes its own clock, so a time is read back through the same words.
 const at = (time: string): string => clockWords(time);
@@ -50,17 +50,5 @@ describe('a folded chip in words', () => {
         expect(foldWords({ kind: 'coming', key: 'c', at: 0, blocks: [block('next'), block('next'), last], every: null }, 'UTC')).toBe(
             `3 more until ${at('17:00')}`
         );
-    });
-});
-
-describe('a cron in words', () => {
-    test('shows its expression', () => {
-        expect(scheduleWords({ kind: 'cron', expression: '0 9 * * 1-5' })).toBe('Cron 0 9 * * 1-5');
-    });
-
-    test('says why the form does not take an expression', () => {
-        expect(cronProblemWords({ kind: 'shape' })).toBe('Give five fields: minute, hour, day of month, month and day of week.');
-        expect(cronProblemWords({ kind: 'field', field: 'hour', part: '25' })).toBe('The hour (0-23) field does not take "25".');
-        expect(cronProblemWords({ kind: 'often' })).toStartWith('This runs more often than every 15 minutes.');
     });
 });

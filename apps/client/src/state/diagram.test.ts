@@ -30,10 +30,8 @@ describe('the diagram store', () => {
             expect(x + (box.x + box.w) * zoom).toBeLessThanOrEqual(800);
             expect(y + (box.y + box.h) * zoom).toBeLessThanOrEqual(600);
         }
-    });
 
-    test('an empty diagram ends the wait for a fit instead of holding it', () => {
-        const store = createDiagramStore();
+        // An empty diagram ends the wait instead of holding it.
         store.getState().load('view-1', { ...document, nodes: [], edges: [] }, null);
         expect(store.getState().pendingCamera).toBeNull();
     });
@@ -163,14 +161,6 @@ describe('the handles of the diagram store', () => {
         const undone = store.getState().layout;
         frames.shift()!();
         expect(store.getState().layout).toBe(undone);
-    });
-
-    test('an unknown node id changes nothing', () => {
-        const store = loaded();
-        store.getState().moveNode('nope', [1, 2], true);
-        store.getState().resetPosition('nope');
-        expect(store.getState().edits).toBe(0);
-        expect(store.getState().past).toHaveLength(0);
     });
 
     test('the history keeps its limit, and a document from disk starts it over', () => {

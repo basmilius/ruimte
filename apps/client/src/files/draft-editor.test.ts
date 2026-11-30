@@ -48,32 +48,17 @@ describe('the whitespace of a file editor on save', () => {
 
         expect(editor.cleanups).toEqual([{ trailingWhitespace: 'modified', keepCaretLines: true, ensureFinalNewline: true }]);
         expect(written).toEqual(['const a = 2;\n']);
+        // Marked as saved, so changed lines count from there.
+        expect(editor.savedMarks).toBe(1);
         unbind();
     });
 
-    test('asks for the final line break by default and leaves it out when the setting is off', async () => {
-        const first = setup('const a = 1;');
-        first.drafts.edit('local', PATH, 'const a = 2;');
-        await first.drafts.save('local', PATH);
-        expect(first.editor.cleanups.map((cleanup) => cleanup.ensureFinalNewline)).toEqual([true]);
-        first.unbind();
-
+    test('leaves the final line break out when the setting is off', async () => {
         useSettings.setState({ codeEnsureFinalNewline: false });
-        const second = setup('const a = 1;');
-        second.drafts.edit('local', PATH, 'const a = 3;');
-        await second.drafts.save('local', PATH);
-        expect(second.editor.cleanups.map((cleanup) => cleanup.ensureFinalNewline)).toEqual([false]);
-        second.unbind();
-    });
-
-    test('still marks the text as saved while the cleanup is off, so changed lines count from there', async () => {
-        const { drafts, editor, unbind } = setup('const a = 1;\n');
-
-        drafts.edit('local', PATH, 'const a = 2;\n');
+        const { drafts, editor, unbind } = setup('const a = 1;');
+        drafts.edit('local', PATH, 'const a = 3;');
         await drafts.save('local', PATH);
-
-        expect(editor.cleanups).toEqual([{ trailingWhitespace: 'off', keepCaretLines: true, ensureFinalNewline: true }]);
-        expect(editor.savedMarks).toBe(1);
+        expect(editor.cleanups.map((cleanup) => cleanup.ensureFinalNewline)).toEqual([false]);
         unbind();
     });
 

@@ -10,11 +10,8 @@ afterEach(async () => {
     await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
 });
 
-test('the production helper lives beside the compiled daemon', () => {
+test('the helper lives beside the compiled daemon, and in development comes from the Rust release build', () => {
     expect(physicalStreamHelperPath(true, '/Applications/Ruimte/server', '/source/server')).toBe(join('/Applications/Ruimte', 'native', 'ios-device-bridge'));
-});
-
-test('the development helper is loaded from the Rust release build', () => {
     expect(physicalStreamHelperPath(false, '/usr/local/bin/bun', '/source/apps')).toBe(
         join('/source/apps', 'ios-device-bridge', 'target', 'release', 'ios-device-bridge')
     );

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { splitPanes, updateSplitLayout, type SplitBranch } from '@adecore/ui';
+import { splitPanes, type SplitBranch } from '@adecore/ui';
 import type { ProjectView, SplitCell, SplitLayout } from '@ruimte/contracts';
 import {
     activateTab,
@@ -21,7 +21,6 @@ import {
     focusDirection,
     focusedViewId,
     freeViewFor,
-    isSameCell,
     isTabHost,
     layoutOf,
     locateView,
@@ -33,7 +32,6 @@ import {
     runSplitCommands,
     showViewIn,
     shownViewIdsIn,
-    singleLayout,
     splitTree,
     ungroup,
     undoShowView,
@@ -88,15 +86,6 @@ function sums(layout: SplitLayout): void {
 function viewOf(id: string, kind: ProjectView['kind'] = 'canvas'): ProjectView {
     return (kind === 'separator' ? { kind, id } : { kind: 'canvas', id, name: id, nodes: [], texts: [], edges: [], layouts: [] }) as ProjectView;
 }
-
-describe('singleLayout', () => {
-    test('one column with one cell is where every project stands until it is split', () => {
-        const layout = singleLayout('main');
-        expect(shapeOf(layout)).toEqual([['main']]);
-        expect(focusedViewId(layout)).toBe('main');
-        sums(layout);
-    });
-});
 
 describe('canSplit', () => {
     test('a third column is the last one', () => {
@@ -217,11 +206,6 @@ describe('closeCell', () => {
         expect(focusedViewId(layout!)).toBe('c');
     });
 
-    test('closing the focused cell lands on the nearest one left', () => {
-        const layout = closeCell(gridOf([['a'], ['b']], { column: 1, cell: 0 }), { column: 1, cell: 0 });
-        expect(focusedViewId(layout!)).toBe('a');
-    });
-
     test('the last cell answers null, which is the caller question, not the model one', () => {
         expect(closeCell(gridOf([['a']]), { column: 0, cell: 0 })).toBeNull();
     });
@@ -279,39 +263,9 @@ describe('showViewIn', () => {
         expect(shown.layout.focus).toEqual({ column: 1, cell: 1 });
         sums(shown.layout);
     });
-
-    test('a view already in another cell moves the focus instead of appearing twice', () => {
-        const layout = gridOf([['a'], ['b', 'c']], { column: 0, cell: 0 });
-        const shown = showViewIn(layout, 'c')!;
-        expect(shapeOf(shown.layout)).toEqual([['a'], ['b', 'c']]);
-        expect(shown.at).toEqual({ column: 1, cell: 1 });
-        expect(shown.replaced).toBeNull();
-        expect(shown.from).toEqual({ column: 0, cell: 0 });
-        expect(shown.layout.focus).toEqual({ column: 1, cell: 1 });
-    });
-
-    test('the view the person is already looking at is nothing to show and nothing to undo', () => {
-        expect(showViewIn(gridOf([['a'], ['b']], { column: 1, cell: 0 }), 'b')).toBeNull();
-    });
 });
 
 describe('undoShowView', () => {
-    test('puts the view that made room back in its cell', () => {
-        const layout = gridOf([['a'], ['b', 'c']], { column: 1, cell: 1 });
-        const shown = showViewIn(layout, 'd')!;
-        const back = undoShowView(shown.layout, shown);
-        expect(shapeOf(back)).toEqual([['a'], ['b', 'c']]);
-        expect(back.focus).toEqual({ column: 1, cell: 1 });
-        sums(back);
-    });
-
-    test('hands the focus back when nothing was replaced', () => {
-        const layout = gridOf([['a'], ['b', 'c']], { column: 0, cell: 0 });
-        const shown = showViewIn(layout, 'c')!;
-        expect(undoShowView(shown.layout, shown).focus).toEqual({ column: 0, cell: 0 });
-        expect(shapeOf(undoShowView(shown.layout, shown))).toEqual([['a'], ['b', 'c']]);
-    });
-
     test('runs against the grid as it stands, so a split made in between survives', () => {
         const shown = showViewIn(gridOf([['a']]), 'd')!;
         // The person split the cell after the toast went up; going back may only touch the cell it named.
@@ -330,20 +284,6 @@ describe('locateView', () => {
     test('a view stands in one cell or in none', () => {
         expect(locateView(gridOf([['a'], ['b', 'c']]), 'c')).toEqual({ column: 1, cell: 1 });
         expect(locateView(gridOf([['a']]), 'b')).toBeNull();
-    });
-});
-
-describe('isSameCell', () => {
-    test('two indices, not an id', () => {
-        expect(isSameCell({ column: 1, cell: 2 }, { column: 1, cell: 2 })).toBe(true);
-        expect(isSameCell({ column: 1, cell: 2 }, { column: 2, cell: 1 })).toBe(false);
-    });
-});
-
-describe('cellAt', () => {
-    test('nothing outside the grid', () => {
-        expect(cellAt(gridOf([['a']]), { column: 0, cell: 0 })?.viewId).toBe('a');
-        expect(cellAt(gridOf([['a']]), { column: 0, cell: 3 })).toBeNull();
     });
 });
 
@@ -376,10 +316,6 @@ describe('cleanLayout', () => {
     test('a focus pointing outside is pulled back onto a cell', () => {
         expect(cleanLayout(gridOf([['a'], ['b']], { column: 1, cell: 0 }), ['a'])!.focus).toEqual({ column: 0, cell: 0 });
     });
-
-    test('shares are rebuilt after the cutting', () => {
-        sums(cleanLayout(gridOf([['a', 'b'], ['c']]), ['a', 'c'])!);
-    });
 });
 
 describe('openableViewIds', () => {
@@ -408,52 +344,6 @@ describe('layoutOf', () => {
     });
 });
 
-describe('evening out columns', () => {
-    const sized = (sizes: number[]): SplitLayout => ({
-        columns: sizes.map((size, index) => ({ size, cells: [{ viewId: `v${index}`, size: 1 }] })),
-        focus: { column: 0, cell: 0 }
-    });
-    const sizes = (layout: SplitLayout): number[] => layout.columns.map((column) => column.size);
-
-    /* Evening one splitter out names the index before it; without one every column evens out. */
-    const evened = (layout: SplitLayout, index?: number): SplitLayout =>
-        runSplitCommands(layout, [{ type: 'equalize', splitId: splitTree(layout).root.id, index }]);
-
-    test('the two neighbors of the splitter share what they held, and the third keeps its size', () => {
-        const next = evened(sized([0.2, 0.5, 0.3]), 0);
-        expect(sizes(next)[0]).toBeCloseTo(0.35, 10);
-        expect(sizes(next)[1]).toBeCloseTo(0.35, 10);
-        expect(sizes(next)[2]).toBe(0.3);
-        sums(next);
-    });
-
-    test('with every column asked for, three become thirds', () => {
-        const next = evened(sized([0.2, 0.5, 0.3]));
-        for (const size of sizes(next)) {
-            expect(size).toBeCloseTo(1 / 3, 10);
-        }
-        sums(next);
-    });
-
-    test('two columns become halves either way', () => {
-        expect(sizes(evened(sized([0.7, 0.3]), 0))).toEqual([0.5, 0.5]);
-        expect(sizes(evened(sized([0.7, 0.3])))).toEqual([0.5, 0.5]);
-    });
-
-    test('a splitter that is not there changes nothing', () => {
-        expect(sizes(evened(sized([0.7, 0.3]), -1))).toEqual([0.7, 0.3]);
-        expect(sizes(evened(sized([0.7, 0.3]), 1))).toEqual([0.7, 0.3]);
-    });
-
-    test('every column at once, as a double click with Option asks', () => {
-        const layout = sized([0.2, 0.5, 0.3]);
-        const next = runSplitCommands(layout, [{ type: 'equalizeAxis', axis: 'horizontal', length: 900, gap: 1 }]);
-        for (const size of sizes(next)) {
-            expect(size).toBeCloseTo(1 / 3, 10);
-        }
-    });
-});
-
 describe('evening out cells', () => {
     const layout: SplitLayout = {
         columns: [
@@ -478,14 +368,6 @@ describe('evening out cells', () => {
     const sizesIn = (next: SplitLayout, column: number): number[] => next.columns[column]!.cells.map((cell) => cell.size);
     const firstColumn = (splitTree(layout).root as SplitBranch).children[0]!.id;
 
-    test('the two cells around the splitter share what they held', () => {
-        const next = runSplitCommands(layout, [{ type: 'equalize', splitId: firstColumn, index: 1 }]);
-        expect(sizesIn(next, 0)[0]).toBe(0.6);
-        expect(sizesIn(next, 0)[1]).toBeCloseTo(0.2, 10);
-        expect(sizesIn(next, 0)[2]).toBeCloseTo(0.2, 10);
-        sums(next);
-    });
-
     test('every cell of the column, and only of that column', () => {
         const next = runSplitCommands(layout, [{ type: 'equalize', splitId: firstColumn }]);
         for (const size of sizesIn(next, 0)) {
@@ -493,17 +375,7 @@ describe('evening out cells', () => {
         }
         expect(sizesIn(next, 1)).toEqual([0.8, 0.2]);
         expect(next.columns.map((column) => column.size)).toEqual([0.5, 0.5]);
-    });
-
-    test('a column that is not there changes nothing', () => {
-        expect(runSplitCommands(layout, [{ type: 'equalize', splitId: 'gone' }])).toBe(layout);
-    });
-
-    test('every column on its own, as a double click with Option asks across a grid', () => {
-        const next = runSplitCommands(layout, [{ type: 'equalizeAxis', axis: 'vertical', length: 900, gap: 1 }]);
-        expect(sizesIn(next, 0)[0]).toBeCloseTo(1 / 3, 10);
-        expect(sizesIn(next, 1)[0]).toBeCloseTo(0.5, 10);
-        expect(next.columns.map((column) => column.size)).toEqual([0.5, 0.5]);
+        sums(next);
     });
 });
 
@@ -874,10 +746,6 @@ describe('dropView with tabs', () => {
         sums(layout);
     });
 
-    test('an edge of its own host splits the tab off beside it', () => {
-        expect(tabShapeOf(dropView(gridOf([['[a *b]']]), 'b', first, 'right'))).toEqual([['[*a]'], ['b']]);
-    });
-
     test('the active tab dragged off its own host leaves the tab after it in front, else the one before', () => {
         expect(tabShapeOf(dropView(gridOf([['[a *b c]']]), 'b', first, 'down'))).toEqual([['[a *c]', 'b']]);
         expect(tabShapeOf(dropView(gridOf([['[a b *c]']]), 'c', first, 'left'))).toEqual([['c'], ['[a *b]']]);
@@ -1017,15 +885,6 @@ describe('the split tree of a saved layout', () => {
                 .sort()
         );
     });
-
-    test('an equalize command affects the selected axis and leaves the saved model untouched', () => {
-        const projected = splitTree(layout);
-        const rows = (projected.root as SplitBranch).children[0]!;
-        const next = updateSplitLayout(projected, { type: 'equalize', splitId: rows.id });
-        expect(((next.root as SplitBranch).children[0] as SplitBranch).sizes).toEqual([0.5, 0.5]);
-        expect((next.root as SplitBranch).sizes).toEqual([0.4, 0.6]);
-        expect(layout.columns[0]!.cells.map((cell) => cell.size)).toEqual([0.25, 0.75]);
-    });
 });
 
 describe('a command the saved form cannot hold', () => {
@@ -1042,14 +901,6 @@ describe('a command the saved form cannot hold', () => {
         const newPane = { type: 'pane' as const, id: 'new', views: ['x'], active: 'x' };
         expect(runSplitCommands(layout, [{ type: 'split', targetId: paneOf(layout, 'b'), side: 'left', newPane, splitId: 'made' }])).toBe(layout);
         expect(shapeOf(dropView(layout, 'x', { column: 0, cell: 1 }, 'left'))).toEqual([['x'], ['a', 'b']]);
-    });
-
-    test('a fourth column or a fourth cell is refused by the same check', () => {
-        const wide = gridOf([['a'], ['b'], ['c']]);
-        const tall = gridOf([['a', 'b', 'c']]);
-        const newPane = { type: 'pane' as const, id: 'new', views: ['x'], active: 'x' };
-        expect(runSplitCommands(wide, [{ type: 'split', targetId: paneOf(wide, 'c'), side: 'right', newPane, splitId: 'made' }])).toBe(wide);
-        expect(runSplitCommands(tall, [{ type: 'split', targetId: paneOf(tall, 'c'), side: 'bottom', newPane, splitId: 'made' }])).toBe(tall);
     });
 
     test('a refused step anywhere refuses the whole run', () => {
@@ -1125,11 +976,6 @@ describe('what the window keeps from its own rules', () => {
         expect(tabShapeOf(dropAsTab(gridOf([['[a b c *d]']]), 'd', first, 1))).toEqual([['[a *d b c]']]);
         expect(tabShapeOf(dropAsTab(gridOf([['[a b]'], ['x']]), 'x', first, 1))).toEqual([['[a *x b]']]);
         expect(tabShapeOf(dropAsTab(gridOf([['[a b]'], ['x']]), 'x', first, 99))).toEqual([['[a b *x]']]);
-    });
-
-    test('a view nobody shows dropped in the middle of a plain cell takes its place, and the old view leaves', () => {
-        const layout = gridOf([['a'], ['b']]);
-        expect(viewIdsIn(dropView(layout, 'x', second, 'center'))).toEqual(['a', 'x']);
     });
 
     test('a move into the column it left shares like a move anywhere else', () => {

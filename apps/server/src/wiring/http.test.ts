@@ -13,15 +13,11 @@ describe('startingResponse', () => {
         expect(parsed.success && parsed.data.starting).toBe(true);
     });
 
-    test('answers every other path with plain text', async () => {
-        const response = startingResponse(new Request('http://127.0.0.1:4210/fs/file'));
-
-        expect(response.status).toBe(503);
-        expect(await response.text()).toBe('The machine is starting');
-    });
-
-    test('answers a health request of another method with plain text', async () => {
-        const response = startingResponse(new Request(`http://127.0.0.1:4210${MACHINE_HEALTH_PATH}`, { method: 'POST' }));
+    test.each([
+        ['every other path', '/fs/file', 'GET'],
+        ['a health request of another method', MACHINE_HEALTH_PATH, 'POST']
+    ])('answers %s with plain text', async (_what, path, method) => {
+        const response = startingResponse(new Request(`http://127.0.0.1:4210${path}`, { method }));
 
         expect(response.status).toBe(503);
         expect(await response.text()).toBe('The machine is starting');

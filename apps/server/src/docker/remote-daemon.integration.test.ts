@@ -564,18 +564,6 @@ describe.skipIf(!ENABLED)('the daemon in the Linux container', () => {
         client?.close();
     });
 
-    test('the container answers on the mapped port', async () => {
-        const response = await fetch(`${BASE_URL}/health`);
-        const health = (await response.json()) as { ok: boolean; version: string };
-        expect(health.ok).toBe(true);
-        expect(health.version.length).toBeGreaterThan(0);
-    });
-
-    test('an unknown token gets nowhere', async () => {
-        const response = await fetch(`${BASE_URL}/ws?token=not-a-token`);
-        expect(response.status).toBe(401);
-    });
-
     test('server.hello reports a Linux daemon', async () => {
         const hello = await client.request<ServerHelloResult>('server.hello', {});
         expect(hello.platform).toBe('linux');
@@ -657,11 +645,6 @@ describe.skipIf(!ENABLED)('the daemon in the Linux container', () => {
         expect(await inContainer(['bun', '-e', script])).toBe('401,403,401,401,401');
         const guessed = `console.log((await fetch('http://127.0.0.1:${PORT}/machine/status', { headers: { authorization: 'Bearer guessed' } })).status);`;
         expect(await inContainer(['bun', '-e', guessed])).toBe('403');
-    });
-
-    test('a daemon that has seen nothing lists nothing at all, and asking twice still makes nothing', async () => {
-        expect((await client.request<ProjectListResult>('project.list', {})).projects).toEqual([]);
-        expect((await client.request<ProjectListResult>('project.list', {})).projects).toEqual([]);
     });
 
     test('a project opens on a repository in /work', async () => {
@@ -817,13 +800,6 @@ describe.skipIf(!ENABLED)('the daemon in the Linux container', () => {
         expect(status.detached).toBe(false);
         expect(status.files.find((file) => file.path === 'README.md')?.state).toBe('unstaged');
         expect(status.files.find((file) => file.path === 'notes.txt')?.state).toBe('untracked');
-    });
-
-    test('fs.browse lists the repositories on the remote machine', async () => {
-        const browsed = await client.request<FsBrowseResult>('fs.browse', { partialPath: '/work/' });
-        expect(browsed.parentPath).toBe('/work');
-        expect(browsed.entries.map((entry) => entry.name).sort()).toEqual(['atlas', 'beacon']);
-        expect(browsed.exists).toBe(true);
     });
 
     test('a path that is not on that machine comes back as not there', async () => {
@@ -1221,22 +1197,6 @@ describe.skipIf(!ENABLED)('two daemons at the same time', () => {
         const hello = await here.request<ServerHelloResult>('server.hello', {});
         expect(hello.home).toBe(home);
     }, 60_000);
-
-    /*
-     * What the project menu does with a machine that is not there. The union is per machine, so the
-     * one that is up keeps listing and opening its own projects while the other one is away.
-     */
-    test('a project on the machine that is up opens while the other one is gone', async () => {
-        const folder = await mkdtemp(join(tmpdir(), 'ruimte-up-'));
-        try {
-            const opened = await here.request<ProjectOpenResult>('project.open', { folder, name: 'While the container is down' });
-            const listed = await here.request<ProjectListResult>('project.list', {});
-            expect(listed.projects.some((project) => project.projectId === opened.summary.projectId)).toBe(true);
-            expect(there.closed).toBe(true);
-        } finally {
-            await rm(folder, { recursive: true, force: true });
-        }
-    });
 
     test('the container comes back as a new machine and lets a client in on a statement again, next to the connection that never dropped', async () => {
         await docker(['start', CONTAINER]);

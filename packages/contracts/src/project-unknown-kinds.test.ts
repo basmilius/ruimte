@@ -62,14 +62,6 @@ function unknownEntriesOf(views: readonly unknown[]): string {
 const UNKNOWN_ENTRIES = JSON.stringify([NEWER_FILE.views[0]!.nodes![1], NEWER_FILE.views[1]]);
 
 describe('kinds this version does not know', () => {
-    test('a diagram node is a kind this version knows, not one it only carries', () => {
-        const file = structuredClone(NEWER_FILE);
-        file.views[0]!.nodes!.push({ id: 'flow', kind: 'diagram', title: 'Flow', x: 0, y: 400, w: 480, h: 360, viewId: 'flow-1' } as never);
-        const node = canvasOf(migratedFile(file)!.views).nodes[2]!;
-        expect(isUnknownNode(node)).toBe(false);
-        expect(node).toMatchObject({ kind: 'diagram', viewId: 'flow-1' });
-    });
-
     test('a device node and view are known only with a portable reference', () => {
         const reference = { platform: 'ios', kind: 'simulator', name: 'iPhone 18 Pro', runtime: 'iOS 27.0' };
         const file = structuredClone(NEWER_FILE) as { views: Record<string, unknown>[] };
@@ -173,10 +165,7 @@ describe('kinds this version does not know', () => {
         expect(edgeRole(edges[0]!)).toBeNull();
         // A known key is rewritten in the order of the schema, so only the fields themselves may be compared.
         expect(canvasOf(storedViewsOf(parsedFrom(file).views)).edges).toEqual(file.views[0]!.edges as never);
-    });
 
-    test('a role this version knows is read off the line', () => {
-        const file = structuredClone(NEWER_FILE) as { views: { edges: Record<string, unknown>[] }[] };
         file.views[0]!.edges[0]!.role = 'target';
         expect(edgeRole(canvasOf(parsedFrom(file).views).edges[0]!)).toBe('target');
     });

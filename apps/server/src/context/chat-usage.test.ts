@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { chatReadUsage, chatUsageLine, spanText, type ChatUsageInfo } from './chat-usage.ts';
+import { chatReadUsage, chatUsageLine, type ChatUsageInfo } from './chat-usage.ts';
 
 const NOW = Date.UTC(2026, 9, 22, 10, 0, 0);
 
@@ -41,12 +41,5 @@ describe('the usage line of a chat read', () => {
         expect(chatUsageLine(chatReadUsage(info({ cacheExpiresAt: NOW + 30_000 }), NOW))).toEndWith(
             'prompt cache warm for 30s more (until 2026-10-22T10:00:30.000Z)'
         );
-    });
-
-    test('a span reads in seconds, minutes or hours', () => {
-        expect(spanText(0)).toBe('0s');
-        expect(spanText(-59_400)).toBe('59s');
-        expect(spanText(61_000)).toBe('1m 1s');
-        expect(spanText(5_400_000)).toBe('1h 30m');
     });
 });

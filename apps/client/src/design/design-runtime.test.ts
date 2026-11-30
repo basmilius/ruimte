@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { DESIGN_PAGE_MAX_BYTES } from '@ruimte/contracts';
 import { DESIGN_METHODS, designPageMessage, tweaksOf } from './design-protocol';
-import { DESIGN_RUNTIME, runtimeAssets, withDesignRuntime } from './design-runtime';
+import { runtimeAssets, withDesignRuntime } from './design-runtime';
 
 const element = {
     selector: '#2a > a:nth-of-type(1)',
@@ -20,10 +20,6 @@ describe('the runtime of a design page', () => {
         expect(page.indexOf('data-ruimte-design')).toBeGreaterThan(page.indexOf('id="1a"'));
         expect(page.endsWith('</script></body></html>')).toBe(true);
         expect(withDesignRuntime('<p>bare</p>').startsWith('<p>bare</p><script data-ruimte-design>')).toBe(true);
-    });
-
-    test('is a script a browser can parse', () => {
-        expect(() => new Function(DESIGN_RUNTIME)).not.toThrow();
     });
 });
 

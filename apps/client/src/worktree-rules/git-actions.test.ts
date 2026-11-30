@@ -1,18 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { GitFile, GitStatus } from '@ruimte/contracts';
-import {
-    actionTitle,
-    amendTarget,
-    commitTargets,
-    manySummary,
-    phaseLabel,
-    popStashStep,
-    pushable,
-    pushAllButton,
-    pushButton,
-    pushEntries,
-    splitMessage
-} from './git-actions';
+import { amendTarget, commitTargets, manySummary, popStashStep, pushable, pushAllButton, pushButton, pushEntries, splitMessage } from './git-actions';
 
 function status(patch: Partial<GitStatus> = {}): GitStatus {
     return {
@@ -37,37 +25,22 @@ function checkout(label: string, patch: Partial<GitStatus> | null): { path: stri
 }
 
 describe('pushing a folder of repositories', () => {
-    test('every repository says for itself what a push would do', () => {
-        const entries = pushEntries([checkout('one', { ahead: 2 }), checkout('two', { upstream: null }), checkout('three', {})]);
-        expect(entries.map((entry) => [entry.label, entry.button.kind, entry.button.disabled, entry.ahead])).toEqual([
-            ['one', 'push', false, 2],
-            ['two', 'publish', false, 0],
-            ['three', 'push', true, 0]
+    test('"push all" runs only the ones that would move, and leaves a branch without an upstream to its own row', () => {
+        const entries = pushEntries([
+            checkout('one', { ahead: 1 }),
+            checkout('two', {}),
+            checkout('local', { upstream: null }),
+            checkout('three', { ahead: 4 })
         ]);
-    });
-
-    test('a repository whose status is not in yet is nothing to push', () => {
-        expect(pushable(pushEntries([checkout('one', null)]))).toEqual([]);
-    });
-
-    test('"push all" runs only the ones that would move', () => {
-        const entries = pushEntries([checkout('one', { ahead: 1 }), checkout('two', {}), checkout('three', { ahead: 4 })]);
         expect(pushable(entries).map((entry) => entry.label)).toEqual(['one', 'three']);
-    });
+        expect(pushAllButton(entries).reason).toBe('Push 2 repositories');
 
-    test('"push all" leaves a branch without an upstream to its own row', () => {
-        const entries = pushEntries([checkout('one', { ahead: 1 }), checkout('local', { upstream: null })]);
-        expect(pushable(entries).map((entry) => entry.label)).toEqual(['one']);
-        expect(pushAllButton(entries).reason).toBe('Push 1 repository');
-
-        const unpublished = pushEntries([checkout('local', { upstream: null }), checkout('two', {})]);
+        const unpublished = pushEntries([checkout('local', { upstream: null }), checkout('two', {}), checkout('pending', null)]);
         expect(pushAllButton(unpublished)).toMatchObject({ disabled: true, reason: 'Nothing to push' });
     });
 
     test('the summary counts what went well, and names what did not', () => {
-        expect(manySummary(1, [])).toBe('Done in 1 repository');
         expect(manySummary(3, [])).toBe('Done in 3 repositories');
-        expect(manySummary(1, ['two'])).toBe('1 repository failed: two');
         expect(manySummary(0, ['two', 'three'])).toBe('2 repositories failed: two, three');
     });
 });
@@ -94,11 +67,8 @@ describe('where a commit lands', () => {
         expect(stageAll).toBe(true);
     });
 
-    test('two repositories with nothing staged have no commit to make yet', () => {
+    test('two repositories with nothing staged, or nothing changed anywhere, have no commit to make yet', () => {
         expect(commitTargets([repo('one', ['unstaged']), repo('two', ['untracked'])]).targets).toEqual([]);
-    });
-
-    test('a folder with nothing changed anywhere has none either', () => {
         expect(commitTargets([repo('one', [])]).targets).toEqual([]);
         expect(commitTargets([{ path: '/work/one', label: 'one', status: null }]).targets).toEqual([]);
     });
@@ -109,20 +79,13 @@ describe('which commit an amend rewrites', () => {
         expect(amendTarget([repo('one', ['unstaged']), repo('two', ['staged'])])?.label).toBe('two');
     });
 
-    test('none when two repositories have something staged', () => {
-        expect(amendTarget([repo('one', ['staged']), repo('two', ['staged'])])).toBeNull();
-    });
-
     test('the only repository of the folder with nothing staged, to reword its last commit', () => {
-        expect(amendTarget([repo('one', [])])?.label).toBe('one');
         expect(amendTarget([repo('one', ['unstaged'])])?.label).toBe('one');
     });
 
-    test('none when nothing is staged in a folder of several repositories', () => {
+    test('none when two have something staged, when several have nothing staged, or when the status has not come in', () => {
+        expect(amendTarget([repo('one', ['staged']), repo('two', ['staged'])])).toBeNull();
         expect(amendTarget([repo('one', ['unstaged']), repo('two', [])])).toBeNull();
-    });
-
-    test('none for a folder whose status has not come in', () => {
         expect(amendTarget([{ path: '/work/one', label: 'one', status: null }])).toBeNull();
     });
 });
@@ -151,14 +114,6 @@ describe('the push button', () => {
         expect(pushButton(status({ detached: true, branch: null, ahead: 2 })).disabled).toBe(true);
         expect(pushButton(status({ repo: false })).disabled).toBe(true);
         expect(pushButton(null).disabled).toBe(true);
-    });
-});
-
-describe('what a toast says', () => {
-    test('every phase and every kind has words of its own', () => {
-        expect(phaseLabel('push')).toBe('Pushing');
-        expect(phaseLabel('failed')).toBe('That did not work');
-        expect(actionTitle('commit-push')).toBe('Committing and pushing');
     });
 });
 

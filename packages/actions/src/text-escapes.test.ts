@@ -17,9 +17,6 @@ describe('unescapeText', () => {
         expect(unescapeText('\\d+\\s')).toBe('\\d+\\s');
         expect(unescapeText('C:\\Users')).toBe('C:\\Users');
         expect(unescapeText('ends with \\')).toBe('ends with \\');
-    });
-
-    test('a real newline passes through', () => {
         expect(unescapeText('a\nb')).toBe('a\nb');
     });
 });

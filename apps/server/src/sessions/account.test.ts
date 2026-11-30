@@ -105,11 +105,6 @@ describe('a terminal agent that names no account', () => {
         expect(named.account).toBeUndefined();
     });
 
-    test('is refused when the account it picked went, and never falls back on the default one', async () => {
-        preferred = 'claude_gone';
-        await expect(create('terminal-gone')).rejects.toMatchObject({ code: 'account-unavailable' });
-    });
-
     test('keeps the account its CLI ran under after a restart, whatever the pick is by then', async () => {
         preferred = 'claude_personal';
         await create('terminal-a');

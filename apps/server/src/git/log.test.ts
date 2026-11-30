@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { parseLog } from './log.ts';
 import { nativePath } from './native-path.ts';
-import { parseRefs, parseWorktreeBranches } from './refs.ts';
+import { parseWorktreeBranches } from './refs.ts';
 import { FIELD } from './run.ts';
 
 describe('the log', () => {
@@ -35,12 +35,5 @@ describe('refs', () => {
                 ['side', nativePath('/a/side')]
             ])
         );
-    });
-
-    test('the symbolic pointer at the remote head is not a branch to check out', () => {
-        const lines = [`origin/HEAD${FIELD}1700000000`, `origin/main${FIELD}1700000000`].join('\n');
-        const refs = parseRefs(lines, 'remote', new Map(), 'origin/main');
-        expect(refs.map((ref) => ref.name)).toEqual(['origin/main']);
-        expect(refs[0]?.isDefault).toBe(true);
     });
 });

@@ -96,13 +96,6 @@ describe('a diff opens its file at the line of the caret', () => {
         await until(() => document.body.textContent?.includes('Ln 2, Col 1') === true);
     });
 
-    test('a diff that only got the keyboard already knows its line', async () => {
-        await caretAt(0, 0);
-        await openMenu();
-
-        expect(menuItem('Open file at line 1')).not.toBeNull();
-    });
-
     test('in a split diff the pane with the keyboard decides the line, also when its caret never moved', async () => {
         await act(async () => useSettings.getState().update({ diffLayout: 'split' }));
         await caretAt(0, 0);

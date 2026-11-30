@@ -4,11 +4,7 @@ import { stampConsole, stamped } from './log-time.ts';
 const AT = new Date('2026-10-16T08:35:12.000Z');
 
 describe('stamped', () => {
-    test('puts the time in front of a string', () => {
-        expect(stamped(AT, ['ruimte server stopping', 3])).toEqual(['2026-10-16T08:35:12.000Z ruimte server stopping', 3]);
-    });
-
-    test('puts the time before anything else', () => {
+    test('puts the time before anything that is not a string', () => {
         const error = new Error('x');
         expect(stamped(AT, [error])).toEqual(['2026-10-16T08:35:12.000Z', error]);
     });

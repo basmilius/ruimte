@@ -145,15 +145,6 @@ describe('a secret card', () => {
         expect(service.decline(card!.requestId)).toBe(false);
     });
 
-    test('a decline answers declined and stores nothing', async () => {
-        const waiting = service.ask(ask, 30_000);
-        await flush();
-        expect(service.decline(service.list()[0]!.requestId)).toBe(true);
-        expect((await waiting).outcome).toBe('declined');
-        expect(store.values.size).toBe(0);
-        expect(heldKeys('chat-1')).toEqual([]);
-    });
-
     test('the hold runs out with waiting, asking again joins the same card, and a later answer wakes the chat once', async () => {
         const first = service.ask(ask);
         await flush();

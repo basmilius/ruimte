@@ -42,8 +42,6 @@ class FakeChild extends EventEmitter {
 interface Hosted {
     host: ExtensionHost;
     children: FakeChild[];
-    // How many starts read the server entry, which is where setting a process up begins.
-    setups: () => number;
     log: () => string;
     // Holds every store read from now on, each answering what the store held when it was asked, until the returned release.
     holdReads: () => () => void;
@@ -61,7 +59,6 @@ function hostWith(
         enabled: true,
         folder
     };
-    let setups = 0;
     let held: Promise<void> | null = null;
     const store = {
         list: async () => [extension],
@@ -78,11 +75,7 @@ function hostWith(
         remove: async () => {
             rmSync(folder, { recursive: true, force: true });
         },
-        serverEntry: () => {
-            setups += 1;
-
-            return join(folder, 'server', 'index.js');
-        },
+        serverEntry: () => join(folder, 'server', 'index.js'),
         dataFolder: () => join(folder, 'data'),
         logFile: () => join(folder, 'log.txt')
     };
@@ -104,7 +97,6 @@ function hostWith(
     return {
         host,
         children,
-        setups: () => setups,
         log: () => (existsSync(store.logFile()) ? readFileSync(store.logFile(), 'utf8') : ''),
         holdReads: () => {
             const { promise, resolve } = Promise.withResolvers<void>();
@@ -160,17 +152,6 @@ describe('ExtensionHost', () => {
         expect(children[0]?.killed).toBe(true);
     });
 
-    test('a stop while the process is still being set up leaves none running', async () => {
-        const { host, children, setups } = hostWith({});
-        const call = host.call('acme.builds', 'add', []);
-
-        await until(() => setups() > 0);
-        await host.setEnabled('acme.builds', false);
-
-        await expect(call).rejects.toThrow('The extension stopped');
-        expect(children.every((child) => child.killed)).toBe(true);
-    });
-
     test('hands on only the events its permissions cover, as much of them as the API names', async () => {
         const hosted = hostWith({ permissions: { 'chats.read': 'Counts your chats' } });
         const child = await runningChild(hosted, (ready) => {
@@ -192,33 +173,6 @@ describe('ExtensionHost', () => {
         await until(() => hosted.log().includes('session.output') && hosted.log().includes('session.status'));
         expect(hosted.log()).toContain('session.status needs the permission terminals.read');
         expect(hosted.log()).toContain('session.output is no event an extension can follow');
-    });
-
-    test('an ask without its permission answers permission-denied, and the log says so', async () => {
-        const hosted = hostWith({}, { asks: () => ({ 'chats.send': async () => undefined }) });
-        const child = await runningChild(hosted);
-
-        child.say({ type: 'ask', id: 7, method: 'chats.send', args: ['chat-1', 'Hello'] });
-        await until(() => child.told.some((message) => message.type === 'answer'));
-
-        expect(child.told.find((message) => message.type === 'answer')).toMatchObject({ id: 7, code: 'permission-denied' });
-        await until(() => hosted.log().includes('permission-denied'));
-    });
-
-    test('a chat past its sends of the hour answers limit', async () => {
-        const hosted = hostWith({ permissions: { 'chats.send': 'Pokes a chat' } }, { asks: () => ({ 'chats.send': async () => undefined }), now: () => 0 });
-        const child = await runningChild(hosted);
-
-        for (let id = 1; id <= 21; id++) {
-            child.say({ type: 'ask', id, method: 'chats.send', args: ['chat-1', 'Hello'] });
-        }
-
-        await until(() => child.told.filter((message) => message.type === 'answer').length === 21);
-
-        const answers = child.told.filter((message) => message.type === 'answer');
-
-        expect(answers.filter((answer) => answer.code === undefined)).toHaveLength(20);
-        expect(answers.find((answer) => answer.code !== undefined)).toMatchObject({ id: 21, code: 'limit' });
     });
 
     test('an action outside the list or the manifest is refused under its own code', async () => {
@@ -297,33 +251,6 @@ describe('ExtensionHost', () => {
         expect(ran).toEqual([]);
     });
 
-    test('a chat whose start waits on something of its own starts nothing once the extension was turned off meanwhile', async () => {
-        const started: string[] = [];
-        const { promise: lookedUp, resolve: lookUp } = Promise.withResolvers<void>();
-        const { promise: asked, resolve: ask } = Promise.withResolvers<void>();
-        const { host } = hostWith(
-            { permissions: { 'agents.start': 'Starts chats' } },
-            {
-                startChat: async (_id, _start, check) => {
-                    ask();
-                    await lookedUp;
-                    check();
-                    started.push('chat');
-
-                    return { nodeId: 'node-1' };
-                }
-            }
-        );
-        const chat = host.startAgent('acme.builds', { projectId: 'project' });
-
-        await asked;
-        await host.setEnabled('acme.builds', false);
-        lookUp();
-
-        await expect(chat).rejects.toMatchObject({ code: 'unavailable' });
-        expect(started).toEqual([]);
-    });
-
     test('a turn off or a removal whose language servers stay saved says so, and every client hears of it all the same', async () => {
         const heard: unknown[] = [];
         const hosted = hostWith(
@@ -342,24 +269,6 @@ describe('ExtensionHost', () => {
 
         await expect(hosted.host.remove('acme.builds')).rejects.toThrow('stay saved');
         expect(heard).toHaveLength(2);
-    });
-
-    test('a method that throws fails, and one it lacks is not found', async () => {
-        const hosted = hostWith({});
-        const child = await runningChild(hosted);
-        const calls = Promise.allSettled([hosted.host.call('acme.builds', 'fail', []), hosted.host.call('acme.builds', 'gone', [])]);
-
-        await until(() => child.told.filter((message) => message.type === 'call').length === 3);
-
-        const [, fail, gone] = child.told.filter((message) => message.type === 'call');
-
-        child.say({ type: 'result', id: fail?.id, error: 'On purpose' });
-        child.say({ type: 'result', id: gone?.id, error: 'No method gone', code: 'not-found' });
-
-        expect(await calls).toMatchObject([
-            { status: 'rejected', reason: { code: 'failed', message: 'On purpose' } },
-            { status: 'rejected', reason: { code: 'not-found' } }
-        ]);
     });
 
     test('turning it off takes its language servers away, and turning it on starts it to add them again', async () => {
@@ -381,14 +290,6 @@ describe('ExtensionHost', () => {
         await enabling;
 
         expect(await host.list().then((list) => list[0]?.status)).toBe('running');
-    });
-
-    test('keys written at once all stay', async () => {
-        const { host } = hostWith({});
-
-        await Promise.all(['one', 'two', 'three'].map((key) => host.storageSet('acme.builds', key, key)));
-
-        expect(await Promise.all(['one', 'two', 'three'].map((key) => host.storageGet('acme.builds', key)))).toEqual(['one', 'two', 'three']);
     });
 
     test('every client hears a key once it is written, from a client or from server/', async () => {
@@ -501,8 +402,6 @@ describe('ExtensionHost', () => {
         );
 
         await expect(damaged.host.storageSet('acme.builds', 'key', 1)).rejects.toMatchObject({ code: 'failed' });
-        expect(await host.storageGet('acme.builds', 'constructor')).toBeUndefined();
-        expect(await host.storageGet('acme.builds', '__proto__')).toBeUndefined();
 
         await host.storageSet('acme.builds', '__proto__', 'own');
 

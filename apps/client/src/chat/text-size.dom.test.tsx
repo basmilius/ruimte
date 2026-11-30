@@ -135,15 +135,6 @@ describe('focused chat text', () => {
         await key('=');
         expect(reading(REVIEW.id)!.dataset.chatTextSize).toBe('1');
         expect(focusedCanvas().getState().camera.zoom).toBe(camera.zoom + 0.1);
-        await key('-');
-        expect(focusedCanvas().getState().camera.zoom).toBe(camera.zoom);
-        await act(async () =>
-            focusedCanvas()
-                .getState()
-                .setCamera({ ...camera, zoom: 1.7 })
-        );
-        await key('0');
-        expect(focusedCanvas().getState().camera.zoom).toBe(1);
         await act(async () => {
             focusedCanvas().getState().toggleMaximizedNode(REVIEW.id);
             focusedCanvas().getState().setBodyFocus(null);

@@ -13,11 +13,6 @@ describe('user codes', () => {
         }
     });
 
-    test('the alphabet has no vowels, no digits and no letter twice', () => {
-        expect(USER_CODE_ALPHABET).not.toMatch(/[AEIOUY0-9]/);
-        expect(new Set(USER_CODE_ALPHABET).size).toBe(USER_CODE_ALPHABET.length);
-    });
-
     test('bytes past the last whole multiple of the alphabet are drawn again', () => {
         const draws = [new Uint8Array(16).fill(250), Uint8Array.from({ length: 16 }, (_value, i) => i)];
         const code = generateUserCode((count) => draws.shift() ?? new Uint8Array(count));

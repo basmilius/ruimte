@@ -31,17 +31,14 @@ function fakeTransport(refusal?: string): { transport: Transport; calls: Call[] 
 }
 
 describe('the files a workspace edit creates', () => {
-    test('are made through the machine with their text', async () => {
+    test('are made through the machine with their text, or say why the machine did not make them', async () => {
         const { transport, calls } = fakeTransport();
         expect(await draftFiles('local', transport, 'p1').create!('/work/src/UserInterface.php', '<?php\n')).toBeNull();
         expect(calls).toEqual([
             { type: 'fs.create', payload: { path: '/work/src/UserInterface.php', kind: 'file', text: '<?php\n', projectId: 'p1', edits: false } }
         ]);
-    });
-
-    test('say why the machine did not make them', async () => {
-        const { transport } = fakeTransport('That path is already there');
-        expect(await draftFiles('local', transport, 'p1').create!('/work/src/User.php', '')).toBe('That path is already there');
+        const refused = fakeTransport('That path is already there');
+        expect(await draftFiles('local', refused.transport, 'p1').create!('/work/src/User.php', '')).toBe('That path is already there');
     });
 });
 
@@ -104,15 +101,12 @@ describe('overwriting', () => {
 });
 
 describe('the files a workspace edit deletes', () => {
-    test('are deleted through the machine', async () => {
+    test('are deleted through the machine, or say why the machine did not delete them', async () => {
         const { transport, calls } = fakeTransport();
         expect(await draftFiles('local', transport, 'p1').delete!('/work/src/Old.php', { recursive: false })).toBeNull();
         expect(calls).toEqual([{ type: 'fs.delete', payload: { path: '/work/src/Old.php', projectId: 'p1', edits: false } }]);
-    });
-
-    test('say why the machine did not delete them', async () => {
-        const { transport } = fakeTransport('That path is not there');
-        expect(await draftFiles('local', transport, 'p1').delete!('/work/src/Old.php', { recursive: true })).toBe('That path is not there');
+        const refused = fakeTransport('That path is not there');
+        expect(await draftFiles('local', refused.transport, 'p1').delete!('/work/src/Old.php', { recursive: true })).toBe('That path is not there');
     });
 
     test('lose their unsaved draft', async () => {
@@ -142,22 +136,13 @@ describe('unsaved work under a path', () => {
 });
 
 describe('what is at a path', () => {
-    test('is a folder when the machine lists it', async () => {
+    test('is a folder when the machine lists it, and nothing when the machine refuses both a read and a listing', async () => {
         const { transport, calls } = fakeTransport();
         expect(await draftFiles('local', transport, 'p1').isFolder!('/work/src')).toBe(true);
         expect(calls[0]).toEqual({ type: 'fs.list', payload: { path: '/work/src', depth: 1 } });
-    });
-
-    test('is nothing when the machine refuses both a read and a listing', async () => {
-        const { transport } = fakeTransport('That file is not there');
-        const files = draftFiles('local', transport, 'p1');
-        expect(await files.isFolder!('/work/x')).toBe(false);
-        expect(await files.exists!('/work/x')).toBe(false);
-    });
-
-    test('exists when the machine reads it', async () => {
-        const { transport } = fakeTransport();
-        expect(await draftFiles('local', transport, 'p1').exists!('/work/a.php')).toBe(true);
+        const refused = draftFiles('local', fakeTransport('That file is not there').transport, 'p1');
+        expect(await refused.isFolder!('/work/x')).toBe(false);
+        expect(await refused.exists!('/work/x')).toBe(false);
     });
 });
 

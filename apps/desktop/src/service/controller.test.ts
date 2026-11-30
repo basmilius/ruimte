@@ -192,7 +192,6 @@ describe('the port as its health tells it', () => {
 
 describe('start', () => {
     test.each([
-        ['matching ids and versions', EXPECTED, EXPECTED],
         ['matching ids with different versions', { version: '9.9.9', build: 'new' }, EXPECTED],
         ['matching versions without an expected id', EXPECTED, { version: '0.1.0', build: null }],
         ['matching versions without either id', { version: '0.1.0', build: null }, { version: '0.1.0', build: null }]
@@ -252,11 +251,9 @@ describe('start', () => {
     });
 
     test.each([
-        ['an older stamped build', { version: '0.0.9', build: 'old' }, EXPECTED],
         ['a different id with the same version', { version: '0.1.0', build: 'old' }, EXPECTED],
         ['an unstamped build with the same version', { version: '0.1.0', build: null }, EXPECTED],
-        ['a different version without either id', { version: '0.0.9', build: null }, { version: '0.1.0', build: null }],
-        ['a different version without an expected id', { version: '0.0.9', build: 'old' }, { version: '0.1.0', build: null }]
+        ['a different version without either id', { version: '0.0.9', build: null }, { version: '0.1.0', build: null }]
     ] as const)('restarts %s onto the binary in the bundle', async (_label, running, expected) => {
         const { controller, fake, events, deps } = setup({ fake: fakeManager({ installed: true, running }) });
         deps.expected = expected;
@@ -267,18 +264,14 @@ describe('start', () => {
         expect(controller.state()).toMatchObject({ owner: 'service', failure: null, pendingRestart: null });
     });
 
-    test.each([
-        ['a terminal', { terminals: 1, agents: 0 }],
-        ['agents', { terminals: 0, agents: 2 }],
-        ['both', { terminals: 2, agents: 1 }]
-    ] as const)('an older build running %s is attached to and the restart is left to the person', async (_label, work) => {
+    test('an older build running work is attached to and the restart is left to the person', async () => {
         const old = { version: '0.0.9', build: 'old' };
-        const { controller, fake, events } = setup({ fake: fakeManager({ installed: true, running: old }), work });
+        const { controller, fake, events } = setup({ fake: fakeManager({ installed: true, running: old }), work: { terminals: 2, agents: 1 } });
         await controller.start();
         expect(fake.calls).toEqual([]);
         expect(events).toEqual([]);
         expect(fake.service.running).toEqual(old);
-        expect(controller.state()).toMatchObject({ owner: 'service', pendingRestart: { work: work.terminals + work.agents, answered: false } });
+        expect(controller.state()).toMatchObject({ owner: 'service', pendingRestart: { work: 3, answered: false } });
     });
 
     test('an older build that cannot say what runs is asked about too', async () => {
@@ -365,16 +358,11 @@ describe('start', () => {
         expect(controller.state().owner).toBe('service');
     });
 
-    test('a service that refuses to start leaves the app on its own daemon, with the reason', async () => {
-        const { controller, events } = setup({ fake: fakeManager({ refuseStart: 'Bootstrap failed: 5' }) });
-        await controller.start();
-        expect(events).toEqual(['spawn']);
-        expect(controller.state()).toMatchObject({ owner: 'app', failure: 'Bootstrap failed: 5', keepRunning: true });
-    });
-
-    test('a service that refuses to start is reported once, and a service that starts is not', async () => {
+    test('a service that refuses to start leaves the app on its own daemon, with the reason reported once, and a service that starts is not', async () => {
         const refused = setup({ fake: fakeManager({ refuseStart: 'Bootstrap failed: 5' }) });
         await refused.controller.start();
+        expect(refused.events).toEqual(['spawn']);
+        expect(refused.controller.state()).toMatchObject({ owner: 'app', failure: 'Bootstrap failed: 5', keepRunning: true });
         expect(refused.reports).toEqual([{ kind: 'service-fallback', step: 'start', reason: 'Bootstrap failed: 5' }]);
         const started = setup({});
         await started.controller.start();
@@ -437,11 +425,8 @@ describe('start', () => {
         expect(controller.state()).toMatchObject({ owner: 'service', failure: null });
     });
 
-    test.each([
-        ['the expected stamped build', EXPECTED],
-        ['an older stamped build', { version: '0.0.9', build: 'old' }]
-    ] as const)('without service support %s is used and never killed', async (_label, answering) => {
-        const { controller, events, fake } = setup({ support: 'dev', answering });
+    test('without service support even an older build is used and never killed', async () => {
+        const { controller, events, fake } = setup({ support: 'dev', answering: { version: '0.0.9', build: 'old' } });
         await controller.start();
         expect(controller.state().owner).toBe('external');
         expect(controller.survivesQuit(true)).toBe(true);
@@ -535,40 +520,31 @@ describe('a service the command line installed', () => {
 });
 
 describe('a service of another installation', () => {
+    // Which definitions count as another installation is `serviceOwnership`'s, in ownership.test.ts.
     const OTHER_HOME = definitionOf({ ruimteHome: '/Users/bas/.ruimte-other' });
-    const FOREIGN: [string, string][] = [
-        ['the app with another home', OTHER_HOME],
-        ['the command line with another home', definitionOf({ program: '/another/home/bin/ruimte', ruimteHome: '/another/home' })],
-        [
-            'a definition that names no home',
-            '<?xml version="1.0"?><plist version="1.0"><dict><key>Label</key><string>app.ruimte.daemon</string><key>ProgramArguments</key><array><string>/Applications/Ruimte.app/Contents/Resources/bin/ruimte</string></array></dict></plist>'
-        ]
-    ];
 
-    for (const [name, definition] of FOREIGN) {
-        test(`${name} is used as it runs and never written, started, stopped or removed`, async () => {
-            const { controller, fake, events } = setup({ fake: fakeManager({ onDisk: definition, running: EXPECTED }) });
-            await controller.start();
-            expect(controller.state()).toMatchObject({ owner: 'external', keepRunning: false, commandLineService: false });
-            expect(controller.state().failure).toContain(fake.manager.path);
-            expect(controller.setKeepRunning(true).keepRunning).toBe(false);
-            controller.setKeepRunning(false);
-            expect(controller.survivesQuit(true)).toBe(true);
-            controller.quit(true);
-            expect(fake.calls).toEqual([]);
-            expect(fake.service.definition).toBe(definition);
-            expect(events).toEqual([]);
-        });
+    test('is used as it runs and never written, started, stopped or removed', async () => {
+        const { controller, fake, events } = setup({ fake: fakeManager({ onDisk: OTHER_HOME, running: EXPECTED }) });
+        await controller.start();
+        expect(controller.state()).toMatchObject({ owner: 'external', keepRunning: false, commandLineService: false });
+        expect(controller.state().failure).toContain(fake.manager.path);
+        expect(controller.setKeepRunning(true).keepRunning).toBe(false);
+        controller.setKeepRunning(false);
+        expect(controller.survivesQuit(true)).toBe(true);
+        controller.quit(true);
+        expect(fake.calls).toEqual([]);
+        expect(fake.service.definition).toBe(OTHER_HOME);
+        expect(events).toEqual([]);
+    });
 
-        test(`${name} that is not running leaves the app on its own daemon, with the switch off`, async () => {
-            const { controller, fake, events } = setup({ keepRunning: false, fake: fakeManager({ onDisk: definition }) });
-            await controller.start();
-            controller.quit(false);
-            expect(events).toEqual(['spawn', 'kill']);
-            expect(fake.calls).toEqual([]);
-            expect(fake.service.definition).toBe(definition);
-        });
-    }
+    test('that is not running leaves the app on its own daemon, with the switch off', async () => {
+        const { controller, fake, events } = setup({ keepRunning: false, fake: fakeManager({ onDisk: OTHER_HOME }) });
+        await controller.start();
+        controller.quit(false);
+        expect(events).toEqual(['spawn', 'kill']);
+        expect(fake.calls).toEqual([]);
+        expect(fake.service.definition).toBe(OTHER_HOME);
+    });
 
     test('that takes the place of the app\'s own before "Restart now" is not restarted', async () => {
         const { controller, fake } = setup({
@@ -620,22 +596,8 @@ describe("the app's own daemon", () => {
         expect(clock.timers[0]!.at - clock.now).toBe(1000);
     });
 
-    test('is given up on after five ends in a row, which the windows hear too', async () => {
-        const { controller, events, clock, published, crash, advance } = setup({ support: 'dev' });
-        await controller.start();
-        for (let i = 0; i < 5; i++) {
-            crash();
-            await advance(clock.timers[0]!.at - clock.now);
-        }
-        crash();
-        expect(clock.timers).toEqual([]);
-        expect(events.filter((event) => event === 'spawn')).toHaveLength(6);
-        expect(controller.state().crash).toEqual({ total: 6, restarting: false });
-        expect(published.at(-1)?.crash).toEqual({ total: 6, restarting: false });
-    });
-
-    test('is reported once it is given up on, and not for the ends before', async () => {
-        const { controller, clock, crash, advance, reports } = setup({ support: 'dev' });
+    test('is given up on after five ends in a row, which the windows hear and which is reported once, not for the ends before', async () => {
+        const { controller, events, clock, published, crash, advance, reports } = setup({ support: 'dev' });
         await controller.start();
         for (let i = 0; i < 5; i++) {
             crash();
@@ -643,6 +605,10 @@ describe("the app's own daemon", () => {
         }
         expect(reports).toEqual([]);
         crash();
+        expect(clock.timers).toEqual([]);
+        expect(events.filter((event) => event === 'spawn')).toHaveLength(6);
+        expect(controller.state().crash).toEqual({ total: 6, restarting: false });
+        expect(published.at(-1)?.crash).toEqual({ total: 6, restarting: false });
         expect(reports).toEqual([{ kind: 'daemon-gave-up', ends: 6 }]);
     });
 
@@ -668,17 +634,12 @@ describe('the dev app', () => {
         expect(controller.state()).toMatchObject({ support: 'dev', keepRunning: false, owner: 'app' });
     });
 
-    test('an unpackaged app has no service support, on every platform', () => {
+    test('support per platform, and none for an unpackaged app on any of them', () => {
         for (const platform of ['darwin', 'linux', 'win32'] as const) {
             expect(serviceSupport({ packaged: false, platform, appImage: undefined })).toBe('dev');
+            expect(serviceSupport({ packaged: true, platform, appImage: undefined })).toBe('supported');
         }
-    });
-
-    test('support per packaged platform', () => {
-        expect(serviceSupport({ packaged: true, platform: 'darwin', appImage: undefined })).toBe('supported');
-        expect(serviceSupport({ packaged: true, platform: 'linux', appImage: undefined })).toBe('supported');
         expect(serviceSupport({ packaged: true, platform: 'linux', appImage: '/home/bas/Ruimte.AppImage' })).toBe('appimage');
-        expect(serviceSupport({ packaged: true, platform: 'win32', appImage: undefined })).toBe('supported');
     });
 });
 
@@ -801,19 +762,6 @@ describe('keepRunningSetting', () => {
         expect(setting.read()).toBe(true);
         setting.write(false);
         expect(setting.read()).toBe(false);
-    });
-
-    test('a fresh profile starts a background service that survives quitting without changing the setting', async () => {
-        dir = mkdtempSync(join(tmpdir(), 'ruimte-service-'));
-        const setting = keepRunningSetting(join(dir, 'background-service.json'), 'supported');
-        const { controller, fake, events } = setup({ setting });
-        await controller.start();
-        expect(controller.state()).toMatchObject({ keepRunning: true, owner: 'service' });
-        expect(controller.survivesQuit(false)).toBe(true);
-        controller.quit(false);
-        expect(fake.calls).toEqual(['install', 'start']);
-        expect(fake.service.running).toEqual(EXPECTED);
-        expect(events).toEqual([]);
     });
 
     test('always off where there is no service', () => {

@@ -1,19 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import type { LanguageSqlChangedEvent, LanguageSqlState } from '@ruimte/contracts';
-import { createSqlBindings, snapshotOf } from './sql-bindings.ts';
+import { createSqlBindings } from './sql-bindings.ts';
 
 /* Lets every pending promise run, without a timer. */
 function drained(): Promise<void> {
     return new Promise((resolve) => setImmediate(resolve));
 }
-
-describe('the snapshot of a choice', () => {
-    test('is the one taken for that connection and database', () => {
-        const snapshot = { connectionId: 'wide', database: null, dialect: 'mysql', takenAt: '2026-10-07T09:00:00.000Z', tables: 2 };
-        expect(snapshotOf([snapshot], 'wide', null)).toBe(snapshot);
-        expect(snapshotOf([snapshot], 'wide', 'stats')).toBeNull();
-    });
-});
 
 describe('the SQL choices of the project on screen', () => {
     function machine(state: LanguageSqlState) {

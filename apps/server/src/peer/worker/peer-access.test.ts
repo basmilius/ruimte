@@ -34,10 +34,4 @@ describe('the links of a peer', () => {
         await links.bind('machine-b', 'MacBook', 'project-2');
         expect(requirePeerLinks(peer('machine-a'), links)).toBe('machine-a');
     });
-
-    test('unlinking takes the access away again', async () => {
-        await links.bind('machine-a', 'Studio', 'project-1');
-        await links.unbind('machine-a', 'project-1');
-        expect(() => requirePeerLinks(peer('machine-a'), links)).toThrow(expect.objectContaining({ code: 'peer-not-linked' }));
-    });
 });

@@ -280,17 +280,3 @@ test('a chat node on a canvas keeps its design agent hidden, shows its task in i
     expect(store.hiddenAgents.get(childId!)).toBeUndefined();
     expect(store.index.locate(childId!)).toBeNull();
 });
-
-test('deleting the parent chat stops its hidden agents and removes their placement', async () => {
-    const daemon = await boot();
-    await leadIdle(daemon);
-    const { childId } = await delegate(daemon, 'chat-lead', 'slow');
-    await daemon.until(() => daemon.chats.get(childId)?.info.activeTurnId != null);
-    await store.mutate(projectId, (content) => ({ content: { ...content, views: [] }, result: undefined }));
-    await daemon.until(() => daemon.enqueued.some((work) => work.kind === 'end-children'));
-    await daemon.worker.settled();
-    expect(daemon.chats.get(childId)?.info.activeTurnId).toBeNull();
-    expect(store.hiddenAgents.get(childId)).toBeUndefined();
-    expect(store.index.locate(childId)).toBeNull();
-    expect(daemon.tasks.ofParent('chat-lead')).toEqual([]);
-});

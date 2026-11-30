@@ -15,14 +15,7 @@ function keepTerminalSize(): void {
 }
 
 describe('the size a new node takes', () => {
-    test('is the one the machine keeps for its kind, and the built-in one of every other kind', () => {
-        expect(defaultNodeSize('terminal')).toEqual(NODE_SIZE.terminal);
-        keepTerminalSize();
-        expect(defaultNodeSize('terminal')).toEqual({ w: 800, h: 480 });
-        expect(defaultNodeSize('chat')).toEqual(NODE_SIZE.chat);
-    });
-
-    test('is what a node added to a canvas starts at, and a node already there keeps its own', () => {
+    test('is the one the machine keeps for its kind, and a node already there keeps its own', () => {
         const canvas = createCanvasStore();
         canvas.setState({ viewId: 'main' });
         const before = canvas.getState().addNode('terminal', { x: 0, y: 0 })!;
@@ -31,5 +24,6 @@ describe('the size a new node takes', () => {
         const { nodes } = canvas.getState();
         expect({ w: nodes[before]!.w, h: nodes[before]!.h }).toEqual(NODE_SIZE.terminal);
         expect({ w: nodes[after]!.w, h: nodes[after]!.h }).toEqual({ w: 800, h: 480 });
+        expect(defaultNodeSize('chat')).toEqual(NODE_SIZE.chat);
     });
 });

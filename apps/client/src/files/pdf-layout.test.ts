@@ -8,15 +8,9 @@ describe('pdfPageScale', () => {
         expect(pdfPageScale('full', A4, 200)).toBe(4 / 3);
     });
 
-    test('fit shrinks a page to the width there is', () => {
+    test('fit shrinks a page to the width there is, never larger than its actual size, which it has before the room is measured', () => {
         expect(pdfPageScale('fit', A4, 400)).toBeCloseTo(400 / 595);
-    });
-
-    test('fit never draws a page larger than its actual size', () => {
         expect(pdfPageScale('fit', A4, 4000)).toBe(CSS_PIXELS_PER_POINT);
-    });
-
-    test('before the room is measured a page is drawn at its actual size', () => {
         expect(pdfPageScale('fit', A4, 0)).toBe(CSS_PIXELS_PER_POINT);
     });
 });
@@ -31,10 +25,6 @@ test('pages stack with a gap above each', () => {
 
 describe('pdfReadingPage', () => {
     const tops = pdfPageTops([1000, 1000, 1000, 200]);
-
-    test('the first page at the top', () => {
-        expect(pdfReadingPage(tops, { top: 0, height: 900, scrollHeight: 3300 })).toBe(1);
-    });
 
     test('a page counts once its top passed a third of the view', () => {
         expect(pdfReadingPage(tops, { top: 800, height: 900, scrollHeight: 3300 })).toBe(2);

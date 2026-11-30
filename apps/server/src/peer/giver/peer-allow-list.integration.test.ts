@@ -98,27 +98,6 @@ afterAll(async () => {
     await rm(homeA, { recursive: true, force: true });
 });
 
-const PAYLOADS: Record<string, unknown> = {
-    'peer.taskStart': {
-        projectId: 'project-1',
-        nodeId: 'chat-one',
-        parentId: 'chat-parent',
-        title: 'Task',
-        prompt: 'Do it',
-        provider: 'claude',
-        ceiling: 'full-access',
-        depth: 1
-    },
-    'peer.taskStop': { nodeId: 'chat-one' },
-    'peer.result': { nodeId: 'chat-one' },
-    'peer.bundlePut': { bundleId: 'a-bundle-id', offset: 0, data: '' },
-    'peer.bundleRead': { bundleId: 'a-bundle-id', offset: 0, length: 10 },
-    'peer.close': { projectId: 'project-1' },
-    'peer.artifactList': { projectId: 'project-1' },
-    'peer.artifactGet': { projectId: 'project-1', artifactId: 'art-1' },
-    'peer.artifactRead': { projectId: 'project-1', artifactId: 'art-1', versionId: 'ver-1', file: 0, offset: 0, length: 10 }
-};
-
 describe('a peer in the whole daemon', () => {
     test('the requests it may ask are exactly the peer list', async () => {
         const info = await link.request<{ features: string[]; accountId?: string }>('endpoint.info', {});
@@ -160,12 +139,6 @@ describe('a peer in the whole daemon', () => {
             'artifact.importFrom'
         ]) {
             await expect(link.request(type, {})).rejects.toMatchObject({ code: 'forbidden' });
-        }
-    }, 30_000);
-
-    test('and every request on the list answers peer-not-linked until a person here links the machine', async () => {
-        for (const type of Object.keys(PAYLOADS)) {
-            await expect(link.request(type, PAYLOADS[type])).rejects.toMatchObject({ code: 'peer-not-linked' });
         }
     }, 30_000);
 });

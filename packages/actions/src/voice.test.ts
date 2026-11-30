@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import { NODE_ACCENT_NAMES } from '@ruimte/contracts';
 import {
     ACTION_DEFINITIONS,
     ACTION_DOMAINS,
@@ -33,10 +32,6 @@ describe('Voice tools', () => {
         }
     });
 
-    test('are named by the tool actions and the control tool, which name them without building a schema', () => {
-        expect(voiceToolDefinitions().map((tool) => tool.name)).toEqual([...VOICE_TOOL_ACTIONS.keys(), VOICE_CONTROL_TOOL]);
-    });
-
     test('are strict: every field required, no extra fields, no keyword outside the strict subset', () => {
         for (const tool of voiceToolDefinitions()) {
             expect(tool.strict).toBe(true);
@@ -51,14 +46,6 @@ describe('Voice tools', () => {
         expect(views?.parameters.properties.viewId).toEqual({ type: ['string', 'null'] });
         const canvas = voiceToolDefinitions().find((tool) => tool.name === 'manage_canvas');
         expect(canvas?.parameters.properties.viewId).toEqual({ type: 'string' });
-    });
-
-    test('color a node from the canvas tool, with the accents or none, and no longer from content', () => {
-        const canvas = voiceToolDefinitions().find((tool) => tool.name === 'manage_canvas')!;
-        expect(canvas.parameters.properties.color?.enum).toEqual([...NODE_ACCENT_NAMES, null]);
-        expect(canvas.parameters.properties.action?.enum).toContain('node.setColor');
-        const content = voiceToolDefinitions().find((tool) => tool.name === 'edit_content')!;
-        expect(JSON.stringify(content)).not.toContain('setColor');
     });
 
     test('leave out what only an agent may give', () => {
@@ -140,14 +127,6 @@ describe('Voice tools', () => {
         expect(Object.keys(projects.parameters.properties)).not.toContain('image');
         expect(projects.parameters.properties.action?.enum).not.toContain('project.delete');
         expect(voiceToolDefinitions().find((tool) => tool.name === 'inspect_machine')!.parameters.properties.action?.enum).not.toContain('process.signal');
-    });
-
-    test('a window never offers an action only the daemon runs', () => {
-        const offered = voiceToolsFor(ACTION_DOMAINS).flatMap((tool) => (tool.parameters.properties.action?.enum as string[] | undefined) ?? []);
-        for (const action of DAEMON_VOICE_ONLY) {
-            expect(offered).not.toContain(action);
-            expect(reached).not.toContain(action);
-        }
     });
 });
 

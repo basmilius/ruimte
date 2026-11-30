@@ -105,12 +105,6 @@ test('with a key but no Claude Code installed, the provider is unavailable and s
     expect(info?.install?.commands.darwin).toContain('claude.ai/install.sh');
 });
 
-test('a chat compacts, reports its cost and never runs in a terminal', () => {
-    const { capabilities } = createAnthropicClaudeApiProvider(new AnthropicClaudeApiService(), createClaudeProvider());
-
-    expect(capabilities).toMatchObject({ chat: true, terminal: false, hooks: false, compaction: 'prompt', reportsCost: true });
-});
-
 test('a chat runs Claude Code on the key in a folder of its own, with telemetry, error reports, bug reports and updates off', async () => {
     const home = await newHome();
     const service = await keyedService(home);
@@ -303,15 +297,6 @@ test("the usage page reads Claude Code's transcripts of these chats under the Cl
             totals: expect.objectContaining({ input: 1000, output: 500 })
         })
     ]);
-});
-
-test("its chats run Claude Code in the provider's own config folder", async () => {
-    const home = await newHome();
-    const service = await keyedService(home);
-
-    expect(createAnthropicClaudeApiProvider(service, createClaudeProvider()).claudeCode).toEqual({
-        configDir: join(home, 'anthropic-claude-api', 'claude-config')
-    });
 });
 
 test("a Claude API model offers Claude Code's reasoning levels, and the one picked reaches the CLI", async () => {

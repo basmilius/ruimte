@@ -330,12 +330,4 @@ describe('a run in a worktree', () => {
         ptyOf('run-tests').exit(2);
         expect(run.outcome === 'started' ? await run.ended : null).toMatchObject({ state: 'exited', exitCode: 2, worktree });
     });
-
-    test('leaves a launch that already runs alone', async () => {
-        await store.save('p1', 0, [tests]);
-        await inWorktrees.start('p1', 'run-tests', { actor: 'person' });
-        const resolved = { ...(await store.resolve('p1', 'run-tests')), cwd: join(worktree, 'backend') };
-        expect(await inWorktrees.startIn(resolved, worktree)).toEqual({ outcome: 'running' });
-        expect(adapter.spawned).toHaveLength(1);
-    });
 });

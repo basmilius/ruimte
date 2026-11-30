@@ -6,11 +6,8 @@ import { hasLocalMachine, isRealMachine, listedEndpoints, startScreenMachine } f
 const rows = [{ id: 'local' }, { id: 'studio' }, { id: 'attic' }];
 
 describe('the machine that served the page', () => {
-    test('is listed with the rest where it is a machine', () => {
-        expect(listedEndpoints(rows, true).map((row) => row.id)).toEqual(['local', 'studio', 'attic']);
-    });
-
     test('is left out of every list on the web client, the other rows keeping their order', () => {
+        expect(listedEndpoints(rows, true).map((row) => row.id)).toEqual(['local', 'studio', 'attic']);
         expect(listedEndpoints(rows, false).map((row) => row.id)).toEqual(['studio', 'attic']);
     });
 
@@ -21,15 +18,10 @@ describe('the machine that served the page', () => {
     });
 });
 
-describe('the start screen', () => {
-    test('keeps a link to this machine on the desktop, so its projects do not read as not connected', () => {
-        expect(startScreenMachine(rows, true)).toEqual({ id: 'local' });
-    });
-
-    test('keeps no link on the web client, and none to another machine', () => {
-        expect(startScreenMachine(rows, false)).toBeNull();
-        expect(startScreenMachine([{ id: 'studio' }], true)).toBeNull();
-    });
+test('the start screen keeps a link to this machine on the desktop only, and none to another machine', () => {
+    expect(startScreenMachine(rows, true)).toEqual({ id: 'local' });
+    expect(startScreenMachine(rows, false)).toBeNull();
+    expect(startScreenMachine([{ id: 'studio' }], true)).toBeNull();
 });
 
 describe('hasLocalMachine', () => {
@@ -39,16 +31,10 @@ describe('hasLocalMachine', () => {
         delete scope.window;
     });
 
-    test('is false without a desktop bridge', () => {
+    test('is false without a desktop bridge, true for a shell from before the mode, and follows the mode the shell names', () => {
         expect(hasLocalMachine()).toBe(false);
-    });
-
-    test('is true for a shell from before the mode, which ran a machine', () => {
         scope.window = { ruimteDesktop: { platform: 'darwin' } };
         expect(hasLocalMachine()).toBe(true);
-    });
-
-    test('follows the mode the shell names', () => {
         scope.window = { ruimteDesktop: { platform: 'darwin', machine: machineBridge('local') } };
         expect(hasLocalMachine()).toBe(true);
         scope.window = { ruimteDesktop: { platform: 'darwin', machine: machineBridge('none') } };

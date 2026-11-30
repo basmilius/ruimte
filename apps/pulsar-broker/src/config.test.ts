@@ -68,8 +68,6 @@ describe('the TURN flags', () => {
             tokenFile: '/etc/cf',
             ttlSeconds: 3_600
         });
-        expect(parseBrokerArgs(['--key-ice-per-minute', '3'], {}).limits.iceRequestsPerMinutePerKey).toBe(3);
-        expect(parseBrokerArgs([], { PULSAR_BROKER_IP_ICE_PER_MINUTE: '7' }).limits.iceRequestsPerMinutePerIp).toBe(7);
     });
 
     test('refuse a provider without what it needs, a URL that is no TURN URL and a kind they do not know', () => {

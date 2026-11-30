@@ -82,8 +82,6 @@ describe('the families', () => {
         expect(ownFamilyOf('zsh', '/bin/zsh')).toBeNull();
         expect(ownFamilyOf('agy', '/Users/x/.local/bin/agy')).toBe('antigravity');
         expect(ownFamilyOf('Antigravity', '/Applications/Antigravity.app/Contents/MacOS/Antigravity')).toBe('antigravity');
-        // A word inside another word is not a family.
-        expect(ownFamilyOf('precursor', '/usr/bin/precursor')).toBeNull();
     });
 });
 

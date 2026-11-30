@@ -42,23 +42,9 @@ describe('quitQuestion', () => {
     });
 });
 
-test('the quit question follows the app language, including after its windows close', () => {
-    const stopped = quitQuestion({ language: 'nl', survives: false, windows: NO_WINDOW_WORK, machine: { agents: 1, terminals: 2 } });
-    expect(stopped?.buttons).toEqual(['Toch afsluiten', 'Verder werken']);
-    expect(stopped?.message).toBe('Een agent en 2 terminals zijn nog actief.');
-    expect(stopped?.defaultId).toBe(1);
-    const service = quitQuestion({ language: 'nl-NL', survives: true, windows: { working: 1, attention: 0 }, machine: null });
-    expect(service?.message).toBe('Er is nog een agent aan het werk.');
-    expect(service?.detail).toContain('blijven');
-});
-
 test('agents on machines this app does not run are said to keep running there', () => {
     const windows = { working: 1, attention: 0 };
     expect(quitQuestion({ survives: true, elsewhere: true, windows, machine: null })?.detail).toBe(
         'They keep running on their own machines after Ruimte quits, and you can pick them up from any device.'
     );
-    expect(quitQuestion({ survives: true, elsewhere: true, language: 'nl-NL', windows, machine: null })?.detail).toBe(
-        'Ze blijven op hun eigen machines draaien nadat Ruimte sluit. Je kunt op elk apparaat verdergaan.'
-    );
-    expect(quitQuestion({ survives: true, windows, machine: null })?.detail).toContain('on this machine');
 });

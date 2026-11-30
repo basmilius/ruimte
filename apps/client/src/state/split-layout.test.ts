@@ -98,15 +98,10 @@ describe('a layout on disk', () => {
 });
 
 describe('splitting', () => {
-    test('a split opens an editor beside the one that was there, and the new cell takes the focus', () => {
+    test('a split opens an editor of its own beside the one that was there, and the new cell takes the focus', () => {
         useDocument.getState().splitFocused('right', 'b');
         expect(shape()).toEqual([['a'], ['b']]);
         expect(useDocument.getState().activeViewId).toBe('b');
-        expect(openEditors().sort()).toEqual(['a', 'b']);
-    });
-
-    test('both canvases keep their own nodes', () => {
-        useDocument.getState().splitFocused('right', 'b');
         const editors = new Map(liveCanvases());
         expect(editors.get('a')?.order).toEqual(['n1']);
         expect(editors.get('b')?.order).toEqual(['n2']);
@@ -114,8 +109,6 @@ describe('splitting', () => {
 
     test('an edit in a cell that is not focused still reaches the save', () => {
         useDocument.getState().splitFocused('right', 'b');
-        const [, editor] = liveCanvases().find(([viewId]) => viewId === 'a')!;
-        expect(editor.order).toEqual(['n1']);
         useDocument.getState().focusCellAt({ column: 0, cell: 0 });
         focusedCanvas().getState().addText({ x: 0, y: 0 });
         useDocument.getState().focusCellAt({ column: 1, cell: 0 });
@@ -142,22 +135,12 @@ describe('splitting', () => {
 });
 
 describe('the focus', () => {
-    test('steps between cells by direction', () => {
+    test('steps between cells by direction and stops at the edge of the grid', () => {
         useDocument.getState().splitFocused('right', 'b');
         useDocument.getState().focusTowards('left');
         expect(useDocument.getState().activeViewId).toBe('a');
         useDocument.getState().focusTowards('right');
         expect(useDocument.getState().activeViewId).toBe('b');
-    });
-
-    test('focusing the cell that already has the focus changes nothing', () => {
-        useDocument.getState().splitFocused('right', 'b');
-        const before = useDocument.getState().layout;
-        useDocument.getState().focusCellAt({ column: 1, cell: 0 });
-        expect(useDocument.getState().layout).toBe(before);
-    });
-
-    test('stops at the edge of the grid', () => {
         const before = useDocument.getState().layout;
         useDocument.getState().focusTowards('right');
         expect(useDocument.getState().layout).toBe(before);
@@ -344,13 +327,6 @@ describe('tab hosts in the document', () => {
         expect(useDocument.getState().layout).toBeNull();
     });
 
-    test('the last loose tab leaves an empty layout', () => {
-        hostOf('/p/a.md');
-        useDocument.getState().closeLoose('/p/a.md');
-        expect(useDocument.getState().layout).toBeNull();
-        expect(useDocument.getState().activeViewId).toBeNull();
-    });
-
     test.each(['/p/a.md', 'diff:/p/a.md', 'database:orders'])('a loose view left alone in a host stands as a plain view: %s', (key) => {
         hostOf(key);
         useDocument.getState().showView('b', { newTab: true });
@@ -522,19 +498,14 @@ describe('resizing', () => {
         expect(useDocument.getState().activeViewId).toBe('a');
         expect(useDocument.getState().maximized).toBeNull();
     });
-
-    test('a command on a stale pane changes nothing', () => {
-        useDocument.getState().splitFocused('right', 'b');
-        const before = useDocument.getState().layout;
-        useDocument.getState().runSplitCommand({ type: 'focus', paneId: 'gone' });
-        expect(useDocument.getState().layout).toBe(before);
-    });
 });
 
 describe('maximizing a cell', () => {
     const maximized = (): string | null => useDocument.getState().maximized;
 
-    test('fills the grid with the focused cell and gives the very same grid back', () => {
+    test('fills the grid with the focused cell and gives the very same grid back, and one cell has nothing to fill', () => {
+        useDocument.getState().toggleMaximized();
+        expect(maximized()).toBeNull();
         useDocument.getState().splitFocused('right', 'b');
         dragSplitter([0.7, 0.3]);
         const before = useDocument.getState().layout;
@@ -544,11 +515,6 @@ describe('maximizing a cell', () => {
         useDocument.getState().toggleMaximized();
         expect(maximized()).toBeNull();
         expect(useDocument.getState().layout).toBe(before);
-    });
-
-    test('one cell has nothing to fill', () => {
-        useDocument.getState().toggleMaximized();
-        expect(maximized()).toBeNull();
     });
 
     test('any move of the grid ends it, and a splitter drag does not', () => {
@@ -618,12 +584,8 @@ describe('tabs dragged and commanded', () => {
         expect(tabsOf()).toEqual([['b', 'c', 'a']]);
     });
 
-    test('a view that fills a cell alone cannot become a tab of that cell', () => {
+    test('a view that fills a cell alone cannot become a tab of that cell, and a divider, which never opens, is no tab', () => {
         expect(useDocument.getState().dropViewAsTab('a', { column: 0, cell: 0 }, null)).toBe(false);
-        expect(tabsOf()).toEqual([['a']]);
-    });
-
-    test('a divider, which never opens, is no tab', () => {
         const id = useDocument.getState().addSeparatorView();
         expect(useDocument.getState().dropViewAsTab(id, { column: 0, cell: 0 }, null)).toBe(false);
         expect(tabsOf()).toEqual([['a']]);

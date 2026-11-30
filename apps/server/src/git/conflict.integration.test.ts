@@ -55,31 +55,22 @@ afterEach(async () => {
 });
 
 describe('a merge that conflicts', () => {
-    test('is an outcome and not a failure', async () => {
+    test('is an outcome and not a failure, waits in the status, names both sides and hands back the three versions git holds', async () => {
         const result = await merge('other');
         expect(result.conflicts).toEqual(['file.txt']);
         expect(result.summary).toBe('1 file conflicts.');
         expect(await operationOf(repo)).toBe('merge');
-    });
 
-    test('shows up in the status as the operation that waits', async () => {
-        await merge('other');
         const status = await readStatus(repo);
         expect(status.operation).toBe('merge');
         expect(status.files.filter((file) => file.state === 'conflicted').map((file) => file.path)).toEqual(['file.txt']);
-    });
 
-    test('names both sides the way a person reads them', async () => {
-        await merge('other');
         const conflicts = await readConflicts(repo);
         expect(conflicts.operation).toBe('merge');
         expect(conflicts.ours).toBe('main');
         expect(conflicts.theirs).toBe('other');
         expect(conflicts.files).toEqual([{ path: 'file.txt', kind: 'text' }]);
-    });
 
-    test('hands back the three versions git holds', async () => {
-        await merge('other');
         const conflict = await readConflict(repo, 'file.txt');
         expect(conflict.base).toBe('one\ntwo\nthree\n');
         expect(conflict.ours).toBe('one\nour two\nthree\n');

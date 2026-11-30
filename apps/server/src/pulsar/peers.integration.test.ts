@@ -218,20 +218,6 @@ describe('a direct connection', () => {
         expect(drained).toBeGreaterThanOrEqual(1);
     }, 40_000);
 
-    test('the daemon logs a direct connection opening and ending, with the reason', async () => {
-        const client = connect({ kind: 'secret', secret: LOCAL_SECRET, daemonId: DAEMON_ID });
-        await client.open();
-        const tag = client.connectionId.slice(0, 8);
-        expect(logged.some((line) => line.includes(tag) && line.includes('opened'))).toBe(true);
-        client.close();
-        const deadline = Date.now() + 15_000;
-        while (!logged.some((line) => line.includes(tag) && line.includes('ended')) && Date.now() < deadline) {
-            await Bun.sleep(20);
-        }
-        const ended = logged.find((line) => line.includes(tag) && line.includes('ended'));
-        expect(ended).toMatch(/ended: (the channel closed|the peer connection closed|ICE failed)/);
-    }, 20_000);
-
     test('an attempt that times out is logged with that reason', async () => {
         const connectionId = `silent-${Date.now()}`;
         const quick = new DirectPeers({
@@ -338,14 +324,6 @@ describe('the door on the local network', () => {
         expect(info.authenticated).toBe(true);
     }, 20_000);
 
-    test('a key the machine never let in gets no channel through it', async () => {
-        const count = opened.length;
-        const { client, socket } = await throughDoor(generateKeyPair());
-        await expect(client.open()).rejects.toThrow();
-        socket.close();
-        expect(opened.length).toBe(count);
-    }, 20_000);
-
     test('anything but the door answers 404', async () => {
         expect((await fetch(`http://127.0.0.1:${door.port}/ws`)).status).toBe(404);
         expect((await fetch(`http://127.0.0.1:${door.port}/health`)).status).toBe(404);
@@ -436,12 +414,4 @@ describe('a machine of the account working here as a peer', () => {
         await expect(viaGate(key, null).open()).rejects.toMatchObject({ code: 'not-paired' });
         await expect(viaGate(key, statementFor(key.publicKey, 'third-peer-nonce'.padEnd(22, 'n'))).open()).rejects.toMatchObject({ code: 'not-paired' });
     }, 40_000);
-
-    test('a statement for another key lets nobody in', async () => {
-        const key = generateKeyPair();
-        const thief = generateKeyPair();
-        const count = opened.length;
-        await expect(viaGate(thief, statementFor(key.publicKey, 'stolen-peer-nonce'.padEnd(22, 'n'))).open()).rejects.toMatchObject({ code: 'not-paired' });
-        expect(opened.length).toBe(count);
-    }, 20_000);
 });

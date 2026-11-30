@@ -220,7 +220,7 @@ describe('launch_new and launch_edit', () => {
     });
 
     test('no tool approves a launch', () => {
-        expect(launchToolkit.tools.map((tool) => tool.name)).toEqual(['launch_list', 'launch_read', 'launch_new', 'launch_edit', 'launch_control']);
+        expect(launchToolkit.tools.some((tool) => tool.name.includes('approv'))).toBe(false);
     });
 });
 

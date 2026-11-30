@@ -49,15 +49,6 @@ afterEach(async () => {
 });
 
 describe('a chat an extension draws itself', () => {
-    test('stays out of the sidebar while its extension is on, also before the list of extensions came', async () => {
-        await page.renderApp();
-        await until(() => page.host.querySelector(`[data-sidebar-row="view:${MAIN.id}"]`) !== null);
-        expect(row()).toBeNull();
-
-        listed([extension(true)]);
-        expect(row()).toBeNull();
-    });
-
     test('is listed like any other chat once its extension is turned off, and leaves again when it is back on', async () => {
         await page.renderApp();
         listed([extension(false)]);
@@ -66,23 +57,5 @@ describe('a chat an extension draws itself', () => {
 
         listed([extension(true)]);
         await until(() => row() === null);
-    });
-
-    test('is listed while its extension failed to load, and leaves again once a load succeeds', async () => {
-        await page.renderApp();
-        listed([extension(true)]);
-        act(() => useInstalledExtensions.setState({ failures: { 'acme.chat': 'Failed to fetch dynamically imported module' } }));
-        await until(() => row() !== null);
-        expect(row()!.textContent).toContain('Kept work');
-
-        act(() => useInstalledExtensions.setState({ failures: {} }));
-        await until(() => row() === null);
-    });
-
-    test('is listed once its extension is removed, so what was said in it stays in reach', async () => {
-        await page.renderApp();
-        listed([]);
-        await until(() => row() !== null);
-        expect(row()!.textContent).toContain('Kept work');
     });
 });

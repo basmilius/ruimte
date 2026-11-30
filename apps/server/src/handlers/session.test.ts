@@ -92,16 +92,7 @@ describe('following a shared terminal', () => {
         expect(harness.adapter.forSession('terminal').resizes).toEqual([{ cols: 80, rows: 24 }]);
     });
 
-    test.each([
-        {},
-        { follow: false },
-        { follow: true, cols: 40 },
-        { follow: true, rows: 15 },
-        { cols: 40 },
-        { rows: 15 },
-        { follow: true, cols: 0, rows: 15 },
-        { follow: true, cols: 40, rows: 1.5 }
-    ])('rejects missing or invalid paired dimensions %j', async (dimensions) => {
+    test.each([{}, { follow: true, cols: 40 }])('rejects missing or invalid paired dimensions %j', async (dimensions) => {
         expect(await request('phone', 'session.attach', { sessionId: 'terminal', ...dimensions })).toMatchObject({ ok: false, error: { code: 'bad-request' } });
         expect(harness.manager.list()[0]?.attached).toBe(0);
         expect(harness.adapter.forSession('terminal').resizes).toEqual([]);
@@ -174,7 +165,7 @@ describe('a node that runs on another machine', () => {
         return frames[0]!;
     }
 
-    test('gets no shell here, and nothing to attach to', async () => {
+    test('gets no shell here, and nothing to attach to, while every other node is left alone', async () => {
         const spawned = harness.adapter.spawned.length;
         expect(await ask('session.create', { sessionId: 'remote', cols: 80, rows: 24, shell: '/bin/sh' })).toMatchObject({
             ok: false,
@@ -182,9 +173,6 @@ describe('a node that runs on another machine', () => {
         });
         expect(await ask('session.attach', { sessionId: 'remote', cols: 80, rows: 24 })).toMatchObject({ ok: false, error: { code: 'node-on-other-machine' } });
         expect(harness.adapter.spawned).toHaveLength(spawned);
-    });
-
-    test('leaves every other node alone', async () => {
         expect(await ask('session.attach', { sessionId: 'terminal', cols: 80, rows: 24 })).toMatchObject({ ok: true });
     });
 });

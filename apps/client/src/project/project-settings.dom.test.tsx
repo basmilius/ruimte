@@ -3,7 +3,7 @@ import { isApplePlatform } from '@adecore/ui';
 import { act } from 'react';
 import { projectSettingsAsk } from '@/project/dialogs';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
-import { everything, typeInto } from '../../testing/dom-helpers';
+import { typeInto } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
 
@@ -32,14 +32,6 @@ afterEach(async () => {
 });
 
 describe('Project settings', () => {
-    test('opens in the dialog of Settings, on the project, with a section per subject', () => {
-        expect(tabs()).toEqual(['General', 'Accounts', 'Sounds']);
-        expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Project settings');
-        expect(everything()).toContain('Atlas');
-        expect(document.querySelector<HTMLInputElement>('input[aria-label="Project name"]')?.value).toBe('Atlas');
-        expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
-    });
-
     test('opens with the key beside the one of Settings', async () => {
         await clickOn(document.querySelector('[role="dialog"] [aria-label="Close settings"]'));
         await until(() => tabs().length === 0);

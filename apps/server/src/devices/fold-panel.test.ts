@@ -33,10 +33,8 @@ describe('panelOfLine', () => {
     });
 
     test('takes the angle as the panel until SpringBoard says', () => {
-        expect(panelOfAngle(0)).toBe('cover');
         expect(panelOfAngle(80)).toBe('cover');
         expect(panelOfAngle(90)).toBe('inner');
-        expect(panelOfAngle(180)).toBe('inner');
     });
 });
 

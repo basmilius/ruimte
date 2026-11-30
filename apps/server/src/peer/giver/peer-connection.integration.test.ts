@@ -176,20 +176,14 @@ describe('the link of one machine to another, over a real broker', () => {
         expect(pending.peek(MACHINE_ID)).toBeNull();
         expect(opened.at(-1)?.access.peer).toEqual({ machineId: 'machine-a' });
         await expect(link.request('server.ping', {})).resolves.toMatchObject({ time: expect.any(Number) });
-        await expect(link.request('fs.read', { path: '/etc/passwd' })).rejects.toMatchObject({ code: 'forbidden' });
         // A machine that lies about what it answers is not believed.
         await expect(link.request('peer.result', { nodeId: 'chat-one' })).rejects.toThrow(/not an answer to it/);
     }, 60_000);
 
-    test('opens again on the peer key alone once the machine let it in', async () => {
+    test('opens again on the peer key alone once the machine let it in, notices when the other machine closes the channel, and is refused once its key was revoked', async () => {
         await admitPeer();
         const link = await connections.connect(MACHINE_ID);
         await expect(link.request('server.ping', {})).resolves.toBeDefined();
-    }, 60_000);
-
-    test('notices when the other machine closes the channel, and is refused once its key was revoked', async () => {
-        await admitPeer();
-        await connections.connect(MACHINE_ID);
         const lost: string[] = [];
         connections.onLost((machineId) => lost.push(machineId));
         const sessionId = (await store.sessionForPublicKey(await peerKey.publicKey()))!;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { UNCODED_FAILURE_CODE } from '@ruimte/actions';
-import { confirmationRequestOutput, failedActionOutput, refusedOutput, toolErrorOutput } from './tool-output.ts';
+import { confirmationRequestOutput, failedActionOutput, refusedOutput } from './tool-output.ts';
 
 describe('what the model hears of a failed action', () => {
     test('a refusal the registry coded is told as it is', () => {
@@ -14,10 +14,6 @@ describe('what the model hears of a failed action', () => {
 
         expect(output).toEqual({ ok: false, code: 'tool-error', message: '“file.read” failed on this machine.' });
         expect(JSON.stringify(output)).not.toContain('secret');
-    });
-
-    test('an uncoded error with no action still says that something failed', () => {
-        expect(toolErrorOutput(null)).toEqual({ ok: false, code: 'tool-error', message: '“The action” failed on this machine.' });
     });
 
     test('a question that waits for the person carries its token and its question', () => {

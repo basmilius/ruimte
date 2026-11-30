@@ -10,13 +10,15 @@ test('a ref keeps its full name, which tells a remote branch from a local branch
     expect(parseRefs(remote, 'remote', new Map(), null)[0]?.fullName).toBe('refs/remotes/origin/main');
 });
 
-test("a remote's default-branch pointer is left out, also where git shortens it to the remote's name", () => {
+test("a remote's default-branch pointer is left out, also where git shortens it to the remote's name, and the branch it names is the default", () => {
     const lines = [
         ['origin', '1700000000', ' ', 'abc', 'refs/remotes/origin/HEAD'].join(FIELD),
         ['origin/main', '1700000000', ' ', 'abc', 'refs/remotes/origin/main'].join(FIELD)
     ].join('\n');
+    const refs = parseRefs(lines, 'remote', new Map(), 'origin/main');
 
-    expect(parseRefs(lines, 'remote', new Map(), null).map((ref) => ref.name)).toEqual(['origin/main']);
+    expect(refs.map((ref) => ref.name)).toEqual(['origin/main']);
+    expect(refs[0]?.isDefault).toBe(true);
 });
 
 test('a line from before the full name has none', () => {

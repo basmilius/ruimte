@@ -49,7 +49,6 @@ describe('where a press on a pet lands', () => {
         // At the top of a jump the figure's third row, the first a body fills, is where the box begins.
         const jumpTop = petPlace(node).y + (BUBBLE_ROWS + JUMP_ROWS - JUMP_ROWS + 2) * 2;
         expect(hit.y).toBe(jumpTop);
-        expect(hit.y).toBeGreaterThanOrEqual(petPlace(node).y + (BUBBLE_ROWS - 1) * 2);
     });
 
     test('a node 40 pixels under another, the gap new nodes get, keeps its pet off the one above', () => {

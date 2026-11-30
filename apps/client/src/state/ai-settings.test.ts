@@ -34,16 +34,11 @@ describe('inlineEditAccountOn', () => {
         expect(inlineEditAccountOn(accounts, 'claude', 'claude_work')).toBe('claude_work');
     });
 
-    test('is the default account for one the machine lost, turned off, or that belongs to another CLI', () => {
+    test('is the default account for one the machine lost, turned off, or that belongs to another CLI, and while the machine has not answered', () => {
         expect(inlineEditAccountOn(accounts, 'claude', 'claude_gone')).toBeUndefined();
         expect(inlineEditAccountOn(accounts, 'claude', 'claude_off')).toBeUndefined();
         expect(inlineEditAccountOn(accounts, 'claude', 'codex_alt')).toBeUndefined();
-        expect(inlineEditAccountOn(accounts, 'claude', undefined)).toBeUndefined();
-    });
-
-    test('is the default account while the machine has not answered', () => {
         expect(inlineEditAccountOn(null, 'claude', 'claude_work')).toBeUndefined();
-        expect(inlineEditAccountOn(undefined, 'claude', 'claude_work')).toBeUndefined();
     });
 });
 

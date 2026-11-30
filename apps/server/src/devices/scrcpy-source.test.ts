@@ -262,21 +262,13 @@ describe('ScrcpySource', () => {
         await expect(source.paste('hi')).rejects.toMatchObject({ code: 'device-not-streaming' });
     });
 
-    test('presses Return and Tab, and refuses a key it does not know on Android', async () => {
+    test('refuses a key it does not know on Android, and sends none of the chord', async () => {
         const host = new FakeHost();
         const source = new ScrcpySource(host, () => Promise.resolve('/native/scrcpy-server'));
         await source.start(() => undefined);
 
-        source.keys([0x28]);
-        source.keys([0x2b]);
-
-        expect(host.control.map((message) => [message[0], message[1], new DataView(message.buffer).getInt32(2)])).toEqual([
-            [0, 0, 66],
-            [0, 1, 66],
-            [0, 0, 61],
-            [0, 1, 61]
-        ]);
         expect(() => source.keys([0xe1, 0x64])).toThrow('Ruimte cannot press one of these keys on an Android device');
+        expect(host.control).toEqual([]);
     });
 
     test("sends a person's keys with the modifiers they hold, before the first frame too", async () => {

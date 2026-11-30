@@ -82,13 +82,10 @@ describe('nodesOfView', () => {
         expect(nodesOfView(saved).map((node) => node.title)).toEqual(['b', 'Renamed']);
     });
 
-    test('is the document while an editor made for the view has not loaded it yet', () => {
+    test('is the document while an editor made for the view has not loaded it yet, and empty for a view that is no canvas', () => {
         const view = canvas('main', ['a']);
         defaultCanvases.of('main');
         expect(nodesOfView(view)).toBe(view.nodes);
-    });
-
-    test('is empty for a view that is no canvas', () => {
         expect(nodesOfView({ kind: 'chat', id: 'chat', name: 'Chat', node: {} } as ProjectView)).toEqual([]);
     });
 });

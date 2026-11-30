@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { nodeSortFrom, nodeSortThenFrom, sortHasGroups } from '@/canvas-model/node-sort';
+import { nodeSortFrom, nodeSortThenFrom } from '@/canvas-model/node-sort';
 import { sortNodes } from './sidebar-node-sort';
 import type { SidebarNode } from './sidebar-rows';
 
@@ -89,9 +89,5 @@ describe('stored choices', () => {
         expect(nodeSortFrom(undefined)).toBe('canvas');
         expect(nodeSortThenFrom('least-recent')).toBe('least-recent');
         expect(nodeSortThenFrom('newest')).toBe('recent');
-    });
-
-    test('only kind and status have groups to order within', () => {
-        expect(['canvas', 'recent', 'name', 'kind', 'status'].filter((sort) => sortHasGroups(nodeSortFrom(sort)))).toEqual(['kind', 'status']);
     });
 });

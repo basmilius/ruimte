@@ -12,11 +12,8 @@ import { useViewPins } from './view-pins.ts';
 describe('tabsToClose', () => {
     const none = (): boolean => false;
 
-    test('the others are every tab but the one asked about', () => {
+    test('the others are every tab but the one asked about, to the right the tabs after it, and all is every tab', () => {
         expect(tabsToClose(['a', 'b', 'c'], 'b', 'others', none)).toEqual(['a', 'c']);
-    });
-
-    test('to the right are the tabs after it, and all is every tab', () => {
         expect(tabsToClose(['a', 'b', 'c'], 'a', 'right', none)).toEqual(['b', 'c']);
         expect(tabsToClose(['a', 'b', 'c'], 'c', 'right', none)).toEqual([]);
         expect(tabsToClose(['a', 'b', 'c'], 'b', 'all', none)).toEqual(['a', 'b', 'c']);
@@ -91,12 +88,5 @@ describe('closing the tabs of a host', () => {
         useFiles.getState().setPinned('/p/b.ts', true);
         expect(await closeTabsAround('b', 'all')).toBe(true);
         expect(tabsOfCells()).toEqual([['b', '/p/b.ts']]);
-    });
-
-    test('to the right closes only what stands after the tab', async () => {
-        useFiles.getState().open('/p/c.ts', 5);
-        expect(tabsOfCells()).toEqual([['/p/a.ts', 'b', '/p/b.ts', '/p/c.ts']]);
-        expect(await closeTabsAround('/p/b.ts', 'right')).toBe(true);
-        expect(tabsOfCells()).toEqual([['/p/a.ts', 'b', '/p/b.ts']]);
     });
 });

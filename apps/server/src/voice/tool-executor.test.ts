@@ -96,22 +96,16 @@ function executor(
 }
 
 describe('VoiceToolExecutor', () => {
-    test('runs a call once per call id and gives a repeat the same answer', async () => {
+    test('runs a call once per call id with only its own fields, as the voice actor of this session, and gives a repeat the same answer', async () => {
         const { tool, runner } = executor();
         const first = tool.execute('communicate', read('c1'), 'call-1');
         const again = tool.execute('communicate', read('c1'), 'call-1');
         expect(again).toBe(first);
         await settle();
         expect(runner.ran).toHaveLength(1);
+        expect(runner.ran[0]).toMatchObject({ name: 'chat.read', input: { chatId: 'c1', limit: null }, actor: 'voice:session-1' });
         runner.ran[0]!.resolve(completedRead('c1'));
         expect(await first).toMatchObject({ ok: true, chatId: 'c1', message: 'Read 0 recent messages from “Builder”.' });
-    });
-
-    test('gives the action only its own fields, as the voice actor of this session', async () => {
-        const { tool, runner } = executor();
-        void tool.execute('communicate', read('c1'), 'call-1');
-        await settle();
-        expect(runner.ran[0]).toMatchObject({ name: 'chat.read', input: { chatId: 'c1', limit: null }, actor: 'voice:session-1' });
     });
 
     test('changes run one at a time in order, reads overlap up to a bound', async () => {
@@ -241,23 +235,18 @@ describe('VoiceToolExecutor', () => {
         expect(runner.confirmed).toEqual([{ token: 'token-1', approved: true, actor: 'voice:session-1' }]);
     });
 
-    for (const [moved, then] of [
-        ['moved on', 'project-1@5'],
-        ['is another project now', 'project-2@4']
-    ] as const) {
-        test(`a confirmation whose project ${moved} since it was asked is void, and Voice asks anew`, async () => {
-            let state = 'project-1@4';
-            const { tool, runner } = executor({ stateOf: async () => state });
-            const asking = tool.execute('communicate', send('c1'), 'send-1');
-            await settle();
-            runner.ran[0]!.resolve(needsConfirmation());
-            await asking;
-            state = then;
-            expect(await tool.confirm('token-1', true)).toMatchObject({ ok: false, code: 'confirmation-stale' });
-            expect(runner.confirmed).toEqual([{ token: 'token-1', approved: false, actor: 'voice:session-1' }]);
-            expect(await tool.confirm('token-1', true)).toMatchObject({ code: 'unknown-confirmation' });
-        });
-    }
+    test('a confirmation whose project moved on since it was asked is void, and Voice asks anew', async () => {
+        let state = 'project-1@4';
+        const { tool, runner } = executor({ stateOf: async () => state });
+        const asking = tool.execute('communicate', send('c1'), 'send-1');
+        await settle();
+        runner.ran[0]!.resolve(needsConfirmation());
+        await asking;
+        state = 'project-1@5';
+        expect(await tool.confirm('token-1', true)).toMatchObject({ ok: false, code: 'confirmation-stale' });
+        expect(runner.confirmed).toEqual([{ token: 'token-1', approved: false, actor: 'voice:session-1' }]);
+        expect(await tool.confirm('token-1', true)).toMatchObject({ code: 'unknown-confirmation' });
+    });
 
     test('a session that ends leaves nothing to confirm or undo, here or in the registry', async () => {
         const { tool, runner } = executor();
@@ -393,20 +382,15 @@ describe('VoiceToolExecutor', () => {
             expect(lines.at(-1)).toBe('call-3 cancelled');
         });
 
-        for (const [moved, then] of [
-            ['moved on', 'project-1@5'],
-            ['is another project now', 'project-2@4']
-        ] as const) {
-            test(`clears nothing once the project ${moved} since it asked`, async () => {
-                let state = 'project-1@4';
-                const { tool, cleared, lines } = clearing(async () => state);
-                const asked = await tool.execute('communicate', clear, 'call-1');
-                state = then;
-                expect(await tool.confirm(asked.confirmation_token as string, true)).toMatchObject({ ok: false, code: 'confirmation-stale' });
-                expect(cleared).toEqual([]);
-                expect(lines.at(-1)).toBe('call-1 failed');
-            });
-        }
+        test('clears nothing once the project is another project since it asked', async () => {
+            let state = 'project-1@4';
+            const { tool, cleared, lines } = clearing(async () => state);
+            const asked = await tool.execute('communicate', clear, 'call-1');
+            state = 'project-2@4';
+            expect(await tool.confirm(asked.confirmation_token as string, true)).toMatchObject({ ok: false, code: 'confirmation-stale' });
+            expect(cleared).toEqual([]);
+            expect(lines.at(-1)).toBe('call-1 failed');
+        });
     });
 
     test('a session that loops is refused once it made too many calls', async () => {

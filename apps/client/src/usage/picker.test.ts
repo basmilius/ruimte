@@ -2,17 +2,10 @@ import { describe, expect, test } from 'bun:test';
 import { usageEndpointFor } from './picker';
 
 describe('which machine the usage page is about', () => {
-    const known = ['local', 'pi'];
-
-    test('the workspace machine until one is picked', () => {
+    test('the workspace machine until one is picked, which then holds, unless this client no longer knows it', () => {
+        const known = ['local', 'pi'];
         expect(usageEndpointFor(null, known, 'local')).toBe('local');
-    });
-
-    test('the picked machine holds even when the workspace moves to another', () => {
         expect(usageEndpointFor('pi', known, 'laptop')).toBe('pi');
-    });
-
-    test('a machine this client no longer knows hands the page back to the workspace', () => {
         expect(usageEndpointFor('gone', known, 'local')).toBe('local');
     });
 });

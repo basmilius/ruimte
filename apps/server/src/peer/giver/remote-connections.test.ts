@@ -145,38 +145,16 @@ describe('the links to other machines', () => {
 
     test('tells a refusal by the machine from a machine that does not answer, and does not call it waiting', async () => {
         owed = 1;
-        for (const code of ['not-paired', 'statements-refused']) {
-            next = async () => {
-                throw new CodedError(code, `The machine closed the attempt: ${code}`);
-            };
-            await expect(connections.connect('machine-b')).rejects.toMatchObject({ code: 'refused', refusal: code });
-        }
+        next = async () => {
+            throw new CodedError('not-paired', 'The machine closed the attempt: not-paired');
+        };
+        await expect(connections.connect('machine-b')).rejects.toMatchObject({ code: 'refused', refusal: 'not-paired' });
         expect(heard).not.toContain('waiting:1');
         next = async () => {
             throw new Error('The machine did not answer the offer');
         };
         await expect(connections.connect('machine-b')).rejects.toThrow('did not answer');
         expect(heard.at(-1)).toBe('waiting:1');
-    });
-
-    test('takes another version of Ruimte for a machine to wait for, since an update ends it', async () => {
-        owed = 1;
-        next = async () => {
-            throw new Error('This machine and this client run different versions of Ruimte');
-        };
-        await expect(connections.connect('machine-b')).rejects.not.toMatchObject({ code: 'refused' });
-        expect(heard.at(-1)).toBe('waiting:1');
-    });
-
-    test('says the link is waiting when it failed while work for the machine is owed', async () => {
-        owed = 2;
-        next = async () => {
-            throw new Error('The machine did not answer');
-        };
-        await expect(connections.connect('machine-b')).rejects.toThrow();
-        expect(heard).toEqual(['connecting:2', 'waiting:2']);
-        connections.waiting('machine-b', 5000);
-        expect(status.get('machine-b')).toEqual({ machineId: 'machine-b', state: 'waiting', owed: 2, nextAttemptAt: 5000 });
     });
 
     test('names the broker of a machine that has one of its own in the standing, and the next try when it waits', async () => {

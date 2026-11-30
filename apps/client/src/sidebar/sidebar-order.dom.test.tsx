@@ -138,15 +138,13 @@ describe('the order of all open projects', () => {
         expect(useSidebarProjects.getState().order.some((key) => key.startsWith('separator:'))).toBe(false);
     });
 
-    test('the project on screen has its New view row under its own list', async () => {
+    test('the project on screen has its New view row under its own list, and in the footer with only the current project', async () => {
         const active = headings().find((name) => name !== 'Borealis')!;
         await until(() => page.host.querySelectorAll('[data-sidebar-row^="new-view:"]').length === 1);
         const rows = [...page.host.querySelectorAll<HTMLElement>('[data-sidebar-row^="project:"], [data-sidebar-row^="new-view:"]')];
         const at = rows.indexOf(heading(active)!);
         expect(rows[at + 1]?.textContent).toBe('New view');
-    });
 
-    test('with only the current project, New view sits in the footer and not under the list', async () => {
         await act(async () => {
             useSettings.setState({ sidebarScope: 'current', needsYouAllProjects: false });
         });

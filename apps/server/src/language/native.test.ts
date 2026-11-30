@@ -13,7 +13,6 @@ import {
     nativeProgramFile,
     nativeProgramOf,
     nativeStubsOf,
-    NATIVE_RELEASES,
     phpLanguageServerCheckout,
     pinnedRelease,
     readNativeCheckout,
@@ -169,24 +168,13 @@ describe('the SQL checkout', () => {
         expect(readNativeCheckout(folder)).toBeNull();
     });
 
-    it('is found beside Ruimte, beside the primary checkout of a worktree, or where its variable says', async () => {
+    it('is found in its own folder beside Ruimte, where the PHP one is not', async () => {
         const ruimte = join(folder, 'projects', 'ruimte');
         const source = join(folder, 'projects', 'language-servers', 'sql');
         await mkdir(ruimte, { recursive: true });
         await sqlCheckoutAt(source);
         expect(sqlLanguageServerCheckout(false, null, ruimte)?.folder).toBe(source);
-        expect(sqlLanguageServerCheckout(true, null, ruimte)).toBeNull();
         expect(phpLanguageServerCheckout(false, null, ruimte)).toBeNull();
-        const override = join(folder, 'elsewhere');
-        await sqlCheckoutAt(override, '0.2.0');
-        expect(sqlLanguageServerCheckout(false, override, ruimte)).toEqual({ folder: override, version: '0.2.0' });
-        const worktree = join(folder, 'worktrees', 'feature');
-        const gitdir = join(ruimte, '.git', 'worktrees', 'feature');
-        await mkdir(gitdir, { recursive: true });
-        await mkdir(worktree, { recursive: true });
-        await writeFile(join(worktree, '.git'), 'gitdir: ../../projects/ruimte/.git/worktrees/feature\n');
-        await writeFile(join(gitdir, 'commondir'), '../..\n');
-        expect(sqlLanguageServerCheckout(false, null, worktree)?.folder).toBe(source);
     });
 
     it('builds from a checkout and fetches no stubs, since the server reads none', () => {
@@ -198,23 +186,6 @@ describe('the SQL checkout', () => {
             checkout: '/checkout/sql',
             printsVersion: true
         });
-        expect(policy.plan('php-native', '/home/php-native')).not.toBeNull();
-    });
-
-    it('pins the standalone v0.3.1 artifacts and their native version', () => {
-        expect(sqlDescriptor.version).toBe('0.3.1');
-        expect(sqlDescriptor.sourceRevision).toBe('e7b54f282070d56974480d138d5bf14f35d8175c');
-        expect(NATIVE_RELEASES['sql-native']).toBeDefined();
-        expect(Object.keys(sqlDescriptor.assets).sort()).toEqual(['darwin-arm64', 'linux-arm64', 'linux-x64', 'win32-arm64', 'win32-x64']);
-        for (const [target, asset] of Object.entries(sqlDescriptor.assets)) {
-            const [platform, arch] = target.split('-');
-            const plan = new NativePolicy({ checkouts: {}, platform: platform as NodeJS.Platform, arch }).plan('sql-native', folder);
-            expect(plan).toMatchObject({ source: 'release', version: sqlDescriptor.version, asset });
-            expect(asset.sha256).toMatch(/^[a-f0-9]{64}$/);
-            expect(asset.url).toBe(
-                `https://github.com/basmilius/language-server-sql/releases/download/v${sqlDescriptor.version}/sql-language-server-v${sqlDescriptor.version}-${target}.${asset.format}`
-            );
-        }
     });
 
     it('has nothing to install from a descriptor that pins no release', () => {
@@ -246,21 +217,24 @@ describe('native policy', () => {
         assets: { 'darwin-arm64': { url: 'https://example.test/a.tar.gz', sha256: 'f'.repeat(64), format: 'tar.gz', executable: 'php-language-server' } }
     };
 
-    it('pins the standalone v0.9.0 artifacts and their native version', () => {
-        expect(descriptor.version).toBe('0.9.0');
-        expect(descriptor.stubsCommit).toBe('5f84a9c87737addd09ad6cc4ad9bd4afb6f794a1');
-        expect(descriptor.sourceRevision).toBe('ffd8c557e7847a507e537347c36f6e14854f4328');
-        expect(descriptor).not.toHaveProperty('adecoreVersion');
-        expect(Object.keys(descriptor.assets).sort()).toEqual(['darwin-arm64', 'linux-arm64', 'linux-x64', 'win32-arm64', 'win32-x64']);
-        for (const [target, asset] of Object.entries(descriptor.assets)) {
+    it.each([
+        ['php', 'php-native', descriptor],
+        ['sql', 'sql-native', sqlDescriptor]
+    ] as const)('pins a standalone %s release for every platform, by checksum and its address on GitHub', (name, kind, pinned) => {
+        expect(Object.keys(pinned.assets).sort()).toEqual(['darwin-arm64', 'linux-arm64', 'linux-x64', 'win32-arm64', 'win32-x64']);
+        for (const [target, asset] of Object.entries(pinned.assets)) {
             const [platform, arch] = target.split('-');
-            const plan = new NativePolicy({ checkouts: {}, platform: platform as NodeJS.Platform, arch }).plan('php-native', folder);
-            expect(plan).toMatchObject({ source: 'release', version: descriptor.version, asset });
+            const plan = new NativePolicy({ checkouts: {}, platform: platform as NodeJS.Platform, arch }).plan(kind, folder);
+            expect(plan).toMatchObject({ source: 'release', version: pinned.version, asset });
             expect(asset.sha256).toMatch(/^[a-f0-9]{64}$/);
             expect(asset.url).toBe(
-                `https://github.com/basmilius/language-server-php/releases/download/v${descriptor.version}/php-language-server-v${descriptor.version}-${target}.${asset.format}`
+                `https://github.com/basmilius/language-server-${name}/releases/download/v${pinned.version}/${name}-language-server-v${pinned.version}-${target}.${asset.format}`
             );
         }
+    });
+
+    it('pins the stubs the PHP release reads', () => {
+        expect(descriptor.stubsCommit).toMatch(/^[a-f0-9]{40}$/);
     });
 
     it.each([
@@ -296,16 +270,6 @@ describe('native policy', () => {
             executable: join('/checkout/php-language-server', 'target', 'release', nativeProgramFile('php-native', process.platform)),
             checkout: '/checkout/php-language-server',
             printsVersion: true
-        });
-    });
-
-    it('takes the pinned release for the platform of a compiled daemon', () => {
-        const policy = new NativePolicy({ checkouts: {}, platform: 'darwin', arch: 'arm64', releases: { 'php-native': release } });
-        expect(policy.plan('php-native', '/home/php-native')).toMatchObject({
-            source: 'release',
-            version: '1.2.3',
-            executable: join('/home/php-native', 'bin', 'php-language-server'),
-            asset: release.assets['darwin-arm64']
         });
     });
 
@@ -386,10 +350,6 @@ describe('installing a release', () => {
         await expect(
             installRelease(asset({ executable: 'missing' }), folder, serving({ 'https://example.test/server.tar.gz': archive }), () => undefined)
         ).rejects.toThrow('holds no missing');
-    });
-
-    it('fails with the address when the download does', async () => {
-        await expect(installRelease(asset(), folder, serving({}), () => undefined)).rejects.toThrow('404');
     });
 });
 

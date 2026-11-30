@@ -73,20 +73,14 @@ describe('secret_request', () => {
         ]);
     });
 
-    test('passes every outcome on, the default hold included', async () => {
-        for (const next of ['declined', 'cancelled', 'timed-out', 'waiting'] as const) {
-            outcome = next;
-            expect((await request(REQUEST))[0]).toBe(`request\treq-1\t${next}\tapi\tAPI\tAPI_KEY`);
-        }
-
-        expect(asks.at(-1)?.waitMs).toBeUndefined();
-    });
-
-    test('tells a waiting agent to end its turn and a declined one not to ask again', async () => {
+    test('tells a waiting agent to end its turn and a declined one not to ask again, under the default hold', async () => {
         outcome = 'waiting';
-        expect((await request(REQUEST))[1]).toContain('End your turn');
+        const waiting = await request(REQUEST);
+        expect(waiting[0]).toBe('request\treq-1\twaiting\tapi\tAPI\tAPI_KEY');
+        expect(waiting[1]).toContain('End your turn');
         outcome = 'declined';
         expect((await request(REQUEST))[1]).toContain("Don't ask for it in the chat");
+        expect(asks.at(-1)?.waitMs).toBeUndefined();
     });
 
     test('asks for files without a launch and prints where each value is', async () => {

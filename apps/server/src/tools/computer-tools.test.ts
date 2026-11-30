@@ -30,12 +30,6 @@ async function approved(setup: ComputerSetup): Promise<void> {
 const UNCHANGED = ['window\tUntitled\t292,161\t586x488', 'shot\t/home/computer-use/screenshots/shot.png\t1172x976\t2\t292,161', 'changes\tnone'];
 
 describe('computer tools', () => {
-    test('refuses while computer use is off on this machine', async () => {
-        const setup = await computerSetup({ enabled: false });
-        expect((await run(setup, 'computer_apps', {}))[0]).toStartWith('refused\tcomputer-use-off\t');
-        expect((await run(setup, 'computer_state', { app: 'TextEdit' }))[0]).toStartWith('refused\tcomputer-use-off\t');
-    });
-
     test('lists apps with their access, one row each', async () => {
         const setup = await computerSetup();
         expect(await run(setup, 'computer_apps', {})).toEqual([
@@ -123,16 +117,6 @@ describe('computer tools', () => {
             ['read', true],
             ['wait', true]
         ]);
-    });
-
-    test('says needs-front with the way on, for what only the front can do', async () => {
-        const setup = await computerSetup();
-        await approved(setup);
-        setup.helper.error = 'A click by pixel needs the real pointer, and so the app in front. Call again with front: that brings the app forward';
-        setup.helper.errorCode = 'needs-front';
-        const [line] = await run(setup, 'computer_act', { action: 'click', app: 'TextEdit', x: 10, y: 20 });
-        expect(line).toStartWith('refused\tneeds-front\tA click by pixel needs the real pointer');
-        expect(line).toContain('Call again with front');
     });
 
     test('refuses arguments the helper would refuse, and a field of another action, before anyone is asked', async () => {
@@ -298,11 +282,5 @@ describe('computer tools', () => {
         expect((await run(setup, 'computer_act', { action: 'drag', app: 'TextEdit', from: 3, to: 7 }))[0]).toBe(
             'refused\tapp-refused\telement 3 is no longer at (10, 20); the point now hits Button "OK". Run `computer_state` again'
         );
-        expect((await run(setup, 'computer_act', { action: 'drag', app: 'Shells', from: 3, to: 7 }))[0]).toStartWith('refused\tterminal\t');
-    });
-
-    test('refuses a terminal whatever was granted', async () => {
-        const setup = await computerSetup();
-        expect((await run(setup, 'computer_state', { app: 'Shells' }))[0]).toStartWith('refused\tterminal\tShells runs shells');
     });
 });

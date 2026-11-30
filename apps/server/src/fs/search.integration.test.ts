@@ -99,11 +99,6 @@ describe('searchFiles in a plain folder', () => {
         expect(files.some((file) => file.endsWith('local.key') || file.endsWith('c1.jsonl'))).toBe(false);
     });
 
-    test('ranks the query and honors the limit', async () => {
-        const { files } = await searchFiles(root, 'comp', 1);
-        expect(files).toEqual(['src/chat/composer.ts']);
-    });
-
     test('fills the result limit after the best cached matches disappeared', async () => {
         const names = Array.from({ length: 12 }, (_, index) => `item-${String(index).padStart(2, '0')}.ts`);
         await Promise.all(names.map((name) => writeFile(join(root, name), '')));

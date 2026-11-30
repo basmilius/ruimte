@@ -81,6 +81,9 @@ describe('what another machine reads of Output', () => {
             ok: false,
             error: { code: 'peer-not-linked' }
         });
+        expect(
+            await ask('peer.artifactRead', { projectId: 'project-1', artifactId: saved.artifactId, versionId: saved.versionId, file: 0, offset: 0, length: 3 })
+        ).toMatchObject({ ok: false, error: { code: 'peer-not-linked' } });
     });
 
     test('only the project its link names, and another project answers as if unlinked or not there', async () => {

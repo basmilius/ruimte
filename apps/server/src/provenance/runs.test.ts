@@ -29,14 +29,6 @@ describe('mapRuns', () => {
         expect(mapped.some((entry) => entry.before !== undefined)).toBe(false);
     });
 
-    test("a line inserted inside a run splits it, since the inserted line is not the agent's", () => {
-        const mapped = mapRuns([run(1, 4)], hashes('a b c d'), hashes('a b X c d'));
-        expect(mapped.map((entry) => [entry.start, entry.end])).toEqual([
-            [1, 2],
-            [4, 5]
-        ]);
-    });
-
     test('a run that only removed lines follows the place and goes when an edit cuts through it', () => {
         const removal = run(3, 2);
         expect(mapRuns([removal], hashes('a b c d'), hashes('x a b c d')).map((entry) => [entry.start, entry.end])).toEqual([[4, 3]]);

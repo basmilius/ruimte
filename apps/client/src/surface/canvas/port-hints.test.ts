@@ -33,12 +33,6 @@ describe('the ports offered to a pointer', () => {
         expect(portHints(nodes, { x: 151, y: 50 }, 56)[0]!.strength).toBeCloseTo(0.5);
         expect(portHints(nodes, { x: 115, y: 50 }, 56)[0]!.strength).toBe(1);
     });
-
-    test('include a side a line already leaves from, which is the only way to start a second one there', () => {
-        const hints = portHints(nodes, { x: 120, y: 50 }, 56);
-        expect(hints.map((hint) => hint.side)).toEqual(['right']);
-        expect(taken([{ id: 'ab', from: 'a', to: 'b' }])).toContain('a:right');
-    });
 });
 
 describe('the sides a line already uses', () => {

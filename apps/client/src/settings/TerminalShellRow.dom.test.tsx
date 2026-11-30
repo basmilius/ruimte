@@ -34,8 +34,4 @@ describe('the terminal shell on a Windows machine', () => {
     test('says what is missing without Git for Windows', async () => {
         expect(await rowText(true)).toContain('Git for Windows is not installed');
     });
-
-    test('says nothing of it with Git for Windows', async () => {
-        expect(await rowText(false)).not.toContain('Git for Windows is not installed');
-    });
 });

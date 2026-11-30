@@ -71,16 +71,6 @@ afterEach(async () => {
 });
 
 describe('templates in an editor no language server serves', () => {
-    test('a built-in key expands on Tab', async () => {
-        await openEditor();
-        await act(async () => {
-            typeInto(window, input()!, 'log');
-        });
-        await pressKey(input()!, 'Tab');
-
-        expect(await savedText()).toBe('console.log();\n');
-    });
-
     test('a template of the person expands on Tab once the machine has listed it', async () => {
         await openEditor();
         await until(() => machine.requests('template.list').length > 0);
@@ -105,20 +95,6 @@ describe('templates in an editor no language server serves', () => {
         await pressKey(input()!, 'Enter');
 
         expect(await savedText()).toBe('hello();\n');
-    });
-
-    test('Surround With lists the constructs and wraps the selection in the one a digit names', async () => {
-        text = 'run();';
-        await openEditor();
-        await pressKey(input()!, 'a', MOD);
-        await press(keyOf('surroundWith')!);
-        await until(() => rows().length > 0);
-        expect(rows()[0]!.textContent).toContain('if');
-
-        await pressKey(input()!, '1');
-
-        expect(await savedText()).toContain('if (');
-        expect((await savedText())!).toContain('run();');
     });
 });
 

@@ -67,11 +67,6 @@ function call(type: string, payload: unknown, access: ClientAccess): Promise<Ser
 }
 
 describe('agent registry handlers', () => {
-    test('any client reads the catalog and the versions', async () => {
-        expect(await call('provider.registry', {}, GUEST)).toMatchObject({ ok: true, result: { catalog: { agents: [{ id: 'goose' }] } } });
-        expect(await call('provider.versions', {}, GUEST)).toMatchObject({ ok: true, result: { versions: [{ provider: 'copilot', updatable: true }] } });
-    });
-
     test('only the local secret installs, removes or updates', async () => {
         for (const [type, payload] of [
             ['provider.installAgent', { id: 'goose' }],

@@ -84,14 +84,6 @@ describe('DeviceManager', () => {
         expect(closed).toBe(1);
     });
 
-    test('lists and controls devices through their platform backend', async () => {
-        const manager = new DeviceManager([new FakeBackend()]);
-
-        expect(await manager.list()).toEqual([phone]);
-        expect(await manager.boot('simctl', 'ios', 'phone-1')).toMatchObject({ state: 'booted' });
-        expect(await manager.shutdown('simctl', 'ios', 'phone-1')).toMatchObject({ state: 'shutdown' });
-    });
-
     test('reads power through the backend, and calls it unknown where the backend has none or fails', async () => {
         const backend = new FakeBackend();
         const manager = new DeviceManager([backend]);

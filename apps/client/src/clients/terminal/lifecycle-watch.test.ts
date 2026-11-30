@@ -66,16 +66,7 @@ describe('a view switch', () => {
         expect(ended).toEqual([]);
     });
 
-    test('leaves the canvas holding the view it was asked for', () => {
-        useDocument.getState().setActiveView('b');
-        expect(focusedCanvas().getState().viewId).toBe('b');
-        expect(focusedCanvas().getState().order).toEqual(['t2']);
-        useDocument.getState().setActiveView('a');
-        expect(focusedCanvas().getState().viewId).toBe('a');
-        expect(focusedCanvas().getState().order).toEqual(['t1', 'c1', 'b1']);
-    });
-
-    test('never leaves the canvas standing in for a view it does not hold', () => {
+    test('leaves the canvas holding the view it was asked for, and never standing in for one it does not hold', () => {
         const seen: string[] = [];
         const record = (): void => {
             seen.push(focusedCanvas().getState().order.join());
@@ -88,6 +79,8 @@ describe('a view switch', () => {
         for (const order of seen) {
             expect(['t1,c1,b1', 't2']).toContain(order);
         }
+        expect(focusedCanvas().getState().viewId).toBe('b');
+        expect(focusedCanvas().getState().order).toEqual(['t2']);
     });
 });
 

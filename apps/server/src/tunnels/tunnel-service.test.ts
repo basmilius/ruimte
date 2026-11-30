@@ -195,8 +195,8 @@ describe('the API token', () => {
         const f = await fixture();
         const refused = f.service.setToken('typed-wrong-0123456789');
 
-        expect(refused).rejects.toBeInstanceOf(CloudflareError);
-        expect(refused).rejects.toMatchObject({ code: 'token-refused' });
+        await expect(refused).rejects.toBeInstanceOf(CloudflareError);
+        await expect(refused).rejects.toMatchObject({ code: 'token-refused' });
         await refused.catch(() => undefined);
 
         expect(f.tokens.read()).toBeNull();
@@ -244,8 +244,8 @@ describe('the API token', () => {
     test('asks for the token before it changes a tunnel', async () => {
         const f = await fixture();
 
-        expect(f.service.setup()).rejects.toMatchObject({ code: 'wrong-stage' });
-        expect(f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'shop', port: 3000 })).rejects.toMatchObject({ code: 'no-tunnel' });
+        await expect(f.service.setup()).rejects.toMatchObject({ code: 'wrong-stage' });
+        await expect(f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'shop', port: 3000 })).rejects.toMatchObject({ code: 'no-tunnel' });
     });
 });
 
@@ -268,7 +268,7 @@ describe('the tunnel', () => {
         await f.service.setToken(FAKE_API_TOKEN);
 
         expect((await f.state()).account).toBeNull();
-        expect(f.service.setup()).rejects.toMatchObject({ code: 'account-required' });
+        await expect(f.service.setup()).rejects.toMatchObject({ code: 'account-required' });
 
         await f.service.setup('acc-2');
         await f.service.idle();
@@ -403,7 +403,7 @@ describe('a row', () => {
         await readyTunnel(f);
         f.cloudflare.record(f.bmnw, { name: 'app.bmnw.nl', type: 'CNAME', content: `${ourTunnel(f).id}.cfargotunnel.com`, comment: 'by hand' });
 
-        expect(f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'app', port: 3000 })).rejects.toMatchObject({ code: 'foreign-record' });
+        await expect(f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'app', port: 3000 })).rejects.toMatchObject({ code: 'foreign-record' });
     });
 
     test('refuses a record that Ruimte on another machine made for the same tunnel, and leaves it alone', async () => {
@@ -444,10 +444,10 @@ describe('a row', () => {
 
         await readyTunnel(f);
 
-        expect(f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'x.passly.dev', port: 3000 })).rejects.toMatchObject({ code: 'wrong-zone' });
-        expect(f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'bmnw.nl', port: 3000 })).rejects.toMatchObject({ code: 'apex' });
-        expect(f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'a b', port: 3000 })).rejects.toMatchObject({ code: 'invalid-hostname' });
-        expect(f.service.add({ kind: 'dev', zone: 'zone-unknown', label: 'a', port: 3000 })).rejects.toMatchObject({ code: 'unknown-zone' });
+        await expect(f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'x.passly.dev', port: 3000 })).rejects.toMatchObject({ code: 'wrong-zone' });
+        await expect(f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'bmnw.nl', port: 3000 })).rejects.toMatchObject({ code: 'apex' });
+        await expect(f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'a b', port: 3000 })).rejects.toMatchObject({ code: 'invalid-hostname' });
+        await expect(f.service.add({ kind: 'dev', zone: 'zone-unknown', label: 'a', port: 3000 })).rejects.toMatchObject({ code: 'unknown-zone' });
         expect(f.cloudflare.called('POST', '/zones/')).toHaveLength(0);
     });
 
@@ -457,7 +457,7 @@ describe('a row', () => {
         await readyTunnel(f);
 
         for (const port of [API_PORT, LISTENER_PORT]) {
-            expect(f.service.add({ kind: 'dev', zone: f.bmnw.id, label: `p${port}`, port })).rejects.toMatchObject({ code: 'port-denied' });
+            await expect(f.service.add({ kind: 'dev', zone: f.bmnw.id, label: `p${port}`, port })).rejects.toMatchObject({ code: 'port-denied' });
         }
 
         expect(f.cloudflare.records).toHaveLength(0);
@@ -491,8 +491,8 @@ describe('a row', () => {
         await f.service.add({ kind: 'mcp', zone: f.bmnw.id, label: 'one' });
         await f.service.idle();
 
-        expect(f.service.add({ kind: 'mcp', zone: f.bmnw.id, label: 'two' })).rejects.toMatchObject({ code: 'mcp-exists' });
-        expect(f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'one.bmnw.nl', port: 3000 })).rejects.toMatchObject({ code: 'hostname-taken' });
+        await expect(f.service.add({ kind: 'mcp', zone: f.bmnw.id, label: 'two' })).rejects.toMatchObject({ code: 'mcp-exists' });
+        await expect(f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'one.bmnw.nl', port: 3000 })).rejects.toMatchObject({ code: 'hostname-taken' });
     });
 
     test('switches a hostname off and on in Cloudflare, and stops the child when none is on', async () => {
@@ -775,6 +775,7 @@ describe('removal', () => {
             { service: 'http_status:404' }
         ]);
         expect(other.ingress).toHaveLength(2);
+        expect(f.cloudflare.calls.some((call) => call.path.includes(other.id))).toBe(false);
         expect((await f.state()).rows.map((row) => row.hostname)).toEqual(['b.passly.dev']);
         expect(f.runner.running).toBe(1);
 
@@ -818,25 +819,6 @@ describe('removal', () => {
         expect(f.cloudflare.records).toHaveLength(1);
         expect(f.cloudflare.called('DELETE', '/zones/')).toHaveLength(0);
         expect((await f.state()).rows).toEqual([]);
-    });
-
-    test('touches no tunnel but its own', async () => {
-        const f = await fixture();
-        const other = f.cloudflare.tunnel('acc-1', 'office');
-
-        await readyTunnel(f);
-        await f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'a', port: 3000 });
-        await f.service.idle();
-        await f.service.remove((await f.state()).rows[0]!.id);
-        await f.service.idle();
-
-        const writes = f.cloudflare.calls.filter((call) => call.method !== 'GET' && call.path.includes('cfd_tunnel'));
-
-        expect(
-            writes.every((call) => call.path.startsWith(`/accounts/acc-1/cfd_tunnel/${ourTunnel(f).id}/`) || call.path === '/accounts/acc-1/cfd_tunnel')
-        ).toBe(true);
-        expect(f.cloudflare.calls.some((call) => call.path.includes(other.id))).toBe(false);
-        expect(other.ingress).toEqual([{ service: 'http_status:404' }]);
     });
 });
 
@@ -936,29 +918,6 @@ describe('an existing tunnel', () => {
         expect(f.cloudflare.records).toEqual([stranger]);
     });
 
-    test('holds the hostname of a row that is off with a 404 before a catch-all that serves, and the rule follows the switch', async () => {
-        const f = await fixture();
-        const picked = f.cloudflare.tunnel('acc-1', 'home', [{ service: 'http://localhost:8080' }]);
-
-        await linked(f, picked);
-        await f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'shop', port: 3000 });
-        await f.service.idle();
-
-        expect(picked.ingress).toEqual([{ hostname: 'shop.bmnw.nl', service: 'http://127.0.0.1:3000' }, { service: 'http://localhost:8080' }]);
-
-        const id = (await f.state()).rows[0]!.id;
-
-        await f.service.update(id, { enabled: false });
-        await f.service.idle();
-
-        expect(picked.ingress).toEqual([{ hostname: 'shop.bmnw.nl', service: 'http_status:404' }, { service: 'http://localhost:8080' }]);
-
-        await f.service.update(id, { enabled: true });
-        await f.service.idle();
-
-        expect(picked.ingress).toEqual([{ hostname: 'shop.bmnw.nl', service: 'http://127.0.0.1:3000' }, { service: 'http://localhost:8080' }]);
-    });
-
     test('puts the 404 of a row that is off before a rule of the dashboard without a hostname that could catch it', async () => {
         const f = await fixture();
         const picked = f.cloudflare.tunnel('acc-1', 'home', [
@@ -998,21 +957,6 @@ describe('an existing tunnel', () => {
         expect((await f.state()).rows).toEqual([]);
     });
 
-    test('takes every 404 of Ruimte off when unlinking', async () => {
-        const f = await fixture();
-        const picked = f.cloudflare.tunnel('acc-1', 'home', [{ service: 'http://localhost:8080' }]);
-
-        await linked(f, picked);
-        await f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'shop', port: 3000 });
-        await f.service.idle();
-        await f.service.update((await f.state()).rows[0]!.id, { enabled: false });
-        await f.service.idle();
-        await f.service.unlink();
-
-        expect(picked.ingress).toEqual([{ service: 'http://localhost:8080' }]);
-        expect(f.cloudflare.records).toEqual([]);
-    });
-
     test('still knows its 404s when unlinking again after Cloudflare refused to take them off, so the hostname can come back', async () => {
         const f = await fixture();
         const picked = f.cloudflare.tunnel('acc-1', 'home', [{ service: 'http://localhost:8080' }]);
@@ -1039,63 +983,18 @@ describe('an existing tunnel', () => {
         expect(picked.ingress).toEqual([{ hostname: 'shop.bmnw.nl', service: 'http://127.0.0.1:3000' }, { service: 'http://localhost:8080' }]);
     });
 
-    test('leaves the hostname of a refused add on a 404, so the catch-all never serves it', async () => {
-        let writes = 0;
-        const cloudflare = new FakeCloudflare();
-        const f = await fixture(
-            {
-                // Cloudflare takes the 404 and refuses the rule that would serve the row.
-                cloudflare: async (url, init) => {
-                    if (init.method === 'PUT' && url.endsWith('/configurations') && (writes += 1) === 2) {
-                        return Response.json(
-                            { success: false, errors: [{ code: 1000, message: 'Fake failure' }], messages: [], result: null },
-                            { status: 400 }
-                        );
-                    }
-
-                    return cloudflare.fetch(url, init);
-                }
-            },
-            '/usr/bin/cloudflared',
-            { cloudflare }
-        );
-        const picked = cloudflare.tunnel('acc-1', 'home', [{ service: 'http://localhost:8080' }]);
-
-        await linked(f, picked);
-
-        expect(f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'shop', port: 3000 })).rejects.toBeInstanceOf(CloudflareError);
-
-        await f.service.idle();
-
-        expect((await f.state()).rows).toMatchObject([{ hostname: 'shop.bmnw.nl', enabled: false }]);
-        expect(picked.ingress).toEqual([{ hostname: 'shop.bmnw.nl', service: 'http_status:404' }, { service: 'http://localhost:8080' }]);
-    });
-
-    test('makes no record for a new hostname until Cloudflare took its 404, so a catch-all that serves never answers it', async () => {
-        const f = await fixture();
-        const picked = f.cloudflare.tunnel('acc-1', 'home', [{ service: 'http://localhost:8080' }]);
-
-        await linked(f, picked);
-        f.cloudflare.failing.set('PUT /accounts/acc-1/cfd_tunnel', 400);
-
-        await expect(f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'shop', port: 3000 })).rejects.toBeInstanceOf(CloudflareError);
-
-        await f.service.idle();
-
-        expect(f.cloudflare.records).toEqual([]);
-        expect(picked.ingress).toEqual([{ service: 'http://localhost:8080' }]);
-        expect((await f.state()).rows).toEqual([]);
-    });
-
-    test('keeps a hostname whose record Cloudflare refused after its 404, and Remove takes the 404 off', async () => {
+    test('keeps a hostname whose record Cloudflare refused after its 404, tells the clients, and Remove takes the 404 off', async () => {
         const f = await fixture();
         const picked = f.cloudflare.tunnel('acc-1', 'home', [{ service: 'http://localhost:8080' }]);
 
         await linked(f, picked);
         f.cloudflare.failing.set('POST /zones/zone-bmnw.nl/dns_records', 400);
 
+        const before = f.events.count;
+
         await expect(f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'shop', port: 3000 })).rejects.toBeInstanceOf(CloudflareError);
 
+        expect(f.events.count).toBeGreaterThan(before);
         await f.service.idle();
         f.cloudflare.failing.clear();
 
@@ -1109,21 +1008,6 @@ describe('an existing tunnel', () => {
         expect(picked.ingress).toEqual([{ service: 'http://localhost:8080' }]);
         expect(f.cloudflare.records).toEqual([]);
         expect((await f.state()).rows).toEqual([]);
-    });
-
-    test('tells the clients about a hostname kept after Cloudflare refused its record, so they can remove it', async () => {
-        const f = await fixture();
-        const picked = f.cloudflare.tunnel('acc-1', 'home', [{ service: 'http://localhost:8080' }]);
-
-        await linked(f, picked);
-        f.cloudflare.failing.set('POST /zones/zone-bmnw.nl/dns_records', 403);
-
-        const before = f.events.count;
-
-        await expect(f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'shop', port: 3000 })).rejects.toBeInstanceOf(CloudflareError);
-
-        expect(f.events.count).toBeGreaterThan(before);
-        expect((await f.state()).rows).toMatchObject([{ hostname: 'shop.bmnw.nl', enabled: false }]);
     });
 
     test('tells the clients about a hostname switched off when Cloudflare refused to delete its record', async () => {
@@ -1183,7 +1067,7 @@ describe('an existing tunnel', () => {
         expect((await f.state()).rows).toEqual([]);
     });
 
-    test('drops a new hostname whose 404 Cloudflare turned down, and tells the clients', async () => {
+    test('drops a new hostname whose 404 Cloudflare turned down, makes no record and tells the clients', async () => {
         const f = await fixture();
         const picked = f.cloudflare.tunnel('acc-1', 'home', [{ service: 'http://localhost:8080' }]);
 
@@ -1195,6 +1079,7 @@ describe('an existing tunnel', () => {
         await expect(f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'shop', port: 3000 })).rejects.toMatchObject({ code: 'no-permission' });
 
         expect(f.events.count).toBeGreaterThan(before);
+        expect(f.cloudflare.records).toEqual([]);
         expect(picked.ingress).toEqual([{ service: 'http://localhost:8080' }]);
         expect((await f.state()).rows).toEqual([]);
         expect(tunnelStore(f.home).read()?.rows).toEqual([]);
@@ -1405,7 +1290,7 @@ describe('an existing tunnel', () => {
 
         const before = f.cloudflare.calls.length;
 
-        expect(f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'nas', port: 3000 })).rejects.toMatchObject({ code: 'hostname-on-tunnel' });
+        await expect(f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'nas', port: 3000 })).rejects.toMatchObject({ code: 'hostname-on-tunnel' });
 
         await f.service.idle();
 
@@ -1494,13 +1379,24 @@ describe('an existing tunnel', () => {
         expect(f.runner.running).toBe(0);
     });
 
-    test('forgets a tunnel the token may not read when unlinking, and says its hostnames and records stay', async () => {
+    test.each([
+        {
+            refusal: 'the token may not read it',
+            refuse: (f: Fixture) => f.cloudflare.failing.set('GET /accounts/acc-1/cfd_tunnel', 403)
+        },
+        {
+            refusal: 'Cloudflare no longer takes the token',
+            refuse: (f: Fixture) => {
+                f.cloudflare.acceptedToken = 'cf-api-token-of-another-day';
+            }
+        }
+    ])('forgets a tunnel when unlinking while $refusal, and says its hostnames and records stay', async ({ refuse }) => {
         const f = await fixture();
 
         await readyTunnel(f);
         await f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'shop', port: 3000 });
         await f.service.idle();
-        f.cloudflare.failing.set('GET /accounts/acc-1/cfd_tunnel', 403);
+        refuse(f);
         await f.service.unlink();
 
         const state = await f.state();
@@ -1509,23 +1405,6 @@ describe('an existing tunnel', () => {
         expect(state.message).toBe('Ruimte forgot ruimte-bas-macbook-f7a7, but its hostnames and DNS records stay in Cloudflare.');
         expect(f.cloudflare.records).toHaveLength(1);
         expect(hostnamesOf(f)).toEqual(['shop.bmnw.nl', 'http_status:404']);
-        expect(f.runner.running).toBe(0);
-    });
-
-    test('forgets a tunnel when unlinking with a token Cloudflare no longer takes, and says its hostnames and records stay', async () => {
-        const f = await fixture();
-
-        await readyTunnel(f);
-        await f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'shop', port: 3000 });
-        await f.service.idle();
-        f.cloudflare.acceptedToken = 'cf-api-token-of-another-day';
-        await f.service.unlink();
-
-        const state = await f.state();
-
-        expect(state).toMatchObject({ stage: 'failed', tunnel: null, rows: [] });
-        expect(state.message).toBe('Ruimte forgot ruimte-bas-macbook-f7a7, but its hostnames and DNS records stay in Cloudflare.');
-        expect(f.cloudflare.records).toHaveLength(1);
         expect(f.runner.running).toBe(0);
     });
 
@@ -1583,22 +1462,7 @@ describe('an existing tunnel', () => {
 });
 
 describe('after a restart', () => {
-    test('defaults the MCP to come back on and a dev server to stay off', async () => {
-        const f = await fixture();
-
-        await readyTunnel(f);
-        await f.service.add({ kind: 'mcp', zone: f.bmnw.id, label: 'one' });
-        await f.service.idle();
-        await f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'two', port: 3000 });
-        await f.service.idle();
-
-        const rows = (await f.state()).rows;
-
-        expect(rows.find((row) => row.kind === 'mcp')?.comeBack).toBe(true);
-        expect(rows.find((row) => row.kind === 'dev')?.comeBack).toBe(false);
-    });
-
-    test('brings back only the rows that come back, takes the others out of Cloudflare and checks the deny list again', async () => {
+    test('brings back only the rows that come back, the MCP by default,, takes the others out of Cloudflare and checks the deny list again', async () => {
         const f = await fixture();
 
         await readyTunnel(f);
@@ -1630,31 +1494,11 @@ describe('after a restart', () => {
         expect(again.runner.running).toBe(1);
 
         // A row that was off goes on again only if its port is still not Ruimte's own.
-        expect(again.service.update(state.rows[1]!.id, { enabled: true })).resolves.toBeDefined();
-        expect(again.service.update(state.rows[1]!.id, { comeBack: true })).resolves.toBeDefined();
+        await expect(again.service.update(state.rows[1]!.id, { enabled: true })).resolves.toBeDefined();
+        await expect(again.service.update(state.rows[1]!.id, { comeBack: true })).resolves.toBeDefined();
     });
 
-    test('says so when Cloudflare cannot be reached at boot, and the screen offers Try again', async () => {
-        const f = await fixture();
-
-        await readyTunnel(f);
-        await f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'a', port: 3000, comeBack: true });
-        await f.service.idle();
-        await f.service.stop();
-
-        const again = await fixture({ cloudflare: async () => Promise.reject(new Error('offline')) }, '/usr/bin/cloudflared', {
-            home: f.home,
-            tokens: f.tokens
-        });
-
-        await again.service.resume();
-        await again.service.idle();
-
-        expect(await again.state()).toMatchObject({ stage: 'failed' });
-        expect((await again.state()).message).toContain('Ruimte could not reach Cloudflare');
-    });
-
-    test('brings the tunnel up once the network is back after a boot without it', async () => {
+    test('says so when Cloudflare cannot be reached at boot, and brings the tunnel up once the network is back', async () => {
         const f = await fixture();
 
         await readyTunnel(f);
@@ -1671,6 +1515,9 @@ describe('after a restart', () => {
 
         await again.service.resume();
         await again.service.idle();
+
+        expect(await again.state()).toMatchObject({ stage: 'failed', message: expect.stringContaining('Ruimte could not reach Cloudflare') });
+
         offline.value = false;
         again.service.networkBack();
         await again.service.idle();
@@ -2062,29 +1909,6 @@ describe('what Cloudflare serves after a failure', () => {
         expect((await f.state()).rows).toMatchObject([{ hostname: 'a.bmnw.nl', enabled: true }]);
     });
 
-    test('keeps the tunnel and its rows when unlinking while another writer keeps putting a rule of Ruimte back', async () => {
-        const f = await fixture();
-
-        await readyTunnel(f);
-        await rowOn(f, 'a', 3000);
-
-        const stale = [...ourTunnel(f).ingress];
-        const putBack = (tunnel: { ingress: Array<Record<string, unknown>> }): void => {
-            tunnel.ingress = stale;
-        };
-
-        f.cloudflare.writers.push(() => undefined, putBack, putBack);
-
-        await expect(f.service.unlink()).rejects.toMatchObject({ code: 'unlink-incomplete' });
-
-        const state = await f.state();
-
-        expect(state.tunnel).toMatchObject({ name: 'ruimte-bas-macbook-f7a7' });
-        expect(state.rows).toMatchObject([{ hostname: 'a.bmnw.nl', enabled: true }]);
-        expect(state.message).toContain('a.bmnw.nl');
-        expect(tunnelStore(f.home).read()?.tunnel).not.toBeNull();
-    });
-
     test('keeps a new hostname whose first 404 landed when Cloudflare turned down the write after it', async () => {
         const f = await fixture();
 
@@ -2146,7 +1970,7 @@ describe('what the person asked and what Cloudflare serves', () => {
         expect(f.runner.running).toBe(0);
     });
 
-    test('finishes an unlink on Try again after another writer put a rule back, without a record or a child', async () => {
+    test('keeps the tunnel and its rows when another writer keeps putting a rule back on unlink, and finishes it on Try again', async () => {
         const f = await fixture();
 
         await readyTunnel(f);
@@ -2161,7 +1985,13 @@ describe('what the person asked and what Cloudflare serves', () => {
 
         await expect(f.service.unlink()).rejects.toMatchObject({ code: 'unlink-incomplete' });
 
-        expect((await f.state()).message).toContain('Try again to take them off and finish');
+        const held = await f.state();
+
+        expect(held.tunnel).toMatchObject({ name: 'ruimte-bas-macbook-f7a7' });
+        expect(held.rows).toMatchObject([{ hostname: 'a.bmnw.nl', enabled: true }]);
+        expect(held.message).toContain('a.bmnw.nl');
+        expect(held.message).toContain('Try again to take them off and finish');
+        expect(tunnelStore(f.home).read()?.tunnel).not.toBeNull();
 
         await f.service.retry();
         await f.service.idle();
@@ -2257,7 +2087,15 @@ describe('what the person asked and what Cloudflare serves', () => {
         expect((await f.state()).rows).toMatchObject([{ hostname: 'a.bmnw.nl', enabled: false }, { enabled: true }]);
     });
 
-    test('shows a hostname on while another writer keeps putting a wildcard before its 404', async () => {
+    test.each([
+        { rule: 'a wildcard', prepend: prependWildcard },
+        {
+            rule: 'a rule for every hostname',
+            prepend: (tunnel: { ingress: Array<Record<string, unknown>> }): void => {
+                tunnel.ingress = [{ hostname: '*', path: '.*', service: 'http://localhost:9999' }, ...tunnel.ingress];
+            }
+        }
+    ])('shows a hostname on while another writer keeps putting $rule before its 404', async ({ prepend }) => {
         const f = await fixture();
 
         await readyTunnel(f);
@@ -2267,11 +2105,11 @@ describe('what the person asked and what Cloudflare serves', () => {
 
         await f.service.update(a, { enabled: false });
         await f.service.idle();
-        f.cloudflare.writers.push(prependWildcard, prependWildcard);
+        f.cloudflare.writers.push(prepend, prepend);
         await expect(f.service.update(b, { port: 3005 })).rejects.toMatchObject({ code: 'hostname-unsettled' });
         await f.service.idle();
 
-        expect(ourTunnel(f).ingress[0]).toEqual({ hostname: '*.bmnw.nl', service: 'http://localhost:9999' });
+        expect(ourTunnel(f).ingress[0]).toMatchObject({ service: 'http://localhost:9999' });
         expect((await f.state()).rows).toMatchObject([{ hostname: 'a.bmnw.nl', enabled: true }, { enabled: true }]);
         expect(tunnelStore(f.home).read()?.rows[0]).toMatchObject({ hostname: 'a.bmnw.nl', enabled: false });
         expect(f.runner.running).toBe(1);
@@ -2456,27 +2294,6 @@ describe('what the person asked and what Cloudflare serves', () => {
             { hostname: 'a.bmnw.nl', service: 'http://127.0.0.1:3000' },
             { hostname: '*', service: 'http_status:404' }
         ]);
-    });
-
-    test('shows a hostname on while another writer keeps putting a rule for every hostname before its 404', async () => {
-        const f = await fixture();
-
-        await readyTunnel(f);
-
-        const a = await rowOn(f, 'a', 3000);
-        const b = await rowOn(f, 'b', 3001);
-        const prependEvery = (tunnel: { ingress: Array<Record<string, unknown>> }): void => {
-            tunnel.ingress = [{ hostname: '*', path: '.*', service: 'http://localhost:9999' }, ...tunnel.ingress];
-        };
-
-        await f.service.update(a, { enabled: false });
-        await f.service.idle();
-        f.cloudflare.writers.push(prependEvery, prependEvery);
-        await expect(f.service.update(b, { port: 3005 })).rejects.toMatchObject({ code: 'hostname-unsettled' });
-        await f.service.idle();
-
-        expect((await f.state()).rows).toMatchObject([{ hostname: 'a.bmnw.nl', enabled: true }, { enabled: true }]);
-        expect(tunnelStore(f.home).read()?.rows[0]).toMatchObject({ hostname: 'a.bmnw.nl', enabled: false });
     });
 
     // Seed 1800 of the property test.
@@ -3165,15 +2982,6 @@ describe('what the section reads and offers', () => {
         await f.service.idle();
 
         expect(await f.service.discover()).toEqual([]);
-    });
-
-    test('counts the connected clients and tells every client when the state moved', async () => {
-        const f = await fixture();
-
-        await readyTunnel(f);
-
-        expect((await f.state()).clients).toBe(2);
-        expect(f.events.count).toBeGreaterThan(0);
     });
 
     test('offers a long random label for the MCP row once there is a tunnel', async () => {

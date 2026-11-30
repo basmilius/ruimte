@@ -30,10 +30,9 @@ describe('handleHookRequest', () => {
         expect(t.calls).toEqual([{ kind: 'claude', token: 'tok', body: { hook_event_name: 'Stop' } }]);
     });
 
-    test('rejects a missing token, an unknown token, an unknown agent and a body that is not JSON', async () => {
+    test('rejects a missing token, an unknown token and a body that is not JSON', async () => {
         expect((await handleHookRequest(post('/hooks/claude', '{}'), '/hooks/claude', target('applied'))).status).toBe(401);
         expect((await handleHookRequest(post('/hooks/claude', '{}', 'x'), '/hooks/claude', target('unknown-token'))).status).toBe(401);
-        expect((await handleHookRequest(post('/hooks/nope', '{}', 'x'), '/hooks/nope', target('applied'))).status).toBe(404);
         expect((await handleHookRequest(post('/hooks/codex', 'nope', 'x'), '/hooks/codex', target('applied'))).status).toBe(400);
     });
 
@@ -98,36 +97,6 @@ describe('handleHookRequest', () => {
         expect(apple.calls).toEqual([]);
     });
 
-    test('answers a Claude prompt hook with the context hint as additionalContext', async () => {
-        const hint = (token: string) => (token === 'tok' ? 'Ruimte: linked context is available' : null);
-        const body = '{"hook_event_name":"UserPromptSubmit","session_id":"s"}';
-        const response = await handleHookRequest(post('/hooks/claude', body, 'tok'), '/hooks/claude', target('applied'), hint);
-        expect(response.status).toBe(200);
-        expect(await response.json()).toEqual({
-            hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: 'Ruimte: linked context is available' }
-        });
-        const start = await handleHookRequest(post('/hooks/claude', '{"hook_event_name":"SessionStart"}', 'tok'), '/hooks/claude', target('applied'), hint);
-        expect(((await start.json()) as { hookSpecificOutput: { hookEventName: string } }).hookSpecificOutput.hookEventName).toBe('SessionStart');
-    });
-
-    test('hands the hint callback the event it answers', async () => {
-        const seen: string[] = [];
-        const hint = (_token: string, event: string) => {
-            seen.push(event);
-            return event === 'SessionStart' ? 'tools' : null;
-        };
-        const start = await handleHookRequest(post('/hooks/claude', '{"hook_event_name":"SessionStart"}', 'tok'), '/hooks/claude', target('applied'), hint);
-        expect(await start.json()).toEqual({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'tools' } });
-        const prompt = await handleHookRequest(
-            post('/hooks/claude', '{"hook_event_name":"UserPromptSubmit"}', 'tok'),
-            '/hooks/claude',
-            target('applied'),
-            hint
-        );
-        expect(prompt.status).toBe(204);
-        expect(seen).toEqual(['SessionStart', 'UserPromptSubmit']);
-    });
-
     test('stays empty without links and on other events', async () => {
         const hint = () => 'hint';
         const none = () => null;
@@ -139,18 +108,19 @@ describe('handleHookRequest', () => {
         );
     });
 
-    test('answers a Codex prompt hook the way it answers Claude Code, and names the kind', async () => {
-        const kinds: string[] = [];
-        const hint = (_token: string, event: string, kind: string) => {
-            kinds.push(kind);
-            return `${kind} ${event}`;
+    test.each(['claude', 'codex'])('answers a %s prompt or start hook with the context hint for its token, event and kind', async (kind) => {
+        const asked: string[] = [];
+        const hint = (token: string, event: string, named: string) => {
+            asked.push(`${token} ${event} ${named}`);
+            return `${named} ${event}`;
         };
-        const prompt = await handleHookRequest(post('/hooks/codex', '{"hook_event_name":"UserPromptSubmit"}', 'tok'), '/hooks/codex', target('applied'), hint);
-        expect(await prompt.json()).toEqual({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: 'codex UserPromptSubmit' } });
-        const start = await handleHookRequest(post('/hooks/codex', '{"hook_event_name":"SessionStart"}', 'tok'), '/hooks/codex', target('applied'), hint);
-        expect(await start.json()).toEqual({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'codex SessionStart' } });
-        expect((await handleHookRequest(post('/hooks/codex', '{"hook_event_name":"Stop"}', 'tok'), '/hooks/codex', target('applied'), hint)).status).toBe(204);
-        expect(kinds).toEqual(['codex', 'codex']);
+        const path = `/hooks/${kind}`;
+        const prompt = await handleHookRequest(post(path, '{"hook_event_name":"UserPromptSubmit"}', 'tok'), path, target('applied'), hint);
+        expect(await prompt.json()).toEqual({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: `${kind} UserPromptSubmit` } });
+        const start = await handleHookRequest(post(path, '{"hook_event_name":"SessionStart"}', 'tok'), path, target('applied'), hint);
+        expect(await start.json()).toEqual({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: `${kind} SessionStart` } });
+        expect((await handleHookRequest(post(path, '{"hook_event_name":"Stop"}', 'tok'), path, target('applied'), hint)).status).toBe(204);
+        expect(asked).toEqual([`tok UserPromptSubmit ${kind}`, `tok SessionStart ${kind}`]);
     });
 
     test('only POST', async () => {

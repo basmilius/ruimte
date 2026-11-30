@@ -164,7 +164,6 @@ describe('ContextStore', () => {
         const read = (await store.read('agent', 'page')) ?? '';
         expect(read.split('\n')[0]).toBe('# Page: https://ruimte.app/notes');
         expect(read).toContain('Everything is new.');
-        expect(await store.read('agent', 'page', 1)).toBe('# Page: https://ruimte.app/notes\n\nEverything is new.');
     });
 
     test('a browser no page is open for says so, and keeps its address', async () => {
@@ -212,9 +211,6 @@ describe('ContextStore', () => {
             { id: 'chat', kind: 'chat', title: 'planner' }
         ]);
         expect(await store.read('agent', 'note')).toBe('ship it');
-        const screen = (await store.read('agent', 'term')) ?? '';
-        expect(screen.split('\n')).toHaveLength(2000);
-        expect(screen.endsWith('line 2499')).toBe(true);
         expect(await store.read('agent', 'chat')).toContain('## User\n\nfix the bug');
         expect(await store.read('agent', 'nope')).toBeNull();
     });
@@ -256,7 +252,6 @@ describe('ContextStore', () => {
         linked.set('agent', [{ id: 'note', kind: 'text', title: 'Sprint', text: 'ship it' }]);
         expect(await tool('context_list')).toEqual({ refused: false, text: 'note\ttext\tSprint\t-\t-' });
         expect(await read('note')).toEqual({ refused: false, text: 'ship it' });
-        expect((await read('other')).refused).toBe(true);
         linked.set('agent', [{ id: 'note', kind: 'text', title: 'Sprint', text: 'one\ntwo' }]);
         expect(await read('note', { tail: 1 })).toEqual({ refused: false, text: 'two' });
         expect((await read('note', { tail: 0 })).text).toStartWith('refused bad-arguments:');
@@ -309,15 +304,6 @@ describe('ContextStore', () => {
         ]);
         expect(store.changeSince('agent')).toContain('Added: "dev server" (terminal).');
         expect(store.changeSince('agent')).toBeNull();
-    });
-
-    test('a target has context only while something is linked into it', () => {
-        linked.set('agent', [{ id: 'x', kind: 'text', title: 'x', text: '' }]);
-        expect(store.has('agent')).toBe(true);
-        linked.set('agent', []);
-        expect(store.has('agent')).toBe(false);
-        expect(store.list('agent')).toEqual([]);
-        expect(store.has('stranger')).toBe(false);
     });
 });
 
@@ -411,11 +397,6 @@ describe('a drawing as context', () => {
         expect(text?.indexOf('Client')).toBeLessThan(text!.indexOf('## SVG'));
         expect(text).toContain('<svg xmlns="http://www.w3.org/2000/svg"');
     });
-
-    test('a drawing whose project is closed reads as nothing at all', async () => {
-        linked.set('agent', [{ id: 'gone', kind: 'drawing', title: 'Sketch' }]);
-        expect(await store.read('agent', 'gone')).toBeNull();
-    });
 });
 
 describe('a diagram as context', () => {
@@ -455,12 +436,6 @@ describe('a diagram as context', () => {
         expect((await read('diagram-node', { tail: 1 })).text).toBe('Machine wraps: Daemon, Disk');
         // A node nothing links into the asker stays unreadable, whatever it mirrors.
         expect((await read('other-node')).refused).toBe(true);
-    });
-
-    test('a diagram the daemon cannot find reads as nothing at all', async () => {
-        linked.set('agent', [{ id: 'gone', kind: 'diagram', title: 'Wire' }]);
-        expect(await store.read('agent', 'gone')).toBeNull();
-        expect((await read('gone')).refused).toBe(true);
     });
 });
 

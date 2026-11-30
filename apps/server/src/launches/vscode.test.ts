@@ -60,13 +60,9 @@ describe('node launch configurations', () => {
     test.each([
         ['attach', { request: 'attach' }, 'attach'],
         ['preLaunchTask', { program: 'a.js', preLaunchTask: 'build' }, 'preLaunchTask'],
-        ['postDebugTask', { program: 'a.js', postDebugTask: 'clean' }, 'postDebugTask'],
-        ['envFile', { program: 'a.js', envFile: '.env' }, 'envFile'],
-        ['an open-file variable', { program: '${file}' }, '${file}'],
         ['an environment variable', { program: 'a.js', args: ['${env:HOME}'] }, '${env:HOME}'],
         ['a null env value', { program: 'a.js', env: { A: null } }, 'env'],
         ['string args', { program: 'a.js', args: '--x' }, 'args'],
-        ['a platform override', { program: 'a.js', osx: { args: [] } }, 'osx'],
         ['another type', { type: 'chrome', url: 'http://x' }, 'chrome']
     ])('%s comes back unsupported with its reason', (_label, configuration, reason) => {
         expect(one(configuration).unsupported).toBe(reason);

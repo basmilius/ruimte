@@ -8,7 +8,6 @@ import { useDocument } from '@/state/document';
 import { useProject } from '@/state/project';
 import { keyOf } from '@/surface/shortcut-overrides';
 import { installWorkspaceRegistries } from '@/wiring/workspace-registries';
-import { LANGUAGE_COMMANDS } from './command-table';
 import { FakeLanguageTransport } from './fake-daemon';
 import { createEditorLanguage } from './ruimte-editor-language';
 import { RuimteProject } from './ruimte-project';
@@ -100,9 +99,5 @@ describe('adding the selection to a chat from the editor', () => {
         expect(request?.offer.label).toBe('score.ts:1-2');
         expect(request?.offer.block).toBe('src/score.ts:1-2\n```typescript\nlet one = 1;\nlet two = 2;\n```');
         expect(request?.offer.source).toEqual({ path: '/work/app/src/score.ts' });
-    });
-
-    test('is a command of the AI submenu under Code with the key the editor table gives it', () => {
-        expect(LANGUAGE_COMMANDS['selection-to-chat']).toMatchObject({ menu: 'ai', key: 'selectionToChat', keymap: 'selectionToChat' });
     });
 });

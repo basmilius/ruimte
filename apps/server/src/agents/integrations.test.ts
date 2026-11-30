@@ -154,16 +154,6 @@ describe('AgentIntegrations', () => {
         expect(await readFile(settingsPath(), 'utf8')).toContain('RUIMTE_HOOK_URL');
     });
 
-    test('a file Ruimte created goes back to absent', async () => {
-        const subject = await loaded();
-        await subject.set('claude', true);
-
-        const reports = await subject.set('claude', false);
-
-        expect(reports).toEqual([{ path: settingsPath(), kind: 'hooks', outcome: 'deleted' }]);
-        expect(await fileExists(settingsPath())).toBe(false);
-    });
-
     test('installing the Codex hooks removes the rules file an earlier release wrote, and writes none', async () => {
         const rules = join(env.CODEX_HOME!, 'rules', 'ruimte.rules');
         await mkdir(dirname(rules));
@@ -357,6 +347,7 @@ describe('AgentIntegrations', () => {
             [settingsPath(), 'deleted'],
             [join(account, 'settings.json'), 'deleted']
         ]);
+        expect(await fileExists(settingsPath())).toBe(false);
     });
 
     test('an account folder is only written while the provider is allowed', async () => {

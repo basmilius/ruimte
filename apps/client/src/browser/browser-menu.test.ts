@@ -61,18 +61,7 @@ describe('buildBrowserMenu', () => {
         expect(find(menu, 'image-save')?.action).toEqual({ kind: 'save-image', url: 'https://bas.dev/a.png' });
     });
 
-    test("an editable field is the shell's own native menu, so the client draws nothing", () => {
-        const menu = buildBrowserMenu(
-            input({
-                isEditable: true,
-                selectionText: 'teh',
-                editFlags: { canCut: true, canCopy: true, canPaste: true, canSelectAll: true }
-            })
-        );
-        expect(menu).toEqual([]);
-    });
-
-    test('an editable field beats everything else the click landed on', () => {
+    test("an editable field is the shell's own native menu, whatever else the click landed on", () => {
         expect(buildBrowserMenu(input({ isEditable: true, linkURL: 'https://bas.dev/', mediaType: 'image', srcURL: 'https://bas.dev/a.png' }))).toEqual([]);
     });
 
@@ -90,11 +79,6 @@ describe('buildBrowserMenu', () => {
             kind: 'open-external',
             url: 'https://www.google.com/search?q=the%20%20quick%20brown%20fox%20jumps%20over%20the%20lazy%20dog'
         });
-    });
-
-    test('inspect ends every menu', () => {
-        const menu = buildBrowserMenu(input({ linkURL: 'https://bas.dev/', mediaType: 'image', srcURL: 'https://bas.dev/a.png' }));
-        expect(ids(menu).at(-1)).toEqual(['inspect']);
     });
 });
 

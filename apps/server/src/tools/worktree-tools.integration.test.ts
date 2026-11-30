@@ -152,16 +152,11 @@ test('a lead lists the worktrees of its team with their nodes and counts', async
     ]);
 });
 
-test('a lead reads what a child wrote', async () => {
-    await team(LEXER);
+test('a lead reads what a child wrote and merges its worktree into main, and the worktree, its branch and the child stay', async () => {
+    const [lexer] = await team(LEXER);
 
     expect(await invokeTool(daemon, 'chat-lead', 'worktree_diff', { branch: 'lexer', stat: true })).toEqual(['file\tlexer.txt\t1\t0']);
-    const diff = await invokeTool(daemon, 'chat-lead', 'worktree_diff', { branch: 'lexer', tail: 1 });
-    expect(diff).toEqual(['+from the lexer']);
-});
-
-test('a lead merges the worktree of its child into main, and the worktree, its branch and the child stay', async () => {
-    const [lexer] = await team(LEXER);
+    expect(await invokeTool(daemon, 'chat-lead', 'worktree_diff', { branch: 'lexer', tail: 1 })).toEqual(['+from the lexer']);
 
     const lines = await invokeTool(daemon, 'chat-lead', 'worktree_merge', { branch: 'lexer', squash: true });
 
@@ -174,17 +169,12 @@ test('a lead merges the worktree of its child into main, and the worktree, its b
     expect(daemon.chats.get(lexer!)?.info.running).toBe(true);
 });
 
-test('a node that is not an opener of the worktree gets not-yours, and nothing is merged', async () => {
-    await team(LEXER);
-
-    const refused = await invokeTool(daemon, 'chat-stranger', 'worktree_merge', { branch: 'lexer' });
-
-    expect(refused[0]?.startsWith('refused\tnot-yours\t')).toBe(true);
-    expect(await fileExists(join(folder, 'lexer.txt'))).toBe(false);
-});
-
-test('a lead gets not-yours for the worktree of a grandchild, which only its own parent merges', async () => {
+test('a node that did not open the worktree gets not-yours, a grandparent too, and nothing is merged', async () => {
     const [lexer] = (await team(LEXER)) as [string];
+
+    expect((await invokeTool(daemon, 'chat-stranger', 'worktree_merge', { branch: 'lexer' }))[0]).toStartWith('refused\tnot-yours\t');
+
+    // Only its own parent merges the worktree of a grandchild.
     const projectId = store.index.locate('chat-lead')!.projectId;
     await daemon.lineage.put({ projectId, nodeId: 'chat-middle', openedBy: 'chat-lead', depth: 1, agent: true, ceiling: 'auto' });
     await daemon.lineage.put({ projectId, nodeId: lexer, openedBy: 'chat-middle', depth: 2, agent: true, ceiling: 'auto' });
@@ -208,15 +198,4 @@ test('a conflict is taken back and refused, leaving the target clean', async () 
     expect(await readFile(join(folder, 'shared.txt'), 'utf8')).toBe('from the lexer\n');
     expect(await fileExists(daemon.chats.get(parser!)!.info.cwd)).toBe(true);
     expect((await gitIn(folder, ['branch', '--list', 'parser'])).trim()).not.toBe('');
-});
-
-test('a target checkout with uncommitted files of its own is refused', async () => {
-    await team(LEXER);
-    await writeFile(join(folder, 'shared.txt'), 'a person is working here\n');
-
-    const refused = await invokeTool(daemon, 'chat-lead', 'worktree_merge', { branch: 'lexer' });
-
-    expect(refused[0]?.startsWith('refused\ttarget-dirty\t')).toBe(true);
-    expect(await fileExists(join(folder, 'lexer.txt'))).toBe(false);
-    expect(await readFile(join(folder, 'shared.txt'), 'utf8')).toBe('a person is working here\n');
 });

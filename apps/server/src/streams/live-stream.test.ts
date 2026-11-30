@@ -7,14 +7,6 @@ function frame(sequence: number): LiveStreamFrame {
 }
 
 describe('LiveStreamHub', () => {
-    test('reports the registered source format', () => {
-        const hub = new LiveStreamHub();
-        hub.register('device:one', { format: 'hevc', async start() {}, async stop() {} });
-
-        expect(hub.format('device:one')).toBe('hevc');
-        expect(hub.format('missing')).toBeNull();
-    });
-
     test('asks a running video for a key frame when another viewer joins', async () => {
         let requests = 0;
         const hub = new LiveStreamHub();

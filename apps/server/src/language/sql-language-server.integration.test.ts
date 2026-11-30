@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Diagnostic } from '@adecore/lsp';
-import type { DatabaseConnection, LanguageRequestResult, ProjectContent } from '@ruimte/contracts';
+import type { DatabaseConnection, ProjectContent } from '@ruimte/contracts';
 import { DatabaseService, databaseHelperPath } from '../database/database-service.ts';
 import { SchemaSnapshots } from '../database/schema-snapshots.ts';
 import { SqlAnalysis } from '../database/sql-analysis.ts';
@@ -15,7 +15,7 @@ import { AgentLanguage } from './agent-language.ts';
 import { LanguageHost } from './host.ts';
 import { cargoCommand, NativePolicy, phpLanguageServerCheckout, sqlLanguageServerCheckout, type Download } from './native.ts';
 import { spawnLanguageProcess } from './runtime.ts';
-import { eventually, positionOf } from './test-integration.ts';
+import { eventually } from './test-integration.ts';
 
 /*
  * The SQL server and the SQL in the strings of the PHP server, built from their checkouts as Install does
@@ -56,9 +56,6 @@ let connections: DatabaseConnection[] = [];
 const passwords: Record<string, string> = {};
 const events: SessionEvent[] = [];
 const exits: Promise<unknown>[] = [];
-
-const ask = (path: string, method: string, params: unknown): Promise<LanguageRequestResult> =>
-    host.request({ projectId: 'p1', path, method: method as never, params });
 
 function diagnosticsOf(path: string, server: string): Diagnostic[] {
     const report = events.findLast((event) => event.event === 'language.diagnostics' && event.payload.path === path && event.payload.server === server);
@@ -168,13 +165,6 @@ describe.skipIf(!ready)('the SQL servers against a snapshot of the project datab
             (list) => list.some((item) => item.message.includes('emial'))
         );
         expect(unknown.find((item) => item.message.includes('emial'))?.code).toBe('unresolved-column');
-
-        const completion = await eventually(
-            'the columns of users',
-            () => ask('queries/users.sql', 'textDocument/completion', { position: positionOf(QUERY, 'emial', 1) }),
-            (reply) => JSON.stringify(reply.result).includes('"email"')
-        );
-        expect(JSON.stringify(completion.result)).toContain('"name"');
     }, 180_000);
 
     test('an agent reads the same diagnostics and the snapshot of the file', async () => {

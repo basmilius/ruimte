@@ -18,11 +18,8 @@ function day(overrides: Partial<UsageDesktopDay> = {}): UsageDesktopDay {
 }
 
 describe('the desktop usage report', () => {
-    test('takes counters from the allow-list', () => {
+    test('takes counters from the allow-list, and refuses a name outside it, a timing and a field of its own', () => {
         expect(UsageDesktopBatchSchema.safeParse({ days: [day()] }).success).toBe(true);
-    });
-
-    test('refuses a name outside the allow-list, a timing and a field of its own', () => {
         expect(UsageDesktopBatchSchema.safeParse({ days: [day({ counts: { 'commands.menu.view-move-x1': 1 } as UsageDesktopDay['counts'] })] }).success).toBe(
             false
         );

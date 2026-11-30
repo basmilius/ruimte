@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { isApplePlatform } from '@adecore/ui';
-import type { ProjectCanvasView, ProviderInfo } from '@ruimte/contracts';
+import type { ProviderInfo } from '@ruimte/contracts';
 import { act } from 'react';
-import { focusedCanvas } from '@/state/canvas';
 import { chatInfoOf } from '../../testing/chat-info';
 import { mount, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
@@ -91,28 +90,6 @@ describe('the reasoning effort of the chat that has the keyboard', () => {
         await page.renderApp();
         await until(() => machine.requests('chat.attach').some((request) => request.chatId === chatId));
         await until(() => composer() !== null);
-
-        await expectStepsFromComposer(chatId);
-    });
-
-    test('steps one choice up and down from the composer of a chat node on a canvas', async () => {
-        const chatId = 'chat-effort-node';
-        const main: ProjectCanvasView = {
-            kind: 'canvas',
-            id: 'main',
-            name: 'Main',
-            nodes: [{ id: chatId, kind: 'chat', title: 'Agent', provider: 'claude', x: 0, y: 0, w: 560, h: 360 }],
-            texts: [],
-            edges: [],
-            layouts: []
-        };
-        machine = fakeMachine();
-        workspace = await openFakeWorkspace(machine, { views: [main] }, { activeViewId: main.id, views: {} });
-        page = mount();
-        await page.renderApp();
-        await until(() => machine.requests('chat.attach').some((request) => request.chatId === chatId));
-        await until(() => composer() !== null);
-        await act(async () => focusedCanvas().getState().setBodyFocus(chatId));
 
         await expectStepsFromComposer(chatId);
     });

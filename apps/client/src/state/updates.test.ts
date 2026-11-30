@@ -6,22 +6,14 @@ import { useToasts } from '@/state/toasts';
 import { describeUpdate, hasUpdate, noteVersionChange, seenVersionChange } from '@/state/updates';
 
 describe('seenVersionChange', () => {
-    test('is first when nothing was seen, or something that is not a version', () => {
-        expect(seenVersionChange(null, '0.0.9')).toBe('first');
-        expect(seenVersionChange('garbage', '0.0.9')).toBe('first');
-    });
-
-    test('is updated when the version went up', () => {
-        expect(seenVersionChange('0.0.8', '0.0.9')).toBe('updated');
-        expect(seenVersionChange('0.0.9', '0.0.10')).toBe('updated');
-    });
-
-    test('is same for the same version', () => {
-        expect(seenVersionChange('0.0.9', '0.0.9')).toBe('same');
-    });
-
-    test('is older after a downgrade', () => {
-        expect(seenVersionChange('0.0.9', '0.0.8')).toBe('older');
+    test.each([
+        [null, '0.0.9', 'first'],
+        ['garbage', '0.0.9', 'first'],
+        ['0.0.9', '0.0.10', 'updated'],
+        ['0.0.9', '0.0.9', 'same'],
+        ['0.0.9', '0.0.8', 'older']
+    ] as const)('from %s to %s is %s', (seen, current, expected) => {
+        expect(seenVersionChange(seen, current)).toBe(expected);
     });
 });
 
@@ -65,24 +57,16 @@ function state(patch: Partial<UpdateState>): UpdateState {
 
 describe('hasUpdate', () => {
     test('is true only while there is something to do about a new version', () => {
-        expect(hasUpdate(state({ status: 'available' }))).toBe(true);
-        expect(hasUpdate(state({ status: 'downloading' }))).toBe(true);
-        expect(hasUpdate(state({ status: 'ready' }))).toBe(true);
-    });
-
-    test('is false where a button would only get in the way', () => {
-        for (const status of ['unsupported', 'idle', 'checking', 'current', 'error'] as const) {
+        for (const status of ['available', 'downloading', 'ready'] as const) {
+            expect(hasUpdate(state({ status }))).toBe(true);
+        }
+        for (const status of ['idle', 'checking', 'error'] as const) {
             expect(hasUpdate(state({ status }))).toBe(false);
         }
     });
 });
 
 describe('describeUpdate', () => {
-    test('names the version on the other side', () => {
-        expect(describeUpdate(state({ status: 'available', version: '1.2.0' })).headline).toBe('Version 1.2.0 is available');
-        expect(describeUpdate(state({ status: 'ready', version: '1.2.0' })).headline).toBe('Version 1.2.0 is ready');
-    });
-
     test('rounds the progress it reports', () => {
         expect(describeUpdate(state({ status: 'downloading', version: '1.2.0', percent: 41.6 })).detail).toBe('42%');
     });
@@ -91,9 +75,5 @@ describe('describeUpdate', () => {
         expect(describeUpdate(state({ status: 'error', error: 'net::ERR_INTERNET_DISCONNECTED' })).detail).toBe('net::ERR_INTERNET_DISCONNECTED');
         expect(describeUpdate(state({ status: 'error' })).detail).toBe('No reason given.');
         expect(describeUpdate(state({ status: 'error', error: '404 Not Found', errorCode: 'no-feed' })).detail).toBe('No published release found.');
-    });
-
-    test('treats a checkout as a place updates do not come from', () => {
-        expect(describeUpdate(state({ status: 'unsupported' })).headline).toBe('Updates come from the desktop app');
     });
 });

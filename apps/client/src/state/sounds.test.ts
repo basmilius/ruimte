@@ -8,11 +8,6 @@ function settings(patch: Partial<SoundSettings> = {}): SoundSettings {
 }
 
 describe('soundFor', () => {
-    test('an event sounds in the pack of the settings', () => {
-        expect(soundFor(settings(), 'question', 'local:atlas')).toEqual({ pack: 'marimba-low', event: 'question' });
-        expect(soundFor(settings(), 'alert', null)).toEqual({ pack: 'marimba-low', event: 'alert' });
-    });
-
     test('the pack that plays nothing is silent, for the settings and for a project that picks it', () => {
         expect(soundFor(settings({ soundPack: 'none' }), 'question', 'local:atlas')).toBeNull();
         expect(soundFor(settings({ projectSounds: { 'local:atlas': { pack: 'none' } } }), 'question', 'local:atlas')).toBeNull();

@@ -67,6 +67,8 @@ describe('Handshake', () => {
         expect(answer.daemon.id).toBe(DAEMON_ID);
         expect(answer.daemon.publicKey).toBe(daemon.publicKey);
         expect(verifySignature(daemon.publicKey, daemonChannelMessage(DAEMON_ID, answer.challenge, BINDING), answer.daemon.signature)).toBe(true);
+        // It signs the binding with the challenge, and not the message the HTTP handshake signs.
+        expect(verifySignature(daemon.publicKey, daemonChallengeMessage(DAEMON_ID, answer.challenge), answer.daemon.signature)).toBe(false);
         // Another machine's key does not open this, which is the whole of the pinning.
         expect(verifySignature(generateKeyPair().publicKey, daemonChannelMessage(DAEMON_ID, answer.challenge, BINDING), answer.daemon.signature)).toBe(false);
         expect(handshake.challenge(BINDING).challenge).not.toBe(answer.challenge);
@@ -249,12 +251,6 @@ describe('Handshake on a direct channel', () => {
         await admit(key);
         return key;
     };
-
-    test('the daemon signs the binding with the challenge, and not the message the HTTP handshake signs', () => {
-        const { challenge, daemon: signed } = handshake.challenge(BINDING);
-        expect(verifySignature(daemon.publicKey, daemonChannelMessage(DAEMON_ID, challenge, BINDING), signed.signature)).toBe(true);
-        expect(verifySignature(daemon.publicKey, daemonChallengeMessage(DAEMON_ID, challenge), signed.signature)).toBe(false);
-    });
 
     test('a signature over another DTLS session, or over no session at all, gets nothing', async () => {
         const key = await pairedKey();

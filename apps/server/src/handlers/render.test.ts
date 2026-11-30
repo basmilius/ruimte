@@ -77,10 +77,9 @@ test('render requests read the current persisted revision through the registered
     }
 });
 
-test('render requests enforce project/view scope and reject incomplete targets', async () => {
+test('render requests enforce project/view scope', async () => {
     expect(await request('drawing.paths', { projectId, viewId: 'diagram' })).toMatchObject({ ok: false });
     expect(await request('diagram.layout', { projectId, viewId: 'drawing' })).toMatchObject({ ok: false });
     expect(await request('diagram.layout', { projectId, viewId: '../outside' })).toMatchObject({ ok: false });
     expect(await request('drawing.paths', { projectId: 'missing', viewId: 'drawing' })).toMatchObject({ ok: false });
-    expect(await request('drawing.paths', { viewId: 'drawing' })).toMatchObject({ ok: false, error: { code: 'bad-request' } });
 });

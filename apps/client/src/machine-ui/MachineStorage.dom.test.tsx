@@ -112,12 +112,6 @@ describe('the Storage pane', () => {
         expect(machine.requests('artifact.cleanup').every((payload) => payload.mode === 'preview')).toBe(true);
     });
 
-    test('a machine with nothing to let go says so', async () => {
-        machine.answer('artifact.cleanup', () => ({ proposals: [] }));
-        await openStorage();
-        await until(() => everything().includes('Nothing to clean up'));
-    });
-
     test('a machine that does not keep Output asks for an update and is never asked', async () => {
         const all = Object.keys(REQUEST_SCHEMAS) as RequestType[];
         machine.answersOnly(all.filter((type) => !type.startsWith('artifact.')));

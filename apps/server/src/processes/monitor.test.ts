@@ -93,7 +93,11 @@ describe('the tempo and the series', () => {
         const opened = monitor.follow('a', { scope: 'ruimte', sort: 'cpu' });
         expect(opened.coarse).toHaveLength(3);
         expect(opened.fine).toHaveLength(0);
-        expect(opened.sample?.groups.map((group) => group.id)).toEqual(['terminal:term-1', 'daemon']);
+        // A node group names the project that places it, and only a node group does.
+        expect(opened.sample?.groups.map((group) => [group.id, group.projectId])).toEqual([
+            ['terminal:term-1', 'project-1'],
+            ['daemon', undefined]
+        ]);
 
         sampler.advance(2000, { cpuMs: 1000 });
         monitor.sampleNow(true);
@@ -143,16 +147,6 @@ describe('the tempo and the series', () => {
         sampler.advance(COARSE_INTERVAL_MS, { sleepMs: 8 * 3_600_000 });
         monitor.sampleNow(true);
         expect(monitor.follow('a', { scope: 'ruimte', sort: 'cpu' }).coarse).toHaveLength(0);
-    });
-
-    test('a node group names the project that places it, and only a node group does', () => {
-        const monitor = monitorWith(new FakeSampler());
-        monitor.sampleNow(true);
-        const groups = monitor.follow('a', { scope: 'ruimte', sort: 'cpu' }).sample?.groups ?? [];
-        expect(groups.map((group) => [group.id, group.projectId])).toEqual([
-            ['terminal:term-1', 'project-1'],
-            ['daemon', undefined]
-        ]);
     });
 
     test('a platform without a sampler says so', () => {

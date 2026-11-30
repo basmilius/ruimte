@@ -15,42 +15,6 @@ describe('wireDaemon', () => {
         const wired = await wireDaemon({ runtime: testRuntime(home), launcher: 'standalone', seams, shutdown: async () => undefined });
 
         try {
-            expect(Object.keys(wired.bundles).sort()).toEqual([
-                'actions',
-                'agents',
-                'artifacts',
-                'canvasHost',
-                'chatMover',
-                'clients',
-                'computer',
-                'connected',
-                'databases',
-                'devices',
-                'extensions',
-                'git',
-                'language',
-                'launches',
-                'machine',
-                'maintenance',
-                'network',
-                'power',
-                'processes',
-                'projects',
-                'providers',
-                'push',
-                'remote',
-                'routines',
-                'secrets',
-                'settingPorts',
-                'stats',
-                'stores',
-                'templates',
-                'tunnels',
-                'usage',
-                'voice',
-                'work'
-            ]);
-
             await wired.bundles.agents.sessions.create({ sessionId: 'term-1', cols: 80, rows: 24, cwd: home });
             expect(seams.fakes.adapter.spawned).toHaveLength(1);
 

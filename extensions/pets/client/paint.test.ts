@@ -68,14 +68,8 @@ describe('a pet paints only a picture that changed', () => {
         expect(paintsOver(BUDDY, 'idle', 48)).toHaveLength(12);
     });
 
-    test('a built-in figure looks the same a cycle later, which is why the key may wrap there', () => {
-        for (const sprite of [CLAUDE_BUDDY, CODEX_BUDDY, FOX_SPRITE, FROG_SPRITE]) {
-            for (const pose of PET_POSES) {
-                for (let frame = 0; frame < DRAWN_CYCLE; frame++) {
-                    expect(sprite.poses[pose](frame + DRAWN_CYCLE)).toEqual(sprite.poses[pose](frame));
-                }
-            }
-        }
+    // That a figure looks the same a cycle later is held for every figure in pet-state.test.ts.
+    test('the key of a built-in figure wraps after the paint cycle', () => {
         const frame: PetFrame = { pose: 'work', frame: 3, lift: 0, bubble: false };
         expect(drawnFrameKey(BUDDY, frame)).toBe(drawnFrameKey(BUDDY, { ...frame, frame: 3 + DRAWN_CYCLE }));
     });
@@ -184,15 +178,12 @@ describe('a pet on a colored node wears a bow in its color', () => {
         }
     });
 
-    test('the bow is painted in three tones of the color, and not at all without one', () => {
+    test('the bow is painted in three tones of the color, and not at all without one or for a color that is no hex', () => {
         const bow = bowColors(RED);
         expect(bow).toEqual({ base: RED, light: '#ef5960', shade: '#a20008' });
         const painted = colorsPainted(CLAUDE_BUDDY, 'stand', bow);
         expect([bow!.base, bow!.light, bow!.shade].every((color) => painted.has(color))).toBe(true);
         expect(colorsPainted(CLAUDE_BUDDY, 'stand', null).has(RED)).toBe(false);
-    });
-
-    test('a color that is no hex gives no bow', () => {
         expect(bowColors('var(--accent)')).toBeNull();
     });
 });

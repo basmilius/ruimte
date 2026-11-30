@@ -287,12 +287,12 @@ describe('SessionClient', () => {
         expect(transport.of('session.attach')).toHaveLength(2);
     });
 
-    test('output and exit events reach only the handlers of their node', () => {
+    test('output and exit events reach only the handlers of their node, until they unsubscribe', () => {
         const { transport, sink, client } = setup();
         const seenA: string[] = [];
         const seenB: string[] = [];
         const exits: number[] = [];
-        client.onOutput('a', (data) => seenA.push(data));
+        const off = client.onOutput('a', (data) => seenA.push(data));
         client.onOutput('b', (data) => seenB.push(data));
         client.onExit('a', (code) => exits.push(code));
 
@@ -304,15 +304,10 @@ describe('SessionClient', () => {
         expect(seenB).toEqual([]);
         expect(exits).toEqual([3]);
         expect(sink.exited.get('a')).toBe(3);
-    });
 
-    test('unsubscribing stops the fan-out', () => {
-        const { transport, client } = setup();
-        const seen: string[] = [];
-        const off = client.onOutput('a', (data) => seen.push(data));
         off();
         transport.emit('session.output', { sessionId: 'a', data: 'x' });
-        expect(seen).toEqual([]);
+        expect(seenA).toEqual(['hello']);
     });
 
     test('a reconnect re-attaches every mounted session and hands out the new screen', async () => {
@@ -471,15 +466,6 @@ describe('SessionClient', () => {
         expect(transport.of('session.detach')).toHaveLength(0);
         expect(client.isMounted('a')).toBe(true);
         expect(sink.attached.get('a')).toBe(true);
-    });
-
-    test('attaching an exited session records its exit code from the list', async () => {
-        const { transport, sink, client } = setup();
-        transport.existing.add('a');
-        transport.exited.set('a', 130);
-        await client.open('a', {}, { cols: 80, rows: 24 });
-        await flush();
-        expect(sink.exited.get('a')).toBe(130);
     });
 
     test('kill forgets the session and its state', async () => {

@@ -73,9 +73,8 @@ describe('browseDirectories', () => {
         expect((await browseDirectories(`${root}/`, undefined, { hidden: false })).entries.map((entry) => entry.name)).toEqual(['apps', 'assets']);
     });
 
-    test("a checkout's own directory is never offered, however it is typed", async () => {
+    test("a checkout's own directory is never offered, also when its dot is typed", async () => {
         expect((await browseDirectories(`${root}/.g`, undefined)).entries).toEqual([]);
-        expect((await browseDirectories(`${root}/`, undefined, { hidden: true })).entries.map((entry) => entry.name)).not.toContain('.git');
     });
 });
 

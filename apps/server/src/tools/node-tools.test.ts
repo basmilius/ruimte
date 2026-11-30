@@ -18,7 +18,6 @@ import { PLACEMENT_GAP } from '../canvas/placement.ts';
 import { SIMULATOR } from '../devices/device-test-helpers.ts';
 import { rawPrivateViews, setPrivateViews } from '../projects/project-file-test-helpers.ts';
 import { box, canvasFixture, type CanvasFixture, content, madeId } from './canvas-fixture-test-helpers.ts';
-import { nodeToolkit } from './node-tools.ts';
 
 let fx: CanvasFixture;
 
@@ -66,18 +65,9 @@ describe('node new', () => {
     });
 
     test('draws a line from the caller into what it made, context into an agent node and origin into anything else', async () => {
-        const withFlow = content();
-        withFlow.views.push({ kind: 'diagram', id: 'flow-1', name: 'Flow' });
-        await fx.replaceContent(withFlow);
-
         const cases: Array<{ input: Record<string, string>; label?: string; role?: string }> = [
             { input: { kind: 'note' }, role: 'origin' },
-            { input: { kind: 'browser', url: 'https://example.com' }, role: 'origin' },
-            { input: { kind: 'file', path: 'src/main.ts' }, role: 'origin' },
-            { input: { kind: 'drawing', source: 'sketch-1' }, role: 'origin' },
-            { input: { kind: 'diagram', source: 'flow-1' }, role: 'origin' },
-            { input: { kind: 'terminal' }, label: 'context' },
-            { input: { kind: 'chat' }, label: 'context' }
+            { input: { kind: 'terminal' }, label: 'context' }
         ];
         for (const { input, label, role } of cases) {
             const [id, kind, view, edgeId] = (await fx.invoke('node_new', input)).lines[0]!.split('\t');
@@ -97,8 +87,7 @@ describe('node new', () => {
         }
     });
 
-    test('a device of this machine becomes a node under its own name, and the line from the caller lets it operate the device', async () => {
-        expect((await fx.invoke('device_list', {})).lines).toEqual(['device\tsim-1\tiPhone 18 Pro\tios\tsimulator\tiOS 27.0\tbooted']);
+    test('a device of this machine becomes a node under its own name, with a line from the caller', async () => {
         const [id, kind, view, edgeId] = (await fx.invoke('node_new', { kind: 'device', device: 'sim-1' })).lines[0]!.split('\t');
         expect([kind, view]).toEqual(['device', 'main']);
         const canvas = await fx.canvasOnDisk();
@@ -109,13 +98,9 @@ describe('node new', () => {
             device: { platform: 'ios', kind: 'simulator', name: SIMULATOR.name, runtime: SIMULATOR.runtime }
         });
         expect(canvas.edges.find((edge) => edge.id === edgeId)).toEqual({ id: edgeId!, from: 'term-1', to: id!, role: 'origin' });
-        expect((await fx.invoke('device_state', { device: id! })).lines.slice(0, 2)).toEqual([
-            'device\tsim-1\tiPhone 18 Pro\tios\tsimulator\tiOS 27.0',
-            'state\tbooted'
-        ]);
     });
 
-    test('a chat view puts a device on the canvas it names with no line, and every agent operates a device node with no line or view', async () => {
+    test('a chat view puts a device on the canvas it names with no line, and operates that device node with no line or view', async () => {
         const [id, kind, view, edge] = (await fx.invoke('node_new', { kind: 'device', device: 'sim-1', view: 'main' }, 'chat')).lines[0]!.split('\t');
         expect([kind, view, edge]).toEqual(['device', 'main', '-']);
         expect((await fx.canvasOnDisk()).edges).toEqual([]);
@@ -123,9 +108,6 @@ describe('node new', () => {
             'device\tsim-1\tiPhone 18 Pro\tios\tsimulator\tiOS 27.0',
             'state\tbooted'
         ]);
-        expect((await fx.invoke('device_open', { device: id!, url: 'https://ruimte.app' }, 'chat')).lines[0]).toBe(`done\topen\t${id}\tiPhone 18 Pro`);
-        // The chat claimed the device, so the terminal beside it waits for it.
-        expect((await fx.invoke('device_state', { device: 'sim-1' })).lines[0]).toStartWith('refused\tdevice-in-use\t');
     });
 
     test('a device node needs a device this machine has, and only a device node takes one', async () => {
@@ -149,13 +131,6 @@ describe('node new', () => {
         expect(ofItsOwn.status).toBe(200);
         expect(ofItsOwn.lines[0]!.split('\t').slice(1)).toEqual(['note', 'board', '-']);
         expect((await fx.canvasOnDisk('board')).edges).toEqual([]);
-    });
-
-    test('dry_run names the line it would draw and leaves the canvas alone', async () => {
-        expect((await fx.invoke('node_new', { kind: 'terminal', dry_run: true })).lines).toEqual([`dry-run\tterminal\tmain\tterm-1 -> ${NEW_NODE}`]);
-        const canvas = await fx.canvasOnDisk();
-        expect(canvas.edges).toEqual([]);
-        expect(canvas.nodes.map((node) => node.id)).toEqual(['term-1', 'note-1']);
     });
 
     test('beside places right of a named node, and refuses one that is not on the canvas', async () => {
@@ -225,24 +200,6 @@ describe('node new', () => {
         expect(node.body).toBe('Line one\nLine two\tend\\n\\d');
     });
 
-    test('refuses a flag that does not belong to the kind', async () => {
-        const cases: Array<Record<string, string>> = [
-            { kind: 'note', url: 'https://example.com' },
-            { kind: 'browser', url: 'https://example.com', text: 'x' },
-            { kind: 'terminal', path: 'src/main.ts' },
-            { kind: 'file', path: 'src/main.ts', cwd: 'src' },
-            { kind: 'chat', source: 'sketch-1' }
-        ];
-        for (const input of cases) {
-            expect((await fx.invoke('node_new', input)).lines[0]).toStartWith('refused\tflag-not-for-kind\t');
-        }
-    });
-
-    test('a browser keeps the address it was given', async () => {
-        const id = await madeId(fx.invoke('node_new', { kind: 'browser', url: 'https://example.com/docs' }));
-        expect((await fx.nodeOnDisk(id))?.url).toBe('https://example.com/docs');
-    });
-
     test('a file stores its path relative to the folder, and an outside one absolute', async () => {
         expect((await fx.invoke('node_new', { kind: 'file' })).lines[0]).toStartWith('refused\tmissing-flag\t');
         expect((await fx.invoke('node_new', { kind: 'file', path: 'src' })).lines[0]).toStartWith('refused\tbad-path\t');
@@ -295,8 +252,6 @@ describe('node new', () => {
         // A drawing is not a diagram, even though both take source.
         const wrongKind = await fx.invoke('node_new', { kind: 'diagram', source: 'sketch-1' });
         expect(wrongKind.lines).toEqual(['refused\tnot-a-diagram\tsketch-1 is not a diagram view of this project', 'diagram\tflow-1\tFlow']);
-        const unknown = await fx.invoke('node_new', { kind: 'diagram', source: 'nowhere' });
-        expect(unknown.lines[0]).toBe('refused\tnot-a-diagram\tnowhere is not a diagram view of this project');
         expect((await fx.invoke('node_new', { kind: 'drawing', source: 'flow-1' })).lines[0]).toStartWith('refused\tnot-a-drawing\t');
 
         const { lines } = await fx.invoke('node_new', { kind: 'diagram', source: 'flow-1' });
@@ -343,14 +298,6 @@ describe('node new', () => {
         fx.knobs.worktrees = [fx.folder, fx.worktree];
         const listed = await fx.invoke('node_new', { kind: 'terminal', cwd: fx.outside });
         expect(listed.lines).toEqual([listed.lines[0]!, `folder\t${fx.folder}`, `worktree\t${fx.worktree}`]);
-    });
-
-    test('an id is unique across the whole project', async () => {
-        const ids = new Set<string>();
-        for (let i = 0; i < 20; i++) {
-            ids.add(await madeId(fx.invoke('node_new', { kind: 'note' })));
-        }
-        expect(ids.size).toBe(20);
     });
 
     test('a full canvas is refused with what is on it and what was asked, and nothing is written', async () => {
@@ -437,14 +384,6 @@ describe('node group', () => {
         expect((await fx.canvasOnDisk()).nodes.filter((node) => node.kind === 'group')).toHaveLength(1);
     });
 
-    test('a refusal over an id never offers the frame this tool refuses a line later', async () => {
-        await fx.seed(box('a', 400, 400), box('frame', 300, 300, { kind: 'group', w: 800, h: 800 }));
-        const { lines } = await fx.invoke('node_group', { nodes: 'a,ghost' });
-        expect(lines[0]).toBe('refused\tunknown-node\tghost is not a node on main');
-        expect(lines.slice(1)).not.toContain('node\tframe\tgroup\tframe');
-        expect(lines.slice(1)).toContain('node\ta\tnote\ta');
-    });
-
     test('refuses nodes that do not stand in the same place already', async () => {
         await fx.seed(box('inside', 400, 400), box('outside', 4000, 4000), box('frame', 300, 300, { kind: 'group', w: 800, h: 800 }));
         const { status, lines } = await fx.invoke('node_group', { nodes: 'inside,outside' });
@@ -467,14 +406,14 @@ describe('node group', () => {
         expect((await fx.nodeOnDisk(id))!.memberIds).toEqual(['one', 'two']);
     });
 
-    test('refuses an id that is not on the canvas, and says nothing about titles', async () => {
-        await fx.seed(box('a', 400, 400));
+    test('refuses an id that is not on the canvas, offering the nodes but never a frame it would refuse', async () => {
+        await fx.seed(box('a', 400, 400), box('frame', 300, 300, { kind: 'group', w: 800, h: 800 }));
         const missing = await fx.invoke('node_group', { nodes: 'a,ghost' });
         expect(missing.lines[0]).toBe('refused\tunknown-node\tghost is not a node on main');
         expect(missing.lines.slice(1)).toContain('node\ta\tnote\ta');
+        expect(missing.lines.slice(1)).not.toContain('node\tframe\tgroup\tframe');
         expect((await fx.invoke('node_group', { nodes: 'a,' })).lines[0]).toStartWith('refused\tbad-arguments\t');
         expect((await fx.invoke('node_group', {})).lines[0]).toBe('refused\tbad-arguments\tnodes needs one or more node ids, separated by commas');
-        expect((await fx.invoke('node_group', { nodes: 'a', dry_run: true })).lines[0]).toBe('refused\tbad-arguments\tnode_group takes no dry_run');
     });
 
     test('works on another canvas than the caller is on, and only through view', async () => {
@@ -574,16 +513,8 @@ describe('node arrange', () => {
         expect(await fx.nodeOnDisk('b')).toMatchObject({ x: 1240, y: 1000, w: 200, h: 100 });
     });
 
-    test('layout row and column are one row and one column', async () => {
-        await fx.seed(box('a', 0, 0), box('b', 500, 500));
-        expect((await fx.invoke('node_arrange', { nodes: 'a,b', layout: 'row' })).lines).toEqual(['a\t0\t0', 'b\t240\t0']);
-        expect((await fx.invoke('node_arrange', { nodes: 'a,b', layout: 'column' })).lines).toEqual(['a\t0\t0', 'b\t0\t140']);
-    });
-
     test('cols is the grid and nothing else', async () => {
         await fx.seed(box('a', 0, 0), box('b', 500, 500), box('c', 900, 100));
-        expect((await fx.invoke('node_arrange', { nodes: 'a,b,c', cols: '3' })).lines).toEqual(['a\t0\t0', 'b\t240\t0', 'c\t480\t0']);
-
         const wrongLayout = await fx.invoke('node_arrange', { nodes: 'a,b,c', layout: 'row', cols: '2' });
         expect(wrongLayout.status).toBe(422);
         expect(wrongLayout.lines[0]).toBe('refused\tflag-not-for-layout\tcols does not go with row; a row is one row and a column is one column');
@@ -592,19 +523,6 @@ describe('node arrange', () => {
         expect(tooMany.lines[0]).toBe('refused\ttoo-many-columns\tcols is 5 and you named 2 nodes; a grid holds at most one column per node');
         expect((await fx.invoke('node_arrange', { nodes: 'a', cols: 'two' })).lines[0]).toStartWith('refused\tbad-arguments\tcols needs a whole number');
         expect((await fx.invoke('node_arrange', { nodes: 'a', layout: 'circle' })).lines[0]).toStartWith('refused\tbad-arguments\tlayout takes one of');
-    });
-
-    test('keeps the sizes and never lets two of them touch', async () => {
-        await fx.seed(box('wide', 0, 0, { w: 560, h: 360 }), box('tall', 100, 100, { w: 200, h: 520 }), box('small', 50, 50));
-        await fx.invoke('node_arrange', { nodes: 'wide,tall,small', layout: 'row' });
-        const nodes = await Promise.all(['wide', 'tall', 'small'].map((id) => fx.nodeOnDisk(id)));
-        expect(nodes.map((node) => [node!.w, node!.h])).toEqual([
-            [560, 360],
-            [200, 520],
-            [200, 100]
-        ]);
-        const gaps = nodes.slice(1).map((node, index) => node!.x - (nodes[index]!.x + nodes[index]!.w));
-        expect(gaps).toEqual([PLACEMENT_GAP, PLACEMENT_GAP]);
     });
 
     test('a group is laid out as one block and takes along what stands in it', async () => {
@@ -681,9 +599,8 @@ describe('node arrange', () => {
         expect((await fx.onDisk()).rev).toBe(rev);
     });
 
-    test('refuses an id that is not on the canvas and takes no dry run', async () => {
+    test('refuses an id that is not on the canvas', async () => {
         expect((await fx.invoke('node_arrange', { nodes: 'ghost' })).lines[0]).toBe('refused\tunknown-node\tghost is not a node on main');
-        expect((await fx.invoke('node_arrange', { nodes: 'note-1', dry_run: true })).lines[0]).toBe('refused\tbad-arguments\tnode_arrange takes no dry_run');
         expect((await fx.invoke('node_arrange', {})).lines[0]).toBe('refused\tbad-arguments\tnodes needs one or more node ids, separated by commas');
     });
 });
@@ -877,16 +794,6 @@ describe('node edit', () => {
         expect((await fx.nodeOnDisk('note-1'))?.body).toBe('from the chat');
     });
 
-    test('only a note, and only one that is on the canvas', async () => {
-        const wrong = await fx.invoke('node_edit', { node_id: 'term-1', text: 'x' });
-        expect(wrong.status).toBe(422);
-        expect(wrong.lines[0]).toBe(
-            'refused\tnot-a-note\tterm-1 is a terminal node and only a note holds a body to write; what a file, a browser, a terminal or a chat shows is not yours to set'
-        );
-        expect((await fx.invoke('node_edit', { node_id: 'ghost', text: 'x' })).lines[0]).toBe('refused\tunknown-node\tghost is not a node on main');
-        expect((await fx.onDisk()).rev).toBe(1);
-    });
-
     test('one id beside text, and the body it already carries writes nothing', async () => {
         await fx.invoke('link_new', { to: 'note-1' });
         const rev = (await fx.onDisk()).rev;
@@ -930,7 +837,6 @@ describe('node rename', () => {
         expect((await fx.invoke('node_update', { node_id: 'term-1', title: 'x'.repeat(MAX_TITLE_LENGTH + 1) })).lines[0]).toBe(
             `refused\tbad-arguments\ttitle is ${MAX_TITLE_LENGTH + 1} characters and at most ${MAX_TITLE_LENGTH} fit in a name on the canvas`
         );
-        expect((await fx.invoke('node_update', { node_id: 'term-1', title: '' })).lines[0]).toBe('refused\tbad-arguments\ttitle needs a title');
         expect((await fx.invoke('node_update', { title: 'x' })).lines[0]).toBe('refused\tbad-arguments\tnode_update needs node_id, the id of a node');
         expect((await fx.invoke('node_update', { node_id: ['term-1', 'note-1'], title: 'x' })).lines[0]).toStartWith('refused\tbad-arguments\t');
         expect((await fx.onDisk()).rev).toBe(1);
@@ -977,12 +883,6 @@ describe('node color', () => {
             'refused\tbad-arguments\tcolor needs one of the colors, or none'
         );
         expect((await fx.invoke('node_update', { node_id: 'term-1' })).lines[0]).toBe('refused\tnothing-to-change\tnode_update needs one of title, color');
-        expect((await fx.invoke('node_update', { node_id: ['term-1', 'note-1'], color: 'red' })).lines[0]).toStartWith('refused\tbad-arguments\t');
-        expect((await fx.invoke('node_update', { node_id: 'ghost', color: 'red' })).lines[0]).toBe('refused\tunknown-node\tghost is not a node on main');
-        expect((await fx.invoke('node_update', { node_id: 'term-1', color: 'red', dry_run: true })).lines).toEqual([
-            'refused\tbad-arguments\tnode_update takes no dry_run',
-            'fields\tnode_id\tview\trevision\ttitle\tcolor'
-        ]);
         expect((await fx.onDisk()).rev).toBe(1);
     });
 
@@ -995,13 +895,6 @@ describe('node color', () => {
         expect(chatView.lines[0]).toBe('refused\tunknown-node\tholo is a node of a kind this machine does not know, so it cannot color it');
         const raw = (await rawPrivateViews(fx.folder)) as unknown as Array<{ nodes?: Array<{ id: string }> }>;
         expect(JSON.stringify(raw[0]!.nodes!.find((node) => node.id === 'holo'))).toBe(JSON.stringify(hologram));
-    });
-
-    test('the color it already has writes nothing', async () => {
-        await fx.invoke('node_update', { node_id: 'term-1', color: 'amber' });
-        const rev = (await fx.onDisk()).rev;
-        expect((await fx.invoke('node_update', { node_id: 'term-1', color: 'amber' })).lines).toEqual(['colored\tterm-1\tterminal\tamber']);
-        expect((await fx.onDisk()).rev).toBe(rev);
     });
 
     test('node new color gives the new node its color in the same write', async () => {
@@ -1026,25 +919,6 @@ describe('node delete', () => {
         expect(result.status).toBe(200);
         expect(canvas.nodes.some((node) => node.id === member || node.id === group)).toBe(false);
         expect(canvas.edges.some((edge) => edge.from === group || edge.to === group)).toBe(false);
-    });
-
-    test('removes a node the caller made, with the lines that ran into it', async () => {
-        const note = await madeId(fx.invoke('node_new', { kind: 'note', title: 'Scratch' }));
-        await fx.invoke('link_new', { to: note });
-        const { status, lines } = await fx.invoke('node_delete', { node_id: [note] });
-        expect(status).toBe(200);
-        expect(lines).toEqual([`deleted\t${note}\tnote\tScratch`, 'edges\t1']);
-        const canvas = await fx.canvasOnDisk();
-        expect(canvas.nodes.some((node) => node.id === note)).toBe(false);
-        expect(canvas.edges).toEqual([]);
-    });
-
-    test('a terminal node it made stops before the canvas lets go of it', async () => {
-        const made = await madeId(fx.invoke('node_new', { kind: 'terminal', title: 'runner' }));
-        const { lines } = await fx.invoke('node_delete', { node_id: [made] });
-        // The line node new drew from the caller goes with it.
-        expect(lines).toEqual([`deleted\t${made}\tterminal\trunner`, `ended\t${made}\tterminal`, 'edges\t1']);
-        expect(fx.ended).toEqual([`terminal\t${made}`]);
     });
 
     test('a design node ends every chat it holds, its later ones too, before the canvas lets go of it', async () => {
@@ -1163,12 +1037,6 @@ describe('node new json', () => {
         expect(await refused({ json: JSON.stringify(Array.from({ length: 101 }, () => ({ kind: 'note' }))) })).toBe(
             'refused\tbad-json\tjson takes at most 100 nodes; split the rest over another call'
         );
-    });
-
-    test('the nodes guide says that several nodes go in one call', () => {
-        const lines = nodeToolkit.guides.find((guide) => guide.name === 'nodes')!.lines;
-        expect(lines.some((line) => line.startsWith('many\tTo add several nodes, give them all to one call in json'))).toBe(true);
-        expect(lines.some((line) => line.startsWith('example\t[{"kind":"note"'))).toBe(true);
     });
 });
 

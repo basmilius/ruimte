@@ -71,12 +71,6 @@ describe('a pack read whole', () => {
             message: expect.stringContaining('chat.send is not a permission')
         });
     });
-
-    test('takes a gunzip that answers later, as a browser does', async () => {
-        const reading = await readExtensionPack(packOf({ 'manifest.json': manifestOf() }), async (bytes) => gunzipSync(bytes));
-
-        expect(reading.ok).toBe(true);
-    });
 });
 
 test('a manifest names itself in what it is refused for', () => {

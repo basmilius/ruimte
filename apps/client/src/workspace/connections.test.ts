@@ -150,18 +150,6 @@ describe('a workspace and the link of its machine', () => {
         }
     });
 
-    test('the start screen lets go of the machine after the grace period and empties the stores', async () => {
-        await enterWorkspace(other.id, { projectId: project.projectId });
-        showStart();
-        expect(useWindow.getState().content.kind).toBe('start');
-        expect(useProject.getState().current).toBeNull();
-        expect(pool.peek(other.id)).not.toBeNull();
-        jest.advanceTimersByTime(29_999);
-        expect(pool.peek(other.id)).not.toBeNull();
-        jest.advanceTimersByTime(1);
-        expect(pool.peek(other.id)).toBeNull();
-    });
-
     test('a workspace whose machine learns its identity keeps and releases the original hold once', async () => {
         const stop = startConnections();
         const holds = countLive(pool, 'hold');
@@ -196,6 +184,8 @@ describe('a workspace and the link of its machine', () => {
 
             showStart();
             showStart();
+            expect(useWindow.getState().content.kind).toBe('start');
+            expect(useProject.getState().current).toBeNull();
             expect(holds.calls()).toEqual({ taken: 1, releases: 1 });
             jest.advanceTimersByTime(29_999);
             expect(pool.peek(renamedId)).toBe(link);

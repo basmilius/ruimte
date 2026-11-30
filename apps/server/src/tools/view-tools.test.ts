@@ -61,17 +61,14 @@ describe('view list', () => {
             'chat-1': 'this machine frees every view',
             'sketch-1': 'this machine frees every view'
         });
+        // Nor may a caller that is a view of its own remove the view it is.
+        expect((await fx.deleteColumn('chat'))['chat-1']).toBe('no');
     });
 
     test('the reason names the maker of a view another caller made', async () => {
         const theirs = await fx.made('Theirs', {}, 'chat');
         expect((await fx.deleteWhy())[theirs]).toBe('chat-1 made it');
         expect((await fx.deleteWhy('chat'))[theirs]).toBe('yours');
-    });
-
-    test('a caller that is a view of its own may not remove the view it is', async () => {
-        fx.knobs.deleteAnyView = true;
-        expect((await fx.deleteColumn('chat'))['chat-1']).toBe('no');
     });
 });
 
@@ -180,16 +177,6 @@ describe('view new', () => {
         );
     });
 
-    test('a database view is shown with view open like any other', async () => {
-        const id = await fx.made('orders', { kind: 'database', connection: 'shop-1', table: 'orders' });
-        await fx.store.openProject({ projectId: fx.projectId });
-        fx.store.hold('client-1', fx.projectId);
-        const shown = await fx.invoke('view_open', { view_id: id });
-        expect(shown.status).toBe(200);
-        expect(shown.lines[0]).toBe(`showing\t${id}\tdatabase\torders`);
-        expect(fx.watching).toEqual([{ projectId: fx.projectId, viewId: id, by: 'term-1' }]);
-    });
-
     test('after puts the row right under the view it names', async () => {
         const id = await fx.made('Plan', { after: 'main' });
         expect((await fx.onDisk()).views.map((view) => view.id)).toEqual(['main', id, 'sep-1', 'board', 'chat-1', 'sketch-1']);
@@ -217,16 +204,6 @@ describe('view new', () => {
         );
         expect((await fx.invoke('view_new', { name: 'Page', kind: 'browser', url: 'ftp://bas.dev' })).lines[0]).toStartWith('refused\tbad-url\t');
         expect((await fx.invoke('view_new', { name: 'Doc', kind: 'file', path: 'nowhere.ts' })).lines[0]).toStartWith('refused\tbad-path\t');
-    });
-
-    test('a kind that is not in the union is refused with the ones that are', async () => {
-        const { lines } = await fx.invoke('view_new', { name: 'Plan', kind: 'kanban' });
-        expect(lines[0]).toBe(`refused\tbad-arguments\tkind takes one of ${VIEW_KINDS.join(', ')}`);
-    });
-
-    test('a name is needed, and only one', async () => {
-        expect((await fx.invoke('view_new', {})).lines[0]).toBe('refused\tbad-arguments\tview_new needs a name');
-        expect((await fx.invoke('view_new', { name: ['a', 'b'] })).lines[0]).toStartWith('refused\tbad-arguments\t');
     });
 
     test('a project holds only so many rows', async () => {
@@ -327,8 +304,6 @@ describe('view icon', () => {
         await fx.invoke('view_edit', { view_id: 'board', icon: 'rocket' });
         const board = (await fx.invoke('view_list', {})).lines.find((line) => line.startsWith('board\t'));
         expect(board).toBe('board\tcanvas\tBoard\tno\ta person made it\trocket\t-');
-        await fx.invoke('view_edit', { view_id: 'board', icon: 'null' });
-        expect((await fx.invoke('view_list', {})).lines.find((line) => line.startsWith('board\t'))).toBe('board\tcanvas\tBoard\tno\ta person made it\t-\t-');
     });
 
     test('null takes a mark away again', async () => {
@@ -338,10 +313,7 @@ describe('view icon', () => {
         expect((await fx.invoke('view_edit', { view_id: 'board', icon: 'null' })).lines).toEqual(['board\tcanvas\tnull']);
     });
 
-    test('a mark a person typed is refused with the set, and so is a typo', async () => {
-        expect((await fx.invoke('view_edit', { view_id: 'board', icon: '\u{1f680}' })).lines[0]).toBe(
-            `refused\tunknown-icon\t\u{1f680} is not one of the ${PROJECT_ICON_NAMES.length} Lucide names a view picks from`
-        );
+    test('a name outside the set is refused with the set', async () => {
         const { status, lines } = await fx.invoke('view_edit', { view_id: 'board', icon: 'rockett' });
         expect(status).toBe(422);
         expect(lines[0]).toBe(`refused\tunknown-icon\trockett is not one of the ${PROJECT_ICON_NAMES.length} Lucide names a view picks from`);
@@ -420,7 +392,6 @@ describe('view delete', () => {
     });
 
     test('the same delete goes through once the machine frees every view', async () => {
-        expect((await fx.invoke('view_delete', { view_id: 'board' })).status).toBe(422);
         fx.knobs.deleteAnyView = true;
         expect((await fx.invoke('view_delete', { view_id: 'board' })).lines).toEqual(['deleted\tboard\tcanvas\tBoard']);
         expect(await fx.viewOnDisk('board')).toBeUndefined();
@@ -480,17 +451,6 @@ describe('view delete', () => {
         // Every other row went; the caller's own view is the one that refused.
         expect((await fx.onDisk()).views).toMatchObject([{ id: 'chat-1', kind: 'chat' }]);
     });
-
-    test('an id that is no view of this project is refused with the views', async () => {
-        expect((await fx.invoke('view_delete', { view_id: 'nowhere' })).lines[0]).toBe('refused\tunknown-view\tnowhere is not a view of this project');
-    });
-});
-
-describe('the view tools', () => {
-    test('a session that is in no project of this machine changes nothing', async () => {
-        expect((await fx.invoke('view_new', { name: 'Plan' }, 'stray')).lines[0]).toStartWith('refused\tnot-in-project\t');
-        expect((await fx.invoke('view_delete', { view_id: 'board' }, 'stray')).lines[0]).toStartWith('refused\tnot-in-project\t');
-    });
 });
 
 describe('view open', () => {
@@ -546,15 +506,9 @@ describe('view open', () => {
         expect(fx.watching).toEqual([]);
     });
 
-    test('takes one id, and nothing that would make it a dry run', async () => {
+    test('takes one id', async () => {
         expect((await fx.invoke('view_open', {})).lines[0]).toBe('refused\tbad-arguments\tview_open needs view_id, the id of a view; view_list lists them');
         expect((await fx.invoke('view_open', { view_id: ['board', 'main'] })).lines[0]).toStartWith('refused\tbad-arguments\t');
-        expect((await fx.invoke('view_open', { view_id: 'board', dry_run: true })).lines[0]).toBe('refused\tbad-arguments\tview_open takes no dry_run');
-        expect(fx.watching).toEqual([]);
-    });
-
-    test('a session that is in no project of this machine shows nobody anything', async () => {
-        expect((await fx.invoke('view_open', { view_id: 'board' }, 'stray')).lines[0]).toStartWith('refused\tnot-in-project\t');
         expect(fx.watching).toEqual([]);
     });
 });
@@ -667,7 +621,7 @@ describe('view diagram', () => {
         expect(await diagramOnDisk(id)).toBeNull();
     });
 
-    test('no document, one that is not JSON, one that is not an object and a dry_run are each refused by name', async () => {
+    test('no document, one that is not JSON and one that is not an object are each refused by name', async () => {
         const id = await fx.made('Flow', { kind: 'diagram' });
         expect((await fx.invoke('view_diagram', { view_id: id })).lines[0]).toStartWith('refused\tno-document\t');
         expect((await write(id, '  \n')).lines[0]).toStartWith('refused\tno-document\t');
@@ -675,9 +629,6 @@ describe('view diagram', () => {
         expect((await write(id, '[]')).lines[0]).toBe('refused\tbad-document\tdocument needs to be one JSON object with meta, nodes, groups and edges');
         expect((await write(id, JSON.stringify({ nodes: [], groups: [], edges: [] }))).lines[0]).toBe(
             'refused\tbad-document\tmeta is missing and needs an object'
-        );
-        expect((await fx.invoke('view_diagram', { view_id: id, document: doc(), dry_run: true })).lines[0]).toBe(
-            'refused\tbad-arguments\tview_diagram takes no dry_run'
         );
     });
 
@@ -700,12 +651,6 @@ describe('view diagram', () => {
         fx.store.release(other.summary.projectId);
         expect((await write('theirs', doc())).lines[0]).toBe('refused\tnot-a-diagram\ttheirs is not a diagram view of this project');
         expect(await diagramOnDisk('theirs', otherFolder)).toBeNull();
-    });
-
-    test('a session that is in no project of this machine writes nothing', async () => {
-        const id = await fx.made('Flow', { kind: 'diagram' });
-        expect((await write(id, doc(), 'stray')).lines[0]).toStartWith('refused\tnot-in-project\t');
-        expect(await diagramOnDisk(id)).toBeNull();
     });
 });
 

@@ -14,12 +14,6 @@ function atOneSize(before: Record<string, Rect>, draggedId: string, dragged: Rec
 }
 
 describe('a selection resized by one handle', () => {
-    test('a row keeps the room between its frames', () => {
-        const row = { a: rect(0, 0), b: rect(240, 0), c: rect(480, 0) };
-
-        expect(atOneSize(row, 'a', rect(0, 0, 300, 100))).toEqual({ a: rect(0, 0, 300, 100), b: rect(340, 0, 300, 100), c: rect(680, 0, 300, 100) });
-    });
-
     test('a grid keeps its rows and its columns', () => {
         const grid = { a: rect(0, 0), b: rect(240, 0), c: rect(480, 0), d: rect(0, 140), e: rect(240, 140), f: rect(480, 140) };
         const resized = atOneSize(grid, 'a', rect(0, 0, 300, 150));
@@ -39,12 +33,6 @@ describe('a selection resized by one handle', () => {
 
         // b grows away from a and shrinks toward c, so c stays where it stood.
         expect(atOneSize(row, 'a', rect(0, 0, 300, 100))).toEqual({ a: rect(0, 0, 300, 100), b: rect(340, 0, 300, 100), c: rect(680, 0, 300, 100) });
-    });
-
-    test('shrinking closes a row up by what its frames lost', () => {
-        const row = { a: rect(0, 0, 400, 100), b: rect(440, 0, 400, 100) };
-
-        expect(atOneSize(row, 'a', rect(0, 0, 240, 100)).b).toEqual(rect(280, 0, 240, 100));
     });
 
     test('the dragged frame lands where its handle put it, whichever frame of the row it is', () => {

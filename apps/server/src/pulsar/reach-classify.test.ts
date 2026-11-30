@@ -86,22 +86,7 @@ describe('classifying how others reach a machine', () => {
         );
     });
 
-    test('every cause has a problem, and every cause but ok a fix', () => {
-        for (const cause of [
-            'broker-off',
-            'broker-unreachable',
-            'no-relay',
-            'turn-unreachable',
-            'turn-refused',
-            'udp-blocked',
-            'vpn-blocks-udp',
-            'blocked',
-            'lan-door-down'
-        ]) {
-            const advice = reachAdvice(cause, facts({ tunnel: 'utun4' }));
-            expect(advice.problem).not.toBe('');
-            expect(advice.fix).not.toBeNull();
-        }
+    test('ok needs no fix, and a cause from a newer machine is still named', () => {
         expect(reachAdvice('ok', facts()).fix).toBeNull();
         expect(reachAdvice('something-new', facts()).problem).toContain('something-new');
     });

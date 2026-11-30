@@ -118,10 +118,13 @@ describe('a bearer', () => {
         expect(credentials.recentlyUsed()).toBe(0);
     });
 
-    test('says so on a first use and after a minute without one, not on every request', async () => {
+    test('says so on a first use and after a minute without one, not on every request or a refused token', async () => {
         const uses: number[] = [];
         const { credentials, clock } = store(undefined, () => uses.push(clock.now));
         const { secret } = await credentials.createBearer({ label: 'Bot' });
+
+        credentials.authenticate('rmb_nope', 'loopback');
+        expect(uses).toEqual([]);
 
         credentials.authenticate(secret, 'loopback');
         clock.now += 30_000;
@@ -134,16 +137,6 @@ describe('a bearer', () => {
         credentials.authenticate(secret, 'loopback');
 
         expect(uses).toEqual([1_000_000, 1_090_000]);
-    });
-
-    test('says nothing about a refused token', async () => {
-        const uses: number[] = [];
-        const { credentials, clock } = store(undefined, () => uses.push(clock.now));
-
-        await credentials.createBearer({ label: 'Bot' });
-        credentials.authenticate('rmb_nope', 'loopback');
-
-        expect(uses).toEqual([]);
     });
 
     test('changes its grant only through an update from the app, and a narrower scope counts at once', async () => {

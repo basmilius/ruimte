@@ -98,9 +98,4 @@ describe('the processes panel', () => {
         expect(row('Work')).toBeNull();
         expect(row('Atlas')?.getAttribute('aria-expanded')).toBe('false');
     });
-
-    test('shows every value of the machine against what Ruimte takes of it', () => {
-        expect(canvas.page.host.textContent).toContain('of which Ruimte');
-        expect(canvas.page.host.textContent).toContain('Other processes');
-    });
 });

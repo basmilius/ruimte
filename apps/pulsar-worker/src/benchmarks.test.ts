@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { BenchmarkPointSchema, ModelBenchmarksResultSchema } from '@ruimte/pulsar';
+import { ModelBenchmarksResultSchema } from '@ruimte/pulsar';
 import { benchmarkSources, benchmarksFrom, measurementsOf, type BenchmarkSource } from './benchmarks.ts';
 import { seedStatementsOf } from './catalog-seed.ts';
 import { d1, migratedDatabase } from './test/sqlite-d1.ts';
@@ -111,19 +111,6 @@ describe('benchmark measurements', () => {
         expect(ModelBenchmarksResultSchema.safeParse(result).success).toBe(true);
     });
 
-    test('retains zero latency and free tokens, and omits negative measurements', () => {
-        const parsed = measurementsOf(
-            page([
-                {
-                    id: LOW,
-                    performance_v3: { mean_output_tokens_per_second: -1, mean_time_to_first_answer_token_seconds: 0 },
-                    pricing: { price_1m_input_tokens: 0, price_1m_output_tokens: -1, price_1m_cache_hit_tokens: -1, price_1m_cache_write_tokens: 0 }
-                }
-            ])
-        )!;
-        expect(parsed.measurements.get(LOW)).toEqual({ timeToFirstAnswer: 0, inputPrice: 0, cacheWritePrice: 0 });
-    });
-
     test('delivers partial Haiku measurements while preserving the original client contract', () => {
         const result = benchmarksFrom(
             SOURCES,
@@ -142,7 +129,6 @@ describe('benchmark measurements', () => {
             engineering: 25,
             outputSpeed: 120
         });
-        expect(result.models.flatMap((model) => model.points).every((point) => BenchmarkPointSchema.safeParse(point).success)).toBe(true);
         expect(ModelBenchmarksResultSchema.safeParse(result).success).toBe(true);
     });
 

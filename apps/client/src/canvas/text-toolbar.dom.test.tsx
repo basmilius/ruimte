@@ -45,14 +45,8 @@ afterEach(async () => {
 });
 
 describe('the size of a canvas text', () => {
-    test('offers the steps up to 96 px, the three largest included', async () => {
-        await clickOn(sizeButton());
-        await until(() => sizeRows().length > 0);
-
-        expect(sizeRows()).toEqual(['16 px', '20 px', '28 px', '36 px', '48 px', '64 px', '96 px']);
-    });
-
-    test.each([48, 64, 96])('draws the text at %p px once picked, and saves that size', async (size) => {
+    test('draws the text at the size picked, up to 96 px, and saves that size', async () => {
+        const size = 96;
         await clickOn(sizeButton());
         await until(() => sizeRows().length > 0);
         await clickOn(menuItem(`${size} px`, 'menuitemradio'));

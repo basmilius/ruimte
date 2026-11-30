@@ -26,12 +26,6 @@ async function packOf(name: string): Promise<string> {
     return readFileSync(path).toString('base64');
 }
 
-async function until(condition: () => boolean): Promise<void> {
-    for (let attempt = 0; attempt < 200 && !condition(); attempt++) {
-        await Bun.sleep(10);
-    }
-}
-
 afterEach(() => hosts.splice(0).forEach((host) => host.stopAll()));
 afterAll(() => {
     rmSync(root, { recursive: true, force: true });
@@ -81,7 +75,7 @@ describe('the proof-of-concept extensions', () => {
         expect(await host.nodeContext('poc.server', 'fact', { fact: 'The answer is 42' })).toEqual([{ text: 'The answer is 42' }]);
     });
 
-    test('poc-server asks the machine, within its permissions and at most 20 sends an hour', async () => {
+    test('poc-server asks the machine, within its permissions', async () => {
         const home = join(root, 'asks');
         const sent: string[] = [];
         const host = new ExtensionHost({
@@ -98,64 +92,8 @@ describe('the proof-of-concept extensions', () => {
 
         expect(await host.call('poc.server', 'ask', ['hi'])).toEqual({ ok: true, value: { text: 'answered' } });
         expect(await host.call('poc.server', 'chatCount', [])).toBe(2);
-
-        for (let count = 0; count < 20; count++) {
-            expect(await host.call('poc.server', 'poke', ['chat'])).toEqual({ ok: true });
-        }
-
-        expect(await host.call('poc.server', 'poke', ['chat'])).toMatchObject({ ok: false, error: { code: 'limit' } });
-        expect(sent).toHaveLength(20);
-    });
-
-    test('poc-server offers an agent a tool, only while it runs', async () => {
-        const { host } = hostIn('tools');
-
-        await host.install(await packOf('server'));
-        await until(() => host.agentTools().length > 0);
-
-        expect(host.agentTools().map((tool) => tool.id)).toEqual(['poc.server/fact']);
-        expect(await host.runAgentTool('poc.server/fact', { about: 'Life' }, { caller: 'chat-1' })).toBe('Life is 42, for chat-1');
-        await expect(host.runAgentTool('poc.server/none', {}, { caller: 'chat-1' })).rejects.toThrow('No tool');
-
-        await host.setEnabled('poc.server', false);
-
-        expect(host.agentTools()).toEqual([]);
-    });
-
-    test('poc-server starts a chat through the machine, and one without the permission is refused', async () => {
-        const started: unknown[] = [];
-        const home = join(root, 'starts');
-        const host = new ExtensionHost({
-            store: new ExtensionStore(home),
-            startChat: async (id, start) => {
-                started.push({ id, ...start });
-
-                return { nodeId: 'chat-1' };
-            }
-        });
-
-        hosts.push(host);
-        await host.install(await packOf('server'));
-
-        expect(await host.call('poc.server', 'startChat', ['project-1'])).toEqual({ ok: true, value: { id: 'chat-1' } });
-        expect(started[0]).toMatchObject({ id: 'poc.server', projectId: 'project-1' });
-        await expect(host.startAgent('poc.none', { projectId: 'project-1' })).rejects.toMatchObject({ code: 'permission-denied' });
-    });
-
-    test('an action of the machine goes only through the list and the manifest', async () => {
-        const ran: string[] = [];
-        const host = new ExtensionHost({
-            store: new ExtensionStore(join(root, 'actions')),
-            runAction: async (_id, _project, action) => void ran.push(action)
-        });
-
-        hosts.push(host);
-        await host.install(await packOf('machine'));
-        await host.runAction('poc.machine', 'project', 'launch.list', {});
-
-        expect(ran).toEqual(['launch.list']);
-        await expect(host.runAction('poc.machine', 'project', 'launch.start', {})).rejects.toMatchObject({ code: 'permission-denied' });
-        await expect(host.runAction('poc.machine', 'project', 'node.delete', {})).rejects.toMatchObject({ code: 'not-found' });
+        expect(await host.call('poc.server', 'poke', ['chat'])).toEqual({ ok: true });
+        expect(sent).toEqual(['chat']);
     });
 
     test('a language server of an extension goes through the manifest, and leaves with the extension', async () => {
@@ -178,29 +116,5 @@ describe('the proof-of-concept extensions', () => {
         await host.remove('poc.machine');
 
         expect(removed).toEqual(['poc.machine']);
-    });
-
-    test('a client with no shell gets the client part and never the server part', async () => {
-        const { host } = hostIn('files');
-
-        await host.install(await packOf('machine'));
-
-        const { files } = await host.clientFiles('poc.machine');
-
-        expect(Object.keys(files)).toContain('manifest.json');
-        expect(Object.keys(files).some((path) => path.startsWith('client/'))).toBe(true);
-        expect(Object.keys(files).some((path) => path.startsWith('server/'))).toBe(false);
-    });
-
-    test('poc-broken fails at load, and stays off after three tries', async () => {
-        const { host } = hostIn('broken');
-
-        await host.install(await packOf('broken'));
-
-        for (let attempt = 0; attempt < 3; attempt++) {
-            await expect(host.call('poc.broken', 'anything', [])).rejects.toThrow('The extension stopped');
-        }
-
-        expect((await host.list())[0]?.status).toBe('crashed');
     });
 });

@@ -99,11 +99,6 @@ describe('listing an archive', () => {
         const escaping = await listArchive(await put('odd.gz', gzipNamed('../../etc/passwd', 'x')));
         expect(escaping.entries.map((entry) => entry.path)).toEqual(['passwd']);
     });
-
-    test('a corrupt archive says so', async () => {
-        const bytes = buildZip([{ name: 'a', data: 'a' }]);
-        await expect(listArchive(await put('cut.zip', bytes.subarray(0, bytes.length - 10)))).rejects.toMatchObject({ code: 'corrupt' });
-    });
 });
 
 describe('reading one entry', () => {

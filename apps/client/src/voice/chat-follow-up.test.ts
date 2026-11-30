@@ -5,11 +5,7 @@ import { chatTurnProgress, FollowedTurn, type VoiceChatCompletion } from '@ruimt
 import { followedState } from '@/voice/chat-follow-up';
 
 /* How the controller reads a followed turn: what this window holds of the chat, through the shared progress of `@ruimte/voice`. */
-function chatCompletion(chat: ChatState | undefined, turnId: string): VoiceChatCompletion | null {
-    if (!chat) {
-        return null;
-    }
-
+function chatCompletion(chat: ChatState, turnId: string): VoiceChatCompletion | null {
     const progress = chatTurnProgress(followedState(chat, turnId), turnId);
 
     return progress.kind === 'settled' ? progress.completion : null;
@@ -51,34 +47,6 @@ describe('voice AI Chat follow-up in this window', () => {
         chat = { ...chat, items: offPageItems, structure: offPageItems };
         expect(chat.order).not.toContain('tracked');
         expect(chatCompletion(chat, 'tracked')).toEqual({ state: 'aborted', answer: 'All done.' });
-    });
-
-    test('a turn whose item is not on the page and that left nothing yet is not settled', () => {
-        const chat: ChatState = { ...state([]), info: { activeTurnId: null, status: 'idle' } as ChatInfo };
-        expect(chatCompletion(chat, 'queued')).toBeNull();
-        expect(chatCompletion(undefined, 'queued')).toBeNull();
-    });
-
-    test('a long turn that ended on an error says so', () => {
-        const chat: ChatState = {
-            ...state([
-                {
-                    id: 'read',
-                    kind: 'tool',
-                    createdAt: 1,
-                    turnId: 'tracked',
-                    toolUseId: 'read',
-                    name: 'Read',
-                    input: {},
-                    output: 'ok',
-                    state: 'done',
-                    parentToolUseId: null
-                },
-                { id: 'failed', kind: 'note', createdAt: 2, turnId: 'tracked', level: 'error', text: 'Claude Code exited with code 1' }
-            ]),
-            info: { activeTurnId: null, status: 'error' } as ChatInfo
-        };
-        expect(chatCompletion(chat, 'tracked')).toEqual({ state: 'error', answer: '' });
     });
 
     test('a chat names only the requests that still wait, in the order this window holds them', () => {

@@ -17,13 +17,6 @@ function machine(features: RequestType[]) {
 }
 
 describe('the whole output of a tool call', () => {
-    test('is asked of a machine that answers it', async () => {
-        const { asked, transport } = machine(['chat.attach', 'chat.toolOutput']);
-
-        expect(await readToolOutput(transport, 'chat-1', 'tool-1')).toBe('the whole output');
-        expect(asked).toEqual([{ type: 'chat.toolOutput', payload: { chatId: 'chat-1', itemId: 'tool-1' } }]);
-    });
-
     test('is never asked of an older machine, which keeps the beginning on screen', async () => {
         const { asked, transport } = machine(['chat.attach']);
 

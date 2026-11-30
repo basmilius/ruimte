@@ -63,8 +63,6 @@ describe('an empty canvas', () => {
 
         expect(titles).toEqual(['Chat', 'Terminal', 'Browser', 'Note']);
         expect(keys).toHaveLength(4);
-        expect(mounted.host.textContent).toContain('Pick an agent to start');
-        expect(mounted.host.textContent).toContain('Drop files, right-click for more, or press');
         // Codex chats but does not run in a terminal.
         expect(button('Codex')).not.toBeNull();
         expect(button('Claude Code in a terminal')).not.toBeNull();

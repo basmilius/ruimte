@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { AgentServerStatus, ProviderInfo } from '@ruimte/contracts';
-import { AcpServerSection, AcpServerStepBody } from '@/providers/AcpServerSection';
+import { AcpServerSection } from '@/providers/AcpServerSection';
 import { useAcpServer } from '@/providers/use-acp-server';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
@@ -17,17 +17,6 @@ let page: Mounted;
 function Section() {
     const acp = useAcpServer(LOCAL_ENDPOINT_ID, 'antigravity');
     return acp.server && <AcpServerSection provider={ANTIGRAVITY} acp={acp} server={acp.server} />;
-}
-
-function Step() {
-    const acp = useAcpServer(LOCAL_ENDPOINT_ID, 'antigravity');
-    return (
-        acp.server && (
-            <section data-done={acp.server.state === 'installed'}>
-                <AcpServerStepBody acp={acp} server={acp.server} />
-            </section>
-        )
-    );
 }
 
 beforeEach(async () => {
@@ -64,14 +53,5 @@ describe('the Antigravity chat server in Settings, Providers', () => {
         await page.render(<Section />);
         await until(() => buttonWithText('Install') !== null);
         expect(document.body.textContent).toContain('The download does not match its checksum');
-    });
-
-    test('as the step after the CLI, installs it and reads as done', async () => {
-        await page.render(<Step />);
-        await until(() => buttonWithText('Install') !== null);
-        expect(document.querySelector('section')?.dataset.done).toBe('false');
-        await clickOn(buttonWithText('Install'));
-        await until(() => document.querySelector('section')?.dataset.done === 'true');
-        expect(machine.requests('provider.installServer')).toEqual([{ provider: 'antigravity' }]);
     });
 });

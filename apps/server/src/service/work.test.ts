@@ -27,13 +27,7 @@ function shell(pid: number, options: { exited?: boolean; agent?: AgentInfo | nul
 }
 
 describe('workOf', () => {
-    test('a shell with nothing running in it is idle', () => {
-        const work = workOf({ sessions: [shell(10)], chats: [], children: () => 0 });
-        expect(work).toEqual({ terminals: 0, agents: 0 });
-        expect(isIdle(work)).toBe(true);
-    });
-
-    test('a shell with a foreground process is a running terminal', () => {
+    test('a shell with a foreground process is a running terminal, one with nothing in it is not', () => {
         const children = childCounter([{ pid: 11, ppid: 10 }]);
         expect(workOf({ sessions: [shell(10), shell(20)], chats: [], children })).toEqual({ terminals: 1, agents: 0 });
     });
@@ -69,18 +63,9 @@ describe('workOf', () => {
         expect(isIdle(workOf({ sessions: [shell(10, { exited: true })], chats: [], children: null }))).toBe(true);
     });
 
-    test('a chat with a turn in flight is an agent, one without is not', () => {
-        expect(workOf({ sessions: [], chats: [chat({ status: 'running', activeTurnId: 'turn-1' }), chat()], children: () => 0 })).toEqual({
-            terminals: 0,
-            agents: 1
-        });
-    });
-
-    test('a chat waiting on a person or on its subagents is an agent too', () => {
-        expect(workOf({ sessions: [], chats: [chat({ status: 'needs-you' }), chat({ delegating: true })], children: () => 0 })).toEqual({
-            terminals: 0,
-            agents: 2
-        });
+    test('a chat with a turn in flight, waiting on a person or on its subagents is an agent, an idle one is not', () => {
+        const chats = [chat({ status: 'running', activeTurnId: 'turn-1' }), chat({ status: 'needs-you' }), chat({ delegating: true }), chat()];
+        expect(workOf({ sessions: [], chats, children: () => 0 })).toEqual({ terminals: 0, agents: 3 });
     });
 
     test('without a process table a live shell counts as running', () => {

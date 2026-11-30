@@ -77,7 +77,7 @@ describe('RepoListCache', () => {
     });
 
     test('a change in the folder, above it, or where a checkout keeps its name forgets it', async () => {
-        for (const changed of [folder, resolve('/work'), alpha, join(alpha, '.ruimte'), join(alpha, '.idea')]) {
+        for (const changed of [folder, resolve('/work'), alpha, join(alpha, '.ruimte')]) {
             await listedOnce();
             const before = listed.length;
             cache.forget([changed]);

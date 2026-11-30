@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { GitRepo, LaunchConfigEntry, LaunchesDocument, LaunchStatus } from '@ruimte/contracts';
-import { chosenLaunch, headlineOf, launchSections, launchViews, othersOf, outputOf, shortAddress } from './model.ts';
+import { chosenLaunch, headlineOf, launchSections, launchViews, othersOf, outputOf } from './model.ts';
 
 function launch(id: string, overrides: Partial<LaunchConfigEntry> = {}): LaunchConfigEntry {
     return {
@@ -177,9 +177,5 @@ describe('the menu', () => {
             { label: null, launches: [launches[1]] },
             { label: 'frontend', launches: [launches[0]] }
         ]);
-    });
-
-    test('an address reads without its scheme', () => {
-        expect(shortAddress('http://localhost:8000/')).toBe('localhost:8000');
     });
 });

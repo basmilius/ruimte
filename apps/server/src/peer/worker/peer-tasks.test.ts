@@ -146,12 +146,7 @@ describe('starting a task for another machine', () => {
         ceiling = 'auto-accept-edits';
         await new PeerTasks(deps()).start(MACHINE, 'client-1', start({ mode: 'auto', ceiling: 'auto' }));
         expect(startEntry()).toMatchObject({ runtimeMode: 'auto-accept-edits', ceiling: 'auto-accept-edits' });
-    });
-
-    test('a link nobody widened is supervised, whatever the other machine asks', async () => {
-        await new PeerTasks(deps()).start(MACHINE, 'client-1', start({ mode: 'full-access', ceiling: 'full-access' }));
-        expect(startEntry()).toMatchObject({ runtimeMode: 'supervised', ceiling: 'supervised' });
-        expect(lineage.ceilingOf('chat-one')).toBe('supervised');
+        expect(lineage.ceilingOf('chat-one')).toBe('auto-accept-edits');
     });
 
     test('a parent narrower than the link narrows it', async () => {

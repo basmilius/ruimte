@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import { symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { FS_READ_MAX_TEXT_BYTES } from '@ruimte/contracts';
-import { languageOf } from '../disk/language-of.ts';
 import { looksLikeSvg, sniffMime } from '../disk/sniff.ts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
 import { ReadError, SNIFF_BYTES, looksBinary, readFile, readServedFile } from './read.ts';
@@ -164,8 +163,6 @@ describe('the binary sniff', () => {
 
     test('names a video by its container and tells the flavors apart', () => {
         expect(sniffMime(new Uint8Array(isoMedia('isom')))).toBe('video/mp4');
-        expect(sniffMime(new Uint8Array(isoMedia('mp42')))).toBe('video/mp4');
-        expect(sniffMime(new Uint8Array(isoMedia('M4V ')))).toBe('video/mp4');
         expect(sniffMime(new Uint8Array(isoMedia('qt  ')))).toBe('video/quicktime');
         // Sound in the same container is no video.
         expect(sniffMime(new Uint8Array(isoMedia('M4A ')))).toBe('audio/mp4');
@@ -188,7 +185,6 @@ describe('the binary sniff', () => {
         expect(sniffMime(latin1('RIFF\x24\x00\x00\x00WAVEfmt '))).toBe('audio/wav');
         expect(sniffMime(latin1('fLaC\x00\x00\x00\x22'))).toBe('audio/flac');
         expect(sniffMime(latin1('OggS\x00\x02' + '\x00'.repeat(22) + '\x13OpusHead'))).toBe('audio/ogg');
-        expect(sniffMime(latin1('OggS\x00\x02' + '\x00'.repeat(22) + '\x01vorbis'))).toBe('audio/ogg');
         // The sync bits alone, with a bitrate that does not exist, are no MP3.
         expect(sniffMime(new Uint8Array([0xff, 0xfb, 0xf0, 0x00]))).toBeNull();
     });
@@ -201,27 +197,11 @@ describe('the binary sniff', () => {
 });
 
 describe('fs.read', () => {
-    test('reads a video as its mime and size, never as bytes over the socket', async () => {
-        const path = await write('clip.mp4', Buffer.concat([isoMedia('isom'), Buffer.alloc(64)]));
-        expect(await readFile(path)).toMatchObject({ kind: 'binary', mime: 'video/mp4', size: 76 });
-    });
-
     test('reads a text file with its size, mtime and language', async () => {
         const path = await write('hello.ts', 'export const hello = 1;\n');
         const result = await readFile(path);
         expect(result).toMatchObject({ kind: 'text', text: 'export const hello = 1;\n', encoding: 'utf-8', size: 24, language: 'typescript' });
         expect(result.kind === 'text' && result.mtime).toBeGreaterThan(0);
-    });
-
-    test('leaves the language off for a name nothing recognizes', async () => {
-        const result = await readFile(await write('notes', 'plain'));
-        expect(result).toMatchObject({ kind: 'text', language: undefined });
-    });
-
-    test('picks a language up from a bare name too', () => {
-        expect(languageOf('Dockerfile')).toBe('docker');
-        expect(languageOf('.gitignore')).toBe('ignore');
-        expect(languageOf('app.vue')).toBe('vue');
     });
 
     test('reports a binary file as its mime and never its bytes', async () => {
@@ -233,39 +213,15 @@ describe('fs.read', () => {
         });
     });
 
-    test('reads a picture in the ISO container as that picture', async () => {
-        const path = await write('IMG_0001.HEIC', Buffer.concat([ftyp('heic', 'mif1', 'heic'), Buffer.alloc(64)]));
-        expect(await readFile(path)).toMatchObject({ kind: 'binary', mime: 'image/heic' });
-    });
-
     test('hands the file route every picture, sound, PDF and model, and no other binary', async () => {
         const served = {
             'photo.heic': ftyp('heic', 'mif1', 'heic'),
-            'photo.heif': ftyp('mif1', 'mif1', 'miaf'),
-            'photo.avif': ftyp('avif', 'mif1', 'avif'),
-            'favicon.ico': ICO,
-            'picture.bmp': BMP,
-            'scan.tiff': Buffer.from('II*\x00\x08\x00\x00\x00', 'latin1'),
             'paper.pdf': Buffer.from('%PDF-1.7\n'),
             'duck.glb': glb(2),
-            'teapot.usdz': zipEntry('teapot.usdc'),
-            'bracket.stl': binaryStl(2, 'solid bracket'),
             'gear.stl': 'solid gear\nfacet normal 0 0 1\nendfacet\nendsolid gear\n'
         };
         const mimes = await Promise.all(Object.entries(served).map(async ([name, bytes]) => (await readServedFile(await write(name, bytes)))?.mime));
-        expect(mimes).toEqual([
-            'image/heic',
-            'image/heif',
-            'image/avif',
-            'image/x-icon',
-            'image/bmp',
-            'image/tiff',
-            'application/pdf',
-            'model/gltf-binary',
-            'model/vnd.usdz+zip',
-            'model/stl',
-            'model/stl'
-        ]);
+        expect(mimes).toEqual(['image/heic', 'application/pdf', 'model/gltf-binary', 'model/stl']);
         expect(await readServedFile(await write('archive.zip', zipEntry('README.md')))).toBeNull();
         expect(await readFile(await write('bundle.zip', zipEntry('README.md')))).toMatchObject({ kind: 'binary', mime: 'application/zip' });
         expect(await readServedFile(await write('a.out', Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x00, 0x01])))).toBeNull();

@@ -72,37 +72,15 @@ test('on Windows File ends with Quit Ruimte and Stop Machine and Quit, and each 
     expect(calls.quits).toBe(1);
 });
 
-test('a machine the app cannot run as a service leaves only Quit Ruimte', async () => {
-    installShell({ support: 'dev' });
+test.each([
+    ['a machine the app cannot run as a service', () => void installShell({ support: 'dev' }), { quit: true, stop: false }],
+    ['an app without a machine of its own', () => void installShell({ service: false }), { quit: true, stop: false }],
+    ['a shell from before the quit method', () => void installShell({ quit: false }), { quit: false, stop: true }],
+    ['a page without a bridge', () => void (window.ruimteDesktop = undefined), { quit: false, stop: false }]
+])('%s leaves out what it cannot do', async (_name, install, shown) => {
+    install();
 
     await openFile();
 
-    expect(menuItem('Quit Ruimte')).not.toBeNull();
-    expect(menuItem('Stop Machine and Quit')).toBeNull();
-});
-
-test('without a machine of its own File shows only Quit Ruimte', async () => {
-    installShell({ service: false });
-
-    await openFile();
-
-    expect(menuItem('Quit Ruimte')).not.toBeNull();
-    expect(menuItem('Stop Machine and Quit')).toBeNull();
-});
-
-test('without a bridge File shows neither', async () => {
-    window.ruimteDesktop = undefined;
-
-    await openFile();
-
-    expect(menuItem('Quit Ruimte')).toBeNull();
-    expect(menuItem('Stop Machine and Quit')).toBeNull();
-});
-
-test('a shell from before the quit method shows no Quit Ruimte', async () => {
-    installShell({ quit: false });
-
-    await openFile();
-
-    expect(menuItem('Quit Ruimte')).toBeNull();
+    expect({ quit: menuItem('Quit Ruimte') !== null, stop: menuItem('Stop Machine and Quit') !== null }).toEqual(shown);
 });

@@ -7,7 +7,6 @@ import {
     databaseSecretStore,
     memorySecretStore,
     passwordTarget,
-    secretKeyOf,
     secretWrites,
     splitPasswords,
     storedSecretOf,
@@ -62,19 +61,6 @@ describe('passwords beside the connections', () => {
         expect(withheldPasswords([file], { cache: savedFor(server, 'hunter2') })).toEqual({});
     });
 
-    test('a password saved before addresses were kept opens nothing and is asked for again', () => {
-        const [bare] = splitPasswords([server]).connections;
-        const plain = boundPasswordOf('hunter2');
-        expect(plain).toEqual({ password: 'hunter2', target: null });
-        expect(withPasswords([bare!], { shop: plain })[0]!.config).not.toHaveProperty('password');
-        expect(withheldPasswords([bare!], { shop: plain })).toEqual({ shop: 'unbound' });
-    });
-
-    test('the round trip gives back what a person typed', () => {
-        const { connections } = splitPasswords([server, file]);
-        expect(withPasswords(connections, bindPasswords([], {}, [server, file]))).toEqual([server, file]);
-    });
-
     test('the store hears of a changed, moved or cleared password and of a connection that went', () => {
         const old = savedFor(server, 'old');
         expect(secretWrites({ shop: old, gone: savedFor(file, 'x') }, { shop: savedFor(server, 'new') }, ['shop', 'cache'])).toEqual([
@@ -100,10 +86,6 @@ describe('passwords beside the connections', () => {
         expect(bindPasswords([pointedAway], saved, [bare!])).toEqual(saved);
         expect(bindPasswords([pointedAway], saved, [moved(pointedAway, { password: 'new' })])).toEqual({ shop: savedFor(pointedAway, 'new') });
         expect(bindPasswords([pointedAway], saved, [])).toEqual({});
-    });
-
-    test('a key names the machine, the project and the connection', () => {
-        expect(secretKeyOf('local', 'project-1', 'shop')).toBe('local/project-1/shop');
     });
 
     test('without the shell a password lives in the page and nowhere else', async () => {

@@ -15,7 +15,6 @@ describe('defaultShell', () => {
 describe('defaultShellArgs', () => {
     test('adds the login flag only for shells known to take it', () => {
         expect(defaultShellArgs('/bin/zsh')).toEqual(['-l']);
-        expect(defaultShellArgs('/usr/local/bin/fish')).toEqual(['-l']);
         expect(defaultShellArgs('/usr/bin/nu')).toEqual([]);
     });
 

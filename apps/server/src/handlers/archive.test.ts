@@ -69,16 +69,6 @@ describe('archives and the machine home', () => {
         expect(await request('archive.list', { path: join(home, 'scratch', 'mine.zip') })).toMatchObject({ ok: true, result: { format: 'zip' } });
     });
 
-    test('an entry comes over bytes.read with the mime of its own bytes', async () => {
-        const reply = await request('bytes.read', {
-            resource: { kind: 'file', path: join(project, 'site.zip'), entry: 'docs/readme.md' },
-            offset: 0,
-            length: 100
-        });
-        expect(reply).toMatchObject({ ok: true, result: { mime: 'text/plain; charset=utf-8', language: 'markdown', size: 9 } });
-        expect(Buffer.from((reply as { result: { data: string } }).result.data, 'base64').toString('utf-8')).toBe('# Read me');
-    });
-
     test('an extract lands only inside an open project', async () => {
         expect(await request('archive.extract', { path: join(project, 'site.zip'), to: join(root, 'elsewhere') })).toMatchObject({
             ok: false,

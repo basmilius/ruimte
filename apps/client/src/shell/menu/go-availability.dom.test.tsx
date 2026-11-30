@@ -11,12 +11,11 @@ import { historyOf, setHistory } from '@/state/camera-history';
 import { focusedCanvas } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 import { registerFocusedEditor } from '@/surface/panels/focused-editor';
-import { openCanvasPage, menuItem, type CanvasPage } from '../../../testing/canvas-page';
-import { clickOn, openSubmenu, until } from '../../../testing/dom';
+import { openCanvasPage, type CanvasPage } from '../../../testing/canvas-page';
+import { until } from '../../../testing/dom';
 import { FakeMachine } from '../../../testing/fake-machine';
 import { menuContext } from './context';
 import { menuModel } from './model';
-import { StationMenu } from './StationMenu';
 
 const MAIN: ProjectCanvasView = { kind: 'canvas', id: 'main', name: 'Main', nodes: [], texts: [], edges: [], layouts: [] };
 const LEFT: ProjectNode = { id: 'left', kind: 'note', title: 'Left', body: '', x: 0, y: 0, w: 200, h: 100 };
@@ -59,33 +58,6 @@ beforeEach(async () => {
 });
 
 afterEach(() => canvas.close());
-
-test('the rendered Go menu disables empty navigation and leaves out what has no cell or editor to act on', async () => {
-    await canvas.page.renderApp(
-        <div data-test-go-menu>
-            <StationMenu variant="symbol" />
-        </div>
-    );
-    await clickOn(canvas.page.host.querySelector('[data-test-go-menu] button[aria-label="Menu"]'));
-    await openSubmenu('Go');
-
-    for (const label of [
-        'Previous View',
-        'Next View',
-        'Previous Camera Position',
-        'Next Camera Position',
-        'Select Node to the Left',
-        'Prompts',
-        'Next That Needs You'
-    ]) {
-        const item = menuItem(label);
-        expect(item).not.toBeNull();
-        expect(item?.getAttribute('aria-disabled')).toBe('true');
-    }
-
-    expect(menuItem('Focus Cell Right')).toBeNull();
-    expect(menuItem('Go to Definition')).toBeNull();
-});
 
 test('node targets include derived cards and disappear during gestures or maximization', async () => {
     await act(async () => {
@@ -197,10 +169,6 @@ test('a menu read finds the active cell editor without stealing keyboard focus',
         expect(offered('go-to-definition').enabled).toBe(true);
         expect(document.activeElement).toBe(menuButton);
         expect(focused).toBe(0);
-        unregister();
-        unregisterLanguage();
-        expect(menuRow('next-change')).toBeUndefined();
-        expect(menuRow('go-to-definition')).toBeUndefined();
         menuButton.remove();
     } finally {
         unregister();

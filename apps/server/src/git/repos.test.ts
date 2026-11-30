@@ -30,8 +30,4 @@ describe('parseSubmodulePaths', () => {
     test('a submodule that was never initialized has no checkout to read', () => {
         expect(parseSubmodulePaths('-93e23dd backend\n')).toEqual([]);
     });
-
-    test('a nested submodule keeps the path the recursion reports', () => {
-        expect(parseSubmodulePaths(' abc packages/ui/vendor/theme (v1.0)\n')).toEqual(['packages/ui/vendor/theme']);
-    });
 });

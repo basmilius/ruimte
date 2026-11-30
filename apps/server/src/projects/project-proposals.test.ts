@@ -91,16 +91,11 @@ describe('a project suggestion', () => {
         expect(proposals.list()[0]?.proposalId).not.toBe(proposalId);
     });
 
-    test('suggesting again joins the card that stands, with the new words', () => {
+    test('suggesting again joins the card that stands, with the new words and without a folder left out', () => {
         const { proposalId } = proposals.ask(ask);
-        expect(proposals.ask({ ...ask, name: 'Vinyl' }).proposalId).toBe(proposalId);
+        expect(proposals.ask({ chatId: 'chat-1', name: 'Vinyl', reason: 'Still a codebase' }).proposalId).toBe(proposalId);
         expect(proposals.list()).toHaveLength(1);
         expect(proposals.list()[0]).toMatchObject({ proposalId, name: 'Vinyl' });
-    });
-
-    test('a folder left out the second time is gone from the card', () => {
-        proposals.ask(ask);
-        proposals.ask({ chatId: 'chat-1', name: 'Vinyl shelf', reason: 'Still a codebase' });
         expect(proposals.list()[0]).not.toHaveProperty('folder');
     });
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { protocolGate, protocolRefusal, withProtocol } from './protocol';
+import { protocolGate, withProtocol } from './protocol';
 
 const OLDER = 'This machine runs an older Ruimte. Update Ruimte there, or restart it to pick up the update.';
 const NEWER = 'This machine runs a newer Ruimte than this app. Update this app.';
@@ -22,13 +22,6 @@ function gateWith(client = 2) {
 function answer(result: Record<string, unknown>, ok = true): string {
     return JSON.stringify({ id: 'protocol', ok, result });
 }
-
-describe('protocolRefusal', () => {
-    test('says which side has to update', () => {
-        expect(protocolRefusal('daemon-older')).toBe(OLDER);
-        expect(protocolRefusal('daemon-newer')).toBe(NEWER);
-    });
-});
 
 describe('protocolGate', () => {
     test('asks endpoint.info first and opens on the same version', () => {
@@ -56,16 +49,14 @@ describe('protocolGate', () => {
         expect(log).toEqual([`refuse ${OLDER}`]);
     });
 
-    test('refuses an older daemon and a newer one with their own message', () => {
+    test('refuses an older daemon and a newer one with their own message, and says which way the versions differ', () => {
         const older = gateWith();
         older.gate.received(answer({ protocol: 1, features: [] }));
         expect(older.log).toEqual([`refuse ${OLDER}`]);
         const newer = gateWith();
         newer.gate.received(answer({ protocol: 3, features: [] }));
         expect(newer.log).toEqual([`refuse ${NEWER}`]);
-    });
 
-    test('says which way the versions differ beside the message', () => {
         const mismatches: string[] = [];
         const gate = protocolGate(
             { send: () => undefined, open: () => undefined, message: () => undefined, refuse: (_failure, mismatch) => mismatches.push(mismatch) },

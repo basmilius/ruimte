@@ -30,14 +30,6 @@ afterEach(async () => {
     await rm(home, { recursive: true, force: true });
 });
 
-test('a standalone chat passes its location to the Claude system prompt', async () => {
-    manager = await remake(manager, { standalone: (id) => id === 'chat-view' });
-    await open(manager, 'chat-view');
-    await manager.core.send('chat-view', 'system?');
-    await recorder.untilIdle();
-    expect(recorder.ofKind('assistant')[0]?.text).toBe(toolsNote({ depth: 0, standalone: true }));
-});
-
 test('the system prompt names visuals while the machine has them on, and never to an inline edit', async () => {
     const visuals = new VisualStore(home, attachments);
     manager = await remake(manager, { visuals, visualReplies: () => true, inlineChat: (chatId) => chatId === 'chat-inline' });

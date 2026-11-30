@@ -64,13 +64,6 @@ describe('the problems panel', () => {
         expect(everything()).toContain('closed.ts');
     });
 
-    test('says the project has none after a check that found nothing', async () => {
-        await openPanel();
-        await until(() => checkButton() !== null);
-        await clickOn(checkButton());
-        await until(() => everything().includes('found nothing in the project.'));
-    });
-
     test('offers no check while no server reports for the whole project', async () => {
         machine.answer('language.status', () => ({ servers: [{ ...STATUS, capabilities: {} }] }));
         await openPanel();

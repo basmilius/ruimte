@@ -23,14 +23,10 @@ describe('the context sources of a canvas', () => {
     const texts: Record<string, TextElement> = {};
     const edges: Edge[] = [{ id: 'e1', from: 'note', to: 'chat' }];
 
-    test('are derived once for the same nodes, texts and lines, which is all a pan leaves behind', () => {
+    // Derived once for the same nodes, texts and lines, which is all a pan leaves behind.
+    test('are derived again only once any of the three is replaced', () => {
         const first = contextSourcesOf(nodes, texts, edges);
         expect(first.get('chat')?.map((source) => source.id)).toEqual(['note']);
-        expect(contextSourcesOf(nodes, texts, edges)).toBe(first);
-    });
-
-    test('are derived again once any of the three is replaced', () => {
-        const first = contextSourcesOf(nodes, texts, edges);
         const unlinked = contextSourcesOf(nodes, texts, []);
         expect(unlinked).not.toBe(first);
         expect(unlinked.get('chat')).toBeUndefined();

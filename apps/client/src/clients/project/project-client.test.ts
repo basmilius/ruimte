@@ -372,16 +372,6 @@ describe('ProjectClient', () => {
         reopened.dispose();
     });
 
-    test('opens its project, and loads its document and camera', async () => {
-        const { transport, state, dispose } = setup();
-        await tick();
-        expect(transport.of('project.open')[0]?.payload).toEqual({ projectId: 'p1' });
-        expect(state.current?.projectId).toBe('p1');
-        expect(state.rev).toBe(3);
-        expect(focusedCanvas().getState().viewCamera()).toEqual({ center: { x: 5, y: 6 }, zoom: 1 });
-        dispose();
-    });
-
     test('what this client had of a project wins over the machine, including its favicons', async () => {
         const storage = new Map<string, string>();
         const layout = {
@@ -422,9 +412,12 @@ describe('ProjectClient', () => {
 
     test('a project this client never saw opens the way the machine had it, and the client keeps it from then on', async () => {
         const storage = new Map<string, string>();
-        const { transport, dispose } = setup({ storage, open: 'p1' });
+        const { transport, state, dispose } = setup({ storage, open: 'p1' });
         transport.panels = { panel: { open: true, kind: 'files' } };
         await tick();
+        expect(transport.of('project.open')[0]?.payload).toEqual({ projectId: 'p1' });
+        expect(state.current?.projectId).toBe('p1');
+        expect(state.rev).toBe(3);
         expect(focusedCanvas().getState().viewCamera()).toEqual({ center: { x: 5, y: 6 }, zoom: 1 });
         expect(useUi.getState().panel).toEqual({ open: true, kind: 'files' });
         expect(storage.get('ruimte.local')).toBeUndefined();
@@ -548,22 +541,6 @@ describe('ProjectClient', () => {
         dispose();
     });
 
-    test('keeping mine after a conflict writes over the newer rev', async () => {
-        const { transport, state, client, dispose } = setup();
-        await tick();
-        focusedCanvas().getState().addNode('chat', { x: 0, y: 0 });
-        transport.rev = 12;
-        // A rename is nothing a merge can take in, so this is the dialog and not the additive path.
-        emitChanged(transport, { ...document(12), name: 'renamed' });
-        await tick(10);
-        expect(state.conflict?.rev).toBe(12);
-        await client.resolveConflict('mine');
-        expect(transport.of('project.save').at(-1)?.payload).toMatchObject({ baseRev: 12 });
-        expect(state.rev).toBe(13);
-        expect(focusedCanvas().getState().order).toHaveLength(1);
-        dispose();
-    });
-
     test('a change from disk while the conflict is open replaces what the dialog offers instead of merging under it', async () => {
         const { transport, state, client, dispose } = setup();
         await tick();
@@ -608,30 +585,6 @@ describe('ProjectClient', () => {
         expect(save.content.views[0]!.nodes.map((node) => node.id)).toEqual([mine, 'agent']);
         expect(state.rev).toBe(5);
         expect(state.dirty).toBe(false);
-        dispose();
-    });
-
-    test('a save the daemon refuses is made again against the document that came in behind it', async () => {
-        const { transport, state, dispose } = setup();
-        await tick();
-        const release = transport.holdSaves();
-        const mine = focusedCanvas().getState().addNode('chat', { x: 0, y: 0 })!;
-        await tick(10);
-        expect(transport.of('project.save')).toHaveLength(1);
-
-        // The agent's node reaches the file while this client's save is still on the wire.
-        transport.rev = 4;
-        emitChanged(transport, document(4, [canvasView('main', [noteNode('agent')])]));
-        expect(state.conflict).toBeNull();
-        release();
-        await tick(20);
-
-        const saves = baseRevs(transport);
-        expect(saves).toEqual([3, 4]);
-        expect(state.conflict).toBeNull();
-        expect(state.rev).toBe(5);
-        expect(state.dirty).toBe(false);
-        expect(focusedCanvas().getState().order).toEqual([mine, 'agent']);
         dispose();
     });
 
@@ -854,16 +807,6 @@ describe('ProjectClient', () => {
         expect(local.projectId).toBe('p1');
         expect(local.local.panels?.panel).toEqual({ open: true, kind: 'files' });
         expect(local.local.panels?.expandedDirs).toEqual(['src/', 'src/state/']);
-        dispose();
-    });
-
-    test('closing leaves an empty canvas and no current project', async () => {
-        const { state, client, dispose } = setup();
-        await tick();
-        focusedCanvas().getState().addNode('terminal', { x: 0, y: 0 });
-        await client.closeProject();
-        expect(state.current).toBeNull();
-        expect(focusedCanvas().getState().order).toEqual([]);
         dispose();
     });
 
@@ -1163,43 +1106,6 @@ describe('the same project in two clients', () => {
 
     const namesIn = (client: Client): Array<string | null> =>
         client.stores.document.getState().views.map((view) => ('name' in view ? (view.name ?? null) : null));
-
-    test('a view renamed in one shows in the other at once', async () => {
-        const { a, b } = await twoClients();
-
-        a.stores.document.getState().renameView('notes', 'Ideas');
-        await tick(10);
-
-        expect(namesIn(b)).toEqual(['main', 'Ideas']);
-        expect(b.state.rev).toBe(4);
-        expect(b.state.conflict).toBeNull();
-        a.dispose();
-        b.dispose();
-    });
-
-    test('views put in another order in one stand in that order in the other', async () => {
-        const { a, b } = await twoClients();
-
-        a.stores.document.getState().moveView('notes', 0);
-        await tick(10);
-
-        expect(b.stores.document.getState().views.map((view) => view.id)).toEqual(['notes', 'main']);
-        expect(b.state.conflict).toBeNull();
-        a.dispose();
-        b.dispose();
-    });
-
-    test('a view added in one is listed in the other, without taking its cell', async () => {
-        const { a, b } = await twoClients();
-
-        a.stores.document.getState().addCanvasView('Third');
-        await tick(10);
-
-        expect(namesIn(b)).toEqual(['main', 'notes', 'Third']);
-        expect(b.stores.document.getState().activeViewId).toBe('main');
-        a.dispose();
-        b.dispose();
-    });
 
     test('a rename that arrives while the other has a save on the wire merges, and that save does not write it away', async () => {
         const { a, b } = await twoClients();

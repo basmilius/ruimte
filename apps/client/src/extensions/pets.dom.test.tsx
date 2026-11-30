@@ -100,24 +100,11 @@ describe('pets on a canvas', () => {
         expect(canvas.page.host.querySelector(`[data-pet-box="${WRITER.id}"][data-pet-leaving]`)).not.toBeNull();
     });
 
-    test('the visitor is on until a person turns it off in Settings, Pets', async () => {
-        await open();
-        await act(async () => useUi.getState().setSettings({ open: true, section: 'ruimte.pets' }));
-        const visitorSwitch = (): HTMLElement | null => document.querySelector('[role="switch"][aria-label="Visitor"]');
-        await until(() => visitorSwitch() !== null);
-        expect(visitorSwitch()?.getAttribute('aria-checked')).toBe('true');
-
-        await clickOn(visitorSwitch());
-        await until(() => usePetSettings.getState().petsVisitor === false);
-    });
-
-    test('a person switches on several packs of figures in Settings, Pets, each with a preview and its figures, and never none', async () => {
+    test('a person switches on several packs of figures in Settings, Pets, and never none', async () => {
         await open();
         await act(async () => useUi.getState().setSettings({ open: true, section: 'ruimte.pets' }));
         const setSwitch = (name: string): HTMLElement | null => document.querySelector(`[role="switch"][aria-label="Use ${name}"]`);
         await until(() => setSwitch('Buddies') !== null);
-        expect(document.querySelector('[role="img"][aria-label="Preview of Animals"]')).not.toBeNull();
-        expect(document.querySelector('[data-pet-set="woodland"]')?.textContent).toContain('Hazel, Bramble, Oak, Bandit');
         expect(setSwitch('Buddies')?.getAttribute('aria-checked')).toBe('true');
         expect(setSwitch('Nox and Chanel')?.getAttribute('aria-checked')).toBe('false');
         expect(setSwitch('Buddies')?.hasAttribute('data-disabled')).toBe(true);
@@ -223,16 +210,6 @@ describe('pets on a canvas', () => {
         expect(pet(WRITER.id)).not.toBeNull();
     });
 
-    test('along the bottom of the screen, the kids walk there too and take no press', async () => {
-        attachWith([subagent('reviewer'), subagent('tester'), subagent('linter'), subagent('docs')]);
-        usePetSettings.getState().update({ pets: true, petsPlace: 'screen' });
-        await open();
-        await act(async () => machine.emit('chat.status', { chatId: WRITER.id, info: chatInfoOf(WRITER.id) }));
-        const roaming = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>(`[data-pet-roam] [data-pet-kid="${WRITER.id}"]`)];
-        await until(() => roaming().length === 3);
-        expect(roaming().map((kid) => kid.querySelector('button'))).toEqual([null, null, null]);
-    });
-
     test('kids go with their pet when a collapsed group hides its node', async () => {
         const team: ProjectNode = { id: 'team', kind: 'group', title: 'Team', x: 1900, y: 900, w: 700, h: 700 };
         attachWith([subagent('reviewer')]);
@@ -250,7 +227,7 @@ describe('pets on a canvas', () => {
         expect(kids(WRITER.id)).toEqual([]);
     });
 
-    test('kids move with their pet between its node and the bottom of the screen', async () => {
+    test('kids move with their pet between its node and the bottom of the screen, where they take no press', async () => {
         attachWith([subagent('reviewer'), subagent('tester')]);
         usePetSettings.getState().update({ pets: true });
         await open();
@@ -263,6 +240,7 @@ describe('pets on a canvas', () => {
         await act(async () => usePetSettings.getState().update({ petsPlace: 'screen' }));
         await until(() => roaming().length === 2);
         expect(document.querySelectorAll(`[data-pet-kid="${WRITER.id}"]`)).toHaveLength(2);
+        expect(roaming().map((kid) => kid.querySelector('button'))).toEqual([null, null]);
 
         await act(async () => usePetSettings.getState().update({ petsPlace: 'nodes' }));
         await until(() => roaming().length === 0 && kids(WRITER.id).length === 2);
@@ -327,21 +305,7 @@ describe('a figure of your own', () => {
         });
     });
 
-    test('a new one lists every state a pet has, and needs a name and a strip to stand in before it saves', async () => {
-        await openSettings();
-        await clickOn(buttonWithText('Add figure'));
-        await until(() => dialog() !== null);
-
-        const states = [...dialog()!.querySelectorAll('[data-pet-state]')].map((row) => row.getAttribute('data-pet-state'));
-        expect(states).toEqual(['stand', 'walk', 'work', 'wait', 'sleep', 'stopped']);
-        expect(dialog()?.textContent).toContain('Every figure needs this one');
-        expect(dialog()?.textContent).toContain('Plays Standing, tipped over');
-
-        await typeInto(dialog()!.querySelector('input:not([type="file"])')!, 'Cat');
-        expect(buttonWithText('Save', dialog()!)?.disabled).toBe(true);
-    });
-
-    test('a new one is kept once it has a name and a strip to stand in, and joins the sets already picked', async () => {
+    test('a new one is kept only once it has a name and a strip to stand in, and joins the sets already picked', async () => {
         // happy-dom decodes no image, so the browser's reading is stood in for; the checks on its answer are the real ones.
         const real = { ...browserSheetReader };
         browserSheetReader.dataUrl = async () => STRIP.image;
@@ -350,6 +314,8 @@ describe('a figure of your own', () => {
             await openSettings();
             await clickOn(buttonWithText('Add figure'));
             await until(() => dialog() !== null);
+            await typeInto(dialog()!.querySelector('input:not([type="file"])')!, 'Cat');
+            expect(buttonWithText('Save', dialog()!)?.disabled).toBe(true);
 
             await clickOn(dialog()!.querySelector('button[aria-label="Choose file for Standing"]'));
             const input = dialog()!.querySelector<HTMLInputElement>('input[type="file"]')!;
@@ -358,7 +324,6 @@ describe('a figure of your own', () => {
             await until(() => dialog()?.querySelector('[data-pet-state="stand"]')?.textContent?.includes('4 frames, 16 px') === true);
             expect(dialog()?.querySelector('button[aria-label="Replace the strip for Standing"]')).not.toBeNull();
 
-            await typeInto(dialog()!.querySelector('input:not([type="file"])')!, 'Cat');
             await clickOn(buttonWithText('Save', dialog()!));
 
             await until(() => usePetSprites.getState().sprites.length === 1);

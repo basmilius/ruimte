@@ -465,15 +465,6 @@ describe('chat.clear for Voice', () => {
         expect(followed).toEqual(['cleared chat-node']);
     });
 
-    test('a chat view clears the same way, and a cancel clears nothing', async () => {
-        running.add('chat-view');
-        expect(await answer(await clear('chat-view'), false)).toMatchObject({
-            status: 'failed',
-            error: { code: 'confirmation-declined' }
-        });
-        expect(cleared).toEqual([]);
-    });
-
     test('a chat of another project, on another machine or not running is refused before anything is asked', async () => {
         expect(await clear('elsewhere')).toMatchObject({ status: 'failed', error: { code: 'not-in-project' } });
         expect(await clear('term-node')).toMatchObject({ status: 'failed', error: { code: 'not-in-project' } });

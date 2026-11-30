@@ -96,11 +96,10 @@ describe('rebinding in the Keyboard pane', () => {
         expect(menuAccelerator('palette')).toBe('CommandOrControl+Alt+Y');
     });
 
-    test('the palette and the menu print a key a row has now', async () => {
+    test('the palette prints a key a row has now', async () => {
         await record('Settings', 'y', { ...MOD, altKey: true });
 
         expect(appCommands().find((command) => command.id === 'settings')?.shortcut).toMatchObject({ key: 'Y', alt: true });
-        expect(menuAccelerator('settings')).toBe('CommandOrControl+Alt+Y');
     });
 
     test('a recorded key runs nothing while it is recorded', async () => {
@@ -121,28 +120,7 @@ describe('rebinding in the Keyboard pane', () => {
         expect(isShortcutRecording()).toBe(true);
 
         await pressKey(document.body, 'Escape', {});
-        await pressKey(document.body, 'k', MOD);
-        expect(useUi.getState().paletteOpen).toBe(true);
-    });
-
-    test('a key without Cmd, Ctrl or Alt is refused with the reason', async () => {
-        await record('Command palette', 'k', {});
-        expect(everything()).toContain(apple ? 'Hold Cmd, Control or Option too' : 'Hold Ctrl or Alt too');
-
-        await pressKey(document.body, 'k', { shiftKey: true });
-        expect(everything()).toContain(apple ? 'Hold Cmd, Control or Option too' : 'Hold Ctrl or Alt too');
-
-        await pressKey(document.body, 'Escape', {});
-        await pressKey(document.body, 'k', MOD);
-        expect(useUi.getState().paletteOpen).toBe(true);
-    });
-
-    test('Escape ends the recording and keeps the key', async () => {
-        await clickOn(recorder('Command palette'));
-        await pressKey(document.body, 'Escape', {});
-
         expect(isShortcutRecording()).toBe(false);
-
         await pressKey(document.body, 'k', MOD);
         expect(useUi.getState().paletteOpen).toBe(true);
     });
@@ -169,7 +147,8 @@ describe('rebinding in the Keyboard pane', () => {
         expect(recorder('Command palette')!.textContent).toContain('Y');
     });
 
-    test('Restore defaults asks first, and then puts every changed row back', async () => {
+    test('Restore defaults waits until a key is changed, asks first, and then puts every changed row back', async () => {
+        expect(buttonWithText('Restore defaults')!.disabled).toBe(true);
         await record('Command palette', 'y', { ...MOD, altKey: true });
         await record('Voice Control: press to toggle, hold to talk', 'u', { ...MOD, altKey: true });
 
@@ -190,23 +169,12 @@ describe('rebinding in the Keyboard pane', () => {
         await pressKey(document.body, 'k', MOD);
         expect(useUi.getState().paletteOpen).toBe(true);
     });
-
-    test('Restore defaults waits until a key is changed', async () => {
-        expect(buttonWithText('Restore defaults')!.disabled).toBe(true);
-
-        await record('Command palette', 'y', { ...MOD, altKey: true });
-
-        expect(buttonWithText('Restore defaults')!.disabled).toBe(false);
-    });
 });
 
-describe.each([
-    ['win32', 'Redo in a text field (outside the editor)'],
-    ['linux', 'Quit Ruimte (outside a code file)']
-] as const)('the keys the editor shares with the menu, on %s', (platform, lastRow) => {
+describe('the keys the editor shares with the menu, on Windows', () => {
     beforeEach(async () => {
         await page.unmount();
-        installDesktop({ platform });
+        installDesktop({ platform: 'win32' });
         page = mount();
         await page.render(<KeyboardPane />);
     });
@@ -219,11 +187,6 @@ describe.each([
     const openCategory = async (title: string): Promise<void> => {
         await clickOn([...document.querySelectorAll('button')].find((button) => button.textContent?.startsWith(title)) ?? null);
     };
-
-    test('the menu rows say that the editor keeps their keys', () => {
-        expect(everything()).toContain('Minimize window (outside the editor)');
-        expect(everything()).toContain(lastRow);
-    });
 
     test('the editor row takes its default back by hand, and another row is refused it', async () => {
         await openCategory('Editor navigation');

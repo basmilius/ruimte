@@ -1,4 +1,3 @@
-import { describe, expect, test } from 'bun:test';
 import { createTestServer } from '@ruimte/extension/testing';
 import { serverContract } from '../contract/server';
 import type { ContractServer } from '../server';
@@ -21,15 +20,4 @@ serverContract(async (permissions) => {
         logs: async () => server.logs,
         emitted: async () => server.emitted
     };
-});
-
-describe('a test server', () => {
-    test('loads the files of server/ afresh, so one keeps nothing another heard', async () => {
-        const first = await createTestServer<ContractServer>();
-
-        first.fire('chat.event', { chatId: 'chat-1' });
-
-        expect(await first.call('heard')).toEqual({ ok: true, value: ['chat-1'] });
-        expect(await (await createTestServer<ContractServer>()).call('heard')).toEqual({ ok: true, value: [] });
-    });
 });

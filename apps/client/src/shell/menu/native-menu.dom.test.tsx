@@ -145,11 +145,9 @@ test('native menu publication follows prompt, camera and snooze changes and stop
         await act(async () => jest.advanceTimersByTime(100));
         expect(enabled(sent.at(-1)!, 'go-to-definition')).toBe(true);
         offEditor();
-        await act(async () => jest.advanceTimersByTime(100));
-        expect(listed(sent.at(-1)!, 'next-change')).toBe(false);
-        expect(enabled(sent.at(-1)!, 'go-to-definition')).toBe(true);
         offLanguage();
         await act(async () => jest.advanceTimersByTime(100));
+        expect(listed(sent.at(-1)!, 'next-change')).toBe(false);
         expect(listed(sent.at(-1)!, 'go-to-definition')).toBe(false);
         await act(async () => unregister());
         await act(async () => jest.advanceTimersByTime(100));

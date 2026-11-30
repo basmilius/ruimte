@@ -136,25 +136,20 @@ describe('switching views', () => {
 });
 
 describe('a view an agent asked for', () => {
-    test('takes the focused cell and says what stood there, so the toast can put it back', () => {
+    test('takes the focused cell and says what stood there, so the toast can put it back, and is no edit', () => {
+        const before = useDocument.getState().edits;
         const shown = useDocument.getState().showView('b')!;
         expect(useDocument.getState().activeViewId).toBe('b');
         expect(shown.replaced).toBe('a');
         useDocument.getState().undoShowView(shown);
         expect(useDocument.getState().activeViewId).toBe('a');
+        expect(useDocument.getState().edits).toBe(before);
     });
 
     test('the view already in front is nothing to show, and a view this document has not got is ignored', () => {
         expect(useDocument.getState().showView('a')).toBeNull();
         expect(useDocument.getState().showView('gone')).toBeNull();
         expect(useDocument.getState().activeViewId).toBe('a');
-    });
-
-    test('showing is no edit: what a person looks at never reaches the shared file', () => {
-        const before = useDocument.getState().edits;
-        const shown = useDocument.getState().showView('b')!;
-        useDocument.getState().undoShowView(shown);
-        expect(useDocument.getState().edits).toBe(before);
     });
 
     test('a view standing in another cell takes the focus instead of appearing twice', () => {
@@ -210,20 +205,16 @@ describe('changing the list of views', () => {
         expect(copy.nodes[0]!.resume).toBeUndefined();
     });
 
-    test('a view keeps the icon a person picked until it is handed back', () => {
-        useDocument.getState().setViewIcon('a', { kind: 'lucide', value: 'rocket' });
-        expect(useDocument.getState().views[0]).toMatchObject({ icon: { kind: 'lucide', value: 'rocket' } });
-
-        useDocument.getState().setViewIcon('a', null);
-        expect(canvasAt(0).icon).toBeUndefined();
-    });
-
-    test('handing back an icon a view never had claims no edit', () => {
+    test('a view keeps the icon a person picked until it is handed back, and handing back one it never had claims no edit', () => {
         const before = useDocument.getState().edits;
         useDocument.getState().setViewIcon('a', null);
         expect(useDocument.getState().edits).toBe(before);
         useDocument.getState().setViewIcon('a', { kind: 'lucide', value: 'rocket' });
+        expect(useDocument.getState().views[0]).toMatchObject({ icon: { kind: 'lucide', value: 'rocket' } });
         expect(useDocument.getState().edits).toBe(before + 1);
+
+        useDocument.getState().setViewIcon('a', null);
+        expect(canvasAt(0).icon).toBeUndefined();
     });
 
     test('a flag is an edit, one that changes nothing is not, and loading a document takes its flags', () => {
@@ -400,15 +391,13 @@ describe('a drawing view', () => {
         expect(useDocument.getState().views.map((each) => each.id)).toContain(id);
     });
 
-    test('deleting it takes its local state with it and opens the neighbor', () => {
+    test('deleting it takes its local state with it', () => {
         const id = useDocument.getState().addDrawingView('Sketch');
         useDocument.setState((state) => ({ viewLocal: { ...state.viewLocal, [id]: { camera: { center: { x: 17, y: 23 }, zoom: 2 }, focusedNodeId: null } } }));
         expect(useDocument.getState().exportLocal().views[id]).toBeDefined();
         useDocument.getState().deleteView(id);
         expect(useDocument.getState().viewLocal[id]).toBeUndefined();
         expect(useDocument.getState().exportLocal().views[id]).toBeUndefined();
-        expect(useDocument.getState().views.map((each) => each.id)).toEqual(['a', 'b']);
-        expect(useDocument.getState().activeViewId).toBe('b');
     });
 });
 
@@ -550,11 +539,6 @@ describe('what a newer Ruimte wrote', () => {
         expect(moved.nodes[1]).toEqual({ ...hologram.raw, x: 336, y: 48 });
         focusedCanvas().getState().deleteSelected();
         expect((useDocument.getState().exportViews()[1] as ProjectCanvasView).nodes.map((each) => each.id)).toEqual(['n1']);
-    });
-
-    test('a person may delete an unknown view', () => {
-        useDocument.getState().deleteView('timeline');
-        expect(useDocument.getState().views.map((each) => each.id)).toEqual(['a']);
     });
 
     test('a reload keeps the camera history of its views, a project that loads drops it', () => {

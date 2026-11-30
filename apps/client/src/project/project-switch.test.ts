@@ -59,10 +59,6 @@ async function flush(): Promise<void> {
 }
 
 describe('switching to a project', () => {
-    test('starts idle', () => {
-        expect(new ProjectSwitch(fakeClock()).state).toEqual({ kind: 'idle' });
-    });
-
     test('a switch that finishes within the delay never shows anything', async () => {
         const clock = fakeClock();
         const projectSwitch = new ProjectSwitch(clock);

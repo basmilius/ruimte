@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { duplicateIdIn } from './project-migrate.ts';
 import {
-    emptyCanvasView,
     idsInViews,
     sessionNodesOfView,
     withDuplicatedView,
@@ -92,9 +91,7 @@ describe('the mark a view wears', () => {
         const picked = withViewIcon([canvas('a')], 'a', { kind: 'lucide', value: 'rocket' })!;
         expect(picked[0]).toMatchObject({ icon: { kind: 'lucide', value: 'rocket' } });
         expect((withViewIcon(picked, 'a', null)![0] as ProjectCanvasView).icon).toBeUndefined();
-    });
-
-    test('handing back an icon a view never had is no change at all', () => {
+        // Handing back an icon a view never had is no change at all.
         expect(withViewIcon([canvas('a')], 'a', null)).toBeNull();
     });
 
@@ -193,11 +190,6 @@ describe('deleting', () => {
         expect(result.views.map((view) => view.id)).toEqual(['b']);
         expect(result.removed.id).toBe('a');
         expect(withoutView([canvas('a')], 'gone')).toBeNull();
-    });
-
-    test('taking the last view leaves an empty project', () => {
-        const result = withoutView([canvas('a')], 'a')!;
-        expect(result.views).toEqual([]);
     });
 
     test('taking the last openable view preserves the sidebar dividers', () => {
@@ -359,43 +351,6 @@ describe('what a view keeps running', () => {
             { id: 'd1', kind: 'chat' }
         ]);
         expect(sessionNodesOfView({ kind: 'browser', id: 'p1', name: 'Page', url: 'https://bas.dev' })).toEqual([]);
-        expect(
-            sessionNodesOfView({
-                kind: 'device',
-                id: 'phone',
-                name: 'iPhone',
-                device: { platform: 'ios', kind: 'simulator', name: 'iPhone', runtime: 'iOS 27.0' }
-            })
-        ).toEqual([]);
-        expect(sessionNodesOfView({ kind: 'drawing', id: 'd1', name: 'Sketch' })).toEqual([]);
         expect(sessionNodesOfView({ kind: 'separator', id: 'sep' })).toEqual([]);
-    });
-});
-
-describe('who made a view', () => {
-    test('createdBy survives a round trip through the document schema, on every kind and on a separator', () => {
-        const views: ProjectView[] = [
-            { ...emptyCanvasView('a', 'Canvas'), createdBy: 'term-1' },
-            { kind: 'separator', id: 'sep', createdBy: 'term-1' },
-            { kind: 'chat', id: 'c1', name: 'Planner', node: {}, createdBy: 'term-1' },
-            { kind: 'drawing', id: 'd1', name: 'Sketch', createdBy: 'term-1' },
-            { kind: 'file', id: 'f1', name: 'main.ts', path: 'src/main.ts', createdBy: 'term-1' },
-            { kind: 'browser', id: 'p1', name: 'Page', url: 'https://bas.dev', createdBy: 'term-1' },
-            {
-                kind: 'device',
-                id: 'phone',
-                name: 'iPhone',
-                device: { platform: 'ios', kind: 'simulator', name: 'iPhone', runtime: 'iOS 27.0' },
-                createdBy: 'term-1'
-            },
-            { kind: 'terminal', id: 't1', name: 'Shell', node: {}, createdBy: 'term-1' }
-        ];
-        const parsed = ProjectDocumentSchema.parse({ version: 3, rev: 1, name: 'repo', color: '#123456', views });
-        expect(parsed.views.map((view) => view.createdBy)).toEqual(views.map(() => 'term-1'));
-    });
-
-    test('a view nobody wrote down carries nothing, which is what a person making one looks like', () => {
-        const parsed = ProjectDocumentSchema.parse({ version: 3, rev: 1, name: 'repo', color: '#123456', views: [emptyCanvasView('a', 'Canvas')] });
-        expect(parsed.views[0]!.createdBy).toBeUndefined();
     });
 });

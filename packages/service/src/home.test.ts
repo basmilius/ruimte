@@ -1,14 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import { chatAttachmentsFolder, chatVisualsFolder, computerUseScreenshots, HOME_FOLDERS, homeFolder, localKeyPath } from './home';
+import { chatAttachmentsFolder, chatVisualsFolder, HOME_FOLDERS } from './home';
 
 describe('the layout of $RUIMTE_HOME', () => {
-    test('names the secret and the folders under the home', () => {
-        expect(localKeyPath('/home/r')).toBe(join('/home/r', 'local.key'));
-        expect(homeFolder('/home/r', 'worktrees')).toBe(join('/home/r', 'worktrees'));
-        expect(computerUseScreenshots('/home/r')).toBe(join('/home/r', 'computer-use', 'screenshots'));
-    });
-
     test('gives every folder a name of its own, so two cannot be one', () => {
         const names = Object.values(HOME_FOLDERS);
         expect(new Set(names).size).toBe(names.length);

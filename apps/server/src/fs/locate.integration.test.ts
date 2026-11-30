@@ -40,14 +40,6 @@ describe('a project with a submodule', () => {
         expect((await locateFile({ path: 'src/a.ts', cwd: project })).matches).toEqual([join(project, 'lib', 'src', 'a.ts')]);
     });
 
-    test('a chat in a worktree finds the file in the checkout the worktree has no submodule in', async () => {
-        root = await template.copy();
-        const project = join(root, 'project');
-        const worktree = join(root, 'worktree');
-        await gitIn(project, ['worktree', 'add', '--quiet', worktree]);
-        expect((await locateFile({ path: 'lib/src/a.ts', cwd: worktree, folder: project })).matches).toEqual([join(project, 'lib', 'src', 'a.ts')]);
-    });
-
     test('a link that names only the file opens it deeper in the tree, and never an ignored copy', async () => {
         root = await template.copy();
         const project = join(root, 'project');

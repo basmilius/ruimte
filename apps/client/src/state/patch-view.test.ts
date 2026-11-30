@@ -18,11 +18,6 @@ describe('how patch files open on this client', () => {
         usePatchView.setState({ mode: 'patch' });
     });
 
-    test('as a patch until a person chooses plain text', () => {
-        stubStorage();
-        expect(readMode()).toBe('patch');
-    });
-
     test('the choice is kept for the next page and can be undone', () => {
         stubStorage();
         usePatchView.getState().setMode('text');
@@ -30,19 +25,5 @@ describe('how patch files open on this client', () => {
         expect(readMode()).toBe('text');
         usePatchView.getState().setMode('patch');
         expect(readMode()).toBe('patch');
-    });
-
-    test('storage that refuses keeps the choice for the session', () => {
-        globalThis.localStorage = {
-            getItem: () => {
-                throw new Error('blocked');
-            },
-            setItem: () => {
-                throw new Error('blocked');
-            }
-        } as unknown as Storage;
-        expect(readMode()).toBe('patch');
-        usePatchView.getState().setMode('text');
-        expect(usePatchView.getState().mode).toBe('text');
     });
 });

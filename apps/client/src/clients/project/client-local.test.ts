@@ -179,16 +179,7 @@ describe('the record of an auxiliary window', () => {
         layout: { columns: [{ size: 1, cells: [{ viewId: 'b', size: 1 }] }], focus: { column: 0, cell: 0 } }
     };
 
-    test('is kept beside the one of the window that has the project', () => {
-        const storage = memory();
-        writeClientLocal(storage, 'local', localIdOf('p1', null), { activeViewId: 'a', views: {} });
-        writeClientLocal(storage, 'local', localIdOf('p1', 'w1'), own);
-
-        expect(readClientLocal(storage, 'local', localIdOf('p1', null))?.activeViewId).toBe('a');
-        expect(readClientLocal(storage, 'local', localIdOf('p1', 'w1'))?.activeViewId).toBe('b');
-    });
-
-    test('goes once its window is gone, and stays for the windows that are open', () => {
+    test('is kept beside the one of the window that has the project, and goes once its window is gone', () => {
         const storage = memory();
         writeClientLocal(storage, 'local', localIdOf('p1', null), { activeViewId: 'a', views: {} });
         writeClientLocal(storage, 'local', localIdOf('p1', 'w1'), own);

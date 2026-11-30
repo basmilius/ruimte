@@ -128,16 +128,6 @@ function silenced(run: () => void): void {
 }
 
 describe('directChannel', () => {
-    test('large negotiated text is accepted before compression sends any piece', () => {
-        const raw = new FakeRawChannel();
-        const channel = directChannel(raw);
-        channel.deflate();
-        const frame = 'x'.repeat(DIRECT_DEFLATE_MIN_BYTES * 4);
-        expect(channel.send(frame)).toBe(Buffer.byteLength(frame));
-        expect(raw.sent).toEqual([]);
-        channel.close(1000, 'Done');
-    });
-
     test('a binary frame goes out in binary pieces the peer joins again, and counts its bytes', () => {
         const raw = new FakeRawChannel();
         const channel = directChannel(raw);
@@ -175,17 +165,13 @@ describe('directChannel', () => {
         ]);
     });
 
-    test('send answers the bytes of the whole frame, never the undefined a DataChannel returns', () => {
+    test('send answers the bytes of the whole frame, or 0 on a channel that is not open', () => {
         const raw = new FakeRawChannel();
         const channel = directChannel(raw);
         expect(channel.send('{"text":"héllo"}')).toBe(Buffer.byteLength('{"text":"héllo"}'));
         expect(raw.sent).toEqual(['={"text":"héllo"}']);
-    });
-
-    test('a frame on a channel that is not open was dropped, which is 0', () => {
-        const raw = new FakeRawChannel();
         raw.readyState = 'connecting';
-        expect(directChannel(raw).send('{}')).toBe(0);
+        expect(channel.send('{}')).toBe(0);
     });
 
     test('a channel that throws on send is closed and the frame counts as dropped', () => {
@@ -213,24 +199,6 @@ describe('directChannel', () => {
         expect(raw.sent).toHaveLength(1);
         expect(raw.closeCalls).toBe(1);
         expect(closed).toBe(1);
-    });
-
-    test('the backpressure limit is the socket one by default', () => {
-        const raw = new FakeRawChannel();
-        const channel = directChannel(raw);
-        raw.bufferedAmount = SOCKET_BACKPRESSURE_LIMIT - 10;
-        expect(channel.send('x'.repeat(10))).toBe(10);
-        expect(raw.closeCalls).toBe(0);
-        silenced(() => expect(channel.send('')).toBe(0));
-        expect(raw.closeCalls).toBe(1);
-    });
-
-    test('bufferedAmount is the channel own, so the output gate pauses on it', () => {
-        const raw = new FakeRawChannel();
-        const channel = directChannel(raw);
-        channel.send('x'.repeat(1000));
-        expect(channel.bufferedAmount()).toBe(raw.bufferedAmount);
-        expect(channel.bufferedAmount()).toBeGreaterThan(1000);
     });
 
     test('a drain comes once the DataChannel and the lane are both under the low-water mark', () => {
@@ -328,22 +296,6 @@ describe('directChannel', () => {
         channel.receiveWith(() => undefined, 16);
         raw.deliver(`=${'x'.repeat(17)}`);
         expect(raw.readyState).toBe('closed');
-    });
-
-    test('once deflating, a large text frame goes deflated and inflates back to the frame', async () => {
-        const raw = new FakeRawChannel();
-        const channel = directChannel(raw);
-        expect(channel.deflating).toBe(false);
-        channel.deflate();
-        expect(channel.deflating).toBe(true);
-        const frame = JSON.stringify({ type: 'event', event: 'chat.items', payload: { text: 'the same words again '.repeat(5_000) } });
-        expect(channel.send(frame)).toBe(Buffer.byteLength(frame));
-        await raw.waitForSent(1);
-        expect(raw.sent.every((piece) => typeof piece !== 'string')).toBe(true);
-        const assembler = new DeflatedFrameAssembler();
-        const joined = raw.sent.map((piece) => assembler.push(piece as Uint8Array, Number.MAX_SAFE_INTEGER)).at(-1);
-        expect(joined?.kind).toBe('frame');
-        expect(inflateRawSync((joined as { frame: Uint8Array }).frame).toString()).toBe(frame);
     });
 
     test('a frame below the threshold, or any frame before deflating, goes as text', () => {

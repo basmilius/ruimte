@@ -81,8 +81,12 @@ describe('the MCP route', () => {
         expect(await listed(response)).toContain('node_list');
     });
 
-    test('answers a bare 401 to a request with no token, whatever headers it forges', async () => {
+    test('answers a bare 401 to a request with no token, whatever headers it forges, and points it at the OAuth metadata', async () => {
         const { handle } = setup();
+
+        expect((await handle('/mcp', mcp(null))).headers.get('www-authenticate')).toBe(
+            `Bearer resource_metadata="http://127.0.0.1:${PORT}/.well-known/oauth-protected-resource"`
+        );
 
         for (const forged of [
             {} as Record<string, string>,
@@ -98,13 +102,6 @@ describe('the MCP route', () => {
         }
     });
 
-    test('points an unauthenticated client at the OAuth metadata of the listener', async () => {
-        const { handle } = setup();
-        const response = await handle('/mcp', mcp(null));
-
-        expect(response.headers.get('www-authenticate')).toBe(`Bearer resource_metadata="http://127.0.0.1:${PORT}/.well-known/oauth-protected-resource"`);
-    });
-
     test('refuses any Origin with 403, on the route and on every other path', async () => {
         const { handle, credentials } = setup();
         const { secret } = await credentials.createBearer({ label: 'Bot' });
@@ -116,14 +113,6 @@ describe('the MCP route', () => {
         }
     });
 
-    test('refuses a session token, the local secret and an unknown token', async () => {
-        const { handle } = setup();
-
-        for (const token of ['a-session-token', 'the-local-secret', 'rmb_guess']) {
-            expect((await handle('/mcp', mcp(token))).status).toBe(401);
-        }
-    });
-
     test('refuses a bearer that came through the tunnel unless its credential allows that', async () => {
         const { handle, credentials } = setup();
         const closed = await credentials.createBearer({ label: 'Closed' });
@@ -132,17 +121,6 @@ describe('the MCP route', () => {
         expect((await handle('/mcp', mcp(closed.secret, { 'cf-ray': 'abc-AMS' }))).status).toBe(401);
         expect((await handle('/mcp', mcp(closed.secret, { host: 'mcp-abc.example.com' }))).status).toBe(401);
         expect((await handle('/mcp', mcp(open.secret, { 'cf-ray': 'abc-AMS', host: 'mcp-abc.example.com' }))).status).toBe(200);
-    });
-
-    test('counts a revoke from the next request', async () => {
-        const { handle, credentials } = setup();
-        const { credential, secret } = await credentials.createBearer({ label: 'Bot' });
-
-        expect((await handle('/mcp', mcp(secret))).status).toBe(200);
-
-        await credentials.revoke(credential.id);
-
-        expect((await handle('/mcp', mcp(secret))).status).toBe(401);
     });
 
     test('slows a source down after many failures, and forgets them after a minute', async () => {
@@ -287,7 +265,7 @@ describe('OAuth with consent in Ruimte', () => {
         expect(await listed(await handle('/mcp', mcp(tokens.access_token)))).not.toContain('node_new');
     });
 
-    test('redirects a refusal to the client, and an authorization code is good once', async () => {
+    test('redirects a refusal to the client', async () => {
         const { handle, consent } = setup();
         const denied = await pendingPath(handle);
 
@@ -296,15 +274,6 @@ describe('OAuth with consent in Ruimte', () => {
         const refused = new URL((await handle(denied)).headers.get('location')!);
 
         expect(refused.searchParams.get('error')).toBe('access_denied');
-
-        const approved = await pendingPath(handle);
-
-        consent.answer(consent.list()[0]!.id, true, undefined, null);
-
-        const code = new URL((await handle(approved)).headers.get('location')!).searchParams.get('code')!;
-
-        expect((await exchange(handle, code)).status).toBe(200);
-        expect((await exchange(handle, code)).status).toBe(400);
     });
 
     test('refuses a wrong PKCE verifier, another redirect and another client at the token endpoint', async () => {

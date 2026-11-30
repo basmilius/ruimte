@@ -11,25 +11,15 @@ describe('markerPath', () => {
         expect(markerPath('chevron', at, { x: 0, y: 0 })).toBe('');
     });
 
-    test('a dot is a circle of radius 5', () => {
-        expect(markerPath('dot', at, right)).toBe('M 95 50 A 5 5 0 1 0 105 50 A 5 5 0 1 0 95 50 Z');
-    });
-
-    test('a point is a circle of radius 2, smaller than a dot', () => {
-        expect(markerPath('point', at, right)).toBe('M 98 50 A 2 2 0 1 0 102 50 A 2 2 0 1 0 98 50 Z');
-    });
-
-    test('a chevron is an open V with its point on the end, opening away from the node', () => {
-        // Arms 6 back along the direction and 6 out to either side, and no Z: it is a stroke, not a shape.
-        expect(markerPath('chevron', at, right)).toBe('M 106 56 L 100 50 L 106 44');
-    });
-
-    test('an arrow is a closed triangle, 10 long and 5 to a side', () => {
-        expect(markerPath('arrow', at, right)).toBe('M 100 50 L 110 55 L 110 45 Z');
-    });
-
-    test('a diamond is a closed rhombus around the end, 6 along and 6 aside', () => {
-        expect(markerPath('diamond', at, right)).toBe('M 106 50 L 100 56 L 94 50 L 100 44 Z');
+    // A chevron has no Z: it is a stroke, not a shape.
+    test.each([
+        ['dot', 'a circle of radius 5', 'M 95 50 A 5 5 0 1 0 105 50 A 5 5 0 1 0 95 50 Z'],
+        ['point', 'a circle of radius 2, smaller than a dot', 'M 98 50 A 2 2 0 1 0 102 50 A 2 2 0 1 0 98 50 Z'],
+        ['chevron', 'an open V with its point on the end, opening away from the node', 'M 106 56 L 100 50 L 106 44'],
+        ['arrow', 'a closed triangle, 10 long and 5 to a side', 'M 100 50 L 110 55 L 110 45 Z'],
+        ['diamond', 'a closed rhombus around the end, 6 along and 6 aside', 'M 106 50 L 100 56 L 94 50 L 100 44 Z']
+    ] as const)('a %s is %s', (marker, _shape, path) => {
+        expect(markerPath(marker, at, right)).toBe(path);
     });
 
     test('the direction turns the shape, so an end on top points down into its node', () => {

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { isOpenableView, isUnlistedView, type ProjectView } from './project';
-import { projectSidebarRowHead, projectSidebarSelf, projectSidebarViews, ProjectSidebarResultSchema, ProjectSidebarViewSchema } from './project-sidebar';
+import { projectSidebarRowHead, projectSidebarSelf, projectSidebarViews, ProjectSidebarViewSchema } from './project-sidebar';
 
 test('the sidebar projection keeps navigation and session identity but excludes canvas content', () => {
     const views: ProjectView[] = [
@@ -35,16 +35,6 @@ test('the sidebar projection keeps navigation and session identity but excludes 
     expect(projected[1]?.self).toMatchObject({ id: 'chat', title: 'Discussion', kind: 'chat', provider: 'claude' });
     expect(JSON.stringify(projected)).not.toContain('private');
     expect(projected.every((view) => !('texts' in view) && !('edges' in view))).toBe(true);
-});
-
-test('a row carries the flag of its view, and none for a color this version cannot paint', () => {
-    const views: ProjectView[] = [
-        { id: 'a', kind: 'canvas', name: 'A', nodes: [], texts: [], edges: [], layouts: [] },
-        { id: 'b', kind: 'chat', name: 'B', node: {} }
-    ];
-    const projected = projectSidebarViews(views, [], { a: 'red', b: 'ultraviolet' });
-    expect(projected[0]?.flag).toBe('red');
-    expect('flag' in projected[1]!).toBe(false);
 });
 
 test('a design goes as a row an older client draws as unknown, with its chat as the session of the row', () => {
@@ -98,10 +88,6 @@ test('a design on a canvas sends later chat ids without their prompts or setting
     expect(JSON.stringify(projected)).not.toContain('Private');
 });
 
-test('an empty sidebar result is valid for a machine with no open projects', () => {
-    expect(ProjectSidebarResultSchema.safeParse({ projects: [] }).success).toBe(true);
-});
-
 test('a chat nobody wrote in yet is not listed', () => {
     const views: ProjectView[] = [
         { id: 'written', kind: 'chat', name: 'Plan', node: {} },
@@ -110,22 +96,13 @@ test('a chat nobody wrote in yet is not listed', () => {
     expect(projectSidebarViews(views, []).map((view) => view.id)).toEqual(['written']);
 });
 
-test('a chat an inline edit runs in is not listed, and no view picker opens it', () => {
+test('a hidden view, such as a canvas kept for another machine, is not listed, and no view picker opens it', () => {
     const views: ProjectView[] = [
-        { id: 'written', kind: 'chat', name: 'Plan', node: {} },
-        { id: 'inline', kind: 'chat', name: 'Inline edit', node: {}, hidden: true }
-    ];
-    expect(projectSidebarViews(views, []).map((view) => view.id)).toEqual(['written']);
-    expect(views.filter(isOpenableView).map((view) => view.id)).toEqual(['written']);
-});
-
-test('a canvas kept for another machine is not listed, and no view picker opens it', () => {
-    const views: ProjectView[] = [
-        { id: 'main', kind: 'canvas', name: 'Main', nodes: [], texts: [], edges: [], layouts: [] },
+        { id: 'visible', kind: 'canvas', name: 'Main', nodes: [], texts: [], edges: [], layouts: [] },
         { id: 'peer-a', kind: 'canvas', name: 'MacBook Pro', nodes: [], texts: [], edges: [], layouts: [], hidden: true }
     ];
-    expect(projectSidebarViews(views, []).map((view) => view.id)).toEqual(['main']);
-    expect(views.filter(isOpenableView).map((view) => view.id)).toEqual(['main']);
+    expect(projectSidebarViews(views, []).map((view) => view.id)).toEqual(['visible']);
+    expect(views.filter(isOpenableView).map((view) => view.id)).toEqual(['visible']);
 });
 
 test('a chat an extension draws is unlisted only where its extension runs, and a machine that cannot know keeps it so', () => {

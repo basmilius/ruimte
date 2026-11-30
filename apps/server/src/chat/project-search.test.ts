@@ -48,13 +48,6 @@ describe('searching the chats of a project', () => {
         expect(result).toMatchObject({ searched: 2, failed: [], truncated: false, cancelled: false });
     });
 
-    test('reads the text the log gave a stored chat, which is what the fake store returns', async () => {
-        const { search, stored } = setup();
-        stored.a = [message('a1', 'the log rewrote this to say cache')];
-        const result = await search.search(query, 'client');
-        expect(result.hits[0]).toMatchObject({ chatId: 'a', itemId: 'a1', snippet: 'the log rewrote this to say cache' });
-    });
-
     test('prefers the thread a session holds over the one on disk', async () => {
         const { search } = setup({ loadedItems: (chatId) => (chatId === 'a' ? [message('live', 'live cache')] : null) });
         const result = await search.search(query, 'client');

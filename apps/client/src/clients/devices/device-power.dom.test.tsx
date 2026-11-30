@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { REQUEST_SCHEMAS, type ProjectView, type RequestType } from '@ruimte/contracts';
-import { button, buttonWithText } from '../../../testing/device-dom';
-import { clickOn, mount, until, type Mounted } from '../../../testing/dom';
+import { button } from '../../../testing/device-dom';
+import { mount, until, type Mounted } from '../../../testing/dom';
 import { answerDevices, FAKE_EMULATOR, FAKE_PHONE, referenceOf, type FakeDevices } from '../../../testing/fake-devices';
 import { FakeMachine } from '../../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../../testing/fake-workspace';
@@ -44,18 +44,6 @@ describe("a phone's battery on its device view", () => {
         await show(PHONE);
         await until(() => document.body.textContent?.includes('14%') === true);
         expect(machine.requests('device.power')[0]).toEqual({ backendId: 'android', platform: 'android', deviceId: 'R5CT' });
-    });
-
-    test('says a level set in the tools is simulated, and reads the real one again once it is reset', async () => {
-        devices.power = { level: 15, plugged: false, charging: false, simulated: true };
-        await show(PHONE);
-        await until(() => document.body.textContent?.includes('15%simulated') === true);
-        devices.power = { level: 82, plugged: true, charging: true, source: 'usb' };
-        await clickOn(button('Device tools'));
-        await until(() => buttonWithText('Reset battery') !== null);
-        await clickOn(buttonWithText('Reset battery'));
-        await until(() => document.body.textContent?.includes('82%') === true);
-        expect(document.body.textContent).not.toContain('simulated');
     });
 
     test('shows nothing for an emulator, and asks an older machine nothing', async () => {

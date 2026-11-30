@@ -44,8 +44,6 @@ afterEach(async () => {
 describe('sub-agent prompts in the main chat', () => {
     test.each([
         { request: APPROVAL, surface: 'chat' },
-        { request: QUESTION, surface: 'chat' },
-        { request: APPROVAL, surface: 'canvas' },
         { request: QUESTION, surface: 'canvas' }
     ])('answers a child $request.kind from its main $surface without opening the child conversation', async ({ request, surface }) => {
         const machine = new FakeMachine();

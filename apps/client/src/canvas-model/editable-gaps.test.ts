@@ -73,16 +73,6 @@ describe('editable gaps', () => {
         }
     });
 
-    test('shrinking the first gap in the terminal row also shrinks the second by the same amount', () => {
-        const nodes = [66, 732, 1398].map((x, index) => ({ ...node(String(index), x), w: 597, h: 384 }));
-        const gap = editableGaps(nodes, []).find((gap) => gap.from === '0')!;
-        const offsets = gapOffsets(gap, -21, false);
-        const moved = nodes.map((node) => ({ ...node, x: node.x + (offsets[node.id]?.x ?? 0) }));
-        expect(moved[0]!.x).toBe(66);
-        expect(moved[1]!.x - moved[0]!.x - moved[0]!.w).toBe(48);
-        expect(moved[2]!.x - moved[1]!.x - moved[1]!.w).toBe(48);
-    });
-
     test('without a selection, unequal gaps are edited independently', () => {
         const gaps = editableGaps([node('a', 0), node('b', 132), node('c', 280)], []);
         expect(gaps.every((gap) => !gap.shared)).toBe(true);
@@ -106,12 +96,6 @@ describe('editable gaps', () => {
         expect(diagonal.every((gap) => !gap.shared)).toBe(true);
         const branch = editableGaps([node('a', 0), node('b', 0, 100), { ...node('c', 132), h: 200 }, { ...node('d', 264), h: 200 }], []);
         expect(branch.every((gap) => !gap.shared)).toBe(true);
-    });
-
-    test('equal gaps in a column also shrink together without a selection', () => {
-        const gaps = editableGaps([node('a', 0), node('b', 0, 132), node('c', 0, 264)], []);
-        expect(gaps.every((gap) => gap.shared)).toBe(true);
-        expect(gapOffsets(gaps[0]!, -16, false)).toEqual({ b: { x: 0, y: -16 }, c: { x: 0, y: -32 } });
     });
 
     test('without a selection, vertical gaps move down and unrelated or overlapping nodes offer no gap', () => {

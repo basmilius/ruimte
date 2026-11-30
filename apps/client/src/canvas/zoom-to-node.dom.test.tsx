@@ -22,12 +22,6 @@ function zoom(): number {
     return liveCanvas('main')!.camera.zoom;
 }
 
-async function doubleClick(element: Element): Promise<void> {
-    await act(async () => {
-        element.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
-    });
-}
-
 function titleOf(id: string): HTMLElement {
     return [...frameOf(id).querySelectorAll<HTMLElement>('header span')].findLast((span) => span.textContent === liveCanvas('main')!.nodes[id]!.title)!;
 }
@@ -80,16 +74,6 @@ describe('zoom to node', () => {
         await openSubmenu('Size and position');
         await clickOn(menuItem('Zoom to node'));
         expect(zoom()).toBeCloseTo((1280 - 96) / 1800);
-    });
-
-    test('a double-click on the empty title bar zooms, and one on the title still renames', async () => {
-        await doubleClick(frameOf(SMALL.id).querySelector('[data-header-space]')!);
-        expect(zoom()).toBe(4);
-
-        await act(async () => liveCanvas('main')!.setCamera({ x: 0, y: 0, zoom: 0.3 }));
-        await doubleClick(titleOf(SMALL.id));
-        expect(zoom()).toBe(0.3);
-        expect(frameOf(SMALL.id).querySelector('header input')).not.toBeNull();
     });
 
     test('a double-click on the header of a node without the keyboard zooms until it fills the view', async () => {

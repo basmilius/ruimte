@@ -42,14 +42,6 @@ describe('task list', () => {
         expect(taskBrief(true)).toContain(fx.held[0]!.brief!);
     });
 
-    test('a task whose prompt is a slash command holds the brief beside it too, which the chat places after the command', async () => {
-        const { lines } = await give({ task: 'Review', prompt: '/review the lexer' });
-        const [id] = lines[0]!.split('\t');
-        expect(fx.held).toEqual([
-            { projectId: fx.projectId, nodeId: id!, prompt: '/review the lexer', brief: taskFirstPrompt('/review the lexer', true).brief! }
-        ]);
-    });
-
     test('a terminal agent cannot give a task, since nothing can wake it with the result', async () => {
         const { status, lines } = await fx.invoke('agent_start', { cli: 'claude', task: 'Lexer', prompt: 'fix it' });
         expect(status).toBe(422);

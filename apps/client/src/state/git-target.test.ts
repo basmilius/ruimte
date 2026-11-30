@@ -25,15 +25,12 @@ function nodes(...list: CanvasNode[]): Record<string, CanvasNode> {
 }
 
 describe('gitTarget', () => {
-    test('without a selection the panel is on the project folder', () => {
+    test('without a selection the panel is on the project folder, and without a project on no checkout', () => {
         expect(gitTarget(nodes(group, inside), [], '/repo')).toEqual({ cwd: '/repo', label: 'repo', branch: null, kind: 'project' });
-    });
-
-    test('without an open project there is no default checkout', () => {
         expect(gitTarget({}, [], null)).toEqual({ cwd: null, label: '', branch: null, kind: 'project' });
     });
 
-    test('a selected bound group points the panel at its worktree', () => {
+    test('a selected bound group, or a node inside one, points the panel at its worktree', () => {
         expect(gitTarget(nodes(group, inside), ['g1'], '/repo')).toEqual({
             cwd: '/wt/feature',
             label: 'feature/x',
@@ -41,9 +38,6 @@ describe('gitTarget', () => {
             kind: 'worktree',
             via: 'g1'
         });
-    });
-
-    test('so does a node that sits inside one', () => {
         expect(gitTarget(nodes(group, inside), ['n1'], '/repo').cwd).toBe('/wt/feature');
     });
 
@@ -65,11 +59,8 @@ describe('gitTarget', () => {
         expect(gitTarget(nodes(collapsed, outside), ['n2'], '/repo').cwd).toBe('/wt/feature');
     });
 
-    test('a node outside every bound group leaves the panel on the folder', () => {
+    test('a node outside every bound group, or in a group without a worktree, leaves the panel on the folder', () => {
         expect(gitTarget(nodes(group, outside), ['n2'], '/repo').kind).toBe('project');
-    });
-
-    test('a group without a worktree is not a target', () => {
         expect(gitTarget(nodes(plain, inside), ['g2', 'n1'], '/repo').kind).toBe('project');
     });
 
@@ -79,10 +70,6 @@ describe('gitTarget', () => {
 });
 
 describe('gitTargets', () => {
-    test('a worktree whose folder is gone is no checkout to point at', () => {
-        expect(gitTargets([], [{ path: '/wt/gone', branch: 'gone', missing: true }], '/repo').map((target) => target.cwd)).toEqual(['/repo']);
-    });
-
     test('the project folder comes first, then every worktree the daemon knows', () => {
         const worktrees = [
             { path: '/wt/feature', branch: 'feature/x' },
@@ -116,8 +103,9 @@ describe('gitTargets', () => {
         expect(gitTargets([], [], '/repo', repos)).toEqual([{ cwd: '/repo', label: 'repo', branch: null, kind: 'project' }]);
     });
 
-    test('without an open project only supplied worktrees are offered', () => {
+    test('without an open project only supplied worktrees are offered, and never one whose folder is gone', () => {
         expect(gitTargets([], [{ path: '/wt/feature', branch: 'feature/x' }], null).map((target) => target.cwd)).toEqual(['/wt/feature']);
+        expect(gitTargets([], [{ path: '/wt/gone', branch: 'gone', missing: true }], '/repo').map((target) => target.cwd)).toEqual(['/repo']);
     });
 });
 

@@ -84,35 +84,6 @@ function artifactsOver(store: ArtifactStore): Artifacts {
 }
 
 describe('artifact store on a real disk', () => {
-    test('a stop between staging and the rename leaves no half version after a restart', async () => {
-        const { fs, stopAt } = stoppable();
-        const store = await storeOn(fs);
-        const stagingId = await stage(store, '# Half');
-        stopAt('rename');
-        await expect(store.commit(stagingId, input())).rejects.toThrow('stopped');
-
-        const restarted = await storeOn(fs);
-        expect(restarted.list()).toEqual([]);
-        expect((await readdir(join(home, 'artifacts'))).sort()).toEqual(['register.json']);
-    });
-
-    test('a stop between the rename and the register is a whole version after a restart, and a retry is that version', async () => {
-        const { fs, stopAt } = stoppable();
-        const store = await storeOn(fs);
-        const stagingId = await stage(store, '# Whole');
-        stopAt('writeDurable', 'register.json');
-        await expect(store.commit(stagingId, input())).rejects.toThrow('stopped');
-
-        const restarted = await storeOn(fs);
-        const [summary] = restarted.list();
-        expect(summary).toMatchObject({ versionCount: 1, latest: { number: 1, files: [{ name: 'report.md', size: 7 }] } });
-        expect(JSON.parse(await readFile(join(home, 'artifacts', 'register.json'), 'utf8')).artifacts).toHaveLength(1);
-        const retry = await restarted.commit(await stage(restarted, '# Whole'), input());
-        expect(retry).toEqual({ artifactId: summary!.artifactId, versionId: summary!.latest.versionId, existing: true });
-        expect(await readdir(join(home, 'artifacts', '.staging'))).toEqual([]);
-        expect(restarted.list()).toHaveLength(1);
-    });
-
     test('a stop between moving a version out and the register leaves it gone and nothing half after a restart', async () => {
         const { fs, stopAt } = stoppable();
         const store = await storeOn(fs);

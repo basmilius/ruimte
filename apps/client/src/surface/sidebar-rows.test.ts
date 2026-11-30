@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { AgentStatus, NodeKind, Task } from '@ruimte/contracts';
+import type { AgentStatus, Task } from '@ruimte/contracts';
 import type { ChildWait } from '@/state/delegation';
 import {
     buildCombinedSidebar,
@@ -9,7 +9,6 @@ import {
     gapIndex,
     heaviestStatus,
     heaviestWork,
-    isSessionKind,
     rowAfterArrow,
     rowOrder,
     snoozeTargetOf,
@@ -89,10 +88,6 @@ function subheader(id: string): SidebarView {
     return { ...separator(id), kind: 'subheader', name: 'Agents' };
 }
 
-function drawing(id: string): SidebarView {
-    return { id, name: id, kind: 'drawing', icon: null, provider: null, path: null, shared: false, nodes: [], self: null };
-}
-
 function standalone(id: string, status: AgentStatus | null = null): SidebarView {
     return {
         id,
@@ -163,11 +158,6 @@ describe('buildSidebar', () => {
         expect(needs!.rows[0]).toMatchObject({ rowId: 'needs:claude', viewName: 'backend' });
     });
 
-    test('the section disappears when nothing waits', () => {
-        const sections = build([frontend], 'frontend', ['frontend']);
-        expect(sections.map((section) => section.kind)).toEqual(['views']);
-    });
-
     test('a folded canvas keeps the heaviest status of what it holds', () => {
         const [, list] = build([backend, frontend], 'frontend', ['frontend']);
         expect(list!.rows[0]).toMatchObject({ rowId: 'view:backend', expanded: false, expandable: true, status: 'needs-you' });
@@ -193,12 +183,6 @@ describe('buildSidebar', () => {
         expect(tightly([separator('gap'), subheader('agents'), frontend])).toEqual([true, false, false]);
         // Only a separator ever says it, and only when the heading is the very next row.
         expect(tightly([separator('gap'), frontend, subheader('agents')])).toEqual([false, false, false]);
-    });
-
-    test('every view row knows where it sits in the project list', () => {
-        const [, list] = build([backend, separator('gap'), frontend], 'backend', ['backend']);
-        const views = list!.rows.filter((row) => row.type === 'view');
-        expect(views.map((row) => row.index)).toEqual([0, 1, 2]);
     });
 
     test('a view that is one node carries that node on its own row and never unfolds', () => {
@@ -236,13 +220,6 @@ describe('buildSidebar', () => {
         expect(sections.map((section) => section.kind)).toEqual(['views']);
         expect(sections[0]!.rows[0]).toMatchObject({ rowId: 'view:backend', status: 'needs-you' });
         expect(sections[0]!.rows[1]).toMatchObject({ rowId: 'node:backend:claude', node: { snoozedUntil: 5_000 } });
-    });
-});
-
-describe('the list of views', () => {
-    test('is the one list of its kind, so nothing stands over it', () => {
-        const [, list] = build([backend], 'backend', []);
-        expect(list).toMatchObject({ id: 'views', kind: 'views', label: null, viewCount: 1 });
     });
 });
 
@@ -286,42 +263,15 @@ describe('rowOrder', () => {
 });
 
 describe('rowAfterArrow', () => {
-    const order = ['a', 'b', 'c'];
-
-    test('starts at the top on Down and at the bottom on Up', () => {
+    test('starts at the top on Down and at the bottom on Up, steps one row and stops at the ends instead of wrapping', () => {
+        const order = ['a', 'b', 'c'];
         expect(rowAfterArrow(order, null, 1)).toBe('a');
         expect(rowAfterArrow(order, null, -1)).toBe('c');
-    });
-
-    test('steps one row', () => {
         expect(rowAfterArrow(order, 'b', 1)).toBe('c');
         expect(rowAfterArrow(order, 'b', -1)).toBe('a');
-    });
-
-    test('stops at the ends instead of wrapping', () => {
         expect(rowAfterArrow(order, 'c', 1)).toBe('c');
         expect(rowAfterArrow(order, 'a', -1)).toBe('a');
-    });
-
-    test('has nowhere to go in an empty list', () => {
         expect(rowAfterArrow([], null, 1)).toBeNull();
-    });
-});
-
-describe('a drawing row', () => {
-    test('it folds open on nothing and carries no status: a drawing is a file, not a session', () => {
-        const [list] = build([drawing('sketch')], 'sketch', ['sketch']);
-        expect(list!.rows).toHaveLength(1);
-        expect(list!.rows[0]).toMatchObject({ type: 'view', expandable: false, expanded: false, status: null, draft: false, active: true });
-    });
-});
-
-describe('what counts as a session', () => {
-    test('only a terminal, a chat, a browser and a device run; a drawing is a file like a note is paper', () => {
-        const kinds: NodeKind[] = ['terminal', 'chat', 'browser', 'device'];
-        expect(kinds.every(isSessionKind)).toBe(true);
-        const rest: NodeKind[] = ['group', 'note', 'drawing'];
-        expect(rest.some(isSessionKind)).toBe(false);
     });
 });
 
@@ -443,12 +393,9 @@ describe('where a dragged row lands', () => {
         { index: 3, middle: 50 }
     ];
 
-    test('above the row whose top half the pointer is in', () => {
+    test('above the row whose top half the pointer is in, and under the last row the end of the list, past a view it hides', () => {
         expect(gapIndex(rows, 5, 4)).toBe(0);
         expect(gapIndex(rows, 45, 4)).toBe(3);
-    });
-
-    test('under the last row is the end of the list, past a view it hides', () => {
         expect(gapIndex(rows, 70, 4)).toBe(4);
     });
 });

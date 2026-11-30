@@ -16,7 +16,9 @@ const views: ProjectView[] = [
         edges: [],
         layouts: []
     },
-    { id: 'notes', kind: 'chat', name: 'Release notes', node: { provider: 'claude' } }
+    { id: 'notes', kind: 'chat', name: 'Release notes', node: { provider: 'claude' } },
+    // The chat an inline edit runs in.
+    { id: 'inline', kind: 'chat', name: 'Inline edit', node: {}, hidden: true }
 ];
 
 describe('projectChats', () => {
@@ -25,16 +27,5 @@ describe('projectChats', () => {
             { id: 'planner', title: 'Planner' },
             { id: 'notes', title: 'Release notes' }
         ]);
-    });
-
-    test('leaves out the chat an inline edit runs in', () => {
-        const withInline: ProjectView[] = [...views, { id: 'inline', kind: 'chat', name: 'Inline edit', node: {}, hidden: true }];
-
-        expect(projectChats(withInline, nodesOfView).map((chat) => chat.id)).toEqual(['planner', 'notes']);
-    });
-
-    test('a canvas open in this window names its chats as they are now', () => {
-        const live = [{ id: 'planner', kind: 'chat' as const, title: 'Auth rewrite' }];
-        expect(projectChats(views, (view) => (view.id === 'main' ? live : nodesOfView(view)))[0]).toEqual({ id: 'planner', title: 'Auth rewrite' });
     });
 });

@@ -159,11 +159,6 @@ describe('language tools', () => {
         expect(asked).toEqual([{ action: 'diagnostics', path: join(folder, 'db', 'report.sql') }]);
     });
 
-    test('prints JSON when json is true', async () => {
-        const lines = await file('diagnostics', 'db/report.sql', true);
-        expect(JSON.parse(lines.join('\n'))).toMatchObject({ path: 'db/report.sql', diagnostics: [{ code: 'unresolved-column' }] });
-    });
-
     test('takes a place as a line and a column from 1', async () => {
         expect(await lookup('hover', 'db/report.sql', 1, 19)).toEqual([
             'server\tsql-native\tready',

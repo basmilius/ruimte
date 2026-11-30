@@ -164,7 +164,7 @@ describe('an extension starts a chat', () => {
         expect(daemon.enqueued.filter((work) => work.kind === 'start-agent')).toEqual([]);
     });
 
-    test.each(['the project write', 'the lineage write', 'the prompt hold'] as const)(
+    test.each(['the project write', 'the prompt hold'] as const)(
         'takes its node away again once it is turned off during %s, with no lineage, no held prompt and no start',
         async (step) => {
             let reached = (): void => undefined;
@@ -179,7 +179,7 @@ describe('an extension starts a chat', () => {
                 await held;
                 await work;
             };
-            const { projects, lineage, starts } = daemon.host;
+            const { projects, starts } = daemon.host;
             const gated: CanvasHost = {
                 ...daemon.host,
                 projects: withMethod(projects, 'mutate', (id: string, apply: Parameters<CanvasHost['projects']['mutate']>[1]) =>
@@ -192,9 +192,6 @@ describe('an extension starts a chat', () => {
                             ? mutation
                             : { ...mutation, landed: () => during(node, Promise.resolve()).then(landed) };
                     })
-                ),
-                lineage: withMethod(lineage, 'put', (record: Parameters<CanvasHost['lineage']['put']>[0]) =>
-                    step === 'the lineage write' ? during(record.nodeId, lineage.put(record)) : lineage.put(record)
                 ),
                 starts: withMethod(starts, 'holdPrompt', (...args: Parameters<CanvasHost['starts']['holdPrompt']>) =>
                     step === 'the prompt hold' ? during(args[1], starts.holdPrompt(...args)) : starts.holdPrompt(...args)
@@ -222,23 +219,6 @@ describe('an extension starts a chat', () => {
             'chat',
             async (): Promise<void> => {
                 throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
-            }
-        ],
-        [
-            'a person replaced it with a note first',
-            'note',
-            async (nodeId: string): Promise<void> => {
-                await daemon.host.projects.mutate(projectId, (content) => ({
-                    content: {
-                        ...content,
-                        views: content.views.map((view) =>
-                            view.kind === 'canvas'
-                                ? { ...view, nodes: [{ id: nodeId, kind: 'note', title: 'Mine', x: 0, y: 0, w: 320, h: 240 }], edges: [] }
-                                : view
-                        )
-                    },
-                    result: undefined
-                }));
             }
         ],
         [

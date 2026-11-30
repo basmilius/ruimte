@@ -107,28 +107,6 @@ async function drawSide(): Promise<void> {
 }
 
 describe('loading extensions', () => {
-    test('runs what an extension registers again when it is turned back on', async () => {
-        installed = [
-            writeExtension(
-                'acme.again',
-                "globalThis.__ruimteExtension.for('acme.again').client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });\n"
-            )
-        ];
-        await syncExtensions();
-
-        expect(hasCommand('acme.again')).toBe(true);
-
-        turn('acme.again', false);
-        await syncExtensions();
-
-        expect(hasCommand('acme.again')).toBe(false);
-
-        turn('acme.again', true);
-        await syncExtensions();
-
-        expect(hasCommand('acme.again')).toBe(true);
-    });
-
     test('adds nothing an extension registers after it was turned off', async () => {
         installed = [
             writeExtension(

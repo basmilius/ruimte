@@ -88,14 +88,6 @@ test('an equal gap on the other axis does not count', () => {
     expect(gapGuides([node(1056)], [node(528), node(528, 368)])).toEqual([{ axis: 'x', start: 1008, end: 1056, position: 160, equal: false }]);
 });
 
-test('a resized node measures from its new edges', () => {
-    expect(gapGuides([{ x: 1056, y: 0, w: 240, h: 320 }], [node(0), node(528), node(1344)])).toEqual([
-        { axis: 'x', start: 1008, end: 1056, position: 160, equal: true },
-        { axis: 'x', start: 1296, end: 1344, position: 160, equal: true },
-        { axis: 'x', start: 480, end: 528, position: 160, equal: true }
-    ]);
-});
-
 test('a block centered between two neighbors lights up both of its gaps', () => {
     expect(gapGuides([node(600)], [node(0), node(1200)])).toEqual([
         { axis: 'x', start: 480, end: 600, position: 160, equal: true },

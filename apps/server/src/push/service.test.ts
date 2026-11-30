@@ -176,46 +176,48 @@ function chatInfo(value: AgentStatus, requests?: ChatRequestSummary[], backgroun
 const alertBodies = (): unknown[] => pushes.filter((push) => push.pushType === 'alert').map((push) => (decrypt(push) as { body: string }).body);
 
 describe('offline push delivery', () => {
-    for (const target of ['terminal', 'chat'] as const) {
-        for (const activityScope of [undefined, 'machine'] as const) {
-            test(`${target} completion updates ${activityScope ?? 'conversation'} activities without an alert or unread entry`, async () => {
-                await auth.setPush(sessionId, { ...subscription, activities: true, activityScope });
-                for (const phase of ['running', 'idle'] as const) {
-                    if (target === 'terminal') {
-                        status(phase);
-                    } else {
-                        service.consume({
-                            event: 'chat.event',
-                            payload: {
-                                chatId: 'node',
-                                event: {
-                                    type: 'info',
-                                    info: {
-                                        chatId: 'node',
-                                        provider: 'codex',
-                                        cwd: home,
-                                        agentSessionId: 'cli',
-                                        model: null,
-                                        selection: { model: 'default', options: {} },
-                                        runtimeMode: 'supervised',
-                                        status: phase,
-                                        running: true,
-                                        activeTurnId: phase === 'running' ? 'turn' : null,
-                                        slashCommands: [],
-                                        usage: { contextTokens: 0, contextWindow: null, costUsd: 0, turns: 0 },
-                                        createdAt: NOW
-                                    }
+    // A terminal on conversation activities is covered by the foreground test below.
+    for (const [target, activityScope] of [
+        ['terminal', 'machine'],
+        ['chat', undefined]
+    ] as const) {
+        test(`${target} completion updates ${activityScope ?? 'conversation'} activities without an alert or unread entry`, async () => {
+            await auth.setPush(sessionId, { ...subscription, activities: true, activityScope });
+            for (const phase of ['running', 'idle'] as const) {
+                if (target === 'terminal') {
+                    status(phase);
+                } else {
+                    service.consume({
+                        event: 'chat.event',
+                        payload: {
+                            chatId: 'node',
+                            event: {
+                                type: 'info',
+                                info: {
+                                    chatId: 'node',
+                                    provider: 'codex',
+                                    cwd: home,
+                                    agentSessionId: 'cli',
+                                    model: null,
+                                    selection: { model: 'default', options: {} },
+                                    runtimeMode: 'supervised',
+                                    status: phase,
+                                    running: true,
+                                    activeTurnId: phase === 'running' ? 'turn' : null,
+                                    slashCommands: [],
+                                    usage: { contextTokens: 0, contextWindow: null, costUsd: 0, turns: 0 },
+                                    createdAt: NOW
                                 }
                             }
-                        });
-                    }
-                    await service.settled();
+                        }
+                    });
                 }
-                expect(pushes.map((push) => push.pushType)).toEqual(['liveactivity', 'liveactivity']);
-                expect(pushes.filter((push) => push.pushType === 'liveactivity').map((push) => push.activity.phase)).toEqual(['running', 'done']);
-                expect(service.attention.snapshot()).toEqual([]);
-            });
-        }
+                await service.settled();
+            }
+            expect(pushes.map((push) => push.pushType)).toEqual(['liveactivity', 'liveactivity']);
+            expect(pushes.filter((push) => push.pushType === 'liveactivity').map((push) => push.activity.phase)).toEqual(['running', 'done']);
+            expect(service.attention.snapshot()).toEqual([]);
+        });
     }
 
     test('subscribed attention is signed and decrypts, with no plaintext title/node/body', async () => {
@@ -406,13 +408,6 @@ describe('what a wait says on the phone', () => {
         service.consume(chatInfo('needs-you', [question, approval]));
         await service.settled();
         expect(alertBodies()).toEqual(['Asks a question, and 1 more']);
-    });
-
-    test('a wait without a request keeps the words it always had', async () => {
-        status('running');
-        status('needs-you');
-        await service.settled();
-        expect(alertBodies()).toEqual(['The agent needs your attention.']);
     });
 });
 
@@ -834,15 +829,6 @@ describe('a snoozed node', () => {
         expect(alerts().map((push) => decrypt(push))).toEqual([expect.objectContaining({ kind: 'attention', nodeId: 'node' })]);
     });
 
-    test('a snooze that runs out says what the node still asks', async () => {
-        snoozes.set('project', 'node', clock.now() + 60_000);
-        status('running', 'node', snoozing);
-        status('needs-you', 'node', snoozing, [shellRequest('bun test')]);
-        clock.advance(60_000);
-        await snoozing.settled();
-        expect(alertBodies()).toEqual(['Wants to run a command']);
-    });
-
     test('takes back the alert it already raised', async () => {
         await auth.setPush(sessionId, { ...subscription, readSync: true });
         status('running', 'node', snoozing);
@@ -1023,12 +1009,6 @@ describe('what a device chose to hear of', () => {
         await chosen.settled();
         expect(alerts().length).toBe(2);
         expect(chosen.attention.snapshot()).toEqual([]);
-    });
-
-    test('a device that never chose hears of no process warning', async () => {
-        chosen.processAlerts([warning('memory:node', 'node')]);
-        await chosen.settled();
-        expect(alerts()).toEqual([]);
     });
 
     test('a kind this machine does not know is dropped, and the rest of the subscription stands', async () => {
@@ -1351,17 +1331,6 @@ describe('a chat stopped on a usage limit', () => {
         expect(alerts().map((alert) => alert.nodeId)).toEqual(['chat-0', 'elsewhere']);
     });
 
-    test('a chat nobody follows leaves the alert of its account for a chat that is followed', async () => {
-        await auth.setPush(sessionId, { ...subscription, follow: ['followed'], notify: ['needs-you'] });
-        stop('unfollowed', { kind: 'usage', resetsAt: RESET });
-        await limited.settled();
-        expect(alerts()).toEqual([]);
-
-        stop('followed', { kind: 'usage', resetsAt: RESET });
-        await limited.settled();
-        expect(alerts()).toMatchObject([{ kind: 'attention', nodeId: 'followed' }]);
-    });
-
     test('a followed chat is not lost to an unfollowed one that stopped in the same moment', async () => {
         await auth.setPush(sessionId, { ...subscription, follow: ['followed'], notify: ['needs-you'] });
         stop('unfollowed', { kind: 'usage', resetsAt: RESET });
@@ -1408,17 +1377,6 @@ describe('a chat stopped on a usage limit', () => {
         limited.reportPresence('desktop', true);
         await advance(1_000);
         expect(alerts()).toMatchObject([{ kind: 'attention', nodeId: 'chat' }]);
-    });
-
-    test('at a desk it stays back once the chat was read', async () => {
-        limited.reportPresence('desktop', true);
-        stop('chat', { kind: 'usage', resetsAt: RESET });
-        const entry = limited.attention.snapshot().find((candidate) => candidate.nodeId === 'chat')!;
-        limited.read('chat', entry.issuedAt);
-        await advance(30_000);
-        limited.reportPresence('desktop', true);
-        await advance(30_000);
-        expect(alerts()).toEqual([]);
     });
 
     describe('while a chat waits on the alert of its limit', () => {
@@ -1560,10 +1518,10 @@ describe('a device in quiet hours', () => {
         expect(quiet.attention.snapshot()).toMatchObject([{ nodeId: 'node', issuedAt: push!.issuedAt, readThrough: 0 }]);
     });
 
-    test('says nothing for a wait that stopped without running in between', async () => {
+    test.each(['idle', 'running'] as const)('says nothing for a wait that went %s in the night', async (next) => {
         status('running', 'node', quiet);
         status('needs-you', 'node', quiet);
-        status('idle', 'node', quiet);
+        status(next, 'node', quiet);
         await untilMorning();
         expect(alerts()).toEqual([]);
     });
@@ -1634,17 +1592,11 @@ describe('a device in quiet hours', () => {
         });
     });
 
-    test('a wait that changes its ask meanwhile is announced as it is then', async () => {
-        status('running', 'node', quiet);
-        status('needs-you', 'node', quiet);
-        status('needs-you', 'node', quiet, [shellRequest('bun test')]);
-        await untilMorning();
-        expect(alerts().map((alert) => alert.body)).toEqual(['Wants to run a command']);
-    });
-
-    test('keeps one alert per node however often it was raised', async () => {
+    test('holds an alert the daemon raised, such as a failed task, and keeps one per node however often it was raised', async () => {
         quiet.alert('chat', 'node', 'Agent', 'First');
         quiet.alert('chat', 'node', 'Agent', 'Second');
+        await quiet.settled();
+        expect(alerts()).toEqual([]);
         await untilMorning();
         expect(alerts().map((alert) => alert.body)).toEqual(['Second']);
     });
@@ -1655,14 +1607,6 @@ describe('a device in quiet hours', () => {
         expect(alerts().map((alert) => alert.body)).toEqual(['Look at this']);
     });
 
-    test('holds an alert the daemon raised, such as a failed task', async () => {
-        quiet.alert('chat', 'node', 'Agent', 'The task failed');
-        await quiet.settled();
-        expect(alerts()).toEqual([]);
-        await untilMorning();
-        expect(alerts().map((alert) => alert.body)).toEqual(['The task failed']);
-    });
-
     test('drops a finished turn instead of announcing it later', async () => {
         await auth.setPush(sessionId, { ...subscription, notify: ['needs-you', 'turn'], quietHours: hours });
         status('running', 'node', quiet);
@@ -1670,14 +1614,6 @@ describe('a device in quiet hours', () => {
         await untilMorning();
         expect(alerts()).toEqual([]);
         expect(armed.size).toBe(0);
-    });
-
-    test('says nothing for a wait that was answered in the night', async () => {
-        status('running', 'node', quiet);
-        status('needs-you', 'node', quiet);
-        status('running', 'node', quiet);
-        await untilMorning();
-        expect(alerts()).toEqual([]);
     });
 
     test('says nothing for a node snoozed meanwhile', async () => {

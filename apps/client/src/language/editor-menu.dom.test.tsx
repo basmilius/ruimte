@@ -67,16 +67,11 @@ describe('the context menu of the editor', () => {
         expect(explained).toBe(1);
     });
 
-    test('offers no Explain with the setting off', async () => {
-        useSettings.setState({ aiCodeHelp: false });
-        await openMenu();
-        await until(() => items().some((item) => item.startsWith('Inline edit')));
-
-        expect(items()).not.toContain('Explain');
-    });
-
-    test('offers no Explain on a machine without the model', async () => {
-        machine.answer('editor.status', () => ({ available: false }));
+    test.each([
+        ['with the setting off', () => useSettings.setState({ aiCodeHelp: false })],
+        ['on a machine without the model', () => machine.answer('editor.status', () => ({ available: false }))]
+    ])('offers no Explain %s', async (_case, arrange) => {
+        arrange();
         await openMenu();
         await until(() => items().some((item) => item.startsWith('Inline edit')));
 

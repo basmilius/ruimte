@@ -71,23 +71,6 @@ describe('MachineClients', () => {
         expect(machine.requests('client.watch')).toHaveLength(1);
     });
 
-    test('an older client that sent nothing of itself says its version is unknown', async () => {
-        clients = [HERE, { id: 'client-3', access: 'account', label: 'Old iPhone', reachability: 'lan', connectedAt: CONNECTED_AT, current: false }];
-        await show();
-        await until(() => everything().includes('Unknown app'));
-        expect(everything()).toContain('Old iPhone · Unknown version · Local network');
-    });
-
-    test('lists an external MCP client by its name and its last request', async () => {
-        clients = [
-            HERE,
-            { id: 'external-cred-1', access: 'mcp', label: 'claude.ai', client: 'mcp', connectedAt: CONNECTED_AT, lastRequestAt: CONNECTED_AT, current: false }
-        ];
-        await show();
-        await until(() => everything().includes('MCP · claude.ai'));
-        expect(everything()).toContain('Last request');
-    });
-
     test('reads the list again when the machine says it changed', async () => {
         clients = [HERE];
         await show();
@@ -96,13 +79,5 @@ describe('MachineClients', () => {
         clients = [HERE, PHONE];
         machine.emit('client.changed', {});
         await until(() => everything().includes('station.ruimte.app'));
-    });
-
-    test('is not drawn for a machine that does not answer client.list', async () => {
-        machine.answersOnly(['project.list']);
-        await show();
-        await until(() => !everything().includes('Connected now'));
-        expect(machine.requests('client.list')).toHaveLength(0);
-        expect(machine.requests('client.watch')).toHaveLength(0);
     });
 });

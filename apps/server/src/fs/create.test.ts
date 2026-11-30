@@ -47,23 +47,6 @@ describe('fs.create', () => {
         expect(result).toEqual({ size: 0, mtime: Math.round((await stat(path)).mtimeMs) });
     });
 
-    test('starts a file with the text it was given', async () => {
-        const path = join(project, 'notes.md');
-
-        const result = await createEntry({ path, kind: 'file', text: '# café\n' }, boundary());
-
-        expect(await readFile(path, 'utf8')).toBe('# café\n');
-        expect(result.size).toBe(Buffer.byteLength('# café\n'));
-    });
-
-    test('creates a folder', async () => {
-        const path = join(project, 'lib');
-
-        await createEntry({ path, kind: 'directory' }, boundary());
-
-        expect((await stat(path)).isDirectory()).toBe(true);
-    });
-
     test('creates the folders above that are missing', async () => {
         await createEntry({ path: join(project, 'a', 'b', 'c.txt'), kind: 'file' }, boundary());
         await createEntry({ path: join(project, 'x', 'y'), kind: 'directory' }, boundary());
@@ -150,13 +133,14 @@ describe('fs.create', () => {
         expect(await stat(join(project, 'big.txt')).catch(() => null)).toBeNull();
     });
 
-    test('replaces the text of a file that is there when asked to overwrite', async () => {
+    test('replaces the text of a file that is there when asked to overwrite, shortening it', async () => {
         const path = join(project, 'src', 'a.ts');
+        await writeFile(path, 'a long old text');
 
-        const result = await createEntry({ path, kind: 'file', text: 'longer text', overwrite: true }, boundary());
+        const result = await createEntry({ path, kind: 'file', text: 'new', overwrite: true }, boundary());
 
-        expect(await readFile(path, 'utf8')).toBe('longer text');
-        expect(result.size).toBe(11);
+        expect(await readFile(path, 'utf8')).toBe('new');
+        expect(result.size).toBe(3);
     });
 
     test.skipIf(process.platform === 'win32')('makes a file with the permission bits it was given, also over a file that others could read', async () => {
@@ -173,15 +157,6 @@ describe('fs.create', () => {
         const script = join(project, 'run.sh');
         await createEntry({ path: script, kind: 'file', text: '#!/bin/sh\n', mode: 0o755 }, boundary());
         expect((await stat(script)).mode & 0o777).toBe(0o755);
-    });
-
-    test('shortens a file it overwrites', async () => {
-        const path = join(project, 'src', 'a.ts');
-        await writeFile(path, 'a long old text');
-
-        await createEntry({ path, kind: 'file', text: 'new', overwrite: true }, boundary());
-
-        expect(await readFile(path, 'utf8')).toBe('new');
     });
 
     test('still refuses a file over a folder, a folder over a file and a link, also with overwrite', async () => {

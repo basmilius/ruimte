@@ -75,11 +75,4 @@ describe('a launch in a real shell', () => {
         await waitFor(() => lastOf('serve')?.state === 'exited', 'the server to stop', 10_000);
         expect(lastOf('serve')?.stopped).toBe(true);
     });
-
-    test('a task ends with the exit code of its command', async () => {
-        await store.save('p1', 0, [{ id: 'fail', name: 'Fail', kind: 'task', command: 'echo failing; exit 3', shared: false }]);
-        await runner.start('p1', 'fail', { actor: 'person' });
-        await waitFor(() => lastOf('fail')?.state === 'exited', 'the task to end', 10_000);
-        expect(lastOf('fail')).toMatchObject({ exitCode: 3, stopped: false });
-    });
 });

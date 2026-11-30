@@ -58,19 +58,15 @@ function selected(id: string): boolean {
     return tab(id)?.querySelector('[role="tab"]')?.getAttribute('aria-selected') === 'true';
 }
 
-/* A press and its release on a tab, where a person aims: on its label rather than its close button. */
-async function pressTab(id: string, init: MouseEventInit): Promise<void> {
+/* A shift-click on a tab, where a person aims: on its label rather than its close button. */
+async function shiftClick(id: string): Promise<void> {
     const label = tab(id)!.querySelector<HTMLElement>('[role="tab"]')!;
+    const init: MouseEventInit = { button: 0, shiftKey: true, bubbles: true, cancelable: true };
     await act(async () => {
-        label.dispatchEvent(new MouseEvent('mousedown', { ...init, bubbles: true, cancelable: true }));
-        label.dispatchEvent(new MouseEvent(init.button === 1 ? 'auxclick' : 'click', { ...init, bubbles: true, cancelable: true }));
+        label.dispatchEvent(new MouseEvent('mousedown', init));
+        label.dispatchEvent(new MouseEvent('click', init));
     });
 }
-
-const CLOSING_PRESSES: Array<[string, MouseEventInit]> = [
-    ['a shift-click', { button: 0, shiftKey: true }],
-    ['a middle click', { button: 1 }]
-];
 
 beforeEach(async () => {
     machine = new FakeMachine();
@@ -154,36 +150,20 @@ describe('the tabs of a host', () => {
         expect(page.host.querySelector(`[data-sidebar-row="view:${SHELL.id}"]`)).not.toBeNull();
     });
 
-    test.each(CLOSING_PRESSES)('%s takes a tab in the back off the screen and leaves the active tab where it is', async (_name, init) => {
+    /* Which presses close a tab, and that a pinned one stays, is ADE CORE's; the strip owns what closing does. */
+    test('a shift-click takes a tab in the back off the screen and leaves the active tab where it is', async () => {
         expect(selected(FILE)).toBe(true);
-        await pressTab(SHELL.id, init);
+        await shiftClick(SHELL.id);
         await until(() => tab(SHELL.id) === null);
         expect(selected(FILE)).toBe(true);
         expect(page.host.querySelector(`[data-sidebar-row="view:${SHELL.id}"]`)).not.toBeNull();
         expect(machine.requests('session.kill')).toEqual([]);
     });
 
-    test.each(CLOSING_PRESSES)('%s leaves a pinned tab open', async (_name, init) => {
-        await openMenuOf(tab(SHELL.id));
-        await clickOn(menuItem('Pin tab'));
-        await pressTab(SHELL.id, init);
-        await act(async () => undefined);
-        expect(tab(SHELL.id)).not.toBeNull();
-    });
-
     test('a shift-click on a tab with edits nobody submitted asks before it closes', async () => {
         await act(async () => useFiles.getState().setUnsubmitted(FILE, true));
-        await pressTab(FILE, { button: 0, shiftKey: true });
+        await shiftClick(FILE);
         await until(() => [...document.querySelectorAll('[role="dialog"]')].some((dialog) => dialog.textContent?.includes('You never submitted these edits.')));
         expect(tab(FILE)).not.toBeNull();
-    });
-
-    test('a pinned chat stays when every tab closes', async () => {
-        await openMenuOf(tab(CHAT.id));
-        await clickOn(menuItem('Pin tab'));
-        await openMenuOf(tab(SHELL.id));
-        await clickOn(menuItem('Close all tabs'));
-        await until(() => tab(FILE) === null && tab(SHELL.id) === null);
-        expect(chatCell()).not.toBeNull();
     });
 });

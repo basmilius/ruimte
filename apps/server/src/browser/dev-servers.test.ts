@@ -6,10 +6,6 @@ function page(html: string): Response {
 }
 
 describe('titleOfHtml', () => {
-    it('reads the title of a page', () => {
-        expect(titleOfHtml('<!doctype html><html><head><title>ruimte</title></head>')).toBe('ruimte');
-    });
-
     it('folds whitespace and decodes the entities a title can carry', () => {
         expect(titleOfHtml('<title>\n  Bas &amp;\tCo  \n</title>')).toBe('Bas & Co');
     });
@@ -49,16 +45,10 @@ describe('probeDevServers', () => {
         expect(servers).toEqual([{ port: 8000 }]);
     });
 
-    it('asks the loopback address itself, so a server on IPv4 is found', async () => {
-        const asked: string[] = [];
-        await probeDevServers([4321], async (input) => {
-            asked.push(input);
-            throw new Error('connection refused');
-        });
-        expect(asked).toEqual(['http://127.0.0.1:4321/']);
-    });
-
-    it('asks ::1 only when the caller names it, so a server on IPv6 alone can be shared on purpose', async () => {
+    it.each([
+        [undefined, 'http://127.0.0.1:4321/'],
+        ['::1' as const, 'http://[::1]:4321/']
+    ])('asks the literal loopback address %p names, never localhost', async (host, url) => {
         const asked: string[] = [];
         await probeDevServers(
             [4321],
@@ -66,8 +56,8 @@ describe('probeDevServers', () => {
                 asked.push(input);
                 throw new Error('connection refused');
             },
-            '::1'
+            host
         );
-        expect(asked).toEqual(['http://[::1]:4321/']);
+        expect(asked).toEqual([url]);
     });
 });

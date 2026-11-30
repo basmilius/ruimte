@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { ipv6Groups, isLocalAddress, ownAddresses, translatedIpv4, tunneledIpv4 } from './local-address.ts';
+import { ipv6Groups, isLocalAddress, ownAddresses } from './local-address.ts';
 
 const NONE: string[] = [];
 
@@ -22,20 +22,6 @@ describe('ipv6Groups', () => {
         expect(ipv6Groups('1:2:3')).toBeNull();
         expect(ipv6Groups('::ffff:300.0.0.1')).toBeNull();
         expect(ipv6Groups('g::1')).toBeNull();
-    });
-});
-
-describe('embedded IPv4 addresses', () => {
-    test('a mapped and a well-known NAT64 address stand for one IPv4 address', () => {
-        expect(translatedIpv4(ipv6Groups('::ffff:10.1.2.3')!)).toBe('10.1.2.3');
-        expect(translatedIpv4(ipv6Groups('64:ff9b::c0a8:101')!)).toBe('192.168.1.1');
-        expect(translatedIpv4(ipv6Groups('2606:4700::1')!)).toBeNull();
-    });
-
-    test('6to4 carries its router and Teredo its server and its inverted client', () => {
-        expect(tunneledIpv4(ipv6Groups('2002:7f00:1::')!)).toEqual(['127.0.0.1']);
-        // Server 65.54.227.120, client 192.168.1.10 inverted into the last 32 bits.
-        expect(tunneledIpv4(ipv6Groups('2001:0:4136:e378:8000:63bf:3f57:fef5')!)).toEqual(['65.54.227.120', '192.168.1.10']);
     });
 });
 
@@ -120,6 +106,7 @@ describe('isLocalAddress', () => {
     test('6to4 and Teredo are local when either IPv4 end is', () => {
         expect(local('2002:c0a8:101::1')).toBe(true);
         expect(local('2002:7f00:1::1')).toBe(true);
+        // Server 65.54.227.120 is public, client 192.168.1.10 is inverted into the last 32 bits.
         expect(local('2001:0:4136:e378:8000:63bf:3f57:fef5')).toBe(true);
         // Server 127.0.0.1.
         expect(local('2001:0:7f00:1:8000:63bf:f7f7:f7f7')).toBe(true);

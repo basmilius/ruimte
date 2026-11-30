@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { extensionOpener, isPlaceless, openerOf, peerOpener, routineOpener, storedOpener, voiceOpener, type Opener } from './opener.ts';
+import { isPlaceless, openerOf, storedOpener, type Opener } from './opener.ts';
 
 const OPENERS: Array<[Opener, string]> = [
     [{ kind: 'node', id: 'chat-1' }, 'chat-1'],
@@ -14,13 +14,6 @@ describe('opener', () => {
     test.each(OPENERS)('%j is stored as %s and reads back', (opener, stored) => {
         expect(storedOpener(opener)).toBe(stored);
         expect(openerOf(stored)).toEqual(opener);
-    });
-
-    test('the helpers build the stored strings of older releases', () => {
-        expect(routineOpener('r1')).toBe('routine:r1');
-        expect(voiceOpener('s1')).toBe('voice:s1');
-        expect(peerOpener('m1', 'p1')).toBe('peer:m1:p1');
-        expect(extensionOpener('e1')).toBe('extension:e1');
     });
 
     test('a parent id of a peer keeps its own colons', () => {

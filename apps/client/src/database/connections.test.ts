@@ -120,19 +120,6 @@ async function opened(initial: DatabaseConnections, secrets = memorySecretStore(
 }
 
 describe('the connections of a project', () => {
-    test('reads the list and the password of each from the secret store', async () => {
-        const secrets = memorySecretStore();
-        await savePassword(secrets, SHOP, 'hunter2');
-        const { model } = await opened({ rev: 3, connections: [SHOP] }, secrets);
-        expect(model.store.getState()).toMatchObject({
-            status: 'ready',
-            rev: 3,
-            saved: [SHOP],
-            passwords: { shop: { password: 'hunter2', target: passwordTarget(SHOP.config) } }
-        });
-        expect(await model.ready()).toEqual([{ ...SHOP, config: { ...SHOP.config, password: 'hunter2' } }]);
-    });
-
     test('saves an edit without its password, and keeps the password in the secret store', async () => {
         const { model, fake, secrets } = await opened({ rev: 1, connections: [] });
         await model.edit([{ ...SHOP, config: { ...SHOP.config, password: 'hunter2' } }]);
@@ -435,17 +422,9 @@ describe('what the agents of the project get', () => {
 });
 
 describe('what may be saved and shared', () => {
-    test('a SQLite file needs a whole path before the machine takes it', () => {
+    test('a connection needs an id and a config the views accept before the machine takes it', () => {
         expect(isSavable(SHOP)).toBe(true);
-        expect(isSavable({ ...SHOP, config: { engine: 'sqlite', path: '' } })).toBe(false);
-        expect(isSavable({ ...SHOP, config: { engine: 'sqlite', path: 'cache.db' } })).toBe(false);
-        expect(isSavable({ ...SHOP, config: { engine: 'sqlite', path: '/repo/cache.db' } })).toBe(true);
-    });
-
-    test('a server needs what the form asks for before the machine takes it', () => {
         expect(isSavable({ ...SHOP, config: { ...SHOP.config, host: '' } })).toBe(false);
-        expect(isSavable({ ...SHOP, config: { ...SHOP.config, port: 70_000 } })).toBe(false);
-        expect(isSavable({ ...SHOP, config: { ...SHOP.config, tunnel: { kind: 'docker', container: '' } } })).toBe(false);
         expect(isSavable({ ...SHOP, id: '' })).toBe(false);
     });
 

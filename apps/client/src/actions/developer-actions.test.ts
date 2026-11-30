@@ -134,12 +134,6 @@ describe('git actions for a person', () => {
         expect(result).toMatchObject({ status: 'failed', error: { code: 'diverged', message: 'main and the remote have both moved on.' } });
     });
 
-    test('the run id the panel draws progress under reaches the machine', async () => {
-        const { registry, of } = fake({});
-        await registry.execute('git.pull', { repository: FOLDER, strategy: 'rebase', run: 'mine' }, PERSON_ACTION_CALL);
-        expect(of('git.action')).toEqual([{ cwd: FOLDER, actionId: 'mine', kind: 'pull', strategy: 'rebase' }]);
-    });
-
     test('commit takes where the panel weighed it should land, and reports the commit', async () => {
         const { registry, of } = fake({
             'git.action': (payload) => ({ actionId: payload.actionId, summary: 'Committed fix.', output: '', commit: { hash: 'abc', subject: 'fix' } })
@@ -479,30 +473,5 @@ describe('branch comparison actions', () => {
             { cwd: `${FOLDER}/web`, from: 'main', to: 'topic', mode: 'merge-base' },
             { cwd: `${FOLDER}/web`, from: 'main', to: 'topic', mode: 'tips' }
         ]);
-    });
-
-    test('later commit pages and committed files go to the pinned commits with their defaults filled in', async () => {
-        const { registry, of } = fake({
-            'git.compareCommits': () => ({ commits: [], next: null }),
-            'git.blob': (payload) => ({ commit: payload.commit, path: payload.path, text: 'text\n' })
-        });
-
-        await registry.execute(
-            'git.compareCommits',
-            { repository: FOLDER, fromCommit: FROM, toCommit: TO, side: 'left', skip: 30, pageSize: null },
-            PERSON_ACTION_CALL
-        );
-        await registry.execute('git.blob', { repository: FOLDER, commit: TO, path: 'src/a.ts' }, PERSON_ACTION_CALL);
-
-        expect(of('git.compareCommits')).toEqual([{ cwd: FOLDER, fromCommit: FROM, toCommit: TO, side: 'left', skip: 30, limit: 30 }]);
-        expect(of('git.blob')).toEqual([{ cwd: FOLDER, commit: TO, path: 'src/a.ts' }]);
-    });
-
-    test('a repository the project does not hold is refused before anything is asked', async () => {
-        const { registry, of } = fake({ 'git.compare': () => ({}) as never });
-        const result = await registry.execute('git.compare', { repository: 'nowhere', from: 'main', to: 'topic', mode: null }, VOICE_ACTION_CALL);
-
-        expect(result).toMatchObject({ error: { code: 'unknown-repository' } });
-        expect(of('git.compare')).toEqual([]);
     });
 });

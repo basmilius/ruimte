@@ -33,18 +33,14 @@ function newChat(): HTMLButtonElement | null {
 }
 
 describe('the chats over the composer of a design', () => {
-    test('offer a new chat and stay in the tab order while the composer has the focus', async () => {
-        await mounted.render(<DesignComposerHeader scopeId="scope" chatId="pricing-2" disabled={false} focused={true} />);
+    test.each([
+        [true, 0],
+        [false, -1]
+    ])('offer a new chat, in the tab order only while the composer has the focus (focused: %p)', async (focused, tabIndex) => {
+        await mounted.render(<DesignComposerHeader scopeId="scope" chatId="pricing-2" disabled={false} focused={focused} />);
 
-        expect(switcher()?.tabIndex).toBe(0);
-        expect(newChat()?.tabIndex).toBe(0);
-    });
-
-    test('stay out of the tab order while the composer has no focus', async () => {
-        await mounted.render(<DesignComposerHeader scopeId="scope" chatId="pricing-2" disabled={false} focused={false} />);
-
-        expect(switcher()?.tabIndex).toBe(-1);
-        expect(newChat()?.tabIndex).toBe(-1);
+        expect(switcher()?.tabIndex).toBe(tabIndex);
+        expect(newChat()?.tabIndex).toBe(tabIndex);
     });
 
     test('only switch between the chats of a composer nobody may write in', async () => {

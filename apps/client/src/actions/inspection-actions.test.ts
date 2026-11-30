@@ -118,17 +118,7 @@ describe('inspection of a node on another machine', () => {
         expect(asked.toSorted()).toEqual(['far chat.list', 'far session.list', 'here chat.list', 'here session.list']);
     });
 
-    test('agents.inspect leaves a node on a machine that is not connected unknown', async () => {
-        loadFarCanvas();
-        const here = machineWith([{ chatId: 'chat-far', status: 'needs-you' }] as ChatInfo[], [], 'here');
-        const actions = new ActionRegistry(inspectionActions(useDocument, { transport: (endpointId) => (endpointId === FAR ? null : here) }));
-
-        const result = await actions.execute('agents.inspect', {}, call);
-
-        expect(result).toMatchObject({ output: { agents: [{ id: 'chat-here' }, { id: 'chat-far', status: 'unknown', working: null }] } });
-    });
-
-    test('agents.inspect leaves a node on a machine that fails to answer unknown and still tells the others', async () => {
+    test('agents.inspect leaves a node on a machine that is not connected or fails to answer unknown and still tells the others', async () => {
         loadFarCanvas();
         const here = machineWith(
             [
@@ -144,11 +134,7 @@ describe('inspection of a node on another machine', () => {
                 throw new Error('timeout');
             }) as Transport['request']
         };
-        const actions = new ActionRegistry(inspectionActions(useDocument, { transport: (endpointId) => (endpointId === FAR ? far : here) }));
-
-        const result = await actions.execute('agents.inspect', {}, call);
-
-        expect(result).toMatchObject({
+        const expected = {
             status: 'completed',
             output: {
                 connected: true,
@@ -157,7 +143,11 @@ describe('inspection of a node on another machine', () => {
                     { id: 'chat-far', status: 'unknown', working: null }
                 ]
             }
-        });
+        };
+        for (const farLink of [far, null]) {
+            const actions = new ActionRegistry(inspectionActions(useDocument, { transport: (endpointId) => (endpointId === FAR ? farLink : here) }));
+            expect(await actions.execute('agents.inspect', {}, call)).toMatchObject(expected);
+        }
     });
 
     test('agent.activity of a node on a machine this client does not know refuses and asks no machine', async () => {

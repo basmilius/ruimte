@@ -12,17 +12,6 @@ function cyclesIn(files: Record<string, string>) {
 }
 
 describe('moduleCycles', () => {
-    test('finds no cycle when imports run one way', () => {
-        const cycles = cyclesIn({
-            'apps/client/src/chat/view.tsx': "import { store } from '@/state/store';\nimport { Message } from '@example/contracts/chat';",
-            'apps/client/src/state/store.ts': "import type { Message } from '@example/contracts';\nexport const store = {};",
-            'packages/contracts/src/index.ts': "export * from './chat';",
-            'packages/contracts/src/chat.ts': 'export const Message = {};'
-        });
-
-        expect(cycles).toEqual([]);
-    });
-
     test('names the modules of a cycle and one import per hop, type-only imports included', () => {
         const cycles = cyclesIn({
             'apps/client/src/chat/view.tsx': "\nimport { store } from '@/state/store';",

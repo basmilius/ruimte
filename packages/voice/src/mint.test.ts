@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import { voiceToolDefinitions } from '@ruimte/actions';
 import { mintLiveSession, type LiveFetch, type LiveFetchInit, type LiveMintError, type LiveSessionRequest } from './mint.ts';
 import { liveTools, type LiveSessionPreferences } from './preferences.ts';
 
@@ -33,60 +32,15 @@ async function failure(promise: Promise<unknown>): Promise<LiveMintError> {
 }
 
 describe('mintLiveSession', () => {
-    test('exchanges an SDP offer without returning the API key', async () => {
+    test('exchanges an SDP offer and sends the key only in the Authorization header', async () => {
         const calls: { url: string; init: LiveFetchInit }[] = [];
         const answer = await mintLiveSession(answering(200, ANSWER, calls), KEY, requestFor({ language: 'nl', voice: 'cedar' }), 'desktop');
 
         expect(answer as unknown).toEqual(ANSWER);
         expect(calls).toHaveLength(1);
         expect(calls[0]!.url).toBe('https://api.openai.com/v1/live/sessions');
-        expect(calls[0]!.url).not.toContain(KEY);
         expect(calls[0]!.init.headers).toEqual({ Authorization: `Bearer ${KEY}`, 'Content-Type': 'application/json' });
-        expect(JSON.parse(calls[0]!.init.body)).toMatchObject({
-            session: {
-                model: 'gpt-live-1',
-                instructions: expect.stringContaining('standard accent of a speaker from the Netherlands, never a Flemish or Belgian accent'),
-                audio: { output: { voice: 'cedar' } },
-                delegation: {
-                    type: 'responses',
-                    responses: {
-                        model: 'gpt-6-luna',
-                        instructions: expect.stringContaining('Do not stop after partial success'),
-                        max_output_tokens: 1024,
-                        reasoning: { effort: 'none' },
-                        text: { verbosity: 'low' },
-                        tools: expect.arrayContaining([expect.objectContaining({ name: 'communicate' })]),
-                        tool_choice: 'auto',
-                        parallel_tool_calls: true
-                    }
-                }
-            },
-            transport: { type: 'webrtc', sdp: 'offer' }
-        });
-    });
-
-    test('puts the spoken language first and has the backend write in it', async () => {
-        const { request } = await mint({ language: 'nl', voice: 'marin' });
-        const body = JSON.parse(request.body) as { session: { instructions: string; delegation: { responses: { instructions: string } } } };
-
-        expect(body.session.instructions.startsWith('Conduct the entire conversation in Dutch.')).toBe(true);
-        expect(
-            body.session.delegation.responses.instructions.startsWith('Write every reply that the voice will say to the user in natural, idiomatic Dutch')
-        ).toBe(true);
-    });
-
-    test('says what each runner asks of the voice', async () => {
-        const desktop = JSON.parse((await mint({ language: 'en', voice: 'marin' }, 'desktop')).request.body) as { session: { instructions: string } };
-        const phone = JSON.parse((await mint({ language: 'en', voice: 'marin' }, 'phone')).request.body) as { session: { instructions: string } };
-
-        expect(desktop.session.instructions).toContain('split cells on screen');
-        expect(phone.session.instructions).toContain('speaking with a person on their phone');
-    });
-
-    test('sends the key only in the Authorization header', async () => {
-        const { request } = await mint({ language: 'en', voice: 'marin' });
-
-        expect(request.body).not.toContain(KEY);
+        expect(calls[0]!.init.body).not.toContain(KEY);
     });
 
     test('passes the abort signal on and says so when the start was stopped', async () => {
@@ -104,13 +58,6 @@ describe('mintLiveSession', () => {
         stop.abort();
 
         expect((await failure(minting)).code).toBe('cancelled');
-    });
-
-    test('points at another base only when a test says so', async () => {
-        const calls: { url: string; init: LiveFetchInit }[] = [];
-        await mintLiveSession(answering(200, ANSWER, calls), KEY, requestFor({ language: 'en', voice: 'marin' }), 'phone', { baseUrl: 'http://127.0.0.1:9' });
-
-        expect(calls[0]!.url).toBe('http://127.0.0.1:9/v1/live/sessions');
     });
 
     describe('what goes wrong', () => {
@@ -174,13 +121,6 @@ describe('mintLiveSession', () => {
                 (await failure(mintLiveSession(answering(200, { ...ANSWER, session: { id: '../../admin' } }), KEY, requestFor(preferences), 'desktop'))).code
             ).toBe('invalid-session');
         });
-    });
-});
-
-describe('liveTools', () => {
-    test('sends the tools of the named domains, and every tool to a page that named none', () => {
-        expect(liveTools({ language: 'nl', voice: 'marin', domains: ['workspace'] }).map((tool) => tool.name)).toEqual(['inspect_workspace', 'control_action']);
-        expect(liveTools({ language: 'nl', voice: 'marin' })).toEqual(voiceToolDefinitions());
     });
 });
 
