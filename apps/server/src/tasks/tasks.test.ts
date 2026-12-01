@@ -374,8 +374,30 @@ describe('a task wakes the chat that gave it', () => {
         expect(second.outbox.list()).toEqual([]);
     });
 
-    test.each(['missing', 'exit'] as const)(
-        'a child whose CLI stops at once on its resume after a restart (%s) ends its turn in an error, fails its task and wakes the lead once',
+    test('a child whose session is gone on its resume after a restart finishes its turn in a fresh session, settles its task and wakes the lead once', async () => {
+        const first = await bootStarted();
+        await leadIdle(first);
+        const child = await delegate(first, 'Lexer', 'slow');
+        await first.until(() => first.chats.get(child.childId)?.info.agentSessionId != null);
+        const turnId = first.chats.get(child.childId)!.info.activeTurnId!;
+        const sessionId = first.chats.get(child.childId)!.info.agentSessionId!;
+        running.splice(running.indexOf(first), 1);
+        await first.stop();
+
+        const second = await bootStarted(claudeStoppingOnResume(new Set([sessionId]), 'missing'));
+        await second.chats.recoverInterrupted();
+        await second.until(() => wakeTurns(second).some((turn) => turn.state === 'done'));
+        await second.worker.settled();
+
+        expect(turnsOf(second, child.childId).map((turn) => [turn.id, turn.state])).toEqual([[turnId, 'done']]);
+        expect(second.tasks.get(child.taskId)).toMatchObject({ status: 'done', wake: 'sent' });
+        expect(wakeTurns(second).map((turn) => turn.taskIds)).toEqual([[child.taskId]]);
+        expect(second.claude.started.filter((cli) => cli.argv.includes(`--resume=${sessionId}`))).toHaveLength(1);
+        expect(second.outbox.list()).toEqual([]);
+    });
+
+    test.each(['exit'] as const)(
+        'a child whose CLI exits at once on its resume after a restart (%s) ends its turn in an error, fails its task and wakes the lead once',
         async (how) => {
             const first = await bootStarted();
             await leadIdle(first);
@@ -401,7 +423,7 @@ describe('a task wakes the chat that gave it', () => {
                 .get(child.childId)!
                 .thread.list()
                 .flatMap((item) => (item.kind === 'note' && item.turnId === turnId && item.level === 'error' ? [item.text] : []));
-            expect(notes.join('\n')).toContain(how === 'missing' ? 'No conversation found with session ID' : 'Claude Code exited with code 1');
+            expect(notes.join('\n')).toContain('Claude Code exited with code 1');
             // Tried once: the CLI started and answered, so there is nothing to retry.
             expect(second.claude.started.filter((cli) => cli.argv.includes(`--resume=${sessionId}`))).toHaveLength(1);
             expect(second.outbox.list()).toEqual([]);
