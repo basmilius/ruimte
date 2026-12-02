@@ -340,7 +340,7 @@ struct ChatMcpCall: Equatable {
             found = titledCall(item.name, input: input, servers: longestFirst)
         }
         guard let found else { return nil }
-        return ChatMcpCall(server: found.server, tool: found.tool, input: found.input, output: unwrapped(item.output))
+        return ChatMcpCall(server: found.server, tool: found.tool, input: found.input, output: ChatToolPresentation.resultText(item.output))
     }
 
     /// The call as its name says it, whatever its input holds. `.some(nil)` where the name names a server that is not
@@ -385,17 +385,6 @@ struct ChatMcpCall: Equatable {
             }
         }
         return nil
-    }
-
-    /// A tool's answer out of the envelope Grok puts around an MCP answer,
-    /// `{"type":"MCP",...,"output":{"OkayOutput":"..."}}`, whatever the order of its keys.
-    private static func unwrapped(_ output: String?) -> String? {
-        guard let output, output.drop(while: \.isWhitespace).hasPrefix("{"),
-            let parsed = try? JSONDecoder().decode(JSONValue.self, from: Data(output.utf8)),
-            parsed["type"]?.stringValue == "MCP",
-            let inner = parsed["output"]?.objectValue, inner.count == 1, let text = inner.values.first?.stringValue
-        else { return output }
-        return text
     }
 }
 
