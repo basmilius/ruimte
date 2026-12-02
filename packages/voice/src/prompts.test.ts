@@ -4,6 +4,8 @@ import { livePrompts, SHARED_RULES, type LiveRunner } from './prompts.ts';
 
 const RUNNERS: LiveRunner[] = ['desktop', 'phone'];
 const RULE_PLACES: Record<keyof typeof SHARED_RULES, 'instructions' | 'responsesInstructions'> = {
+    backchannel: 'instructions',
+    interruption: 'instructions',
     commentary: 'instructions',
     delegateCompound: 'instructions',
     neverClaimDelegated: 'instructions',

@@ -44,7 +44,7 @@ export function liveSessionBody(request: LiveSessionRequest, runner: LiveRunner)
 
     return {
         session: {
-            model: 'gpt-live-1',
+            model: 'gpt-live-1.1',
             // Language and pronunciation come first, the way OpenAI's own Live prompts start.
             instructions: `${languageInstruction(request.language)}\n${prompts.instructions}`,
             audio: { output: { voice: request.voice } },
