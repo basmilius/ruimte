@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, jest, test } from 'bun:test';
 import {
     allowedRedirect,
     CLIENT_NOT_IDENTIFIED,
@@ -97,14 +97,81 @@ describe('the metadata document of a client', () => {
         expect(answer).toEqual({ clientId: URL_OF_CLIENT, clientName: 'Hosted Claude', redirectUris: ['https://client.example/callback'] });
     });
 
-    test('is read from the address that was checked, and the name is looked up once', async () => {
-        // A name that answers a public address first and the metadata endpoint of a cloud provider the second time.
-        const given = ports(document, { lookups: [['93.184.216.34'], ['169.254.169.254']] });
+    test('falls back to the checked IPv4 address when IPv6 refuses the connection, without another lookup', async () => {
+        const ipv6 = '2606:4700:4700::1111';
+        const ipv4 = '93.184.216.34';
+        const given = ports(document, { lookups: [[ipv6, ipv4], ['169.254.169.254']] });
+        const attempts: string[] = [];
 
-        await fetchClientMetadata(URL_OF_CLIENT, given);
+        const answer = await fetchClientMetadata(URL_OF_CLIENT, {
+            resolve: given.resolve,
+            get: async (url, address, signal) => {
+                attempts.push(address);
 
+                if (address === ipv6) {
+                    throw new Error('connect ECONNREFUSED');
+                }
+
+                return given.get(url, address, signal);
+            }
+        });
+
+        expect(answer.clientName).toBe(document.client_name);
         expect(given.resolved).toBe(1);
-        expect(given.got).toEqual([{ url: URL_OF_CLIENT, address: '93.184.216.34' }]);
+        expect(attempts).toEqual([ipv6, ipv4]);
+        expect(given.got).toEqual([{ url: URL_OF_CLIENT, address: ipv4 }]);
+    });
+
+    test('leaves time for a working address when an earlier connection stalls', async () => {
+        const stalled = '2606:4700:4700::1111';
+        const reachable = '93.184.216.34';
+        const given = ports(document, { addresses: [stalled, reachable] });
+        const started = Promise.withResolvers<AbortSignal>();
+
+        jest.useFakeTimers();
+
+        try {
+            const result = fetchClientMetadata(URL_OF_CLIENT, {
+                resolve: given.resolve,
+                get: (url, address, signal) => {
+                    if (address !== stalled) {
+                        signal.throwIfAborted();
+
+                        return given.get(url, address, signal);
+                    }
+
+                    return new Promise((_, reject) => {
+                        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+                        started.resolve(signal);
+                    });
+                }
+            }).catch((error: unknown) => error);
+
+            const signal = await started.promise;
+
+            jest.advanceTimersByTime(2_000);
+
+            expect(signal.aborted).toBe(true);
+            expect(await result).toMatchObject({ clientName: document.client_name });
+            expect(given.got).toEqual([{ url: URL_OF_CLIENT, address: reachable }]);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test('rejects a document with a mismatched client ID even if another address could answer', async () => {
+        const first = '2606:4700:4700::1111';
+        const second = '93.184.216.34';
+        const given = ports({ ...document, client_id: 'https://other.example/meta.json' }, { addresses: [first, second] });
+        const valid = ports(document);
+
+        await expect(
+            fetchClientMetadata(URL_OF_CLIENT, {
+                resolve: given.resolve,
+                get: (url, address, signal) => (address === first ? given.get(url, address, signal) : valid.get(url, address, signal))
+            })
+        ).rejects.toThrow(CLIENT_NOT_IDENTIFIED);
+        expect(valid.got).toEqual([]);
     });
 
     test('is never fetched from a private address, a name that leads to one or a literal one', async () => {
@@ -152,7 +219,6 @@ describe('the metadata document of a client', () => {
             fetchClientMetadata(URL_OF_CLIENT, ports(document, { type: 'text/html' })),
             fetchClientMetadata(URL_OF_CLIENT, ports(null, { body: '{nope' })),
             fetchClientMetadata(URL_OF_CLIENT, ports(null, { body: huge })),
-            fetchClientMetadata(URL_OF_CLIENT, ports({ ...document, client_id: 'https://other.example/meta.json' })),
             fetchClientMetadata(URL_OF_CLIENT, ports({ client_id: URL_OF_CLIENT })),
             fetchClientMetadata('http://client.example/meta.json', ports(document)),
             fetchClientMetadata('nonsense', ports(document)),
