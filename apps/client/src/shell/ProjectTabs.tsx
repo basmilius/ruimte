@@ -1,4 +1,4 @@
-import { ContextMenu, Icon, Menu, Tabs, tabDropIndex, Tooltip, useTabDrag } from '@adecore/ui';
+import { ContextMenu, Icon, Menu, Tabs, tabDropIndex, Tooltip, useTabDrag, skipBuiltInHandler } from '@adecore/ui';
 import { ArrowLeft, ArrowRight, Pin, PinOff } from 'lucide-react';
 import { useEffect, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -136,7 +136,7 @@ export function ProjectTabs({ dirty }: { readonly dirty: boolean }) {
                         onContextMenu={(event) => {
                             const key = tabKeyOf(event);
                             if (key === null) {
-                                event.preventBaseUIHandler();
+                                skipBuiltInHandler(event);
                                 return;
                             }
                             setMenuKey(key);
@@ -167,10 +167,10 @@ export function ProjectTabs({ dirty }: { readonly dirty: boolean }) {
                                         }}
                                         onClick={(event) => {
                                             if (wantsNewWindow(event)) {
-                                                event.preventBaseUIHandler();
+                                                skipBuiltInHandler(event);
                                                 openInNewWindow(row.endpointId, row.summary.projectId);
                                             } else if (!pinned && closesTab(event)) {
-                                                event.preventBaseUIHandler();
+                                                skipBuiltInHandler(event);
                                                 close(row);
                                             }
                                         }}

@@ -215,7 +215,7 @@ export default defineConfig(({ command, mode }) => ({
                         { name: 'startup', tags: ['$initial'] },
                         {
                             name: 'controls',
-                            test: (id) => normalize(id).startsWith(uiSource) || /[\\/]node_modules[\\/]@base-ui[\\/]react[\\/]/.test(id)
+                            test: (id) => normalize(id).startsWith(uiSource) || /[\\/]node_modules[\\/]@ui-sdk[\\/](react|core)[\\/]/.test(id)
                         },
                         // The CommonJS build is the whole set an extension names icons from (`named-icon.tsx`); it loads alone.
                         { name: 'icons', test: (id) => /[\\/]node_modules[\\/]lucide-react[\\/]/.test(id) && !/[\\/]dist[\\/]cjs[\\/]/.test(id) }
@@ -239,7 +239,8 @@ export default defineConfig(({ command, mode }) => ({
             'react-i18next',
             'zod',
             'zustand',
-            '@base-ui/react',
+            '@ui-sdk/react',
+            '@ui-sdk/core',
             '@codemirror/state',
             '@codemirror/view',
             '@codemirror/language',
@@ -265,7 +266,7 @@ export default defineConfig(({ command, mode }) => ({
         // Those packages are served as modules, so the first start bundles what they import with the app's own instead of reloading the page for each dependency it finds late.
         entries: ['index.html', ...reactCompiledSources],
         // Imported only once a chat draws code or a diagram, which the scan of the entries does not follow.
-        include: ['@base-ui/react/menu', '@base-ui/react/dialog', 'lucide-react', 'clsx', 'shiki/bundle/web', '@adecore/agents-react > pele/lazy'],
+        include: ['@ui-sdk/react/menu', '@ui-sdk/react/dialog', 'lucide-react', 'clsx', 'shiki/bundle/web', '@adecore/agents-react > pele/lazy'],
         exclude: REACT_COMPILED_PACKAGES
     },
     server: {

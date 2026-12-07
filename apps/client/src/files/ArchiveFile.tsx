@@ -10,7 +10,8 @@ import {
     PromptDialog,
     ScrollArea,
     useFileTree,
-    messageOf
+    messageOf,
+    skipBuiltInHandler
 } from '@adecore/ui';
 import { formatBytes, formatNumber } from '@adecore/ui/format';
 import type { FileTreeVisibleRow } from '@pierre/trees';
@@ -107,7 +108,7 @@ function ArchiveTree({
                 onContextMenu={(event) => {
                     const path = rowPathOf(event);
                     if (path === null) {
-                        event.preventBaseUIHandler();
+                        skipBuiltInHandler(event);
                         return;
                     }
                     setMenuPath(path);

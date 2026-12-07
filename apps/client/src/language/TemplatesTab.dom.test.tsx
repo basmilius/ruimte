@@ -15,7 +15,7 @@ let workspace: FakeWorkspace;
 let page: Mounted;
 
 function dialog(): HTMLElement | null {
-    return document.querySelector<HTMLElement>('[role="dialog"]:has(textarea)');
+    return document.querySelector<HTMLElement>('[role="dialog"]:has(textarea:not([aria-hidden]))');
 }
 
 function switchNamed(label: string): HTMLElement | null {

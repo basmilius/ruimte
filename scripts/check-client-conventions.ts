@@ -23,7 +23,7 @@ function clientSources(): Array<{ path: string; text: string }> {
 // The design rules of ADE CORE that the root CLAUDE.md states as well. Its other rules (uppercase labels,
 // focus rings, icon sizes) are not Ruimte's: a model's badge is in capitals, and the pets draw their own focus.
 export const DESIGN_OPTIONS: DesignOptions = {
-    rules: ['keyListeners', 'typeSize', 'tooltip', 'intl', 'color', 'fractionalPixel'],
+    rules: ['keyListeners', 'typeSize', 'tooltip', 'intl', 'color', 'fractionalPixel', 'baseUiImport', 'uiSdkImport'],
     keyListeners: ['apps/client/src/shell/app-shortcuts.ts', 'apps/client/src/shell/canvas-shortcuts.ts', 'apps/client/src/drawing/use-drawing-keys.ts'],
     // The speech model needs a fixed date format; no person reads it.
     intlExempt: ['apps/client/src/voice/controller.ts'],

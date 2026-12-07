@@ -1,4 +1,4 @@
-import { expect } from 'bun:test';
+import { expect, jest } from 'bun:test';
 import { ChatHostProvider } from '@adecore/agents-react';
 import { UIProvider } from '@adecore/ui';
 import i18next from 'i18next';
@@ -55,6 +55,12 @@ export function mount(): Mounted {
     const root: Root = createRoot(host);
     const unmount = closedAfterTest(async () => {
         await act(async () => root.unmount());
+
+        // An unmount on a fake clock leaves a timeout without a delay; happy-dom runs no such timeout again until it fires.
+        if (jest.isFakeTimers()) {
+            jest.advanceTimersByTime(1);
+        }
+
         host.remove();
     });
     return {

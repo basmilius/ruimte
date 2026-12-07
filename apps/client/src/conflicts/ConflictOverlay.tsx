@@ -1,5 +1,18 @@
 import { bothLines, sideLines, wandLines, type MergeSide } from '@adecore/merge';
-import { Button, ButtonGroup, CloseButton, ContextMenu, Dialog, EmptyState, FormError, Icon, IconButton, ScrollArea, messageOf } from '@adecore/ui';
+import {
+    Button,
+    ButtonGroup,
+    CloseButton,
+    ContextMenu,
+    Dialog,
+    EmptyState,
+    FormError,
+    Icon,
+    IconButton,
+    ScrollArea,
+    messageOf,
+    skipBuiltInHandler
+} from '@adecore/ui';
 import type { GitConflictFile, GitConflictsResult, GitOperation } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { Ban, Check, ChevronDown, ChevronUp, FileWarning, LoaderCircle, Sparkles, Wand2 } from 'lucide-react';
@@ -501,7 +514,7 @@ function FileList({
                 onContextMenu={(event) => {
                     const path = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-conflict-path]')?.dataset.conflictPath ?? null;
                     if (path === null || cwd === null) {
-                        event.preventBaseUIHandler();
+                        skipBuiltInHandler(event);
                         return;
                     }
                     setMenuPath(path);

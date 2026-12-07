@@ -1,4 +1,4 @@
-import { Button, Icon, Kbd, KEY_SHORTCUTS, matchesShortcut, messageOf, Tooltip, isApplePlatform } from '@adecore/ui';
+import { Button, Icon, Kbd, KEY_SHORTCUTS, matchesShortcut, messageOf, Tooltip, isApplePlatform, skipBuiltInHandler } from '@adecore/ui';
 import type { FsBrowseResult } from '@ruimte/contracts';
 import clsx from 'clsx';
 import i18next from 'i18next';
@@ -443,7 +443,7 @@ export function usePaletteBrowse(context: PaletteContext, blocked: boolean) {
                     retry();
                 }
             } else if (!machineStep && (entry === undefined || matchesShortcut(KEY_SHORTCUTS.modEnter, event, isApplePlatform()))) {
-                event.preventBaseUIHandler();
+                skipBuiltInHandler(event);
                 event.preventDefault();
                 if (offer !== 'relative') {
                     submitPath(query);

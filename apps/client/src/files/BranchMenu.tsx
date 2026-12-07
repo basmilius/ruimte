@@ -1,4 +1,4 @@
-import { copyText, cameThroughPortal, Button, Icon, IconButton, Input, Menu, Tooltip, ContextMenu } from '@adecore/ui';
+import { copyText, cameThroughPortal, Button, Icon, IconButton, Input, Menu, Tooltip, ContextMenu, skipBuiltInHandler } from '@adecore/ui';
 import { formatNumber } from '@adecore/ui/format';
 import type { GitRef, Worktree } from '@ruimte/contracts';
 import { ChevronDown, Copy, Eye, Folders, GitBranch, GitCompare, GitFork, GitMerge, Plus, Search } from 'lucide-react';
@@ -121,7 +121,7 @@ export function BranchMenu({
                 className="contents"
                 onContextMenu={(event) => {
                     if (copyable === null || cameThroughPortal(event)) {
-                        event.preventBaseUIHandler();
+                        skipBuiltInHandler(event);
                     }
                 }}
             >

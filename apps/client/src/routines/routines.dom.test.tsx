@@ -109,6 +109,10 @@ async function openStage(): Promise<void> {
     await until(() => clock() !== null);
     await clickOn(clock());
     await until(() => stage() !== null && text().includes('Week 43'));
+    // The stage makes the page inert after the next paint; a card opened before that is caught outside it and closes.
+    await act(async () => {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    });
 }
 
 beforeEach(async () => {

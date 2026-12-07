@@ -183,8 +183,7 @@ describe('the command palette keeps the keyboard in its field', () => {
     test('hovering a row highlights it and the field keeps the focus', async () => {
         const row = rows()[2]!;
         await act(async () => {
-            // On WebKit, which happy-dom passes Base UI's check for, a move without movement is no hover.
-            row.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, movementX: 1 }));
+            row.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse' }));
         });
         expectFieldHoldsTheKeys(row);
     });

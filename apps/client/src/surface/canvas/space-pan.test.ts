@@ -54,7 +54,7 @@ describe('space as a pan', () => {
     test('a control and a popup work a space themselves, and the canvas and the body of the page leave it to the pan', () => {
         expect(spaceWorksTarget(new FakeElement(['[role="switch"]']) as unknown as EventTarget)).toBe(true);
         expect(spaceWorksTarget(new FakeElement(['span'], new FakeElement(['button'])) as unknown as EventTarget)).toBe(true);
-        expect(spaceWorksTarget(new FakeElement(['div'], new FakeElement(['[data-base-ui-portal]'])) as unknown as EventTarget)).toBe(true);
+        expect(spaceWorksTarget(new FakeElement(['div'], new FakeElement(['[popover]'])) as unknown as EventTarget)).toBe(true);
         expect(spaceWorksTarget(new FakeElement(['div'], new FakeElement(['body'])) as unknown as EventTarget)).toBe(false);
         expect(spaceWorksTarget(null)).toBe(false);
     });

@@ -1,5 +1,4 @@
-import { Skeleton } from '@adecore/ui';
-import { Tabs } from '@base-ui/react/tabs';
+import { Skeleton, Tabs } from '@adecore/ui';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccountAvatar } from '@/machine-ui/AccountAvatar';
@@ -29,6 +28,7 @@ export function AccountTab({ sectionId }: { sectionId: string }) {
     return (
         <Tabs.Tab
             value={sectionId}
+            unstyled
             className="flex w-full min-w-0 shrink-0 items-center gap-2.5 rounded-lg px-2.5 py-2 text-left focus-visible:-outline-offset-2 hover:bg-surface-hover data-active:bg-surface-active"
         >
             <AccountAvatar account={signedIn ? account : null} />

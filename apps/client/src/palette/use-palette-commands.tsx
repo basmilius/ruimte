@@ -1,5 +1,5 @@
 import { AgentIcon } from '@adecore/agents-react/providers';
-import { Icon, isApplePlatform } from '@adecore/ui';
+import { Icon, isApplePlatform, skipBuiltInHandler } from '@adecore/ui';
 import { isCanvasView, isOpenableView } from '@ruimte/contracts';
 import { Blocks, SlidersHorizontal, Zap } from 'lucide-react';
 import { useState } from 'react';
@@ -205,7 +205,7 @@ export function usePaletteCommands(context: PaletteContext, files: readonly Entr
         item: (entry, itemProps) => <PaletteEntryItem key={entry.id} entry={entry} itemProps={itemProps} onRun={run} />,
         keyDown: (event, entry) => {
             if (event.key === 'Enter' && entry !== undefined && wantsNewWindow(event)) {
-                event.preventBaseUIHandler();
+                skipBuiltInHandler(event);
                 event.preventDefault();
                 run(entry, true);
             }

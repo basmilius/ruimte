@@ -1,5 +1,5 @@
 import type { DiffSourceLine } from '@adecore/merge';
-import { ContextMenu, FileTree, useFileTree } from '@adecore/ui';
+import { ContextMenu, FileTree, useFileTree, skipBuiltInHandler } from '@adecore/ui';
 import type { FileTreeVisibleRow } from '@pierre/trees';
 import type { GitDiffFile } from '@ruimte/contracts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -129,7 +129,7 @@ export function CommitFileTree({ files, shown, onPick, marks = diffFileParts, me
                     const path = rowPathOf(event);
                     // A folder of the tree is no file of the diff, and has nothing to offer.
                     if (path === null || !byPath.has(path)) {
-                        event.preventBaseUIHandler();
+                        skipBuiltInHandler(event);
                         return;
                     }
                     setMenuPath(path);

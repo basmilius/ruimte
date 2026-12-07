@@ -1,4 +1,4 @@
-import { cameThroughPortal, IconButton, Separator, Menu, TextMenu, ContextMenu } from '@adecore/ui';
+import { cameThroughPortal, IconButton, Separator, Menu, TextMenu, ContextMenu, skipBuiltInHandler } from '@adecore/ui';
 import { MoreHorizontal, type LucideIcon } from 'lucide-react';
 import { useContext, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -134,7 +134,7 @@ export function FileContextMenu({ className, children }: { className?: string; c
                 onContextMenu={(event) => {
                     // The overflow menu is a child here as well, and a right-click in it is not one on the file.
                     if (cameThroughPortal(event)) {
-                        event.preventBaseUIHandler();
+                        skipBuiltInHandler(event);
                     }
                 }}
             >
