@@ -15,6 +15,7 @@ import { AgentIntegrationSchema, type AgentIntegration } from './agent-integrati
 import { ARTIFACT_KINDS, ArtifactKindSchema } from './artifact.ts';
 import { EndpointNameSourceSchema, ReachabilitySchema, type Reachability } from './auth.ts';
 import { DesignPageResultSchema, type DesignPageResult, type DesignPageUnknownResult } from './design.ts';
+import { MergeProposalStrategySchema, type MergeProposalStrategy } from './git.ts';
 import { KeepAwakeModeSchema, type KeepAwakeMode } from './keep-awake.ts';
 import { TerminalShellSchema, type TerminalShell } from './machine-settings.ts';
 import { MachineUpdateStatusSchema } from './machine-update.ts';
@@ -44,6 +45,7 @@ openValues(VoicePhaseSchema, 'VoicePhase', { words: 'strings' });
 openValues(VoiceActivityKindSchema, 'VoiceActivityKind', { words: 'strings' });
 openValues(VoiceActivityStatusSchema, 'VoiceActivityStatus', { words: 'strings' });
 openValues(TunnelProposalActionSchema, 'TunnelProposalAction', { words: 'strings' });
+openValues(MergeProposalStrategySchema, 'MergeProposalStrategy', { words: 'strings' });
 
 openValues(ReachabilitySchema, 'Reachability');
 openValues(EndpointNameSourceSchema, 'EndpointNameSource');
@@ -77,6 +79,7 @@ export type MachineOpenWords = {
     AgentIntegrationState: AgentIntegration['state'];
     KeepAwakeMode: KeepAwakeMode;
     MachineUpdateStatus: z.infer<typeof MachineUpdateStatusSchema>;
+    MergeProposalStrategy: MergeProposalStrategy;
     ProjectSidebarNodeKind: ProjectSidebarView['nodes'][number]['kind'];
     ProjectSidebarViewKind: ProjectSidebarView['kind'];
     PushNotifyKind: PushNotifyKind;

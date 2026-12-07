@@ -17594,7 +17594,7 @@ public struct ProjectProposal: Codable, Sendable, Equatable {
     }
 }
 
-public struct TunnelProposals: Codable, Sendable, Equatable {
+public struct MergeProposals: Codable, Sendable, Equatable {
     public let `proposals`: JSONValue
 
     public init(`proposals`: JSONValue) {
@@ -17615,6 +17615,8 @@ public struct TunnelProposals: Codable, Sendable, Equatable {
         case `proposals` = "proposals"
     }
 }
+
+public typealias TunnelProposals = MergeProposals
 
 public struct TunnelProposal: Codable, Sendable, Equatable {
     public let `proposalId`: String
@@ -17727,6 +17729,110 @@ public struct TunnelOrigin: Codable, Sendable, Equatable {
         case `hostHeader` = "hostHeader"
         case `noTlsVerify` = "noTlsVerify"
         case `serverName` = "serverName"
+    }
+}
+
+public struct MergeProposal: Codable, Sendable, Equatable {
+    public let `proposalId`: String
+    public let `chatId`: String
+    public let `branch`: String
+    public let `into`: String
+    public let `target`: String
+    public let `strategy`: String
+    public let `hooks`: [MergeHook]
+    public let `stale`: Bool
+    public let `createdAt`: Double
+    public let `expiresAt`: Double
+
+    public init(`proposalId`: String, `chatId`: String, `branch`: String, `into`: String, `target`: String, `strategy`: String, `hooks`: [MergeHook], `stale`: Bool, `createdAt`: Double, `expiresAt`: Double) {
+        self.`proposalId` = `proposalId`
+        self.`chatId` = `chatId`
+        self.`branch` = `branch`
+        self.`into` = `into`
+        self.`target` = `target`
+        self.`strategy` = `strategy`
+        self.`hooks` = `hooks`
+        self.`stale` = `stale`
+        self.`createdAt` = `createdAt`
+        self.`expiresAt` = `expiresAt`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `proposalId` = try container.decode(String.self, forKey: .`proposalId`)
+        `chatId` = try container.decode(String.self, forKey: .`chatId`)
+        `branch` = try container.decode(String.self, forKey: .`branch`)
+        `into` = try container.decode(String.self, forKey: .`into`)
+        `target` = try container.decode(String.self, forKey: .`target`)
+        `strategy` = try container.decode(String.self, forKey: .`strategy`)
+        `hooks` = try container.decode([MergeHook].self, forKey: .`hooks`)
+        `stale` = try container.decode(Bool.self, forKey: .`stale`)
+        `createdAt` = try container.decode(Double.self, forKey: .`createdAt`)
+        `expiresAt` = try container.decode(Double.self, forKey: .`expiresAt`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`proposalId`, forKey: .`proposalId`)
+        try container.encode(`chatId`, forKey: .`chatId`)
+        try container.encode(`branch`, forKey: .`branch`)
+        try container.encode(`into`, forKey: .`into`)
+        try container.encode(`target`, forKey: .`target`)
+        try container.encode(`strategy`, forKey: .`strategy`)
+        try container.encode(`hooks`, forKey: .`hooks`)
+        try container.encode(`stale`, forKey: .`stale`)
+        try container.encode(`createdAt`, forKey: .`createdAt`)
+        try container.encode(`expiresAt`, forKey: .`expiresAt`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `proposalId` = "proposalId"
+        case `chatId` = "chatId"
+        case `branch` = "branch"
+        case `into` = "into"
+        case `target` = "target"
+        case `strategy` = "strategy"
+        case `hooks` = "hooks"
+        case `stale` = "stale"
+        case `createdAt` = "createdAt"
+        case `expiresAt` = "expiresAt"
+    }
+}
+
+public struct MergeHook: Codable, Sendable, Equatable {
+    public let `name`: String
+    public let `events`: [String]
+    public let `path`: String?
+    public let `command`: String?
+
+    public init(`name`: String, `events`: [String], `path`: String? = nil, `command`: String? = nil) {
+        self.`name` = `name`
+        self.`events` = `events`
+        self.`path` = `path`
+        self.`command` = `command`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `name` = try container.decode(String.self, forKey: .`name`)
+        `events` = try container.decode([String].self, forKey: .`events`)
+        `path` = try container.decodeIfPresent(String.self, forKey: .`path`)
+        `command` = try container.decodeIfPresent(String.self, forKey: .`command`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`name`, forKey: .`name`)
+        try container.encode(`events`, forKey: .`events`)
+        try container.encodeIfPresent(`path`, forKey: .`path`)
+        try container.encodeIfPresent(`command`, forKey: .`command`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `name` = "name"
+        case `events` = "events"
+        case `path` = "path"
+        case `command` = "command"
     }
 }
 

@@ -635,6 +635,8 @@ A worktree the daemon makes lives under `$RUIMTE_HOME/worktrees/<repo>-<hash>/<b
 
 `git.worktree-remove` refuses a worktree with uncommitted, untracked or unmerged work, or a locked one, unless forced. It deletes the branch only when the daemon made it and the worktree is still on it, and answers the tip it had. Merges run through `src/git/worktree-merge.ts`; root `CLAUDE.md` has their rules.
 
+Below Full access, `worktree_merge` first reads the hooks the merge would run (`src/git/merge-hooks.ts`): each runnable file in the hooks folder git uses (`core.hooksPath` or the common git folder's `hooks/`) and each hook git's configuration names (`hook.<name>.command` with `hook.<name>.event`) for the events of the commands the merge runs. With any, it merges nothing and raises a card in the caller's chat (`git.mergeProposals`, one per chat and worktree, `src/git/merge-proposals.ts`) that names them and keeps a digest of their contents and commands, and the tool answers `waiting` at once. A terminal caller is refused with `merge-runs-hooks`. Any client the machine let in confirms (`git.mergeProposalConfirm`) or declines (`git.mergeProposalDecline`). A confirm reads the hooks again: a changed digest makes the card stale and refuses, otherwise the merge runs held to that digest, which it checks again under the repository's lock. A card lapses after an hour, or when the chat stops.
+
 ## Context links
 
 A line on the canvas into a terminal or chat lets that agent read the source. Every shell gets `RUIMTE_CONTEXT_URL` (`http://127.0.0.1:<port>/context`) and its `RUIMTE_HOOK_TOKEN`. A chat gets the same URL, a token of its own per load in `RUIMTE_CONTEXT_TOKEN`, and `RUIMTE_MCP_URL` for a backend that runs inside the daemon.

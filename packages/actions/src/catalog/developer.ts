@@ -559,7 +559,14 @@ export const DEVELOPER_ACTIONS = {
             conflicts: z.array(z.string()).optional(),
             removed: z.boolean().optional(),
             branchDeleted: z.boolean().optional(),
-            kept: z.string().optional()
+            kept: z.string().optional(),
+            // Nothing merged yet: below Full access an agent's merge that would run hooks waits for a person's answer on a card.
+            waiting: z
+                .object({
+                    proposalId: z.string(),
+                    hooks: z.array(z.object({ name: z.string(), events: z.array(z.string()), command: z.string().optional() }))
+                })
+                .optional()
         })
     },
     'worktree.remove': {

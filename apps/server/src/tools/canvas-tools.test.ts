@@ -241,7 +241,11 @@ describe('worktree', () => {
             worktrees: {
                 list: async () => [{ path: lexer, branch: 'lexer' }],
                 diff: () => Promise.reject(new Error('no diffs here')),
-                merge: () => Promise.reject(new Error('no merges here'))
+                hooks: () => Promise.reject(new Error('no merges here')),
+                merge: () => Promise.reject(new Error('no merges here')),
+                propose: () => {
+                    throw new Error('no merges here');
+                }
             }
         };
         const { lines } = await fx.invoke('worktree_list', {}, 'term', listing);

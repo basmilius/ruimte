@@ -43,7 +43,7 @@ interface RemoveOptions {
     squashedInto?: string;
 }
 
-interface WorktreeState {
+export interface WorktreeState {
     entry: Listed | null;
     /* The register key, which is the path git reported when the worktree was made. */
     key: string | null;

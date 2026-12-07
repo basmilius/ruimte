@@ -47,6 +47,8 @@ export type GitErrorCode =
     | 'target-dirty'
     | 'agent-working'
     | 'merge-conflict'
+    // A hook of the repository changed between a person's confirm and the merge it allowed.
+    | 'hooks-changed'
     // A pull that can only fast-forward while both sides have moved on: the person picks how they come together.
     | 'diverged'
     | 'bundle-too-large'

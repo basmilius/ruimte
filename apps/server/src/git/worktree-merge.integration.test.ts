@@ -250,6 +250,39 @@ describe('WorktreeMerge', () => {
         expect(await readFile(join(repo, 'lexer.txt'), 'utf8')).toBe('lexer\n');
     });
 
+    test('the hooks of a merge are the runnable files of the hooks folder git uses and the configured hooks that are on', async () => {
+        const path = await lexer();
+        const folder = join(snapshots.root, 'team-hooks');
+        await mkdir(folder, { recursive: true });
+        await writeFile(join(folder, 'post-merge'), '#!/bin/sh\nexit 0\n');
+        await chmod(join(folder, 'post-merge'), 0o755);
+        // Not runnable, so git skips it with a hint, and so does the card; Git for Windows has no such bit to read.
+        if (process.platform !== 'win32') {
+            await writeFile(join(folder, 'pre-merge-commit'), '#!/bin/sh\nexit 1\n');
+            await chmod(join(folder, 'pre-merge-commit'), 0o644);
+        }
+        await gitIn(repo, ['config', 'core.hooksPath', folder]);
+        await gitIn(repo, ['config', 'hook.notify.command', 'echo merged']);
+        await gitIn(repo, ['config', '--add', 'hook.notify.event', 'post-merge']);
+        await gitIn(repo, ['config', '--add', 'hook.notify.event', 'pre-push']);
+        await gitIn(repo, ['config', 'hook.quiet.command', 'echo never']);
+        await gitIn(repo, ['config', 'hook.quiet.event', 'post-merge']);
+        await gitIn(repo, ['config', 'hook.quiet.enabled', 'false']);
+
+        const planned = await merges.hooks({ repo, path, strategy: 'merge' }, { cleanTarget: true });
+
+        expect(planned).toMatchObject({ branch: 'lexer', into: 'main', target: repo });
+        expect(planned.hooks).toEqual([
+            { name: 'notify', events: ['post-merge'], command: 'echo merged' },
+            { name: 'post-merge', events: ['post-merge'], path: join(folder, 'post-merge') }
+        ]);
+        expect((await merges.hooks({ repo, path, strategy: 'merge' })).digest).toBe(planned.digest);
+
+        await writeFile(join(folder, 'post-merge'), '#!/bin/sh\necho changed\n');
+        await expect(merges.merge(payload(path, {}), () => undefined, { hooks: planned.digest })).rejects.toMatchObject({ code: 'hooks-changed' });
+        expect(await fileExists(join(repo, 'lexer.txt'))).toBe(false);
+    });
+
     test('an agent stops at any other change in the target', async () => {
         await writeFile(join(repo, 'note.txt'), 'one\n');
         await gitIn(repo, ['add', '.']);

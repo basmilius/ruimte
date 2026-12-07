@@ -2,8 +2,9 @@ import { isWithin } from '@adecore/utils/path';
 import type { GitDiffResult, Worktree, WorktreeMergePayload, WorktreeMergeResult } from '@ruimte/contracts';
 import { realOrNull } from '../disk/real-path.ts';
 import { diffCheckout } from './diff.ts';
+import type { MergeProposalAnswer, MergeProposals } from './merge-proposals.ts';
 import { mergeBaseWith } from './status.ts';
-import type { WorktreeMerge } from './worktree-merge.ts';
+import type { PlannedHooks, WorktreeMerge } from './worktree-merge.ts';
 import type { Worktrees } from './worktrees.ts';
 
 let merges = 0;
@@ -29,26 +30,52 @@ export interface CheckoutHost {
     remove(folder: string, path: string): Promise<unknown>;
 }
 
+/* A merge as an agent asks for it. */
+export type AgentMerge = Omit<WorktreeMergePayload, 'actionId' | 'stopAgent' | 'commitFirst' | 'into' | 'remove'>;
+
 export interface WorktreeHost {
     list(folder: string): Promise<Worktree[]>;
     /* Everything a worktree holds over where it was made from, uncommitted and untracked files included. */
     diff(path: string, base: string | undefined): Promise<GitDiffResult>;
+    /* The hooks of the repository this merge would run, refused where the merge would refuse before it starts. */
+    hooks(payload: AgentMerge): Promise<PlannedHooks>;
     /*
      * Merges a worktree under the limits an agent is held to: its loose work committed first, only
      * into a clean checkout, a conflict taken back and refused, no agent stopped and nothing removed.
      */
-    merge(payload: Omit<WorktreeMergePayload, 'actionId' | 'stopAgent' | 'commitFirst' | 'into' | 'remove'>): Promise<WorktreeMergeResult>;
+    merge(payload: AgentMerge): Promise<WorktreeMergeResult>;
+    /* Holds a merge whose hooks the agent may not run on its own for a person's answer on a card in its chat. */
+    propose(chatId: string, payload: AgentMerge, hooks: PlannedHooks): MergeProposalAnswer;
 }
 
+const AGENT_LIMITS = { cleanTarget: true, abortOnConflict: true } as const;
+
 /* What the `worktree` tool reaches git through: the same register, diff and merge a person's panel uses. */
-export function worktreeHost(worktrees: Worktrees, merge: WorktreeMerge): WorktreeHost {
+export function worktreeHost(worktrees: Worktrees, merge: WorktreeMerge, proposals: MergeProposals): WorktreeHost {
+    const run = (payload: AgentMerge, hooks?: string): Promise<WorktreeMergeResult> =>
+        merge.merge({ ...payload, actionId: `tool-merge-${++merges}`, commitFirst: true }, () => undefined, {
+            ...AGENT_LIMITS,
+            ...(hooks === undefined ? {} : { hooks })
+        });
+    const hooksOf = (payload: AgentMerge): Promise<PlannedHooks> => merge.hooks({ ...payload, commitFirst: true }, AGENT_LIMITS);
+
     return {
         list: (folder) => worktrees.list(folder, { inspect: true }),
         diff: async (path, base) => diffCheckout(path, await mergeBaseWith(path, base)),
-        merge: (payload) =>
-            merge.merge({ ...payload, actionId: `tool-merge-${++merges}`, commitFirst: true }, () => undefined, {
-                cleanTarget: true,
-                abortOnConflict: true
+        hooks: hooksOf,
+        merge: (payload) => run(payload),
+        propose: (chatId, payload, hooks) =>
+            proposals.ask({
+                chatId,
+                path: payload.path,
+                branch: hooks.branch,
+                into: hooks.into,
+                target: hooks.target,
+                strategy: payload.strategy,
+                hooks: hooks.hooks,
+                digest: hooks.digest,
+                reread: async () => (await hooksOf(payload)).digest,
+                run: (digest) => run(payload, digest)
             })
     };
 }

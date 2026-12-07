@@ -194,6 +194,7 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
     sessions.observe((event) => extensions.host.forwardEvent(event.event, event.payload));
     chats.observe((event) => agents.proposals.observe(event));
     chats.observe((event) => tunnels.proposals.observe(event));
+    chats.observe((event) => git.mergeProposals.observe(event));
     chats.observe((event) => launches.afterSettle.chatEvent(event));
     chats.observe((event) => {
         if (event.event === 'chat.event' && event.payload.event.type === 'item' && event.payload.event.item.kind === 'user') {

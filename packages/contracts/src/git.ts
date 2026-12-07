@@ -664,6 +664,54 @@ export type WorktreeMergeResult = z.infer<typeof WorktreeMergeResultSchema>;
 
 export { WorktreeSchema, WorktreeWorkSchema, type Worktree, type WorktreeWork } from '@adecore/agent-contracts/worktree';
 
+// Its own list, apart from the payload's: a newer machine may name a strategy an older client then leaves the card out for.
+export const MERGE_PROPOSAL_STRATEGIES = ['merge', 'squash', 'rebase'] as const;
+export const MergeProposalStrategySchema = z.enum(MERGE_PROPOSAL_STRATEGIES);
+export type MergeProposalStrategy = z.infer<typeof MergeProposalStrategySchema>;
+
+/* A hook of the repository that a merge would run: a file in its hooks folder, or one git's configuration names. */
+export const MergeHookSchema = z.object({
+    // The file name, or the name of a configured hook (`hook.<name>.command`).
+    name: z.string().min(1).max(256),
+    // The events of the merge it runs on, such as `post-merge`.
+    events: z.array(z.string().min(1).max(64)).min(1).max(32),
+    // Absolute; only for a file.
+    path: z.string().max(4096).optional(),
+    // Only for a configured hook, as git's configuration gives it.
+    command: z.string().max(4096).optional()
+});
+export type MergeHook = z.infer<typeof MergeHookSchema>;
+
+/*
+ * A merge an agent asked for that would run hooks of the repository, held until a person answers the card in its chat.
+ * Below Full access an agent starts no code of the repository's on its own, and a merge runs its hooks.
+ */
+export const MergeProposalSchema = z.object({
+    proposalId: z.string().min(1).max(64),
+    // The chat that asked, by the id of its node or view.
+    chatId: z.string().min(1),
+    branch: z.string().min(1),
+    into: z.string().min(1),
+    // The checkout that has `into` out, where the merge runs.
+    target: z.string().min(1),
+    strategy: MergeProposalStrategySchema,
+    hooks: z.array(MergeHookSchema).max(64),
+    // A hook changed since the agent asked, so a confirm would run something the person never read; the card can only be declined.
+    stale: z.boolean(),
+    createdAt: z.number(),
+    // When the card goes if nobody answers.
+    expiresAt: z.number()
+});
+export type MergeProposal = z.infer<typeof MergeProposalSchema>;
+
+// Every card of the machine at once, so a client that arrives late and one that missed a settle agree.
+export const MergeProposalsSchema = z.object({ proposals: z.array(MergeProposalSchema).max(100) });
+
+export const MergeProposalAnswerPayloadSchema = z.object({ proposalId: MergeProposalSchema.shape.proposalId });
+
+// False when the card was gone already: another client was first, the chat stopped or it expired.
+export const MergeProposalAnswerResultSchema = z.object({ accepted: z.boolean() });
+
 /*
  * A checkout's state as a git bundle in this machine's bundle folder, for another machine to read with
  * `bytes.read`. `files` is the working tree as it is, uncommitted and untracked files included, as a
@@ -842,12 +890,19 @@ export const GIT_REQUEST_SCHEMAS = {
     'git.suggestMessage': { payload: GitSuggestMessagePayloadSchema, result: GitSuggestMessageResultSchema },
     'git.bundle': { payload: GitBundlePayloadSchema, result: GitBundleResultSchema },
     'git.bundlePut': { payload: GitBundlePutPayloadSchema, result: GitBundlePutResultSchema },
-    'git.fetchBundle': { payload: GitFetchBundlePayloadSchema, result: GitFetchBundleResultSchema }
+    'git.fetchBundle': { payload: GitFetchBundlePayloadSchema, result: GitFetchBundleResultSchema },
+    // The cards of merges that wait on a person. Any client the machine let in reads, confirms and declines one, as a chat's approval.
+    'git.mergeProposals': { payload: EmptySchema, result: MergeProposalsSchema },
+    // Resolves once the hooks were read again and the merge started; the chat hears how it ended.
+    'git.mergeProposalConfirm': { payload: MergeProposalAnswerPayloadSchema, result: MergeProposalAnswerResultSchema },
+    'git.mergeProposalDecline': { payload: MergeProposalAnswerPayloadSchema, result: MergeProposalAnswerResultSchema }
 } as const;
 
 export const GIT_EVENT_SCHEMAS = {
     'git.status': GitStatusEventSchema,
     'git.changed': GitChangedEventSchema,
     'git.progress': GitProgressEventSchema,
-    'git.worktrees': GitWorktreesEventSchema
+    'git.worktrees': GitWorktreesEventSchema,
+    // Every card of a merge that waits on a person, to every client, whenever the list or a card's staleness changes.
+    'git.mergeProposals': MergeProposalsSchema
 } as const;

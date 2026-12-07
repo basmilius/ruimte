@@ -83,6 +83,7 @@ describe('the table that types a read from a machine', () => {
             ChatTurnLimitKind: true,
             KeepAwakeMode: true,
             MachineUpdateStatus: true,
+            MergeProposalStrategy: true,
             ProjectSidebarNodeKind: true,
             ProjectSidebarViewKind: true,
             PushNotifyKind: true,

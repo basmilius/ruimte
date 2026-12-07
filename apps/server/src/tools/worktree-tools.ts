@@ -1,6 +1,6 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import { z } from 'zod';
-import { field, orNote, requiredField } from '../canvas/host.ts';
+import { ANSWER_WAKES_NOTE, field, orNote, requiredField } from '../canvas/host.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
 import { TAIL_INPUT, defineToolkit } from './tool.ts';
 
@@ -81,6 +81,16 @@ const worktreeMerge = defineActionTool('worktree', {
 
         const strategy = input.squash === true ? 'squash' : input.rebase === true ? 'rebase' : 'merge';
         const merged = await runAction(call, 'worktree.merge', { branch: input.branch, strategy, message: input.message ?? null });
+
+        // The call never waits for the person: their answer wakes the chat with how the merge ended.
+        if (merged.waiting !== undefined) {
+            return [
+                `proposal\t${merged.waiting.proposalId}\twaiting`,
+                `summary\t${field(merged.summary)}`,
+                ...merged.waiting.hooks.map((hook) => ['hook', field(hook.name), hook.events.join(','), field(hook.command ?? '-')].join('\t')),
+                ANSWER_WAKES_NOTE
+            ];
+        }
 
         return [
             `merged\t${field(merged.branch)}\t${field(merged.into ?? '-')}\t${merged.strategy}`,

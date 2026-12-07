@@ -3,9 +3,10 @@ import { errorText } from '../error-text.ts';
 import { countUsage } from '../stats/usage-stats.ts';
 import { Job, type ProgressSink } from './actions.ts';
 import { abortOperation, conflictedFiles, dropSquashMessage, existingGitPaths, hasStaged, operationOf, squashWaits } from './conflict.ts';
+import { mergeHookEvents, readMergeHooks, type MergeHooks } from './merge-hooks.ts';
 import { GitError, git, readGit, runGit, streamGit, verifyRev } from './run.ts';
 import { resolveBase } from './status.ts';
-import type { Worktrees } from './worktrees.ts';
+import type { WorktreeState, Worktrees } from './worktrees.ts';
 
 export interface WorktreeAgent {
     nodeId: string;
@@ -24,8 +25,9 @@ export interface WorktreeAgents {
 /*
  * Settings a person may have that would change what a merge does behind the dialog's back: stash
  * their work, resolve a conflict from memory without saying so, open an editor nobody can see, refuse
- * a merge commit or a squash, or fold and reorder commits in a rebase. Hooks and signing stay the
- * person's: a hook that refuses is git's answer in git's words.
+ * a merge commit or a squash, or fold and reorder commits in a rebase. Hooks and signing stay on: a
+ * hook that refuses is git's answer in git's words. Below Full access an agent's merge runs hooks only
+ * after a person confirmed the card that names them (`merge-proposals.ts`).
  */
 function settingsFor(into: string): string[] {
     return [
@@ -47,6 +49,24 @@ interface MergeLimits {
     cleanTarget?: boolean;
     /* Takes a conflicting merge back and refuses, instead of leaving it for a person. */
     abortOnConflict?: boolean;
+    /* Refuses unless the hooks the merge would run still have this digest, the one a person confirmed. */
+    hooks?: string;
+}
+
+/* What a merge of one worktree runs in and against, as far as it is known before anything is changed. */
+interface MergePlan {
+    state: WorktreeState;
+    entry: NonNullable<WorktreeState['entry']>;
+    branch: string;
+    into: string;
+    target: { path: string };
+}
+
+/* The hooks a merge would run, with what the card about them names. */
+export interface PlannedHooks extends MergeHooks {
+    branch: string;
+    into: string;
+    target: string;
 }
 
 // A step that runs this long says so, beside the cancel; nothing ends it without a person.
@@ -105,11 +125,63 @@ export class WorktreeMerge {
     }
 
     /*
+     * The hooks this merge would run, refused where the merge would refuse before it starts. A digest that differs
+     * when the merge runs with `limits.hooks` refuses it there.
+     */
+    async hooks(payload: Pick<WorktreeMergePayload, 'repo' | 'path' | 'strategy' | 'into' | 'commitFirst'>, limits: MergeLimits = {}): Promise<PlannedHooks> {
+        return await this.worktrees.exclusive(payload.repo, async (main) => {
+            const plan = await this.plan(main, payload, limits);
+            const hooks = await this.hooksOf(plan, payload, plan.state.work);
+
+            return { ...hooks, branch: plan.branch, into: plan.into, target: plan.target.path };
+        });
+    }
+
+    /*
      * Takes back a merge or squash that stopped on a conflict, the same way the conflict overlay
      * does, so a person can leave one halfway merge behind from either side of the app.
      */
     async abort(cwd: string): Promise<void> {
         await abortOperation(cwd);
+    }
+
+    private hooksOf(
+        plan: MergePlan,
+        payload: Pick<WorktreeMergePayload, 'strategy' | 'commitFirst'>,
+        work: Pick<WorktreeState['work'], 'changed' | 'untracked'>
+    ): Promise<MergeHooks> {
+        const events = mergeHookEvents(payload.strategy, payload.commitFirst === true && work.changed + work.untracked > 0);
+
+        return readMergeHooks([
+            { cwd: plan.entry.path, events: events.worktree },
+            { cwd: plan.target.path, events: events.target }
+        ]);
+    }
+
+    /* What the merge of a worktree runs in and against, refused while it cannot start. */
+    private async plan(main: string, payload: Pick<WorktreeMergePayload, 'path' | 'into'>, limits: MergeLimits): Promise<MergePlan> {
+        const state = await this.worktrees.describe(main, payload.path);
+        const { entry, record, label } = state;
+        if (entry === null || state.missing) {
+            throw new GitError('worktree-missing', `The folder of ${label} is gone, so there is nothing to merge from it. Remove it instead.`);
+        }
+        if (entry.branch === null) {
+            throw new GitError('no-branch', `${entry.path} is on a detached HEAD; only a branch can be merged.`);
+        }
+        const branch = entry.branch;
+        if (state.work.operation !== undefined) {
+            throw new GitError('worktree-busy', `A ${state.work.operation} stopped halfway in ${branch}. Finish or abort it there first.`);
+        }
+
+        const into = payload.into ?? record?.from.branch ?? (await this.localBase(main));
+        if (into === null) {
+            throw new GitError('target-not-checked-out', `${branch} was not made from a branch, so name the branch to merge it into.`);
+        }
+        if (into === branch) {
+            throw new GitError('target-not-checked-out', `${branch} cannot be merged into itself.`);
+        }
+        const target = await this.targetOf(main, entry.path, into, limits);
+        return { state, entry, branch, into, target };
     }
 
     private async perform(main: string, payload: WorktreeMergePayload, sink: ProgressSink, job: Job, limits: MergeLimits): Promise<WorktreeMergeResult> {
@@ -147,27 +219,9 @@ export class WorktreeMerge {
             return text;
         };
 
-        const state = await this.worktrees.describe(main, payload.path);
-        const { entry, record, label } = state;
-        if (entry === null || state.missing) {
-            throw new GitError('worktree-missing', `The folder of ${label} is gone, so there is nothing to merge from it. Remove it instead.`);
-        }
-        if (entry.branch === null) {
-            throw new GitError('no-branch', `${entry.path} is on a detached HEAD; only a branch can be merged.`);
-        }
-        const branch = entry.branch;
-        if (state.work.operation !== undefined) {
-            throw new GitError('worktree-busy', `A ${state.work.operation} stopped halfway in ${branch}. Finish or abort it there first.`);
-        }
-
-        const into = payload.into ?? record?.from.branch ?? (await this.localBase(main));
-        if (into === null) {
-            throw new GitError('target-not-checked-out', `${branch} was not made from a branch, so name the branch to merge it into.`);
-        }
-        if (into === branch) {
-            throw new GitError('target-not-checked-out', `${branch} cannot be merged into itself.`);
-        }
-        const target = await this.targetOf(main, entry.path, into, limits);
+        const plan = await this.plan(main, payload, limits);
+        const { state, entry, branch, into, target } = plan;
+        const { record } = state;
         settings = settingsFor(into);
 
         const agents = this.agents.in(entry.path, record?.nodeId);
@@ -186,6 +240,10 @@ export class WorktreeMerge {
 
         // Counted again after the stop: an agent writes until its CLI is gone.
         const fresh = stopping.length > 0 ? (await this.worktrees.describe(main, entry.path)).work : state.work;
+        // Read under the lock, so a hook changed while the merge waited for it runs nothing the person did not confirm.
+        if (limits.hooks !== undefined && (await this.hooksOf(plan, payload, fresh)).digest !== limits.hooks) {
+            throw new GitError('hooks-changed', `A hook of the repository changed since the person confirmed, so nothing was merged into ${into}.`);
+        }
         if (fresh.changed + fresh.untracked > 0) {
             if (payload.commitFirst !== true) {
                 throw new GitError(

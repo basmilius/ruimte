@@ -6,6 +6,7 @@ import { forgetSearchCache } from '../fs/search.ts';
 import { FolderWatcher } from '../fs/watch.ts';
 import { BundleStore } from '../git/bundles.ts';
 import { Checkpoints } from '../git/checkpoints.ts';
+import { MergeProposals } from '../git/merge-proposals.ts';
 import { forgetRepos } from '../git/repo-cache.ts';
 import { GitStatusWatcher } from '../git/status-watcher.ts';
 import { readStatusAt } from '../git/status.ts';
@@ -26,6 +27,8 @@ export interface GitBundle {
     statuses: GitStatusWatcher;
     worktrees: Worktrees;
     merges: WorktreeMerge;
+    /* The cards in which an agent below Full access asks a person to let its merge run the repository's hooks. */
+    mergeProposals: MergeProposals;
     checkouts: CheckoutHost;
     /* The bundles written for and received from other machines. */
     bundles: BundleStore;
@@ -67,8 +70,23 @@ export function wireGit(
         }
     });
     const merges = new WorktreeMerge(worktrees, agentsInWorktrees);
+    const mergeProposals = new MergeProposals({
+        chats: { hold: (chatId, key) => void agents.chats.holdForPerson(chatId, key), release: (chatId, key) => agents.chats.releaseHold(chatId, key) },
+        answered: (chatId, wake) =>
+            void agents.outboxLink.oweAnswer(chatId, wake).catch((e: unknown) => console.error(`Owing the answer of a card failed: ${errorText(e)}`))
+    });
     const bundles = new BundleStore(home);
     // Nothing is in flight at start, so what an earlier run left is of no one.
     bundles.sweep().catch((e: unknown) => console.warn('Clearing the bundles failed:', errorText(e)));
-    return { watches, folders, statuses, worktrees, merges, checkouts: checkoutHost(worktrees), bundles, checkpoints: agents.checkpoints };
+    return {
+        watches,
+        folders,
+        statuses,
+        worktrees,
+        merges,
+        mergeProposals,
+        checkouts: checkoutHost(worktrees),
+        bundles,
+        checkpoints: agents.checkpoints
+    };
 }
