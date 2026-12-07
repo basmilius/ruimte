@@ -10,6 +10,7 @@ import { SchemaSnapshots } from '../database/schema-snapshots.ts';
 import { SqlAnalysis } from '../database/sql-analysis.ts';
 import { MachineHome } from '../disk/machine-home.ts';
 import { tarGz } from '../disk/test-archives.ts';
+import { realTimers } from '../timers.ts';
 import type { SessionEvent } from '../wire.ts';
 import { AgentLanguage } from './agent-language.ts';
 import { LanguageHost } from './host.ts';
@@ -121,7 +122,8 @@ describe.skipIf(!ready)('the SQL servers against a snapshot of the project datab
             listeners: {
                 sqlChanged: (projectId) => host.sqlChanged(projectId),
                 outsideFilesChanged: (changes) => host.outsideFilesChanged(changes)
-            }
+            },
+            timers: realTimers
         });
         host = new LanguageHost({
             root: join(home, 'language-servers'),
