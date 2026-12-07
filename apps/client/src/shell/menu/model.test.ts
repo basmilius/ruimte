@@ -484,6 +484,11 @@ describe('the menus', () => {
         expect(commandIds(spec)).not.toContain('settings-editor');
     });
 
+    test('View holds one Full Screen row on the desktop, since the shell keeps AppKit from adding its own', () => {
+        const rows = flatten(menu(menuModel(context()), 'View')).filter((node) => node.kind === 'role' && node.role === 'togglefullscreen');
+        expect(rows).toHaveLength(1);
+    });
+
     test('the Go menu names the first nine views with their shortcut', () => {
         const spec = menuModel(context({ views: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'] }));
         const views = menu(spec, 'Go').filter((node) => node.kind === 'command' && node.id.startsWith(GO_VIEW_PREFIX));

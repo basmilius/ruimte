@@ -39,7 +39,7 @@ import { installSocketTypeOfServiceGuard } from './socket-tos-guard';
 import { startApp } from './startup';
 import { allowAppPermission, appSubframeNavigation } from './web-guards';
 
-const { app, BrowserWindow, dialog, ipcMain, nativeTheme, powerMonitor, protocol, screen, session, shell, webContents } = electron;
+const { app, BrowserWindow, dialog, ipcMain, nativeTheme, powerMonitor, protocol, screen, session, shell, systemPreferences, webContents } = electron;
 
 // A checkout keeps its own port, name and profile, so it runs beside an installed Ruimte instead of
 // quitting on that app's single instance lock or talking to its daemon.
@@ -426,6 +426,11 @@ async function runSmokeWindow(): Promise<void> {
 // Chromium bounces a scroller at its end only on macOS by default; Windows and Linux get the same through this feature.
 if (process.platform !== 'darwin') {
     app.commandLine.appendSwitch('enable-features', 'ElasticOverscroll');
+}
+
+// AppKit adds a Full Screen row of its own to a menu called View, since it does not take the `togglefullscreen` role for one; the client's row stays.
+if (process.platform === 'darwin') {
+    systemPreferences.setUserDefault('NSFullScreenMenuItemEverywhere', 'boolean', false);
 }
 
 if (!app.requestSingleInstanceLock()) {

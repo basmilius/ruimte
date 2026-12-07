@@ -1,0 +1,82 @@
+import { describe, expect, test } from 'bun:test';
+import { type InspectedGuest, type InspectorWindow, type InspectorWindowOptions, openInspectorWindow } from './inspector-window';
+
+interface FakeGuest extends InspectedGuest {
+    calls: string[];
+    openTools(): void;
+}
+
+interface FakeWindow extends InspectorWindow {
+    shown: number;
+    options: InspectorWindowOptions<string>;
+    ready(): void;
+}
+
+function fakeGuest(): FakeGuest {
+    const calls: string[] = [];
+    let opened: (() => void) | null = null;
+    return {
+        calls,
+        openTools: () => opened?.(),
+        setDevToolsWebContents: () => calls.push('setDevToolsWebContents'),
+        inspectElement: (x, y) => calls.push(`inspectElement ${x},${y}`),
+        openDevTools: (options) => calls.push(`openDevTools ${options.mode}`),
+        once: (_event, listener) => {
+            opened = listener;
+        }
+    };
+}
+
+function fakeWindow(options: InspectorWindowOptions<string>): FakeWindow {
+    let ready: (() => void) | null = null;
+    const window: FakeWindow = {
+        shown: 0,
+        options,
+        ready: () => ready?.(),
+        webContents: {} as Electron.WebContents,
+        once: (_event, listener) => {
+            ready = listener;
+        },
+        isDestroyed: () => false,
+        isVisible: () => window.shown > 0,
+        show: () => {
+            window.shown += 1;
+        }
+    };
+    return window;
+}
+
+describe('openInspectorWindow', () => {
+    test('opens as a child of the window the page is in, hidden until the developer tools opened', () => {
+        const guest = fakeGuest();
+        const window = openInspectorWindow(guest, 'project window', fakeWindow);
+        expect(window.options.parent).toBe('project window');
+        expect(window.options.show).toBe(false);
+        expect(guest.calls).toEqual(['setDevToolsWebContents', 'openDevTools detach']);
+        expect(window.shown).toBe(0);
+    });
+
+    test('opens without a parent when the page is in no window', () => {
+        const window = openInspectorWindow(fakeGuest(), null, fakeWindow);
+        expect('parent' in window.options).toBe(false);
+    });
+
+    test('inspects the element a person pointed at', () => {
+        const guest = fakeGuest();
+        openInspectorWindow(guest, 'project window', fakeWindow, { x: 4, y: 8 });
+        expect(guest.calls).toEqual(['setDevToolsWebContents', 'inspectElement 4,8']);
+    });
+
+    test('shows once, on whichever comes first of the developer tools opening and the window being ready', () => {
+        const guest = fakeGuest();
+        const window = openInspectorWindow(guest, 'project window', fakeWindow);
+        guest.openTools();
+        window.ready();
+        expect(window.shown).toBe(1);
+        const other = fakeGuest();
+        const readyFirst = openInspectorWindow(other, 'project window', fakeWindow);
+        readyFirst.ready();
+        other.openTools();
+        expect(readyFirst.shown).toBe(1);
+    });
+});

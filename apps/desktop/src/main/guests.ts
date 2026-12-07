@@ -2,6 +2,7 @@ import { createGestureGate, isExternalLink } from '@adecore/shell';
 import { electron } from '../electron';
 import { editFrameOf, runGuestEdit } from '../guest-edit';
 import { contextMenuPayload, editableMenuTemplate, guestActionAllowed, type BrowserContextAction, type GuestKind } from '../guest-menu';
+import { openInspectorWindow } from '../inspector-window';
 import { BROWSER_PARTITION, PREVIEW_PARTITION } from '../web-guards';
 import type { DesktopIpc } from './ipc';
 
@@ -74,17 +75,7 @@ export function installGuests(ipc: DesktopIpc, options: GuestsOptions): Guests {
             }
             return;
         }
-        // A window of our own, kept above everything, so the inspector floats over a fullscreen app.
-        const window = new BrowserWindow({ width: 960, height: 640, title: 'Inspector', show: false, backgroundColor: '#1b1b1f' });
-        window.setAlwaysOnTop(true, 'floating');
-        window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-        guest.setDevToolsWebContents(window.webContents);
-        if (at) {
-            guest.inspectElement(at.x, at.y);
-        } else {
-            guest.openDevTools({ mode: 'detach' });
-        }
-        window.once('ready-to-show', () => window.show());
+        const window = openInspectorWindow(guest, options.windowOf(guest), (windowOptions) => new BrowserWindow(windowOptions), at);
         window.on('closed', () => {
             devtoolsWindows.delete(id);
             if (!guest.isDestroyed()) {
