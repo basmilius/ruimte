@@ -40,6 +40,19 @@
         "confirming": "Confirming…",
         "decline": "Decline"
     },
+    "mergeProposal": {
+        "merge": "Merge {{branch}} into {{into}}",
+        "squash": "Squash {{branch}} into {{into}}",
+        "rebase": "Rebase {{branch}} onto {{into}}",
+        "hooks_one": "This merge runs a hook from the repository:",
+        "hooks_other": "This merge runs {{count}} hooks from the repository:",
+        "configured": "Set in git config, runs on {{events}}",
+        "warning": "Hooks run as you, with access to everything you can reach on this machine.",
+        "stale": "A hook changed since the agent asked. Decline this and ask again.",
+        "confirm": "Confirm",
+        "confirming": "Confirming…",
+        "decline": "Decline"
+    },
     "waiting": {
         "heading": "Waiting for you in its terminal",
         "approval": "Approval requested by {{tool}}",

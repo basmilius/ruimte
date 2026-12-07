@@ -40,6 +40,19 @@
         "confirming": "Bevestigen…",
         "decline": "Weigeren"
     },
+    "mergeProposal": {
+        "merge": "{{branch}} mergen in {{into}}",
+        "squash": "{{branch}} squashen in {{into}}",
+        "rebase": "{{branch}} rebasen op {{into}}",
+        "hooks_one": "Deze merge draait een hook uit de repository:",
+        "hooks_other": "Deze merge draait {{count}} hooks uit de repository:",
+        "configured": "Ingesteld in git config, draait bij {{events}}",
+        "warning": "Hooks draaien als jij, met toegang tot alles wat jij op deze machine kunt bereiken.",
+        "stale": "Een hook is veranderd sinds de agent het vroeg. Weiger dit en vraag het opnieuw.",
+        "confirm": "Bevestigen",
+        "confirming": "Bevestigen…",
+        "decline": "Weigeren"
+    },
     "waiting": {
         "approval": "Toestemming gevraagd door {{tool}}",
         "question": "Vraag van {{tool}}",

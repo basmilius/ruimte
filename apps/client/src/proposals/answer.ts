@@ -19,3 +19,9 @@ export const tunnelProposalAnswers: TunnelProposalAnswers = {
     confirm: async (endpointId, proposalId) => (await machineTransport(endpointId).request('tunnel.proposalConfirm', { proposalId })).accepted,
     decline: async (endpointId, proposalId) => (await machineTransport(endpointId).request('tunnel.proposalDecline', { proposalId })).accepted
 };
+
+/* A person's answer to a merge that would run hooks. A confirm resolves once the machine read the hooks again and started the merge. */
+export const mergeProposalAnswers: TunnelProposalAnswers = {
+    confirm: async (endpointId, proposalId) => (await machineTransport(endpointId).request('git.mergeProposalConfirm', { proposalId })).accepted,
+    decline: async (endpointId, proposalId) => (await machineTransport(endpointId).request('git.mergeProposalDecline', { proposalId })).accepted
+};

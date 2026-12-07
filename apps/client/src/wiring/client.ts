@@ -21,6 +21,7 @@ import { startAgentProjectWatch } from '@/project/agent-project-watch';
 import { bootWindow } from '@/project/open';
 import { startShowViewWatch } from '@/project/show-view-watch';
 import { startWindowTabs } from '@/project/window-tabs';
+import { startMergeProposalWatch } from '@/proposals/merge-watch';
 import { startTunnelProposalWatch } from '@/proposals/tunnel-watch';
 import { startProposalWatch } from '@/proposals/watch';
 import { startPulsarAccount } from '@/pulsar/account';
@@ -149,6 +150,7 @@ export const STEPS: readonly Step[] = [
     { name: 'secrets', start: startSecretWatch },
     { name: 'proposals', start: startProposalWatch },
     { name: 'tunnelProposals', start: startTunnelProposalWatch },
+    { name: 'mergeProposals', start: startMergeProposalWatch },
     { name: 'consent', start: () => startConsentWatch() },
     { name: 'deviceOperated', start: startDeviceOperatedWatch },
     { name: 'planPanel', start: startPlanPanelWatch },

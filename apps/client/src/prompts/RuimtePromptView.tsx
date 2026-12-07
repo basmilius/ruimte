@@ -1,7 +1,7 @@
 import type { PromptViewProps } from '@adecore/agents-react/prompts';
 import { ApprovalActions, PromptPrimary, PromptCard } from '@adecore/agents-react/prompts';
 import { Button, Icon, IconButton, Input, ScrollArea, Spinner } from '@adecore/ui';
-import { secretPageUrl, type ProjectProposal, type SecretRequest, type TunnelProposal } from '@ruimte/contracts';
+import { secretPageUrl, type MergeProposal, type ProjectProposal, type SecretRequest, type TunnelProposal } from '@ruimte/contracts';
 import type { TFunction } from 'i18next';
 import { ExternalLink, Eye, EyeOff, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
@@ -9,7 +9,15 @@ import { useTranslation } from 'react-i18next';
 import { isRuimteApp } from '@/computer/ruimte-app';
 import { openInSystemBrowser } from '@/desktop/bridge';
 import { moveChatDialog } from '@/project/dialogs';
-import { computerButtons, SECRET_ANSWER_FIELD, SECRET_DECLINE, TUNNEL_CONFIRM, tunnelProposalHeading, type RuimtePrompt } from '@/prompts/ruimte-prompts';
+import {
+    computerButtons,
+    mergeProposalHeading,
+    PROPOSAL_CONFIRM,
+    SECRET_ANSWER_FIELD,
+    SECRET_DECLINE,
+    tunnelProposalHeading,
+    type RuimtePrompt
+} from '@/prompts/ruimte-prompts';
 
 /* A card of Ruimte's own, drawn the way a chat draws its prompts: a waiting terminal, the machine asking to let an agent into an app, or an agent asking for a launch's secret. */
 export function RuimtePromptView({ prompt, props }: { prompt: RuimtePrompt; props: PromptViewProps }) {
@@ -58,6 +66,10 @@ export function RuimtePromptView({ prompt, props }: { prompt: RuimtePrompt; prop
 
     if (data.kind === 'tunnel-proposal') {
         return <TunnelProposalCard proposal={data.proposal} props={props} />;
+    }
+
+    if (data.kind === 'merge-proposal') {
+        return <MergeProposalCard proposal={data.proposal} props={props} />;
     }
 
     const { request } = data;
@@ -302,7 +314,7 @@ function TunnelProposalCard({ proposal, props }: { proposal: TunnelProposal; pro
                 label: sending ? t('tunnelProposal.confirming') : t('tunnelProposal.confirm'),
                 disabled: proposal.stale,
                 busy: sending,
-                onClick: () => onAction({ kind: 'choose', choiceId: TUNNEL_CONFIRM })
+                onClick: () => onAction({ kind: 'choose', choiceId: PROPOSAL_CONFIRM })
             }}
         >
             {origin !== null && <p className="break-all font-mono text-xs text-text-muted select-text">{origin}</p>}
@@ -314,6 +326,55 @@ function TunnelProposalCard({ proposal, props }: { proposal: TunnelProposal; pro
                 </p>
             )}
             {proposal.stale && <p className="text-xs text-status-needs-you">{t('tunnelProposal.stale', { hostname: proposal.hostname })}</p>}
+        </QuestionCard>
+    );
+}
+
+/*
+ * An agent below Full access asks to merge a worktree whose merge runs hooks of the repository. Confirm makes the machine
+ * read the hooks again and start the merge; a card whose hooks changed since can only be declined.
+ */
+function MergeProposalCard({ proposal, props }: { proposal: MergeProposal; props: PromptViewProps }) {
+    const { t } = useTranslation('prompts');
+    const { onAction, sending } = props;
+
+    return (
+        <QuestionCard
+            props={props}
+            heading={mergeProposalHeading(proposal)}
+            decline={t('mergeProposal.decline')}
+            primary={{
+                label: sending ? t('mergeProposal.confirming') : t('mergeProposal.confirm'),
+                disabled: proposal.stale,
+                busy: sending,
+                onClick: () => onAction({ kind: 'choose', choiceId: PROPOSAL_CONFIRM })
+            }}
+        >
+            <p className="break-all font-mono text-xs text-text-muted select-text">{proposal.target}</p>
+            <p className="text-sm text-text">{t('mergeProposal.hooks', { count: proposal.hooks.length })}</p>
+            <ul className="flex min-w-0 flex-col gap-1.5">
+                {proposal.hooks.map((hook) => (
+                    <li key={`${hook.name}:${hook.path ?? hook.command ?? ''}`} className="flex min-w-0 flex-col">
+                        <span className="break-all font-mono text-xs text-text select-text">{hook.name}</span>
+                        {hook.command === undefined ? (
+                            hook.path !== undefined && <span className="break-all font-mono text-xs text-text-muted select-text">{hook.path}</span>
+                        ) : (
+                            <>
+                                <span className="text-xs text-text-muted">{t('mergeProposal.configured', { events: hook.events.join(', ') })}</span>
+                                <span className="break-all font-mono text-xs text-text-muted select-text">{hook.command}</span>
+                            </>
+                        )}
+                    </li>
+                ))}
+            </ul>
+            {proposal.stale ? (
+                <p className="text-xs text-status-needs-you">{t('mergeProposal.stale')}</p>
+            ) : (
+                <p className="flex items-center gap-2 text-xs text-status-needs-you">
+                    <Icon icon={TriangleAlert} size={14} className="shrink-0" />
+                    {t('mergeProposal.warning')}
+                </p>
+            )}
         </QuestionCard>
     );
 }

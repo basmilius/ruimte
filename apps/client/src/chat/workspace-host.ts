@@ -24,13 +24,22 @@ import { dictationPreview, dictationRange } from '@/dictation/editor';
 import { saveToOutputActions } from '@/output/save';
 import { useOutputThreadCards } from '@/output/thread-cards';
 import { useChatPlace } from '@/project/use-chat-place';
-import { answerRuimtePrompt, computerPrompt, isRuimtePrompt, proposalPrompt, secretPrompt, tunnelProposalPrompt } from '@/prompts/ruimte-prompts';
+import {
+    answerRuimtePrompt,
+    computerPrompt,
+    isRuimtePrompt,
+    mergeProposalPrompt,
+    proposalPrompt,
+    secretPrompt,
+    tunnelProposalPrompt
+} from '@/prompts/ruimte-prompts';
 import { RuimtePromptView } from '@/prompts/RuimtePromptView';
-import { proposalAnswers, tunnelProposalAnswers } from '@/proposals/answer';
+import { mergeProposalAnswers, proposalAnswers, tunnelProposalAnswers } from '@/proposals/answer';
 import { useNodeProposals } from '@/proposals/proposals';
 import { secretAnswers } from '@/secrets/answer';
 import { useNodeSecretRequests } from '@/secrets/secrets';
 import { useDesignHidesToolCalls } from '@/state/design-tool-calls';
+import { useNodeMergeProposals } from '@/state/merge-proposals';
 import { useToasts } from '@/state/toasts';
 import { useNodeTunnelProposals } from '@/state/tunnel-proposals';
 import { openFileLink, parseFileRef, resolveFileRef, type FileRef } from '@/surface/panels/file-links';
@@ -73,19 +82,22 @@ export const WORKSPACE_CHAT_HOST: ChatHostLayer = {
             const secrets = useNodeSecretRequests(endpointId, chatId);
             const proposals = useNodeProposals(endpointId, chatId);
             const tunnels = useNodeTunnelProposals(endpointId, chatId);
+            const merges = useNodeMergeProposals(endpointId, chatId);
             // Kept by hand: the React Compiler leaves a hook in an object literal as written.
             return useMemo(
                 () => [
                     ...requests.map((request) => computerPrompt(chatId, request)),
                     ...secrets.map((request) => secretPrompt(endpointId, chatId, request)),
                     ...proposals.map((proposal) => proposalPrompt(endpointId, chatId, proposal)),
-                    ...tunnels.map((proposal) => tunnelProposalPrompt(endpointId, chatId, proposal))
+                    ...tunnels.map((proposal) => tunnelProposalPrompt(endpointId, chatId, proposal)),
+                    ...merges.map((proposal) => mergeProposalPrompt(endpointId, chatId, proposal))
                 ],
-                [requests, secrets, proposals, tunnels, endpointId, chatId]
+                [requests, secrets, proposals, tunnels, merges, endpointId, chatId]
             );
         },
         render: (prompt, props) => (isRuimtePrompt(prompt) ? createElement(RuimtePromptView, { prompt, props }) : null),
-        answer: (prompt, action) => answerRuimtePrompt(prompt, action, answerComputerAsPerson, secretAnswers, proposalAnswers, tunnelProposalAnswers)
+        answer: (prompt, action) =>
+            answerRuimtePrompt(prompt, action, answerComputerAsPerson, secretAnswers, proposalAnswers, tunnelProposalAnswers, mergeProposalAnswers)
     },
     openNewChat: (endpointId, chatId) => void openNewChatAfterSend(endpointId, chatId),
     useReferableChats: useProjectChats,

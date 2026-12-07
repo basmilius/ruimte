@@ -1,19 +1,21 @@
 import type { PromptAction, ApprovalButtonSpec, HostPrompt, PromptSubject } from '@adecore/agents-react/prompts';
-import type { AgentRequest, ComputerApproval, ComputerApprovalChoice, ProjectProposal, SecretRequest, TunnelProposal } from '@ruimte/contracts';
+import type { AgentRequest, ComputerApproval, ComputerApprovalChoice, MergeProposal, ProjectProposal, SecretRequest, TunnelProposal } from '@ruimte/contracts';
 import i18next from 'i18next';
 import type { ProposalAnswers, TunnelProposalAnswers } from '@/proposals/answer';
 import type { SecretAnswers, SecretValues } from '@/secrets/answer';
 
 /*
  * What Ruimte asks beside a chat's own prompts. The machine asks, and not the CLI, for an agent to
- * operate an app, for a secret and about an agent's suggestion to make its chat a project
- * or to change a hostname of the machine's tunnel. A terminal whose TUI waits is answered only in that TUI.
+ * operate an app, for a secret, about an agent's suggestion to make its chat a project or to change
+ * a hostname of the machine's tunnel, and before an agent's merge runs the repository's hooks. A
+ * terminal whose TUI waits is answered only in that TUI.
  */
 type RuimtePromptData =
     | { kind: 'computer-approval'; request: ComputerApproval }
     | { kind: 'secret-request'; endpointId: string; request: SecretRequest }
     | { kind: 'project-proposal'; endpointId: string; proposal: ProjectProposal }
     | { kind: 'tunnel-proposal'; endpointId: string; proposal: TunnelProposal }
+    | { kind: 'merge-proposal'; endpointId: string; proposal: MergeProposal }
     | { kind: 'terminal-waiting'; since: number; request?: AgentRequest };
 
 /* The field of a secret card's answer; the value travels in it only from the card to the machine. */
@@ -35,7 +37,8 @@ export function secretAnswerOf(request: SecretRequest, answers: Readonly<Record<
 /* Decline is the one choice a secret card offers besides Save, and the one a suggestion's card sends to the machine. */
 export const SECRET_DECLINE = 'decline';
 
-export const TUNNEL_CONFIRM = 'confirm';
+/* The yes of a tunnel or merge card, which the machine runs. */
+export const PROPOSAL_CONFIRM = 'confirm';
 
 export interface RuimtePrompt extends HostPrompt {
     data: RuimtePromptData;
@@ -97,6 +100,20 @@ export function tunnelProposalHeading(proposal: TunnelProposal): string {
     return i18next.t(`prompts:tunnelProposal.${proposal.action}`, words);
 }
 
+export function mergeProposalPrompt(endpointId: string, chatId: string, proposal: MergeProposal): RuimtePrompt {
+    return {
+        id: `merge-proposal:${chatId}:${proposal.proposalId}`,
+        createdAt: proposal.createdAt,
+        blocking: true,
+        asks: 'question',
+        data: { kind: 'merge-proposal', endpointId, proposal }
+    };
+}
+
+export function mergeProposalHeading(proposal: MergeProposal): string {
+    return i18next.t(`prompts:mergeProposal.${proposal.strategy}`, { branch: proposal.branch, into: proposal.into });
+}
+
 export function waitingPrompt(nodeId: string, since: number, request?: AgentRequest): RuimtePrompt {
     return {
         id: `waiting:${nodeId}${request ? `:${request.id}` : ''}`,
@@ -112,6 +129,7 @@ const RUIMTE_KINDS: ReadonlySet<unknown> = new Set<RuimtePromptData['kind']>([
     'secret-request',
     'project-proposal',
     'tunnel-proposal',
+    'merge-proposal',
     'terminal-waiting'
 ]);
 
@@ -131,7 +149,7 @@ export function ruimtePayloadOf(subject: PromptSubject): unknown {
     if (data.kind === 'computer-approval' || data.kind === 'secret-request') {
         return data.request;
     }
-    if (data.kind === 'project-proposal' || data.kind === 'tunnel-proposal') {
+    if (data.kind === 'project-proposal' || data.kind === 'tunnel-proposal' || data.kind === 'merge-proposal') {
         return data.proposal;
     }
     return data.request ? JSON.stringify(data.request) : data.since;
@@ -156,21 +174,24 @@ export async function answerRuimtePrompt(
     answerComputer: (requestId: string, choice: ComputerApprovalChoice) => Promise<boolean>,
     secrets: SecretAnswers,
     proposals?: ProposalAnswers,
-    tunnels?: TunnelProposalAnswers
+    tunnels?: TunnelProposalAnswers,
+    merges?: TunnelProposalAnswers
 ): Promise<void> {
     if (!isRuimtePrompt(prompt) || prompt.data.kind === 'terminal-waiting') {
         throw new Error(i18next.t('prompts:error.terminalOnly'));
     }
     const { data } = prompt;
     const declined = action.kind === 'choose' && action.choiceId === SECRET_DECLINE;
+    const confirmed = action.kind === 'choose' && action.choiceId === PROPOSAL_CONFIRM;
     let accepted = false;
-    if (data.kind === 'tunnel-proposal') {
+    if (data.kind === 'tunnel-proposal' || data.kind === 'merge-proposal') {
         const { endpointId, proposal } = data;
-        if (tunnels !== undefined && declined) {
-            accepted = await tunnels.decline(endpointId, proposal.proposalId);
-        } else if (tunnels !== undefined && action.kind === 'choose' && action.choiceId === TUNNEL_CONFIRM) {
-            // A refusal of the machine or Cloudflare throws its own sentence, which the card shows.
-            accepted = await tunnels.confirm(endpointId, proposal.proposalId);
+        const answers = data.kind === 'tunnel-proposal' ? tunnels : merges;
+        if (answers !== undefined && declined) {
+            accepted = await answers.decline(endpointId, proposal.proposalId);
+        } else if (answers !== undefined && confirmed) {
+            // A refusal of the machine, Cloudflare or git throws its own sentence, which the card shows.
+            accepted = await answers.confirm(endpointId, proposal.proposalId);
         }
     } else if (data.kind === 'project-proposal') {
         // Review opens the dialog from the card itself; only a no reaches the machine from here.

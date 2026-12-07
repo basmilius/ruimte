@@ -12,6 +12,7 @@ import { useCanvasStore } from '@/state/canvas';
 import { subscribeChatThreads } from '@/state/chats';
 import { useEndpointId } from '@/state/current-endpoint';
 import { endpointKey, endpointOfNode } from '@/state/keys';
+import { mergeProposalsOf, useMergeProposals } from '@/state/merge-proposals';
 import { useSessions } from '@/state/sessions';
 import { useSnoozes } from '@/state/snooze';
 import { tunnelProposalsOf, useTunnelProposals } from '@/state/tunnel-proposals';
@@ -52,6 +53,7 @@ export function useCanvasPrompts(): StackPrompts {
                 secrets: machines.flatMap(secretRequestsOf),
                 proposals: machines.flatMap(proposalsOf),
                 tunnelProposals: machines.flatMap(tunnelProposalsOf),
+                mergeProposals: machines.flatMap(mergeProposalsOf),
                 waitingSince: useWaitingSince.getState().byKey,
                 snoozes: useSnoozes.getState().byKey
             });
@@ -104,6 +106,7 @@ export function useCanvasPrompts(): StackPrompts {
             useSecrets.subscribe(update),
             useProposals.subscribe(update),
             useTunnelProposals.subscribe(update),
+            useMergeProposals.subscribe(update),
             useSnoozes.subscribe(update)
         ];
         return () => {
