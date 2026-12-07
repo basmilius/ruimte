@@ -1693,6 +1693,29 @@ describe('after a restart', () => {
 
         expect(await f.state()).toMatchObject({ stage: 'failed', message: 'Unable to reach the origin service' });
     });
+
+    test('starts the next child over HTTP/2 once one stopped before it held a connection, and leaves QUIC to one that did', async () => {
+        const protocols = async (lines: string[]): Promise<Array<string | undefined>> => {
+            const f = await fixture();
+
+            await readyTunnel(f);
+            f.runner.answer('run', { lines });
+            await f.service.add({ kind: 'dev', zone: f.bmnw.id, label: 'a', port: 3000 });
+            await f.service.idle();
+            f.runner.crash();
+            await Promise.resolve();
+            await f.service.retry();
+            await f.service.idle();
+
+            return f.runner.environments.map((env) => env.TUNNEL_TRANSPORT_PROTOCOL);
+        };
+
+        expect(await protocols(['2026-12-07T10:00:00Z ERR Failed to dial a quic connection error="timeout: no recent network activity"'])).toEqual([
+            undefined,
+            'http2'
+        ]);
+        expect(await protocols(['2026-12-07T10:00:00Z INF Registered tunnel connection connIndex=0 protocol=quic'])).toEqual([undefined, undefined]);
+    });
 });
 
 describe('what Cloudflare serves after a failure', () => {
