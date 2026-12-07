@@ -25,6 +25,7 @@ export interface InspectorWindowOptions<Parent> {
     y?: number;
     title: string;
     show: false;
+    fullscreenable: false;
     backgroundColor: string;
     parent?: Parent;
 }
@@ -36,7 +37,9 @@ const HEIGHT = 640;
  * A child of the window the page is in, so macOS opens it in that window's Space, a full-screen one
  * included, and keeps it above it. `setVisibleOnAllWorkspaces` stays out: on macOS it turns the whole app
  * into a UI element and back, which hides the Dock icon and takes a full-screen window out of its Space.
- * It is centered on its parent, since Electron places a child without a position off every screen.
+ * It is centered on its parent, since Electron places a child without a position off every screen. Not
+ * full-screen capable, so macOS takes it for an auxiliary window that stands in the Space of a full-screen
+ * Ruimte, where a window that can go full screen opens in a full-screen Space of its own in place of Ruimte's.
  */
 export function openInspectorWindow<Parent extends InspectorParent, Window extends InspectorWindow>(
     guest: InspectedGuest,
@@ -51,6 +54,7 @@ export function openInspectorWindow<Parent extends InspectorParent, Window exten
         height: HEIGHT,
         title: 'Inspector',
         show: false,
+        fullscreenable: false,
         backgroundColor: '#1b1b1f',
         ...(parent === null || over === null
             ? {}

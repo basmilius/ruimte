@@ -64,6 +64,10 @@ describe('openInspectorWindow', () => {
         expect(window.options).toMatchObject({ x: 2551, y: -1061, width: 960, height: 640 });
     });
 
+    test('cannot go full screen, so it stands in the Space of a full-screen Ruimte instead of opening one of its own', () => {
+        expect(openInspectorWindow(fakeGuest(), PROJECT_WINDOW, fakeWindow).options.fullscreenable).toBe(false);
+    });
+
     test('opens without a parent when the page is in no window', () => {
         const window = openInspectorWindow(fakeGuest(), null, fakeWindow);
         expect('parent' in window.options).toBe(false);
