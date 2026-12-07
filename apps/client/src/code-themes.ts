@@ -207,7 +207,13 @@ function inScripts(...selectors: readonly string[]): string[] {
  * language apart, the rule leads with the root scope of that grammar.
  */
 const SCOPES: Readonly<Record<CodeRole, readonly string[]>> = {
-    foreground: ['string.unquoted.plain.out.yaml', 'string.unquoted.plain.in.yaml', 'source.yaml constant.numeric', 'source.yaml constant.language'],
+    foreground: [
+        'string.unquoted.plain.out.yaml',
+        'string.unquoted.plain.in.yaml',
+        'source.yaml constant.numeric',
+        'source.yaml constant.language',
+        'source.dotenv constant.numeric'
+    ],
     comment: ['comment', 'punctuation.definition.comment', 'string.comment'],
     docComment: [
         'comment.block.documentation',
@@ -216,7 +222,8 @@ const SCOPES: Readonly<Record<CodeRole, readonly string[]>> = {
         // `/**` and `*/` are punctuation inside the doc comment, and the bare `punctuation.definition.comment` above would make them gray.
         'comment.block.documentation punctuation.definition.comment',
         'source.yaml comment',
-        'source.yaml punctuation.definition.comment'
+        'source.yaml punctuation.definition.comment',
+        'source.dotenv comment'
     ],
     docTag: [
         'comment.block.documentation storage.type',
@@ -260,6 +267,8 @@ const SCOPES: Readonly<Record<CodeRole, readonly string[]>> = {
         'source.php support.function.construct',
         'source.json constant.language',
         'source.yaml entity.name.tag',
+        // A dotenv key reads as a YAML key does.
+        'source.dotenv variable.key',
         'source.css punctuation.definition.keyword',
         ...inScripts('constant.language', 'support.type.primitive', 'support.type.builtin')
     ],

@@ -188,6 +188,20 @@ const SAMPLES: readonly { lang: string; code: string; expected: Readonly<Record<
         expected: { note: 'docComment', name: 'keyword', ruimte: 'foreground', true: 'foreground', '12': 'foreground', text: 'string', shared: 'anchor' }
     },
     {
+        lang: 'dotenv',
+        code: ['# database', 'export APP_NAME=ruimte', 'PORT=4210', 'SECRET="abc"', 'URL=${HOST}/api'].join('\n'),
+        expected: {
+            '# database': 'docComment',
+            export: 'keyword',
+            APP_NAME: 'keyword',
+            ruimte: 'foreground',
+            PORT: 'keyword',
+            '4210': 'foreground',
+            abc: 'string',
+            HOST: 'variable'
+        }
+    },
+    {
         lang: 'markdown',
         code: ['# Heading', 'Some `code` and a [link](https://ruimte.app).', '> quoted', '```ts', 'let x', '```'].join('\n'),
         expected: { Heading: 'heading', code: 'inlineCode', link: 'link', 'https://ruimte.app': 'linkDestination', quoted: 'string', ts: 'constant' }
