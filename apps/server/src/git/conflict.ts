@@ -14,7 +14,7 @@ import { sha256 } from '../disk/hash.ts';
 import type { ProgressSink } from './actions.ts';
 import { parseNumstat } from './diff.ts';
 import { nativePath } from './native-path.ts';
-import { git, runGit, runGitBytes, streamGit, toplevel, GitError, type GitResult } from './run.ts';
+import { git, gitDirsOf, runGit, runGitBytes, streamGit, toplevel, GitError, type GitResult } from './run.ts';
 
 // A side larger than this is one nobody merges line by line; the file is then a choice between whole sides.
 const MAX_SIDE_BYTES = 1024 * 1024;
@@ -46,15 +46,16 @@ export async function gitPath(cwd: string, name: string): Promise<string | null>
     return (await exists(path)) ? path : null;
 }
 
-/* Which of these files of git's own exist for this checkout, asked of git in one call. */
+/*
+ * Which of these files of git's own exist for this checkout. Each is one a checkout keeps in its own git folder
+ * (MERGE_HEAD, a rebase's folder, SQUASH_MSG), so a status read stats them there without starting git.
+ */
 export async function existingGitPaths(cwd: string, names: readonly string[]): Promise<Set<string>> {
-    const printed = (await git(['rev-parse', ...names.flatMap((name) => ['--git-path', name])], cwd))?.split('\n') ?? [];
-    const found = await Promise.all(
-        names.map(async (_name, i) => {
-            const path = printed[i]?.trim();
-            return path ? await exists(gitPathOf(cwd, path)) : false;
-        })
-    );
+    const dirs = await gitDirsOf(cwd);
+    if (dirs === null) {
+        return new Set();
+    }
+    const found = await Promise.all(names.map((name) => exists(join(dirs.own, name))));
     return new Set(names.filter((_name, i) => found[i]));
 }
 

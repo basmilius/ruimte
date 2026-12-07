@@ -152,6 +152,38 @@ export async function gitOrThrow(args: string[], cwd: string, env?: Record<strin
     return stdout;
 }
 
+/* A checkout's own git folder and the one its repository shares; the same folder for a main checkout or a submodule. */
+export interface GitDirs {
+    readonly own: string;
+    readonly common: string;
+}
+
+const gitDirsCache = new Map<string, GitDirs>();
+
+/*
+ * The git folders of the checkout at `root`, both absolute. A root keeps them while its own folder is there, so git
+ * is asked once per root; a worktree removed and made again under the same path asks again.
+ */
+export async function gitDirsOf(root: string): Promise<GitDirs | null> {
+    const cached = gitDirsCache.get(root);
+
+    if (cached !== undefined && (await realOrNull(cached.own)) !== null) {
+        return cached;
+    }
+
+    const printed = (await git(['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'], root))?.trim().split('\n');
+    const [own, common] = (printed ?? []).map((line) => nativePath(line.trim()));
+
+    if (!own || !common) {
+        return null;
+    }
+
+    const dirs = { own, common };
+    gitDirsCache.set(root, dirs);
+
+    return dirs;
+}
+
 /* The top of the working tree `cwd` is in, as the path git itself reports, or null outside a repository. */
 export async function repositoryRoot(cwd: string): Promise<string | null> {
     const top = (await git(['rev-parse', '--show-toplevel'], cwd))?.trim();
