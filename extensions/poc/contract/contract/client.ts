@@ -792,6 +792,7 @@ export function clientContract(open: OpenClientWorld): void {
             expect(() => world.api.defineCanvasOverlay({ id: 'odd', component: async () => ({ default: () => null }), space: 'paper' as 'canvas' })).toThrow(
                 TypeError
             );
+            expect(() => world.api.defineCanvasOverlay({ id: 'per-node', component: async () => ({ default: () => null }), space: 'node' })).not.toThrow();
         });
 
         test('tells a widget beside a view of its own which view it is, and where the composer lies', async () => {

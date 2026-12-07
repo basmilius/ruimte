@@ -312,11 +312,11 @@ export function clientApi(host: TestHost) {
                 }
             });
         },
-        defineCanvasOverlay(overlay: { id: string; component: unknown; space?: 'screen' | 'canvas' }): void {
+        defineCanvasOverlay(overlay: { id: string; component: unknown; space?: 'screen' | 'canvas' | 'node' }): void {
             assertLazy(overlay, `defineCanvasOverlay ${overlay.id}`);
 
-            if (overlay.space !== undefined && overlay.space !== 'screen' && overlay.space !== 'canvas') {
-                throw new TypeError(`defineCanvasOverlay ${overlay.id}: space is screen or canvas`);
+            if (overlay.space !== undefined && overlay.space !== 'screen' && overlay.space !== 'canvas' && overlay.space !== 'node') {
+                throw new TypeError(`defineCanvasOverlay ${overlay.id}: space is screen, canvas or node`);
             }
 
             host.record('canvasOverlay', overlay);

@@ -66,6 +66,7 @@ import {
     contribute,
     useContributions,
     type ExtensionSurfaceProps,
+    type NodeLayerProps,
     type SettingField,
     type SettingGroup,
     type SlotEntry,
@@ -824,14 +825,22 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 }
             });
         },
-        defineCanvasOverlay(overlay: { id: string; component: LazyComponent; space?: 'screen' | 'canvas' }) {
+        defineCanvasOverlay(overlay: { id: string; component: LazyComponent | LazyComponent<NodeLayerProps>; space?: 'screen' | 'canvas' | 'node' }) {
             assertLazy(overlay, `defineCanvasOverlay ${overlay.id}`);
 
-            const Body = surfaceOf(extension, overlay) as ComponentType;
+            // The props are those of its space, which the canvas hands it: `node` for a node's layer, none otherwise.
+            const Body = surfaceOf(extension, overlay as Surface<object>) as ComponentType;
             const space = overlay.space ?? 'screen';
 
-            if (space !== 'screen' && space !== 'canvas') {
-                throw new TypeError(`defineCanvasOverlay ${overlay.id}: space is screen or canvas`);
+            if (space !== 'screen' && space !== 'canvas' && space !== 'node') {
+                throw new TypeError(`defineCanvasOverlay ${overlay.id}: space is screen, canvas or node`);
+            }
+
+            // The canvas draws the wrapper of each node, at that node's z-index (`NodeLayers`).
+            if (space === 'node') {
+                add('canvasLayers', { id: `${id}/${overlay.id}`, place: 'node', component: Body as ComponentType<NodeLayerProps> });
+
+                return;
             }
 
             add('canvasLayers', {

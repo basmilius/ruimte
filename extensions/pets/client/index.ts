@@ -18,6 +18,11 @@ defineExtensionSettings({
     }
 });
 defineCanvasOverlay({ id: 'pets', space: 'canvas', component: () => import('./canvas/CanvasPets').then((module) => ({ default: module.CanvasPets })) });
+defineCanvasOverlay({
+    id: 'pets-on-nodes',
+    space: 'node',
+    component: () => import('./canvas/CanvasPets').then((module) => ({ default: module.CanvasNodePet }))
+});
 defineCanvasOverlay({ id: 'pets-roaming', component: () => import('./canvas/CanvasPets').then((module) => ({ default: module.CanvasRoamingPets })) });
 defineWidget({ id: 'pets-view', slots: { viewAccessory: true }, component: () => import('./ViewPetWidget') });
 // Another window that changes the settings or the figures a person added, which this one follows.

@@ -13,7 +13,8 @@ the file system, the daemon's folders or a project file.
 Pets is a built-in, but it uses only the public extension API, as an installed extension would. Its
 sources import relative paths, `@ruimte/extension/client` and `/ui`, React, clsx, zustand and
 lucide-react, never `@/` or another package of the client. `index.ts` defines what it adds: its
-settings section, the canvas overlays `pets` (in canvas space) and `pets-roaming` (over the screen),
+settings section, the canvas overlays `pets-on-nodes` (per node), `pets` (in canvas space, for the
+visitor and the pet of a node that just went) and `pets-roaming` (over the screen),
 and the widget `pets-view` in the `viewAccessory` slot. `apps/client/src/extensions/built-in.ts`
 binds it, and `apps/client/built-ins.ts` turns `index.ts` into the function its load runs.
 
@@ -31,6 +32,10 @@ scan and ships its own CSS; keep that in mind before copying a component out.
   where another node lies there (`petCrowded`), such as one 40 pixels above, so it never covers that
   node. A wait a person snoozed keeps its bubble until it is answered but does not jump. With reduced
   motion nothing moves: every pet holds one frame, and that follows the system setting as it changes.
+- A pet stands in its node's own layer (`space: 'node'`, `NodePet`), so it stands in front of its own
+  node and a node in front covers it and its bubble, as it covers that node. A node that is unfolded
+  comes to the front. A node that is removed or hidden takes its layer along, so its pet beams out in
+  the `pets` layer over every node, as it was last seen (`DepartedPets`).
 - A pet whose node has a color wears a bow in it on its head (`bow` and `bowColors` in `pixel.ts`),
   so a person tells which pet is whose. Each pose of a built-in figure says where its head is; a
   figure a person added gets none, since nothing says where its head is, and the visitor, which

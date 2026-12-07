@@ -158,6 +158,41 @@ describe('pets on a canvas', () => {
         expect(pet(spaced.id)?.style.height).toBe('38px');
     });
 
+    test('a node in front covers the pet of a node behind, its bubble too, while each pet stands over its own node', async () => {
+        const back: ProjectNode = { id: 'back', kind: 'chat', title: 'Back', x: 0, y: 200, w: 480, h: 300 };
+        const front: ProjectNode = { id: 'front', kind: 'chat', title: 'Front', x: 200, y: 150, w: 480, h: 300 };
+        usePetSettings.getState().update({ pets: true });
+        canvas = await openCanvasPage(machine, [{ ...MAIN, nodes: [PLAN, back, front] }], PLAN.id);
+        await act(async () => {
+            machine.emit('chat.status', { chatId: back.id, info: chatInfoOf(back.id, { status: 'needs-you' }) });
+            machine.emit('chat.status', { chatId: front.id, info: chatInfoOf(front.id) });
+        });
+        await until(() => pet(back.id) !== null && pet(front.id) !== null);
+        const z = (selector: string): number => Number(canvas.page.host.querySelector<HTMLElement>(selector)?.style.zIndex);
+        const layerOf = (id: string): HTMLElement | null => canvas.page.host.querySelector(`[data-pet-box="${id}"]`)?.closest('[data-node-layer]') ?? null;
+
+        expect(layerOf(back.id)?.getAttribute('data-node-layer')).toBe(back.id);
+        expect(Number(layerOf(back.id)?.style.zIndex)).toBe(z(`[data-node-id="${back.id}"]`));
+        expect(Number(layerOf(front.id)?.style.zIndex)).toBe(z(`[data-node-id="${front.id}"]`));
+        expect(z(`[data-node-id="${front.id}"]`)).toBeGreaterThan(Number(layerOf(back.id)?.style.zIndex));
+    });
+
+    test('the pet of a node that is removed beams out where it stood', async () => {
+        usePetSettings.getState().update({ pets: true });
+        await open();
+        await act(async () => machine.emit('chat.status', { chatId: WRITER.id, info: chatInfoOf(WRITER.id) }));
+        await until(() => pet(WRITER.id) !== null);
+
+        await act(async () => {
+            store().getState().select([WRITER.id]);
+            store().getState().deleteSelected();
+        });
+
+        expect(canvas.page.host.querySelector(`[data-node-id="${WRITER.id}"]`)).toBeNull();
+        expect(canvas.page.host.querySelector(`[data-pet-box="${WRITER.id}"][data-pet-leaving]`)).not.toBeNull();
+        expect(pet(WRITER.id)).toBeNull();
+    });
+
     test('a click on a pet brings its node to the middle of the view and selects it', async () => {
         usePetSettings.getState().update({ pets: true });
         await open();

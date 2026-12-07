@@ -12,7 +12,32 @@ export function CanvasLayers({ place, z }: { place: CanvasLayerContribution['pla
         .filter((layer) => layer.place === place)
         .map((layer) => (
             <ErrorBoundary key={layer.id} label={t('extensions.failed')} resetKeys={[layer]} compact>
-                <Suspense fallback={null}>{createElement(layer.component, { z })}</Suspense>
+                <Suspense fallback={null}>{layer.place === 'node' ? null : createElement(layer.component, { z })}</Suspense>
             </ErrorBoundary>
         ));
+}
+
+/*
+ * What extensions draw for one node, in one wrapper at that node's z-index: over its frame, since it comes
+ * later in the DOM, and under every node in front of it. No wrapper at all while no extension draws per node.
+ */
+export function NodeLayers({ id, z }: { id: string; z: number }) {
+    const { t } = useTranslation('shell');
+    const layers = useContributions((state) => state.canvasLayers);
+    const node = { id };
+    const drawn = layers.flatMap((layer) => (layer.place === 'node' ? [layer] : []));
+
+    if (drawn.length === 0) {
+        return null;
+    }
+
+    return (
+        <div data-node-layer={id} className="pointer-events-none absolute top-0 left-0" style={{ zIndex: z }}>
+            {drawn.map((layer) => (
+                <ErrorBoundary key={layer.id} label={t('extensions.failed')} resetKeys={[layer]} compact>
+                    <Suspense fallback={null}>{createElement(layer.component, { node })}</Suspense>
+                </ErrorBoundary>
+            ))}
+        </div>
+    );
 }

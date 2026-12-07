@@ -7746,8 +7746,8 @@ function clientApi(host) {
     },
     defineCanvasOverlay(overlay) {
       assertLazy(overlay, `defineCanvasOverlay ${overlay.id}`);
-      if (overlay.space !== undefined && overlay.space !== "screen" && overlay.space !== "canvas") {
-        throw new TypeError(`defineCanvasOverlay ${overlay.id}: space is screen or canvas`);
+      if (overlay.space !== undefined && overlay.space !== "screen" && overlay.space !== "canvas" && overlay.space !== "node") {
+        throw new TypeError(`defineCanvasOverlay ${overlay.id}: space is screen, canvas or node`);
       }
       host.record("canvasOverlay", overlay);
     },

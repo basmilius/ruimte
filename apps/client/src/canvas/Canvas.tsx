@@ -39,7 +39,7 @@ import { ResizeHandles } from '@/canvas/ResizeHandles';
 import { resizedText } from '@/canvas/text-resize';
 import { TextElementView } from '@/canvas/TextElementView';
 import { TextToolbar } from '@/canvas/TextToolbar';
-import { CanvasLayers } from '@/extensions/ContributedSlots';
+import { CanvasLayers, NodeLayers } from '@/extensions/ContributedSlots';
 import { SelectionBar } from '@/extensions/SlotSurfaces';
 import { pinScroll } from '@/layout/pin-scroll';
 import { showFileOnCanvas } from '@/project/views';
@@ -976,6 +976,8 @@ export function Canvas() {
                         <NodeFrame key={id} id={id} z={id === maximizedId ? order.length + 1 : (stacking[id] ?? 1)} />
                     ))}
                     {maximizedId === null && <DerivedCards stacking={stacking} />}
+                    {/* For every node a group does not hide, also far from sight, so what an extension draws there keeps its state on a pan. */}
+                    {maximizedId === null && order.filter((id) => !hidden.has(id)).map((id) => <NodeLayers key={id} id={id} z={stacking[id] ?? 1} />)}
                     {/* Over every group and under every other node: groups take the lowest z-indexes and this comes
                         later in the DOM. A press on a line, a text or a port in a group would otherwise land on the
                         group's frame and move the group, and a port beside a node stays covered by the node standing there. */}
