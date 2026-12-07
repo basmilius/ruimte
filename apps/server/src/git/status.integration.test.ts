@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, te
 import * as fs from 'node:fs/promises';
 import { readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { GIT_STATUS_MAX_FILES, GitStatusSchema } from '@ruimte/contracts';
 import { diffCommit, diffFile } from './diff.ts';
 import { forgetBase, mergeBaseOf, readStatus } from './status.ts';
 import { gitIn, initRepo, repoTemplate, type RepoTemplate } from './test-repo.ts';
@@ -86,6 +87,18 @@ describe('readStatus', () => {
             { path: 'tracked.txt', state: 'unstaged', status: 'M', added: 1, deleted: 0, binary: false },
             { path: 'fresh.txt', state: 'untracked', status: '?', added: 2, deleted: 0, binary: false }
         ]);
+    });
+
+    test('files staged and changed again since stay under the cap of the wire', async () => {
+        const names = Array.from({ length: GIT_STATUS_MAX_FILES / 2 + 1 }, (_, i) => `file-${i}.txt`);
+        await Promise.all(names.map((name) => write(name, 'one\n')));
+        await git(['add', ...names]);
+        await Promise.all(names.map((name) => write(name, 'one\ntwo\n')));
+
+        const status = await readStatus(repo);
+        expect(status.files).toHaveLength(GIT_STATUS_MAX_FILES);
+        expect(status.truncated).toBe(true);
+        expect(GitStatusSchema.safeParse(status).success).toBe(true);
     });
 
     test('an untracked file named like an option is counted and never read as one', async () => {

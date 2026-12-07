@@ -285,6 +285,9 @@ export async function readStatusAt(root: string, leftOut: LeftOut = LEAVE_NOTHIN
         }
     }
 
+    // A file staged and changed again since takes two rows, so the entries alone do not keep the list under the cap.
+    const kept = files.slice(0, GIT_STATUS_MAX_FILES);
+
     return {
         repo: true,
         ...(operation === null ? {} : { operation }),
@@ -297,8 +300,8 @@ export async function readStatusAt(root: string, leftOut: LeftOut = LEAVE_NOTHIN
         behind: parsed.behind,
         base,
         mergeBase,
-        files,
-        truncated: parsed.entries.length > entries.length,
+        files: kept,
+        truncated: parsed.entries.length > entries.length || files.length > kept.length,
         // The watcher is what knows whether this repository still gets its updates by itself; it
         // overwrites the flag on its way out, and a status asked for by hand is live by definition.
         live: true
