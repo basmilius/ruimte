@@ -20916,6 +20916,16 @@
         }
       }
     },
+    "Stopped thinking after %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gestopt met nadenken na %@"
+          }
+        }
+      }
+    },
     "stopping" : {
       "localizations" : {
         "nl" : {

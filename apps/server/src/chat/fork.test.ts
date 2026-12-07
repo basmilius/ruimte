@@ -93,6 +93,7 @@ describe('forking a Claude chat', () => {
         const record = (await new ChatStore(home).read(nodeId))!;
         expect(record.info).toMatchObject({ chatId: nodeId, provider: 'claude', forkOf: { chatId: 'chat-lead', turnId: turns[1]!.id }, activeTurnId: null });
         expect(record.info.agentSessionId).toBe(info.agentSessionId);
+        expect(record.historyOwed).toBeUndefined();
         const expected = itemsThrough(leadItems, turns[1]!.id);
         expect(record.items.slice(0, -1).map((item) => item.id)).toEqual(expected.map((item) => item.id));
         expect(turnsOf(record.items).map((turn) => turn.id)).toEqual([turns[0]!.id, turns[1]!.id]);
@@ -242,6 +243,7 @@ describe('forking a Claude chat', () => {
         });
         expect(turnsOf(record.items).map((turn) => turn.id)).toEqual(turns.map((turn) => turn.id));
         expect(record.preambles).toHaveLength(1);
+        expect(record.historyOwed).toBe(true);
         expect(record.preambles[0]).toStartWith('Ruimte: you take over a conversation that ran with Claude Code in node chat-lead ("Lexer")');
         expect(record.preambles[0]).toContain('What follows is all of it, as text.');
         expect(record.items.at(-1)).toMatchObject({

@@ -111,7 +111,7 @@ export interface ChatForkDeps {
     treeExists(cwd: string, tree: string): Promise<boolean>;
     takeTree(cwd: string): Promise<string | null>;
     restoreTree(cwd: string, tree: string): Promise<void>;
-    writeRecord(chatId: string, info: ChatInfo, items: ChatItem[], preambles: string[]): Promise<void>;
+    writeRecord(chatId: string, info: ChatInfo, items: ChatItem[], preambles: string[], options: { historyOwed: boolean }): Promise<void>;
     deleteRecord(chatId: string): Promise<void>;
     /* Gives the fork what the original keeps beside its record (plans, bookmarks, visuals, the images its agent attached); `deleteRecord` takes it back. */
     copySidecars(fromChatId: string, toChatId: string, kept: ForkKept): Promise<void>;
@@ -468,7 +468,8 @@ export async function forkChat(deps: ChatForkDeps, payload: ChatForkPayload, ope
     const items: ChatItem[] = [...copied, note];
     undo.push(() => deps.deleteRecord(forkId));
     await undo.guard(async () => {
-        await deps.writeRecord(forkId, forkInfo, items, [notes.preamble]);
+        // A handoff hands the new CLI the conversation as text, so the fork has nothing to compact until it went out.
+        await deps.writeRecord(forkId, forkInfo, items, [notes.preamble], { historyOwed: handoff });
         const copiedIds = new Set(copied.map((item) => item.id));
         await deps.copySidecars(payload.chatId, forkId, { item: (itemId) => copiedIds.has(itemId), visual: visualKept(copied, turn) });
     });
@@ -889,7 +890,7 @@ export function chatForkDeps(wiring: {
             }
             await wiring.checkpoints.restore(cwd, tree);
         },
-        writeRecord: (chatId, info, items, preambles) => wiring.chats.core.writeRecord(chatId, info, items, preambles),
+        writeRecord: (chatId, info, items, preambles, options) => wiring.chats.core.writeRecord(chatId, info, items, preambles, options),
         deleteRecord: async (chatId) => {
             await wiring.chats.core.deleteRecord(chatId);
         },

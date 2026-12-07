@@ -12180,6 +12180,9 @@
                     "number",
                     "null"
                   ]
+                },
+                "stopped": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -13958,6 +13961,9 @@
                     "number",
                     "null"
                   ]
+                },
+                "stopped": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -15730,6 +15736,9 @@
                             "number",
                             "null"
                           ]
+                        },
+                        "stopped": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -19279,6 +19288,9 @@
                               "number",
                               "null"
                             ]
+                          },
+                          "stopped": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -21588,6 +21600,9 @@
                     "number",
                     "null"
                   ]
+                },
+                "stopped": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -26947,6 +26962,9 @@
                     "number",
                     "null"
                   ]
+                },
+                "stopped": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -30972,6 +30990,9 @@
                     "number",
                     "null"
                   ]
+                },
+                "stopped": {
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -83215,6 +83236,9 @@
                           "number",
                           "null"
                         ]
+                      },
+                      "stopped": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -86764,6 +86788,9 @@
                             "number",
                             "null"
                           ]
+                        },
+                        "stopped": {
+                          "type": "boolean"
                         }
                       },
                       "required": [

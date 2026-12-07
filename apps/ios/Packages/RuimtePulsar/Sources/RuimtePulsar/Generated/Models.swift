@@ -4914,8 +4914,9 @@ public struct ChatThinkingItem: Codable, Sendable, Equatable {
     public let `text`: String
     public let `streaming`: Bool
     public let `endedAt`: Double?
+    public let `stopped`: Bool?
 
-    public init(`id`: String, `createdAt`: Double, `turnId`: String?, `kind`: String = "thinking", `text`: String, `streaming`: Bool, `endedAt`: Double?) {
+    public init(`id`: String, `createdAt`: Double, `turnId`: String?, `kind`: String = "thinking", `text`: String, `streaming`: Bool, `endedAt`: Double?, `stopped`: Bool? = nil) {
         self.`id` = `id`
         self.`createdAt` = `createdAt`
         self.`turnId` = `turnId`
@@ -4923,6 +4924,7 @@ public struct ChatThinkingItem: Codable, Sendable, Equatable {
         self.`text` = `text`
         self.`streaming` = `streaming`
         self.`endedAt` = `endedAt`
+        self.`stopped` = `stopped`
     }
 
     public init(from decoder: Decoder) throws {
@@ -4934,6 +4936,7 @@ public struct ChatThinkingItem: Codable, Sendable, Equatable {
         `text` = try container.decode(String.self, forKey: .`text`)
         `streaming` = try container.decode(Bool.self, forKey: .`streaming`)
         `endedAt` = try container.decode(Double?.self, forKey: .`endedAt`)
+        `stopped` = try container.decodeIfPresent(Bool.self, forKey: .`stopped`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -4945,6 +4948,7 @@ public struct ChatThinkingItem: Codable, Sendable, Equatable {
         try container.encode(`text`, forKey: .`text`)
         try container.encode(`streaming`, forKey: .`streaming`)
         try container.encode(`endedAt`, forKey: .`endedAt`)
+        try container.encodeIfPresent(`stopped`, forKey: .`stopped`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -4955,6 +4959,7 @@ public struct ChatThinkingItem: Codable, Sendable, Equatable {
         case `text` = "text"
         case `streaming` = "streaming"
         case `endedAt` = "endedAt"
+        case `stopped` = "stopped"
     }
 }
 
