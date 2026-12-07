@@ -293,8 +293,16 @@ export function createCanvasNodesSlice(
                 const folded: CanvasNode = group.collapsed
                     ? { ...group, collapsed: undefined, h: group.expandedHeight ?? group.h, expandedHeight: undefined }
                     : { ...group, collapsed: true, expandedHeight: group.h, h: COLLAPSED_NODE_PX };
+                // Opened, it comes to the front, so a neighbor later in the order and that neighbor's pet do not lie over what it shows.
+                const order = folded.collapsed ? s.order : [...s.order.filter((entry) => entry !== id), id];
                 // A folded body is out of reach, so it gives up the keyboard.
-                set({ nodes: { ...s.nodes, [id]: folded }, bodyFocusId: folded.collapsed && s.bodyFocusId === id ? null : s.bodyFocusId, ...remember(s) });
+                set({
+                    nodes: { ...s.nodes, [id]: folded },
+                    order,
+                    bodyFocusId: folded.collapsed && s.bodyFocusId === id ? null : s.bodyFocusId,
+                    ...remember(s)
+                });
+
                 return;
             }
             // What it holds stays as it is either way, so opening it over other nodes never takes them in.

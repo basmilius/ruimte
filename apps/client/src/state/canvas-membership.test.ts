@@ -178,6 +178,18 @@ describe('what grouping, adding and resizing do to the groups', () => {
 });
 
 describe('folding, hiding and deleting', () => {
+    test('opening a folded node brings it to the front, and folding one leaves the order alone', () => {
+        const store = storeWith(node('above', 0, 0), node('middle', 0, 140), node('below', 0, 280));
+
+        store.getState().toggleCollapse('middle');
+
+        expect(store.getState().order).toEqual(['above', 'middle', 'below']);
+
+        store.getState().toggleCollapse('middle');
+
+        expect(store.getState().order).toEqual(['above', 'below', 'middle']);
+    });
+
     test('opening and closing a group again leaves the nodes below its bar outside it', () => {
         const store = storeWith(group('frame', 0, 0, 800, 600), node('inside', 40, 80));
         store.getState().toggleCollapse('frame');
