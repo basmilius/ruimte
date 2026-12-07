@@ -1,7 +1,7 @@
 import { networkInterfaces, type NetworkInterfaceInfo } from 'node:os';
 
-// The bridges of containers, virtual machines and Internet Sharing; nothing elsewhere on the network reaches those.
-const VIRTUAL_INTERFACE = /^(docker|br-|veth|virbr|vmnet|vboxnet|cni|flannel|lxc|lxd|podman|bridge)/;
+// The bridges of containers, virtual machines and Internet Sharing, and the service and tunnel addresses of a Kubernetes node; nothing elsewhere on the network reaches those.
+const VIRTUAL_INTERFACE = /^(docker|br-|veth|virbr|vmnet|vboxnet|cni|flannel|lxc|lxd|podman|bridge|kube-ipvs|tunl|cali)/;
 
 // More than a machine has interfaces worth trying; a client tries every one at once.
 const MAX_ADDRESSES = 16;
