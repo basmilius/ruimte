@@ -38,6 +38,7 @@ import {
     pickWorkflow,
     pruneWorkflowBeside,
     setWorkflowAgentTrail,
+    setWorkflowColumnEnd,
     useWorkflowBeside
 } from '@/chat/workflow/workflow-beside-state';
 import { AGENT_MIN, storedAgentSize } from '@/chat/workflow/workflow-size';
@@ -291,7 +292,25 @@ export function WorkflowBeside({ id, z }: { id: string; z: number }) {
         };
     });
 
-    return <DerivedSet owner={id} z={z} cards={cards} lineDown={HEADER_MIDDLE} {...(accent === undefined ? {} : { stroke: accentShades(accent).line })} />;
+    const columnEnd = Math.max(...layout.filter((card) => card.kind !== 'agent').map((card) => card.rect.y + card.rect.h));
+
+    return (
+        <>
+            <ColumnEnd besideKey={key} end={columnEnd} />
+            <DerivedSet owner={id} z={z} cards={cards} lineDown={HEADER_MIDDLE} {...(accent === undefined ? {} : { stroke: accentShades(accent).line })} />
+        </>
+    );
+}
+
+/* Tells the other cards beside the node where the workflow's column ends, for as long as it is drawn. */
+function ColumnEnd({ besideKey: key, end }: { besideKey: string; end: number }) {
+    useEffect(() => {
+        setWorkflowColumnEnd(key, end);
+    }, [key, end]);
+
+    useEffect(() => () => setWorkflowColumnEnd(key, null), [key]);
+
+    return null;
 }
 
 /* The agent as the newest report has it, so its card follows the agent while the line it was picked from moves on. */

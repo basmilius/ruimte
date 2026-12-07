@@ -339,6 +339,12 @@
         "install": "Installeren",
         "continueElsewhere": "Doorgaan met een andere provider"
     },
+    "backgroundBeside": {
+        "show": "Op het canvas tonen",
+        "hide": "Van het canvas halen",
+        "close": "Sluiten",
+        "ended": "Gestopt"
+    },
     "workflowBeside": {
         "summary": "Workflow",
         "done": "Klaar · {{time}}",

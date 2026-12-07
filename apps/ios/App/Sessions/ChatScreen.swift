@@ -17,6 +17,7 @@ struct ChatScreen: View {
     @State private var renameText = ""
     @State private var endingAgents: EndingAgents?
     @State private var activityFailure: ChatActivityFailure?
+    @State private var backgroundOutput: ChatBackgroundRoute?
     @State private var prompts = ChatPromptState()
     @State private var promptFeed: ChatPromptFeed
     @State private var viewportHeight: CGFloat = 700
@@ -257,6 +258,9 @@ struct ChatScreen: View {
             if let plans = machineSession?.plans {
                 PlanSheet(store: plans, chatID: model.chatID, chatTitle: title, model: model)
             }
+        }
+        .mobileSheet(item: $backgroundOutput) { route in
+            ChatBackgroundOutputSheet(model: model, task: route.task)
         }
         .navigationDestination(item: $subagentList) { _ in
             SubagentListPage(model: model, tasks: machineSession?.tasks, session: machineSession)
@@ -634,7 +638,8 @@ struct ChatScreen: View {
                     ChatActivityChips(
                         model: model, tasks: machineSession?.tasks,
                         openList: { subagentList = SubagentListRoute(chatID: model.chatID) },
-                        failure: $activityFailure
+                        failure: $activityFailure,
+                        opened: $backgroundOutput
                     )
                     ChatComposerAccessory(model: model, focused: $composerFocused, availableHeight: viewportHeight)
                 }

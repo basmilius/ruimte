@@ -44,6 +44,7 @@ public enum WireRequest: String, CaseIterable, Sendable {
     case `chatAnswer` = "chat.answer"
     case `chatApprove` = "chat.approve"
     case `chatAttach` = "chat.attach"
+    case `chatBackgroundOutput` = "chat.backgroundOutput"
     case `chatCancel` = "chat.cancel"
     case `chatClear` = "chat.clear"
     case `chatCompact` = "chat.compact"

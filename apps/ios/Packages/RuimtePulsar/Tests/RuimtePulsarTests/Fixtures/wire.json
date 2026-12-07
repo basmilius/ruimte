@@ -136,6 +136,7 @@
     "chat.answer",
     "chat.approve",
     "chat.attach",
+    "chat.backgroundOutput",
     "chat.cancel",
     "chat.clear",
     "chat.compact",

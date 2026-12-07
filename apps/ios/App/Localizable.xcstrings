@@ -10663,6 +10663,47 @@
         }
       }
     },
+    "Copy command" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commando kopiëren"
+          }
+        }
+      }
+    },
+    "Showing the last %@ of %@" : {
+      "comment" : "Both are sizes, of the part shown and of the whole output",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De laatste %1$@ van %2$@"
+          }
+        }
+      }
+    },
+    "No output yet" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nog geen uitvoer"
+          }
+        }
+      }
+    },
+    "Ended" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gestopt"
+          }
+        }
+      }
+    },
     "Copy hash" : {
       "localizations" : {
         "nl" : {

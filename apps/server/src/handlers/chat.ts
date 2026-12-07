@@ -78,7 +78,7 @@ function registerRequests(dispatcher: Dispatcher, { manager, providers, beforeKi
         ...shared
     } = chatHandlers(manager, providers);
     const unlessBound =
-        <T extends 'chat.create' | 'chat.attach' | 'chat.toolOutput'>(handler: AgentHandler<T>): AgentHandler<T> =>
+        <T extends 'chat.create' | 'chat.attach' | 'chat.toolOutput' | 'chat.backgroundOutput'>(handler: AgentHandler<T>): AgentHandler<T> =>
         (payload, clientId) => {
             refuseBoundNode(machineOf, payload.chatId);
             return handler(payload, clientId);
@@ -96,7 +96,8 @@ function registerRequests(dispatcher: Dispatcher, { manager, providers, beforeKi
         ...shared,
         'chat.create': unlessBound(unlessStarting(shared['chat.create'], () => true)),
         'chat.attach': unlessBound(unlessStarting(shared['chat.attach'], (payload) => payload.create !== undefined)),
-        'chat.toolOutput': unlessBound(shared['chat.toolOutput'])
+        'chat.toolOutput': unlessBound(shared['chat.toolOutput']),
+        'chat.backgroundOutput': unlessBound(shared['chat.backgroundOutput'])
     });
 
     dispatcher.register('chat.stopSubagent', async (payload) => {

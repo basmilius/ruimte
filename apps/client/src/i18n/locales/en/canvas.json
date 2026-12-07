@@ -339,6 +339,12 @@
         "install": "Install",
         "continueElsewhere": "Continue with another provider"
     },
+    "backgroundBeside": {
+        "show": "Show on canvas",
+        "hide": "Remove from canvas",
+        "close": "Close",
+        "ended": "Ended"
+    },
     "workflowBeside": {
         "summary": "Workflow",
         "done": "Done · {{time}}",

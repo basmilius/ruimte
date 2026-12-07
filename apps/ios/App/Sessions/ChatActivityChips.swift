@@ -98,6 +98,8 @@ struct ChatActivityChips: View {
     let openList: () -> Void
     /// Asked by the screen, like the queue: the chips sit in the composer's own hosting controller.
     @Binding var failure: ChatActivityFailure?
+    /// A background command whose output a person opened, which the screen shows in a sheet.
+    @Binding var opened: ChatBackgroundRoute?
 
     var body: some View {
         let subagents = model.activitySubagents
@@ -229,7 +231,10 @@ struct ChatActivityChips: View {
         }
     }
 
+    /// A command or monitor opens its output on a machine that reads it, where the sheet has the stop; elsewhere, and
+    /// for a wakeup, the row stops it.
     @ViewBuilder private func backgroundRows(_ tasks: [ChatInfoBackgroundItem]) -> some View {
+        let reads = ChatBackgroundOutput.offered(model.client)
         Section(ChatBackground.label(tasks)) {
             ForEach(tasks, id: \.id) { task in
                 let command = task.command ?? ""
@@ -240,14 +245,15 @@ struct ChatActivityChips: View {
                     !description.isEmpty && !command.isEmpty ? command : nil,
                     ChatBackground.time(id: task.id, startedAt: task.startedAt, now: .now),
                 ].compactMap { $0 }.joined(separator: " · ")
+                let opens = reads && ChatBackground.wakesAt(task.id) == nil
                 Button {
-                    stop(task)
+                    if opens { opened = ChatBackgroundRoute(task: task) } else { stop(task) }
                 } label: {
                     Label {
-                        Text("Stop \(title)")
+                        Text(opens ? title : String(localized: "Stop \(title)"))
                         if !detail.isEmpty { Text(detail) }
                     } icon: {
-                        // The row's kind, as the desktop's rows show it; the title says the tap stops it.
+                        // The row's kind, as the desktop's rows show it; a title with Stop says the tap stops it.
                         Image(
                             lucide: ChatBackground.icon(
                                 shell: task.kind == .shell, wakeupsOnly: ChatBackground.wakesAt(task.id) != nil),

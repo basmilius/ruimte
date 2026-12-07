@@ -22751,6 +22751,51 @@
       }
     }
   },
+  "request.chat.backgroundOutput.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "chatId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "taskId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 256
+      }
+    },
+    "required": [
+      "chatId",
+      "taskId"
+    ]
+  },
+  "request.chat.backgroundOutput.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "output": {
+        "type": "string"
+      },
+      "size": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "truncated": {
+        "type": "boolean"
+      },
+      "ended": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "output",
+      "size",
+      "truncated",
+      "ended"
+    ]
+  },
   "request.chat.cancel.payload": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",

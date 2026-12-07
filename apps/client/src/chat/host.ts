@@ -16,7 +16,7 @@ import { openLogin } from '@/chat/login';
 import { useMachinePlatform } from '@/chat/machine-platform';
 import { openForkDialog } from '@/chat/open-fork';
 import { RUIMTE_COMMAND_LOOKS, RUIMTE_TOOL_LOOKS } from '@/chat/ruimte-command-look';
-import { readToolOutput } from '@/chat/tool-output';
+import { readBackgroundOutput, readToolOutput } from '@/chat/tool-output';
 import { gitStatusConcernsChat } from '@/chat/ui-refresh';
 import { useMapSource } from '@/chat/use-map-source';
 import { visualHostFor } from '@/chat/visuals';
@@ -77,6 +77,7 @@ const PERSON_CHAT_ACTIONS: ChatActions = {
     turnDiff: async (chatId, turnId) => (await perform('chat.turnDiff', { chatId, turnId })).diff,
     // Only the thread reads this, so it asks the chat's machine directly rather than through the registry.
     toolOutput: (chatId, itemId) => readToolOutput(transportFor(endpointOfNodeId(chatId)), chatId, itemId),
+    backgroundOutput: (chatId, taskId) => readBackgroundOutput(transportFor(endpointOfNodeId(chatId)), chatId, taskId),
     stopSubagent: async (chatId, toolUseId) => {
         await perform('chat.stopSubagent', { chatId, toolUseId });
     },
