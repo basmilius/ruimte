@@ -3,12 +3,14 @@ import RuimtePulsar
 import RuimteTransport
 
 /// The cards in which an agent asks a person what only a person decides: a chat in Chats that would become a
-/// project, a change to a hostname of the machine's tunnel, and a secret. The machine tells every connection the whole
-/// list of each whenever it changes, so one read per connection is enough once it succeeds.
+/// project, a change to a hostname of the machine's tunnel, a merge that runs the repository's hooks, and a secret.
+/// The machine tells every connection the whole list of each whenever it changes, so one read per connection is
+/// enough once it succeeds.
 @MainActor @Observable
 final class ProposalStore {
     private(set) var projects: [ProjectProposal] = []
     private(set) var tunnels: [TunnelProposal] = []
+    private(set) var merges: [MergeProposal] = []
     /// The cards carry no value: a typed secret lives only in its card's view until it is sent.
     private(set) var secrets: [SecretRequest] = []
     /// The lists whose last read failed. With the link up nothing reads them again until a chat shows its cards.
@@ -19,6 +21,7 @@ final class ProposalStore {
         events: [
             .apply(.chatProposals, as: ProjectProposals.self) { [weak self] in self?.setProjects($0.proposals) },
             .apply(.tunnelProposals, as: TunnelProposals.self) { [weak self] in self?.setTunnels($0) },
+            .apply(.gitMergeProposals, as: MergeProposals.self) { [weak self] in self?.setMerges($0) },
             .apply(.secretRequests, as: SecretRequests.self) { [weak self] in self?.setSecrets($0) },
         ],
         read: { [weak self] in await self?.read() })
@@ -31,6 +34,7 @@ final class ProposalStore {
         live.stop()
         projects = []
         tunnels = []
+        merges = []
         secrets = []
         unread = []
     }
@@ -43,6 +47,9 @@ final class ProposalStore {
         }
         if unread.contains(.tunnelProposals), let result = await read(.tunnelProposals, as: TunnelProposals.self) {
             setTunnels(result)
+        }
+        if unread.contains(.gitMergeProposals), let result = await read(.gitMergeProposals, as: MergeProposals.self) {
+            setMerges(result)
         }
         if unread.contains(.secretRequests), let result = await read(.secretRequests, as: SecretRequests.self) {
             setSecrets(result)
@@ -58,7 +65,8 @@ final class ProposalStore {
     func cards(for chatID: String) -> [ChatProposal] {
         let project = projects.filter { $0.chatId == chatID }.map(ChatProposal.project)
         let tunnel = tunnels.filter { $0.chatId == chatID }.compactMap(ChatProposal.init(tunnel:))
-        return (project + tunnel).sorted { $0.createdAt < $1.createdAt }
+        let merge = merges.filter { $0.chatId == chatID }.compactMap(ChatProposal.init(merge:))
+        return (project + tunnel + merge).sorted { $0.createdAt < $1.createdAt }
     }
 
     func setProjects(_ list: [ProjectProposal]) {
@@ -71,6 +79,13 @@ final class ProposalStore {
         unread.remove(.tunnelProposals)
         let next = (list.proposals.arrayValue ?? []).compactMap { try? $0.decoded(as: TunnelProposal.self) }
         if next != tunnels { tunnels = next }
+    }
+
+    /// A card this app cannot read stays out alone, as a tunnel card does.
+    func setMerges(_ list: MergeProposals) {
+        unread.remove(.gitMergeProposals)
+        let next = (list.proposals.arrayValue ?? []).compactMap { try? $0.decoded(as: MergeProposal.self) }
+        if next != merges { merges = next }
     }
 
     /// A card this app cannot read stays out alone, as a tunnel card does.
@@ -91,6 +106,11 @@ final class ProposalStore {
             let result = await read(.tunnelProposals, as: TunnelProposals.self)
         {
             setTunnels(result)
+        }
+        if machine?.answers(.gitMergeProposals) == true,
+            let result = await read(.gitMergeProposals, as: MergeProposals.self)
+        {
+            setMerges(result)
         }
         if machine?.answers(.secretRequests) == true,
             let result = await read(.secretRequests, as: SecretRequests.self)

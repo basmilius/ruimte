@@ -26865,6 +26865,106 @@
         }
       }
     },
+    "Merge %@ into %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ mergen in %2$@"
+          }
+        }
+      }
+    },
+    "Squash %@ into %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ squashen in %2$@"
+          }
+        }
+      }
+    },
+    "Rebase %@ onto %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ rebasen op %2$@"
+          }
+        }
+      }
+    },
+    "This merge runs %lld hooks from the repository:" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "This merge runs a hook from the repository:"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "This merge runs %lld hooks from the repository:"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Deze merge draait een hook uit de repository:"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Deze merge draait %lld hooks uit de repository:"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Set in git config, runs on %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ingesteld in git config, draait bij %@"
+          }
+        }
+      }
+    },
+    "A hook changed since the agent asked. Decline this and ask again." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een hook is veranderd sinds de agent het vroeg. Weiger dit en vraag het opnieuw."
+          }
+        }
+      }
+    },
+    "Hooks run as you, with access to everything you can reach on this machine." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hooks draaien als jij, met toegang tot alles wat jij op deze machine kunt bereiken."
+          }
+        }
+      }
+    },
     "Anyone with the address reaches this dev server." : {
       "localizations" : {
         "nl" : {
