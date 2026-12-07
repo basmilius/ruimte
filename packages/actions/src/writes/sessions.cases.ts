@@ -25,6 +25,11 @@ export const cases: WriteCases = {
         input: { chatId: 'chat-1', messageId: 'message-1' },
         refused: { 'an empty message': { chatId: 'chat-1', messageId: '' } }
     },
+    'chat.editQueued': {
+        actors: ['person'],
+        input: { chatId: 'chat-1', messageId: 'message-1', text: 'Changed', mentions: ['notes.md'] },
+        refused: { 'no text field': { chatId: 'chat-1', messageId: 'message-1' } }
+    },
     'chat.sendNow': {
         actors: ['person', 'voice'],
         input: { chatId: 'chat-1', messageId: 'message-1' },

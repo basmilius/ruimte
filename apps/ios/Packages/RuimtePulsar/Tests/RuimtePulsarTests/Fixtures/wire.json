@@ -145,6 +145,7 @@
     "chat.create",
     "chat.detach",
     "chat.dismiss",
+    "chat.editQueued",
     "chat.external",
     "chat.fork",
     "chat.forkInfo",

@@ -6,9 +6,11 @@ import {
     TerminalPrepareSourceSchema,
     TerminalPreparePreviewResultSchema,
     TerminalPrepareResultSchema,
+    ChatAttachmentUploadsSchema,
     ChatBackgroundTaskSchema,
     ChatCheckpointDiffSchema,
     ChatExternalResultSchema,
+    ChatQueuedMessageSchema,
     ChatSearchResultSchema,
     ChatSubagentStatusSchema
 } from '@ruimte/contracts';
@@ -130,6 +132,24 @@ export const SESSIONS_ACTIONS = {
         actors: PERSON_AND_VOICE,
         input: queuedMessage,
         output: queuedMessageOutput
+    },
+    'chat.editQueued': {
+        title: 'Edit a queued message',
+        description: 'Writes a message that waits in the queue of an AI Chat anew, where it stands, so it keeps its place.',
+        effect: 'external',
+        domain: 'sessions',
+        actors: PERSON,
+        input: queuedMessage.extend({
+            // Not trimmed here: the composer saves what was typed, and a message of attachments alone has no text.
+            text: z.string(),
+            mentions: z.array(z.string().min(1)).max(64).optional().describe('Paths picked with @'),
+            skills: z.array(z.string().min(1)).max(16).optional().describe('Skills picked with $'),
+            chats: z.array(z.string().min(1)).max(16).optional().describe('Chats of this project picked with #'),
+            attachments: ChatAttachmentUploadsSchema.optional().describe('Files the message holds'),
+            references: z.array(z.string().min(1)).max(16).optional().describe('Views and nodes of this project picked with #')
+        }),
+        // Null once the message went out before it could be written anew.
+        output: chatNamed.extend({ messageId: z.string(), message: ChatQueuedMessageSchema.nullable() })
     },
     'chat.sendNow': {
         title: 'Send a queued message now',

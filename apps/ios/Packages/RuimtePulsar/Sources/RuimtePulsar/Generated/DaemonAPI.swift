@@ -53,6 +53,7 @@ public enum WireRequest: String, CaseIterable, Sendable {
     case `chatCreate` = "chat.create"
     case `chatDetach` = "chat.detach"
     case `chatDismiss` = "chat.dismiss"
+    case `chatEditQueued` = "chat.editQueued"
     case `chatExternal` = "chat.external"
     case `chatFork` = "chat.fork"
     case `chatForkInfo` = "chat.forkInfo"
