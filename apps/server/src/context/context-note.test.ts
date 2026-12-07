@@ -48,6 +48,12 @@ describe('contextHint', () => {
 });
 
 describe('toolsNote', () => {
+    test('tells an agent that can open agents to give a follow-up with task_new on the same node', () => {
+        expect(TOOLS_NOTE).toContain("`task_new` on that agent's node");
+        expect(toolsNote({ depth: 0, standalone: true })).toContain("`task_new` on that agent's node");
+        expect(toolsNote({ depth: 2 })).not.toContain('task_new');
+    });
+
     test('the complete agent note contains a closed and compilable UI example', () => {
         // This checks the example syntax; CPU scheduling must not consume its compiler time budget.
         const blocks = compileUi(VISUAL_NOTE, { id: 'agent-note-example', final: true, fenceLanguage: RUIMTE_UI_FENCE, now: () => 0 });
@@ -89,8 +95,8 @@ describe('toolsNote', () => {
 
     test('the note without UI blocks stays within its budget, since it rides along with every agent Ruimte starts', () => {
         const everything = { computer: true, device: true, databases: true, reach: true };
-        expect(toolsNote({ depth: 0, ...everything }).length).toBeLessThanOrEqual(2550);
-        expect(toolsNote({ depth: 0, standalone: true, ...everything }).length).toBeLessThanOrEqual(2650);
+        expect(toolsNote({ depth: 0, ...everything }).length).toBeLessThanOrEqual(2600);
+        expect(toolsNote({ depth: 0, standalone: true, ...everything }).length).toBeLessThanOrEqual(2725);
     });
 
     test('sends a question the turn waits on to the question tool, never to Choices, and names no tool', () => {

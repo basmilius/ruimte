@@ -3261,7 +3261,7 @@
         },
         {
             "name": "task_new",
-            "description": "Gives a task to a running agent you opened; its result wakes you.",
+            "description": "Gives another task to a chat agent you opened, once its last one settled; it runs in the same chat and its result wakes you.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

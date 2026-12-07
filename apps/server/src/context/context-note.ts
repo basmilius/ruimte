@@ -39,6 +39,9 @@ const CANVAS_NODE_NOTE = `You work in a node on a canvas. \`context_list\` lists
 /* The brake below reads as "use your own means" exactly when the person asked for a second agent. */
 const NOT_A_SUBAGENT = 'An agent the person asks for is one of these, never a subagent of your own.';
 
+/* Without it an agent opens a fresh agent for a follow-up, which has none of the first one's context. */
+const FOLLOW_UP_NOTE = "For a follow-up, `task_new` on that agent's node keeps its chat and context.";
+
 const AGENT_PERMISSION_NOTE =
     'Leave `mode` out unless the person asks for another permission mode; a read-only or review assignment does not imply `supervised`.';
 
@@ -184,6 +187,7 @@ export function toolsNote({
             ...(depth < MAX_AGENT_DEPTH
                 ? [
                       `For an agent or model the person names, use \`agent_start\` with a \`task\` (cli: ${CLI_NAMES})${depth < MAX_TEAM_DEPTH ? ', or `agent_team` for several' : ''}. These agents stay hidden and their results return to this chat, so end your turn after delegating instead of polling.`,
+                      FOLLOW_UP_NOTE,
                       AGENT_PERMISSION_NOTE,
                       TAG_NOTE,
                       'Set `view` only when the person asks to place the agent on a canvas.'
@@ -200,7 +204,9 @@ export function toolsNote({
         PRODUCT_NOTE,
         standalone ? TERMINAL_VIEW_NOTE : CANVAS_NODE_NOTE,
         ...(opens === null ? [] : [opens, AGENT_PERMISSION_NOTE, ...(terminal ? [] : [TAG_NOTE])]),
-        ...(depth < MAX_AGENT_DEPTH && !standalone ? ['With a `task`, the result comes back as your next message, so end your turn instead of polling.'] : []),
+        ...(depth < MAX_AGENT_DEPTH && !standalone
+            ? ['With a `task`, the result comes back as your next message, so end your turn instead of polling.', FOLLOW_UP_NOTE]
+            : []),
         ...closing
     ].join(' ');
 }

@@ -12,8 +12,8 @@ const NEEDS_TARGET = 'task_new needs id, the agent to give the task to';
  */
 export function nextLine(team: boolean): string {
     return team
-        ? 'next\tEnd your turn now: the results arrive as your next message once every task settled. Do not poll task_list, call link_new or read the agents for them.'
-        : 'next\tEnd your turn once you gave every task you mean to give: the result arrives as your next message once this task settled. Do not poll task_list, call link_new or read the agent for it.';
+        ? 'next\tEnd your turn now: the results arrive as your next message once every task settled. Do not poll task_list, call link_new or read the agents for them. For more work later, task_new on the same node.'
+        : 'next\tEnd your turn once you gave every task you mean to give: the result arrives as your next message once this task settled. Do not poll task_list, call link_new or read the agent for it. For more work later, task_new on the same node.';
 }
 
 const taskList = defineActionTool('task', {
@@ -44,7 +44,7 @@ const taskList = defineActionTool('task', {
 const taskNew = defineActionTool('task', {
     name: 'task_new',
     action: 'task.create',
-    description: 'Gives a task to a running agent you opened; its result wakes you.',
+    description: 'Gives another task to a chat agent you opened, once its last one settled; it runs in the same chat and its result wakes you.',
     input: z.object({
         id: z.string({ error: NEEDS_TARGET }).min(1, NEEDS_TARGET),
         prompt: z.string({ error: 'prompt says what the task asks, as text' }).optional(),

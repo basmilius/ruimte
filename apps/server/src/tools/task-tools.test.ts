@@ -15,6 +15,11 @@ afterEach(async () => {
     await fx.dispose();
 });
 
+test('the line after a task is given names task_new for more work later', () => {
+    expect(nextLine(false)).toContain('task_new on the same node');
+    expect(nextLine(true)).toContain('task_new on the same node');
+});
+
 describe('task list', () => {
     // The chat view `chat-1` is a chat, the one kind of caller that can be woken with a result.
     const give = (input: Record<string, unknown>) => fx.invoke('agent_start', { cli: 'claude', view: 'main', ...input }, 'chat');
