@@ -25,7 +25,7 @@ The app follows the desktop wherever a phone can. These are the deliberate diffe
 
 ## Navigation on an iPhone
 
-Three tabs (Inbox, Projects, Machines) and Search in the search role are the root of one stack (`PhoneHome`, `PhoneRouter`). Every other page is pushed and covers the tab bar. Settings is a sheet from the avatar on each tab.
+Four tabs (Inbox, Projects, Routines, Machines) and Search in the search role are the root of one stack (`PhoneHome`, `PhoneRouter`). Every other page is pushed and covers the tab bar. Settings is a sheet from the avatar on each tab.
 
 Every pushed page carries the same amber button while something waits elsewhere (`NeedsYouToolbarItem`). It opens Needs you, where a person answers without leaving the page; it closes once the last request is answered. A notification about a request lands where the person was, with Needs you over it.
 
@@ -33,9 +33,9 @@ Pages share one row system (`PageRows.swift`): a compact row of 44 points, a sta
 
 The Inbox reads each machine's open projects with `project.sidebar`, again on `project.changed`, `project.summary`, `project.listChanged` (`project.watch`) and `session.list-changed`, and every 15 seconds while it shows on a machine from before `project.watch`. `NowBoard` groups them into Needs you, Working, Finished, Coming up and Snoozed. A needs-you card answers the chat's oldest request in place; `request-not-found` counts as answered.
 
-Routines have no tab. The next ones stand under Coming up, and All routines opens `ScheduledPage`, which lists every machine's routines with `routine.list`, again on `routine.changed` (`routine.watch`, renewed after every reconnect). Making, changing and approving a routine happen on the machine.
+The Routines tab shows each run as a row under the day it falls on, its state in the color of its glyph alone; a project's Routines pill opens the same page for that project, and the next runs stand under Coming up in the Inbox. `ScheduledPage` lists every machine's routines with `routine.list`, again on `routine.changed` (`routine.watch`, renewed after every reconnect). Making, changing and approving a routine happen on the machine.
 
-Projects lists each machine's open projects. A project unfolds into the views that move, so an active chat is one tap away; All views opens the project. A project's page has pills for Files, Git, Launches and Output, and ⋯ for Processes, Usage, Routines and Project settings, all pushed. Files and Git show one folder per page, folders first, with a path back to every folder above (`FilesTrail`); a chain of folders with one child each is one row in Git.
+Projects lists each machine's open projects, each with the views that work, wait on you or just finished under it, so an active chat is one tap away; a tap on the project opens it. A project's page has pills for Files, Git, Launches, Routines and Output, and ⋯ for Processes, Usage and Project settings, all pushed. Files and Git show one folder per page, folders first, with a path back to every folder above (`FilesTrail`); a chain of folders with one child each is one row in Git.
 
 File icons are the desktop's: Seti's glyphs, mapping and hues from `@adecore/ui`, written to `FileIconSet.swift` by `Scripts/generate-file-icons.ts` and held to the desktop's `fileIconFor` by `Tests/Fixtures/file-icons.json`. A provider's mark always wears its account's color (`ProviderMark`).
 
