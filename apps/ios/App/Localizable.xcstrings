@@ -27196,6 +27196,16 @@
         }
       }
     },
+    "Automatic · %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatisch · %@"
+          }
+        }
+      }
+    },
     "Built in" : {
       "localizations" : {
         "nl" : {
@@ -27726,12 +27736,32 @@
         }
       }
     },
+    "resets %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "reset %@"
+          }
+        }
+      }
+    },
     "Search projects on every machine" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Projecten zoeken op elke machine"
+          }
+        }
+      }
+    },
+    "Session" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sessie"
           }
         }
       }
@@ -27932,6 +27962,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gebruikslimieten"
+          }
+        }
+      }
+    },
+    "Weekly" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wekelijks"
           }
         }
       }

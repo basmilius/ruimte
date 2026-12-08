@@ -168,13 +168,13 @@ struct NowNewChatSheet: View {
                 NavigationLink {
                     NewChatAgentPage(model: model, project: model.projectDocument, connected: session?.connected)
                 } label: {
-                    PageRow(title: String(localized: "Agent")) {
+                    PageRow(title: String(localized: "Chat with")) {
                         EmptyView()
                     } trailing: {
                         HStack(spacing: 6) {
-                            if let provider = model.provider {
+                            if let provider = model.provider, let catalog = model.catalog {
                                 ProviderMark(provider: provider, accountColor: accountColor, size: 16)
-                                Text(verbatim: AgentDirectory.shared.name(provider))
+                                Text(verbatim: accountName(catalog, provider: provider))
                             }
                             PageChevron()
                         }
@@ -182,16 +182,6 @@ struct NowNewChatSheet: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("now.newChat.agent")
-                if let provider = model.provider, let catalog = model.catalog {
-                    NavigationLink {
-                        NewChatAgentPage(model: model, project: model.projectDocument, connected: session?.connected)
-                    } label: {
-                        PageRow(title: String(localized: "Account")) {
-                            PageValue(value: accountName(catalog, provider: provider))
-                        }
-                    }
-                    .buttonStyle(.plain)
-                }
                 PageNote(
                     text: model.projectID == nil
                         ? String(localized: "A chat in Chats works outside any project.")
@@ -255,7 +245,9 @@ struct NowNewChatSheet: View {
     }
 
     private func accountName(_ catalog: NewChatModel, provider: String) -> String {
-        guard let chosen = catalog.choices[provider] else { return String(localized: "Automatic") }
+        guard let chosen = catalog.choices[provider] else {
+            return String(localized: "Automatic · \(AgentDirectory.shared.name(provider))")
+        }
         let entry = catalog.accounts?.accounts(of: provider).first { $0.id == chosen }
         return entry?.name(provider: AgentDirectory.shared.name(provider)) ?? chosen
     }
@@ -274,60 +266,85 @@ struct NowNewChatSheet: View {
     }
 }
 
-/// The agent a new chat talks to, each in the color of its account, and below it the accounts of the chosen one.
+/// Who a new chat talks to, as accounts: Automatic first, then every account of every agent, its name the title, the
+/// provider's mark in its color before it and the provider with its plan under it. An agent without accounts stands
+/// as itself.
 struct NewChatAgentPage: View {
     @Bindable var model: NowNewChatModel
     let project: JSONValue?
     let connected: Bool?
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         PageList {
-            if let agents = model.catalog?.agents {
+            if let agents = model.catalog?.agents, let catalog = model.catalog {
                 if agents.isEmpty {
                     PageNote(
                         text: String(
                             localized: "Install a CLI or add an account in Ruimte on the machine itself, under Agents.")
                     )
                 }
+                if let provider = model.provider ?? agents.first?.kind {
+                    choice(
+                        title: String(localized: "Automatic"), subtitle: AgentDirectory.shared.name(provider),
+                        provider: provider, color: nil, picked: catalog.choices[provider] == nil, refusal: nil
+                    ) {
+                        catalog.choose(nil, provider: provider)
+                    }
+                }
                 ForEach(agents, id: \.kind) { agent in
-                    let kind = agent.kind
-                    Button {
-                        model.provider = kind
-                    } label: {
-                        PageRow(title: agent.name, subtitle: accounts(of: kind)) {
-                            ProviderMark(provider: kind, accountColor: color(of: kind))
-                        } trailing: {
-                            if model.provider == kind {
-                                LucideIcon(name: "check", size: 16).foregroundStyle(MobileStyle.text)
-                            }
+                    let entries = catalog.accounts?.accounts(of: agent.kind) ?? []
+                    if entries.isEmpty {
+                        choice(
+                            title: agent.name, subtitle: nil, provider: agent.kind, color: nil,
+                            picked: false, refusal: nil
+                        ) {
+                            catalog.choose(nil, provider: agent.kind)
                         }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(model.provider == kind ? .isSelected : [])
+                    ForEach(entries) { entry in
+                        choice(
+                            title: entry.name(provider: agent.name), subtitle: subtitle(agent.name, entry, catalog),
+                            provider: agent.kind, color: entry.color,
+                            picked: model.provider == agent.kind && catalog.choices[agent.kind] == entry.id,
+                            refusal: catalog.unavailable(entry, project: project)
+                        ) {
+                            catalog.choose(entry.id, provider: agent.kind)
+                        }
+                    }
                 }
             } else if model.catalog?.problem == nil {
                 MobileLoadingRow(
                     connected == true
                         ? String(localized: "Looking for agents") : String(localized: "Connecting to your machine"))
             }
-            if let provider = model.provider, let catalog = model.catalog {
-                NewChatAccountPicker(model: catalog, provider: provider, project: project)
-                    .padding(.horizontal, PageMetrics.margin)
-            }
         }
-        .navigationTitle("Agent")
+        .navigationTitle(String(localized: "Chat with"))
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func accounts(of provider: String) -> String {
-        let entries = model.catalog?.accounts?.accounts(of: provider) ?? []
-        let name = AgentDirectory.shared.name(provider)
-        return entries.map { $0.name(provider: name) }.formatted(.list(type: .and))
+    private func subtitle(_ provider: String, _ entry: ProviderAccountEntry, _ catalog: NewChatModel) -> String {
+        let plan = ProviderAccountList.limitsEntry(catalog.limits, account: entry.id)?.plan?.capitalized
+        return [provider, plan].compactMap { $0 }.joined(separator: " · ")
     }
 
-    private func color(of provider: String) -> String? {
-        let entries = model.catalog?.accounts?.accounts(of: provider) ?? []
-        let chosen = model.catalog?.choices[provider]
-        return (entries.first { $0.id == chosen } ?? entries.first)?.color
+    private func choice(
+        title: String, subtitle: String?, provider: String, color: String?, picked: Bool, refusal: String?,
+        choose: @escaping () -> Void
+    ) -> some View {
+        Button {
+            model.provider = provider
+            choose()
+            dismiss()
+        } label: {
+            PageRow(title: title, subtitle: refusal ?? subtitle, muted: refusal != nil) {
+                ProviderMark(provider: provider, accountColor: color)
+            } trailing: {
+                if picked { LucideIcon(name: "check", size: 16).foregroundStyle(MobileStyle.text) }
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(refusal != nil)
+        .accessibilityAddTraits(picked ? .isSelected : [])
     }
 }
