@@ -1,0 +1,333 @@
+import SwiftUI
+
+/// The row system every page shares: a compact row of 44 points, a standard row of 60 for one with a second line,
+/// a margin of 20, and a card only for something a person answers.
+enum PageMetrics {
+    static let margin: CGFloat = 20
+    static let compactRow: CGFloat = 44
+    static let row: CGFloat = 60
+    /// Where the title of a row under another row starts, as the views under an unfolded project.
+    static let indent: CGFloat = 64
+    static let glyph: CGFloat = 20
+}
+
+/// A list of flat rows on the page's surface. Each row draws its own margin, so a swipe or a long press lifts the row
+/// from edge to edge.
+struct PageList<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        List {
+            content
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listSectionSeparator(.hidden)
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .environment(\.defaultMinListRowHeight, 0)
+        .modifier(MobilePageSurface())
+        .foregroundStyle(MobileStyle.text)
+    }
+}
+
+/// A row: a glyph, a title with an optional second line, and a trailing part. Compact without a second line,
+/// standard with one.
+struct PageRow<Leading: View, Trailing: View>: View {
+    let title: String
+    var subtitle: String?
+    var indented = false
+    var muted = false
+    var destructive = false
+    var picked = false
+    @ViewBuilder var leading: Leading
+    @ViewBuilder var trailing: Trailing
+    @ScaledMetric(relativeTo: .callout) private var compactHeight = PageMetrics.compactRow
+    @ScaledMetric(relativeTo: .callout) private var standardHeight = PageMetrics.row
+
+    var body: some View {
+        HStack(spacing: MobileSpacing.medium) {
+            leading
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: title)
+                    .font(.callout)
+                    .foregroundStyle(
+                        destructive ? MobileStyle.statusError : muted ? MobileStyle.muted : MobileStyle.text
+                    )
+                    .lineLimit(1)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(verbatim: subtitle).font(.footnote).foregroundStyle(MobileStyle.muted).lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            trailing
+                .font(.subheadline)
+                .foregroundStyle(MobileStyle.muted)
+        }
+        .padding(.leading, indented ? PageMetrics.indent : PageMetrics.margin)
+        .padding(.trailing, PageMetrics.margin)
+        .frame(minHeight: subtitle?.isEmpty == false ? standardHeight : compactHeight)
+        .background {
+            if picked {
+                RoundedRectangle(cornerRadius: 12).fill(MobileStyle.fill).padding(.horizontal, MobileSpacing.small)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+extension PageRow where Trailing == EmptyView {
+    init(
+        title: String, subtitle: String? = nil, indented: Bool = false, muted: Bool = false,
+        destructive: Bool = false, @ViewBuilder leading: () -> Leading
+    ) {
+        self.init(
+            title: title, subtitle: subtitle, indented: indented, muted: muted, destructive: destructive,
+            leading: leading, trailing: { EmptyView() })
+    }
+}
+
+extension PageRow where Leading == EmptyView {
+    init(title: String, subtitle: String? = nil, destructive: Bool = false, @ViewBuilder trailing: () -> Trailing) {
+        self.init(
+            title: title, subtitle: subtitle, destructive: destructive, leading: { EmptyView() }, trailing: trailing)
+    }
+}
+
+/// A Lucide glyph in the 20 point column a row's leading part stands in.
+struct PageGlyph: View {
+    let icon: String
+    var color: Color = MobileStyle.muted
+    @ScaledMetric(relativeTo: .callout) private var column = PageMetrics.glyph
+
+    var body: some View {
+        LucideIcon(name: icon, size: column * 0.9)
+            .foregroundStyle(color)
+            .frame(width: column)
+            .accessibilityHidden(true)
+    }
+}
+
+/// A section's title in small muted capitals of weight, with an optional value on the right.
+struct PageSection<Trailing: View>: View {
+    let title: String
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack {
+            if !title.isEmpty {
+                Text(verbatim: title).accessibilityAddTraits(.isHeader)
+            }
+            Spacer(minLength: MobileSpacing.small)
+            trailing
+        }
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(MobileStyle.muted)
+        .padding(.horizontal, PageMetrics.margin)
+        .padding(.top, 18)
+        .padding(.bottom, 6)
+    }
+}
+
+extension PageSection where Trailing == EmptyView {
+    init(_ title: String) {
+        self.init(title: title) { EmptyView() }
+    }
+}
+
+extension PageSection where Trailing == Text {
+    init(_ title: String, value: String) {
+        self.init(title: title) { Text(verbatim: value) }
+    }
+}
+
+/// The amber count of what waits, in a row or the sidebar.
+struct PageCount: View {
+    let count: Int
+
+    var body: some View {
+        Text(count, format: .number)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(MobileStyle.statusNeedsYou)
+            .padding(.horizontal, 7)
+            .frame(minWidth: 22, minHeight: 22)
+            .background(MobileStyle.statusNeedsYou.opacity(0.16), in: .capsule)
+    }
+}
+
+/// A muted value with a chevron, the trailing part of a row that opens a choice.
+struct PageValue: View {
+    let value: String
+    var chevron = true
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(verbatim: value).lineLimit(1)
+            if chevron {
+                PageChevron()
+            }
+        }
+    }
+}
+
+struct PageChevron: View {
+    var body: some View {
+        LucideIcon(name: "chevron-right", size: 16).foregroundStyle(MobileStyle.faint).accessibilityHidden(true)
+    }
+}
+
+/// A line of text above or below a group of rows, in the margin of the page.
+struct PageNote: View {
+    let text: String
+
+    var body: some View {
+        Text(verbatim: text)
+            .font(.footnote)
+            .foregroundStyle(MobileStyle.muted)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, PageMetrics.margin)
+            .padding(.vertical, MobileSpacing.small)
+    }
+}
+
+/// A band across the page for news about it: a branch behind, a file changed under an edit, a process gone quiet.
+/// Warning tints it amber.
+struct PageBanner<Actions: View>: View {
+    let icon: String
+    let title: String
+    var subtitle: String?
+    var warning = false
+    @ViewBuilder var actions: Actions
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            LucideIcon(name: icon, size: 16)
+                .foregroundStyle(warning ? MobileStyle.statusNeedsYou : MobileStyle.muted)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: MobileSpacing.small) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: title).font(.subheadline)
+                    if let subtitle {
+                        Text(verbatim: subtitle).font(.footnote).foregroundStyle(MobileStyle.muted)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                actions.buttonStyle(MobileCapsuleButtonStyle(size: .small))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, MobileSpacing.small)
+        .padding(.leading, 14)
+        .padding(.trailing, MobileSpacing.small)
+        .background(
+            warning ? MobileStyle.statusNeedsYou.opacity(0.1) : MobileStyle.fill,
+            in: RoundedRectangle(cornerRadius: 14)
+        )
+        .padding(.horizontal, MobileSpacing.large)
+        .padding(.vertical, 2)
+    }
+}
+
+/// A path to the folder a page shows, each step above it a button back there.
+struct PageCrumbs: View {
+    let steps: [String]
+    let open: (Int) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                    if index == steps.count - 1 {
+                        Text(verbatim: step).fontWeight(.semibold).foregroundStyle(MobileStyle.text)
+                    } else {
+                        Button(step) { open(index) }.buttonStyle(.plain).foregroundStyle(MobileStyle.muted)
+                        LucideIcon(name: "chevron-right", size: 12).foregroundStyle(MobileStyle.faint)
+                    }
+                }
+            }
+            .font(.subheadline)
+            .padding(.horizontal, PageMetrics.margin)
+        }
+        .defaultScrollAnchor(.trailing)
+        .padding(.vertical, MobileSpacing.xSmall)
+    }
+}
+
+/// Floats a page's tools at its bottom in glass, over a fade that keeps the last rows readable under them.
+struct PageBottomBar<Bar: View>: ViewModifier {
+    @ViewBuilder var bar: Bar
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .bottom, spacing: 0) {
+            GlassEffectContainer(spacing: 10) {
+                HStack(spacing: 10) { bar }
+                    .buttonStyle(PageGlassButtonStyle())
+            }
+            .padding(.horizontal, MobileSpacing.large)
+            .padding(.bottom, MobileSpacing.small)
+            .background(alignment: .bottom) {
+                LinearGradient(
+                    colors: [MobileStyle.surface.opacity(0), MobileStyle.surface.opacity(0.75)],
+                    startPoint: .top, endPoint: .bottom
+                )
+                .frame(height: 120)
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+extension View {
+    func pageBottomBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
+        modifier(PageBottomBar(bar: bar))
+    }
+}
+
+/// A floating tool: a circle of 50 for an icon alone, a capsule of 50 high for an icon with its word.
+struct PageGlassButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    @ScaledMetric(relativeTo: .body) private var height = 50
+
+    func makeBody(configuration: Configuration) -> some View {
+        let destructive = configuration.role == .destructive
+        configuration.label
+            .font(.callout.weight(.semibold))
+            .labelStyle(PageGlassLabelStyle(height: height))
+            .foregroundStyle(destructive ? MobileStyle.statusError : MobileStyle.text)
+            .frame(minWidth: height, minHeight: height)
+            .contentShape(.capsule)
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .opacity(!enabled ? 0.5 : configuration.isPressed ? 0.8 : 1)
+    }
+}
+
+private struct PageGlassLabelStyle: LabelStyle {
+    let height: CGFloat
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: MobileSpacing.small) {
+            configuration.icon
+            configuration.title
+        }
+        .padding(.horizontal, MobileSpacing.large)
+    }
+}
+
+/// A project's tile: its picture, or its first letter on a ground of its own.
+struct PageLetterTile: View {
+    let letter: String
+    var small = false
+    var ground: Color = Color(white: 0.24)
+
+    var body: some View {
+        let side: CGFloat = small ? 24 : 32
+        Text(verbatim: letter.prefix(1).uppercased())
+            .font(small ? .caption.weight(.bold) : .subheadline.weight(.bold))
+            .foregroundStyle(.white)
+            .frame(width: side, height: side)
+            .background(ground, in: RoundedRectangle(cornerRadius: small ? 7 : 9))
+            .accessibilityHidden(true)
+    }
+}

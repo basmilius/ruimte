@@ -1,0 +1,1692 @@
+{
+  "cases": [
+    {
+      "path": "apps/babel.config.cjs",
+      "symbol": "yellow-babel"
+    },
+    {
+      "path": "apps/babel.config.js",
+      "symbol": "yellow-babel"
+    },
+    {
+      "path": "apps/babel.config.json",
+      "symbol": "yellow-babel"
+    },
+    {
+      "path": "apps/bower.json",
+      "symbol": "orange-bower"
+    },
+    {
+      "path": "apps/build",
+      "symbol": "green-bazel"
+    },
+    {
+      "path": "apps/build.bazel",
+      "symbol": "green-bazel"
+    },
+    {
+      "path": "apps/changelog",
+      "symbol": "blue-clock"
+    },
+    {
+      "path": "apps/changelog.md",
+      "symbol": "blue-clock"
+    },
+    {
+      "path": "apps/changelog.txt",
+      "symbol": "blue-clock"
+    },
+    {
+      "path": "apps/changes",
+      "symbol": "blue-clock"
+    },
+    {
+      "path": "apps/changes.md",
+      "symbol": "blue-clock"
+    },
+    {
+      "path": "apps/changes.txt",
+      "symbol": "blue-clock"
+    },
+    {
+      "path": "apps/commit_editmsg",
+      "symbol": "gray-git"
+    },
+    {
+      "path": "apps/eslint.config.js",
+      "symbol": "purple-eslint"
+    },
+    {
+      "path": "apps/firebase.json",
+      "symbol": "orange-firebase"
+    },
+    {
+      "path": "apps/geckodriver",
+      "symbol": "orange-firefox"
+    },
+    {
+      "path": "apps/gruntfile.babel.js",
+      "symbol": "orange-grunt"
+    },
+    {
+      "path": "apps/gruntfile.coffee",
+      "symbol": "orange-grunt"
+    },
+    {
+      "path": "apps/gruntfile.js",
+      "symbol": "orange-grunt"
+    },
+    {
+      "path": "apps/ionic.config.json",
+      "symbol": "blue-ionic"
+    },
+    {
+      "path": "apps/ionic.project",
+      "symbol": "blue-ionic"
+    },
+    {
+      "path": "apps/jenkinsfile",
+      "symbol": "red-jenkins"
+    },
+    {
+      "path": "apps/karma.conf.cjs",
+      "symbol": "green-karma"
+    },
+    {
+      "path": "apps/karma.conf.coffee",
+      "symbol": "green-karma"
+    },
+    {
+      "path": "apps/karma.conf.js",
+      "symbol": "green-karma"
+    },
+    {
+      "path": "apps/karma.conf.mjs",
+      "symbol": "green-karma"
+    },
+    {
+      "path": "apps/merge_msg",
+      "symbol": "gray-git"
+    },
+    {
+      "path": "apps/mime.types",
+      "symbol": "gray-config"
+    },
+    {
+      "path": "apps/mvnw",
+      "symbol": "red-maven"
+    },
+    {
+      "path": "apps/npm-debug.log",
+      "symbol": "gray-npm_ignored"
+    },
+    {
+      "path": "apps/platformio.ini",
+      "symbol": "orange-platformio"
+    },
+    {
+      "path": "apps/pom.xml",
+      "symbol": "red-maven"
+    },
+    {
+      "path": "apps/readme",
+      "symbol": "blue-info"
+    },
+    {
+      "path": "apps/readme.md",
+      "symbol": "blue-info"
+    },
+    {
+      "path": "apps/readme.txt",
+      "symbol": "blue-info"
+    },
+    {
+      "path": "apps/rollup.config.js",
+      "symbol": "red-rollup"
+    },
+    {
+      "path": "apps/sass-lint.yml",
+      "symbol": "pink-sass"
+    },
+    {
+      "path": "apps/stylelint.config.cjs",
+      "symbol": "plain-stylelint"
+    },
+    {
+      "path": "apps/stylelint.config.js",
+      "symbol": "plain-stylelint"
+    },
+    {
+      "path": "apps/stylelint.config.mjs",
+      "symbol": "plain-stylelint"
+    },
+    {
+      "path": "apps/swagger.json",
+      "symbol": "green-json"
+    },
+    {
+      "path": "apps/swagger.yaml",
+      "symbol": "green-json"
+    },
+    {
+      "path": "apps/swagger.yml",
+      "symbol": "green-json"
+    },
+    {
+      "path": "apps/tsconfig.json",
+      "symbol": "blue-tsconfig"
+    },
+    {
+      "path": "apps/version",
+      "symbol": "blue-clock"
+    },
+    {
+      "path": "apps/version.md",
+      "symbol": "blue-clock"
+    },
+    {
+      "path": "apps/version.txt",
+      "symbol": "blue-clock"
+    },
+    {
+      "path": "apps/webpack.common.cjs",
+      "symbol": "blue-webpack"
+    },
+    {
+      "path": "apps/webpack.common.js",
+      "symbol": "blue-webpack"
+    },
+    {
+      "path": "apps/webpack.common.mjs",
+      "symbol": "blue-webpack"
+    },
+    {
+      "path": "apps/webpack.common.ts",
+      "symbol": "blue-webpack"
+    },
+    {
+      "path": "apps/webpack.config.build.cjs",
+      "symbol": "blue-webpack"
+    },
+    {
+      "path": "apps/webpack.config.build.js",
+      "symbol": "blue-webpack"
+    },
+    {
+      "path": "apps/webpack.config.build.mjs",
+      "symbol": "blue-webpack"
+    },
+    {
+      "path": "apps/webpack.config.build.ts",
+      "symbol": "blue-webpack"
+    },
+    {
+      "path": "apps/webpack.config.cjs",
+      "symbol": "blue-webpack"
+    },
+    {
+      "path": "apps/webpack.config.js",
+      "symbol": "blue-webpack"
+    },
+    {
+      "path": "apps/webpack.config.mjs",
+      "symbol": "blue-webpack"
+    },
+    {
+      "path": "apps/webpack.config.ts",
+      "symbol": "blue-webpack"
+    },
+    {
+      "path": "apps/webpack.dev.cjs",
+      "symbol": "blue-webpack"
+    },
+    {
+      "path": "apps/webpack.dev.js",
+      "symbol": "blue-webpack"
+    },
+    {
+      "path": "apps/webpack.dev.mjs",
+      "symbol": "blue-webpack"
+    },
+    {
+      "path": "apps/webpack.dev.ts",
+      "symbol": "blue-webpack"
+    },
+    {
+      "path": "apps/webpack.prod.cjs",
+      "symbol": "blue-webpack"
+    },
+    {
+      "path": "apps/webpack.prod.js",
+      "symbol": "blue-webpack"
+    },
+    {
+      "path": "apps/webpack.prod.mjs",
+      "symbol": "blue-webpack"
+    },
+    {
+      "path": "apps/webpack.prod.ts",
+      "symbol": "blue-webpack"
+    },
+    {
+      "path": "apps/workspace",
+      "symbol": "green-bazel"
+    },
+    {
+      "path": "apps/workspace.bazel",
+      "symbol": "green-bazel"
+    },
+    {
+      "path": "apps/yarn.clean",
+      "symbol": "blue-yarn"
+    },
+    {
+      "path": "apps/yarn.lock",
+      "symbol": "blue-yarn"
+    },
+    {
+      "path": "src/file.3dm",
+      "symbol": "blue-svg"
+    },
+    {
+      "path": "src/file.3ds",
+      "symbol": "blue-svg"
+    },
+    {
+      "path": "src/file.ad",
+      "symbol": "blue-argdown"
+    },
+    {
+      "path": "src/file.ai",
+      "symbol": "yellow-illustrator"
+    },
+    {
+      "path": "src/file.apex",
+      "symbol": "blue-salesforce"
+    },
+    {
+      "path": "src/file.argdown",
+      "symbol": "blue-argdown"
+    },
+    {
+      "path": "src/file.article",
+      "symbol": "blue-go"
+    },
+    {
+      "path": "src/file.asax",
+      "symbol": "yellow-html"
+    },
+    {
+      "path": "src/file.ascx",
+      "symbol": "green-html"
+    },
+    {
+      "path": "src/file.asm",
+      "symbol": "red-asm"
+    },
+    {
+      "path": "src/file.aspx",
+      "symbol": "blue-html"
+    },
+    {
+      "path": "src/file.avi",
+      "symbol": "pink-video"
+    },
+    {
+      "path": "src/file.avif",
+      "symbol": "purple-image"
+    },
+    {
+      "path": "src/file.babelrc",
+      "symbol": "yellow-babel"
+    },
+    {
+      "path": "src/file.babelrc.cjs",
+      "symbol": "yellow-babel"
+    },
+    {
+      "path": "src/file.babelrc.js",
+      "symbol": "yellow-babel"
+    },
+    {
+      "path": "src/file.bashrc",
+      "symbol": "green-shell"
+    },
+    {
+      "path": "src/file.bat",
+      "symbol": "blue-windows"
+    },
+    {
+      "path": "src/file.bazel",
+      "symbol": "green-bazel"
+    },
+    {
+      "path": "src/file.bazelignore",
+      "symbol": "green-bazel"
+    },
+    {
+      "path": "src/file.bazelrc",
+      "symbol": "gray-bazel"
+    },
+    {
+      "path": "src/file.bazelversion",
+      "symbol": "green-bazel"
+    },
+    {
+      "path": "src/file.bicep",
+      "symbol": "blue-bicep"
+    },
+    {
+      "path": "src/file.bowerrc",
+      "symbol": "orange-bower"
+    },
+    {
+      "path": "src/file.bsl",
+      "symbol": "red-bsl"
+    },
+    {
+      "path": "src/file.build",
+      "symbol": "green-bazel"
+    },
+    {
+      "path": "src/file.bzl",
+      "symbol": "green-bazel"
+    },
+    {
+      "path": "src/file.c",
+      "symbol": "blue-c"
+    },
+    {
+      "path": "src/file.c++",
+      "symbol": "blue-cpp"
+    },
+    {
+      "path": "src/file.cake",
+      "symbol": "red-cake"
+    },
+    {
+      "path": "src/file.cc",
+      "symbol": "blue-cpp"
+    },
+    {
+      "path": "src/file.cer",
+      "symbol": "green-lock"
+    },
+    {
+      "path": "src/file.cert",
+      "symbol": "green-lock"
+    },
+    {
+      "path": "src/file.cfc",
+      "symbol": "blue-coldfusion"
+    },
+    {
+      "path": "src/file.cfg",
+      "symbol": "gray-config"
+    },
+    {
+      "path": "src/file.cfm",
+      "symbol": "blue-coldfusion"
+    },
+    {
+      "path": "src/file.cjs",
+      "symbol": "yellow-javascript"
+    },
+    {
+      "path": "src/file.cjs.map",
+      "symbol": "yellow-javascript"
+    },
+    {
+      "path": "src/file.cjsx",
+      "symbol": "blue-react"
+    },
+    {
+      "path": "src/file.class",
+      "symbol": "blue-java"
+    },
+    {
+      "path": "src/file.classpath",
+      "symbol": "red-java"
+    },
+    {
+      "path": "src/file.clj",
+      "symbol": "green-clojure"
+    },
+    {
+      "path": "src/file.cljc",
+      "symbol": "green-clojure"
+    },
+    {
+      "path": "src/file.cljs",
+      "symbol": "green-clojure"
+    },
+    {
+      "path": "src/file.cls",
+      "symbol": "blue-salesforce"
+    },
+    {
+      "path": "src/file.cmd",
+      "symbol": "blue-windows"
+    },
+    {
+      "path": "src/file.cmx",
+      "symbol": "orange-ocaml"
+    },
+    {
+      "path": "src/file.cmxa",
+      "symbol": "orange-ocaml"
+    },
+    {
+      "path": "src/file.code-search",
+      "symbol": "purple-code-search"
+    },
+    {
+      "path": "src/file.codeclimate.yml",
+      "symbol": "green-code-climate"
+    },
+    {
+      "path": "src/file.coffee",
+      "symbol": "yellow-coffee"
+    },
+    {
+      "path": "src/file.component",
+      "symbol": "orange-html"
+    },
+    {
+      "path": "src/file.conf",
+      "symbol": "gray-config"
+    },
+    {
+      "path": "src/file.config",
+      "symbol": "gray-config"
+    },
+    {
+      "path": "src/file.cpp",
+      "symbol": "blue-cpp"
+    },
+    {
+      "path": "src/file.cr",
+      "symbol": "plain-crystal"
+    },
+    {
+      "path": "src/file.crt",
+      "symbol": "green-lock"
+    },
+    {
+      "path": "src/file.cs",
+      "symbol": "blue-c-sharp"
+    },
+    {
+      "path": "src/file.cshtml",
+      "symbol": "blue-html"
+    },
+    {
+      "path": "src/file.cson",
+      "symbol": "yellow-json"
+    },
+    {
+      "path": "src/file.css",
+      "symbol": "blue-css"
+    },
+    {
+      "path": "src/file.css.map",
+      "symbol": "blue-css"
+    },
+    {
+      "path": "src/file.csv",
+      "symbol": "green-csv"
+    },
+    {
+      "path": "src/file.ctp",
+      "symbol": "red-cake_php"
+    },
+    {
+      "path": "src/file.cu",
+      "symbol": "green-cu"
+    },
+    {
+      "path": "src/file.cuh",
+      "symbol": "purple-cu"
+    },
+    {
+      "path": "src/file.cxx",
+      "symbol": "blue-cpp"
+    },
+    {
+      "path": "src/file.d",
+      "symbol": "red-d"
+    },
+    {
+      "path": "src/file.dae",
+      "symbol": "blue-svg"
+    },
+    {
+      "path": "src/file.dart",
+      "symbol": "blue-dart"
+    },
+    {
+      "path": "src/file.direnv",
+      "symbol": "gray-config"
+    },
+    {
+      "path": "src/file.doc",
+      "symbol": "blue-word"
+    },
+    {
+      "path": "src/file.docx",
+      "symbol": "blue-word"
+    },
+    {
+      "path": "src/file.ds_store",
+      "symbol": "gray-ignored"
+    },
+    {
+      "path": "src/file.dtx",
+      "symbol": "orange-tex"
+    },
+    {
+      "path": "src/file.ecr",
+      "symbol": "plain-crystal_embedded"
+    },
+    {
+      "path": "src/file.editorconfig",
+      "symbol": "gray-config"
+    },
+    {
+      "path": "src/file.edn",
+      "symbol": "blue-clojure"
+    },
+    {
+      "path": "src/file.ejs",
+      "symbol": "yellow-ejs"
+    },
+    {
+      "path": "src/file.elm",
+      "symbol": "blue-elm"
+    },
+    {
+      "path": "src/file.env",
+      "symbol": "gray-config"
+    },
+    {
+      "path": "src/file.eot",
+      "symbol": "red-font"
+    },
+    {
+      "path": "src/file.epp",
+      "symbol": "yellow-puppet"
+    },
+    {
+      "path": "src/file.erb",
+      "symbol": "red-html_erb"
+    },
+    {
+      "path": "src/file.erb.html",
+      "symbol": "red-html_erb"
+    },
+    {
+      "path": "src/file.es",
+      "symbol": "yellow-javascript"
+    },
+    {
+      "path": "src/file.es5",
+      "symbol": "yellow-javascript"
+    },
+    {
+      "path": "src/file.es6",
+      "symbol": "yellow-javascript"
+    },
+    {
+      "path": "src/file.es7",
+      "symbol": "yellow-javascript"
+    },
+    {
+      "path": "src/file.eslintignore",
+      "symbol": "gray-eslint"
+    },
+    {
+      "path": "src/file.eslintrc",
+      "symbol": "purple-eslint"
+    },
+    {
+      "path": "src/file.eslintrc.cjs",
+      "symbol": "purple-eslint"
+    },
+    {
+      "path": "src/file.eslintrc.js",
+      "symbol": "purple-eslint"
+    },
+    {
+      "path": "src/file.eslintrc.json",
+      "symbol": "purple-eslint"
+    },
+    {
+      "path": "src/file.eslintrc.yaml",
+      "symbol": "purple-eslint"
+    },
+    {
+      "path": "src/file.eslintrc.yml",
+      "symbol": "purple-eslint"
+    },
+    {
+      "path": "src/file.ex",
+      "symbol": "purple-elixir"
+    },
+    {
+      "path": "src/file.exs",
+      "symbol": "purple-elixir_script"
+    },
+    {
+      "path": "src/file.firebaserc",
+      "symbol": "orange-firebase"
+    },
+    {
+      "path": "src/file.fish",
+      "symbol": "green-shell"
+    },
+    {
+      "path": "src/file.flac",
+      "symbol": "purple-audio"
+    },
+    {
+      "path": "src/file.fs",
+      "symbol": "blue-f-sharp"
+    },
+    {
+      "path": "src/file.fsx",
+      "symbol": "blue-f-sharp"
+    },
+    {
+      "path": "src/file.gd",
+      "symbol": "blue-godot"
+    },
+    {
+      "path": "src/file.gif",
+      "symbol": "purple-image"
+    },
+    {
+      "path": "src/file.gitattributes",
+      "symbol": "gray-git"
+    },
+    {
+      "path": "src/file.gitconfig",
+      "symbol": "gray-git"
+    },
+    {
+      "path": "src/file.github-issues",
+      "symbol": "plain-github"
+    },
+    {
+      "path": "src/file.gitignore",
+      "symbol": "gray-git"
+    },
+    {
+      "path": "src/file.gitkeep",
+      "symbol": "gray-git"
+    },
+    {
+      "path": "src/file.gitlab-ci.yml",
+      "symbol": "orange-gitlab"
+    },
+    {
+      "path": "src/file.gitmodules",
+      "symbol": "gray-git"
+    },
+    {
+      "path": "src/file.go",
+      "symbol": "blue-go2"
+    },
+    {
+      "path": "src/file.godot",
+      "symbol": "red-godot"
+    },
+    {
+      "path": "src/file.gql",
+      "symbol": "pink-graphql"
+    },
+    {
+      "path": "src/file.gradle",
+      "symbol": "blue-gradle"
+    },
+    {
+      "path": "src/file.graphql",
+      "symbol": "pink-graphql"
+    },
+    {
+      "path": "src/file.graphqls",
+      "symbol": "pink-graphql"
+    },
+    {
+      "path": "src/file.groovy",
+      "symbol": "green-grails"
+    },
+    {
+      "path": "src/file.gsp",
+      "symbol": "green-grails"
+    },
+    {
+      "path": "src/file.h",
+      "symbol": "purple-c"
+    },
+    {
+      "path": "src/file.h++",
+      "symbol": "purple-cpp"
+    },
+    {
+      "path": "src/file.hack",
+      "symbol": "orange-hacklang"
+    },
+    {
+      "path": "src/file.haml",
+      "symbol": "red-haml"
+    },
+    {
+      "path": "src/file.handlebars",
+      "symbol": "orange-mustache"
+    },
+    {
+      "path": "src/file.happenings",
+      "symbol": "blue-happenings"
+    },
+    {
+      "path": "src/file.hbs",
+      "symbol": "orange-mustache"
+    },
+    {
+      "path": "src/file.hh",
+      "symbol": "purple-cpp"
+    },
+    {
+      "path": "src/file.hjs",
+      "symbol": "orange-mustache"
+    },
+    {
+      "path": "src/file.hpp",
+      "symbol": "purple-cpp"
+    },
+    {
+      "path": "src/file.hs",
+      "symbol": "purple-haskell"
+    },
+    {
+      "path": "src/file.htaccess",
+      "symbol": "gray-config"
+    },
+    {
+      "path": "src/file.html",
+      "symbol": "orange-html"
+    },
+    {
+      "path": "src/file.html.erb",
+      "symbol": "red-html_erb"
+    },
+    {
+      "path": "src/file.hu",
+      "symbol": "purple-cu"
+    },
+    {
+      "path": "src/file.hx",
+      "symbol": "orange-haxe"
+    },
+    {
+      "path": "src/file.hxml",
+      "symbol": "purple-haxe"
+    },
+    {
+      "path": "src/file.hxp",
+      "symbol": "blue-haxe"
+    },
+    {
+      "path": "src/file.hxs",
+      "symbol": "yellow-haxe"
+    },
+    {
+      "path": "src/file.hxx",
+      "symbol": "purple-cpp"
+    },
+    {
+      "path": "src/file.ico",
+      "symbol": "yellow-favicon"
+    },
+    {
+      "path": "src/file.ins",
+      "symbol": "plain-tex"
+    },
+    {
+      "path": "src/file.ipynb",
+      "symbol": "blue-notebook"
+    },
+    {
+      "path": "src/file.jade",
+      "symbol": "red-jade"
+    },
+    {
+      "path": "src/file.jar",
+      "symbol": "red-zip"
+    },
+    {
+      "path": "src/file.java",
+      "symbol": "red-java"
+    },
+    {
+      "path": "src/file.jinja",
+      "symbol": "red-jinja"
+    },
+    {
+      "path": "src/file.jinja2",
+      "symbol": "red-jinja"
+    },
+    {
+      "path": "src/file.jl",
+      "symbol": "purple-julia"
+    },
+    {
+      "path": "src/file.jpeg",
+      "symbol": "purple-image"
+    },
+    {
+      "path": "src/file.jpg",
+      "symbol": "purple-image"
+    },
+    {
+      "path": "src/file.js",
+      "symbol": "yellow-javascript"
+    },
+    {
+      "path": "src/file.js.map",
+      "symbol": "yellow-javascript"
+    },
+    {
+      "path": "src/file.jscsrc",
+      "symbol": "blue-javascript"
+    },
+    {
+      "path": "src/file.jshintrc",
+      "symbol": "blue-javascript"
+    },
+    {
+      "path": "src/file.json",
+      "symbol": "yellow-json"
+    },
+    {
+      "path": "src/file.jsx",
+      "symbol": "blue-react"
+    },
+    {
+      "path": "src/file.key",
+      "symbol": "green-lock"
+    },
+    {
+      "path": "src/file.kt",
+      "symbol": "orange-kotlin"
+    },
+    {
+      "path": "src/file.kts",
+      "symbol": "orange-kotlin"
+    },
+    {
+      "path": "src/file.less",
+      "symbol": "blue-less"
+    },
+    {
+      "path": "src/file.lhs",
+      "symbol": "purple-haskell"
+    },
+    {
+      "path": "src/file.liquid",
+      "symbol": "green-liquid"
+    },
+    {
+      "path": "src/file.litcoffee",
+      "symbol": "yellow-coffee"
+    },
+    {
+      "path": "src/file.ls",
+      "symbol": "blue-livescript"
+    },
+    {
+      "path": "src/file.lua",
+      "symbol": "blue-lua"
+    },
+    {
+      "path": "src/file.m",
+      "symbol": "yellow-c"
+    },
+    {
+      "path": "src/file.markdown",
+      "symbol": "blue-markdown"
+    },
+    {
+      "path": "src/file.master",
+      "symbol": "yellow-html"
+    },
+    {
+      "path": "src/file.md",
+      "symbol": "blue-markdown"
+    },
+    {
+      "path": "src/file.mdo",
+      "symbol": "red-mdo"
+    },
+    {
+      "path": "src/file.mjs",
+      "symbol": "yellow-javascript"
+    },
+    {
+      "path": "src/file.mjs.map",
+      "symbol": "yellow-javascript"
+    },
+    {
+      "path": "src/file.ml",
+      "symbol": "orange-ocaml"
+    },
+    {
+      "path": "src/file.mli",
+      "symbol": "orange-ocaml"
+    },
+    {
+      "path": "src/file.mm",
+      "symbol": "yellow-cpp"
+    },
+    {
+      "path": "src/file.mov",
+      "symbol": "pink-video"
+    },
+    {
+      "path": "src/file.mp3",
+      "symbol": "purple-audio"
+    },
+    {
+      "path": "src/file.mp4",
+      "symbol": "pink-video"
+    },
+    {
+      "path": "src/file.mpg",
+      "symbol": "pink-video"
+    },
+    {
+      "path": "src/file.mustache",
+      "symbol": "orange-mustache"
+    },
+    {
+      "path": "src/file.nim",
+      "symbol": "yellow-nim"
+    },
+    {
+      "path": "src/file.nims",
+      "symbol": "yellow-nim"
+    },
+    {
+      "path": "src/file.nj",
+      "symbol": "green-nunjucks"
+    },
+    {
+      "path": "src/file.njk",
+      "symbol": "green-nunjucks"
+    },
+    {
+      "path": "src/file.njs",
+      "symbol": "green-nunjucks"
+    },
+    {
+      "path": "src/file.npm-debug.log",
+      "symbol": "gray-npm"
+    },
+    {
+      "path": "src/file.npmignore",
+      "symbol": "red-npm"
+    },
+    {
+      "path": "src/file.npmrc",
+      "symbol": "red-npm"
+    },
+    {
+      "path": "src/file.nunj",
+      "symbol": "green-nunjucks"
+    },
+    {
+      "path": "src/file.nunjs",
+      "symbol": "green-nunjucks"
+    },
+    {
+      "path": "src/file.nunjucks",
+      "symbol": "green-nunjucks"
+    },
+    {
+      "path": "src/file.obj",
+      "symbol": "blue-svg"
+    },
+    {
+      "path": "src/file.odata",
+      "symbol": "orange-odata"
+    },
+    {
+      "path": "src/file.ogg",
+      "symbol": "purple-audio"
+    },
+    {
+      "path": "src/file.ogv",
+      "symbol": "pink-video"
+    },
+    {
+      "path": "src/file.otf",
+      "symbol": "red-font"
+    },
+    {
+      "path": "src/file.pddl",
+      "symbol": "purple-pddl"
+    },
+    {
+      "path": "src/file.pdf",
+      "symbol": "red-pdf"
+    },
+    {
+      "path": "src/file.pem",
+      "symbol": "green-lock"
+    },
+    {
+      "path": "src/file.php",
+      "symbol": "purple-php"
+    },
+    {
+      "path": "src/file.php.inc",
+      "symbol": "purple-php"
+    },
+    {
+      "path": "src/file.pipeline",
+      "symbol": "orange-pipeline"
+    },
+    {
+      "path": "src/file.pl",
+      "symbol": "blue-perl"
+    },
+    {
+      "path": "src/file.plan",
+      "symbol": "green-plan"
+    },
+    {
+      "path": "src/file.png",
+      "symbol": "purple-image"
+    },
+    {
+      "path": "src/file.pp",
+      "symbol": "yellow-puppet"
+    },
+    {
+      "path": "src/file.prisma",
+      "symbol": "blue-prisma"
+    },
+    {
+      "path": "src/file.pro",
+      "symbol": "orange-prolog"
+    },
+    {
+      "path": "src/file.properties",
+      "symbol": "red-java"
+    },
+    {
+      "path": "src/file.ps1",
+      "symbol": "blue-powershell"
+    },
+    {
+      "path": "src/file.psd",
+      "symbol": "blue-photoshop"
+    },
+    {
+      "path": "src/file.psd1",
+      "symbol": "blue-powershell"
+    },
+    {
+      "path": "src/file.psm1",
+      "symbol": "blue-powershell"
+    },
+    {
+      "path": "src/file.pug",
+      "symbol": "red-pug"
+    },
+    {
+      "path": "src/file.purs",
+      "symbol": "plain-purescript"
+    },
+    {
+      "path": "src/file.pxm",
+      "symbol": "purple-image"
+    },
+    {
+      "path": "src/file.py",
+      "symbol": "blue-python"
+    },
+    {
+      "path": "src/file.r",
+      "symbol": "blue-R"
+    },
+    {
+      "path": "src/file.rb",
+      "symbol": "red-ruby"
+    },
+    {
+      "path": "src/file.re",
+      "symbol": "red-reasonml"
+    },
+    {
+      "path": "src/file.res",
+      "symbol": "red-rescript"
+    },
+    {
+      "path": "src/file.resi",
+      "symbol": "pink-rescript"
+    },
+    {
+      "path": "src/file.rmd",
+      "symbol": "blue-R"
+    },
+    {
+      "path": "src/file.rs",
+      "symbol": "gray-rust"
+    },
+    {
+      "path": "src/file.s",
+      "symbol": "red-asm"
+    },
+    {
+      "path": "src/file.sass",
+      "symbol": "pink-sass"
+    },
+    {
+      "path": "src/file.sbt",
+      "symbol": "blue-sbt"
+    },
+    {
+      "path": "src/file.scala",
+      "symbol": "red-scala"
+    },
+    {
+      "path": "src/file.scss",
+      "symbol": "pink-sass"
+    },
+    {
+      "path": "src/file.sh",
+      "symbol": "green-shell"
+    },
+    {
+      "path": "src/file.slang",
+      "symbol": "plain-crystal_embedded"
+    },
+    {
+      "path": "src/file.slide",
+      "symbol": "blue-go"
+    },
+    {
+      "path": "src/file.slim",
+      "symbol": "orange-slim"
+    },
+    {
+      "path": "src/file.slugignore",
+      "symbol": "gray-config"
+    },
+    {
+      "path": "src/file.smarty.tpl",
+      "symbol": "yellow-smarty"
+    },
+    {
+      "path": "src/file.sol",
+      "symbol": "blue-ethereum"
+    },
+    {
+      "path": "src/file.soql",
+      "symbol": "blue-db"
+    },
+    {
+      "path": "src/file.spec.cjs",
+      "symbol": "orange-javascript"
+    },
+    {
+      "path": "src/file.spec.js",
+      "symbol": "orange-javascript"
+    },
+    {
+      "path": "src/file.spec.jsx",
+      "symbol": "orange-react"
+    },
+    {
+      "path": "src/file.spec.mjs",
+      "symbol": "orange-javascript"
+    },
+    {
+      "path": "src/file.spec.ts",
+      "symbol": "orange-typescript"
+    },
+    {
+      "path": "src/file.spec.tsx",
+      "symbol": "orange-react"
+    },
+    {
+      "path": "src/file.springbeans",
+      "symbol": "green-spring"
+    },
+    {
+      "path": "src/file.sql",
+      "symbol": "pink-db"
+    },
+    {
+      "path": "src/file.sss",
+      "symbol": "blue-css"
+    },
+    {
+      "path": "src/file.stache",
+      "symbol": "orange-mustache"
+    },
+    {
+      "path": "src/file.static",
+      "symbol": "gray-config"
+    },
+    {
+      "path": "src/file.stl",
+      "symbol": "blue-svg"
+    },
+    {
+      "path": "src/file.sty",
+      "symbol": "yellow-tex"
+    },
+    {
+      "path": "src/file.styl",
+      "symbol": "green-stylus"
+    },
+    {
+      "path": "src/file.stylelintignore",
+      "symbol": "gray-stylelint"
+    },
+    {
+      "path": "src/file.stylelintrc",
+      "symbol": "plain-stylelint"
+    },
+    {
+      "path": "src/file.stylelintrc.js",
+      "symbol": "plain-stylelint"
+    },
+    {
+      "path": "src/file.stylelintrc.json",
+      "symbol": "plain-stylelint"
+    },
+    {
+      "path": "src/file.stylelintrc.yaml",
+      "symbol": "plain-stylelint"
+    },
+    {
+      "path": "src/file.stylelintrc.yml",
+      "symbol": "plain-stylelint"
+    },
+    {
+      "path": "src/file.sublime-project",
+      "symbol": "orange-sublime"
+    },
+    {
+      "path": "src/file.sublime-workspace",
+      "symbol": "orange-sublime"
+    },
+    {
+      "path": "src/file.svelte",
+      "symbol": "red-svelte"
+    },
+    {
+      "path": "src/file.svg",
+      "symbol": "purple-svg"
+    },
+    {
+      "path": "src/file.svgx",
+      "symbol": "purple-image"
+    },
+    {
+      "path": "src/file.swift",
+      "symbol": "orange-swift"
+    },
+    {
+      "path": "src/file.test.cjs",
+      "symbol": "orange-javascript"
+    },
+    {
+      "path": "src/file.test.js",
+      "symbol": "orange-javascript"
+    },
+    {
+      "path": "src/file.test.jsx",
+      "symbol": "orange-react"
+    },
+    {
+      "path": "src/file.test.mjs",
+      "symbol": "orange-javascript"
+    },
+    {
+      "path": "src/file.test.ts",
+      "symbol": "orange-typescript"
+    },
+    {
+      "path": "src/file.test.tsx",
+      "symbol": "orange-react"
+    },
+    {
+      "path": "src/file.tex",
+      "symbol": "blue-tex"
+    },
+    {
+      "path": "src/file.tf",
+      "symbol": "purple-terraform"
+    },
+    {
+      "path": "src/file.tf.json",
+      "symbol": "purple-terraform"
+    },
+    {
+      "path": "src/file.tfvars",
+      "symbol": "purple-terraform"
+    },
+    {
+      "path": "src/file.tfvars.json",
+      "symbol": "purple-terraform"
+    },
+    {
+      "path": "src/file.tiff",
+      "symbol": "purple-image"
+    },
+    {
+      "path": "src/file.tmp",
+      "symbol": "gray-clock"
+    },
+    {
+      "path": "src/file.toml",
+      "symbol": "gray-config"
+    },
+    {
+      "path": "src/file.tpl",
+      "symbol": "yellow-smarty"
+    },
+    {
+      "path": "src/file.tres",
+      "symbol": "yellow-godot"
+    },
+    {
+      "path": "src/file.ts",
+      "symbol": "blue-typescript"
+    },
+    {
+      "path": "src/file.tscn",
+      "symbol": "purple-godot"
+    },
+    {
+      "path": "src/file.tsx",
+      "symbol": "blue-react"
+    },
+    {
+      "path": "src/file.ttf",
+      "symbol": "red-font"
+    },
+    {
+      "path": "src/file.twig",
+      "symbol": "green-twig"
+    },
+    {
+      "path": "src/file.txt",
+      "symbol": "plain-default"
+    },
+    {
+      "path": "src/file.vala",
+      "symbol": "gray-vala"
+    },
+    {
+      "path": "src/file.vapi",
+      "symbol": "gray-vala"
+    },
+    {
+      "path": "src/file.vue",
+      "symbol": "green-vue"
+    },
+    {
+      "path": "src/file.wasm",
+      "symbol": "purple-wasm"
+    },
+    {
+      "path": "src/file.wat",
+      "symbol": "purple-wat"
+    },
+    {
+      "path": "src/file.wav",
+      "symbol": "purple-audio"
+    },
+    {
+      "path": "src/file.webm",
+      "symbol": "pink-video"
+    },
+    {
+      "path": "src/file.webp",
+      "symbol": "purple-image"
+    },
+    {
+      "path": "src/file.wgt",
+      "symbol": "blue-wgt"
+    },
+    {
+      "path": "src/file.woff",
+      "symbol": "red-font"
+    },
+    {
+      "path": "src/file.woff2",
+      "symbol": "red-font"
+    },
+    {
+      "path": "src/file.workspace",
+      "symbol": "green-bazel"
+    },
+    {
+      "path": "src/file.xls",
+      "symbol": "green-xls"
+    },
+    {
+      "path": "src/file.xlsx",
+      "symbol": "green-xls"
+    },
+    {
+      "path": "src/file.xml",
+      "symbol": "orange-xml"
+    },
+    {
+      "path": "src/file.yaml",
+      "symbol": "purple-yml"
+    },
+    {
+      "path": "src/file.yml",
+      "symbol": "purple-yml"
+    },
+    {
+      "path": "src/file.zig",
+      "symbol": "orange-zig"
+    },
+    {
+      "path": "src/file.zip",
+      "symbol": "gray-zip"
+    },
+    {
+      "path": "src/file.zsh",
+      "symbol": "green-shell"
+    },
+    {
+      "path": "src/file.zshrc",
+      "symbol": "green-shell"
+    },
+    {
+      "path": "x.dockerignorey",
+      "symbol": "gray-docker"
+    },
+    {
+      "path": "xcmakelists.txty",
+      "symbol": "blue-makefile"
+    },
+    {
+      "path": "xcompilingy",
+      "symbol": "orange-license"
+    },
+    {
+      "path": "xcompiling.mdy",
+      "symbol": "orange-license"
+    },
+    {
+      "path": "xcompiling.txty",
+      "symbol": "orange-license"
+    },
+    {
+      "path": "xcontributingy",
+      "symbol": "red-license"
+    },
+    {
+      "path": "xcontributing.mdy",
+      "symbol": "red-license"
+    },
+    {
+      "path": "xcontributing.txty",
+      "symbol": "red-license"
+    },
+    {
+      "path": "xcopyingy",
+      "symbol": "yellow-license"
+    },
+    {
+      "path": "xcopying.mdy",
+      "symbol": "yellow-license"
+    },
+    {
+      "path": "xcopying.txty",
+      "symbol": "yellow-license"
+    },
+    {
+      "path": "xdocker-compose.override.yamly",
+      "symbol": "pink-docker"
+    },
+    {
+      "path": "xdocker-compose.override.ymly",
+      "symbol": "pink-docker"
+    },
+    {
+      "path": "xdocker-compose.yamly",
+      "symbol": "pink-docker"
+    },
+    {
+      "path": "xdocker-compose.ymly",
+      "symbol": "pink-docker"
+    },
+    {
+      "path": "xdocker-healthchecky",
+      "symbol": "green-docker"
+    },
+    {
+      "path": "xdockerfiley",
+      "symbol": "blue-docker"
+    },
+    {
+      "path": "xgemfiley",
+      "symbol": "red-ruby"
+    },
+    {
+      "path": "xgulpfiley",
+      "symbol": "red-gulp"
+    },
+    {
+      "path": "xgulpfile.jsy",
+      "symbol": "red-gulp"
+    },
+    {
+      "path": "xlicencey",
+      "symbol": "yellow-license"
+    },
+    {
+      "path": "xlicence.mdy",
+      "symbol": "yellow-license"
+    },
+    {
+      "path": "xlicence.txty",
+      "symbol": "yellow-license"
+    },
+    {
+      "path": "xlicensey",
+      "symbol": "yellow-license"
+    },
+    {
+      "path": "xlicense.mdy",
+      "symbol": "yellow-license"
+    },
+    {
+      "path": "xlicense.txty",
+      "symbol": "yellow-license"
+    },
+    {
+      "path": "xmakefiley",
+      "symbol": "orange-makefile"
+    },
+    {
+      "path": "xmixy",
+      "symbol": "red-hex"
+    },
+    {
+      "path": "xomakefiley",
+      "symbol": "orange-makefile"
+    },
+    {
+      "path": "xprocfiley",
+      "symbol": "purple-heroku"
+    },
+    {
+      "path": "xqmakefiley",
+      "symbol": "orange-makefile"
+    },
+    {
+      "path": "xtodoy",
+      "symbol": "blue-todo"
+    },
+    {
+      "path": "xtodo.mdy",
+      "symbol": "blue-todo"
+    },
+    {
+      "path": "xtodo.txty",
+      "symbol": "blue-todo"
+    },
+    {
+      "path": "x.env.y",
+      "symbol": "gray-config"
+    },
+    {
+      "path": "README",
+      "symbol": "blue-info"
+    },
+    {
+      "path": "Makefile.backup",
+      "symbol": "orange-makefile"
+    },
+    {
+      "path": ".env.local",
+      "symbol": "gray-config"
+    },
+    {
+      "path": "archive.tar.gz",
+      "symbol": "plain-default"
+    },
+    {
+      "path": "Component.test.tsx",
+      "symbol": "orange-react"
+    },
+    {
+      "path": "UPPER.SWIFT",
+      "symbol": "orange-swift"
+    },
+    {
+      "path": "no-extension",
+      "symbol": "plain-default"
+    },
+    {
+      "path": "a/b/c/index.d.ts",
+      "symbol": "blue-typescript"
+    },
+    {
+      "path": "weird.unknownext",
+      "symbol": "plain-default"
+    }
+  ]
+}
