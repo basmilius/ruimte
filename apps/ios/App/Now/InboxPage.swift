@@ -49,10 +49,10 @@ struct InboxSections: View {
     let openRoutine: (ScheduledRoute) -> Void
     let openRoutines: () -> Void
 
-    /// A card stands in from the margin by its own padding, so its content lines up with the titles of the rows.
+    /// A filled card already keeps its own distance from the edge; this brings it to the design's 16 points.
     static let cardPadding = EdgeInsets(
-        top: MobileSpacing.small / 2 + 1, leading: MobileSpacing.large, bottom: MobileSpacing.small / 2 + 1,
-        trailing: MobileSpacing.large)
+        top: MobileSpacing.small / 2 + 1, leading: MobileSpacing.large - MobileSpacing.cardPadding,
+        bottom: MobileSpacing.small / 2 + 1, trailing: MobileSpacing.large - MobileSpacing.cardPadding)
 
     /// The run of a routine that waits on a person reads as any other card, unless its chat already shows as one.
     private var waiting: [ProjectViewEntry] {
