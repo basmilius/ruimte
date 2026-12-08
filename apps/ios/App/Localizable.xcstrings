@@ -27526,6 +27526,16 @@
         }
       }
     },
+    "No folders here." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier staan geen mappen."
+          }
+        }
+      }
+    },
     "No sound" : {
       "localizations" : {
         "nl" : {
@@ -27616,6 +27626,16 @@
         }
       }
     },
+    "Online" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Online"
+          }
+        }
+      }
+    },
     "Open a project" : {
       "localizations" : {
         "nl" : {
@@ -27702,6 +27722,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vervangt de huidige waarde van %@."
+          }
+        }
+      }
+    },
+    "Search projects on every machine" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Projecten zoeken op elke machine"
           }
         }
       }
@@ -27836,6 +27866,16 @@
         }
       }
     },
+    "Today · %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vandaag · %@"
+          }
+        }
+      }
+    },
     "Turn off" : {
       "localizations" : {
         "nl" : {
@@ -27872,6 +27912,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Niet-geversioneerde bestanden"
+          }
+        }
+      }
+    },
+    "Upcoming" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gepland"
           }
         }
       }

@@ -489,6 +489,7 @@
 		D43CDF040DF82F5E2C648BE7 /* RuimteActivityWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 453AE6630A2DEA42EDBA0A7D /* RuimteActivityWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		D54EB4C0DDCCF7223EE09337 /* NotificationSounds.swift in Sources */ = {isa = PBXBuildFile; fileRef = 90BBFA7FBB2D7F65A1C4128A /* NotificationSounds.swift */; };
 		D5872EB8DA0D98B019783DD2 /* ChatWorkflowsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B76EE2D8119E6A43058A21EB /* ChatWorkflowsTests.swift */; };
+		D5BA17047A26DAFE05177D5C /* RoutineAgenda.swift in Sources */ = {isa = PBXBuildFile; fileRef = 313310FE027F945A721C35CA /* RoutineAgenda.swift */; };
 		D5C5B6D3EA9D21DAA758BF79 /* ChatContentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F2414AA03D39CF3F8A6A5CC /* ChatContentTests.swift */; };
 		D6BD49E3D99BE3D5B7B40C1C /* NotificationKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51167A89B96782CD4AA52810 /* NotificationKeys.swift */; };
 		D6FD6C3785D1017DC74B3E80 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 360CC2CFC02B68B045C92968 /* NotificationService.swift */; };
@@ -733,6 +734,7 @@
 		304CEEF36115BF171DA6E1FC /* MobileByteCountTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileByteCountTests.swift; sourceTree = "<group>"; };
 		30A930577FBC20635CF7087F /* ruimte-marimba-low-fall.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "ruimte-marimba-low-fall.wav"; sourceTree = "<group>"; };
 		30FC6A5B77DF68B1BBA70283 /* MobileCapsuleButtonStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileCapsuleButtonStyle.swift; sourceTree = "<group>"; };
+		313310FE027F945A721C35CA /* RoutineAgenda.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RoutineAgenda.swift; sourceTree = "<group>"; };
 		313990724FDCDDA5DE155DCF /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		324BB4F8F59C22590EF55DDF /* VoiceFakes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceFakes.swift; sourceTree = "<group>"; };
 		3287CB865094B0F1B61B354D /* PadHome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadHome.swift; sourceTree = "<group>"; };
@@ -1778,6 +1780,7 @@
 		9616789F7CF7B43DEE2C83CC /* Scheduled */ = {
 			isa = PBXGroup;
 			children = (
+				313310FE027F945A721C35CA /* RoutineAgenda.swift */,
 				91A7EAEBC6F38F9D314DFA77 /* RoutinePages.swift */,
 				18BC34E5919BC7662D31AEDE /* ScheduledBoard.swift */,
 				BB0518AA3DFD50B0CA18AF8A /* ScheduledModel.swift */,
@@ -2789,6 +2792,7 @@
 				FBCC63860740FE29DB14145A /* RemotePageState.swift in Sources */,
 				F6559A2EF1AE52B8885568D7 /* RenderDocumentPage.swift in Sources */,
 				E2188F2FE2D263B6F0876E58 /* RichChatComposer.swift in Sources */,
+				D5BA17047A26DAFE05177D5C /* RoutineAgenda.swift in Sources */,
 				5F38A4CDF860941EC7714CDD /* RoutinePages.swift in Sources */,
 				A29BA09E98A9386B690A002A /* RuimteApp.swift in Sources */,
 				2CE8407F1F6FB20AEC51F6AE /* RuimteSkills.swift in Sources */,

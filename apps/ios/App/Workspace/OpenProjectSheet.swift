@@ -2,61 +2,95 @@ import RuimtePulsar
 import RuimteTransport
 import SwiftUI
 
-/// Opens a folder on a machine as a project: what closed recently, then the machine's folders from where its work
-/// starts, one folder per page.
+/// A folder of a machine on the way to a project. The first step of a machine is where its work starts.
+struct OpenProjectStep: Hashable {
+    let machineID: String
+    let path: String
+}
+
+/// Opens a folder on a machine as a project, as Files walks a folder: a search over every machine, what closed
+/// recently, and the machines as the top folder. Offline machines stay dim and do not open.
 struct OpenProjectSheet: View {
     let runtime: AppRuntime
     let projects: UnifiedProjects
     let open: (MobileWorkspace) -> Void
-    @State private var machineID: String
+    @State private var path: [OpenProjectStep] = []
+    @State private var search = ""
     @Environment(\.dismiss) private var dismiss
 
-    init(runtime: AppRuntime, projects: UnifiedProjects, open: @escaping (MobileWorkspace) -> Void) {
-        self.runtime = runtime
-        self.projects = projects
-        self.open = open
-        let first = runtime.machines.first { runtime.session(for: $0).connected } ?? runtime.machines.first
-        _machineID = State(initialValue: first?.id ?? "")
-    }
-
-    private var session: SharedMachineSession? { runtime.session(machineID: machineID) }
-
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             PageList {
-                if runtime.machines.count > 1 {
-                    Picker("Machine", selection: $machineID) {
-                        ForEach(runtime.machines, id: \.id) { Text($0.name).tag($0.id) }
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal, MobileSpacing.large)
-                    .padding(.vertical, MobileSpacing.small)
-                }
-                let recent = projects.recent.filter { $0.id.machineID == machineID }.prefix(5)
+                let recent = projects.recent.filter { $0.matches(search) }.prefix(search.isEmpty ? 5 : 20)
                 if !recent.isEmpty {
                     PageSection(String(localized: "Recent"))
                     ForEach(Array(recent)) { row in
                         Button {
                             choose(row.workspace(runtime))
                         } label: {
-                            PageRow(title: row.summary.name, subtitle: row.summary.folder) {
+                            PageRow(title: row.summary.name, subtitle: row.machine.name) {
                                 PageGlyph(icon: "history")
                             }
                         }
                         .buttonStyle(.plain)
+                        .disabled(!row.connected)
                     }
                 }
-                if let session {
-                    PageSection(String(localized: "Folders"))
-                    FolderRows(session: session, path: session.endpoint.startFolder ?? "~", choose: choose)
+                PageSection(String(localized: "Machines"))
+                ForEach(machines, id: \.id) { machine in
+                    let session = runtime.session(for: machine)
+                    Button {
+                        path = [OpenProjectStep(machineID: machine.id, path: session.endpoint.startFolder ?? "~")]
+                    } label: {
+                        PageRow(
+                            title: machine.name,
+                            subtitle: session.connected ? String(localized: "Online") : String(localized: "Offline"),
+                            muted: !session.connected
+                        ) {
+                            PageGlyph(
+                                icon: session.icons.icon?.value ?? machine.icon?.value ?? "server",
+                                color: session.connected ? MobileStyle.text : MobileStyle.faint)
+                        } trailing: {
+                            PageChevron()
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!session.connected)
+                    .opacity(session.connected ? 1 : 0.45)
                 }
             }
+            .searchable(text: $search, prompt: Text("Search projects on every machine"))
             .navigationTitle("Open a project")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
             }
+            .navigationDestination(for: OpenProjectStep.self) { step in
+                if let session = runtime.session(machineID: step.machineID) {
+                    OpenProjectFolderPage(
+                        session: session, step: step, trail: trail(to: step), jump: jump, choose: choose,
+                        deeper: { path.append($0) })
+                }
+            }
         }
+    }
+
+    private var machines: [Machine] {
+        guard !search.isEmpty else { return runtime.machines }
+        return runtime.machines.filter { $0.name.localizedCaseInsensitiveContains(search) }
+    }
+
+    /// The names of the path from Machines down to a step: the machine for its first folder, then each folder.
+    private func trail(to step: OpenProjectStep) -> [String] {
+        guard let index = path.firstIndex(of: step) else { return [] }
+        let machine = runtime.machines.first { $0.id == step.machineID }?.name ?? ""
+        let folders = path[...index].dropFirst().map { MachinePath(inferring: $0.path).name($0.path) }
+        return [String(localized: "Machines"), machine] + folders
+    }
+
+    /// A step of the path back up: 0 is Machines, 1 the machine's first folder.
+    private func jump(_ index: Int) {
+        path = Array(path.prefix(max(0, index)))
     }
 
     private func choose(_ workspace: MobileWorkspace) {
@@ -65,80 +99,95 @@ struct OpenProjectSheet: View {
     }
 }
 
-/// The folders inside one folder of a machine, each opening the next page down.
-private struct FolderRows: View {
+/// One folder of a machine: its folders, a repository opening as a project with a tap, and a button to open the folder
+/// itself.
+private struct OpenProjectFolderPage: View {
     let session: SharedMachineSession
-    let path: String
+    let step: OpenProjectStep
+    let trail: [String]
+    let jump: (Int) -> Void
     let choose: (MobileWorkspace) -> Void
+    let deeper: (OpenProjectStep) -> Void
     @State private var listing: FsListResult?
     @State private var state = RemotePageState()
+    @State private var opening = RemotePageState()
 
-    var body: some View {
-        Group {
-            RemotePageStatus(state: state) { Task { await load() } }
-            ForEach(folders, id: \.path) { entry in
-                NavigationLink {
-                    FolderPage(session: session, path: entry.path, name: entry.name, choose: choose)
-                } label: {
-                    PageRow(title: entry.name) {
-                        PageGlyph(icon: "folder")
-                    } trailing: {
-                        PageChevron()
-                    }
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .task(id: path) { await load() }
+    /// Folders with a `.git` in them, which open as projects rather than one folder deeper.
+    private var repositories: Set<String> {
+        Set(
+            (listing?.entries ?? []).filter { $0.name == ".git" }
+                .map { MachinePath(inferring: $0.path).parent($0.path) })
     }
 
     private var folders: [FsEntry] {
-        (listing?.entries ?? []).filter { $0.kind == .directory && !$0.name.hasPrefix(".") }
+        let resolved = listing?.path ?? step.path
+        let style = MachinePath(inferring: resolved)
+        return (listing?.entries ?? [])
+            .filter { $0.kind == .directory && !$0.name.hasPrefix(".") && style.parent($0.path) == resolved }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    private func load() async {
-        await state.perform {
-            let result = try await session.rpc.request(
-                .fsList, payload: .object(["path": .string(path), "depth": .number(1), "hidden": .bool(false)]))
-            listing = try result.decoded(as: FsListResult.self)
-        }
-    }
-}
-
-/// One folder: the folders in it, and Open as project at the bottom.
-private struct FolderPage: View {
-    let session: SharedMachineSession
-    let path: String
-    let name: String
-    let choose: (MobileWorkspace) -> Void
-    @State private var opening = RemotePageState()
-
     var body: some View {
+        let repositories = repositories
         PageList {
-            FolderRows(session: session, path: path, choose: choose)
+            PageCrumbs(steps: trail, open: jump)
+            RemotePageStatus(state: state) { Task { await load() } }
+            ForEach(folders, id: \.path) { entry in
+                let repository = repositories.contains(entry.path)
+                Button {
+                    if repository {
+                        Task { await open(entry.path) }
+                    } else {
+                        deeper(OpenProjectStep(machineID: step.machineID, path: entry.path))
+                    }
+                } label: {
+                    PageRow(title: entry.name) {
+                        PageGlyph(icon: repository ? "folder-git-2" : "folder")
+                    } trailing: {
+                        if !repository { PageChevron() }
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(opening.busy)
+            }
+            if listing != nil && folders.isEmpty {
+                PageNote(text: String(localized: "No folders here."))
+            }
             if let problem = opening.problem {
                 PageNote(text: problem).foregroundStyle(MobileStyle.statusError)
             }
         }
-        .navigationTitle(name)
-        .navigationSubtitle(path)
+        .navigationTitle(trail.last ?? session.machine.name)
         .navigationBarTitleDisplayMode(.inline)
         .pageBottomBar {
             Spacer()
             Button {
-                Task { await open() }
+                Task { await open(listing?.path ?? step.path) }
             } label: {
-                Label(String(localized: "Open as project"), lucideIcon: "folder-open")
+                let current = listing?.path ?? step.path
+                Label(
+                    String(localized: "Open \(MachinePath(inferring: current).name(current))"),
+                    lucideIcon: "folder-open")
             }
-            .disabled(opening.busy || !session.connected)
+            .disabled(opening.busy || !session.connected || listing == nil)
+        }
+        .task(id: step.path) { await load() }
+    }
+
+    /// Two levels deep, hidden included, so a folder shows whether it holds a repository.
+    private func load() async {
+        await state.perform {
+            let resolved = step.path == "~" ? try await MachinePath.startFolder(client: session.rpc) : step.path
+            let result = try await session.rpc.request(
+                .fsList, payload: .object(["path": .string(resolved), "depth": .number(2), "hidden": .bool(true)]))
+            listing = try result.decoded(as: FsListResult.self)
         }
     }
 
-    private func open() async {
+    private func open(_ folder: String) async {
         await opening.perform {
             let result = try await session.rpc.request(
-                .projectOpen, payload: .object(["folder": .string(path), "createFolder": .bool(false)]))
+                .projectOpen, payload: .object(["folder": .string(folder), "createFolder": .bool(false)]))
             let id = try result.decoded(as: ProjectOpenResult.self).summary.projectId
             choose(MobileWorkspace(session: session, projectID: id))
         }
