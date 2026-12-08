@@ -2,8 +2,8 @@ import RuimtePulsar
 import RuimteShared
 import SwiftUI
 
-/// The Projects tab: each machine's open projects, a project unfolding into the views that move so an active chat is
-/// one tap away, then what closed recently.
+/// The Projects tab: each machine's open projects, each with the views that work, wait on you or just finished under
+/// it so an active chat is one tap away, then what closed recently. A tap on a project opens it.
 struct PhoneProjectsPage: View {
     let runtime: AppRuntime
     let projects: UnifiedProjects
@@ -12,8 +12,6 @@ struct PhoneProjectsPage: View {
     /// Opens a project, with a sheet or page of it on top where one was asked for.
     let openProject: (MobileWorkspace, ProjectSheet?) -> Void
     let openView: (ProjectViewTarget) -> Void
-    @State private var folded = Set<UnifiedProjectRow.ID>()
-    @State private var unfolded = Set<UnifiedProjectRow.ID>()
     @State private var closing: UnifiedProjectRow?
     @State private var problem: String?
 
@@ -109,64 +107,36 @@ struct PhoneProjectsPage: View {
         }
     }
 
-    private func isUnfolded(_ overview: ProjectOverviewRow, moving: [ProjectViewEntry]) -> Bool {
-        if unfolded.contains(overview.id) { return true }
-        if folded.contains(overview.id) { return false }
-        return !moving.isEmpty
-    }
-
     @ViewBuilder private func projectRows(_ overview: ProjectOverviewRow, date: Date) -> some View {
-        let moving = moving(overview)
-        let open = isUnfolded(overview, moving: moving)
         let session = runtime.session(for: overview.row.machine)
         Button {
-            toggle(overview, open: open)
+            openProject(overview.row.workspace(runtime), nil)
         } label: {
             PageRow(title: overview.title, subtitle: subtitle(overview)) {
                 ProjectBadge(summary: overview.row.summary, session: session, chats: overview.isChats, size: 32)
             } trailing: {
                 HStack(spacing: MobileSpacing.small) {
-                    if let activity = overview.activity {
-                        if activity.needsYou > 0 { PageCount(count: activity.needsYou) }
-                        if activity.working > 0, !open {
-                            Spinner(size: 14, label: String(localized: "Working"))
-                                .foregroundStyle(MobileStyle.statusRunning)
-                        }
-                    }
-                    LucideIcon(name: open ? "chevron-up" : "chevron-down", size: 16)
-                        .foregroundStyle(MobileStyle.faint)
+                    if let needsYou = overview.activity?.needsYou, needsYou > 0 { PageCount(count: needsYou) }
+                    PageChevron()
                 }
             }
         }
         .buttonStyle(.plain)
-        .accessibilityHint(open ? Text("Folds the project") : Text("Shows the views that move"))
         .accessibilityIdentifier(overview.accessibilityID)
         .contextMenu { menu(overview) }
-        if open {
-            ForEach(moving.prefix(4)) { entry in
-                Button {
-                    openView(entry.target)
-                } label: {
-                    PageRow(title: entry.title, indented: true) {
-                        MobileStatusGlyph(tone: tone(entry), symbol: entry.iconName)
-                    } trailing: {
-                        if let at = moment(entry) { Text(verbatim: Format.moment(at, now: date)) }
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("projects.view.\(entry.target.itemID)")
-            }
+        // What works, waits on you or just finished stands under its project, always; the rest is a tap away.
+        ForEach(moving(overview)) { entry in
             Button {
-                openProject(overview.row.workspace(runtime), nil)
+                openView(entry.target)
             } label: {
-                PageRow(title: allViews(overview), indented: true, muted: true) {
-                    PageGlyph(icon: "layout-grid", color: MobileStyle.faint)
+                PageRow(title: entry.title, indented: true) {
+                    MobileStatusGlyph(tone: tone(entry), symbol: entry.iconName)
                 } trailing: {
-                    PageChevron()
+                    if let at = moment(entry) { Text(verbatim: Format.moment(at, now: date)) }
                 }
             }
             .buttonStyle(.plain)
-            .accessibilityIdentifier("projects.open.\(overview.id.projectID)")
+            .accessibilityIdentifier("projects.view.\(entry.target.itemID)")
         }
     }
 
@@ -177,11 +147,6 @@ struct PhoneProjectsPage: View {
         return line.isEmpty ? overview.detail : line
     }
 
-    private func allViews(_ overview: ProjectOverviewRow) -> String {
-        let count = overview.activity?.views ?? 0
-        return count > 0 ? String(localized: "All \(count) views") : String(localized: "Open project")
-    }
-
     private func tone(_ entry: ProjectViewEntry) -> MobileTone {
         if entry.status == .needsYou { return .waiting }
         return entry.status == .running || entry.delegating ? .working : .done
@@ -190,20 +155,6 @@ struct PhoneProjectsPage: View {
     private func moment(_ entry: ProjectViewEntry) -> Date? {
         let milliseconds = entry.waitingSince ?? entry.workingSince ?? entry.finishedAt
         return milliseconds.map { Date(timeIntervalSince1970: $0 / 1000) }
-    }
-
-    private func toggle(_ overview: ProjectOverviewRow, open: Bool) {
-        var transaction = Transaction(animation: nil)
-        transaction.disablesAnimations = true
-        withTransaction(transaction) {
-            if open {
-                unfolded.remove(overview.id)
-                folded.insert(overview.id)
-            } else {
-                folded.remove(overview.id)
-                unfolded.insert(overview.id)
-            }
-        }
     }
 
     @ViewBuilder private func menu(_ overview: ProjectOverviewRow) -> some View {

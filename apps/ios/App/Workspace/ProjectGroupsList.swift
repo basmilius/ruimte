@@ -307,7 +307,7 @@ struct ProjectBadge: View {
             } else if case .image = summary.icon {
                 ProjectArtwork(session: session, project: summary, size: size, inset: 0)
             } else if case .lucide(let icon) = summary.icon {
-                Image(lucide: icon.value, size: size)
+                Image(lucide: icon.value, size: size).foregroundStyle(projectColor)
             } else {
                 Text(initial)
                     .font(.system(size: (size * 0.8).rounded(), weight: .bold))
@@ -322,15 +322,16 @@ struct ProjectBadge: View {
     private var tiled: some View {
         let corner = (size * 0.27).rounded()
         return Group {
+            // An icon or picture stands on the page as it is; only a letter has a ground of its own.
             if chats {
-                LucideIcon(name: "messages-square", size: (size * 0.54).rounded())
-                    .frame(width: size, height: size).background(MobileStyle.hover, in: .rect(cornerRadius: corner))
+                LucideIcon(name: "messages-square", size: (size * 0.7).rounded())
+                    .frame(width: size, height: size)
             } else if case .image = summary.icon {
-                ProjectArtwork(session: session, project: summary, size: size)
-                    .background(MobileStyle.hover, in: .rect(cornerRadius: corner))
+                ProjectArtwork(session: session, project: summary, size: size, inset: 0)
             } else if case .lucide(let icon) = summary.icon {
-                LucideIcon(name: icon.value, size: (size * 0.54).rounded())
-                    .frame(width: size, height: size).background(MobileStyle.hover, in: .rect(cornerRadius: corner))
+                LucideIcon(name: icon.value, size: (size * 0.7).rounded())
+                    .foregroundStyle(projectColor)
+                    .frame(width: size, height: size)
             } else {
                 Text(initial)
                     .font(.system(size: (size * 0.5).rounded(), weight: .bold)).foregroundStyle(.white)
@@ -342,6 +343,8 @@ struct ProjectBadge: View {
         .foregroundStyle(MobileStyle.text)
         .accessibilityHidden(true)
     }
+
+    private var projectColor: Color { Color(projectHex: summary.color) ?? MobileStyle.text }
 
     private var initial: String {
         let picked: String
