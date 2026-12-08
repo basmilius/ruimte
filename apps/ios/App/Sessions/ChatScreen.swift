@@ -74,6 +74,17 @@ struct ChatScreen: View {
                     model.attach()
                 }
             }
+            if let missing = model.missingProvider {
+                PageBanner(icon: "circle-alert", title: missing, warning: true) {
+                    if let turnID = model.presentation.lastSettledTurnID,
+                        model.presentation.forkRefusal(turnID: turnID) == nil
+                    {
+                        Button(String(localized: "Continue with another provider")) {
+                            model.presentation.forkRequest = ChatForkRequest(turnID: turnID)
+                        }
+                    }
+                }
+            }
             MobileScrollViewport(edges: .top) { insets in
                 ChatTimeline(
                     presentation: model.presentation, client: model.client, chatID: model.chatID,

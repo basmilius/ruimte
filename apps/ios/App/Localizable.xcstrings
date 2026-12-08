@@ -27097,6 +27097,28 @@
         }
       }
     },
+    "%@ is not available on this machine." : {
+      "comment" : "%@ is a CLI's id, such as gemini",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is niet beschikbaar op deze machine."
+          }
+        }
+      }
+    },
+    "%@ is not installed on this machine." : {
+      "comment" : "%@ is a CLI",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is niet geïnstalleerd op deze machine."
+          }
+        }
+      }
+    },
     "%lld of %lld staged" : {
       "localizations" : {
         "nl" : {
@@ -27304,6 +27326,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Conflicten"
+          }
+        }
+      }
+    },
+    "Continue with another provider" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verder met een andere provider"
           }
         }
       }
