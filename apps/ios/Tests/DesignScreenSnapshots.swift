@@ -78,6 +78,18 @@ import UIKit
             try await Task.sleep(for: .milliseconds(2500))
             try save(window, name: name)
         }
+        // A chat of it, pushed from its list. This window never showed a keyboard, so its keyboard guide is the empty
+        // rect a chat has to stand without.
+        router.path = []
+        try await Task.sleep(for: .milliseconds(800))
+        router.openProject(ruimte.workspace(design.runtime))
+        try await Task.sleep(for: .milliseconds(2000))
+        router.show(
+            ProjectViewTarget(
+                machineID: ruimte.id.machineID, projectID: "ruimte", viewID: "release-notes", itemID: "release-notes"),
+            from: .projects)
+        try await Task.sleep(for: .milliseconds(1500))
+        try save(window, name: "C1")
         print("design-unanswered \(design.unanswered.sorted())")
         for (type, problem) in design.invalid { print("design-invalid \(type): \(problem)") }
     }
@@ -95,5 +107,4 @@ import UIKit
         print("design-search \(name): \(fields.map { $0.convert($0.bounds, to: window) })")
     }
 
-    private static func views(in view: UIView) -> [UIView] { [view] + view.subviews.flatMap(views) }
-}
+    private static func views(in view: UIView) -> [UIView] { [view] + view.subviews.flatMap(views) }}

@@ -387,6 +387,14 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
     private var composerFadeTop: NSLayoutConstraint?
     private var composerFadeStart: CGFloat = 0
     private var composerAboveHome: NSLayoutConstraint?
+    /// The composer on the keyboard, while the window tracks one.
+    private var composerOnKeyboard: [NSLayoutConstraint] = []
+    /// The composer half the home indicator's area up, while the window does not.
+    private var composerOnBottom: NSLayoutConstraint?
+    /// Until UIKit sets up a window's keyboard guide, which it does not do for every window, the guide is an empty
+    /// rect at the window's top; held to it, the timeline and the composer fold up under the navigation bar. They keep
+    /// to the view's bottom until the guide has a width.
+    private var keyboardTracked = false
     private var latestButtonHost: UIHostingController<AnyView>?
     private var statusHost: UIHostingController<AnyView>?
     private var statusContainer: UIView?
@@ -550,8 +558,9 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
             composerFade = nil
             composerFadeTop = nil
             composerAboveHome = nil
-            keyboardHeightConstraint.isActive = false
-            fullHeightConstraint.isActive = true
+            composerOnKeyboard = []
+            composerOnBottom = nil
+            applyKeyboardTracking()
             view.keyboardLayoutGuide.keyboardDismissPadding = 0
             return
         }
@@ -563,13 +572,17 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
             install(host)
             composerHost = host
             chatPresentationLog.notice("composer host added")
-            // One UIKit layout owns both frames, including interactive keyboard movement.
-            fullHeightConstraint.isActive = false
-            keyboardHeightConstraint.isActive = true
             // On the keyboard while it is up, and half the home indicator's area up while it is down, which sits the
             // pills close to the edge without meeting its corners. The timeline keeps running behind the composer.
             let onKeyboard = host.view.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
             onKeyboard.priority = .defaultHigh
+            composerOnKeyboard = [
+                host.view.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor), onKeyboard,
+            ]
+            let onBottom = host.view.bottomAnchor.constraint(
+                equalTo: view.bottomAnchor, constant: -view.safeAreaInsets.bottom / 2)
+            onBottom.priority = .defaultHigh
+            composerOnBottom = onBottom
             let aboveHome = host.view.bottomAnchor.constraint(
                 lessThanOrEqualTo: view.bottomAnchor, constant: -view.safeAreaInsets.bottom / 2)
             composerAboveHome = aboveHome
@@ -581,13 +594,13 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
             NSLayoutConstraint.activate([
                 host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
                 host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                host.view.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor),
-                aboveHome, onKeyboard,
+                aboveHome,
                 fade.leadingAnchor.constraint(equalTo: view.leadingAnchor),
                 fade.trailingAnchor.constraint(equalTo: view.trailingAnchor),
                 fadeTop,
                 fade.bottomAnchor.constraint(equalTo: collection.bottomAnchor),
             ])
+            applyKeyboardTracking()
         }
         composerFadeTop?.constant = composerFadeStart + ChatComposerFade.band
         if let latestButton, let composerHost {
@@ -676,10 +689,26 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
     override func viewSafeAreaInsetsDidChange() {
         super.viewSafeAreaInsetsDidChange()
         composerAboveHome?.constant = -view.safeAreaInsets.bottom / 2
+        composerOnBottom?.constant = -view.safeAreaInsets.bottom / 2
+    }
+
+    /// One UIKit layout owns the frames of the timeline and the composer, including interactive keyboard movement, on
+    /// the keyboard guide while it is set up and on the view's bottom while it is not.
+    private func applyKeyboardTracking() {
+        keyboardTracked = view.keyboardLayoutGuide.layoutFrame.width > 0
+        let onKeyboard: [NSLayoutConstraint] = [keyboardHeightConstraint] + composerOnKeyboard
+        let onBottom: [NSLayoutConstraint] = [fullHeightConstraint] + (composerOnBottom.map { [$0] } ?? [])
+        let tracking = keyboardTracked && composerHost != nil
+        NSLayoutConstraint.deactivate(tracking ? onBottom : onKeyboard)
+        NSLayoutConstraint.activate(tracking ? onKeyboard : onBottom)
     }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        if composerHost != nil, (view.keyboardLayoutGuide.layoutFrame.width > 0) != keyboardTracked {
+            applyKeyboardTracking()
+            view.setNeedsLayout()
+        }
         updateComposerCover()
         let height = max(0, collection.bounds.height - viewportInsets.top)
         if height != reportedViewportHeight {
