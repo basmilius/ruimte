@@ -36,6 +36,10 @@ struct PadDetailColumn: View {
                         router.detail = .scheduled
                         scheduledPath = [route]
                     },
+                    openRoutines: {
+                        router.detail = .scheduled
+                        scheduledPath = []
+                    },
                     addMachine: addMachine
                 )
                 .modifier(MobilePageSurface())
@@ -90,6 +94,9 @@ struct PadDetailColumn: View {
     /// What every page beside the sidebar has in its bar: a new chat, the project's launches and Output, the palette,
     /// and Files and Git while a project folder is open.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        if router.detail != .now {
+            NeedsYouToolbarItem(nodeID: router.shownID)
+        }
         ToolbarItemGroup(placement: .topBarTrailing) {
             if let voiceScene, runtime.showsVoice(in: voiceScene) {
                 VoiceMicButton(

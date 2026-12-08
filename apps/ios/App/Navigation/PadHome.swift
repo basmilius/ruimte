@@ -57,6 +57,12 @@ struct PadHome: View {
                 .accessibilityHidden(true)
         }
         .environment(\.openMobileWorkspace, router.openAction { palette = false })
+        .environment(
+            \.needsYou,
+            NeedsYouPresenter(
+                waiting: { [now] in now.board.needsYou.map(\.target.itemID) }, present: {},
+                popover: { AnyView(NeedsYouSheet(now: now) { open($0) }) })
+        )
         .mobileSheet(isPresented: $palette, onDismiss: runAfterPalette) {
             NavigationStack {
                 SearchPage(

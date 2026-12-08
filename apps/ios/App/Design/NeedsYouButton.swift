@@ -6,6 +6,8 @@ struct NeedsYouPresenter {
     /// The nodes that wait, across every machine. Read inside a view's body, so the button follows them.
     let waiting: @MainActor () -> [String]
     let present: @MainActor () -> Void
+    /// On an iPad, Needs you as a popover under the button, which leaves the page undimmed; nil for the sheet.
+    var popover: (@MainActor () -> AnyView)?
 
     /// The count a page with `nodeID` on screen shows: a chat does not point at its own question.
     @MainActor func elsewhere(than nodeID: String?) -> Int {
@@ -27,9 +29,26 @@ struct NeedsYouToolbarItem: ToolbarContent {
     var body: some ToolbarContent {
         if let needsYou, needsYou.elsewhere(than: nodeID) > 0 {
             ToolbarItem(id: "needsYou", placement: .topBarTrailing) {
-                NeedsYouButton(count: needsYou.elsewhere(than: nodeID), open: needsYou.present)
+                if let popover = needsYou.popover {
+                    NeedsYouPopoverButton(count: needsYou.elsewhere(than: nodeID), content: popover)
+                } else {
+                    NeedsYouButton(count: needsYou.elsewhere(than: nodeID), open: needsYou.present)
+                }
             }
         }
+    }
+}
+
+private struct NeedsYouPopoverButton: View {
+    let count: Int
+    let content: @MainActor () -> AnyView
+    @State private var shown = false
+
+    var body: some View {
+        NeedsYouButton(count: count) { shown = true }
+            .popover(isPresented: $shown, arrowEdge: .top) {
+                content().frame(minWidth: 400, minHeight: 420)
+            }
     }
 }
 

@@ -10,6 +10,7 @@ struct PadNowPage: View {
     let open: (ProjectViewTarget) -> Void
     let openProject: (ProjectViewTarget) -> Void
     let openRoutine: (ScheduledRoute) -> Void
+    var openRoutines: (() -> Void)?
     let addMachine: () -> Void
 
     private static let columns = 2
@@ -34,6 +35,12 @@ struct PadNowPage: View {
                             notifies: runtime.notifications.enabled, date: timeline.date, connected: now.connected,
                             open: open, openProject: openProject, openRoutine: openRoutine,
                             columns: Self.columns)
+                        if let openRoutines {
+                            Button(action: openRoutines) {
+                                Label(String(localized: "All routines"), lucideIcon: "calendar-clock")
+                            }
+                            .buttonStyle(.mobileCapsule)
+                        }
                     }
                 }
                 .frame(maxWidth: 980)
@@ -41,7 +48,7 @@ struct PadNowPage: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .navigationTitle("Now")
+        .navigationTitle(String(localized: "Inbox"))
         .navigationBarTitleDisplayMode(.inline)
         .modifier(NowWatch(now: now))
         .onAppear { AppUsage.screen(.screenNow) }

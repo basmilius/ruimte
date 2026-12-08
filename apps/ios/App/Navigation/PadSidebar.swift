@@ -1,8 +1,9 @@
 import RuimtePulsar
 import SwiftUI
 
-/// The iPad's sidebar: Now, Scheduled and Machines, then the open projects per machine as the iPhone's Projects tab
-/// lists them. A project opened from here or anywhere else is pushed in it with its views, and going back closes it.
+/// The iPad's sidebar: Inbox and Machines, then the open projects per machine as the iPhone's Projects tab lists them.
+/// Routines open from the Inbox. A project opened from here or anywhere else is pushed in it with its views, and going
+/// back closes it.
 struct PadSidebar: View {
     let runtime: AppRuntime
     let projects: UnifiedProjects
@@ -19,19 +20,11 @@ struct PadSidebar: View {
                 showRecent: { router.detail = .recentlyClosed }
             ) {
                 Section {
-                    row(String(localized: "Now"), icon: "inbox", detail: .now, id: "sidebar.now") {
+                    row(String(localized: "Inbox"), icon: "inbox", detail: .now, id: "sidebar.now") {
                         let waiting = now.waiting(with: scheduled)
                         if waiting > 0 {
-                            Text("\(waiting)").font(.caption.weight(.semibold)).monospacedDigit()
-                                .foregroundStyle(MobileStyle.statusNeedsYou)
-                                .accessibilityLabel("\(waiting) need you")
+                            PageCount(count: waiting).accessibilityLabel("\(waiting) need you")
                         }
-                    }
-                    row(
-                        String(localized: "Routines"), icon: "clock", detail: .scheduled,
-                        id: "sidebar.scheduled"
-                    ) {
-                        EmptyView()
                     }
                     row(String(localized: "Machines"), icon: "server", detail: .machines, id: "sidebar.machines") {
                         EmptyView()
