@@ -144,7 +144,8 @@ struct ChatPreparePreview: Identifiable, Equatable {
             return true
         } catch {
             // Once sent, a broken reply cannot tell whether the editor took the line.
-            let code = error.machineCode.flatMap { Self.refusals.contains($0) ? $0 : nil } ?? .terminalPrepareUnconfirmed
+            let code =
+                error.machineCode.flatMap { Self.refusals.contains($0) ? $0 : nil } ?? .terminalPrepareUnconfirmed
             failure = Self.failure(code: code, message: error.localizedDescription)
             return false
         }
@@ -270,7 +271,7 @@ private struct ChatPrepareSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            MobileForm {
                 Section {
                     Text("Review the command. Ruimte pastes it without Enter, so you run it yourself.")
                         .foregroundStyle(MobileStyle.muted)
@@ -287,7 +288,7 @@ private struct ChatPrepareSheet: View {
                             .foregroundStyle(MobileStyle.muted)
                     }
                 } else {
-                    Section("Terminal") {
+                    MobileSection("Terminal") {
                         Picker("Terminal", selection: $token) {
                             ForEach(preview.targets) { target in
                                 Text(target.title).tag(Optional(target.token))

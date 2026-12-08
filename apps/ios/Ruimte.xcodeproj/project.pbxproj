@@ -496,6 +496,7 @@
 		D9460BB072EB611D824F5659 /* UsageDaysTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E1A1F9BC57AF3E744CFA006 /* UsageDaysTests.swift */; };
 		D94B9A219172036093CE9911 /* FileFallbackView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 087DA6353C210DE8AA1937BC /* FileFallbackView.swift */; };
 		D95BE760408BA83CE68BF797 /* AccountSettingsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CCBBAD2C00600A5196B2916 /* AccountSettingsPage.swift */; };
+		D9AA00B2A23AD9BC19DFD91C /* ChatPickerList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6ADA8E931DC32CC73751691A /* ChatPickerList.swift */; };
 		DA3D0A0C5F342584A6BFC396 /* DeviceViewPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182666BB542DAB125B18E1DB /* DeviceViewPage.swift */; };
 		DA4ADEF8E1447696E00C43E7 /* AgentDirectory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38E8FD76F34A66ED806FAE38 /* AgentDirectory.swift */; };
 		DA706DD344EC8C255DA6B3B5 /* AccountAvatarTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED096EE1BA6D72095667FE44 /* AccountAvatarTests.swift */; };
@@ -847,6 +848,7 @@
 		69FFCD44389B482AC4208357 /* ruimte-marimba-low-chime.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "ruimte-marimba-low-chime.wav"; sourceTree = "<group>"; };
 		6A5C4FB2EA4AE27550A16910 /* ruimte-vibes-fall.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "ruimte-vibes-fall.wav"; sourceTree = "<group>"; };
 		6AD446245C58A36AE2F1CBBB /* NotificationStepPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationStepPage.swift; sourceTree = "<group>"; };
+		6ADA8E931DC32CC73751691A /* ChatPickerList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatPickerList.swift; sourceTree = "<group>"; };
 		6AFADC41B17244A033E05AD3 /* ProjectFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectFiles.swift; sourceTree = "<group>"; };
 		6B7A654255DD50FB3F9AD760 /* TerminalKeysTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalKeysTests.swift; sourceTree = "<group>"; };
 		6B7CADAD4A5705B9E0F4D5EE /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
@@ -2024,6 +2026,7 @@
 				2FE979AE94BE836D3CC07590 /* ChatMessageIndex.swift */,
 				070AB913E963308BAD40498B /* ChatModel.swift */,
 				34EC3280A698C1121455FECB /* ChatOutputCards.swift */,
+				6ADA8E931DC32CC73751691A /* ChatPickerList.swift */,
 				D938536D0453E8C833E785E7 /* ChatPreferences.swift */,
 				20F594D31BFE518F6FD7ABB0 /* ChatPresentation.swift */,
 				59965D01855765D4A850A9AD /* ChatPromptCard.swift */,
@@ -2594,6 +2597,7 @@
 				2DF24608A7E43F3C1AAE03FD /* ChatMessageIndex.swift in Sources */,
 				3F688FC111081CCF1B4670DF /* ChatModel.swift in Sources */,
 				22B64B6C83CC6D51845273A6 /* ChatOutputCards.swift in Sources */,
+				D9AA00B2A23AD9BC19DFD91C /* ChatPickerList.swift in Sources */,
 				646DFBD4CF754EC090A4239D /* ChatPreferences.swift in Sources */,
 				27E066D39B716ECACB477F86 /* ChatPresentation.swift in Sources */,
 				F738896288E2FA173ED71E91 /* ChatPromptCard.swift in Sources */,

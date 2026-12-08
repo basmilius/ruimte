@@ -7,39 +7,44 @@ struct AboutPage: View {
     @State private var eclipseInteraction = EclipseInteraction()
 
     var body: some View {
-        Form {
-            Section {
-                VStack(spacing: 6) {
-                    AppIconImage(size: 76).eclipseAnchor($eclipseAnchor)
-                    Text("Ruimte").font(.title2.weight(.bold)).padding(.top, 10)
-                    Text("Space for AI Engineering.").font(.subheadline).foregroundStyle(MobileStyle.muted)
-                    Text("\(AppVersion.marketing) (\(AppVersion.build))")
-                        .font(.caption.monospaced()).foregroundStyle(MobileStyle.faint).padding(.top, 4)
+        List {
+            Group {
+                Section {
+                    VStack(spacing: 6) {
+                        AppIconImage(size: 76).eclipseAnchor($eclipseAnchor)
+                        Text("Ruimte").font(.title2.weight(.bold)).padding(.top, 10)
+                        Text("Space for AI Engineering.").font(.subheadline).foregroundStyle(MobileStyle.muted)
+                        Text("\(AppVersion.marketing) (\(AppVersion.build))")
+                            .font(.caption.monospaced()).foregroundStyle(MobileStyle.faint).padding(.top, 4)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 24)
+                    .padding(.bottom, 20)
+                    .listRowBackground(Color.clear)
+                    .accessibilityElement(children: .combine)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.top, 24)
-                .padding(.bottom, 20)
-                .listRowBackground(Color.clear)
-                .accessibilityElement(children: .combine)
-            }
-            Section {
-                link("ruimte.app", icon: "globe", url: "https://ruimte.app")
-                link(
-                    String(localized: "Source on GitHub"), icon: "git-branch",
-                    url: "https://github.com/basmilius/ruimte")
-                link(
-                    String(localized: "Report a problem"), icon: "message-circle-question-mark",
-                    url: "https://github.com/basmilius/ruimte/issues/new")
-                NavigationLink {
-                    LicensesPage()
-                } label: {
-                    Label(String(localized: "Licenses"), lucideIcon: "file-text")
+                Section {
+                    link("ruimte.app", icon: "globe", url: "https://ruimte.app")
+                    link(
+                        String(localized: "Source on GitHub"), icon: "git-branch",
+                        url: "https://github.com/basmilius/ruimte")
+                    link(
+                        String(localized: "Report a problem"), icon: "message-circle-question-mark",
+                        url: "https://github.com/basmilius/ruimte/issues/new")
+                    NavigationLink {
+                        LicensesPage()
+                    } label: {
+                        Label(String(localized: "Licenses"), lucideIcon: "file-text")
+                    }
+                } footer: {
+                    Text("Projects and sessions stay on your machines. This app connects to them.")
                 }
-            } footer: {
-                Text("Projects and sessions stay on your machines. This app connects to them.")
+                .listRowBackground(MobileStyle.panel)
             }
-            .listRowBackground(MobileStyle.panel)
+            .mobileFormRows()
         }
+        .listStyle(.grouped)
+        .environment(\.defaultMinListRowHeight, MobileMetrics.compactRow)
         .scrollContentBackground(.hidden)
         .background {
             // Behind the form rather than in its first row, so the sky runs under the bar to the top of the screen.

@@ -381,14 +381,12 @@ struct ChatContextPicker: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                ChatSuggestionRows(model: model, limit: 30, choose: choose)
-            }
-            .searchable(text: $query)
-            .task(id: query) { await model.search(kind, query: query) }
-            .navigationTitle(ChatSuggestion.heading(kind))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } }
+            ChatPickerList(model: model, choose: choose)
+                .searchable(text: $query)
+                .task(id: query) { await model.search(kind, query: query) }
+                .navigationTitle(ChatSuggestion.heading(kind))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } }
         }
     }
 }
