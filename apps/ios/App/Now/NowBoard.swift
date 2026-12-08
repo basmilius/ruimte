@@ -33,6 +33,8 @@ struct NowAttention: Equatable {
     var waitingChildren: [String: String] = [:]
     /// What chats have going beside their turn.
     var activity: [String: ChatActivity] = [:]
+    /// The CLI and account each chat runs on.
+    var agents: [String: ChatAgentIdentity] = [:]
     /// When a session last stopped running, in epoch milliseconds.
     var finishedAt: [String: Double] = [:]
 }
@@ -71,12 +73,12 @@ struct ProjectViewEntry: Identifiable, Hashable {
     var activity = ChatActivity()
     /// When it last stopped running, in epoch milliseconds.
     var finishedAt: Double?
+    /// The CLI and account a chat runs on.
+    var agent: ChatAgentIdentity?
     var id: String { target.id }
 
-    /// Where it stands: its project, and its machine once the work spans several.
-    func place(namesMachine: Bool) -> String {
-        namesMachine ? "\(projectName) · \(machineName)" : projectName
-    }
+    /// Where it stands: its project.
+    var place: String { projectName }
 
     /// Whether it waits on a person through a child agent. A child that stands on Now itself already does, so the
     /// parent is not counted a second time; `waiting` holds `machineID:itemID` of what waits by its own status.
@@ -88,10 +90,10 @@ struct ProjectViewEntry: Identifiable, Hashable {
     /// Since when its oldest request waits, in epoch milliseconds; nil without a request that says.
     var waitingSince: Double? { requests.map(\.createdAt).filter { $0 > 0 }.min() }
 
-    /// The second line of a working row: what runs beside its turn where the machine says, then where it stands.
+    /// The second line of a working row: where it stands, then what runs beside its turn where the machine says.
     /// The machine names no step of a turn itself, so a turn with nothing beside it reads as its place alone.
-    func workingLine(namesMachine: Bool) -> String {
-        var parts: [String] = []
+    var workingLine: String {
+        var parts = [place]
         if activity.background.count == 1, let name = activity.background.first?.name, !name.isEmpty {
             parts.append(name)
         } else if !activity.background.isEmpty {
@@ -103,7 +105,6 @@ struct ProjectViewEntry: Identifiable, Hashable {
             parts.append(
                 String(localized: "\(activity.queued) queued", comment: "Messages queued for a chat's next turn"))
         }
-        parts.append(place(namesMachine: namesMachine))
         return parts.joined(separator: " · ")
     }
 
@@ -220,7 +221,8 @@ struct NowBoard: Equatable {
                                 machine.denyReason.contains($0)
                             } ?? false,
                             activity: machine.attention.activity[itemID] ?? ChatActivity(),
-                            finishedAt: machine.attention.finishedAt[itemID]))
+                            finishedAt: machine.attention.finishedAt[itemID],
+                            agent: machine.attention.agents[itemID]))
                 }
             }
         }

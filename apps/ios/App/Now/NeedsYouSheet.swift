@@ -43,7 +43,7 @@ struct NeedsYouSheet: View {
         ForEach(board.needsYou) { entry in
             NowCard(
                 now: now, entry: entry,
-                subtitle: NowCard.subtitle(entry, namesMachine: board.namesMachines, at: date),
+                subtitle: NowCard.subtitle(entry),
                 connected: now.connected(entry.target.machineID), task: now.task(for: entry.target)
             ) {
                 go(entry.target)

@@ -83,7 +83,7 @@ struct NowSections: View {
     private func card(_ entry: ProjectViewEntry) -> some View {
         NowCard(
             now: now, entry: entry,
-            subtitle: NowCard.subtitle(entry, namesMachine: board.namesMachines, at: date),
+            subtitle: NowCard.subtitle(entry),
             connected: connected(entry.target.machineID), task: now.task(for: entry.target)
         ) { open(entry.target) }
         .contextMenu { menu(entry) }
@@ -275,7 +275,7 @@ struct NowWorkingRow: View {
     var body: some View {
         MobileStatusRow(
             tone: .working, symbol: entry.iconName, title: entry.title,
-            subtitle: entry.workingLine(namesMachine: namesMachine)
+            subtitle: entry.workingLine
         ) {
             if let task { TaskMark(task: task) }
             if let since = entry.workingSince {
@@ -295,7 +295,7 @@ struct NowFinishedRow: View {
 
     var body: some View {
         MobileStatusRow(
-            tone: .done, symbol: entry.iconName, title: entry.title, subtitle: entry.place(namesMachine: namesMachine)
+            tone: .done, symbol: entry.iconName, title: entry.title, subtitle: entry.place
         ) {
             if let task { TaskMark(task: task) }
             if let finishedAt = entry.finishedAt {
@@ -325,7 +325,7 @@ struct NowComingUpButton<Actions: View>: View {
                 MobileStatusRow(
                     tone: .idle, symbol: entry.iconName, title: entry.title,
                     subtitle: String(
-                        localized: "Snoozed · \(entry.place(namesMachine: namesMachine))",
+                        localized: "Snoozed · \(entry.place)",
                         comment: "A node put aside until a moment, then where it stands"),
                     value: SnoozeChoice.moment(item.at, from: date)
                 )

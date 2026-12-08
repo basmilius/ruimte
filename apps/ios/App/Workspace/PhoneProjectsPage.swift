@@ -108,9 +108,11 @@ struct PhoneProjectsPage: View {
     private func moving(_ overview: ProjectOverviewRow) -> [ProjectViewEntry] {
         let id = overview.row.id
         let board = now.board
+        // The latest first, as the design orders them: what started working now above what waits since a while.
         return (board.needsYou + board.working + board.finished).filter {
             $0.target.machineID == id.machineID && $0.target.projectID == id.projectID
         }
+        .sorted { (moment($0) ?? .distantFuture) > (moment($1) ?? .distantFuture) }
     }
 
     /// A project, and under it what moves in it. Of an offline machine nothing is known to move, and its project stands
@@ -139,7 +141,7 @@ struct PhoneProjectsPage: View {
                 PageRow(title: entry.title, indented: true) {
                     MobileStatusGlyph(tone: tone(entry), symbol: entry.iconName)
                 } trailing: {
-                    if let at = moment(entry) { Text(verbatim: Format.moment(at, now: date)) }
+                    if let at = moment(entry) { Text(verbatim: MobileTime.since(at, now: date)) }
                 }
             }
             .buttonStyle(.plain)

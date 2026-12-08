@@ -128,9 +128,7 @@ struct PhoneSearchPage: View {
         }
     }
 
-    private func place(_ entry: ProjectViewEntry) -> String {
-        runtime.machines.count > 1 ? "\(entry.projectName) · \(entry.machineName)" : entry.projectName
-    }
+    private func place(_ entry: ProjectViewEntry) -> String { entry.place }
 
     private func viewRow(_ entry: ProjectViewEntry, detail: String, tone: MobileTone?) -> some View {
         Button {

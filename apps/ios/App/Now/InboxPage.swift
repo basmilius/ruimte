@@ -114,7 +114,7 @@ struct InboxSections: View {
 
     private func card(_ entry: ProjectViewEntry) -> some View {
         NowCard(
-            now: now, entry: entry, subtitle: NowCard.subtitle(entry, namesMachine: board.namesMachines, at: date),
+            now: now, entry: entry, subtitle: NowCard.subtitle(entry),
             connected: now.connected(entry.target.machineID), task: now.task(for: entry.target)
         ) { open(entry.target) }
         .contextMenu { menu(entry) }
@@ -166,7 +166,7 @@ struct InboxSections: View {
     }
 
     private func workingRow(_ entry: ProjectViewEntry) -> some View {
-        PageRow(title: entry.title, subtitle: entry.workingLine(namesMachine: board.namesMachines)) {
+        PageRow(title: entry.title, subtitle: entry.workingLine) {
             MobileStatusGlyph(tone: .working, symbol: entry.iconName)
         } trailing: {
             if let task = now.task(for: entry.target) { TaskMark(task: task) }
@@ -177,11 +177,11 @@ struct InboxSections: View {
     }
 
     private func finishedRow(_ entry: ProjectViewEntry) -> some View {
-        PageRow(title: entry.title, subtitle: entry.place(namesMachine: board.namesMachines)) {
+        PageRow(title: entry.title, subtitle: entry.place) {
             MobileStatusGlyph(tone: .done, symbol: entry.iconName)
         } trailing: {
             if let finishedAt = entry.finishedAt {
-                Text(verbatim: Format.moment(Date(timeIntervalSince1970: finishedAt / 1000), now: date))
+                Text(verbatim: MobileTime.since(Date(timeIntervalSince1970: finishedAt / 1000), now: date))
             }
         }
     }
@@ -194,7 +194,7 @@ struct InboxSections: View {
                     Button {
                         open(entry.target)
                     } label: {
-                        PageRow(title: entry.title, subtitle: entry.place(namesMachine: board.namesMachines)) {
+                        PageRow(title: entry.title, subtitle: entry.place) {
                             MobileStatusGlyph(tone: .idle, symbol: entry.iconName)
                         } trailing: {
                             if let until = entry.snoozedUntil {

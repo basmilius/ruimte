@@ -1,3 +1,4 @@
+import RuimteShared
 import SwiftUI
 import UIKit
 
@@ -21,6 +22,17 @@ enum MobileSpacing {
 }
 
 /// The fixed sizes of the design. A shape is a tile, a card or a capsule; nothing else takes a radius of its own.
+/// How long ago something happened, short enough for the right edge of a row: now, 6m, 2h, then the moment itself.
+enum MobileTime {
+    static func since(_ date: Date, now: Date = .now) -> String {
+        let seconds = now.timeIntervalSince(date)
+        if seconds < 60 { return String(localized: "now", comment: "Something happened less than a minute ago") }
+        if seconds < 3_600 { return "\(Int(seconds / 60))m" }
+        if seconds < 86_400 { return "\(Int(seconds / 3_600))h" }
+        return Format.moment(date, now: now)
+    }
+}
+
 enum MobileMetrics {
     /// A code block or a field inside a card.
     static let tileRadius: CGFloat = 10

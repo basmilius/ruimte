@@ -74,7 +74,7 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(board.needsYou.map(\.target.itemID), ["lead", "asks"])
         XCTAssertEqual(board.working.map(\.target.itemID), ["other"])
         XCTAssertEqual(
-            NowCard.subtitle(board.needsYou[0], namesMachine: false, at: .now), "Recept Maker · Sub-agent waiting")
+            NowCard.subtitle(board.needsYou[0]), "Recept Maker · Sub-agent waiting")
     }
 
     func testProjectsOpenedLastComeFirstAndMachinesAreNamedOnlyWhenSeveral() {
@@ -153,7 +153,9 @@ final class NowBoardTests: XCTestCase {
             projects: [
                 project(
                     "app", name: "Recept Maker", opened: 1,
-                    views: [view("chat", kind: "chat", name: "Refactor pool"), view("doc", kind: "file", name: "README")])
+                    views: [
+                        view("chat", kind: "chat", name: "Refactor pool"), view("doc", kind: "file", name: "README"),
+                    ])
             ])
         let entries = NowBoard.entries([input])
         let rank = { (query: String) in
@@ -220,7 +222,9 @@ final class NowBoardTests: XCTestCase {
                         ])
                     ]),
                 ])))
-        let projects = [project("app", name: "App", opened: 1, views: [view("a", kind: "chat"), view("b", kind: "chat")])]
+        let projects = [
+            project("app", name: "App", opened: 1, views: [view("a", kind: "chat"), view("b", kind: "chat")])
+        ]
         let board = NowBoard.build([
             NowMachineInput(
                 machineID: "mac", machineName: "MacBook Pro", projects: projects,
@@ -260,7 +264,8 @@ final class NowBoardTests: XCTestCase {
                     requests: ["a": [edit]]))
         ])
         let snapshot = NeedsYouWidgetRecorder.snapshot(board, at: Date(timeIntervalSince1970: 1))
-        XCTAssertEqual(snapshot.items.map(\.detail), ["Edit pool.ts", "Waiting for your answer", "Waiting in the terminal"])
+        XCTAssertEqual(
+            snapshot.items.map(\.detail), ["Edit pool.ts", "Waiting for your answer", "Waiting in the terminal"])
         XCTAssertEqual(snapshot.items.map(\.target), ["chat", "chat", "terminal"])
         XCTAssertEqual(snapshot.working, 1)
         XCTAssertEqual(snapshot.projects, 1)
@@ -293,12 +298,12 @@ final class NowBoardTests: XCTestCase {
                             ]),
                     ]))
         ])
-        let lines = board.working.map { $0.workingLine(namesMachine: false) }
+        let lines = board.working.map(\.workingLine)
         XCTAssertEqual(
             lines,
             [
-                "Running sync tests · score-engine", "2 in the background · 1 queued · score-engine",
-                "Waiting on delegated work · score-engine", "score-engine",
+                "score-engine · Running sync tests", "score-engine · 2 in the background · 1 queued",
+                "score-engine · Waiting on delegated work", "score-engine",
             ])
         XCTAssertEqual(board.working.map(\.workingSince), [1_000, 3_000, nil, nil])
     }
@@ -333,11 +338,9 @@ final class NowBoardTests: XCTestCase {
         ])
         let card = try XCTUnwrap(board.needsYou.first)
         XCTAssertEqual(card.waitingSince, 120_000)
-        XCTAssertEqual(
-            NowCard.subtitle(card, namesMachine: false, at: Date(timeIntervalSince1970: 240)), "score-engine · 2 min")
-        var terminal = card
-        terminal.requests = []
-        XCTAssertEqual(NowCard.subtitle(terminal, namesMachine: true, at: .now), "score-engine · MacBook Pro")
+        // The card names its project; how long it waits stands apart, on the right of the title.
+        XCTAssertEqual(NowCard.subtitle(card), "score-engine")
+        XCTAssertEqual(MobileTime.since(Date(timeIntervalSince1970: 120), now: Date(timeIntervalSince1970: 240)), "2m")
         XCTAssertEqual(board.finished.first?.finishedAt, 60_000)
     }
 

@@ -71,7 +71,13 @@ struct PhoneHome: View {
 
             Tab(value: PhoneTab.machines) {
                 stack(.machines) {
-                    MachinesPage(runtime: runtime, addMachine: addMachine, open: router.showMachine)
+                    MachinesPage(
+                        runtime: runtime, addMachine: addMachine, open: router.showMachine,
+                        counts: { [projects, now] machineID in
+                            let open = projects.open.filter { $0.machine.id == machineID && !$0.summary.isChats }
+                            let working = now.board.working.filter { $0.target.machineID == machineID }
+                            return (open.count, working.count)
+                        })
                 }
             } label: {
                 Label(String(localized: "Machines"), lucideIcon: "server")

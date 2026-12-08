@@ -24,22 +24,18 @@ struct NowCard: View {
     private var sending: Bool { now.answers.sending.contains(key) }
     private var enabled: Bool { connected && !sending }
 
-    /// Its place and, where the request says when it came, how long it waits, as in "score-engine · 2 min".
-    static func subtitle(_ entry: ProjectViewEntry, namesMachine: Bool, at date: Date) -> String {
-        let place = entry.place(namesMachine: namesMachine)
-        if entry.status != .needsYou && entry.waitingChild != nil {
-            let child = String(localized: "Sub-agent waiting", comment: "A child agent waits on a person or on a limit")
-            return "\(place) · \(child)"
-        }
-        guard let since = entry.waitingSince else { return place }
-        let waited = Format.duration(milliseconds: date.timeIntervalSince1970 * 1000 - since)
-        return "\(place) · \(waited)"
+    /// Its project, and a waiting child agent where that is what waits.
+    static func subtitle(_ entry: ProjectViewEntry) -> String {
+        guard entry.status != .needsYou && entry.waitingChild != nil else { return entry.place }
+        let child = String(localized: "Sub-agent waiting", comment: "A child agent waits on a person or on a limit")
+        return "\(entry.place) · \(child)"
     }
 
     var body: some View {
         MobileRequestCard(
             symbol: request?.approval == nil && request != nil ? "message-circle-question-mark" : entry.iconName,
-            title: entry.title, subtitle: subtitle,
+            title: entry.title, subtitle: subtitle, account: now.account(of: entry),
+            time: entry.waitingSince.map { MobileTime.since(Date(timeIntervalSince1970: $0 / 1000)) },
             openHint: entry.kind == "chat"
                 ? String(localized: "Opens the chat") : String(localized: "Opens the terminal"),
             open: open
@@ -74,7 +70,10 @@ struct NowCard: View {
 
     /// The approval itself, with Deny, Reply where the CLI passes a reason on, and Allow.
     @ViewBuilder private func approvalBody(_ request: NowRequest, _ approval: NowRequest.Approval) -> some View {
-        MobileRequestHeadline(text: request.wants)
+        // A command or a change says itself; the words go only above what has neither.
+        if approval.diff == nil && approval.command == nil {
+            MobileRequestHeadline(text: request.wants)
+        }
         if let diff = approval.diff {
             MobileRequestCode(text: diff, diff: true, truncated: approval.truncated)
         } else if let command = approval.command {
@@ -90,7 +89,8 @@ struct NowCard: View {
                 sending: sending,
                 deny: { send { await now.approve(entry, request, decision: .deny) } },
                 reply: reply,
-                allow: { send { await now.approve(entry, request, decision: .allow) } }
+                allow: { send { await now.approve(entry, request, decision: .allow) } },
+                open: open
             )
             .disabled(!enabled)
         }
@@ -100,9 +100,6 @@ struct NowCard: View {
     /// of its own. A request with more questions is answered in the chat.
     @ViewBuilder private func questionBody(_ request: NowRequest) -> some View {
         if let question = request.inlineQuestion {
-            if !question.header.isEmpty && question.header != question.text {
-                Text(question.header).font(.caption).foregroundStyle(MobileStyle.muted)
-            }
             MobileRequestHeadline(text: question.text)
             if draft.wrappedValue.replying || question.choices.isEmpty {
                 replyField(String(localized: "Your answer")) {
@@ -124,7 +121,7 @@ struct NowCard: View {
                             }
                         }
                     }
-                    Button("Reply…", action: startReply).buttonStyle(.mobileCapsule)
+                    Button("Other…", action: startReply).buttonStyle(.mobileCapsule)
                 }
                 .disabled(!enabled)
                 if question.multiSelect {

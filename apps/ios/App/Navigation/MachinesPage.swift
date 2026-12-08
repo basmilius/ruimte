@@ -28,6 +28,8 @@ struct MachinesPage: View {
     let open: (String) -> Void
     /// The machine the iPad shows beside the list, whose row is marked.
     var selectedID: String?
+    /// How many projects a machine has open and how many agents work on it, for the line under its name.
+    var counts: (String) -> (projects: Int, working: Int)? = { _ in nil }
     @State private var limits: MachineLimitsTarget?
 
     var body: some View {
@@ -40,7 +42,9 @@ struct MachinesPage: View {
             } else {
                 PageGroup {
                     ForEach(sessions) { item in
-                        MachineSessionRow(session: item.session, selected: selectedID == item.id) { open(item.id) }
+                        MachineSessionRow(
+                            session: item.session, selected: selectedID == item.id, counts: counts(item.id)
+                        ) { open(item.id) }
                     }
                 }
                 let plans = sessions.filter(\.session.connected).flatMap { item in
@@ -49,7 +53,7 @@ struct MachinesPage: View {
                 if !plans.isEmpty {
                     PageSection(String(localized: "Plans"))
                     ForEach(plans, id: \.1.id) { session, line in
-                        MachinePlanCard(line: line, machine: sessions.count > 1 ? session.machine.name : nil) {
+                        MachinePlanCard(line: line) {
                             limits = MachineLimitsTarget(session: session, account: line.accountID)
                         }
                     }
@@ -99,6 +103,7 @@ private struct MachineItem: Identifiable {
 private struct MachineSessionRow: View {
     @Bindable var session: SharedMachineSession
     let selected: Bool
+    var counts: (projects: Int, working: Int)?
     let open: () -> Void
 
     var body: some View {
@@ -106,7 +111,7 @@ private struct MachineSessionRow: View {
             name: session.endpoint.label ?? session.machine.name, icon: session.icons.icon?.value,
             reach: reach, connected: session.connected, update: session.endpoint.update?.installable == true,
             limits: session.connected ? MachineLimits.card(session.usageWidget) : MachineLimits(),
-            selected: selected, retry: retries ? { session.reconnect() } : nil, open: open
+            selected: selected, open: open
         )
         .accessibilityIdentifier("machines.\(session.machine.id)")
         .task(id: session.connected) {
@@ -116,8 +121,14 @@ private struct MachineSessionRow: View {
 
     private var retries: Bool { !session.connected && (session.failedAttempts > 0 || session.problem != nil) }
 
+    /// Online with what it holds, as "Online · 4 projects · 3 agents working", or how it was last reached.
     private var reach: String {
-        MachineReach.line(
+        if session.connected, let counts {
+            var parts = [String(localized: "Online"), String(localized: "\(counts.projects) projects")]
+            if counts.working > 0 { parts.append(String(localized: "\(counts.working) agents working")) }
+            return parts.joined(separator: " · ")
+        }
+        return MachineReach.line(
             connected: session.connected, connecting: !retries, route: session.route,
             latency: session.endpoint.latency, problem: session.problem, lastSeen: session.lastSeen)
     }
