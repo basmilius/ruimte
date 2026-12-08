@@ -1,0 +1,173 @@
+import SwiftUI
+
+/// A line of a patch with its numbers on both sides; a hunk header has neither.
+struct GitPatchLine: Equatable {
+    enum Kind { case context, added, removed, hunk, meta }
+
+    let kind: Kind
+    let text: String
+    var old: Int?
+    var new: Int?
+}
+
+enum GitPatch {
+    static func lines(_ diff: String) -> [GitPatchLine] {
+        var result: [GitPatchLine] = []
+        var old = 0
+        var new = 0
+        for raw in diff.components(separatedBy: "\n") {
+            if raw.hasPrefix("@@") {
+                let numbers = raw.split(separator: " ").dropFirst().prefix(2).map {
+                    Int($0.dropFirst().split(separator: ",").first ?? "") ?? 0
+                }
+                old = numbers.first ?? 0
+                new = numbers.count > 1 ? numbers[1] : 0
+                result.append(GitPatchLine(kind: .hunk, text: raw))
+            } else if raw.hasPrefix("+++") || raw.hasPrefix("---") || raw.hasPrefix("diff ") || raw.hasPrefix("index ")
+            {
+                result.append(GitPatchLine(kind: .meta, text: raw))
+            } else if raw.hasPrefix("+") {
+                result.append(GitPatchLine(kind: .added, text: String(raw.dropFirst()), new: new))
+                new += 1
+            } else if raw.hasPrefix("-") {
+                result.append(GitPatchLine(kind: .removed, text: String(raw.dropFirst()), old: old))
+                old += 1
+            } else if !raw.isEmpty || old > 0 {
+                result.append(GitPatchLine(kind: .context, text: String(raw.dropFirst()), old: old, new: new))
+                old += 1
+                new += 1
+            }
+        }
+        return result
+    }
+
+    /// Old and new side by side: a run of removed lines pairs with the run of added lines after it.
+    static func pairs(_ lines: [GitPatchLine]) -> [(GitPatchLine?, GitPatchLine?)] {
+        var result: [(GitPatchLine?, GitPatchLine?)] = []
+        var index = 0
+        while index < lines.count {
+            let line = lines[index]
+            switch line.kind {
+            case .removed, .added:
+                var removed: [GitPatchLine] = []
+                var added: [GitPatchLine] = []
+                while index < lines.count, lines[index].kind == .removed {
+                    removed.append(lines[index])
+                    index += 1
+                }
+                while index < lines.count, lines[index].kind == .added {
+                    added.append(lines[index])
+                    index += 1
+                }
+                for row in 0..<max(removed.count, added.count) {
+                    result.append((row < removed.count ? removed[row] : nil, row < added.count ? added[row] : nil))
+                }
+            case .meta:
+                index += 1
+            default:
+                result.append((line, line))
+                index += 1
+            }
+        }
+        return result
+    }
+}
+
+/// A patch as the desktop draws one: Stacked, old above new, or Split, side by side, as a person chose under
+/// Files and Git. A phone held upright has no room for two columns, so Split shows as Stacked there.
+struct GitPatchView: View {
+    let diff: String
+    @AppStorage(Settings.diffLayout) private var layout
+    @Environment(\.horizontalSizeClass) private var horizontal
+    @Environment(\.verticalSizeClass) private var vertical
+
+    private var splits: Bool { layout == "split" && (horizontal == .regular || vertical == .compact) }
+
+    var body: some View {
+        let lines = GitPatch.lines(diff)
+        VStack(alignment: .leading, spacing: 0) {
+            if splits {
+                ForEach(Array(GitPatch.pairs(lines).enumerated()), id: \.offset) { _, pair in
+                    HStack(spacing: 0) {
+                        cell(pair.0, side: .removed).frame(maxWidth: .infinity, alignment: .leading)
+                        MobileStyle.hairline.frame(width: 1)
+                        cell(pair.1, side: .added).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            } else {
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                    if line.kind != .meta {
+                        cell(line, side: nil)
+                    }
+                }
+            }
+        }
+        .font(.system(.caption, design: .monospaced))
+        .textSelection(.enabled)
+    }
+
+    @ViewBuilder private func cell(_ line: GitPatchLine?, side: GitPatchLine.Kind?) -> some View {
+        if let line {
+            let number = side == .removed ? line.old : side == .added ? line.new : (line.new ?? line.old)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(number.map(String.init) ?? "").foregroundStyle(MobileStyle.faint)
+                    .frame(width: 34, alignment: .trailing)
+                Text(line.text.isEmpty ? " " : line.text)
+                    .foregroundStyle(line.kind == .hunk ? MobileStyle.muted : MobileStyle.text)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.vertical, 1)
+            .background(ground(line.kind))
+        } else {
+            Color.clear.frame(height: 1)
+        }
+    }
+
+    private func ground(_ kind: GitPatchLine.Kind) -> Color {
+        switch kind {
+        case .added: MobileStyle.positive.opacity(0.14)
+        case .removed: MobileStyle.statusError.opacity(0.14)
+        case .hunk: MobileStyle.fill
+        default: .clear
+        }
+    }
+}
+
+/// Files and Git: how a diff lays out, and whether hidden and ignored files show.
+struct FilesAndGitSettingsPage: View {
+    @AppStorage(Settings.diffLayout) private var layout
+    @AppStorage(Settings.showHiddenFiles) private var hidden
+
+    var body: some View {
+        PageList {
+            PageSection(String(localized: "Diff layout"))
+            option("stacked", String(localized: "Stacked"), String(localized: "One column, old above new"))
+            option("split", String(localized: "Split"), String(localized: "Old and new side by side"))
+            PageNote(
+                text: String(
+                    localized:
+                        "On an iPhone held upright, Split shows as Stacked. Turned sideways and on an iPad it splits."
+                ))
+            PageSection(String(localized: "Files"))
+            Toggle(String(localized: "Show hidden and ignored files"), isOn: $hidden)
+                .padding(.horizontal, PageMetrics.margin)
+                .frame(minHeight: PageMetrics.compactRow)
+        }
+        .navigationTitle(String(localized: "Files and Git"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func option(_ value: String, _ title: String, _ detail: String) -> some View {
+        Button {
+            layout = value
+        } label: {
+            PageRow(title: title, subtitle: detail) {
+                EmptyView()
+            } trailing: {
+                if layout == value { LucideIcon(name: "check", size: 16).foregroundStyle(MobileStyle.text) }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(layout == value ? .isSelected : [])
+    }
+}

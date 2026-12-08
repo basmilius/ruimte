@@ -80,7 +80,11 @@ struct AppHome: View {
             now.reconcile(runtime: runtime)
         }
         .onChange(of: now.entries) { _, entries in
-            if now.loaded { ProjectWidgetRecorder.record(entries) }
+            if now.loaded {
+                ProjectWidgetRecorder.record(entries)
+                NotificationSounds.recordNodes(
+                    entries.map { ($0.target.machineID, $0.target.itemID, $0.target.projectID) })
+            }
         }
         .task(id: runtime.attentionKeys) { await runtime.notifications.syncBadge(liveKeys: runtime.attentionKeys) }
         .onOpenURL { url in

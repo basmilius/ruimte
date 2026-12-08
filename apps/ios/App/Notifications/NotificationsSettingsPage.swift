@@ -32,6 +32,17 @@ struct NotificationsSettingsPage: View {
                     kind(.turn, String(localized: "A turn finishes"), icon: "circle-check")
                     kind(.process, String(localized: "A process misbehaves"), icon: "triangle-alert")
                 }
+                Section("Sound") {
+                    NavigationLink {
+                        SoundPackPage()
+                    } label: {
+                        LabeledContent {
+                            Text(verbatim: SoundPackNames.title(NotificationSounds.pack))
+                        } label: {
+                            Label(String(localized: "Sound pack"), lucideIcon: "music")
+                        }
+                    }
+                }
             }
             if coordinator.enabled {
                 quietHoursSection

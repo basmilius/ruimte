@@ -27096,6 +27096,26 @@
         }
       }
     },
+    "%lld sounds of your own" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld eigen geluiden"
+          }
+        }
+      }
+    },
+    "Alerts from agents" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meldingen van agents"
+          }
+        }
+      }
+    },
     "All %lld views" : {
       "localizations" : {
         "nl" : {
@@ -27162,6 +27182,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Al beantwoord of verlopen"
+          }
+        }
+      }
+    },
+    "As in Settings (%@)" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zoals in Instellingen (%@)"
+          }
+        }
+      }
+    },
+    "Built in" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ingebouwd"
           }
         }
       }
@@ -27326,6 +27366,26 @@
         }
       }
     },
+    "Delete pack" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pack verwijderen"
+          }
+        }
+      }
+    },
+    "Diff layout" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indeling van de diff"
+          }
+        }
+      }
+    },
     "Discard changes…" : {
       "localizations" : {
         "nl" : {
@@ -27346,12 +27406,32 @@
         }
       }
     },
+    "Errors" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fouten"
+          }
+        }
+      }
+    },
     "Filter files" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bestanden filteren"
+          }
+        }
+      }
+    },
+    "Finished turns" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afgeronde beurten"
           }
         }
       }
@@ -27406,6 +27486,46 @@
         }
       }
     },
+    "My pack" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mijn pack"
+          }
+        }
+      }
+    },
+    "New pack" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nieuw pack"
+          }
+        }
+      }
+    },
+    "No file, sounds as in %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geen bestand, klinkt als in %@"
+          }
+        }
+      }
+    },
+    "No sound" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geen geluid"
+          }
+        }
+      }
+    },
     "Not answered in time" : {
       "localizations" : {
         "nl" : {
@@ -27432,6 +27552,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hier is niets meer gewijzigd."
+          }
+        }
+      }
+    },
+    "Notifications and sounds" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meldingen en geluiden"
+          }
+        }
+      }
+    },
+    "Off in this pack" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uit in dit pack"
+          }
+        }
+      }
+    },
+    "Old and new side by side" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oud en nieuw naast elkaar"
+          }
+        }
+      }
+    },
+    "On an iPhone held upright, Split shows as Stacked. Turned sideways and on an iPad it splits." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Op een rechtop gehouden iPhone toont Naast elkaar als Onder elkaar. Gedraaid en op een iPad staan ze naast elkaar."
+          }
+        }
+      }
+    },
+    "One column, old above new" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eén kolom, oud boven nieuw"
           }
         }
       }
@@ -27486,6 +27656,26 @@
         }
       }
     },
+    "Play %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ afspelen"
+          }
+        }
+      }
+    },
+    "Questions and approvals" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vragen en goedkeuringen"
+          }
+        }
+      }
+    },
     "Refresh" : {
       "localizations" : {
         "nl" : {
@@ -27526,6 +27716,76 @@
         }
       }
     },
+    "So you hear which project calls. Kept on this iPhone, not in the project." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zo hoor je welk project roept. Bewaard op deze iPhone, niet in het project."
+          }
+        }
+      }
+    },
+    "Sound" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geluid"
+          }
+        }
+      }
+    },
+    "Sound pack" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geluidspack"
+          }
+        }
+      }
+    },
+    "Sound pack of this project" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geluidspack van dit project"
+          }
+        }
+      }
+    },
+    "Sounds" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geluiden"
+          }
+        }
+      }
+    },
+    "Split" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naast elkaar"
+          }
+        }
+      }
+    },
+    "Stacked" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onder elkaar"
+          }
+        }
+      }
+    },
     "Stages it" : {
       "localizations" : {
         "nl" : {
@@ -27546,6 +27806,46 @@
         }
       }
     },
+    "Tap a sound to choose a file. At most 1 MB and 5 seconds. Your packs stay on this iPhone, as they stay on each computer." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tik op een geluid om een bestand te kiezen. Hooguit 1 MB en 5 seconden. Je packs blijven op deze iPhone, zoals ze op elke computer blijven."
+          }
+        }
+      }
+    },
+    "That file is longer than 5 seconds or larger than 1 MB." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dat bestand duurt langer dan 5 seconden of is groter dan 1 MB."
+          }
+        }
+      }
+    },
+    "Turn off" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uitzetten"
+          }
+        }
+      }
+    },
+    "Turn on" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aanzetten"
+          }
+        }
+      }
+    },
     "Unstages it" : {
       "localizations" : {
         "nl" : {
@@ -27562,6 +27862,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Niet-geversioneerde bestanden"
+          }
+        }
+      }
+    },
+    "Usage limits" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gebruikslimieten"
           }
         }
       }
@@ -27592,6 +27902,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Schrijven"
+          }
+        }
+      }
+    },
+    "Your packs" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je eigen packs"
           }
         }
       }

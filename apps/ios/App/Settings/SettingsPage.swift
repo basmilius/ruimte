@@ -72,8 +72,18 @@ struct MobileSettings: View {
                 NavigationLink {
                     NotificationsSettingsPage(coordinator: runtime.notifications, projects: projects)
                 } label: {
-                    Label(String(localized: "Notifications and Live Activities"), lucideIcon: "bell")
+                    LabeledContent {
+                        Text(verbatim: SoundPackNames.title(NotificationSounds.pack))
+                    } label: {
+                        Label(String(localized: "Notifications and sounds"), lucideIcon: "bell")
+                    }
                 }
+                NavigationLink {
+                    FilesAndGitSettingsPage()
+                } label: {
+                    Label(String(localized: "Files and Git"), lucideIcon: "git-compare")
+                }
+                .accessibilityIdentifier("settings.filesAndGit")
                 if runtime.voice.declaresMicrophone {
                     NavigationLink {
                         VoiceSettingsPage(runtime: runtime)

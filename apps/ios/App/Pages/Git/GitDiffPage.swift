@@ -70,7 +70,8 @@ struct GitDiffPage: View {
                 return
             }
             await RemotePageLifecycle.run(
-                client: client, events: [.gitStatus], matches: RemotePageLifecycle.typed(GitStatusEvent.self) { $0.cwd == target.cwd },
+                client: client, events: [.gitStatus],
+                matches: RemotePageLifecycle.typed(GitStatusEvent.self) { $0.cwd == target.cwd },
                 watch: { GitPanel.watch(cwd: target.cwd) }, load: load)
         }
     }
@@ -81,14 +82,7 @@ struct GitDiffPage: View {
                 omitted == .binary ? String(localized: "Binary file") : String(localized: "Diff too large"),
                 lucideIcon: "file-text")
         } else {
-            let lines = diff.components(separatedBy: "\n")
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(lines.enumerated()), id: \.offset) { item in
-                    Text(item.element.isEmpty ? " " : item.element)
-                        .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-                        .foregroundStyle(gitDiffColor(item.element))
-                }
-            }
+            GitPatchView(diff: diff)
         }
     }
 

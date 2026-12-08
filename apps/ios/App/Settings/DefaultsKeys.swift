@@ -30,6 +30,8 @@ enum Settings {
     static let appearance = DefaultsKey(name: "ruimte.ios.appearance", fallback: "system")
     static let terminalFontSize = DefaultsKey(name: "ruimte.ios.terminalFontSize", fallback: 14.0)
     static let showHiddenFiles = DefaultsKey(name: "ruimte.ios.showHiddenFiles", fallback: false)
+    /// `stacked` or `split`, how a diff lays out its old and new lines.
+    static let diffLayout = DefaultsKey(name: "ruimte.ios.diffLayout", fallback: "stacked")
     static let chatStreaming = DefaultsKey(name: "ruimte.chat.streaming", fallback: ChatStreamingMode.words)
 }
 
