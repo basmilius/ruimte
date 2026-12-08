@@ -50,7 +50,7 @@ struct PhoneHome: View {
                         openProject: { workspace, sheet in
                             router.openProject(workspace).pendingSheet = sheet
                         },
-                        openView: open
+                        openView: { router.show($0, from: .projects) }
                     )
                     .background(StackBarTracking())
                 } label: {
@@ -94,7 +94,7 @@ struct PhoneHome: View {
                 NowNewChatSheet(runtime: runtime, now: now) { router.show($0, from: .inbox) }
             }
             .sheet(isPresented: $router.needsYou) {
-                NeedsYouSheet(now: now) { open($0) }
+                NeedsYouSheet(now: now) { router.show($0, from: router.tab) }
             }
             .mobileSheet(isPresented: $openingProject) {
                 OpenProjectSheet(runtime: runtime, projects: projects) { router.openProject($0) }
@@ -124,15 +124,6 @@ struct PhoneHome: View {
         case .notification(let notification): notification.nodeID
         case .project(let navigation): navigation.openedViewID
         default: nil
-        }
-    }
-
-    /// A view from Needs you opens in its project when that project is known here, and over the Inbox otherwise.
-    private func open(_ target: ProjectViewTarget) {
-        if let workspace = workspace(for: target) {
-            router.openProject(workspace, view: target.viewID)
-        } else {
-            router.show(target, from: .inbox)
         }
     }
 

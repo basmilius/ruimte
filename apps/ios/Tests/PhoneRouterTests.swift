@@ -7,12 +7,12 @@ import XCTest
 final class PhoneRouterTests: XCTestCase {
     private let target = ProjectViewTarget(machineID: "mac", projectID: "app", viewID: "canvas", itemID: "chat")
 
-    @MainActor func testAViewFromAnyTabButSearchOpensUnderTheInbox() {
+    @MainActor func testAViewOpensOnItsOwnOverTheTabItCameFrom() {
         let router = PhoneRouter()
-        router.tab = .machines
-        router.show(target, from: .machines)
-        XCTAssertEqual(router.tab, .inbox)
-        XCTAssertEqual(router.path, [.view(target)])
+        router.tab = .projects
+        router.show(target, from: .projects)
+        XCTAssertEqual(router.tab, .projects)
+        XCTAssertEqual(router.path, [.view(target)], "no project stands between Projects and the view")
     }
 
     @MainActor func testSearchKeepsTheViewItOpened() {
@@ -23,12 +23,12 @@ final class PhoneRouterTests: XCTestCase {
         XCTAssertEqual(router.path, [.view(target)])
     }
 
-    @MainActor func testANotificationLandsOnTheInboxAndAMachineOverviewOnTheInboxItself() {
+    @MainActor func testANotificationOpensItsViewOverTheTabAndAMachineOverviewOnTheInbox() {
         let router = PhoneRouter()
         router.tab = .projects
         let chat = NotificationDestination(machineID: "mac", nodeID: "chat", target: "chat")
         router.open(chat, waits: false)
-        XCTAssertEqual(router.tab, .inbox)
+        XCTAssertEqual(router.tab, .projects)
         XCTAssertEqual(router.path, [.notification(chat)])
 
         router.tab = .search

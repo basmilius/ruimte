@@ -83,22 +83,26 @@ final class PhoneRouter {
         path = [.file(file)]
     }
 
-    /// Shows a view outside its project's list. Search keeps it over its own field; every other tab hands it to the
-    /// Inbox.
+    /// Shows a view on its own over the tab it was opened from, without its project under it, so back goes straight
+    /// to that tab.
     func show(_ target: ProjectViewTarget, from origin: PhoneTab) {
-        tab = origin == .search ? .search : .inbox
+        tab = origin
         path = [.view(target)]
     }
 
     /// A notification about a request lands where the person was, with Needs you over it. One about a machine opens
-    /// the Inbox, and any other its chat or terminal on top of the Inbox.
+    /// the Inbox, and any other its chat or terminal on its own over the tab the person was on.
     func open(_ notification: NotificationDestination, waits: Bool) {
         if waits {
             needsYou = true
             return
         }
-        tab = .inbox
-        path = notification.opensMachine ? [] : [.notification(notification)]
+        if notification.opensMachine {
+            tab = .inbox
+            path = []
+        } else {
+            path = [.notification(notification)]
+        }
     }
 
     /// Every routine on its tab, or one project's on top of the page that asked.
