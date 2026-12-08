@@ -22,6 +22,7 @@ struct MachineFilesPage: View {
     @State private var finding = false
     @State private var deleting: String?
     @State private var note: String?
+    @Environment(\.filesTrail) private var trail
     private struct FileDestination: Hashable {
         let path: String
         let directory: Bool
@@ -31,23 +32,40 @@ struct MachineFilesPage: View {
             search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)
         } ?? []
     }
+    /// Folders above files, each group by name, as the desktop's panel orders a folder.
+    private var ordered: [FsEntry] {
+        entries.sorted { left, right in
+            let leftFolder = left.kind == .directory
+            if leftFolder != (right.kind == .directory) { return leftFolder }
+            return left.name.localizedStandardCompare(right.name) == .orderedAscending
+        }
+    }
+
+    /// The folders from the top of the project, or of the machine, down to this one.
+    private var steps: [String] {
+        let resolved = listing?.path ?? path
+        let style = MachinePath(inferring: resolved)
+        var chain = [resolved]
+        let root = project?.folder
+        while let last = chain.last, last != root, style.parent(last) != last, chain.count < 24 {
+            if let root, !last.hasPrefix(root) { break }
+            chain.append(style.parent(last))
+        }
+        return chain.reversed()
+    }
+
     var body: some View {
         let fileMarks = GitFileMarks(marks?.checkouts ?? [])
-        MobileList {
+        let steps = steps
+        PageList {
+            PageCrumbs(steps: steps.map { MachinePath(inferring: $0).name($0) }) { index in
+                trail?.pop(to: steps[index])
+            }
             RemotePageStatus(state: state) { Task { await load() } }
             if let note {
-                Text(note).font(.caption).foregroundStyle(MobileStyle.muted)
+                PageNote(text: note)
             }
-            if project != nil {
-                Button {
-                    finding = true
-                } label: {
-                    Label(String(localized: "Find in files"), lucideIcon: "file-search").modifier(
-                        MobileSidebarLabel(disclosure: true))
-                }
-                .modifier(MobileSidebarRow())
-            }
-            ForEach(entries, id: \.path) { entry in
+            ForEach(ordered, id: \.path) { entry in
                 let directory = entry.kind == .directory
                 let mark = fileMarks.mark(path: entry.path, directory: directory)
                 Button {
@@ -57,58 +75,60 @@ struct MachineFilesPage: View {
                         selectedEntry = FileDestination(path: entry.path, directory: directory)
                     }
                 } label: {
-                    HStack(spacing: 10) {
-                        Image(lucide: FileKinds.icon(name: entry.name, kind: entry.kind.rawValue), size: 20)
-                            .foregroundStyle(MobileStyle.muted)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(entry.name).lineLimit(1).truncationMode(.tail)
-                            if let size = entry.size {
-                                Text(mobileByteCount(size)).font(.caption).foregroundStyle(MobileStyle.muted)
-                            }
-                        }
-                        if let mark {
-                            Spacer(minLength: 8)
-                            Text(mark).font(.caption.monospaced().weight(.semibold))
-                                .foregroundStyle(mark == "!" ? MobileStyle.statusNeedsYou : gitStatusColor(mark))
-                                .accessibilityLabel(GitFileMarks.spoken(mark))
-                        }
-                    }
-                    .modifier(MobileSidebarLabel(disclosure: true))
+                    FileRowLabel(entry: entry, mark: mark)
                 }
-                .modifier(MobileSidebarRow(selected: !directory && entry.path == project?.shownFile))
+                .buttonStyle(.plain)
+                .background {
+                    if !directory && entry.path == project?.shownFile { MobileStyle.fill }
+                }
                 .contextMenu { if let project { entryMenu(entry, directory: directory, project: project) } }
             }
             if listing != nil && entries.isEmpty {
-                ContentUnavailableView(
-                    search.isEmpty ? String(localized: "Empty folder") : String(localized: "No matching files"),
-                    lucideIcon: "folder")
+                PageNote(
+                    text: search.isEmpty ? String(localized: "Empty folder") : String(localized: "No matching files"))
             }
             if listing?.truncated == true {
-                Text("This folder has more entries than the machine can list at once.").font(.footnote).foregroundStyle(
-                    MobileStyle.muted)
+                PageNote(text: String(localized: "This folder has more entries than the machine can list at once."))
             }
         }
         .navigationTitle(path == "~" ? String(localized: "Files") : MachinePath(inferring: path).name(path))
+        .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $selectedEntry) { entry in
-            if entry.directory {
-                MachineFilesPage(client: client, path: entry.path, project: project, marks: marks)
-            } else {
-                FileContentPage(client: client, path: entry.path, project: project)
+            Group {
+                if entry.directory {
+                    MachineFilesPage(client: client, path: entry.path, project: project, marks: marks)
+                } else {
+                    FileContentPage(client: client, path: entry.path, project: project)
+                }
             }
+            .toolbar { NeedsYouToolbarItem() }
         }
         .navigationDestination(isPresented: $finding) {
             FileGrepPage(client: client, cwd: listing?.path ?? path, project: project)
         }
         .modifier(FileDeleteConfirmation(client: client, path: $deleting) { Task { await load() } })
-        .searchable(text: $search, prompt: "Filter this folder")
+        .searchable(text: $search, prompt: "Filter files")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Toggle("Show hidden and ignored files", isOn: $hidden)
+                    if project != nil {
+                        Button(String(localized: "Find in files"), lucideIcon: "search") { finding = true }
+                    }
+                    Toggle(isOn: $hidden) {
+                        Label(String(localized: "Show hidden and ignored files"), lucideIcon: "eye-off")
+                    }
+                    Divider()
+                    Button(String(localized: "Refresh"), lucideIcon: "rotate-cw") { Task { await load() } }
                 } label: {
                     Label(String(localized: "File options"), lucideIcon: "ellipsis")
                 }
             }
+        }
+        .onAppear {
+            trail?.register(listing?.path ?? path) { selectedEntry = nil }
+        }
+        .onChange(of: listing?.path) { _, resolved in
+            if let resolved { trail?.register(resolved) { selectedEntry = nil } }
         }
         .task(id: "\(path):\(hidden)") {
             await RemotePageLifecycle.run(
@@ -538,17 +558,17 @@ struct FileContentPage: View {
     }
 }
 
-private extension FsReadResult {
-    var isText: Bool { if case .text = self { true } else { false } }
-    var isBinary: Bool { if case .binary = self { true } else { false } }
-    var isTooLarge: Bool { if case .tooLarge = self { true } else { false } }
+extension FsReadResult {
+    fileprivate var isText: Bool { if case .text = self { true } else { false } }
+    fileprivate var isBinary: Bool { if case .binary = self { true } else { false } }
+    fileprivate var isTooLarge: Bool { if case .tooLarge = self { true } else { false } }
 
     /// Empty for what is not text, as the views that draw text only ask after they know it is.
-    var text: String { if case .text(let read) = self { read.text } else { "" } }
-    var language: String? { if case .text(let read) = self { read.language } else { nil } }
-    var mime: String { if case .binary(let read) = self { read.mime } else { "" } }
+    fileprivate var text: String { if case .text(let read) = self { read.text } else { "" } }
+    fileprivate var language: String? { if case .text(let read) = self { read.language } else { nil } }
+    fileprivate var mime: String { if case .binary(let read) = self { read.mime } else { "" } }
 
-    var size: Double {
+    fileprivate var size: Double {
         switch self {
         case .text(let read): read.size
         case .binary(let read): read.size
@@ -556,7 +576,7 @@ private extension FsReadResult {
         }
     }
 
-    var mtime: Double? {
+    fileprivate var mtime: Double? {
         switch self {
         case .text(let read): read.mtime
         case .binary(let read): read.mtime

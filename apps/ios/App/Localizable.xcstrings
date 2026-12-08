@@ -27296,6 +27296,16 @@
         }
       }
     },
+    "Filter files" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bestanden filteren"
+          }
+        }
+      }
+    },
     "Folders" : {
       "localizations" : {
         "nl" : {
@@ -27372,6 +27382,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Openen als project"
+          }
+        }
+      }
+    },
+    "Refresh" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vernieuwen"
           }
         }
       }

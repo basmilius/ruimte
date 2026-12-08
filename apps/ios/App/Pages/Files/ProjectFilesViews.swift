@@ -11,6 +11,7 @@ struct ProjectFilesPage: View {
     var shownFile: String?
     @State private var repositories = GitRepositories()
     @State private var detent = PresentationDetent.large
+    @State private var trail = FilesTrail()
 
     var body: some View {
         MachineFilesPage(
@@ -18,6 +19,7 @@ struct ProjectFilesPage: View {
             project: FilesProject(workspace: workspace, openView: openView, openFile: openFile, shownFile: shownFile),
             marks: repositories
         )
+        .environment(\.filesTrail, trail)
         .task(id: workspace.folder) { await repositories.run(client: workspace.client, folder: workspace.folder) }
         .presentationDetents([.medium, .large], selection: $detent)
     }

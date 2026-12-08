@@ -11,6 +11,7 @@ struct MachinePage: View {
     let runtime: AppRuntime
     var settingsLink: SettingsLink?
     @State private var lease: MachineNavigationLease?
+    @State private var filesTrail = FilesTrail()
     @State private var projects: MachineProjectList
     @State private var devices: MachineDevices
     @State private var destination: Destination?
@@ -60,7 +61,7 @@ struct MachinePage: View {
         .navigationDestination(item: $destination) { destination in
             switch destination {
             case .projects: MachineProjectsPage(session: session, list: projects)
-            case .files: MachineFilesPage(client: session.rpc, path: "~")
+            case .files: MachineFilesPage(client: session.rpc, path: "~").environment(\.filesTrail, filesTrail)
             case .devices: MachineDevicesPage(session: session, devices: devices, projects: projects)
             case .processes: ProcessesPage(client: session.rpc)
             case .usage: MachineUsagePage(client: session.rpc, machineName: name, machines: usageMachines)
@@ -69,7 +70,8 @@ struct MachinePage: View {
         }
         .toolbar {
             ToolbarItem(id: "machine.openFolder", placement: .topBarTrailing) {
-                Button(String(localized: "Open folder"), lucideIcon: "folder-open") { openingFolder = true }.disabled(!session.connected)
+                Button(String(localized: "Open folder"), lucideIcon: "folder-open") { openingFolder = true }.disabled(
+                    !session.connected)
             }
             ToolbarItem(id: "machine.menu", placement: .topBarTrailing) {
                 Menu {
@@ -249,7 +251,8 @@ struct MachinePage: View {
 
     private var devicesValue: String? {
         if !endpoint.streamingAllowed || devices.streamingOff { return String(localized: "Streaming off") }
-        return devices.runningCount > 0 ? String(localized: "\(devices.runningCount) running", comment: "Devices running") : nil
+        return devices.runningCount > 0
+            ? String(localized: "\(devices.runningCount) running", comment: "Devices running") : nil
     }
 
     private var usageMachines: [UsageMachine] {

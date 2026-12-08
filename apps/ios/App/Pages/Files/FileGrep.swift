@@ -159,7 +159,7 @@ struct FileGrepPage: View {
                     }
                 } header: {
                     HStack(spacing: 8) {
-                        Image(lucide: FileKinds.icon(name: group.path, kind: "file"), size: 14)
+                        FileIcon(path: group.path, size: 14)
                         Text((group.path as NSString).lastPathComponent).foregroundStyle(MobileStyle.text)
                         Text((group.path as NSString).deletingLastPathComponent).lineLimit(1).truncationMode(.head)
                         Spacer(minLength: 4)
