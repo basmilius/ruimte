@@ -50,6 +50,21 @@ describe('the attachment route', () => {
         expect(await response.text()).toBe('png bytes');
     });
 
+    test('an HEIC thumbnail loaded without Origin is cached separately from a cross-origin fetch', async () => {
+        const fixture = Bun.file(new URL('../../../ios/Tests/Fixtures/Files/image.heic', import.meta.url));
+        const photo = await store.save('node-1', {
+            name: 'Screenshot 12.34.16',
+            mime: 'image/heic',
+            data: (await fixture.bytes()).toBase64()
+        });
+        const url = new URL(`http://127.0.0.1:4210${ATTACHMENTS_PATH}/node-1/${photo.id}`);
+        const response = await handleAttachmentRequest(new Request(url, asLocal()), url, '127.0.0.1', OPTIONS, async () => photo);
+
+        expect(response.status).toBe(200);
+        expect(response.headers.get('content-type')).toBe('image/heic');
+        expect(response.headers.get('vary')?.toLowerCase()).toBe('origin');
+    });
+
     test('a name beyond ASCII goes out with a plain stand-in and in the form for the real name, and never breaks the header', async () => {
         const names: Array<[string, string]> = [
             ['häuser-🏠.png', `inline; filename="h_user-_.png"; filename*=UTF-8''h%C3%A4user-%F0%9F%8F%A0.png`],
