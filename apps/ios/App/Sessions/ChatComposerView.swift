@@ -151,19 +151,24 @@ struct ChatComposerView: View {
     }
 
     private var sendButton: some View {
-        Button(action: send) {
-            Image(lucide: "arrow-up", size: 19)
+        let icon = model.editingQueued == nil ? "arrow-up" : "check"
+        return Button(action: send) {
+            Image(lucide: icon, size: 19)
                 .frame(width: 40, height: 40)
                 .modifier(
                     ChatComposerAction(
-                        prompt: false, icon: "arrow-up",
+                        prompt: false, icon: icon,
                         loading: model.sending, enabled: model.canSend, emphasized: model.composition.hasContent)
                 )
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .disabled(!model.canSend)
-        .accessibilityLabel(model.working ? "Add message to queue" : "Send message")
+        .accessibilityLabel(
+            model.editingQueued != nil
+                ? String(localized: "Save")
+                : model.working ? String(localized: "Add message to queue") : String(localized: "Send message")
+        )
         .accessibilityHint(model.composition.importing ? "Wait for attachments to finish importing." : "")
         .keyboardShortcut(.return, modifiers: .command)
     }

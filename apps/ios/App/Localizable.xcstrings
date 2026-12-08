@@ -23165,6 +23165,56 @@
         }
       }
     },
+    "Try saving again" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opnieuw opslaan"
+          }
+        }
+      }
+    },
+    "Editing a queued message" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je bewerkt een bericht in de wachtrij"
+          }
+        }
+      }
+    },
+    "Editing in the composer" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wordt bewerkt in het invoerveld"
+          }
+        }
+      }
+    },
+    "Already sent. Your edit is back in the draft." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al verstuurd. Je bewerking staat weer in het concept."
+          }
+        }
+      }
+    },
+    "Could not save the edit. %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon de bewerking niet opslaan. %@"
+          }
+        }
+      }
+    },
     "Trying to reach the machine again…" : {
       "localizations" : {
         "nl" : {

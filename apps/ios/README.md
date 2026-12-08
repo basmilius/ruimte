@@ -72,6 +72,8 @@ A rule the phone keeps a Swift copy of is held to `Tests/Fixtures/ports.json`, w
 
 A lost send acknowledgement keeps the draft and asks the person to check the conversation before retrying.
 
+Edit on a queued message changes it where it stands (`chat.editQueued`), on a machine that answers it: the composer holds the message until Save or Cancel, and what it held before waits in the saved draft and comes back after either. A message that went out meanwhile comes back above the draft as Already sent. An older machine takes the message out of the queue into the draft.
+
 Messages wake a chat at most 30 times an hour. A message held back by that limit says so under its bubble and offers Deliver now, as on the desktop. Deliver now sends a prompt of the person's own with `chat.send`, and that turn reads the waiting messages. A refusal shows under the button.
 
 A machine without a request the app uses (forks, bookmarks, snoozes, plans) says it needs an update.

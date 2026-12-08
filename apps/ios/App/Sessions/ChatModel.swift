@@ -544,13 +544,8 @@ final class ChatModel {
             && composition.imports.isEmpty && composition.validation == nil
     }
 
-    func send() async {
-        guard canSend else { return }
-        sending = true
-        sendProblem = nil
-        defer { sending = false }
-        let snapshot = composition.record
-        let uploads = attachments
+    /// The draft as the machine takes it, for a new message and for a queued one written anew alike.
+    private func outgoing(_ snapshot: ChatDraftRecord, uploads: [ChatUpload]) async throws -> [String: JSONValue] {
         let picks = snapshot.chats + (snapshot.references ?? [])
         let tokens = ChatDraftSyntax.tokens(
             in: snapshot.text, mentions: snapshot.mentions, skills: snapshot.skills, references: picks)
@@ -559,34 +554,49 @@ final class ChatModel {
         let chats = placed.filter { chatIDs.contains($0) }
         // A machine without `viewReferences` drops the field, so only the chats it does know reach it.
         let references = chatsOnly ? [] : placed.filter { !chatIDs.contains($0) }
-        do {
-            let payloads = try await Task.detached {
-                try uploads.map { upload -> JSONValue in
-                    let data = try Data(contentsOf: upload.url, options: .mappedIfSafe)
-                    guard data.count == upload.size else {
-                        throw DraftFailure(String(localized: "An attachment changed. Attach it again before sending."))
-                    }
-                    return .object([
-                        "name": .string(upload.name), "mime": .string(upload.mime),
-                        "data": .string(data.base64EncodedString()),
-                    ])
+        let payloads = try await Task.detached {
+            try uploads.map { upload -> JSONValue in
+                let data = try Data(contentsOf: upload.url, options: .mappedIfSafe)
+                guard data.count == upload.size else {
+                    throw DraftFailure(String(localized: "An attachment changed. Attach it again before sending."))
                 }
-            }.value
+                return .object([
+                    "name": .string(upload.name), "mime": .string(upload.mime),
+                    "data": .string(data.base64EncodedString()),
+                ])
+            }
+        }.value
+        var values: [String: JSONValue] = [
+            "text": .string(ChatDraftSyntax.sentText(snapshot.text, tokens: tokens)),
+            "mentions": .array(
+                snapshot.mentions.filter { value in tokens.contains { $0.kind == "@" && $0.value == value } }
+                    .map(JSONValue.string)),
+            "skills": .array(
+                snapshot.skills.filter { value in tokens.contains { $0.kind == "$" && $0.value == value } }.map(
+                    JSONValue.string)),
+            "chats": .array(chats.map(JSONValue.string)),
+            "attachments": .array(payloads),
+        ]
+        if !references.isEmpty { values["references"] = .array(references.map(JSONValue.string)) }
+        return values
+    }
+
+    func send() async {
+        guard canSend else { return }
+        if let editing = composition.editing {
+            await saveQueueEdit(editing.messageID)
+            return
+        }
+        sending = true
+        sendProblem = nil
+        defer { sending = false }
+        let snapshot = composition.record
+        let uploads = attachments
+        do {
+            let values = try await outgoing(snapshot, uploads: uploads)
             // An interrupted or killed client cannot know whether the machine accepted this request.
             sendUncertain = true
             await composition.flush()
-            var values: [String: JSONValue] = [
-                "text": .string(ChatDraftSyntax.sentText(snapshot.text, tokens: tokens)),
-                "mentions": .array(
-                    snapshot.mentions.filter { value in tokens.contains { $0.kind == "@" && $0.value == value } }
-                        .map(JSONValue.string)),
-                "skills": .array(
-                    snapshot.skills.filter { value in tokens.contains { $0.kind == "$" && $0.value == value } }.map(
-                        JSONValue.string)),
-                "chats": .array(chats.map(JSONValue.string)),
-                "attachments": .array(payloads),
-            ]
-            if !references.isEmpty { values["references"] = .array(references.map(JSONValue.string)) }
             _ = try await client.request(.chatSend, payload: target(values))
             AppUsage.count(.messageSent)
             sendUncertain = false
@@ -653,25 +663,16 @@ final class ChatModel {
         queueBusy = true
         queueProblem = nil
         defer { queueBusy = false }
+        if edit && canEditQueued {
+            await beginQueueEdit(message)
+            return
+        }
         var recovered: [ChatUpload] = []
         var requestedRemoval = false
-        let known = referables
-        let picked = { (ids: [String]?) in
-            (ids ?? []).compactMap { id in
-                known.first { $0.id == id }.map { ChatDraftReference(id: id, title: $0.name) }
-            }
-        }
-        let incoming = ChatDraftRecord(
-            text: message.text, mentions: message.mentions ?? [], skills: message.skills ?? [],
-            chats: picked(message.chats), references: picked(message.references))
+        let incoming = draftRecord(of: message)
         do {
             if edit {
-                for stored in message.attachments ?? [] {
-                    let resource = try await client.readResource(
-                        .chatAttachment(chatID: chatID, id: stored.id), maxBytes: ChatDraftLimits.bytes)
-                    recovered.append(
-                        try await composition.files.stage(data: resource.data, name: stored.name, mime: stored.mime))
-                }
+                recovered = try await stageAttachments(of: message)
                 if let problem = ChatDraftLimits.attachmentProblem(
                     count: attachments.count + recovered.count,
                     bytes: (attachments + recovered).reduce(0) { $0 + $1.size })
@@ -704,6 +705,88 @@ final class ChatModel {
             }
             for upload in recovered { await composition.files.discard(upload) }
             queueProblem = error.localizedDescription
+        }
+    }
+
+    /// Whether Edit on a queued message changes it where it stands; an older machine takes it back into the draft.
+    var canEditQueued: Bool { (client as? MachineFeatures)?.answers(.chatEditQueued) == true }
+
+    /// The queued message the composer holds while a person edits it.
+    var editingQueued: String? { composition.editing?.messageID }
+
+    func cancelQueueEdit() {
+        guard !queueBusy else { return }
+        composition.endEdit(keepingEdit: false)
+        sendProblem = nil
+    }
+
+    private func beginQueueEdit(_ message: ChatInfoQueueItem) async {
+        do {
+            let uploads = try await stageAttachments(of: message)
+            composition.beginEdit(message.id, message: draftRecord(of: message), uploads: uploads)
+            sendProblem = nil
+            await composition.flush()
+        } catch {
+            queueProblem = error.localizedDescription
+        }
+    }
+
+    /// Edits go out without `sendUncertain`: writing the same text anew twice does no harm, so a lost answer keeps
+    /// the edit open to save again.
+    private func saveQueueEdit(_ messageID: String) async {
+        sending = true
+        queueBusy = true
+        sendProblem = nil
+        defer {
+            sending = false
+            queueBusy = false
+        }
+        do {
+            var values = try await outgoing(composition.record, uploads: attachments)
+            values["messageId"] = .string(messageID)
+            let reply = try await client.request(.chatEditQueued, payload: target(values))
+            guard let saved = reply["message"], saved != .null else {
+                composition.endEdit(keepingEdit: true)
+                sendProblem = String(localized: "Already sent. Your edit is back in the draft.")
+                await composition.flush()
+                return
+            }
+            if let message = try? saved.decoded(as: ChatInfoQueueItem.self), let info {
+                self.info = info.with(queue: queue.map { $0.id == messageID ? message : $0 })
+            }
+            composition.endEdit(keepingEdit: false)
+            await composition.flush()
+        } catch {
+            sendProblem = String(localized: "Could not save the edit. \(error.localizedDescription)")
+        }
+    }
+
+    private func draftRecord(of message: ChatInfoQueueItem) -> ChatDraftRecord {
+        let known = referables
+        let picked = { (ids: [String]?) in
+            (ids ?? []).compactMap { id in
+                known.first { $0.id == id }.map { ChatDraftReference(id: id, title: $0.name) }
+            }
+        }
+        return ChatDraftRecord(
+            text: message.text, mentions: message.mentions ?? [], skills: message.skills ?? [],
+            chats: picked(message.chats), references: picked(message.references))
+    }
+
+    /// A queued message holds paths on the machine, so its files come back as uploads to send again.
+    private func stageAttachments(of message: ChatInfoQueueItem) async throws -> [ChatUpload] {
+        var staged: [ChatUpload] = []
+        do {
+            for stored in message.attachments ?? [] {
+                let resource = try await client.readResource(
+                    .chatAttachment(chatID: chatID, id: stored.id), maxBytes: ChatDraftLimits.bytes)
+                staged.append(
+                    try await composition.files.stage(data: resource.data, name: stored.name, mime: stored.mime))
+            }
+            return staged
+        } catch {
+            for upload in staged { await composition.files.discard(upload) }
+            throw error
         }
     }
 

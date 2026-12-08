@@ -768,6 +768,10 @@ struct ChatScreen: View {
 
     private func send() {
         guard model.canSend else { return }
+        if model.editingQueued != nil {
+            Task { await model.send() }
+            return
+        }
         let snapshot = model.draft
         let command = snapshot.trimmingCharacters(in: .whitespacesAndNewlines)
         switch command {

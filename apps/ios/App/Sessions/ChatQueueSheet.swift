@@ -37,6 +37,10 @@ struct ChatQueueSheet: View {
 
     private func card(_ message: ChatInfoQueueItem) -> some View {
         VStack(alignment: .leading, spacing: 12) {
+            if model.editingQueued == message.id {
+                Label(String(localized: "Editing in the composer"), lucideIcon: "pencil", iconSize: 12)
+                    .font(.caption).foregroundStyle(MobileStyle.muted)
+            }
             Text(verbatim: RuimteSkillNames.withTitles(message.text)).font(.body).lineLimit(6)
             let attachments = message.attachments?.count ?? 0
             if attachments > 0 {
@@ -57,6 +61,7 @@ struct ChatQueueSheet: View {
                         }
                     }
                 }
+                .disabled(model.editingQueued == message.id)
                 Spacer(minLength: 0)
                 Button(role: .destructive) {
                     Task { await model.queueAction(message) }
