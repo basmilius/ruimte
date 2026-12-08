@@ -147,6 +147,20 @@ private struct ProjectListCell: View {
             }
         }
         .modifier(MobileSidebarRow())
+        .swipeActions(edge: .trailing) {
+            Button(role: .destructive) {
+                act(.delete, item)
+            } label: {
+                Label(String(localized: "Delete"), lucideIcon: "trash-2")
+            }
+            .tint(MobileStyle.swipeDestructive)
+            Button {
+                workspace.session.snoozes.snooze(item.id, until: SnoozeChoice.hour.until(from: .now))
+            } label: {
+                Label(String(localized: "Snooze"), lucideIcon: "alarm-clock")
+            }
+            .tint(MobileStyle.swipeQuiet)
+        }
     }
 
     private func nodeRow(_ node: ProjectItem) -> some View {
@@ -209,7 +223,7 @@ struct ProjectRowMarksView: View {
                     lucide: ChatBackground.icon(shell: background.shell, wakeupsOnly: background.wakeupsOnly), size: 12
                 )
                 .foregroundStyle(MobileStyle.faint)
-                    .accessibilityLabel(ProjectListLogic.backgroundLine(background))
+                .accessibilityLabel(ProjectListLogic.backgroundLine(background))
             } else if marks.unseen {
                 Circle().fill(MobileStyle.accent).frame(width: 6, height: 6).accessibilityLabel("New activity")
             }

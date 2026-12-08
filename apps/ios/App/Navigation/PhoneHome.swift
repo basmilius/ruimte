@@ -18,6 +18,7 @@ struct PhoneHome: View {
     let showSettings: () -> Void
     let addMachine: () -> Void
     @State private var newChat = false
+    @State private var openingProject = false
     @State private var gitLines = ProjectGitLines()
     @State private var scheduled = ScheduledModel()
     @Environment(\.voiceScene) private var voiceScene
@@ -44,12 +45,13 @@ struct PhoneHome: View {
                 .badge(now.waiting(with: scheduled))
 
                 Tab(value: PhoneTab.projects) {
-                    ProjectsPage(
-                        runtime: runtime, projects: projects, embedded: true, now: now, gitLines: gitLines,
-                        cards: true, showRecent: router.showRecentProjects
-                    ) {
-                        EmptyView()
-                    }
+                    PhoneProjectsPage(
+                        runtime: runtime, projects: projects, now: now, gitLines: gitLines,
+                        openProject: { workspace, sheet in
+                            router.openProject(workspace).pendingSheet = sheet
+                        },
+                        openView: open
+                    )
                     .background(StackBarTracking())
                 } label: {
                     Label(String(localized: "Projects"), lucideIcon: "folders")
@@ -84,8 +86,12 @@ struct PhoneHome: View {
             .sheet(isPresented: $router.needsYou) {
                 NeedsYouSheet(now: now) { open($0) }
             }
+            .mobileSheet(isPresented: $openingProject) {
+                OpenProjectSheet(runtime: runtime, projects: projects) { router.openProject($0) }
+            }
         }
         .environment(\.needsYou, needsYou)
+        .environment(\.showRoutines, router.showRoutines)
         .containerBackground(MobileStyle.surface, for: .navigation)
         .modifier(
             HomeWatch(runtime: runtime, now: now, scheduled: scheduled) { [router] in
@@ -134,6 +140,16 @@ struct PhoneHome: View {
                     Image(lucide: "message-square-plus").accessibilityLabel("New chat")
                 }
                 .accessibilityIdentifier("now.newChat")
+            }
+        }
+        if router.tab == .projects && !runtime.machines.isEmpty {
+            ToolbarItem(id: "projects.open", placement: .topBarTrailing) {
+                Button {
+                    openingProject = true
+                } label: {
+                    Image(lucide: "folder-plus").accessibilityLabel("Open a project")
+                }
+                .accessibilityIdentifier("projects.openFolder")
             }
         }
         if router.tab == .projects && (runtime.loading || projects.loading) && !projects.open.isEmpty {

@@ -32,7 +32,8 @@ enum NewViewFactory {
     }
 
     /// A new view of `kind`. A chat with `agent` runs that CLI and is named after it.
-    static func view(kind: String, agent: (kind: String, name: String)? = nil, existing: [JSONValue] = []) -> JSONValue {
+    static func view(kind: String, agent: (kind: String, name: String)? = nil, existing: [JSONValue] = []) -> JSONValue
+    {
         var item: [String: JSONValue] = ["id": .string(kind + "-" + UUID().uuidString), "kind": .string(kind)]
         switch kind {
         case "separator": break
@@ -100,13 +101,14 @@ struct NewViewSheet: View {
                                 default: create(kind)
                                 }
                             } label: {
-                                VStack(spacing: 6) {
-                                    LucideIcon(name: WorkspaceViewIcon.name(for: .object(["kind": .string(kind)])), size: 18)
-                                    Text(ProjectKinds.label(kind)).font(.footnote)
+                                VStack(spacing: 8) {
+                                    LucideIcon(
+                                        name: WorkspaceViewIcon.name(for: .object(["kind": .string(kind)])), size: 22)
+                                    Text(ProjectKinds.label(kind)).font(.subheadline.weight(.medium))
                                 }
-                                .frame(maxWidth: .infinity, minHeight: 68)
-                                .background(MobileStyle.hover, in: .rect(cornerRadius: 18))
-                                .contentShape(.rect(cornerRadius: 18))
+                                .frame(maxWidth: .infinity, minHeight: 80)
+                                .background(MobileStyle.fill, in: .rect(cornerRadius: 16))
+                                .contentShape(.rect(cornerRadius: 16))
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("newView.\(kind)")
@@ -157,14 +159,14 @@ struct NewViewSheet: View {
                             create("chat", agent: agent)
                         } label: {
                             HStack(spacing: 10) {
-                                LucideIcon(name: "message-square", size: 18).foregroundStyle(MobileStyle.muted)
+                                ProviderMark(provider: agent.kind)
                                 Text(agent.name).font(.callout.weight(.medium)).lineLimit(1)
                                 Spacer(minLength: 0)
                             }
                             .padding(.horizontal, 14)
                             .frame(maxWidth: .infinity, minHeight: 56)
-                            .background(MobileStyle.active, in: .rect(cornerRadius: 18))
-                            .contentShape(.rect(cornerRadius: 18))
+                            .background(MobileStyle.fill, in: .rect(cornerRadius: 16))
+                            .contentShape(.rect(cornerRadius: 16))
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("newView.chat.\(agent.kind)")
@@ -225,7 +227,8 @@ struct NewViewSheet: View {
             }
             let name = DesignFiles.freeName(workspace.views)
             let item = DesignFiles.view(
-                agent: agent.kind, name: name, path: DesignFiles.freeFolder(workspace.views, name: name, onDisk: onDisk))
+                agent: agent.kind, name: name, path: DesignFiles.freeFolder(workspace.views, name: name, onDisk: onDisk)
+            )
             await workspace.edit { $0.setting("views", .array($0.list("views") + [item])) }
             guard workspace.problem == nil else { return }
             AppUsage.count(.chatStarted)

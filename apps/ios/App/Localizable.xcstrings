@@ -27086,6 +27086,16 @@
         }
       }
     },
+    "All %lld views" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle %lld views"
+          }
+        }
+      }
+    },
     "All routines" : {
       "localizations" : {
         "nl" : {
@@ -27132,6 +27142,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Al beantwoord of verlopen"
+          }
+        }
+      }
+    },
+    "Close project…" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Project sluiten…"
+          }
+        }
+      }
+    },
+    "Close this project?" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit project sluiten?"
           }
         }
       }
@@ -27266,12 +27296,42 @@
         }
       }
     },
+    "Folders" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mappen"
+          }
+        }
+      }
+    },
+    "Folds the project" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klapt het project in"
+          }
+        }
+      }
+    },
     "Inbox" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Inbox"
+          }
+        }
+      }
+    },
+    "Its terminals and chats stop on the machine, unless another window has it open." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De terminals en chats ervan stoppen op de machine, tenzij een ander venster het open heeft."
           }
         }
       }
@@ -27296,12 +27356,42 @@
         }
       }
     },
+    "Open a project" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een project openen"
+          }
+        }
+      }
+    },
+    "Open as project" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Openen als project"
+          }
+        }
+      }
+    },
     "Replaces the current value of %@." : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vervangt de huidige waarde van %@."
+          }
+        }
+      }
+    },
+    "Shows the views that move" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toont de views die bewegen"
           }
         }
       }

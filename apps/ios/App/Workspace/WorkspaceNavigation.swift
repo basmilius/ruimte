@@ -28,6 +28,7 @@ final class WorkspaceNavigation: Hashable, Identifiable {
 
     func show(_ sheet: ProjectSheet) {
         switch sheet {
+        case .newChat: newChat = true
         case .newView: adding = true
         case .files: showingFiles = true
         case .git: showingGit = true
@@ -41,5 +42,5 @@ final class WorkspaceNavigation: Hashable, Identifiable {
 }
 
 enum ProjectSheet: Hashable {
-    case newView, files, git, launches, settings
+    case newChat, newView, files, git, launches, settings
 }

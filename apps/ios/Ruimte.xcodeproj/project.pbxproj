@@ -81,6 +81,7 @@
 		25DE2FEC1B3755BAE90715FD /* NewChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B701C2009C551083B2BDB67 /* NewChat.swift */; };
 		262928859DC198F862FD08BE /* UiBlockView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DD90FBC2B52C1064AD3130B /* UiBlockView.swift */; };
 		269F292047616E3FDBF0B071 /* SessionScreenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E238C46B1CEFBCE9B7DB5E24 /* SessionScreenTests.swift */; };
+		26E9DE57F8127F703D73B389 /* PhoneProjectsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEAB72CE17549178D0238634 /* PhoneProjectsPage.swift */; };
 		2713C14E0E58D28E9F2CC645 /* DrawingEditorPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4DF3856CE6E52165FC2B919 /* DrawingEditorPage.swift */; };
 		276FDD68935BC64F1AC25ED0 /* MachinePageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A51F132752C92894717FD771 /* MachinePageTests.swift */; };
 		27A25DEFA317549216759B94 /* NeedsYouSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E56D5F19C0E0BD20342615E4 /* NeedsYouSheet.swift */; };
@@ -402,6 +403,7 @@
 		C077E0093362AFCFC0EE2B3F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2C204ABF7BF115B3485C914E /* Assets.xcassets */; };
 		C0CA3D47E2360170B98EBE40 /* UsageWidgetRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A70BD9BD780EA9BE034FA161 /* UsageWidgetRecorder.swift */; };
 		C0EAB79CF03B546D88E005CC /* PlanOutlineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 710B2DB25A631005B674A223 /* PlanOutlineTests.swift */; };
+		C0EED7DD99F5CF0EBCB95779 /* OpenProjectSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26AC269DAFEE733F9F12AEDD /* OpenProjectSheet.swift */; };
 		C15DFA879EE4C04EBE191315 /* SessionEnding.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E090439358C62866638E3DD /* SessionEnding.swift */; };
 		C179E62F25DC90600984202D /* GalaxyRenderingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25C3CEB38BE4F58E405A6EBB /* GalaxyRenderingTests.swift */; };
 		C22613F143FD3C92F3C92D76 /* MachineRemovalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ABE8B97161FC6E9CE587F95C /* MachineRemovalTests.swift */; };
@@ -637,6 +639,7 @@
 		24DD77D09560CA9FC325C462 /* SettingsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsPage.swift; sourceTree = "<group>"; };
 		25A4F1FA154BE05D96BDFC6E /* ConnectionProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionProbe.swift; sourceTree = "<group>"; };
 		25C3CEB38BE4F58E405A6EBB /* GalaxyRenderingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GalaxyRenderingTests.swift; sourceTree = "<group>"; };
+		26AC269DAFEE733F9F12AEDD /* OpenProjectSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenProjectSheet.swift; sourceTree = "<group>"; };
 		26E964FFD73FB59D62676602 /* AccountDeletion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountDeletion.swift; sourceTree = "<group>"; };
 		277C90606C3586426EE8CE7F /* RuimtePulsar */ = {isa = PBXFileReference; lastKnownFileType = folder; name = RuimtePulsar; path = Packages/RuimtePulsar; sourceTree = SOURCE_ROOT; };
 		27E68DFC13E24C17BCE2204B /* NowRequestTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowRequestTests.swift; sourceTree = "<group>"; };
@@ -1052,6 +1055,7 @@
 		FC93B189294B4D798A653EDC /* ChatAttachmentButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAttachmentButton.swift; sourceTree = "<group>"; };
 		FDD0B866219FA2F1AA2DEED9 /* GitRepositories.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitRepositories.swift; sourceTree = "<group>"; };
 		FE1AD46E8F80194A6762FA3E /* ScheduledBoardTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduledBoardTests.swift; sourceTree = "<group>"; };
+		FEAB72CE17549178D0238634 /* PhoneProjectsPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneProjectsPage.swift; sourceTree = "<group>"; };
 		FF793A32AE9E4CCB9892FDB0 /* CrashReports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrashReports.swift; sourceTree = "<group>"; };
 		FF867FDF1331EDCFFF2BDAF9 /* GitRepositoryPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitRepositoryPage.swift; sourceTree = "<group>"; };
 		FF9029F76C5575EFD4782635 /* ChatPreferencesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatPreferencesTests.swift; sourceTree = "<group>"; };
@@ -1159,6 +1163,8 @@
 				2AE80325730BDEDF809D102C /* NewChatAccounts.swift */,
 				823E3BBF537D466FA9731396 /* NewViewSheet.swift */,
 				D1AF5BDF04173E3B1DCB7829 /* NodeTitle.swift */,
+				26AC269DAFEE733F9F12AEDD /* OpenProjectSheet.swift */,
+				FEAB72CE17549178D0238634 /* PhoneProjectsPage.swift */,
 				D7F137CE09D47800F7B2E9F3 /* PlanStore.swift */,
 				7AA06E3FD733C07E3345D94F /* ProjectAddButton.swift */,
 				62D07C5E01735816B53D3E59 /* ProjectArtwork.swift */,
@@ -2523,6 +2529,7 @@
 				AF856CCE0FC3592A271DB4E9 /* NowPage.swift in Sources */,
 				5CEB79B66FAAA86099A7C200 /* NowRequest.swift in Sources */,
 				57C70128D7E7DE01BD71D1B7 /* Onboarding.swift in Sources */,
+				C0EED7DD99F5CF0EBCB95779 /* OpenProjectSheet.swift in Sources */,
 				85DBE02A1F827D3018FC3066 /* OutputItemPage.swift in Sources */,
 				84A3851CF5C6FD3D45F0ED10 /* OutputPage.swift in Sources */,
 				BAE69CBDA9CAA3BCCFE5E759 /* PadDetail.swift in Sources */,
@@ -2532,6 +2539,7 @@
 				16A17CD1DBBDF0E14CDC8DA6 /* PadSidebar.swift in Sources */,
 				8F78A7ADF9CD9E44610E7E5B /* PageRows.swift in Sources */,
 				AE7A98A4109235647F3EA5AD /* PhoneHome.swift in Sources */,
+				26E9DE57F8127F703D73B389 /* PhoneProjectsPage.swift in Sources */,
 				EF468123D0DBEDC10D883F36 /* PhoneRouter.swift in Sources */,
 				67C3C7D5685AB8294FBE2666 /* PlanOutline.swift in Sources */,
 				DF70EC4BAFF7F692F3C49854 /* PlanSheet.swift in Sources */,

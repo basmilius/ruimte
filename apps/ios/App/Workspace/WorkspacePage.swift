@@ -25,8 +25,10 @@ struct WorkspacePage: View {
     /// A view New view made that opens once its settings asked what it shows.
     @State private var openAfterSettings: String?
     @State private var afterSettings: AfterProjectSettings?
+    @State private var closingProject = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.voiceScene) private var voiceScene
+    @Environment(\.showRoutines) private var showRoutines
 
     init(
         navigation: WorkspaceNavigation, navigator: any ProjectNavigator, settingsLink: SettingsLink? = nil,
@@ -63,16 +65,25 @@ struct WorkspacePage: View {
                 // opened, as the push settles, made the bar drop its items for a moment and bring them back.
                 PhoneProjectList(
                     workspace: workspace, state: listState, views: listedViews,
-                    selectedID: navigation.selectedViewID, open: openView, act: act
+                    selectedID: navigation.selectedViewID, open: openView, act: act,
+                    header: workspace.isScratch ? nil : AnyView(phonePills)
                 )
-                .safeAreaInset(edge: .bottom, spacing: 0) {
+                .pageBottomBar {
                     if workspace.ready && !machineLost {
-                        ProjectAddButton(workspace: workspace) {
-                            if workspace.isScratch {
-                                navigation.newChat = true
-                            } else {
+                        Spacer()
+                        Button {
+                            navigation.newChat = true
+                        } label: {
+                            Label(String(localized: "New chat"), lucideIcon: "message-square-plus")
+                        }
+                        .accessibilityIdentifier("project.newChat")
+                        if !workspace.isScratch {
+                            Button {
                                 navigation.adding = true
+                            } label: {
+                                Image(lucide: "plus").accessibilityLabel("New view")
                             }
+                            .accessibilityIdentifier("project.newView")
                         }
                     }
                 }
@@ -186,62 +197,71 @@ struct WorkspacePage: View {
         .mobileSheet(isPresented: phoneSheet($navigation.adding), onDismiss: afterNewView) {
             NewViewSheet(workspace: workspace) { newView = $0 }
         }
-        .mobileSheet(
-            isPresented: $navigation.showingSettings,
-            onDismiss: {
-                // The next sheet or the way back waits for this one to be gone.
-                if afterSettings == .launches { navigation.showingLaunches = true }
-                if afterSettings == .leave { navigator.leave(navigation) { dismiss() } }
-                afterSettings = nil
+        .modifier(
+            ProjectTool(pushed: !isSidebar, isPresented: $navigation.showingSettings) {
+                ProjectSettingsPage(workspace: workspace) {
+                    afterSettings = .launches
+                    navigation.showingSettings = false
+                } closed: {
+                    afterSettings = .leave
+                    navigation.showingSettings = false
+                }
             }
-        ) {
-            ProjectSettingsPage(workspace: workspace) {
-                afterSettings = .launches
-                navigation.showingSettings = false
-            } closed: {
-                afterSettings = .leave
-                navigation.showingSettings = false
-            }
+        )
+        .onChange(of: navigation.showingSettings) { _, showing in
+            // The next page or the way back waits for this one to be gone.
+            guard !showing, let next = afterSettings else { return }
+            afterSettings = nil
+            if next == .launches { navigation.showingLaunches = true }
+            if next == .leave { navigator.leave(navigation) { dismiss() } }
         }
         .mobileSheet(isPresented: $showDiagnostics) {
             if let runtime {
                 ClosablePage(isPresented: $showDiagnostics) { ConnectionScreen(runtime: runtime) }
             }
         }
-        .mobileSheet(isPresented: $navigation.showingUsage) {
-            ClosablePage(isPresented: $navigation.showingUsage) { MachineUsagePage(client: workspace.client) }
-        }
-        .mobileSheet(isPresented: phoneSheet($navigation.showingFiles)) {
-            ClosablePage(isPresented: $navigation.showingFiles) {
+        .modifier(
+            ProjectTool(pushed: !isSidebar, isPresented: $navigation.showingUsage) {
+                MachineUsagePage(client: workspace.client)
+            }
+        )
+        .modifier(
+            ProjectTool(pushed: true, isPresented: phoneSheet($navigation.showingFiles)) {
                 ProjectFilesPage(workspace: workspace) { id in
                     navigation.showingFiles = false
                     openView(id)
                 }
             }
-        }
-        .mobileSheet(isPresented: $showProcesses) {
-            ClosablePage(isPresented: $showProcesses) {
+        )
+        .modifier(
+            ProjectTool(pushed: !isSidebar, isPresented: $showProcesses) {
                 ProcessesPage(client: workspace.client, titles: workspace.nodeTitles)
             }
-        }
-        .mobileSheet(isPresented: phoneSheet($navigation.showingGit)) {
-            ClosablePage(isPresented: $navigation.showingGit) {
+        )
+        .modifier(
+            ProjectTool(pushed: true, isPresented: phoneSheet($navigation.showingGit)) {
                 GitPage(client: workspace.client, folder: workspace.folder, workspace: workspace)
             }
-        }
-        .mobileSheet(isPresented: $navigation.showingLaunches) {
-            ClosablePage(isPresented: $navigation.showingLaunches) {
+        )
+        .modifier(
+            ProjectTool(pushed: !isSidebar, isPresented: $navigation.showingLaunches) {
                 LaunchesPage(
                     client: workspace.client, projectID: workspace.projectID, folder: workspace.folder,
                     projectName: workspace.title)
             }
-        }
-        .mobileSheet(isPresented: $navigation.showingOutput) {
-            ClosablePage(isPresented: $navigation.showingOutput) {
+        )
+        .modifier(
+            ProjectTool(pushed: !isSidebar, isPresented: $navigation.showingOutput) {
                 OutputPage(
                     context: OutputContext(workspace: workspace), projectID: workspace.projectID,
                     projectName: workspace.title)
             }
+        )
+        .alert(String(localized: "Close this project?"), isPresented: $closingProject) {
+            Button(String(localized: "Close project"), role: .destructive) { Task { await closeProject() } }
+            Button(String(localized: "Cancel"), role: .cancel) {}
+        } message: {
+            Text("Its terminals and chats stop on the machine, unless another window has it open.")
         }
         .alert(
             renamed?.kind == "subheader" ? "Name the heading" : "Rename view",
@@ -307,51 +327,73 @@ struct WorkspacePage: View {
         ToolbarItem(id: "project.menu", placement: .topBarTrailing) {
             Menu {
                 Section {
-                    if workspace.isScratch {
-                        Button(String(localized: "New chat"), lucideIcon: "message-square-plus") {
-                            navigation.newChat = true
-                        }
-                    } else {
-                        Button(String(localized: "New view"), lucideIcon: "plus") { navigation.adding = true }
-                    }
-                }
-                .disabled(!workspace.ready)
-                Section {
-                    if !workspace.isScratch {
-                        Button(String(localized: "Files"), lucideIcon: "folder") { navigation.showingFiles = true }
-                            .accessibilityIdentifier("project.files")
-                        Button(String(localized: "Git"), lucideIcon: "git-branch") { navigation.showingGit = true }
-                            .accessibilityIdentifier("project.git")
-                        Button(String(localized: "Launches"), lucideIcon: "rocket") {
-                            navigation.showingLaunches = true
-                        }
-                    }
-                    if OutputMachine.answers(workspace.client) {
-                        Button(String(localized: "Output"), lucideIcon: "package") { navigation.showingOutput = true }
-                            .accessibilityIdentifier("project.output")
-                    }
+                    Button(String(localized: "Processes"), lucideIcon: "activity") { showProcesses = true }
                     Button(String(localized: "Usage"), lucideIcon: "chart-no-axes-column") {
                         navigation.showingUsage = true
                     }
+                    if let showRoutines {
+                        Button(String(localized: "Routines"), lucideIcon: "calendar-clock", action: showRoutines)
+                    }
                 }
-                .disabled(!workspace.ready)
                 if !workspace.isScratch {
                     Section {
                         Button(String(localized: "Project settings"), lucideIcon: "settings-2") {
                             navigation.showingSettings = true
                         }
+                        Button(String(localized: "Close project…"), lucideIcon: "x", role: .destructive) {
+                            closingProject = true
+                        }
                     }
-                    .disabled(!workspace.ready)
                 }
             } label: {
                 Image(lucide: "ellipsis")
             }
+            .disabled(!workspace.ready)
             .accessibilityLabel("Project menu")
             .accessibilityIdentifier("project.menu")
         }
-        if let settingsLink {
-            SettingsToolbarItem(link: settingsLink)
+    }
+
+    /// Files, Git, Launches and Output under the title, as the pills the desktop's panels are on a phone.
+    private var phonePills: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: MobileSpacing.small) {
+                pill(String(localized: "Files"), icon: "folder", id: "project.files") {
+                    navigation.showingFiles = true
+                }
+                pill(gitPillTitle, icon: "git-branch", id: "project.git") { navigation.showingGit = true }
+                pill(String(localized: "Launches"), icon: "rocket", id: "project.launches") {
+                    navigation.showingLaunches = true
+                }
+                if OutputMachine.answers(workspace.client) {
+                    pill(String(localized: "Output"), icon: "package", id: "project.output") {
+                        navigation.showingOutput = true
+                    }
+                }
+            }
+            .padding(.horizontal, PageMetrics.margin)
+            .padding(.vertical, MobileSpacing.xSmall)
         }
+        .disabled(!workspace.ready)
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+
+    private var gitPillTitle: String {
+        guard let changed = gitLine?.changed, changed > 0 else { return String(localized: "Git") }
+        return "\(String(localized: "Git")) · \(changed.formatted())"
+    }
+
+    private func pill(_ title: String, icon: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                LucideIcon(name: icon, size: 15).foregroundStyle(MobileStyle.muted)
+                Text(verbatim: title)
+            }
+        }
+        .buttonStyle(MobileCapsuleButtonStyle())
+        .accessibilityIdentifier(id)
     }
 
     /// The mic stands in a project whose machine offers Voice, and stays to stop a session this scene runs.
@@ -484,9 +526,19 @@ struct WorkspacePage: View {
         navigator.open(view: id, in: navigation, animation: reduceMotion ? nil : .default)
     }
 
-    /// A sheet of the iPhone's project page; on an iPad its content has a place of its own and it never stands.
+    /// A page of the iPhone's project page; on an iPad its content has a place of its own and it never stands.
     private func phoneSheet(_ binding: Binding<Bool>) -> Binding<Bool> {
         isSidebar ? .constant(false) : binding
+    }
+
+    private func closeProject() async {
+        do {
+            _ = try await workspace.client.request(
+                .projectClose, payload: .object(["projectId": .string(workspace.projectID)]))
+            navigator.leave(navigation) { dismiss() }
+        } catch {
+            workspace.problem = error.localizedDescription
+        }
     }
 
     private func showPendingSheet() {
@@ -551,6 +603,31 @@ struct WorkspacePage: View {
             }
         }
     }
+}
+
+/// A tool of a project: pushed over the iPhone's project page with the amber button on it, a sheet beside the iPad's
+/// list.
+private struct ProjectTool<Page: View>: ViewModifier {
+    let pushed: Bool
+    @Binding var isPresented: Bool
+    @ViewBuilder let page: () -> Page
+
+    func body(content: Content) -> some View {
+        if pushed {
+            content.navigationDestination(isPresented: $isPresented) {
+                page().toolbar { NeedsYouToolbarItem() }
+            }
+        } else {
+            content.mobileSheet(isPresented: $isPresented) {
+                ClosablePage(isPresented: $isPresented) { page() }
+            }
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// Every routine, which the iPhone's project menu opens; nil where no page of routines stands to push.
+    @Entry var showRoutines: (() -> Void)?
 }
 
 struct ClosablePage<Page: View>: View {
@@ -728,7 +805,8 @@ struct ProjectItemPage: View {
             } else {
                 BrowserPage(url: current.url ?? "")
             }
-        case "device": DeviceViewPage(client: workspace.client, reference: workspace.storedView(current.id)?.deviceReference)
+        case "device":
+            DeviceViewPage(client: workspace.client, reference: workspace.storedView(current.id)?.deviceReference)
         case "file":
             FileContentPage(
                 client: workspace.client, path: absolutePath(current.path ?? ""),
