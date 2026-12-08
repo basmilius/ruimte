@@ -87,13 +87,6 @@ extension PageRow where Trailing == EmptyView {
     }
 }
 
-extension PageRow where Leading == EmptyView {
-    init(title: String, subtitle: String? = nil, destructive: Bool = false, @ViewBuilder trailing: () -> Trailing) {
-        self.init(
-            title: title, subtitle: subtitle, destructive: destructive, leading: { EmptyView() }, trailing: trailing)
-    }
-}
-
 /// A Lucide glyph in the 20 point column a row's leading part stands in.
 struct PageGlyph: View {
     let icon: String

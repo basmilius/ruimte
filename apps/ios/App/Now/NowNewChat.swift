@@ -259,6 +259,8 @@ struct NowNewChatSheet: View {
             choices()
         } label: {
             PageRow(title: title) {
+                EmptyView()
+            } trailing: {
                 PageValue(value: value)
             }
         }

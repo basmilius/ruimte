@@ -30,9 +30,15 @@ struct MachineAgentPage: View {
             }
             PageGroup(String(localized: "CLI")) {
                 if let version = agent.version {
-                    PageRow(title: String(localized: "Version")) { Text(verbatim: version) }
+                    PageRow(title: String(localized: "Version")) {
+                        EmptyView()
+                    } trailing: {
+                        Text(verbatim: version)
+                    }
                 }
                 PageRow(title: String(localized: "Signed in")) {
+                    EmptyView()
+                } trailing: {
                     Text(
                         "\(agent.accounts.filter { $0.state == "ready" }.count) of \(agent.accounts.count)",
                         comment: "How many of a CLI's accounts are signed in")
@@ -141,6 +147,8 @@ struct MachineAccountPage: View {
                     usage = true
                 } label: {
                     PageRow(title: String(localized: "Usage")) {
+                        EmptyView()
+                    } trailing: {
                         PageChevron()
                     }
                 }
