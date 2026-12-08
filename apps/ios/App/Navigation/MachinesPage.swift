@@ -198,7 +198,11 @@ struct MachinePlanRow: View {
         HStack(alignment: .top, spacing: MobileSpacing.medium) {
             ProviderMark(provider: line.kind, accountColor: line.color, size: 20).padding(.top, 2)
             VStack(alignment: .leading, spacing: 6) {
-                Text(verbatim: title).font(.callout).lineLimit(1)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: title).font(.callout).lineLimit(1)
+                    Text(verbatim: AgentDirectory.shared.name(line.kind)).font(.footnote)
+                        .foregroundStyle(MobileStyle.muted)
+                }
                 switch line.content {
                 case .bars(let session, let week):
                     if let session { window(String(localized: "Session"), session) }
@@ -217,11 +221,15 @@ struct MachinePlanRow: View {
 
     /// One window of the account: how much is used and when it starts over.
     private func window(_ name: String, _ bar: MachineLimitLine.Bar) -> some View {
-        let used = "\(Int((bar.used * 100).rounded()))%"
         let reset = bar.resetsAt.map { String(localized: "resets \(Format.weekdayClock($0))") }
         return VStack(alignment: .leading, spacing: 0) {
-            Text(verbatim: [name, used, reset].compactMap { $0 }.joined(separator: " · "))
-                .font(.footnote).foregroundStyle(MobileStyle.muted).lineLimit(1)
+            HStack {
+                Text(verbatim: [name, reset].compactMap { $0 }.joined(separator: " · ")).lineLimit(1)
+                Spacer(minLength: MobileSpacing.small)
+                Text(verbatim: "\(Int((bar.used * 100).rounded()))%")
+                    .foregroundStyle(bar.used >= 0.7 ? MobileMeter.color(bar.used) : MobileStyle.muted)
+            }
+            .font(.footnote).foregroundStyle(MobileStyle.muted)
             MobileMeter(value: bar.used)
         }
     }
@@ -243,7 +251,9 @@ struct MobileMeter: View {
         .accessibilityHidden(true)
     }
 
-    private var color: Color {
+    private var color: Color { Self.color(value) }
+
+    static func color(_ value: Double) -> Color {
         value >= 0.9 ? MobileStyle.statusError : value >= 0.7 ? MobileStyle.statusNeedsYou : MobileStyle.text
     }
 }

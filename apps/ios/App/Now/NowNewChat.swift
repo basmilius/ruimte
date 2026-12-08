@@ -285,12 +285,24 @@ struct NewChatAgentPage: View {
                     )
                 }
                 if let provider = model.provider ?? agents.first?.kind {
-                    choice(
-                        title: String(localized: "Automatic"), subtitle: AgentDirectory.shared.name(provider),
-                        provider: provider, color: nil, picked: catalog.choices[provider] == nil, refusal: nil
-                    ) {
+                    Button {
+                        model.provider = provider
                         catalog.choose(nil, provider: provider)
+                        dismiss()
+                    } label: {
+                        PageRow(
+                            title: String(localized: "Automatic"),
+                            subtitle: String(localized: "Follows the project, then the machine")
+                        ) {
+                            PageGlyph(icon: "sparkles")
+                        } trailing: {
+                            if catalog.choices[provider] == nil {
+                                LucideIcon(name: "check", size: 16).foregroundStyle(MobileStyle.text)
+                            }
+                        }
                     }
+                    .buttonStyle(.plain)
+                    PageSection(String(localized: "Accounts"))
                 }
                 ForEach(agents, id: \.kind) { agent in
                     let entries = catalog.accounts?.accounts(of: agent.kind) ?? []

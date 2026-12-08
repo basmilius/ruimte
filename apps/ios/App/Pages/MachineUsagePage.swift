@@ -302,13 +302,16 @@ struct MachineUsagePage: View {
         ForEach(sections) { section in
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
-                    ProviderMark(provider: section.kind, accountColor: section.color, size: 14)
-                    Text(verbatim: section.name)
-                        .font(.callout.weight(.semibold))
-                    Spacer()
-                    if let plan = section.entry?.plan {
-                        Text(plan.capitalized).font(.caption).foregroundStyle(MobileStyle.muted)
+                    ProviderMark(provider: section.kind, accountColor: section.color, size: 20)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: section.name).font(.callout.weight(.semibold))
+                        Text(
+                            verbatim: [Self.label(section.kind), section.entry?.plan?.capitalized].compactMap { $0 }
+                                .joined(separator: " · ")
+                        )
+                        .font(.footnote).foregroundStyle(MobileStyle.muted)
                     }
+                    Spacer()
                 }
                 if let entry = section.entry { UsageLimitProvenance(entry: entry) }
                 limitRows(section)

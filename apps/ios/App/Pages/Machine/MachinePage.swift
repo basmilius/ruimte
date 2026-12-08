@@ -52,6 +52,22 @@ struct MachinePage: View {
             MobileRowGroup(items: MachineLink.allCases) { link in
                 linkRow(link)
             }
+            let accounts = session.connected ? MachineLimits.card(session.usageWidget).lines : []
+            if !accounts.isEmpty {
+                MobileSectionHeader(title: String(localized: "Accounts")).padding(.top, MobileSpacing.large)
+                MobileRowGroup(items: accounts) { line in
+                    Button {
+                        destination = .agents
+                    } label: {
+                        PageRow(title: line.name, subtitle: AgentDirectory.shared.name(line.kind)) {
+                            ProviderMark(provider: line.kind, accountColor: line.color, size: 20)
+                        } trailing: {
+                            PageChevron()
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
             MobileSectionHeader(title: String(localized: "On this machine")).padding(.top, MobileSpacing.large)
             MobileRowGroup(items: settingRows, glyphs: false) { setting in
                 settingRow(setting)

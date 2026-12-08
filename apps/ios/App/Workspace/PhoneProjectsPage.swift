@@ -115,10 +115,7 @@ struct PhoneProjectsPage: View {
             PageRow(title: overview.title, subtitle: subtitle(overview)) {
                 ProjectBadge(summary: overview.row.summary, session: session, chats: overview.isChats, size: 32)
             } trailing: {
-                HStack(spacing: MobileSpacing.small) {
-                    if let needsYou = overview.activity?.needsYou, needsYou > 0 { PageCount(count: needsYou) }
-                    PageChevron()
-                }
+                PageChevron()
             }
         }
         .buttonStyle(.plain)

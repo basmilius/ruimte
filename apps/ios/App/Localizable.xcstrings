@@ -27466,6 +27466,16 @@
         }
       }
     },
+    "Follows the project, then the machine" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volgt het project, daarna de machine"
+          }
+        }
+      }
+    },
     "Inbox" : {
       "localizations" : {
         "nl" : {
@@ -27482,6 +27492,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "De terminals en chats ervan stoppen op de machine, tenzij een ander venster het open heeft."
+          }
+        }
+      }
+    },
+    "List" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lijst"
           }
         }
       }
@@ -27522,6 +27542,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nieuw pack"
+          }
+        }
+      }
+    },
+    "Next week" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volgende week"
           }
         }
       }
@@ -27706,6 +27736,16 @@
         }
       }
     },
+    "Previous week" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vorige week"
+          }
+        }
+      }
+    },
     "Questions and approvals" : {
       "localizations" : {
         "nl" : {
@@ -27762,6 +27802,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sessie"
+          }
+        }
+      }
+    },
+    "Shows the routines of every project" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toont de routines van elk project"
           }
         }
       }
@@ -27962,6 +28012,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gebruikslimieten"
+          }
+        }
+      }
+    },
+    "Week" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Week"
+          }
+        }
+      }
+    },
+    "Week %lld" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Week %lld"
           }
         }
       }
