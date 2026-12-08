@@ -27,6 +27,8 @@ struct MachineUsagePage: View {
     @State private var login: UsageLogin?
     @State private var breakdown = UsageBreakdown.models
     @State private var selected: Date?
+    /// One account whose usage the page shows; nil for every account together.
+    @State private var account: String?
     @AppStorage("ruimte.ios.usage.period") private var period = UsagePeriod.week
     /// Empty until a person picks one, so the region decides until then.
     @AppStorage("ruimte.ios.usage.metric") private var chosenMetric = ""
@@ -48,6 +50,7 @@ struct MachineUsagePage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                accountMenu
                 Picker("Period", selection: $period) {
                     ForEach(UsagePeriod.allCases) { Text($0.label).tag($0) }
                 }
@@ -86,7 +89,7 @@ struct MachineUsagePage: View {
                 client: client, kind: login.kind, accountID: login.accountID, name: login.name,
                 silent: silentLogins.contains(login.kind))
         }
-        .task(id: "\(period.rawValue) \(ObjectIdentifier(client))") {
+        .task(id: "\(period.rawValue) \(account ?? "") \(ObjectIdentifier(client))") {
             let client = client
             await RemotePageLifecycle.run(
                 client: client, events: [.usageChanged, .usageLimitsChanged, .accountsChanged],
@@ -94,8 +97,43 @@ struct MachineUsagePage: View {
         }
     }
 
+    /// All accounts, or one: the provider's mark in the account's color and the account's name.
+    @ViewBuilder private var accountMenu: some View {
+        let entries = accounts?.entries ?? []
+        if entries.count > 1 {
+            let picked = entries.first { $0.id == account }
+            Menu {
+                Button(String(localized: "All accounts")) { account = nil }
+                ForEach(entries, id: \.id) { entry in
+                    Button {
+                        account = entry.id
+                    } label: {
+                        Label {
+                            Text(verbatim: entry.name(provider: Self.label(entry.kind)))
+                        } icon: {
+                            ProviderMark(provider: entry.kind, accountColor: entry.color, size: 16)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    if let picked {
+                        ProviderMark(provider: picked.kind, accountColor: picked.color, size: 16)
+                        Text(verbatim: picked.name(provider: Self.label(picked.kind)))
+                    } else {
+                        Text("All accounts")
+                    }
+                    LucideIcon(name: "chevron-down", size: 14).foregroundStyle(MobileStyle.muted)
+                }
+            }
+            .buttonStyle(MobileCapsuleButtonStyle(size: .small))
+            .accessibilityIdentifier("usage.account")
+        }
+    }
+
     private func switchTo(_ machine: UsageMachine) {
         guard machine.client !== client else { return }
+        account = nil
         client = machine.client
         machineName = machine.name
         state = RemotePageState()
@@ -305,15 +343,17 @@ struct MachineUsagePage: View {
                     ProviderMark(provider: section.kind, accountColor: section.color, size: 20)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(verbatim: section.name).font(.callout.weight(.semibold))
-                        Text(
-                            verbatim: [Self.label(section.kind), section.entry?.plan?.capitalized].compactMap { $0 }
-                                .joined(separator: " · ")
-                        )
-                        .font(.footnote).foregroundStyle(MobileStyle.muted)
+                        Text(verbatim: Self.cardLine(section)).font(.footnote).foregroundStyle(MobileStyle.muted)
                     }
                     Spacer()
+                    if case .signedOut = section.quiet, loginCommands[section.kind] != nil {
+                        Button(String(localized: "Log in")) {
+                            login = UsageLogin(kind: section.kind, accountID: section.id, name: section.name)
+                        }
+                        .buttonStyle(MobileCapsuleButtonStyle(size: .small))
+                    }
                 }
-                if let entry = section.entry { UsageLimitProvenance(entry: entry) }
+                if section.quiet == nil, let entry = section.entry { UsageLimitProvenance(entry: entry) }
                 limitRows(section)
             }
             .modifier(UsageCard())
@@ -323,15 +363,8 @@ struct MachineUsagePage: View {
     @ViewBuilder private func limitRows(_ section: UsageLimitSection) -> some View {
         switch section.quiet {
         case .signedOut:
-            if loginCommands[section.kind] != nil {
-                Text("Not logged in. Log in to see limits.").font(.callout).foregroundStyle(MobileStyle.muted)
-                Button(String(localized: "Log in"), lucideIcon: "log-in") {
-                    login = UsageLogin(kind: section.kind, accountID: section.id, name: section.name)
-                }
-                .buttonStyle(.mobileCapsule)
-            } else {
-                Text("Not logged in. Log in on the machine to see limits.").font(.callout)
-                    .foregroundStyle(MobileStyle.muted)
+            if loginCommands[section.kind] == nil {
+                Text("Log in on the machine to see limits.").font(.callout).foregroundStyle(MobileStyle.muted)
             }
         case .notRead(let message):
             Text(message ?? String(localized: "Not read yet. Its limits appear once the machine has read them."))
@@ -399,6 +432,20 @@ struct MachineUsagePage: View {
         }
     }
 
+    /// Under an account's name: its provider and plan and when it was read, or that it is not logged in.
+    static func cardLine(_ section: UsageLimitSection, now: Date = .now) -> String {
+        if case .signedOut = section.quiet {
+            return "\(label(section.kind)) · \(String(localized: "not logged in"))"
+        }
+        let updated = section.entry.flatMap { entry -> String? in
+            guard let age = UsageLimitSection.age(entry, now: now.timeIntervalSince1970 * 1000) else { return nil }
+            let when = age < 60_000 ? String(localized: "just now") : Format.ago(milliseconds: age)
+            return String(localized: "updated \(when)")
+        }
+        return [label(section.kind), section.entry?.plan?.capitalized, updated].compactMap { $0 }
+            .joined(separator: " · ")
+    }
+
     /// The name the desktop's usage page gives a provider (`PROVIDER_LABELS`), for one only a newer machine reads too.
     static func label(_ provider: String) -> String {
         labels[provider] ?? usageProviderName(provider)
@@ -415,9 +462,10 @@ struct MachineUsagePage: View {
 
     private func load() async {
         let client = client
-        let period = period
+        var payload = period.payload()
+        if let account { payload = payload.setting("accounts", .array([.string(account)])) }
         await state.read(loaded: summary != nil) { stillTheLatest in
-            let result = try await client.request(.usageSummary, payload: period.payload())
+            let result = try await client.request(.usageSummary, payload: payload)
                 .decoded(as: UsageSummary.self)
             guard self.client === client, !Task.isCancelled else { throw CancellationError() }
             await limitReads.load()
