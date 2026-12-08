@@ -1,4 +1,5 @@
 import RuimtePulsar
+import RuimteShared
 import SwiftUI
 
 /// The page of a person without a machine yet, which offers to add one.
@@ -193,19 +194,15 @@ struct MachinePlanRow: View {
     var machine: String?
 
     var body: some View {
-        let title = [AgentDirectory.shared.name(line.kind), line.named ? line.name : nil, machine]
-            .compactMap { $0 }.joined(separator: " · ")
-        HStack(spacing: MobileSpacing.medium) {
-            ProviderMark(provider: line.kind, accountColor: line.color, size: 20)
-            VStack(alignment: .leading, spacing: 2) {
+        let title = [line.name, machine].compactMap { $0 }.joined(separator: " · ")
+        HStack(alignment: .top, spacing: MobileSpacing.medium) {
+            ProviderMark(provider: line.kind, accountColor: line.color, size: 20).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 6) {
                 Text(verbatim: title).font(.callout).lineLimit(1)
                 switch line.content {
                 case .bars(let session, let week):
-                    if let bar = week ?? session {
-                        Text(verbatim: "\(Int((bar.used * 100).rounded()))% · \(bar.label)")
-                            .font(.footnote).foregroundStyle(MobileStyle.muted).lineLimit(1)
-                        MobileMeter(value: bar.used)
-                    }
+                    if let session { window(String(localized: "Session"), session) }
+                    if let week { window(String(localized: "Weekly"), week) }
                 case .status(let status):
                     Text(verbatim: status).font(.footnote).foregroundStyle(MobileStyle.muted)
                 }
@@ -213,8 +210,20 @@ struct MachinePlanRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, PageMetrics.margin)
+        .padding(.vertical, MobileSpacing.small)
         .frame(minHeight: PageMetrics.row)
         .accessibilityElement(children: .combine)
+    }
+
+    /// One window of the account: how much is used and when it starts over.
+    private func window(_ name: String, _ bar: MachineLimitLine.Bar) -> some View {
+        let used = "\(Int((bar.used * 100).rounded()))%"
+        let reset = bar.resetsAt.map { String(localized: "resets \(Format.weekdayClock($0))") }
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(verbatim: [name, used, reset].compactMap { $0 }.joined(separator: " · "))
+                .font(.footnote).foregroundStyle(MobileStyle.muted).lineLimit(1)
+            MobileMeter(value: bar.used)
+        }
     }
 }
 

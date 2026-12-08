@@ -303,7 +303,7 @@ struct MachineUsagePage: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
                     ProviderMark(provider: section.kind, accountColor: section.color, size: 14)
-                    Text(section.named ? "\(Self.label(section.kind)) · \(section.name)" : Self.label(section.kind))
+                    Text(verbatim: section.name)
                         .font(.callout.weight(.semibold))
                     Spacer()
                     if let plan = section.entry?.plan {

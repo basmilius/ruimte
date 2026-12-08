@@ -8,6 +8,8 @@ struct ProviderMark: View {
     /// The account's accent id, nil for an account without one.
     var accountColor: String?
     var size: CGFloat = 18
+    /// The account's color where it is known already as a color, as a chat's model pill has it.
+    var tint: Color?
 
     var body: some View {
         Group {
@@ -18,7 +20,7 @@ struct ProviderMark: View {
             }
         }
         .frame(width: size, height: size)
-        .foregroundStyle(Self.tint(provider: provider, accountColor: accountColor))
+        .foregroundStyle(tint ?? Self.tint(provider: provider, accountColor: accountColor))
         .accessibilityLabel(AgentDirectory.shared.name(provider))
     }
 

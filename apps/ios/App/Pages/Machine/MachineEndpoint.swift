@@ -427,6 +427,7 @@ struct MachineLimitLine: Identifiable, Equatable {
     struct Bar: Equatable {
         let label: String
         let used: Double
+        var resetsAt: Date?
     }
 
     enum Content: Equatable {
@@ -558,6 +559,7 @@ struct MachineLimits: Equatable {
     /// Past its reset a window starts over, which the app has not heard yet, so it reads as unused, as in the widget.
     private static func bar(_ window: UsageWidgetSnapshot.Window, now: Date) -> MachineLimitLine.Bar {
         let reset = window.resetsAt.map { $0 <= now } ?? false
-        return MachineLimitLine.Bar(label: window.label, used: reset ? 0 : window.used)
+        return MachineLimitLine.Bar(
+            label: window.label, used: reset ? 0 : window.used, resetsAt: reset ? nil : window.resetsAt)
     }
 }

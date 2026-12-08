@@ -119,7 +119,7 @@ struct ChatComposerPills: View {
                     if model.provider.isEmpty {
                         Image(lucide: "settings", size: 14)
                     } else {
-                        ChatProviderMark(provider: model.provider, size: 14)
+                        ChatProviderMark(provider: model.provider, size: 14, tint: model.accountTint)
                     }
                 }
                 .foregroundStyle(model.accountTint ?? MobileStyle.muted)
