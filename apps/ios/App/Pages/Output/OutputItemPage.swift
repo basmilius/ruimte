@@ -340,7 +340,7 @@ private struct OutputOriginPage: View {
 
     var body: some View {
         MobileList {
-            Section("Origin") {
+            MobileSection("Origin") {
                 LabeledContent(String(localized: "Made by")) {
                     HStack(spacing: 6) {
                         if version.provenance.maker == .agent && version.provenance.agent != nil {
@@ -357,10 +357,12 @@ private struct OutputOriginPage: View {
                 LabeledContent(String(localized: "Machine")) {
                     Text(verbatim: context.machineName).lineLimit(1)
                 }
-                Label(String(localized: "Recorded by Ruimte. Agents cannot change it."), lucideIcon: "lock", iconSize: 14)
-                    .font(.caption).foregroundStyle(MobileStyle.muted)
+                Label(
+                    String(localized: "Recorded by Ruimte. Agents cannot change it."), lucideIcon: "lock", iconSize: 14
+                )
+                .font(.caption).foregroundStyle(MobileStyle.muted)
             }
-            Section("Files") {
+            MobileSection("Files") {
                 OutputFileRows(model: model, version: version)
             }
         }

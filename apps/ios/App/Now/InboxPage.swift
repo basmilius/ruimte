@@ -71,36 +71,37 @@ struct InboxSections: View {
             if !waiting.isEmpty { Text(waiting.count, format: .number) }
         }
         if waiting.isEmpty {
-            InboxNothingWaits(notifies: runtime.notifications.enabled)
+            InboxNothingWaits(notifies: runtime.notifications.enabled).pageListLoose()
         } else {
             ForEach(waiting) { entry in
-                card(entry).padding(Self.cardPadding)
+                card(entry).padding(Self.cardPadding).pageListLoose()
             }
         }
         group(String(localized: "Working"), board.working, finished: false)
         group(String(localized: "Finished"), board.finished, finished: true)
         if routines.answered {
-            PageSection(String(localized: "Coming up"))
-            ForEach(comingUp) { item in
-                Button {
-                    openRoutine(.routine(item.target))
-                } label: {
-                    PageRow(title: item.entry.title, subtitle: routineLine(item)) {
-                        PageGlyph(icon: "clock")
+            PageGroup(String(localized: "Coming up")) {
+                ForEach(comingUp) { item in
+                    Button {
+                        openRoutine(.routine(item.target))
+                    } label: {
+                        PageRow(title: item.entry.title, subtitle: routineLine(item)) {
+                            PageGlyph(icon: "clock")
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("inbox.routine.\(item.entry.id)")
+                }
+                Button(action: openRoutines) {
+                    PageRow(title: String(localized: "All routines"), muted: true) {
+                        PageGlyph(icon: "calendar-clock", color: MobileStyle.faint)
+                    } trailing: {
+                        PageChevron()
                     }
                 }
                 .buttonStyle(.plain)
-                .accessibilityIdentifier("inbox.routine.\(item.entry.id)")
+                .accessibilityIdentifier("inbox.routines")
             }
-            Button(action: openRoutines) {
-                PageRow(title: String(localized: "All routines"), muted: true) {
-                    PageGlyph(icon: "calendar-clock", color: MobileStyle.faint)
-                } trailing: {
-                    PageChevron()
-                }
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("inbox.routines")
         }
         snoozed
     }
@@ -122,43 +123,44 @@ struct InboxSections: View {
 
     @ViewBuilder private func group(_ title: String, _ entries: [ProjectViewEntry], finished: Bool) -> some View {
         if !entries.isEmpty {
-            PageSection(title, value: entries.count.formatted())
-            ForEach(entries) { entry in
-                Button {
-                    open(entry.target)
-                } label: {
-                    if finished {
-                        finishedRow(entry)
-                    } else {
-                        workingRow(entry)
-                    }
-                }
-                .buttonStyle(.plain)
-                .contextMenu { menu(entry) }
-                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            PageGroup(title, value: entries.count.formatted()) {
+                ForEach(entries) { entry in
                     Button {
-                        openProject(entry.target)
+                        open(entry.target)
                     } label: {
-                        Label(String(localized: "Project"), lucideIcon: "folder")
-                    }
-                    .tint(MobileStyle.swipeAction)
-                    if finished {
-                        Button {
-                            dismiss(entry)
-                        } label: {
-                            Label(String(localized: "Dismiss"), lucideIcon: "check")
+                        if finished {
+                            finishedRow(entry)
+                        } else {
+                            workingRow(entry)
                         }
-                        .tint(MobileStyle.swipeQuiet)
-                    } else {
-                        Button {
-                            snooze(entry, for: .hour)
-                        } label: {
-                            Label(String(localized: "Snooze"), lucideIcon: "alarm-clock")
-                        }
-                        .tint(MobileStyle.swipeQuiet)
                     }
+                    .buttonStyle(.plain)
+                    .contextMenu { menu(entry) }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button {
+                            openProject(entry.target)
+                        } label: {
+                            Label(String(localized: "Project"), lucideIcon: "folder")
+                        }
+                        .tint(MobileStyle.swipeAction)
+                        if finished {
+                            Button {
+                                dismiss(entry)
+                            } label: {
+                                Label(String(localized: "Dismiss"), lucideIcon: "check")
+                            }
+                            .tint(MobileStyle.swipeQuiet)
+                        } else {
+                            Button {
+                                snooze(entry, for: .hour)
+                            } label: {
+                                Label(String(localized: "Snooze"), lucideIcon: "alarm-clock")
+                            }
+                            .tint(MobileStyle.swipeQuiet)
+                        }
+                    }
+                    .accessibilityIdentifier("now.\(entry.target.itemID)")
                 }
-                .accessibilityIdentifier("now.\(entry.target.itemID)")
             }
         }
     }
@@ -187,30 +189,31 @@ struct InboxSections: View {
     /// A snoozed card sinks to the bottom until it wakes.
     @ViewBuilder private var snoozed: some View {
         if !board.snoozed.isEmpty {
-            PageSection(String(localized: "Snoozed"), value: board.snoozed.count.formatted())
-            ForEach(board.snoozed) { entry in
-                Button {
-                    open(entry.target)
-                } label: {
-                    PageRow(title: entry.title, subtitle: entry.place(namesMachine: board.namesMachines)) {
-                        MobileStatusGlyph(tone: .idle, symbol: entry.iconName)
-                    } trailing: {
-                        if let until = entry.snoozedUntil {
-                            Text(verbatim: SnoozeChoice.moment(until, from: date))
+            PageGroup(String(localized: "Snoozed"), value: board.snoozed.count.formatted()) {
+                ForEach(board.snoozed) { entry in
+                    Button {
+                        open(entry.target)
+                    } label: {
+                        PageRow(title: entry.title, subtitle: entry.place(namesMachine: board.namesMachines)) {
+                            MobileStatusGlyph(tone: .idle, symbol: entry.iconName)
+                        } trailing: {
+                            if let until = entry.snoozedUntil {
+                                Text(verbatim: SnoozeChoice.moment(until, from: date))
+                            }
                         }
                     }
-                }
-                .buttonStyle(.plain)
-                .contextMenu { menu(entry) }
-                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                    Button {
-                        now.snoozes(for: entry.target.machineID)?.clear(entry.target.itemID)
-                    } label: {
-                        Label(String(localized: "End snooze"), lucideIcon: "alarm-clock-off")
+                    .buttonStyle(.plain)
+                    .contextMenu { menu(entry) }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button {
+                            now.snoozes(for: entry.target.machineID)?.clear(entry.target.itemID)
+                        } label: {
+                            Label(String(localized: "End snooze"), lucideIcon: "alarm-clock-off")
+                        }
+                        .tint(MobileStyle.swipeQuiet)
                     }
-                    .tint(MobileStyle.swipeQuiet)
+                    .accessibilityIdentifier("now.\(entry.target.itemID)")
                 }
-                .accessibilityIdentifier("now.\(entry.target.itemID)")
             }
         }
     }

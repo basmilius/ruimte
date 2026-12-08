@@ -1,28 +1,26 @@
 import SwiftUI
 
-/// The row system every page shares: a compact row of 44 points, a standard row of 60 for one with a second line,
-/// a margin of 20, and a card only for something a person answers.
+/// The row system every page shares: a compact row of 50 points, a standard row of 64 for one with a second line,
+/// a margin of 20, a hairline between two rows from where the title starts, and a card only for something a person
+/// answers.
 enum PageMetrics {
     static let margin: CGFloat = 20
-    static let compactRow: CGFloat = 44
-    static let row: CGFloat = 60
+    static let compactRow = MobileMetrics.compactRow
+    static let row = MobileMetrics.rowHeight
     /// Where the title of a row under another row starts, as the views under an unfolded project.
     static let indent: CGFloat = 64
     static let glyph: CGFloat = 20
 }
 
 /// A list of flat rows on the page's surface. Each row draws its own margin, so a swipe or a long press lifts the row
-/// from edge to edge.
+/// from edge to edge. The list draws the line under a row, so a group of rows stands in a `PageGroup`, whose end
+/// draws none.
 struct PageList<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
         List {
-            content
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-                .listSectionSeparator(.hidden)
+            content.pageListRows()
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -61,6 +59,7 @@ struct PageRow<Leading: View, Trailing: View>: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             trailing
                 .font(.subheadline)
                 .foregroundStyle(MobileStyle.muted)
@@ -112,6 +111,7 @@ struct PageGlyph: View {
 /// A section's title in small muted capitals of weight, with an optional value on the right.
 struct PageSection<Trailing: View>: View {
     let title: String
+    var topSpace: CGFloat = 18
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
@@ -125,8 +125,55 @@ struct PageSection<Trailing: View>: View {
         .font(.footnote.weight(.semibold))
         .foregroundStyle(MobileStyle.muted)
         .padding(.horizontal, PageMetrics.margin)
-        .padding(.top, 18)
+        .padding(.top, topSpace)
         .padding(.bottom, 6)
+        .listRowSeparator(.hidden)
+    }
+}
+
+/// A section of a page: its title, then its rows, with a hairline between two rows and none above the first or under
+/// the last.
+struct PageGroup<Trailing: View, Content: View>: View {
+    var title: String?
+    var topSpace: CGFloat = 18
+    @ViewBuilder var trailing: Trailing
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        Section {
+            if let title {
+                PageSection(title: title, topSpace: topSpace) { trailing }
+            }
+            content
+        }
+        .listSectionSeparator(.hidden)
+    }
+}
+
+extension PageGroup where Trailing == EmptyView {
+    init(_ title: String? = nil, topSpace: CGFloat = 18, @ViewBuilder content: () -> Content) {
+        self.init(title: title, topSpace: topSpace, trailing: { EmptyView() }, content: content)
+    }
+}
+
+extension PageGroup where Trailing == Text {
+    init(_ title: String, value: String, @ViewBuilder content: () -> Content) {
+        self.init(title: title, trailing: { Text(verbatim: value) }, content: content)
+    }
+}
+
+extension View {
+    /// What every row of a page's list wears: no inset of the list's own, the page's ground, and the hairline.
+    func pageListRows() -> some View {
+        listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparatorTint(MobileStyle.separator)
+            .listSectionSeparator(.hidden)
+    }
+
+    /// For what stands in a list without being one of its rows: a card, a note, a band.
+    func pageListLoose() -> some View {
+        listRowSeparator(.hidden)
     }
 }
 
@@ -188,6 +235,7 @@ struct PageNote: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, PageMetrics.margin)
             .padding(.vertical, MobileSpacing.small)
+            .pageListLoose()
     }
 }
 
@@ -226,6 +274,7 @@ struct PageBanner<Actions: View>: View {
         )
         .padding(.horizontal, MobileSpacing.large)
         .padding(.vertical, 2)
+        .pageListLoose()
     }
 }
 
@@ -251,6 +300,7 @@ struct PageCrumbs: View {
         }
         .defaultScrollAnchor(.trailing)
         .padding(.vertical, MobileSpacing.xSmall)
+        .pageListLoose()
     }
 }
 

@@ -285,43 +285,46 @@ struct NewChatAgentPage: View {
                     )
                 }
                 if let provider = model.provider ?? agents.first?.kind {
-                    Button {
-                        model.provider = provider
-                        catalog.choose(nil, provider: provider)
-                        dismiss()
-                    } label: {
-                        PageRow(
-                            title: String(localized: "Automatic"),
-                            subtitle: String(localized: "Follows the project, then the machine")
-                        ) {
-                            PageGlyph(icon: "sparkles")
-                        } trailing: {
-                            if catalog.choices[provider] == nil {
-                                LucideIcon(name: "check", size: 16).foregroundStyle(MobileStyle.text)
+                    PageGroup {
+                        Button {
+                            model.provider = provider
+                            catalog.choose(nil, provider: provider)
+                            dismiss()
+                        } label: {
+                            PageRow(
+                                title: String(localized: "Automatic"),
+                                subtitle: String(localized: "Follows the project, then the machine")
+                            ) {
+                                PageGlyph(icon: "sparkles")
+                            } trailing: {
+                                if catalog.choices[provider] == nil {
+                                    LucideIcon(name: "check", size: 16).foregroundStyle(MobileStyle.text)
+                                }
                             }
                         }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
-                    PageSection(String(localized: "Accounts"))
                 }
-                ForEach(agents, id: \.kind) { agent in
-                    let entries = catalog.accounts?.accounts(of: agent.kind) ?? []
-                    if entries.isEmpty {
-                        choice(
-                            title: agent.name, subtitle: nil, provider: agent.kind, color: nil,
-                            picked: false, refusal: nil
-                        ) {
-                            catalog.choose(nil, provider: agent.kind)
+                PageGroup(model.provider ?? agents.first?.kind == nil ? nil : String(localized: "Accounts")) {
+                    ForEach(agents, id: \.kind) { agent in
+                        let entries = catalog.accounts?.accounts(of: agent.kind) ?? []
+                        if entries.isEmpty {
+                            choice(
+                                title: agent.name, subtitle: nil, provider: agent.kind, color: nil,
+                                picked: false, refusal: nil
+                            ) {
+                                catalog.choose(nil, provider: agent.kind)
+                            }
                         }
-                    }
-                    ForEach(entries) { entry in
-                        choice(
-                            title: entry.name(provider: agent.name), subtitle: subtitle(agent.name, entry, catalog),
-                            provider: agent.kind, color: entry.color,
-                            picked: model.provider == agent.kind && catalog.choices[agent.kind] == entry.id,
-                            refusal: catalog.unavailable(entry, project: project)
-                        ) {
-                            catalog.choose(entry.id, provider: agent.kind)
+                        ForEach(entries) { entry in
+                            choice(
+                                title: entry.name(provider: agent.name), subtitle: subtitle(agent.name, entry, catalog),
+                                provider: agent.kind, color: entry.color,
+                                picked: model.provider == agent.kind && catalog.choices[agent.kind] == entry.id,
+                                refusal: catalog.unavailable(entry, project: project)
+                            ) {
+                                catalog.choose(entry.id, provider: agent.kind)
+                            }
                         }
                     }
                 }

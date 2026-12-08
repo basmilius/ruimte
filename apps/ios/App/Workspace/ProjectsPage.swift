@@ -19,7 +19,7 @@ struct ProjectsPage<Notice: View>: View {
     @Environment(\.openMobileWorkspace) private var openWorkspace
 
     var body: some View {
-        MobileList {
+        MobileSidebarPage {
             notice()
             if grouped {
                 ProjectGroupsList(runtime: runtime, groups: groups, cards: cards)
@@ -55,7 +55,7 @@ struct ProjectsPage<Notice: View>: View {
                 sidebarActions
             }
             if !connectionProblems.isEmpty {
-                Section("Connections") {
+                MobileSection("Connections") {
                     ForEach(connectionProblems, id: \.id) { machine in
                         VStack(alignment: .leading, spacing: 5) {
                             Text(machine.name).font(.subheadline.weight(.medium))

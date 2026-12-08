@@ -330,7 +330,7 @@ struct MachineAgentsPage: View {
                 Text("No agent CLI on this machine.").foregroundStyle(MobileStyle.muted)
             }
         } header: {
-            Text("Installed")
+            MobileSectionTitle("Installed")
         } footer: {
             Text("Accounts and logins belong to this machine. Install a missing CLI on the machine itself.")
             if !session.connected {
@@ -401,7 +401,7 @@ struct MachineAgentsPage: View {
                     Task { await model.move(agent, from: source, to: destination) }
                 }
             } header: {
-                Text(agent.name)
+                MobileSectionTitle(agent.name)
             } footer: {
                 Text("A chat that names no account starts under the top one that is on.")
             }
@@ -476,7 +476,7 @@ struct MachineAgentsPage: View {
                 .disabled(model.state.busy)
             }
         } header: {
-            Text("Defaults")
+            MobileSectionTitle("Defaults")
         } footer: {
             Text("The chats this iPhone starts use these, on every machine.")
         }
@@ -517,7 +517,7 @@ struct MachineAgentsPage: View {
                     Label(String(localized: "Computer Use"), lucideIcon: "mouse-pointer-2")
                 }
             } header: {
-                Text("On this machine")
+                MobileSectionTitle("On this machine")
             } footer: {
                 Text("Turn on Computer Use and let an agent into an app on the machine itself.")
             }

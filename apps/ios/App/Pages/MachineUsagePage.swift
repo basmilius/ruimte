@@ -34,10 +34,15 @@ struct MachineUsagePage: View {
     @AppStorage("ruimte.ios.usage.metric") private var chosenMetric = ""
     @Environment(\.locale) private var locale
 
-    init(client: any MachineRequesting, machineName: String? = nil, machines: [UsageMachine] = []) {
+    /// `account` opens the page on that one account.
+    init(
+        client: any MachineRequesting, machineName: String? = nil, machines: [UsageMachine] = [],
+        account: String? = nil
+    ) {
         _client = State(initialValue: client)
         _limitReads = State(initialValue: UsageLimitsModel(client: client))
         _machineName = State(initialValue: machineName)
+        _account = State(initialValue: account)
         self.machines = machines
     }
 

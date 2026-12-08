@@ -343,14 +343,14 @@ private struct CanvasLinkSheet: View {
                         }
                     }
                 } header: {
-                    Text("Who reads \(source?.text("title") ?? String(localized: "this node"))")
+                    MobileSectionTitle("Who reads \(source?.text("title") ?? String(localized: "this node"))")
                 } footer: {
                     Text(
                         "An agent reads every node with a line to it. A line between two agents runs both ways."
                     )
                 }
                 if !links.isEmpty {
-                    Section("Links") {
+                    MobileSection("Links") {
                         ForEach(links, id: \.stableID) { edge in
                             HStack {
                                 Text(edgeName(edge))

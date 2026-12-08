@@ -23,40 +23,43 @@ struct OpenProjectSheet: View {
             PageList {
                 let recent = projects.recent.filter { $0.matches(search) }.prefix(search.isEmpty ? 5 : 20)
                 if !recent.isEmpty {
-                    PageSection(String(localized: "Recent"))
-                    ForEach(Array(recent)) { row in
+                    PageGroup(String(localized: "Recent")) {
+                        ForEach(Array(recent)) { row in
+                            Button {
+                                choose(row.workspace(runtime))
+                            } label: {
+                                PageRow(title: row.summary.name, subtitle: row.machine.name) {
+                                    PageGlyph(icon: "history")
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!row.connected)
+                        }
+                    }
+                }
+                PageGroup(String(localized: "Machines")) {
+                    ForEach(machines, id: \.id) { machine in
+                        let session = runtime.session(for: machine)
                         Button {
-                            choose(row.workspace(runtime))
+                            path = [OpenProjectStep(machineID: machine.id, path: session.endpoint.startFolder ?? "~")]
                         } label: {
-                            PageRow(title: row.summary.name, subtitle: row.machine.name) {
-                                PageGlyph(icon: "history")
+                            PageRow(
+                                title: machine.name,
+                                subtitle: session.connected
+                                    ? String(localized: "Online") : String(localized: "Offline"),
+                                muted: !session.connected
+                            ) {
+                                PageGlyph(
+                                    icon: session.icons.icon?.value ?? machine.icon?.value ?? "server",
+                                    color: session.connected ? MobileStyle.text : MobileStyle.faint)
+                            } trailing: {
+                                PageChevron()
                             }
                         }
                         .buttonStyle(.plain)
-                        .disabled(!row.connected)
+                        .disabled(!session.connected)
+                        .opacity(session.connected ? 1 : 0.45)
                     }
-                }
-                PageSection(String(localized: "Machines"))
-                ForEach(machines, id: \.id) { machine in
-                    let session = runtime.session(for: machine)
-                    Button {
-                        path = [OpenProjectStep(machineID: machine.id, path: session.endpoint.startFolder ?? "~")]
-                    } label: {
-                        PageRow(
-                            title: machine.name,
-                            subtitle: session.connected ? String(localized: "Online") : String(localized: "Offline"),
-                            muted: !session.connected
-                        ) {
-                            PageGlyph(
-                                icon: session.icons.icon?.value ?? machine.icon?.value ?? "server",
-                                color: session.connected ? MobileStyle.text : MobileStyle.faint)
-                        } trailing: {
-                            PageChevron()
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!session.connected)
-                    .opacity(session.connected ? 1 : 0.45)
                 }
             }
             .searchable(text: $search, prompt: Text("Search projects on every machine"))
@@ -76,8 +79,9 @@ struct OpenProjectSheet: View {
     }
 
     private var machines: [Machine] {
-        guard !search.isEmpty else { return runtime.machines }
-        return runtime.machines.filter { $0.name.localizedCaseInsensitiveContains(search) }
+        let machines = runtime.machines.onlineFirst { runtime.session(for: $0).linkState == .offline }
+        guard !search.isEmpty else { return machines }
+        return machines.filter { $0.name.localizedCaseInsensitiveContains(search) }
     }
 
     /// The names of the path from Machines down to a step: the machine for its first folder, then each folder.

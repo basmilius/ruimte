@@ -71,12 +71,12 @@ struct DeviceToolsSheet: View {
                 }
             }
         } header: {
-            Text("Screen and clipboard")
+            MobileSectionTitle("Screen and clipboard")
         }
     }
 
     private var displaySection: some View {
-        Section("Display") {
+        MobileSection("Display") {
             if model.has("appearance") {
                 Picker("Appearance", selection: choice("appearance", fallback: "light", action: "setAppearance")) {
                     Text("Light").tag("light")
@@ -106,7 +106,7 @@ struct DeviceToolsSheet: View {
     }
 
     private var statusSection: some View {
-        Section("Status bar") {
+        MobileSection("Status bar") {
             if model.has("statusBar") {
                 Picker("Status bar", selection: choice("statusBar", fallback: "default", action: "setStatusBar")) {
                     Text("Clean").tag("clean")
@@ -138,7 +138,7 @@ struct DeviceToolsSheet: View {
     }
 
     private var biometricSection: some View {
-        Section("Biometrics") {
+        MobileSection("Biometrics") {
             let ios = model.device.platform == .ios
             if ios {
                 Toggle("Enrolled", isOn: enrolled)
@@ -160,7 +160,7 @@ struct DeviceToolsSheet: View {
     }
 
     private var locationSection: some View {
-        Section("Location") {
+        MobileSection("Location") {
             if model.has("location") {
                 ForEach(DeviceTools.locations, id: \.name) { place in
                     Button(place.name) {
@@ -229,7 +229,7 @@ struct DeviceToolsSheet: View {
                     .disabled(url.trimmingCharacters(in: .whitespaces).isEmpty || !idle)
             }
         } header: {
-            Text("Apps")
+            MobileSectionTitle("Apps")
         }
     }
 

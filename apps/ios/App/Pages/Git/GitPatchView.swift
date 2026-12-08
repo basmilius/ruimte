@@ -140,18 +140,20 @@ struct FilesAndGitSettingsPage: View {
 
     var body: some View {
         PageList {
-            PageSection(String(localized: "Diff layout"))
-            option("stacked", String(localized: "Stacked"), String(localized: "One column, old above new"))
-            option("split", String(localized: "Split"), String(localized: "Old and new side by side"))
+            PageGroup(String(localized: "Diff layout")) {
+                option("stacked", String(localized: "Stacked"), String(localized: "One column, old above new"))
+                option("split", String(localized: "Split"), String(localized: "Old and new side by side"))
+            }
             PageNote(
                 text: String(
                     localized:
                         "On an iPhone held upright, Split shows as Stacked. Turned sideways and on an iPad it splits."
                 ))
-            PageSection(String(localized: "Files"))
-            Toggle(String(localized: "Show hidden and ignored files"), isOn: $hidden)
-                .padding(.horizontal, PageMetrics.margin)
-                .frame(minHeight: PageMetrics.compactRow)
+            PageGroup(String(localized: "Files")) {
+                Toggle(String(localized: "Show hidden and ignored files"), isOn: $hidden)
+                    .padding(.horizontal, PageMetrics.margin)
+                    .frame(minHeight: PageMetrics.compactRow)
+            }
         }
         .navigationTitle(String(localized: "Files and Git"))
         .navigationBarTitleDisplayMode(.inline)

@@ -95,7 +95,7 @@ struct DrawingEditorPage: View {
         .accessibilityLabel("Drawing actions")
     }
     @ViewBuilder private var actions: some View {
-        Section("Selection") {
+        MobileSection("Selection") {
             Toggle("Add to selection", isOn: $model.additiveSelection)
             Button(String(localized: "Select all"), lucideIcon: "square-dashed") {
                 model.selectAll()
@@ -126,7 +126,7 @@ struct DrawingEditorPage: View {
                 Button(String(localized: "Unlock all"), lucideIcon: "lock-open") { model.unlockAll() }
             }
         }
-        Section("Zoom") {
+        MobileSection("Zoom") {
             Button(String(localized: "Fit drawing"), lucideIcon: "maximize") {
                 viewport = DrawingViewportRequest(action: .fitAll)
             }
@@ -148,7 +148,7 @@ struct DrawingEditorPage: View {
                 viewport = DrawingViewportRequest(action: .step(-0.1))
             }
         }
-        Section(model.selection.isEmpty ? "Export drawing" : "Export selection") {
+        MobileSection(model.selection.isEmpty ? "Export drawing" : "Export selection") {
             Group {
                 Button(String(localized: "Copy PNG"), lucideIcon: "copy") { export(.png, copy: true) }
                 Button(String(localized: "Copy SVG"), lucideIcon: "copy") { export(.svg, copy: true) }
@@ -162,12 +162,12 @@ struct DrawingEditorPage: View {
     private var styleSheet: some View {
         NavigationStack {
             MobileForm {
-                Section("Color") {
+                MobileSection("Color") {
                     colorPicker(String(localized: "Stroke"), selection: binding(\.stroke, "stroke"))
                     colorPicker(String(localized: "Fill"), selection: binding(\.fillColor, "fillColor"))
                     colorPicker(String(localized: "Sticky note"), selection: binding(\.noteColor, "noteColor"))
                 }
-                Section("Stroke and fill") {
+                MobileSection("Stroke and fill") {
                     Picker("Width", selection: binding(\.strokeWidth, "strokeWidth")) {
                         Text("Thin").tag(1)
                         Text("Medium").tag(2)
@@ -189,7 +189,7 @@ struct DrawingEditorPage: View {
                         Text("Cartoonist").tag(2)
                     }
                 }
-                Section("Text") {
+                MobileSection("Text") {
                     Picker("Font", selection: binding(\.font, "font")) {
                         Text("Hand").tag("hand")
                         Text("Sans").tag("sans")
@@ -203,7 +203,7 @@ struct DrawingEditorPage: View {
                     }
                 }
                 if model.selected.contains(where: { $0.text("kind") == "line" }) {
-                    Section("Arrowheads") {
+                    MobileSection("Arrowheads") {
                         arrowhead(
                             Text(
                                 String(

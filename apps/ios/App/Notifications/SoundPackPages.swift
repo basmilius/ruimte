@@ -51,37 +51,34 @@ struct SoundPackPage: View {
 
     var body: some View {
         PageList {
-            if project != nil {
+            PageGroup {
+                if project != nil {
+                    choice(
+                        nil,
+                        title: String(localized: "As in Settings (\(SoundPackNames.title(NotificationSounds.pack)))"))
+                }
                 choice(
-                    nil, title: String(localized: "As in Settings (\(SoundPackNames.title(NotificationSounds.pack)))"))
+                    NotificationSounds.noSound, title: SoundPackNames.title(NotificationSounds.noSound), plays: false)
             }
-            choice(NotificationSounds.noSound, title: SoundPackNames.title(NotificationSounds.noSound), plays: false)
-            PageSection(String(localized: "Built in"))
-            ForEach(
-                NotificationSoundTable.packs.sorted(by: { SoundPackNames.title($0) < SoundPackNames.title($1) }),
-                id: \.self
-            ) { pack in
-                choice(pack, title: SoundPackNames.title(pack))
+            PageGroup(String(localized: "Built in")) {
+                ForEach(
+                    NotificationSoundTable.packs.sorted(by: { SoundPackNames.title($0) < SoundPackNames.title($1) }),
+                    id: \.self
+                ) { pack in
+                    choice(pack, title: SoundPackNames.title(pack))
+                }
             }
-            PageSection(String(localized: "Your packs"))
-            ForEach(packs) { pack in
-                choice(pack.id, title: pack.name, subtitle: String(localized: "\(pack.files.count) sounds of your own"))
+            PageGroup(String(localized: "Your packs")) {
+                ForEach(packs) { pack in
+                    choice(
+                        pack.id, title: pack.name, subtitle: String(localized: "\(pack.files.count) sounds of your own")
+                    )
                     .contextMenu {
                         Button(String(localized: "Edit"), lucideIcon: "square-pen") { editing = pack }
                     }
-            }
-            Button {
-                let pack = NotificationSounds.CustomPack(
-                    id: "custom-" + UUID().uuidString.prefix(8).lowercased(), name: String(localized: "My pack"))
-                packs.append(pack)
-                NotificationSounds.customPacks = packs
-                editing = pack
-            } label: {
-                PageRow(title: String(localized: "New pack"), muted: true) {
-                    PageGlyph(icon: "plus", color: MobileStyle.faint)
                 }
+                newPack
             }
-            .buttonStyle(.plain)
         }
         .navigationTitle(String(localized: "Sound pack"))
         .navigationBarTitleDisplayMode(.inline)
@@ -94,6 +91,21 @@ struct SoundPackPage: View {
                 project.map { NotificationSounds.pack(machineID: $0.machineID, projectID: $0.projectID) }
                 ?? NotificationSounds.pack
         }
+    }
+
+    private var newPack: some View {
+        Button {
+            let pack = NotificationSounds.CustomPack(
+                id: "custom-" + UUID().uuidString.prefix(8).lowercased(), name: String(localized: "My pack"))
+            packs.append(pack)
+            NotificationSounds.customPacks = packs
+            editing = pack
+        } label: {
+            PageRow(title: String(localized: "New pack"), muted: true) {
+                PageGlyph(icon: "plus", color: MobileStyle.faint)
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     private func choice(_ pack: String?, title: String, subtitle: String? = nil, plays: Bool = true) -> some View {
@@ -144,40 +156,44 @@ struct CustomSoundPackPage: View {
             TextField(String(localized: "Name"), text: $pack.name)
                 .padding(.horizontal, PageMetrics.margin)
                 .frame(minHeight: PageMetrics.compactRow)
-            PageSection(String(localized: "Sounds"))
-            ForEach(NotificationSounds.Event.allCases, id: \.self) { event in
-                let muted = pack.muted.contains(event.rawValue)
-                Button {
-                    importing = event
-                } label: {
-                    PageRow(title: SoundPackNames.event(event), subtitle: detail(event, muted: muted)) {
-                        EmptyView()
-                    } trailing: {
-                        HStack(spacing: MobileSpacing.small) {
-                            Button {
-                                SoundPreview.shared.play(pack: pack.id, event: event)
-                            } label: {
-                                LucideIcon(name: "play", size: 14).frame(width: 36, height: 36)
-                                    .background(MobileStyle.fill, in: .circle)
-                            }
-                            .buttonStyle(.plain)
-                            Button {
-                                if muted {
-                                    pack.muted.remove(event.rawValue)
-                                } else {
-                                    pack.muted.insert(event.rawValue)
+                .pageListLoose()
+            PageGroup(String(localized: "Sounds")) {
+                ForEach(NotificationSounds.Event.allCases, id: \.self) { event in
+                    let muted = pack.muted.contains(event.rawValue)
+                    Button {
+                        importing = event
+                    } label: {
+                        PageRow(title: SoundPackNames.event(event), subtitle: detail(event, muted: muted)) {
+                            EmptyView()
+                        } trailing: {
+                            HStack(spacing: MobileSpacing.small) {
+                                Button {
+                                    SoundPreview.shared.play(pack: pack.id, event: event)
+                                } label: {
+                                    LucideIcon(name: "play", size: 14).frame(width: 36, height: 36)
+                                        .background(MobileStyle.fill, in: .circle)
                                 }
-                                save()
-                            } label: {
-                                LucideIcon(name: muted ? "volume-x" : "volume-2", size: 14).frame(width: 36, height: 36)
+                                .buttonStyle(.plain)
+                                Button {
+                                    if muted {
+                                        pack.muted.remove(event.rawValue)
+                                    } else {
+                                        pack.muted.insert(event.rawValue)
+                                    }
+                                    save()
+                                } label: {
+                                    LucideIcon(name: muted ? "volume-x" : "volume-2", size: 14).frame(
+                                        width: 36, height: 36
+                                    )
                                     .background(MobileStyle.fill, in: .circle)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(muted ? Text("Turn on") : Text("Turn off"))
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(muted ? Text("Turn on") : Text("Turn off"))
                         }
                     }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
             PageNote(
                 text: String(

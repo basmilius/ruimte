@@ -77,23 +77,25 @@ struct RoutineAgendaList: View {
         ForEach(
             RoutineAgenda.days(items, now: date).filter { !byWeek || ($0.0 >= start && $0.0 < end) }, id: \.0
         ) { day, runs in
-            PageSection(heading(day))
-            ForEach(runs) { agendaRun in
-                row(agendaRun)
+            PageGroup(heading(day)) {
+                ForEach(runs) { agendaRun in
+                    row(agendaRun)
+                }
             }
         }
         let paused = items.filter { $0.entry.isHeld }
         if !paused.isEmpty {
-            PageSection(String(localized: "Paused"))
-            ForEach(paused) { item in
-                Button {
-                    open(.routine(item.target))
-                } label: {
-                    PageRow(title: item.entry.title, subtitle: item.place(namesMachine: namesMachines)) {
-                        PageGlyph(icon: "pause", color: MobileStyle.faint)
+            PageGroup(String(localized: "Paused")) {
+                ForEach(paused) { item in
+                    Button {
+                        open(.routine(item.target))
+                    } label: {
+                        PageRow(title: item.entry.title, subtitle: item.place(namesMachine: namesMachines)) {
+                            PageGlyph(icon: "pause", color: MobileStyle.faint)
+                        }
                     }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
         }
     }
@@ -132,6 +134,7 @@ struct RoutineAgendaList: View {
         }
         .padding(.horizontal, MobileSpacing.large)
         .padding(.vertical, MobileSpacing.xSmall)
+        .pageListLoose()
     }
 
     @ViewBuilder private func projectChip(_ items: [ScheduledItem]) -> some View {

@@ -28,27 +28,37 @@ struct MachinesPage: View {
     let open: (String) -> Void
     /// The machine the iPad shows beside the list, whose row is marked.
     var selectedID: String?
+    @State private var limits: MachineLimitsTarget?
 
     var body: some View {
         let sessions = runtime.machines.map { MachineItem(session: runtime.session(for: $0)) }
+            .onlineFirst { $0.session.linkState == .offline }
         PageList {
             if runtime.machines.isEmpty {
                 NoMachinesView(
                     description: Text("Add a machine to see its projects, devices and processes."), add: addMachine)
             } else {
-                ForEach(sessions) { item in
-                    MachineSessionRow(session: item.session, selected: selectedID == item.id) { open(item.id) }
+                PageGroup {
+                    ForEach(sessions) { item in
+                        MachineSessionRow(session: item.session, selected: selectedID == item.id) { open(item.id) }
+                    }
                 }
                 let plans = sessions.filter(\.session.connected).flatMap { item in
-                    MachineLimits.card(item.session.usageWidget).lines.map { (item.session.machine.name, $0) }
+                    MachineLimits.card(item.session.usageWidget).lines.map { (item.session, $0) }
                 }
                 if !plans.isEmpty {
-                    PageSection(String(localized: "Plans"), value: String(localized: "This week"))
-                    ForEach(plans, id: \.1.id) { machine, line in
-                        MachinePlanRow(line: line, machine: sessions.count > 1 ? machine : nil)
+                    PageSection(String(localized: "Plans"))
+                    ForEach(plans, id: \.1.id) { session, line in
+                        MachinePlanCard(line: line, machine: sessions.count > 1 ? session.machine.name : nil) {
+                            limits = MachineLimitsTarget(session: session, account: line.accountID)
+                        }
                     }
                 }
             }
+        }
+        .navigationDestination(item: $limits) { target in
+            MachineUsagePage(
+                client: target.session.rpc, machineName: target.session.machine.name, account: target.account)
         }
         .navigationTitle("Machines")
         .navigationBarTitleDisplayMode(MobileDevice.isPad ? .inline : .automatic)
@@ -66,6 +76,17 @@ struct MachinesPage: View {
             return session.connected && !MachineLimits.card(session.usageWidget).lines.isEmpty
         }
     }
+}
+
+/// The limits of one account on one machine, which a plan's card opens.
+private struct MachineLimitsTarget: Identifiable, Hashable {
+    let session: SharedMachineSession
+    let account: String
+
+    var id: String { "\(session.machine.id):\(account)" }
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+    func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
 
 private struct MachineItem: Identifiable {
@@ -186,52 +207,89 @@ struct MachineRow: View {
     }
 }
 
-/// An account's plan under the machines: the CLI's mark in the account's color, how much of the week it used and when
-/// that resets, as a meter.
-struct MachinePlanRow: View {
+/// An account's plan as a card under the machines: the CLI's mark in the account's color, the account's name over its
+/// provider and plan, and each window it has with how much is used and when it resets. A tap opens its limits.
+struct MachinePlanCard: View {
     let line: MachineLimitLine
     /// The machine's name, for a person with more than one.
     var machine: String?
+    let open: () -> Void
 
     var body: some View {
-        let title = [line.name, machine].compactMap { $0 }.joined(separator: " · ")
-        HStack(alignment: .top, spacing: MobileSpacing.medium) {
-            ProviderMark(provider: line.kind, accountColor: line.color, size: 20).padding(.top, 2)
-            VStack(alignment: .leading, spacing: 6) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(verbatim: title).font(.callout).lineLimit(1)
-                    Text(verbatim: line.subtitle).font(.footnote)
-                        .foregroundStyle(MobileStyle.muted)
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: MobileSpacing.medium) {
+                HStack(spacing: 10) {
+                    ProviderMark(provider: line.kind, accountColor: line.color, size: 20)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: line.name).font(.callout).lineLimit(1)
+                        Text(verbatim: [line.subtitle, machine].compactMap { $0 }.joined(separator: " · "))
+                            .font(.footnote).foregroundStyle(MobileStyle.muted).lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    PageChevron()
                 }
-                switch line.content {
-                case .bars(let session, let week):
-                    if let session { window(String(localized: "Session"), session) }
-                    if let week { window(String(localized: "Weekly"), week) }
-                case .status(let status):
-                    Text(verbatim: status).font(.footnote).foregroundStyle(MobileStyle.muted)
-                }
+                MachinePlanWindows(content: line.content)
             }
+            .padding(.horizontal, MobileSpacing.large)
+            .padding(.vertical, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background(MobileStyle.panel, in: .rect(cornerRadius: MobileMetrics.cardRadius))
+            .overlay(RoundedRectangle(cornerRadius: MobileMetrics.cardRadius).strokeBorder(MobileStyle.hairline))
+            .contentShape(.rect(cornerRadius: MobileMetrics.cardRadius))
         }
-        .padding(.horizontal, PageMetrics.margin)
-        .padding(.vertical, MobileSpacing.small)
-        .frame(minHeight: PageMetrics.row)
+        .buttonStyle(.plain)
+        .padding(.horizontal, MobileSpacing.large)
+        .padding(.bottom, 10)
+        .listRowSeparator(.hidden)
         .accessibilityElement(children: .combine)
+        .accessibilityHint(Text("Opens its limits"))
+    }
+}
+
+/// The windows of an account: per window its name and how much is used, the bar in the color of that, and when it
+/// resets. An account whose numbers say nothing has its state instead.
+struct MachinePlanWindows: View {
+    let content: MachineLimitLine.Content
+    var now: Date = .now
+
+    var body: some View {
+        switch content {
+        case .bars(let session, let week):
+            VStack(alignment: .leading, spacing: MobileSpacing.medium) {
+                if let session { window(String(localized: "Session"), session) }
+                if let week { window(String(localized: "Weekly"), week) }
+            }
+        case .status(let status):
+            Text(verbatim: status).font(.footnote).foregroundStyle(MobileStyle.muted)
+        }
     }
 
-    /// One window of the account: how much is used and when it starts over.
     private func window(_ name: String, _ bar: MachineLimitLine.Bar) -> some View {
-        let reset = bar.resetsAt.map { String(localized: "resets \(Format.weekdayClock($0))") }
-        return VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(verbatim: [name, reset].compactMap { $0 }.joined(separator: " · ")).lineLimit(1)
+                Text(verbatim: name)
                 Spacer(minLength: MobileSpacing.small)
                 Text(verbatim: "\(Int((bar.used * 100).rounded()))%")
+                    .monospacedDigit()
                     .foregroundStyle(bar.used >= 0.7 ? MobileMeter.color(bar.used) : MobileStyle.muted)
             }
-            .font(.footnote).foregroundStyle(MobileStyle.muted)
+            .font(.footnote)
             MobileMeter(value: bar.used)
+            if let resets = bar.resetsAt {
+                Text(
+                    "Resets \(Self.moment(resets, now: now))",
+                    comment: "%@ is when a limit starts over, such as Thu 14:00"
+                )
+                .font(.caption).foregroundStyle(MobileStyle.muted)
+                .padding(.top, MobileSpacing.xSmall)
+            }
         }
+    }
+
+    /// The time alone today, the weekday with it within a week, the date beyond.
+    static func moment(_ date: Date, now: Date) -> String {
+        if Format.isSameDay(date, now) { return Format.clock(date) }
+        return date.timeIntervalSince(now) < 6 * 86_400 ? Format.weekdayClock(date) : Format.dayClock(date)
     }
 }
 

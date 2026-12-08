@@ -69,7 +69,7 @@ struct GitConflictsPage: View {
                 }.disabled(session.busy)
             }
         } header: {
-            Text("\(session.ours) against \(session.theirs)")
+            MobileSectionTitle("\(session.ours) against \(session.theirs)")
         }
         let ready = session.ready
         if ready.count > 1 {
@@ -302,7 +302,7 @@ struct GitConflictFilePage: View {
             Button(String(localized: "Drop file"), lucideIcon: "trash", role: .destructive) { confirmDrop = true }
                 .disabled(session.busy)
         } header: {
-            Text(path).textCase(nil)
+            MobileSectionTitle(path).textCase(nil)
         }
     }
 

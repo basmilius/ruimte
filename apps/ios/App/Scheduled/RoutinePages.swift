@@ -51,7 +51,7 @@ struct RoutineDetailPage: View {
                 Section {
                     actions(entry)
                 }
-                Section(String(localized: "Runs")) {
+                MobileSection(String(localized: "Runs")) {
                     if entry.runs.isEmpty {
                         Text("It has not run yet.").font(.footnote).foregroundStyle(MobileStyle.muted)
                     }

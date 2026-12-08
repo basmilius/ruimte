@@ -216,7 +216,7 @@ struct NewChatSheet: View {
                                 : String(localized: "Connecting to your machine"))
                     }
                 } header: {
-                    Text("Chat with")
+                    MobileSectionTitle("Chat with")
                 } footer: {
                     Text("For a question or a quick task. It is kept under Chats on \(session.machine.name).")
                 }
@@ -299,7 +299,7 @@ struct NewChatRow: View {
             .accessibilityIdentifier("projects.newChat")
         } else if !machines.isEmpty {
             Menu {
-                Section("On which machine?") {
+                MobileSection("On which machine?") {
                     ForEach(machines, id: \.id) { machine in
                         Button(machine.name, lucideIcon: machine.icon?.value ?? "server") { start(machine) }
                     }

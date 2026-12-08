@@ -28,11 +28,15 @@ struct PhoneProjectsPage: View {
                             ? String(localized: "Connect a machine to pick up your projects and chats.")
                             : String(localized: "Open a project on a machine, or pick one from Recent."))
                 }
+                let groups = groups
                 ForEach(groups) { group in
-                    machineHeading(group)
-                    ForEach(group.rows) { overview in
-                        projectRows(overview, date: timeline.date)
+                    Section {
+                        machineHeading(group, first: group.id == groups.first?.id, date: timeline.date)
+                        ForEach(group.rows) { overview in
+                            projectRows(overview, offline: group.reach == .offline, date: timeline.date)
+                        }
                     }
+                    .listSectionSeparator(.hidden)
                 }
                 recent
                 if let problem = runtime.problem ?? problem {
@@ -61,13 +65,7 @@ struct PhoneProjectsPage: View {
     private var groups: [ProjectMachineGroup] {
         let activity = now.activity
         return ProjectOverview.groups(
-            open: projects.open, chats: projects.chats,
-            reach: { machine in
-                let session = runtime.session(for: machine)
-                return MachineLinkState(
-                    connected: session.connected, route: session.route, failedAttempts: session.failedAttempts,
-                    problem: session.problem)
-            },
+            open: projects.open, chats: projects.chats, reach: { runtime.session(for: $0).linkState },
             activity: { activity[$0] }, git: { gitLines.line($0) })
     }
 
@@ -75,27 +73,35 @@ struct PhoneProjectsPage: View {
         projects.open.filter(\.connected).map { "\($0.id.machineID)/\($0.id.projectID)" }.joined(separator: "|")
     }
 
-    private func machineHeading(_ group: ProjectMachineGroup) -> some View {
-        PageSection(title: "") {
-            EmptyView()
-        }
-        .overlay(alignment: .bottomLeading) {
-            HStack(spacing: MobileSpacing.small) {
-                switch group.reach {
-                case .connected:
-                    Circle().fill(MobileStyle.positive).frame(width: 6, height: 6)
-                case .connecting, .offline:
-                    Circle().stroke(MobileStyle.faint).frame(width: 6, height: 6)
-                }
-                Text(verbatim: group.machine.name)
+    /// A machine's dot and name over its projects, with more room above it than a section has so each machine reads as
+    /// a group of its own. An offline one says since when.
+    private func machineHeading(_ group: ProjectMachineGroup, first: Bool, date: Date) -> some View {
+        HStack(spacing: MobileSpacing.small) {
+            switch group.reach {
+            case .connected:
+                Circle().fill(MobileStyle.positive).frame(width: 6, height: 6)
+            case .connecting:
+                Circle().stroke(MobileStyle.faint).frame(width: 6, height: 6)
+            case .offline:
+                Circle().fill(MobileStyle.faint).frame(width: 6, height: 6)
             }
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(MobileStyle.muted)
-            .padding(.horizontal, PageMetrics.margin)
-            .padding(.bottom, 6)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
+            Text(verbatim: group.machine.name)
+            Spacer(minLength: MobileSpacing.small)
+            if group.reach == .offline, let since = runtime.session(for: group.machine).lastSeen {
+                Text(
+                    verbatim: ProjectMachineHeading.state(reach: .offline, latency: nil, lastSeen: since, now: date)
+                )
+                .fontWeight(.regular)
+            }
         }
+        .font(.footnote.weight(.semibold))
+        .foregroundStyle(MobileStyle.muted)
+        .padding(.horizontal, PageMetrics.margin)
+        .padding(.top, first ? 18 : 34)
+        .padding(.bottom, 6)
+        .listRowSeparator(.hidden)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
     }
 
     /// The views of a project that move, in the order the Inbox has them: waiting, working, then finished.
@@ -107,13 +113,17 @@ struct PhoneProjectsPage: View {
         }
     }
 
-    @ViewBuilder private func projectRows(_ overview: ProjectOverviewRow, date: Date) -> some View {
+    /// A project, and under it what moves in it. Of an offline machine nothing is known to move, and its project stands
+    /// in gray so its mark does not draw the eye.
+    @ViewBuilder private func projectRows(_ overview: ProjectOverviewRow, offline: Bool, date: Date) -> some View {
         let session = runtime.session(for: overview.row.machine)
         Button {
             openProject(overview.row.workspace(runtime), nil)
         } label: {
-            PageRow(title: overview.title, subtitle: subtitle(overview)) {
+            PageRow(title: overview.title, subtitle: subtitle(overview), muted: offline) {
                 ProjectBadge(summary: overview.row.summary, session: session, chats: overview.isChats, size: 32)
+                    .grayscale(offline ? 1 : 0)
+                    .opacity(offline ? 0.5 : 1)
             } trailing: {
                 PageChevron()
             }
@@ -122,7 +132,7 @@ struct PhoneProjectsPage: View {
         .accessibilityIdentifier(overview.accessibilityID)
         .contextMenu { menu(overview) }
         // What works, waits on you or just finished stands under its project, always; the rest is a tap away.
-        ForEach(moving(overview)) { entry in
+        ForEach(offline ? [] : moving(overview)) { entry in
             Button {
                 openView(entry.target)
             } label: {
@@ -176,19 +186,20 @@ struct PhoneProjectsPage: View {
     @ViewBuilder private var recent: some View {
         let rows = Array(projects.recent.prefix(5))
         if !rows.isEmpty {
-            PageSection(String(localized: "Recent"))
-            ForEach(rows) { row in
-                Button {
-                    openProject(row.workspace(runtime), nil)
-                } label: {
-                    PageRow(title: row.summary.name) {
-                        PageGlyph(icon: "history")
-                    } trailing: {
-                        Text(verbatim: row.machine.name)
+            PageGroup(String(localized: "Recent"), topSpace: 34) {
+                ForEach(rows) { row in
+                    Button {
+                        openProject(row.workspace(runtime), nil)
+                    } label: {
+                        PageRow(title: row.summary.name) {
+                            PageGlyph(icon: "history")
+                        } trailing: {
+                            Text(verbatim: row.machine.name)
+                        }
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("projects.recent.\(row.id.projectID)")
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("projects.recent.\(row.id.projectID)")
             }
         }
     }

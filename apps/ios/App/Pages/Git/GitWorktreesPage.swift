@@ -177,7 +177,7 @@ struct GitWorktreeOutcomeSection: View {
                 }
                 .disabled(state.busy)
             } header: {
-                Text("The merge waits for you")
+                MobileSectionTitle("The merge waits for you")
             }
         case .refused(let code, let message, let request, let folderBranch):
             Section {
@@ -209,7 +209,7 @@ struct GitWorktreeOutcomeSection: View {
                 }
                 Button("Dismiss") { state.outcome = nil }
             } header: {
-                Text("Could not merge \(request.worktree.branch)")
+                MobileSectionTitle("Could not merge \(request.worktree.branch)")
             }
         }
     }
@@ -303,7 +303,7 @@ struct GitWorktreeMergeSheet: View {
                     }
                 }
                 if needsMessage {
-                    Section("Commit message") {
+                    MobileSection("Commit message") {
                         TextField("Commit message", text: $subject)
                             .font(.body.monospaced()).autocorrectionDisabled().textInputAutocapitalization(.never)
                     }
@@ -315,7 +315,7 @@ struct GitWorktreeMergeSheet: View {
                         }
                     }.pickerStyle(.segmented)
                 } header: {
-                    Text("Strategy")
+                    MobileSectionTitle("Strategy")
                 } footer: {
                     Text(chosen.line)
                 }

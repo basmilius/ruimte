@@ -139,26 +139,29 @@ struct GitChangesList: View {
     @ViewBuilder private func folders(_ open: @escaping (String, Bool) -> Void) -> some View {
         let conflicted = checkouts.flatMap { checkout in checkout.files(state: "conflicted").map { (checkout, $0) } }
         if !conflicted.isEmpty {
-            PageSection(String(localized: "Conflicts"), value: conflicted.count.formatted())
-            ForEach(conflicted, id: \.1.path) { checkout, file in
-                fileRow(checkout: checkout, file: file, group: "conflicted")
+            PageGroup(String(localized: "Conflicts"), value: conflicted.count.formatted()) {
+                ForEach(conflicted, id: \.1.path) { checkout, file in
+                    fileRow(checkout: checkout, file: file, group: "conflicted")
+                }
             }
         }
         let tracked = GitChangeTree.entries(checkouts, named: repositories.named, untracked: false)
         if !tracked.isEmpty {
-            PageSection(String(localized: "Changes"), value: String(localized: "\(tracked.count) files"))
-            GitChangeRows(
-                client: client, repositories: repositories, entries: tracked, prefix: "", onDiff: onDiff,
-                onDiscard: { discard = .discard(cwd: $0.checkout.path, path: $0.path) },
-                openFolder: { open($0, false) })
+            PageGroup(String(localized: "Changes"), value: String(localized: "\(tracked.count) files")) {
+                GitChangeRows(
+                    client: client, repositories: repositories, entries: tracked, prefix: "", onDiff: onDiff,
+                    onDiscard: { discard = .discard(cwd: $0.checkout.path, path: $0.path) },
+                    openFolder: { open($0, false) })
+            }
         }
         let untracked = GitChangeTree.entries(checkouts, named: repositories.named, untracked: true)
         if !untracked.isEmpty {
-            PageSection(String(localized: "Unversioned files"), value: untracked.count.formatted())
-            GitChangeRows(
-                client: client, repositories: repositories, entries: untracked, prefix: "", onDiff: onDiff,
-                onDiscard: { discard = .discard(cwd: $0.checkout.path, path: $0.path) },
-                openFolder: { open($0, true) })
+            PageGroup(String(localized: "Unversioned files"), value: untracked.count.formatted()) {
+                GitChangeRows(
+                    client: client, repositories: repositories, entries: untracked, prefix: "", onDiff: onDiff,
+                    onDiscard: { discard = .discard(cwd: $0.checkout.path, path: $0.path) },
+                    openFolder: { open($0, true) })
+            }
         }
     }
 

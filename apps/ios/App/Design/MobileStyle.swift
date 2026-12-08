@@ -37,6 +37,8 @@ enum MobileStyle {
     static let statusIdle = Color(uiColor: statusIdleColor)
     /// The hairline a card is edged with. An alpha over whatever lies behind, so not an opaque token in `RuimteColors`.
     static let hairline = Color(uiColor: translucent(dark: 0.06, light: 0.08))
+    /// The line between two rows of one list.
+    static let separator = Color(uiColor: translucent(dark: 0.07, light: 0.08))
     /// The one quiet ground: a quiet capsule, an icon button, a chip. Translucent, so it reads the same on a surface, a
     /// panel or a card, where the opaque `hover` would vanish on a panel of the same gray.
     static let fill = Color(uiColor: translucent(dark: 0.08, light: 0.05))
@@ -106,6 +108,28 @@ struct MobileList<Content: View>: View {
     var body: some View {
         List {
             content
+                .mobileFormRows()
+                .listRowInsets(
+                    EdgeInsets(
+                        top: MobileSpacing.xSmall, leading: MobileSpacing.margin, bottom: MobileSpacing.xSmall,
+                        trailing: MobileSpacing.margin))
+        }
+        .mobileFormList()
+        .buttonStyle(MobileListActionStyle())
+        .font(.callout)
+        .foregroundStyle(MobileStyle.text)
+    }
+}
+
+/// A form or a picker as a plain list on the ground of its page or sheet: no card around it, each section's title above
+/// its rows, and the hairline between two rows. A grouped list, since a plain one pins its titles under the bar.
+/// The iPad's sidebar: rows that light up when picked, without lines between them.
+struct MobileSidebarPage<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        List {
+            content
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
                 .listSectionSeparator(.hidden)
@@ -122,12 +146,87 @@ struct MobileForm<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        Form {
-            content.listRowBackground(MobileStyle.panel)
+        List {
+            content.mobileFormRows()
         }
-        .scrollContentBackground(.hidden)
-        .background(MobileStyle.canvas)
-        .foregroundStyle(MobileStyle.text)
+        .mobileFormList()
+    }
+}
+
+/// A section's title above its rows, as `PageSection` draws it. A list hands its own font to a title it draws, so a
+/// form names its sections with this or `MobileSection`.
+struct MobileSectionTitle: View {
+    private let text: Text
+
+    init(_ key: LocalizedStringKey) { text = Text(key) }
+    init(verbatim: String) { text = Text(verbatim: verbatim) }
+    @_disfavoredOverload init<S: StringProtocol>(_ content: S) { text = Text(content) }
+
+    var body: some View {
+        text.font(.footnote.weight(.semibold)).foregroundStyle(MobileStyle.muted).textCase(nil)
+    }
+}
+
+/// A section of a form under a title in the app's style.
+struct MobileSection<Content: View, Footer: View>: View {
+    private let title: MobileSectionTitle
+    @ViewBuilder private var content: Content
+    @ViewBuilder private var footer: Footer
+
+    init(
+        _ key: LocalizedStringKey, @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer
+    ) {
+        title = MobileSectionTitle(key)
+        self.content = content()
+        self.footer = footer()
+    }
+
+    @_disfavoredOverload init<S: StringProtocol>(
+        _ title: S, @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer
+    ) {
+        self.title = MobileSectionTitle(title)
+        self.content = content()
+        self.footer = footer()
+    }
+
+    var body: some View {
+        Section {
+            content
+        } header: {
+            title
+        } footer: {
+            footer
+        }
+    }
+}
+
+extension MobileSection where Footer == EmptyView {
+    init(_ key: LocalizedStringKey, @ViewBuilder content: () -> Content) {
+        self.init(key, content: content, footer: { EmptyView() })
+    }
+
+    @_disfavoredOverload init<S: StringProtocol>(_ title: S, @ViewBuilder content: () -> Content) {
+        self.init(title, content: content, footer: { EmptyView() })
+    }
+}
+
+extension View {
+    /// The rows of a form: no ground of their own, and no line above the first or under the last of a section.
+    func mobileFormRows() -> some View {
+        listRowBackground(Color.clear)
+            .listRowSeparatorTint(MobileStyle.separator)
+            .listSectionSeparator(.hidden)
+    }
+
+    /// A list or form drawn as `MobileForm` draws it; its rows take `mobileFormRows`.
+    func mobileFormList() -> some View {
+        listStyle(.grouped)
+            .listSectionSpacing(MobileSpacing.small)
+            .environment(\.defaultMinListRowHeight, MobileMetrics.compactRow)
+            .scrollContentBackground(.hidden)
+            .modifier(MobilePageSurface())
+            .font(.callout)
+            .foregroundStyle(MobileStyle.text)
     }
 }
 

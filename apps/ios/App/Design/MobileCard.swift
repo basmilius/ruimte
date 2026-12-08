@@ -17,10 +17,13 @@ struct MobileCardSurface: ViewModifier {
                 .background(MobileStyle.panel, in: .rect(cornerRadius: MobileMetrics.cardRadius))
                 .overlay(RoundedRectangle(cornerRadius: MobileMetrics.cardRadius).strokeBorder(MobileStyle.hairline))
                 .padding(.horizontal, MobileSpacing.cardPadding)
+                .listRowSeparator(.hidden)
         } else {
+            // A card draws the lines between its own rows, so the list's would double them.
             content
                 .padding(padding)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .listRowSeparator(.hidden)
         }
     }
 }
@@ -50,7 +53,7 @@ struct MobileRowDivider: View {
     @ScaledMetric(relativeTo: .subheadline) private var column = MobileMetrics.statusColumn
 
     var body: some View {
-        MobileStyle.hairline.frame(height: 1 / displayScale)
+        MobileStyle.separator.frame(height: 1 / displayScale)
             .padding(.leading, MobileSpacing.cardPadding + (glyphs ? column + MobileSpacing.medium : 0))
             .accessibilityHidden(true)
     }
@@ -196,6 +199,7 @@ struct MobileSectionHeader: View {
             Spacer(minLength: 0)
         }
         .textCase(nil)
+        .listRowSeparator(.hidden)
         .listRowInsets(
             EdgeInsets(
                 top: MobileSpacing.small, leading: MobileSpacing.margin, bottom: MobileSpacing.xSmall,

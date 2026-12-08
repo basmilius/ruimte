@@ -25,7 +25,9 @@ enum MobileMetrics {
     /// A code block or a field inside a card.
     static let tileRadius: CGFloat = 10
     static let cardRadius: CGFloat = 20
-    static let rowHeight: CGFloat = 56
+    /// A row with a second line; `compactRow` for one without.
+    static let rowHeight: CGFloat = 64
+    static let compactRow: CGFloat = 50
     /// The width a row's leading glyph stands in, so the titles of a list line up.
     static let statusColumn: CGFloat = 20
     static let statusGlyph: CGFloat = 18

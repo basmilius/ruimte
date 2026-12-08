@@ -125,7 +125,7 @@ struct LaunchesPage: View {
     @ViewBuilder private var foundSection: some View {
         let rows = found.map(LaunchEditing.foundRows) ?? []
         if !rows.isEmpty {
-            Section("Found in project") {
+            MobileSection("Found in project") {
                 ForEach(rows, id: \.id) { row in
                     Button {
                         sheet = .importing

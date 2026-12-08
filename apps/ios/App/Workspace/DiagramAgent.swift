@@ -138,13 +138,13 @@ struct DiagramAgentPicker: View {
 
     var body: some View {
         Menu {
-            Section("New chat") {
+            MobileSection("New chat") {
                 ForEach(model.agents, id: \.kind) { agent in
                     choiceButton(.new(provider: agent.kind), icon: "message-square-plus")
                 }
             }
             if !model.chats.isEmpty {
-                Section("Chats in this project") {
+                MobileSection("Chats in this project") {
                     ForEach(model.chats) { chat in
                         choiceButton(.chat(id: chat.id), icon: "message-square")
                     }

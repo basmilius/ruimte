@@ -18,8 +18,7 @@ struct NeedsYouSheet: View {
                         cards(board, date: timeline.date)
                         working(board)
                     }
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
+                    .pageListRows()
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
@@ -50,24 +49,25 @@ struct NeedsYouSheet: View {
                 go(entry.target)
             }
             .listRowInsets(NowSections.cardInsets)
+            .pageListLoose()
         }
     }
 
     @ViewBuilder private func working(_ board: NowBoard) -> some View {
         if !board.working.isEmpty {
-            PageSection(String(localized: "Working elsewhere")).listRowInsets(EdgeInsets())
-            ForEach(board.working) { entry in
-                Button {
-                    go(entry.target)
-                } label: {
-                    PageRow(title: entry.title) {
-                        MobileStatusGlyph(tone: .working)
-                    } trailing: {
-                        Text(verbatim: entry.projectName)
+            PageGroup(String(localized: "Working elsewhere")) {
+                ForEach(board.working) { entry in
+                    Button {
+                        go(entry.target)
+                    } label: {
+                        PageRow(title: entry.title) {
+                            MobileStatusGlyph(tone: .working)
+                        } trailing: {
+                            Text(verbatim: entry.projectName)
+                        }
                     }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
-                .listRowInsets(EdgeInsets())
             }
         }
     }

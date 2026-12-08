@@ -141,8 +141,10 @@ struct LaunchEditorSheet: View {
         }
         if let shown, shown.id != model.draftID {
             Section {
-                Text("\(model.drafts.first { $0.id == shown.id }?.name ?? String(localized: "Another launch")): \(shown.problem.message)")
-                    .foregroundStyle(MobileStyle.statusError)
+                Text(
+                    "\(model.drafts.first { $0.id == shown.id }?.name ?? String(localized: "Another launch")): \(shown.problem.message)"
+                )
+                .foregroundStyle(MobileStyle.statusError)
             }
         }
         Section {
@@ -205,7 +207,7 @@ struct LaunchEditorSheet: View {
                         set: { model.toggle(member: candidate.id, on: $0) }))
             }
         } header: {
-            Text("Launches")
+            MobileSectionTitle("Launches")
         } footer: {
             if let shown, shown.id == model.draftID, shown.problem == .members {
                 Text(shown.problem.message).foregroundStyle(MobileStyle.statusError)
@@ -214,7 +216,7 @@ struct LaunchEditorSheet: View {
     }
 
     @ViewBuilder private func run(_ shown: (id: String, problem: LaunchDraftProblem)?) -> some View {
-        Section("Directory") {
+        MobileSection("Directory") {
             Picker("Checkout", selection: $model.root) {
                 ForEach(model.roots, id: \.self) { root in
                     Text(root.isEmpty ? String(localized: "Project folder") : root).tag(root)
@@ -235,13 +237,13 @@ struct LaunchEditorSheet: View {
                     .keyboardType(.URL)
             }
         } header: {
-            Text("Command")
+            MobileSectionTitle("Command")
         } footer: {
             if let shown, shown.id == model.draftID, shown.problem == .command {
                 Text(shown.problem.message).foregroundStyle(MobileStyle.statusError)
             }
         }
-        Section("Environment") {
+        MobileSection("Environment") {
             ForEach($model.draft.env) { $row in
                 HStack {
                     TextField("Name", text: $row.key).frame(maxWidth: 140)
@@ -260,7 +262,9 @@ struct LaunchEditorSheet: View {
         case .task: String(localized: "Runs until done, like tests or a build.")
         case .group: String(localized: "Starts the checked launches together.")
         case .service:
-            String(localized: "Keeps running, like a web server. With an address, it counts as running once the port answers.")
+            String(
+                localized:
+                    "Keeps running, like a web server. With an address, it counts as running once the port answers.")
         }
     }
 }
@@ -285,9 +289,13 @@ struct LaunchImportSheet: View {
         NavigationStack {
             MobileForm {
                 Section {
-                    Text("Ruimte saves nothing until you import. What you import counts as your approval on this machine.")
-                        .font(.caption).foregroundStyle(MobileStyle.muted)
-                    if let failure { Label(failure, lucideIcon: "triangle-alert").foregroundStyle(MobileStyle.statusError) }
+                    Text(
+                        "Ruimte saves nothing until you import. What you import counts as your approval on this machine."
+                    )
+                    .font(.caption).foregroundStyle(MobileStyle.muted)
+                    if let failure {
+                        Label(failure, lucideIcon: "triangle-alert").foregroundStyle(MobileStyle.statusError)
+                    }
                 }
                 if let offered {
                     if failed {
@@ -335,7 +343,8 @@ struct LaunchImportSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(launch.name)
-                    Text(LaunchEditing.source(suggestion)).font(.caption).foregroundStyle(MobileStyle.faint).lineLimit(1)
+                    Text(LaunchEditing.source(suggestion)).font(.caption).foregroundStyle(MobileStyle.faint).lineLimit(
+                        1)
                 }
                 if let command = launch.command {
                     Text((launch.cwd.map { "\($0) $ " } ?? "") + command).font(.caption.monospaced())

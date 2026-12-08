@@ -327,7 +327,7 @@ final class MachinePageTests: XCTestCase {
         XCTAssertTrue(
             MachineReach.line(
                 connected: false, connecting: false, route: nil, latency: nil, problem: nil, lastSeen: moment
-            ).hasPrefix("Last connected"))
+            ).hasPrefix("Offline since"))
     }
 
     @MainActor func testAPingIsTimedOnlyWhileConnected() async {

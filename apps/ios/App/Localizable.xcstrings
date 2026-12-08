@@ -27767,6 +27767,16 @@
         }
       }
     },
+    "Opens its limits" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opent de limieten"
+          }
+        }
+      }
+    },
     "Partly staged" : {
       "localizations" : {
         "nl" : {
@@ -27833,6 +27843,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vervangt de huidige waarde van %@."
+          }
+        }
+      }
+    },
+    "Resets %@" : {
+      "comment" : "%@ is when a limit starts over, such as Thu 14:00",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset %@"
           }
         }
       }

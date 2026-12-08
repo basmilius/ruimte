@@ -98,8 +98,8 @@ private struct MachineActivityPage: View {
     var body: some View {
         MobileList {
             if let problem = work.problem { Text(problem).foregroundStyle(MobileStyle.statusError) }
-            Section("Needs your attention") { rows(status: "needs-you") }
-            Section("Working") { rows(status: "running") }
+            MobileSection("Needs your attention") { rows(status: "needs-you") }
+            MobileSection("Working") { rows(status: "running") }
             if !sessions.contains(where: { active($0.agent.present?.status) })
                 && !chats.contains(where: { active($0.status) })
             {

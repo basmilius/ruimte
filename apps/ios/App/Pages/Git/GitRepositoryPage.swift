@@ -49,7 +49,8 @@ struct GitRepositoryPage: View {
                     }
                     if checkout.status?.live == false {
                         Label(
-                            String(localized: "Too large to keep up to date. Pull to refresh it."), lucideIcon: "refresh-cw",
+                            String(localized: "Too large to keep up to date. Pull to refresh it."),
+                            lucideIcon: "refresh-cw",
                             iconSize: 14
                         )
                         .font(.caption).foregroundStyle(MobileStyle.muted)
@@ -58,7 +59,7 @@ struct GitRepositoryPage: View {
                 if GitPanel.diverged(checkout) {
                     GitDivergedRow(client: client, repositories: repositories, checkout: checkout, named: false)
                 }
-                Section("Remote") {
+                MobileSection("Remote") {
                     action(String(localized: "Pull"), icon: "arrow-down", kind: "pull")
                     action(GitPanel.pushLabel(checkout), icon: "arrow-up", kind: GitPanel.pushKind(checkout))
                     action(String(localized: "Sync"), icon: "refresh-cw", kind: "sync")
@@ -67,7 +68,7 @@ struct GitRepositoryPage: View {
                         actions.confirmation = .forcePush(cwd: path)
                     }.disabled(repositories.busy)
                 }
-                Section("Working tree") {
+                MobileSection("Working tree") {
                     Button(String(localized: "Stash changes"), lucideIcon: "archive") {
                         actions.prompt = .stash(cwd: path)
                     }

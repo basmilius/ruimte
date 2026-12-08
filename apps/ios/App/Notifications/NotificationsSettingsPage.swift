@@ -23,7 +23,7 @@ struct NotificationsSettingsPage: View {
                 Text("Get notified on this iPhone while Ruimte is closed.")
             }
             if coordinator.enabled {
-                Section("Notify me when") {
+                MobileSection("Notify me when") {
                     kind(.needsYou, String(localized: "An agent needs you"), icon: "hand")
                     Toggle(isOn: $coordinator.approvals) {
                         Label(String(localized: "Approval requests"), lucideIcon: "shield-check")
@@ -32,7 +32,7 @@ struct NotificationsSettingsPage: View {
                     kind(.turn, String(localized: "A turn finishes"), icon: "circle-check")
                     kind(.process, String(localized: "A process misbehaves"), icon: "triangle-alert")
                 }
-                Section("Sound") {
+                MobileSection("Sound") {
                     NavigationLink {
                         SoundPackPage()
                     } label: {
@@ -53,7 +53,7 @@ struct NotificationsSettingsPage: View {
                         Label(String(localized: "While agents work"), lucideIcon: "loader-circle")
                     }
                 } header: {
-                    Text("Live Activity")
+                    MobileSectionTitle("Live Activity")
                 } footer: {
                     Text(
                         "Shows working agents and agents that need you, per machine. Turn on notifications to keep it updated while Ruimte is closed."
@@ -66,7 +66,7 @@ struct NotificationsSettingsPage: View {
                         projectRow(row)
                     }
                 } header: {
-                    Text("Per project")
+                    MobileSectionTitle("Per project")
                 } footer: {
                     Text("Snoozed views stay quiet until their snooze ends, on every device.")
                 }
@@ -113,7 +113,7 @@ struct NotificationsSettingsPage: View {
                     String(localized: "Until"), selection: timeBinding(\.end), displayedComponents: .hourAndMinute)
             }
         } header: {
-            Text("Quiet hours")
+            MobileSectionTitle("Quiet hours")
         } footer: {
             VStack(alignment: .leading, spacing: 6) {
                 Text(

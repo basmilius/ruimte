@@ -165,7 +165,7 @@ struct GitCommitPage: View {
                     fileRow(entry.checkout, entry.file)
                 }
             } header: {
-                Text(model.plan.stageAll ? "Everything that changed" : "Staged").font(.footnote)
+                MobileSectionTitle(model.plan.stageAll ? "Everything that changed" : "Staged").font(.footnote)
                     .foregroundStyle(MobileStyle.muted).textCase(nil)
             }
         }

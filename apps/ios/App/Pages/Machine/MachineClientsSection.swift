@@ -194,7 +194,7 @@ struct MachineClientsSection: View {
                         Text(problem).foregroundStyle(MobileStyle.statusError)
                     }
                 } header: {
-                    Text("Connected now")
+                    MobileSectionTitle("Connected now")
                 }
             }
         }

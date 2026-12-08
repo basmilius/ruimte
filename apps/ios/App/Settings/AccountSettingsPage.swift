@@ -37,7 +37,7 @@ struct AccountSettingsPage: View {
                 .listRowBackground(Color.clear)
                 .accessibilityElement(children: .combine)
             }
-            Section("Machines") {
+            MobileSection("Machines") {
                 ForEach(runtime.machines, id: \.id) { machine in
                     MobileGlyphLabel(
                         title: machine.name, subtitle: reach(runtime.session(for: machine)),

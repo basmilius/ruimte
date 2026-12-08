@@ -278,14 +278,9 @@ struct MachinePage: View {
         }
     }
 
+    /// The bars stand on Machines and in Usage itself, not here.
     private var usageRow: some View {
-        Button {
-            destination = .usage
-        } label: {
-            MachineLinkLabel(
-                title: String(localized: "Usage"), icon: "chart-no-axes-column", limits: .card(session.usageWidget))
-        }
-        .buttonStyle(.plain)
+        row(String(localized: "Usage"), icon: "chart-no-axes-column") { destination = .usage }
     }
 
     @ViewBuilder private func keepAwakeRow(_ setting: MachineSetting) -> some View {

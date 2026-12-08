@@ -28,11 +28,11 @@ struct SearchPage: View {
             if typed.isEmpty {
                 let waiting = now.board.needsYou.prefix(5)
                 if !waiting.isEmpty {
-                    Section("Needs you") {
+                    MobileSection("Needs you") {
                         ForEach(Array(waiting)) { entry in viewRow(entry, query: "") }
                     }
                 }
-                Section("Commands") {
+                MobileSection("Commands") {
                     ForEach(PaletteCommands.featured(commands)) { command in commandRow(command, query: "") }
                 }
             } else {
@@ -42,30 +42,30 @@ struct SearchPage: View {
                     extra: { $0.machine.name })
                 let matching = PaletteRanking.rank(commands, query: typed, text: \.title)
                 if !views.isEmpty {
-                    Section("Views") {
+                    MobileSection("Views") {
                         ForEach(views.prefix(8)) { entry in viewRow(entry, query: typed) }
                     }
                 }
                 if !found.isEmpty {
-                    Section("Projects") {
+                    MobileSection("Projects") {
                         ForEach(found.prefix(5)) { row in projectRow(row) }
                     }
                 }
                 if !fileResults.isEmpty {
-                    Section("Files") {
+                    MobileSection("Files") {
                         ForEach(fileResults) { file in fileRow(file, query: typed) }
                     }
                 }
                 if !matching.isEmpty {
-                    Section("Commands") {
+                    MobileSection("Commands") {
                         ForEach(matching.prefix(8)) { command in commandRow(command, query: typed) }
                     }
                 }
                 if fileSearching {
-                    Section("Files") { ProgressView("Searching files…") }
+                    MobileSection("Files") { ProgressView("Searching files…") }
                 }
                 if !fileFailures.isEmpty {
-                    Section("Could not search files") {
+                    MobileSection("Could not search files") {
                         ForEach(fileFailures) { failure in
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(failure.name).font(.headline)

@@ -15,7 +15,9 @@ struct OutputContext {
         machineName = workspace.session.machine.name
         let session = workspace.session
         reconnect = { if !session.connected { session.reconnect() } }
-        chatName = { [weak workspace] chatID in workspace.flatMap { OutputContext.chatName($0.storedViews, chatID: chatID) } }
+        chatName = { [weak workspace] chatID in
+            workspace.flatMap { OutputContext.chatName($0.storedViews, chatID: chatID) }
+        }
     }
 
     /// For a chat outside any project, which has no views to name a chat by.
@@ -55,7 +57,7 @@ struct OutputPage: View {
             if store.reachable, let items = store.items, !items.isEmpty {
                 TimelineView(.periodic(from: .now, by: 60)) { timeline in
                     ForEach(store.groups(now: timeline.date)) { group in
-                        Section(group.title) {
+                        MobileSection(group.title) {
                             ForEach(group.items) { item in row(item, now: timeline.date) }
                         }
                     }

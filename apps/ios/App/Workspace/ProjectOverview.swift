@@ -114,7 +114,8 @@ struct ProjectMachineGroup: Identifiable {
 }
 
 enum ProjectOverview {
-    static func activity(views: [ProjectSidebarView], attention: NowAttention, snoozed: Set<String>) -> ProjectActivity {
+    static func activity(views: [ProjectSidebarView], attention: NowAttention, snoozed: Set<String>) -> ProjectActivity
+    {
         var activity = ProjectActivity()
         for view in views where !view.isDivider {
             activity.views += 1
@@ -146,7 +147,21 @@ enum ProjectOverview {
             }
             groups[row.machine.id]?.rows.append(overview)
         }
-        return order.compactMap { groups[$0] }
+        return order.compactMap { groups[$0] }.onlineFirst { $0.reach == .offline }
+    }
+}
+
+extension Array {
+    /// Machines that are there first, in their own order, then the ones that are offline, so one that goes away sinks
+    /// and one that comes back takes its place again.
+    func onlineFirst(offline: (Element) -> Bool) -> [Element] {
+        filter { !offline($0) } + filter(offline)
+    }
+}
+
+extension SharedMachineSession {
+    var linkState: MachineLinkState {
+        MachineLinkState(connected: connected, route: route, failedAttempts: failedAttempts, problem: problem)
     }
 }
 

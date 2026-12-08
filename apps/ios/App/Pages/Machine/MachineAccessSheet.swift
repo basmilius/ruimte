@@ -39,7 +39,9 @@ struct MachineClientAccess: Identifiable, Equatable {
             ? String(
                 localized: "Signed in through an account \(since) · last seen \(seen)",
                 comment: "%1$@ is a date, %2$@ a relative time")
-            : String(localized: "Paired with a link \(since) · last seen \(seen)", comment: "%1$@ is a date, %2$@ a relative time")
+            : String(
+                localized: "Paired with a link \(since) · last seen \(seen)",
+                comment: "%1$@ is a date, %2$@ a relative time")
     }
 
     var revokeMessage: String {
@@ -164,7 +166,7 @@ struct MachineAccessSection: View {
                 Button("Try again") { Task { await access.load() } }
             }
         } header: {
-            Text("Browsers and apps with access to this machine.")
+            MobileSectionTitle("Browsers and apps with access to this machine.")
         } footer: {
             Text("An app gets in by signing in to the account \(name) is on.")
         }

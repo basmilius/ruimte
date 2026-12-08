@@ -243,11 +243,12 @@ struct GitPage: View {
     /// The commits of every repository under the changes, a day at a time.
     @ViewBuilder private var historyRows: some View {
         if !checkouts.isEmpty {
-            PageSection(String(localized: "History"))
-            GitHistoryRows(
-                client: client, history: history, named: repositories.named,
-                reload: { Task { await history.load(client: client, sources: checkouts) } },
-                onOpen: { diff = $0 })
+            PageGroup(String(localized: "History")) {
+                GitHistoryRows(
+                    client: client, history: history, named: repositories.named,
+                    reload: { Task { await history.load(client: client, sources: checkouts) } },
+                    onOpen: { diff = $0 })
+            }
         }
     }
 

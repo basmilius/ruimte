@@ -85,41 +85,44 @@ struct ProjectAccountList: View {
     var body: some View {
         PageList {
             if !checks {
-                Button {
-                    Task { await model.setDefault(nil) }
-                    dismiss()
-                } label: {
-                    PageRow(
-                        title: String(localized: "Automatic"),
-                        subtitle: String(localized: "Follows the project, then the machine")
-                    ) {
-                        PageGlyph(icon: "sparkles")
-                    } trailing: {
-                        if model.chosen == nil { check }
+                PageGroup {
+                    Button {
+                        Task { await model.setDefault(nil) }
+                        dismiss()
+                    } label: {
+                        PageRow(
+                            title: String(localized: "Automatic"),
+                            subtitle: String(localized: "Follows the project, then the machine")
+                        ) {
+                            PageGlyph(icon: "sparkles")
+                        } trailing: {
+                            if model.chosen == nil { check }
+                        }
                     }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
-                PageSection(String(localized: "Accounts"))
             }
             if model.catalog.accounts == nil {
-                MobileLoadingRow(String(localized: "Looking for accounts"))
+                MobileLoadingRow(String(localized: "Looking for accounts")).pageListLoose()
             }
-            ForEach(model.entries, id: \.id) { entry in
-                let on = checks ? !model.off(entry.kind).contains(entry.id) : model.chosen?.id == entry.id
-                Button {
-                    Task {
-                        if checks { await model.toggle(entry) } else { await model.setDefault(entry) }
+            PageGroup(checks ? nil : String(localized: "Accounts")) {
+                ForEach(model.entries, id: \.id) { entry in
+                    let on = checks ? !model.off(entry.kind).contains(entry.id) : model.chosen?.id == entry.id
+                    Button {
+                        Task {
+                            if checks { await model.toggle(entry) } else { await model.setDefault(entry) }
+                        }
+                        if !checks { dismiss() }
+                    } label: {
+                        PageRow(title: model.name(entry), subtitle: model.subtitle(entry)) {
+                            ProviderMark(provider: entry.kind, accountColor: entry.color)
+                        } trailing: {
+                            if on { check }
+                        }
                     }
-                    if !checks { dismiss() }
-                } label: {
-                    PageRow(title: model.name(entry), subtitle: model.subtitle(entry)) {
-                        ProviderMark(provider: entry.kind, accountColor: entry.color)
-                    } trailing: {
-                        if on { check }
-                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(on ? .isSelected : [])
             }
             if let problem = model.problem {
                 PageNote(text: problem).foregroundStyle(MobileStyle.statusError)
@@ -172,7 +175,7 @@ struct ProjectAccountRows: View {
                 }
             }
         } header: {
-            Text("Agents")
+            MobileSectionTitle("Agents")
         }
         .task(id: workspace.session.generation) {
             guard workspace.session.connected else { return }

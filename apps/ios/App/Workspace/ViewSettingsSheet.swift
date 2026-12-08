@@ -65,13 +65,13 @@ struct ViewSettingsSheet: View {
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                             .submitLabel(.done).onSubmit { save() }
                     } header: {
-                        Text("Address")
+                        MobileSectionTitle("Address")
                     } footer: {
                         if addressProblem { Text("Enter an HTTP or HTTPS address.") }
                     }
                 }
                 if item.kind == "file" {
-                    Section("File") {
+                    MobileSection("File") {
                         Text(item.path ?? "").font(.callout.monospaced()).foregroundStyle(MobileStyle.muted)
                             .textSelection(.enabled)
                     }

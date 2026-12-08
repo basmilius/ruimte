@@ -31,7 +31,7 @@ struct MobileSettings: View {
                 }
                 .accessibilityIdentifier("settings.account")
             }
-            Section("Appearance") {
+            MobileSection("Appearance") {
                 Picker("Theme", selection: $appearance) {
                     Text("System").tag("system")
                     Text("Light").tag("light")
@@ -42,7 +42,7 @@ struct MobileSettings: View {
                     LabeledContent("Terminal font size", value: "\(Int(fontSize))").monospacedDigit()
                 }
             }
-            Section("Agents") {
+            MobileSection("Agents") {
                 Picker("Show replies", selection: $streaming) {
                     ForEach(ChatStreamingMode.allCases, id: \.self) { mode in
                         Text(mode.label).tag(mode)
@@ -102,7 +102,7 @@ struct MobileSettings: View {
                     }
                 }
             }
-            Section("Files and Git") {
+            MobileSection("Files and Git") {
                 Toggle("Show hidden files", isOn: $hiddenFiles)
             }
             Section {
