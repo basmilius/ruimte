@@ -89,18 +89,16 @@ struct PhoneHome: View {
                         now: now, projects: projects, runtime: runtime, navigator: router, showSettings: showSettings,
                         addMachine: addMachine)
                 }
+                // On the Search tab's stack alone: on the tab view, the other tabs' stacks get a field under their title too.
+                .searchable(
+                    text: $router.searchQuery, isPresented: $router.searching,
+                    prompt: Text("Projects, views, files, actions"))
             } label: {
                 Label(String(localized: "Search"), lucideIcon: "search")
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
-        .searchable(
-            text: $router.searchQuery, isPresented: $router.searching, prompt: Text("Projects, views, files, actions")
-        )
         .tabViewSearchActivation(.searchTabSelection)
-        .onChange(of: router.tab, initial: true) { _, tab in
-            router.searching = tab == .search
-        }
         .mobileSheet(isPresented: $newChat) {
             NowNewChatSheet(runtime: runtime, now: now) { router.show($0, from: .inbox) }
         }
@@ -121,9 +119,11 @@ struct PhoneHome: View {
     /// A tab's stack: its page under the tab's title and items, and over it what the router pushed while this tab is
     /// the one shown.
     private func stack(_ tab: PhoneTab, @ViewBuilder page: () -> some View) -> some View {
-        NavigationStack(
+        // Read here rather than in the getter, so the body observes the path and a push from the router shows.
+        let path = router.tab == tab ? router.path : []
+        return NavigationStack(
             path: Binding(
-                get: { router.tab == tab ? router.path : [] },
+                get: { path },
                 set: { path in
                     if router.tab == tab { router.path = path }
                 })

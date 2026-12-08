@@ -57,7 +57,12 @@ struct ProjectFileTarget: Hashable {
 /// back leaves it as it was, so nothing here clears a route on a page's disappearance.
 @MainActor @Observable
 final class PhoneRouter {
-    var tab = PhoneTab.inbox
+    var tab = PhoneTab.inbox {
+        // Search raises its field itself, in place of the tab bar; raised from here, it opens in the bar at the top.
+        didSet {
+            if tab != .search { searching = false }
+        }
+    }
     var path: [PhoneRoute] = []
     /// Needs you over whatever page shows, the place a notification about a request lands.
     var needsYou = false
