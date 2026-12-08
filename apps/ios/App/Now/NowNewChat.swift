@@ -151,79 +151,77 @@ struct NowNewChatSheet: View {
 
     var body: some View {
         NavigationStack {
-            MobileForm {
+            PageList {
                 if runtime.machines.count > 1 {
-                    Picker("Machine", selection: $model.machineID) {
-                        ForEach(runtime.machines, id: \.id) { machine in Text(machine.name).tag(machine.id) }
+                    pickerRow(String(localized: "Machine"), value: session?.machine.name ?? "") {
+                        ForEach(runtime.machines, id: \.id) { machine in
+                            Button(machine.name) { model.machineID = machine.id }
+                        }
                     }
                 }
-                Section("Chat with") {
-                    if let agents = model.catalog?.agents {
-                        if agents.isEmpty {
-                            Text("Install a CLI or add an account in Ruimte on the machine itself, under Agents.")
-                                .foregroundStyle(MobileStyle.muted)
-                        }
-                        ForEach(agents, id: \.kind) { agent in
-                            let kind = agent.kind
-                            choice(agent.name, icon: "bot", picked: model.provider == kind) {
-                                model.provider = kind
-                            }
-                        }
-                    } else if model.catalog?.problem == nil {
-                        MobileLoadingRow(
-                            session?.connected == true
-                                ? String(localized: "Looking for agents")
-                                : String(localized: "Connecting to your machine"))
-                    }
-                }
-                if let provider = model.provider, let catalog = model.catalog {
-                    NewChatAccountPicker(model: catalog, provider: provider, project: model.projectDocument)
-                }
-                Section {
-                    choice(
-                        session.map { String(localized: "Chats on \($0.machine.name)") }
-                            ?? String(localized: "Chats on this machine"),
-                        icon: "messages-square",
-                        picked: model.projectID == nil
-                    ) { model.projectID = nil }
+                pickerRow(String(localized: "Project"), value: placeName) {
+                    Button(chatsName) { model.projectID = nil }
                     ForEach(now.chatProjects(on: model.machineID)) { project in
-                        choice(project.name, icon: "folder", picked: model.projectID == project.projectID) {
-                            model.projectID = project.projectID
+                        Button(project.name) { model.projectID = project.projectID }
+                    }
+                }
+                NavigationLink {
+                    NewChatAgentPage(model: model, project: model.projectDocument, connected: session?.connected)
+                } label: {
+                    PageRow(title: String(localized: "Agent")) {
+                        EmptyView()
+                    } trailing: {
+                        HStack(spacing: 6) {
+                            if let provider = model.provider {
+                                ProviderMark(provider: provider, accountColor: accountColor, size: 16)
+                                Text(verbatim: AgentDirectory.shared.name(provider))
+                            }
+                            PageChevron()
                         }
                     }
-                } header: {
-                    Text("Where")
-                } footer: {
-                    Text(
-                        model.projectID == nil
-                            ? "A chat in Chats works outside any project."
-                            : "The chat works in the project's folder and is listed with its views.")
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("now.newChat.agent")
+                if let provider = model.provider, let catalog = model.catalog {
+                    NavigationLink {
+                        NewChatAgentPage(model: model, project: model.projectDocument, connected: session?.connected)
+                    } label: {
+                        PageRow(title: String(localized: "Account")) {
+                            PageValue(value: accountName(catalog, provider: provider))
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+                PageNote(
+                    text: model.projectID == nil
+                        ? String(localized: "A chat in Chats works outside any project.")
+                        : String(localized: "The chat works in the project's folder and is listed with its views."))
                 if let problem = model.problem ?? model.catalog?.problem {
-                    Section { Text(problem).foregroundStyle(MobileStyle.statusError) }
+                    PageNote(text: problem).foregroundStyle(MobileStyle.statusError)
                 }
+                Button(String(localized: "Start chat")) {
+                    guard let session else { return }
+                    Task {
+                        guard let target = await model.start(session) else { return }
+                        dismiss()
+                        opened(target)
+                    }
+                }
+                .buttonStyle(MobileCapsuleButtonStyle(prominent: true, size: .large))
+                .padding(.horizontal, MobileSpacing.large)
+                .padding(.vertical, MobileSpacing.medium)
+                .disabled(
+                    model.starting || model.provider == nil || session?.connected != true
+                        || model.provider.flatMap {
+                            model.catalog?.refusal(provider: $0, project: model.projectDocument)
+                        } != nil
+                )
+                .accessibilityIdentifier("now.newChat.start")
             }
             .navigationTitle("New chat")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Start chat") {
-                        guard let session else { return }
-                        Task {
-                            guard let target = await model.start(session) else { return }
-                            dismiss()
-                            opened(target)
-                        }
-                    }
-                    .disabled(
-                        model.starting || model.provider == nil || session?.connected != true
-                            || model.provider.flatMap {
-                                model.catalog?.refusal(provider: $0, project: model.projectDocument)
-                            } != nil
-                    )
-                    .accessibilityIdentifier("now.newChat.start")
-                }
+                ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
             }
         }
         .disabled(model.starting)
@@ -242,15 +240,94 @@ struct NowNewChatSheet: View {
         }
     }
 
-    private func choice(_ title: String, icon: String, picked: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(lucide: icon, size: 18).foregroundStyle(MobileStyle.muted)
-                Text(title).foregroundStyle(MobileStyle.text).lineLimit(1)
-                Spacer(minLength: 8)
-                if picked { Image(lucide: "check", size: 16).foregroundStyle(MobileStyle.accent) }
+    private var chatsName: String {
+        session.map { String(localized: "Chats on \($0.machine.name)") } ?? String(localized: "Chats on this machine")
+    }
+
+    private var placeName: String {
+        guard let projectID = model.projectID else { return chatsName }
+        return now.chatProjects(on: model.machineID).first { $0.projectID == projectID }?.name ?? projectID
+    }
+
+    private var accountColor: String? {
+        guard let provider = model.provider, let chosen = model.catalog?.choices[provider] else { return nil }
+        return model.catalog?.accounts?.accounts(of: provider).first { $0.id == chosen }?.color
+    }
+
+    private func accountName(_ catalog: NewChatModel, provider: String) -> String {
+        guard let chosen = catalog.choices[provider] else { return String(localized: "Automatic") }
+        let entry = catalog.accounts?.accounts(of: provider).first { $0.id == chosen }
+        return entry?.name(provider: AgentDirectory.shared.name(provider)) ?? chosen
+    }
+
+    private func pickerRow<Choices: View>(
+        _ title: String, value: String, @ViewBuilder choices: () -> Choices
+    ) -> some View {
+        Menu {
+            choices()
+        } label: {
+            PageRow(title: title) {
+                PageValue(value: value)
             }
         }
-        .accessibilityAddTraits(picked ? .isSelected : [])
+        .buttonStyle(.plain)
+    }
+}
+
+/// The agent a new chat talks to, each in the color of its account, and below it the accounts of the chosen one.
+struct NewChatAgentPage: View {
+    @Bindable var model: NowNewChatModel
+    let project: JSONValue?
+    let connected: Bool?
+
+    var body: some View {
+        PageList {
+            if let agents = model.catalog?.agents {
+                if agents.isEmpty {
+                    PageNote(
+                        text: String(
+                            localized: "Install a CLI or add an account in Ruimte on the machine itself, under Agents.")
+                    )
+                }
+                ForEach(agents, id: \.kind) { agent in
+                    let kind = agent.kind
+                    Button {
+                        model.provider = kind
+                    } label: {
+                        PageRow(title: agent.name, subtitle: accounts(of: kind)) {
+                            ProviderMark(provider: kind, accountColor: color(of: kind))
+                        } trailing: {
+                            if model.provider == kind {
+                                LucideIcon(name: "check", size: 16).foregroundStyle(MobileStyle.text)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(model.provider == kind ? .isSelected : [])
+                }
+            } else if model.catalog?.problem == nil {
+                MobileLoadingRow(
+                    connected == true
+                        ? String(localized: "Looking for agents") : String(localized: "Connecting to your machine"))
+            }
+            if let provider = model.provider, let catalog = model.catalog {
+                NewChatAccountPicker(model: catalog, provider: provider, project: project)
+                    .padding(.horizontal, PageMetrics.margin)
+            }
+        }
+        .navigationTitle("Agent")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func accounts(of provider: String) -> String {
+        let entries = model.catalog?.accounts?.accounts(of: provider) ?? []
+        let name = AgentDirectory.shared.name(provider)
+        return entries.map { $0.name(provider: name) }.formatted(.list(type: .and))
+    }
+
+    private func color(of provider: String) -> String? {
+        let entries = model.catalog?.accounts?.accounts(of: provider) ?? []
+        let chosen = model.catalog?.choices[provider]
+        return (entries.first { $0.id == chosen } ?? entries.first)?.color
     }
 }

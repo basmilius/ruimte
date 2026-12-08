@@ -2,42 +2,6 @@ import RuimtePulsar
 import RuimteShared
 import SwiftUI
 
-/// The iPhone's start: what waits on you, what works, what ended since you last looked and what comes up, over every
-/// machine.
-struct NowPage: View {
-    let runtime: AppRuntime
-    let now: NowModel
-    let scheduled: ScheduledModel
-    let open: (ProjectViewTarget) -> Void
-    let openProject: (ProjectViewTarget) -> Void
-    let openRoutine: (ScheduledRoute) -> Void
-    let addMachine: () -> Void
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { timeline in
-            let board = now.board
-            MobileList {
-                if runtime.machines.isEmpty {
-                    NoMachinesView(
-                        description: Text("Connect a machine to see what your agents are doing."), add: addMachine)
-                } else if !now.loaded && board.isEmpty {
-                    MobileLoadingRow(String(localized: "Connecting to your machines"))
-                        .frame(maxWidth: .infinity, minHeight: 120)
-                } else {
-                    NowSections(
-                        now: now, board: board,
-                        comingUp: NowComingUp.build(
-                            snoozed: board.snoozed, scheduled: scheduled.board(now: timeline.date)),
-                        notifies: runtime.notifications.enabled, date: timeline.date, connected: now.connected,
-                        open: open, openProject: openProject, openRoutine: openRoutine)
-                }
-            }
-        }
-        .modifier(NowWatch(now: now))
-        .onAppear { AppUsage.screen(.screenNow) }
-    }
-}
-
 /// What a page of Now keeps up while it shows: answers that settled, a pull to refresh and, for a machine that cannot
 /// say when a project changed, a read every 15 seconds.
 struct NowWatch: ViewModifier {
@@ -244,12 +208,14 @@ struct NowSections: View {
     }
 }
 
-/// What a long press on an entry of Now offers: open it or its project, snooze it, and answer its approval.
+/// What a long press on an entry of the Inbox offers: open it or its project, snooze it, answer its approval and mute
+/// its project.
 struct NowEntryMenu: View {
     let now: NowModel
     let entry: ProjectViewEntry
     let open: () -> Void
     let openProject: () -> Void
+    var mute: (() -> Void)?
 
     var body: some View {
         Button(
@@ -277,6 +243,10 @@ struct NowEntryMenu: View {
                     now.answers.drafts[key, default: NowRequestDraft()].replying = true
                 }
             }
+        }
+        if let mute {
+            Divider()
+            Button(String(localized: "Mute this project"), lucideIcon: "bell-off", action: mute)
         }
     }
 }

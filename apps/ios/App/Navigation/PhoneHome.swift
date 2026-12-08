@@ -26,7 +26,7 @@ struct PhoneHome: View {
         NavigationStack(path: $router.path) {
             TabView(selection: $router.tab) {
                 Tab(value: PhoneTab.inbox) {
-                    NowPage(
+                    InboxPage(
                         runtime: runtime, now: now, scheduled: scheduled,
                         open: { router.show($0, from: .inbox) },
                         openProject: { target in
@@ -34,6 +34,7 @@ struct PhoneHome: View {
                             router.openProject(workspace, view: target.viewID)
                         },
                         openRoutine: { router.show($0) },
+                        openRoutines: router.showRoutines,
                         addMachine: addMachine
                     )
                     .background(StackBarTracking())

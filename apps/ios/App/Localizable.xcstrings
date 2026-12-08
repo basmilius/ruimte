@@ -27086,6 +27086,16 @@
         }
       }
     },
+    "All routines" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle routines"
+          }
+        }
+      }
+    },
     "Make it a project in Ruimte on the machine." : {
       "localizations" : {
         "nl" : {
@@ -27266,6 +27276,16 @@
         }
       }
     },
+    "Mute this project" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit project dempen"
+          }
+        }
+      }
+    },
     "Not answered in time" : {
       "localizations" : {
         "nl" : {
@@ -27282,6 +27302,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vervangt de huidige waarde van %@."
+          }
+        }
+      }
+    },
+    "Snoozed" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gesnoozed"
           }
         }
       }
