@@ -21,6 +21,9 @@ struct CanvasPage: View {
     @State private var savingLayout = false
     @State private var layoutName = ""
     @State private var removal: NodeRemoval?
+    /// The node a tap picked, which the glass bar above it acts on.
+    @State private var selection: String?
+    @State private var selectionFrame: CGRect?
     private var canvas: JSONValue { workspace.view(viewID) }
     private var nodes: [JSONValue] { canvas.list("nodes") }
     private var locks: CanvasLocks { workspace.locks(for: viewID) }
@@ -68,8 +71,28 @@ struct CanvasPage: View {
                         needingYou: Set(status.needsYou), camera: workspace.camera(for: viewID), fit: fit,
                         locks: locks, viewportInsets: insets,
                         open: { selectedID = $0 }, menu: { menuID = $0 },
-                        cameraChanged: { workspace.setCamera($0, viewID: viewID) }
+                        cameraChanged: { workspace.setCamera($0, viewID: viewID) },
+                        selected: selection,
+                        select: { selection = $0 },
+                        moved: move,
+                        selectionMoved: { selectionFrame = $0 }
                     )
+                }
+                .overlay(alignment: .topLeading) {
+                    if let selection, let frame = selectionFrame,
+                        let node = nodes.first(where: { $0.stableID == selection })
+                    {
+                        CanvasSelectionBar(
+                            open: { selectedID = selection },
+                            line: { linkID = selection },
+                            group: { groupingID = selection },
+                            color: { colorID = selection },
+                            clear: { self.selection = nil }
+                        ) {
+                            nodeActions(node)
+                        }
+                        .position(x: frame.midX, y: max(frame.minY - 34, 30))
+                    }
                 }
                 .overlay {
                     if nodes.isEmpty && canvas.list("texts").isEmpty {
@@ -121,7 +144,7 @@ struct CanvasPage: View {
         }
         .navigationDestination(item: $selectedID) { id in
             if let node = workspace.item(id), nodes.contains(where: { $0.stableID == id }) {
-                ProjectItemPage(workspace: workspace, item: node)
+                ProjectItemPage(workspace: workspace, item: node).toolbar { NeedsYouToolbarItem(nodeID: id) }
             }
         }
         .mobileSheet(isPresented: $adding) { AddProjectItem(workspace: workspace, canvasID: viewID, kind: addingKind) }
@@ -203,6 +226,22 @@ struct CanvasPage: View {
         }
         .onAppear { AppUsage.screen(.screenCanvas) }
     }
+    /// Writes where a dragged node stands now, its size too after a grip.
+    private func move(_ id: String, to frame: CGRect) {
+        Task {
+            await workspace.updateView(viewID) { view in
+                view.setting(
+                    "nodes",
+                    .array(
+                        view.list("nodes").map { node in
+                            guard node.stableID == id else { return node }
+                            return node.setting("x", .number(frame.minX)).setting("y", .number(frame.minY))
+                                .setting("w", .number(frame.width)).setting("h", .number(frame.height))
+                        }))
+            }
+        }
+    }
+
     private func compose(_ kind: String) {
         addingKind = kind
         adding = true
@@ -531,6 +570,10 @@ private struct CanvasViewport: UIViewRepresentable {
     let open: (String) -> Void
     let menu: (String) -> Void
     let cameraChanged: (JSONValue) -> Void
+    var selected: String?
+    var select: (String?) -> Void = { _ in }
+    var moved: (String, CGRect) -> Void = { _, _ in }
+    var selectionMoved: (CGRect?) -> Void = { _ in }
     func makeUIView(context: Context) -> CanvasScrollView { CanvasScrollView() }
     func updateUIView(_ view: CanvasScrollView, context: Context) {
         view.contentInset = viewportInsets
@@ -539,6 +582,12 @@ private struct CanvasViewport: UIViewRepresentable {
         view.open = open
         view.menu = menu
         view.cameraChanged = cameraChanged
+        view.select = select
+        view.moved = moved
+        view.selectionMoved = selectionMoved
+        view.canMove = !locks.move
+        view.canResize = !locks.resize
+        view.setSelection(selected)
         // Only gestures are refused; fitting from the dock moves the camera all the same.
         view.isScrollEnabled = !locks.pan
         view.pinchGestureRecognizer?.isEnabled = !locks.zoom
@@ -570,6 +619,17 @@ final class CanvasScrollView: UIScrollView, UIScrollViewDelegate {
     var open: (String) -> Void = { _ in }
     var menu: (String) -> Void = { _ in }
     var cameraChanged: (JSONValue) -> Void = { _ in }
+    var select: (String?) -> Void = { _ in }
+    /// A node dragged by its head or by a grip, with the frame it ends at.
+    var moved: (String, CGRect) -> Void = { _, _ in }
+    /// Where the selection stands in this view, for the bar above it; nil without one or off screen.
+    var selectionMoved: (CGRect?) -> Void = { _ in }
+    var canMove = true
+    var canResize = true
+    private let editPan = UIPanGestureRecognizer()
+    private let editGate = CanvasEditGate()
+    private var edit: CanvasEdit?
+    private var reportedFrame: CGRect?
     var visibleNodeCount: Int { surface.accessibilityElements?.count ?? 0 }
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -581,9 +641,88 @@ final class CanvasScrollView: UIScrollView, UIScrollViewDelegate {
         alwaysBounceHorizontal = true
         backgroundColor = MobileStyle.canvasColor
         addSubview(surface)
-        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
+        let opening = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
+        opening.numberOfTapsRequired = 2
+        let selecting = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
+        selecting.require(toFail: opening)
+        addGestureRecognizer(opening)
+        addGestureRecognizer(selecting)
         addGestureRecognizer(UILongPressGestureRecognizer(target: self, action: #selector(held(_:))))
+        editPan.addTarget(self, action: #selector(dragged(_:)))
+        editGate.view = self
+        editPan.delegate = editGate
+        addGestureRecognizer(editPan)
+        panGestureRecognizer.require(toFail: editPan)
         surface.open = { [weak self] id in self?.open(id) }
+    }
+
+    func setSelection(_ id: String?) {
+        guard surface.selectedID != id else { return }
+        surface.selectedID = id
+        reportSelection()
+    }
+
+    /// The selection's frame in this view's own coordinates, said again whenever the camera or the node moves.
+    private func reportSelection() {
+        var frame: CGRect?
+        if let id = surface.selectedID, let world = surface.frame(of: id) {
+            let local = surface.convert(world.offsetBy(dx: -surface.origin.x, dy: -surface.origin.y), to: self)
+            let onScreen = local.offsetBy(dx: -bounds.minX, dy: -bounds.minY)
+            if onScreen.intersects(CGRect(origin: .zero, size: bounds.size)) { frame = onScreen }
+        }
+        guard frame != reportedFrame else { return }
+        reportedFrame = frame
+        let report = selectionMoved
+        DispatchQueue.main.async { report(frame) }
+    }
+
+    @objc private func doubleTapped(_ gesture: UITapGestureRecognizer) {
+        if let id = surface.hit(gesture.location(in: surface)) { open(id) }
+    }
+
+    @objc private func dragged(_ gesture: UIPanGestureRecognizer) {
+        guard let edit else { return }
+        let move = gesture.translation(in: surface)
+        let frame = edit.frame(moving: move)
+        switch gesture.state {
+        case .changed:
+            surface.overrides[edit.id] = frame
+            reportSelection()
+        case .ended:
+            moved(edit.id, frame)
+            self.edit = nil
+        case .cancelled, .failed:
+            surface.overrides[edit.id] = nil
+            self.edit = nil
+            reportSelection()
+        default:
+            break
+        }
+    }
+
+    fileprivate func beginEdit(_ gesture: UIGestureRecognizer) -> Bool {
+        edit = editStarting(at: gesture.location(in: surface))
+        return edit != nil
+    }
+
+    /// The edit a drag that starts here makes: a grip outside a corner resizes, the head of the selected node moves it.
+    private func editStarting(at point: CGPoint) -> CanvasEdit? {
+        guard let id = surface.selectedID, let frame = surface.frame(of: id) else { return nil }
+        let world = CGPoint(x: point.x + surface.origin.x, y: point.y + surface.origin.y)
+        let reach = 28 / max(zoomScale, 0.1)
+        if canResize {
+            let corners: [(CGPoint, CanvasEdit.Corner)] = [
+                (CGPoint(x: frame.minX, y: frame.minY), .topLeft), (CGPoint(x: frame.maxX, y: frame.minY), .topRight),
+                (CGPoint(x: frame.minX, y: frame.maxY), .bottomLeft),
+                (CGPoint(x: frame.maxX, y: frame.maxY), .bottomRight),
+            ]
+            if let corner = corners.first(where: { hypot($0.0.x - world.x, $0.0.y - world.y) <= reach }) {
+                return CanvasEdit(id: id, start: frame, corner: corner.1)
+            }
+        }
+        let head = CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: max(CanvasEditing.groupHeader, 32))
+        if canMove, head.contains(world) { return CanvasEdit(id: id, start: frame, corner: nil) }
+        return nil
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     func update(_ canvas: StoredCanvasView?, camera: JSONValue?, fit: Int) {
@@ -595,6 +734,7 @@ final class CanvasScrollView: UIScrollView, UIScrollViewDelegate {
             adjusting = true
             setZoomScale(1, animated: false)
             surface.configure(document)
+            surface.layoutSelection()
             contentSize = surface.bounds.size
             if hadContent { apply(center: center, zoom: previousZoom) }
             adjusting = false
@@ -670,6 +810,7 @@ final class CanvasScrollView: UIScrollView, UIScrollViewDelegate {
     func scrollViewDidScroll(_ scrollView: UIScrollView) { changed() }
     private func changed() {
         updateVisible()
+        reportSelection()
         guard restored, !adjusting else { return }
         previousZoom = zoomScale
         let center = worldCenter
@@ -681,7 +822,9 @@ final class CanvasScrollView: UIScrollView, UIScrollViewDelegate {
         surface.visible = convert(bounds, to: surface)
     }
     @objc private func tapped(_ gesture: UITapGestureRecognizer) {
-        if let id = surface.hit(gesture.location(in: surface)) { open(id) }
+        let id = surface.hit(gesture.location(in: surface))
+        setSelection(id)
+        select(id)
     }
     @objc private func held(_ gesture: UILongPressGestureRecognizer) {
         if gesture.state == .began, let id = surface.hit(gesture.location(in: surface)) { menu(id) }
@@ -733,14 +876,45 @@ private final class CanvasSurface: UIView {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     private func nodeRect(_ node: StoredNode) -> CGRect {
-        CGRect(
+        if let moving = overrides[node.id] { return moving }
+        return CGRect(
             x: node.x.clamped(), y: node.y.clamped(), width: max(1, node.w.clamped()), height: max(1, node.h.clamped()))
+    }
+
+    /// A node dragged right now, at the frame the drag put it, until the saved canvas comes back.
+    var overrides: [String: CGRect] = [:] {
+        didSet {
+            redraw()
+            layoutSelection()
+        }
+    }
+
+    var selectedID: String? {
+        didSet { layoutSelection() }
+    }
+
+    private let selection = CanvasSelectionView()
+
+    func frame(of id: String) -> CGRect? {
+        nodeMap[id].map(nodeRect)
+    }
+
+    func layoutSelection() {
+        if selection.superview == nil { addSubview(selection) }
+        guard let id = selectedID, let world = frame(of: id) else {
+            selection.isHidden = true
+            return
+        }
+        selection.isHidden = false
+        selection.frame = world.offsetBy(dx: -origin.x, dy: -origin.y).insetBy(dx: -4, dy: -4)
+        bringSubviewToFront(selection)
     }
     private func textRect(_ text: StoredCanvasViewTextsItem) -> CGRect {
         CanvasTextGeometry.rect(
             x: text.x.clamped(), y: text.y.clamped(), size: text.size, text: text.text, maxWidth: text.maxWidth)
     }
     fileprivate func configure(_ canvas: CanvasContent) {
+        overrides.removeAll()
         nodes = canvas.nodes
         drawOrder = nodes.indices.sorted { lhs, rhs in
             let lhsGroup = nodes[lhs].kind == .group
@@ -972,13 +1146,131 @@ private final class CanvasDrawing: UIView {
 
 /// Where a text of a canvas stands, estimated from its size as `textRect` in the desktop's `edge-lines.ts` does, so a
 /// heading of 96 takes the room on the phone that it takes there.
+/// The glass bar above the selected node: open it, draw a line from it, group it, color it, and the rest of its menu.
+private struct CanvasSelectionBar<More: View>: View {
+    let open: () -> Void
+    let line: () -> Void
+    let group: () -> Void
+    let color: () -> Void
+    let clear: () -> Void
+    @ViewBuilder let more: () -> More
+
+    var body: some View {
+        HStack(spacing: 0) {
+            button("maximize-2", String(localized: "Open"), action: open)
+            button("spline", String(localized: "Line"), action: line)
+            button("group", String(localized: "Group"), action: group)
+            button("palette", String(localized: "Color"), action: color)
+            Menu {
+                more()
+            } label: {
+                LucideIcon(name: "ellipsis", size: 18).frame(width: 44, height: 44)
+            }
+            .accessibilityLabel(Text("More"))
+            button("x", String(localized: "Deselect"), action: clear)
+        }
+        .foregroundStyle(MobileStyle.text)
+        .padding(.horizontal, 4)
+        .frame(height: 50)
+        .glassEffect(.regular.interactive(), in: .capsule)
+    }
+
+    private func button(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            LucideIcon(name: icon, size: 18).frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: label))
+    }
+}
+
+/// A drag on the selected node: by its head it moves, by a grip it resizes from that corner, never below a small
+/// node's size.
+struct CanvasEdit {
+    enum Corner { case topLeft, topRight, bottomLeft, bottomRight }
+
+    let id: String
+    let start: CGRect
+    let corner: Corner?
+
+    static let minimum = CGSize(width: 120, height: 80)
+
+    func frame(moving move: CGPoint) -> CGRect {
+        guard let corner else { return start.offsetBy(dx: move.x, dy: move.y) }
+        var minX = start.minX
+        var minY = start.minY
+        var maxX = start.maxX
+        var maxY = start.maxY
+        switch corner {
+        case .topLeft:
+            minX = min(start.minX + move.x, maxX - Self.minimum.width)
+            minY = min(start.minY + move.y, maxY - Self.minimum.height)
+        case .topRight:
+            maxX = max(start.maxX + move.x, minX + Self.minimum.width)
+            minY = min(start.minY + move.y, maxY - Self.minimum.height)
+        case .bottomLeft:
+            minX = min(start.minX + move.x, maxX - Self.minimum.width)
+            maxY = max(start.maxY + move.y, minY + Self.minimum.height)
+        case .bottomRight:
+            maxX = max(start.maxX + move.x, minX + Self.minimum.width)
+            maxY = max(start.maxY + move.y, minY + Self.minimum.height)
+        }
+        return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY).integral
+    }
+}
+
+/// Lets the drag that edits begin only on the selected node's head or grips, so every other drag pans.
+private final class CanvasEditGate: NSObject, UIGestureRecognizerDelegate {
+    weak var view: CanvasScrollView?
+
+    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        view?.beginEdit(gesture) ?? false
+    }
+}
+
+/// The outline of the selected node, with a grip outside each corner.
+private final class CanvasSelectionView: UIView {
+    private let grips = (0..<4).map { _ in UIView() }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        layer.borderColor = UIColor.white.cgColor
+        layer.borderWidth = 2
+        layer.cornerRadius = 14
+        for grip in grips {
+            grip.backgroundColor = .white
+            grip.layer.borderColor = MobileStyle.canvasColor.cgColor
+            grip.layer.borderWidth = 2
+            grip.layer.cornerRadius = 7
+            addSubview(grip)
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let side: CGFloat = 14
+        let points = [
+            CGPoint(x: 0, y: 0), CGPoint(x: bounds.width, y: 0), CGPoint(x: 0, y: bounds.height),
+            CGPoint(x: bounds.width, y: bounds.height),
+        ]
+        for (grip, point) in zip(grips, points) {
+            grip.frame = CGRect(x: point.x - side / 2, y: point.y - side / 2, width: side, height: side)
+        }
+    }
+}
+
 enum CanvasTextGeometry {
     /// A size from a hand-edited file stays one a font can be made at.
     static func fontSize(_ size: Double) -> CGFloat { CGFloat(Swift.max(1, Swift.min(512, size.isFinite ? size : 16))) }
 
     static func rect(x: Double, y: Double, size: Double, text: String, maxWidth: Double?) -> CGRect {
         let size = Double(fontSize(size))
-        let widths = text.split(separator: "\n", omittingEmptySubsequences: false).map { Double($0.count) * size * 0.55 }
+        let widths = text.split(separator: "\n", omittingEmptySubsequences: false).map {
+            Double($0.count) * size * 0.55
+        }
         let width = maxWidth.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? Swift.max(40, (widths.max() ?? 0) + 8)
         let available = Swift.max(1, width - 8)
         let lines = widths.reduce(0) { $0 + Swift.max(1, ($1 / available).rounded(.up)) }

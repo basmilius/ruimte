@@ -3,8 +3,8 @@ import Foundation
 import RuimtePulsar
 import RuimteShared
 
-/// Which gestures a canvas refuses on this client. Commands from the dock always work. A phone neither moves nor
-/// resizes nodes, but it keeps those two as it read them, since the desktop writes the same local file.
+/// Which gestures a canvas refuses on this client. Commands from the dock always work. The desktop writes the same
+/// local file, so a lock set there holds here too.
 struct CanvasLocks: Equatable {
     var pan = false
     var zoom = false

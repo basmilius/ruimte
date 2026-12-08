@@ -27476,6 +27476,16 @@
         }
       }
     },
+    "More" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meer"
+          }
+        }
+      }
+    },
     "Mute this project" : {
       "localizations" : {
         "nl" : {
