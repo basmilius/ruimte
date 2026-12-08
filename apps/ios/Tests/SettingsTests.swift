@@ -322,7 +322,7 @@ private actor FakeAccountAPI: AccountAPI {
             ProviderWire.provider(
                 "claude", name: "Claude Code", version: "2.0.14",
                 models: [ProviderWire.model("opus"), ProviderWire.model("old", legacy: true)], defaultModel: "opus"),
-            ProviderWire.provider("gemini", name: "Gemini", installed: false),
+            ProviderWire.provider("grok", name: "Grok", installed: false),
         ].map(\.providerInfo)
         let accounts = JSONValue.object([
             "accounts": .object([

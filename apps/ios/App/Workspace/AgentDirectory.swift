@@ -19,6 +19,13 @@ final class AgentDirectory {
 
     func name(_ kind: String) -> String { names[kind] ?? kind }
 
+    /// Whether a machine still offers the CLI, so one that left Ruimte shows
+    /// nowhere its old accounts, limits or usage still name it. True until a machine listed its CLIs.
+    func offers(_ kind: String) -> Bool {
+        let lists = forks.values.filter { $0.machine != nil }
+        return lists.isEmpty || lists.contains { $0.kinds[kind] != nil }
+    }
+
     /// Whether the CLI keeps a conversation a fork goes on with on this machine: its `fork` capability. Before the
     /// machine has answered, the CLI is not what refuses; the machine refuses a CLI that cannot.
     func canFork(_ kind: String, on machine: any MachineRequesting) -> Bool {

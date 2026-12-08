@@ -20,7 +20,7 @@ import {
 // Under Observatory's limit with room; a daemon sends fewer days when a batch would be larger.
 export const USAGE_REPORT_MAX_BYTES = 32 * 1024;
 
-export const USAGE_PROVIDERS = ['claude', 'codex', 'copilot', 'grok', 'antigravity', 'apple', 'nanogpt', 'other'] as const;
+export const USAGE_PROVIDERS = ['claude', 'codex', 'copilot', 'grok', 'antigravity', 'nanogpt', 'other'] as const;
 export type UsageProvider = (typeof USAGE_PROVIDERS)[number];
 
 const USAGE_MODEL_FAMILIES = [
@@ -183,13 +183,13 @@ export function usageProviderOf(kind: string): UsageProvider {
     return (USAGE_PROVIDERS as readonly string[]).includes(kind) ? (kind as UsageProvider) : 'other';
 }
 
-// Gemini left the product; an older daemon's count of it lands in `other`.
+// Gemini and Apple Intelligence left the product; an older daemon's count of them lands in `other`.
 const PROVIDER_OF_V1: Readonly<Record<string, UsageProvider>> = {
     Claude: 'claude',
     Codex: 'codex',
     Gemini: 'other',
     Copilot: 'copilot',
-    Apple: 'apple'
+    Apple: 'other'
 };
 
 const V1_PLAIN: Partial<Record<UsageCounter, UsageReportCounter>> = {

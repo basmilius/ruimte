@@ -75,10 +75,10 @@ describe('what a turn and a chat are counted under', () => {
 });
 
 describe('a counter an older daemon kept', () => {
-    test('takes its report name, with Gemini in other and a verb group dropped', () => {
+    test('takes its report name, with Gemini and Apple in other and a verb group dropped', () => {
         expect(usageReportCounterOfV1('chatsClaude')).toBe('chats.claude');
         expect(usageReportCounterOfV1('chatsGemini')).toBe('chats.other');
-        expect(usageReportCounterOfV1('turnsApple')).toBe('turns.apple');
+        expect(usageReportCounterOfV1('turnsApple')).toBe('turns.other');
         expect(usageReportCounterOfV1('viewsChat')).toBe('views.chat');
         expect(usageReportCounterOfV1('terminalsStarted')).toBe('terminals.started');
         expect(usageReportCounterOfV1('verbsRead')).toBeNull();

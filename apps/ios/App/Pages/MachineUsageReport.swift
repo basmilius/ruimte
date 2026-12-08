@@ -143,7 +143,8 @@ struct UsageReport: Equatable, Sendable {
     /// Whether some model had no price, which leaves it out of every cost.
     let unpriced: Bool
 
-    init(_ summary: UsageSummary, calendar: Calendar = .current) {
+    /// `offers` leaves out what a CLI the machines no longer offer used.
+    init(_ summary: UsageSummary, calendar: Calendar = .current, offers: (String) -> Bool = { _ in true }) {
         hourly = summary.resolution == .hour
         let keys = Self.slots(summary, calendar: calendar)
         var slots = keys.map { Slot(id: $0.0, date: $0.1, byProvider: [:]) }
@@ -152,7 +153,7 @@ struct UsageReport: Equatable, Sendable {
         var days: [String: (amount: UsageAmount, providers: Set<String>)] = [:]
         var total = UsageAmount()
         var savings = 0.0
-        for bucket in summary.buckets {
+        for bucket in summary.buckets where offers(bucket.provider) {
             let provider = bucket.provider
             let amount = UsageAmount(costUsd: bucket.costUsd ?? 0, tokens: UsageTokens(bucket.totals))
             let slot = bucket.slot
@@ -172,7 +173,7 @@ struct UsageReport: Equatable, Sendable {
         self.total = total
         cacheSavingsUsd = savings
         sessions = Double(summary.sessions)
-        let models = summary.models
+        let models = summary.models.filter { offers($0.provider) }
         unpriced = models.contains { $0.costUsd == nil }
         self.models = models.map { model in
             let tokens = UsageTokens(model.totals)
@@ -189,7 +190,8 @@ struct UsageReport: Equatable, Sendable {
         }
         self.days = days.sorted { $0.key > $1.key }.map { day in
             Row(
-                id: day.key, title: day.key, detail: day.value.providers.sorted().map(usageProviderName).joined(separator: ", "),
+                id: day.key, title: day.key,
+                detail: day.value.providers.sorted().map(usageProviderName).joined(separator: ", "),
                 provider: nil, costUsd: day.value.amount.costUsd, tokens: day.value.amount.tokens.total,
                 calls: day.value.amount.tokens.calls)
         }

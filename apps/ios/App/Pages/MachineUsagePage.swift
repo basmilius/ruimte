@@ -43,7 +43,7 @@ struct MachineUsagePage: View {
     }
 
     private var metric: UsageMetric { UsageMetric(rawValue: chosenMetric) ?? .preferred(locale) }
-    private var report: UsageReport? { summary.map { UsageReport($0) } }
+    private var report: UsageReport? { summary.map { UsageReport($0, offers: AgentDirectory.shared.offers) } }
     private var money: UsageMoneyFormatter {
         UsageMoneyFormatter(locale: locale, rate: summary?.rate, currency: metric.currency ?? "USD")
     }
@@ -95,7 +95,7 @@ struct MachineUsagePage: View {
 
     /// All accounts, or one: the provider's mark in the account's color and the account's name.
     @ViewBuilder private var accountMenu: some View {
-        let entries = accounts?.entries ?? []
+        let entries = (accounts?.entries ?? []).filter { AgentDirectory.shared.offers($0.kind) }
         if entries.count > 1 {
             let picked = entries.first { $0.id == account }
             Menu {
@@ -314,6 +314,7 @@ struct MachineUsagePage: View {
 
     @ViewBuilder private var limitCards: some View {
         let sections = UsageLimitSection.sections(limits: limits, accounts: accounts)
+            .filter { AgentDirectory.shared.offers($0.kind) }
         HStack {
             Text("Limits").font(.subheadline.weight(.semibold))
             Spacer()

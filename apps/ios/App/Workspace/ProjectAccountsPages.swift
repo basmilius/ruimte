@@ -18,7 +18,9 @@ final class ProjectAccountsModel {
     }
 
     private var accounts: JSONValue? { saved ?? workspace.document["accounts"] }
-    var entries: [ProviderAccountEntry] { catalog.accounts?.entries ?? [] }
+    var entries: [ProviderAccountEntry] {
+        (catalog.accounts?.entries ?? []).filter { AgentDirectory.shared.offers($0.kind) }
+    }
 
     func defaultAccount(_ kind: String) -> String? { accounts?[kind]?["default"]?.stringValue }
     func off(_ kind: String) -> [String] { accounts?[kind]?.list("off").compactMap(\.stringValue) ?? [] }

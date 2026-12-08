@@ -3743,9 +3743,7 @@ public struct RuimteActivityAttributes: Codable, Sendable, Equatable {
 public enum AgentKind: String, CaseIterable, Codable, Sendable, Equatable {
     case `claude` = "claude"
     case `codex` = "codex"
-    case `gemini` = "gemini"
     case `copilot` = "copilot"
-    case `apple` = "apple"
 }
 
 public enum AgentStatus: String, CaseIterable, Codable, Sendable, Equatable {

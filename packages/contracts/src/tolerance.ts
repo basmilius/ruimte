@@ -32,8 +32,8 @@ import { VoiceActivityKindSchema, VoiceActivityStatusSchema, VoicePhaseSchema, t
  * (`readFromMachine`), and the iPhone app's generator reads the same stamps.
  */
 
-// The CLIs the iPhone app shipped knowing by name; a newer one reads as a plain word there. Frozen until the app reads the machine's providers.
-export const KNOWN_AGENT_KINDS = ['claude', 'codex', 'gemini', 'copilot', 'apple'] as const;
+// The CLIs the iPhone app knows by name; any other reads as a plain word there, as Gemini and Apple Intelligence do since they left.
+export const KNOWN_AGENT_KINDS = ['claude', 'codex', 'copilot'] as const;
 
 openValues(AgentKindSchema, 'AgentKind', { known: KNOWN_AGENT_KINDS });
 openValues(ArtifactKindSchema, 'ArtifactKind', { known: ARTIFACT_KINDS });

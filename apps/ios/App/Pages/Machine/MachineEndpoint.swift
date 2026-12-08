@@ -508,7 +508,8 @@ struct MachineLimits: Equatable {
     @MainActor private static func of(_ readings: [Reading], accounts: UsageAccounts, now: Date) -> MachineLimits {
         let list: ProviderAccountList? = if case .loaded(let loaded) = accounts { loaded } else { nil }
         var kinds: [String] = []
-        for kind in readings.map(\.provider.kind) + (list?.entries.map(\.kind) ?? []) where !kinds.contains(kind) {
+        for kind in readings.map(\.provider.kind) + (list?.entries.map(\.kind) ?? [])
+        where !kinds.contains(kind) && AgentDirectory.shared.offers(kind) {
             kinds.append(kind)
         }
         let lines = kinds.flatMap { kind in

@@ -83,7 +83,7 @@ import XCTest
         switch type {
         case .providerList:
             return ProviderWire.list([
-                ProviderWire.provider("claude"), ProviderWire.provider("gemini", installed: false),
+                ProviderWire.provider("claude"), ProviderWire.provider("grok", installed: false),
                 ProviderWire.provider("codex", capabilities: ["chat": .bool(false)]),
             ])
         case .accountsList:

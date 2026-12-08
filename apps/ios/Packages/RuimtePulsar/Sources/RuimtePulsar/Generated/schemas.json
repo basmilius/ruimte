@@ -6260,9 +6260,7 @@
     "enum": [
       "claude",
       "codex",
-      "gemini",
-      "copilot",
-      "apple"
+      "copilot"
     ]
   },
   "AgentStatusSchema": {
@@ -6422,9 +6420,7 @@
         "x-open-enum": [
           "claude",
           "codex",
-          "gemini",
-          "copilot",
-          "apple"
+          "copilot"
         ]
       },
       "label": {
@@ -6600,9 +6596,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         },
         "additionalProperties": {
@@ -6619,9 +6613,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         }
       },
@@ -6635,9 +6627,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         }
       },
@@ -6651,9 +6641,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         }
       },
@@ -6832,9 +6820,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         },
         "additionalProperties": {
@@ -6851,9 +6837,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         }
       },
@@ -6867,9 +6851,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         }
       },
@@ -6883,9 +6865,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         }
       }
@@ -7059,9 +7039,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         },
         "additionalProperties": {
@@ -7078,9 +7056,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         }
       },
@@ -7094,9 +7070,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         }
       },
@@ -7110,9 +7084,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         }
       }
@@ -7134,9 +7106,7 @@
         "x-open-enum": [
           "claude",
           "codex",
-          "gemini",
-          "copilot",
-          "apple"
+          "copilot"
         ]
       },
       "ids": {
@@ -7311,9 +7281,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         },
         "additionalProperties": {
@@ -7330,9 +7298,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         }
       },
@@ -7346,9 +7312,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         }
       },
@@ -7362,9 +7326,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         }
       }
@@ -7612,9 +7574,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         },
         "additionalProperties": {
@@ -7631,9 +7591,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         }
       },
@@ -7647,9 +7605,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         }
       },
@@ -7663,9 +7619,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         }
       }
@@ -7851,9 +7805,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         },
         "additionalProperties": {
@@ -7870,9 +7822,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         }
       },
@@ -7886,9 +7836,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         }
       },
@@ -7902,9 +7850,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         }
       }
@@ -10748,9 +10694,7 @@
             "x-open-enum": [
               "claude",
               "codex",
-              "gemini",
-              "copilot",
-              "apple"
+              "copilot"
             ]
           },
           "account": {
@@ -10823,9 +10767,7 @@
             "x-open-enum": [
               "claude",
               "codex",
-              "gemini",
-              "copilot",
-              "apple"
+              "copilot"
             ]
           },
           "account": {
@@ -17239,9 +17181,7 @@
                       "x-open-enum": [
                         "claude",
                         "codex",
-                        "gemini",
-                        "copilot",
-                        "apple"
+                        "copilot"
                       ]
                     },
                     "account": {
@@ -17931,9 +17871,7 @@
                       "x-open-enum": [
                         "claude",
                         "codex",
-                        "gemini",
-                        "copilot",
-                        "apple"
+                        "copilot"
                       ]
                     },
                     "account": {
@@ -22926,9 +22864,7 @@
         "x-open-enum": [
           "claude",
           "codex",
-          "gemini",
-          "copilot",
-          "apple"
+          "copilot"
         ]
       },
       "account": {
@@ -23634,9 +23570,7 @@
                 "x-open-enum": [
                   "claude",
                   "codex",
-                  "gemini",
-                  "copilot",
-                  "apple"
+                  "copilot"
                 ]
               },
               "account": {
@@ -24416,9 +24350,7 @@
         "x-open-enum": [
           "claude",
           "codex",
-          "gemini",
-          "copilot",
-          "apple"
+          "copilot"
         ]
       },
       "account": {
@@ -24486,9 +24418,7 @@
         "x-open-enum": [
           "claude",
           "codex",
-          "gemini",
-          "copilot",
-          "apple"
+          "copilot"
         ]
       },
       "account": {
@@ -25483,9 +25413,7 @@
               "x-open-enum": [
                 "claude",
                 "codex",
-                "gemini",
-                "copilot",
-                "apple"
+                "copilot"
               ]
             },
             "account": {
@@ -25528,9 +25456,7 @@
               "x-open-enum": [
                 "claude",
                 "codex",
-                "gemini",
-                "copilot",
-                "apple"
+                "copilot"
               ]
             },
             "reason": {
@@ -25594,9 +25520,7 @@
         "x-open-enum": [
           "claude",
           "codex",
-          "gemini",
-          "copilot",
-          "apple"
+          "copilot"
         ]
       },
       "selection": {
@@ -25653,9 +25577,7 @@
             "x-open-enum": [
               "claude",
               "codex",
-              "gemini",
-              "copilot",
-              "apple"
+              "copilot"
             ]
           },
           "account": {
@@ -28537,9 +28459,7 @@
               "x-open-enum": [
                 "claude",
                 "codex",
-                "gemini",
-                "copilot",
-                "apple"
+                "copilot"
               ]
             },
             "account": {
@@ -30458,9 +30378,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         },
         "additionalProperties": {
@@ -30499,9 +30417,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         },
         "additionalProperties": {
@@ -32609,9 +32525,7 @@
             "x-open-enum": [
               "claude",
               "codex",
-              "gemini",
-              "copilot",
-              "apple"
+              "copilot"
             ]
           },
           "cwd": {
@@ -41740,9 +41654,7 @@
                   "x-open-enum": [
                     "claude",
                     "codex",
-                    "gemini",
-                    "copilot",
-                    "apple"
+                    "copilot"
                   ]
                 },
                 "state": {
@@ -41787,9 +41699,7 @@
               "x-open-enum": [
                 "claude",
                 "codex",
-                "gemini",
-                "copilot",
-                "apple"
+                "copilot"
               ]
             },
             "path": {
@@ -42091,9 +42001,7 @@
                 "x-open-enum": [
                   "claude",
                   "codex",
-                  "gemini",
-                  "copilot",
-                  "apple"
+                  "copilot"
                 ]
               },
               "model": {
@@ -42382,9 +42290,7 @@
                   "x-open-enum": [
                     "claude",
                     "codex",
-                    "gemini",
-                    "copilot",
-                    "apple"
+                    "copilot"
                   ]
                 },
                 "state": {
@@ -42722,9 +42628,7 @@
                 "x-open-enum": [
                   "claude",
                   "codex",
-                  "gemini",
-                  "copilot",
-                  "apple"
+                  "copilot"
                 ]
               },
               "model": {
@@ -43013,9 +42917,7 @@
                   "x-open-enum": [
                     "claude",
                     "codex",
-                    "gemini",
-                    "copilot",
-                    "apple"
+                    "copilot"
                   ]
                 },
                 "state": {
@@ -43362,9 +43264,7 @@
         "x-open-enum": [
           "claude",
           "codex",
-          "gemini",
-          "copilot",
-          "apple"
+          "copilot"
         ]
       },
       "on": {
@@ -43396,9 +43296,7 @@
                   "x-open-enum": [
                     "claude",
                     "codex",
-                    "gemini",
-                    "copilot",
-                    "apple"
+                    "copilot"
                   ]
                 },
                 "state": {
@@ -43723,9 +43621,7 @@
                 "x-open-enum": [
                   "claude",
                   "codex",
-                  "gemini",
-                  "copilot",
-                  "apple"
+                  "copilot"
                 ]
               },
               "model": {
@@ -44092,9 +43988,7 @@
                 "x-open-enum": [
                   "claude",
                   "codex",
-                  "gemini",
-                  "copilot",
-                  "apple"
+                  "copilot"
                 ]
               },
               "model": {
@@ -44383,9 +44277,7 @@
                   "x-open-enum": [
                     "claude",
                     "codex",
-                    "gemini",
-                    "copilot",
-                    "apple"
+                    "copilot"
                   ]
                 },
                 "state": {
@@ -44742,9 +44634,7 @@
                 "x-open-enum": [
                   "claude",
                   "codex",
-                  "gemini",
-                  "copilot",
-                  "apple"
+                  "copilot"
                 ]
               },
               "model": {
@@ -45033,9 +44923,7 @@
                   "x-open-enum": [
                     "claude",
                     "codex",
-                    "gemini",
-                    "copilot",
-                    "apple"
+                    "copilot"
                   ]
                 },
                 "state": {
@@ -45352,9 +45240,7 @@
                 "x-open-enum": [
                   "claude",
                   "codex",
-                  "gemini",
-                  "copilot",
-                  "apple"
+                  "copilot"
                 ]
               },
               "model": {
@@ -45643,9 +45529,7 @@
                   "x-open-enum": [
                     "claude",
                     "codex",
-                    "gemini",
-                    "copilot",
-                    "apple"
+                    "copilot"
                   ]
                 },
                 "state": {
@@ -45737,9 +45621,7 @@
                 "x-open-enum": [
                   "claude",
                   "codex",
-                  "gemini",
-                  "copilot",
-                  "apple"
+                  "copilot"
                 ]
               },
               "model": {
@@ -46102,9 +45984,7 @@
                 "x-open-enum": [
                   "claude",
                   "codex",
-                  "gemini",
-                  "copilot",
-                  "apple"
+                  "copilot"
                 ]
               },
               "model": {
@@ -46393,9 +46273,7 @@
                   "x-open-enum": [
                     "claude",
                     "codex",
-                    "gemini",
-                    "copilot",
-                    "apple"
+                    "copilot"
                   ]
                 },
                 "state": {
@@ -48608,9 +48486,7 @@
             "x-open-enum": [
               "claude",
               "codex",
-              "gemini",
-              "copilot",
-              "apple"
+              "copilot"
             ]
           },
           {
@@ -50337,9 +50213,7 @@
         "x-open-enum": [
           "claude",
           "codex",
-          "gemini",
-          "copilot",
-          "apple"
+          "copilot"
         ]
       }
     },
@@ -50584,9 +50458,7 @@
         "x-open-enum": [
           "claude",
           "codex",
-          "gemini",
-          "copilot",
-          "apple"
+          "copilot"
         ]
       }
     },
@@ -55333,9 +55205,7 @@
               "x-open-enum": [
                 "claude",
                 "codex",
-                "gemini",
-                "copilot",
-                "apple"
+                "copilot"
               ]
             },
             "providerFixed": {
@@ -55666,9 +55536,7 @@
         "x-open-enum": [
           "claude",
           "codex",
-          "gemini",
-          "copilot",
-          "apple"
+          "copilot"
         ]
       },
       "terminal": {
@@ -57551,9 +57419,7 @@
         "x-open-enum": [
           "claude",
           "codex",
-          "gemini",
-          "copilot",
-          "apple"
+          "copilot"
         ]
       },
       "account": {
@@ -57878,9 +57744,7 @@
         "x-open-enum": [
           "claude",
           "codex",
-          "gemini",
-          "copilot",
-          "apple"
+          "copilot"
         ]
       },
       "model": {
@@ -58730,9 +58594,7 @@
                             "x-open-enum": [
                               "claude",
                               "codex",
-                              "gemini",
-                              "copilot",
-                              "apple"
+                              "copilot"
                             ]
                           },
                           "account": {
@@ -59462,9 +59324,7 @@
                           "x-open-enum": [
                             "claude",
                             "codex",
-                            "gemini",
-                            "copilot",
-                            "apple"
+                            "copilot"
                           ]
                         },
                         "account": {
@@ -59763,9 +59623,7 @@
                           "x-open-enum": [
                             "claude",
                             "codex",
-                            "gemini",
-                            "copilot",
-                            "apple"
+                            "copilot"
                           ]
                         },
                         "account": {
@@ -61539,9 +61397,7 @@
                           "x-open-enum": [
                             "claude",
                             "codex",
-                            "gemini",
-                            "copilot",
-                            "apple"
+                            "copilot"
                           ]
                         },
                         "account": {
@@ -61830,9 +61686,7 @@
                           "x-open-enum": [
                             "claude",
                             "codex",
-                            "gemini",
-                            "copilot",
-                            "apple"
+                            "copilot"
                           ]
                         },
                         "account": {
@@ -63404,9 +63258,7 @@
                             "x-open-enum": [
                               "claude",
                               "codex",
-                              "gemini",
-                              "copilot",
-                              "apple"
+                              "copilot"
                             ]
                           },
                           "account": {
@@ -64135,9 +63987,7 @@
                           "x-open-enum": [
                             "claude",
                             "codex",
-                            "gemini",
-                            "copilot",
-                            "apple"
+                            "copilot"
                           ]
                         },
                         "account": {
@@ -64435,9 +64285,7 @@
                           "x-open-enum": [
                             "claude",
                             "codex",
-                            "gemini",
-                            "copilot",
-                            "apple"
+                            "copilot"
                           ]
                         },
                         "account": {
@@ -66204,9 +66052,7 @@
                           "x-open-enum": [
                             "claude",
                             "codex",
-                            "gemini",
-                            "copilot",
-                            "apple"
+                            "copilot"
                           ]
                         },
                         "account": {
@@ -66494,9 +66340,7 @@
                           "x-open-enum": [
                             "claude",
                             "codex",
-                            "gemini",
-                            "copilot",
-                            "apple"
+                            "copilot"
                           ]
                         },
                         "account": {
@@ -68681,9 +68525,7 @@
                             "x-open-enum": [
                               "claude",
                               "codex",
-                              "gemini",
-                              "copilot",
-                              "apple"
+                              "copilot"
                             ]
                           },
                           {
@@ -68742,9 +68584,7 @@
                                   "x-open-enum": [
                                     "claude",
                                     "codex",
-                                    "gemini",
-                                    "copilot",
-                                    "apple"
+                                    "copilot"
                                   ]
                                 },
                                 {
@@ -68816,9 +68656,7 @@
                                     "x-open-enum": [
                                       "claude",
                                       "codex",
-                                      "gemini",
-                                      "copilot",
-                                      "apple"
+                                      "copilot"
                                     ]
                                   },
                                   {
@@ -69124,9 +68962,7 @@
                         "x-open-enum": [
                           "claude",
                           "codex",
-                          "gemini",
-                          "copilot",
-                          "apple"
+                          "copilot"
                         ]
                       },
                       {
@@ -69185,9 +69021,7 @@
                               "x-open-enum": [
                                 "claude",
                                 "codex",
-                                "gemini",
-                                "copilot",
-                                "apple"
+                                "copilot"
                               ]
                             },
                             {
@@ -69259,9 +69093,7 @@
                                 "x-open-enum": [
                                   "claude",
                                   "codex",
-                                  "gemini",
-                                  "copilot",
-                                  "apple"
+                                  "copilot"
                                 ]
                               },
                               {
@@ -69411,9 +69243,7 @@
               "x-open-enum": [
                 "claude",
                 "codex",
-                "gemini",
-                "copilot",
-                "apple"
+                "copilot"
               ]
             },
             "at": {
@@ -69547,9 +69377,7 @@
               "x-open-enum": [
                 "claude",
                 "codex",
-                "gemini",
-                "copilot",
-                "apple"
+                "copilot"
               ]
             },
             "name": {
@@ -69870,9 +69698,7 @@
             "x-open-enum": [
               "claude",
               "codex",
-              "gemini",
-              "copilot",
-              "apple"
+              "copilot"
             ]
           },
           "name": {
@@ -69952,9 +69778,7 @@
         "x-open-enum": [
           "claude",
           "codex",
-          "gemini",
-          "copilot",
-          "apple"
+          "copilot"
         ]
       }
     },
@@ -69977,9 +69801,7 @@
             "x-open-enum": [
               "claude",
               "codex",
-              "gemini",
-              "copilot",
-              "apple"
+              "copilot"
             ]
           },
           "state": {
@@ -70039,9 +69861,7 @@
               "x-open-enum": [
                 "claude",
                 "codex",
-                "gemini",
-                "copilot",
-                "apple"
+                "copilot"
               ]
             },
             "name": {
@@ -70386,9 +70206,7 @@
                   "x-open-enum": [
                     "claude",
                     "codex",
-                    "gemini",
-                    "copilot",
-                    "apple"
+                    "copilot"
                   ]
                 },
                 "name": {
@@ -70496,9 +70314,7 @@
             "x-open-enum": [
               "claude",
               "codex",
-              "gemini",
-              "copilot",
-              "apple"
+              "copilot"
             ]
           },
           "name": {
@@ -70578,9 +70394,7 @@
         "x-open-enum": [
           "claude",
           "codex",
-          "gemini",
-          "copilot",
-          "apple"
+          "copilot"
         ]
       }
     },
@@ -70603,9 +70417,7 @@
             "x-open-enum": [
               "claude",
               "codex",
-              "gemini",
-              "copilot",
-              "apple"
+              "copilot"
             ]
           },
           "state": {
@@ -70655,9 +70467,7 @@
         "x-open-enum": [
           "claude",
           "codex",
-          "gemini",
-          "copilot",
-          "apple"
+          "copilot"
         ]
       }
     },
@@ -70680,9 +70490,7 @@
             "x-open-enum": [
               "claude",
               "codex",
-              "gemini",
-              "copilot",
-              "apple"
+              "copilot"
             ]
           },
           "method": {
@@ -70771,9 +70579,7 @@
         "x-open-enum": [
           "claude",
           "codex",
-          "gemini",
-          "copilot",
-          "apple"
+          "copilot"
         ]
       },
       "refresh": {
@@ -70798,9 +70604,7 @@
               "x-open-enum": [
                 "claude",
                 "codex",
-                "gemini",
-                "copilot",
-                "apple"
+                "copilot"
               ]
             },
             "method": {
@@ -71674,9 +71478,7 @@
                     "x-open-enum": [
                       "claude",
                       "codex",
-                      "gemini",
-                      "copilot",
-                      "apple"
+                      "copilot"
                     ]
                   },
                   "selection": {
@@ -72477,9 +72279,7 @@
                       "x-open-enum": [
                         "claude",
                         "codex",
-                        "gemini",
-                        "copilot",
-                        "apple"
+                        "copilot"
                       ]
                     },
                     "selection": {
@@ -73395,9 +73195,7 @@
                 "x-open-enum": [
                   "claude",
                   "codex",
-                  "gemini",
-                  "copilot",
-                  "apple"
+                  "copilot"
                 ]
               },
               "selection": {
@@ -73858,9 +73656,7 @@
         "x-open-enum": [
           "claude",
           "codex",
-          "gemini",
-          "copilot",
-          "apple"
+          "copilot"
         ]
       },
       "account": {
@@ -74264,9 +74060,7 @@
             "x-open-enum": [
               "claude",
               "codex",
-              "gemini",
-              "copilot",
-              "apple"
+              "copilot"
             ]
           },
           "runtimeMode": {
@@ -74360,9 +74154,7 @@
                 "x-open-enum": [
                   "claude",
                   "codex",
-                  "gemini",
-                  "copilot",
-                  "apple"
+                  "copilot"
                 ]
               },
               "agentSessionId": {
@@ -74581,9 +74373,7 @@
                       "x-open-enum": [
                         "claude",
                         "codex",
-                        "gemini",
-                        "copilot",
-                        "apple"
+                        "copilot"
                       ]
                     },
                     "agentSessionId": {
@@ -74723,9 +74513,7 @@
         "x-open-enum": [
           "claude",
           "codex",
-          "gemini",
-          "copilot",
-          "apple"
+          "copilot"
         ]
       },
       "account": {
@@ -74805,9 +74593,7 @@
                 "x-open-enum": [
                   "claude",
                   "codex",
-                  "gemini",
-                  "copilot",
-                  "apple"
+                  "copilot"
                 ]
               },
               "agentSessionId": {
@@ -82887,9 +82673,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         },
         "additionalProperties": {
@@ -82906,9 +82690,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         }
       },
@@ -82922,9 +82704,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         }
       },
@@ -82938,9 +82718,7 @@
           "x-open-enum": [
             "claude",
             "codex",
-            "gemini",
-            "copilot",
-            "apple"
+            "copilot"
           ]
         }
       }
@@ -85487,9 +85265,7 @@
                     "x-open-enum": [
                       "claude",
                       "codex",
-                      "gemini",
-                      "copilot",
-                      "apple"
+                      "copilot"
                     ]
                   },
                   "account": {
@@ -86179,9 +85955,7 @@
                     "x-open-enum": [
                       "claude",
                       "codex",
-                      "gemini",
-                      "copilot",
-                      "apple"
+                      "copilot"
                     ]
                   },
                   "account": {
@@ -88774,9 +88548,7 @@
             "x-open-enum": [
               "claude",
               "codex",
-              "gemini",
-              "copilot",
-              "apple"
+              "copilot"
             ]
           },
           "account": {
@@ -91884,9 +91656,7 @@
                 "x-open-enum": [
                   "claude",
                   "codex",
-                  "gemini",
-                  "copilot",
-                  "apple"
+                  "copilot"
                 ]
               },
               "model": {
@@ -92071,9 +91841,7 @@
                   "x-open-enum": [
                     "claude",
                     "codex",
-                    "gemini",
-                    "copilot",
-                    "apple"
+                    "copilot"
                   ]
                 },
                 "state": {
@@ -94715,9 +94483,7 @@
                             "x-open-enum": [
                               "claude",
                               "codex",
-                              "gemini",
-                              "copilot",
-                              "apple"
+                              "copilot"
                             ]
                           },
                           "account": {
@@ -95447,9 +95213,7 @@
                           "x-open-enum": [
                             "claude",
                             "codex",
-                            "gemini",
-                            "copilot",
-                            "apple"
+                            "copilot"
                           ]
                         },
                         "account": {
@@ -95748,9 +95512,7 @@
                           "x-open-enum": [
                             "claude",
                             "codex",
-                            "gemini",
-                            "copilot",
-                            "apple"
+                            "copilot"
                           ]
                         },
                         "account": {
@@ -97524,9 +97286,7 @@
                           "x-open-enum": [
                             "claude",
                             "codex",
-                            "gemini",
-                            "copilot",
-                            "apple"
+                            "copilot"
                           ]
                         },
                         "account": {
@@ -97815,9 +97575,7 @@
                           "x-open-enum": [
                             "claude",
                             "codex",
-                            "gemini",
-                            "copilot",
-                            "apple"
+                            "copilot"
                           ]
                         },
                         "account": {
@@ -98636,9 +98394,7 @@
                   "x-open-enum": [
                     "claude",
                     "codex",
-                    "gemini",
-                    "copilot",
-                    "apple"
+                    "copilot"
                   ]
                 },
                 {
@@ -98697,9 +98453,7 @@
                         "x-open-enum": [
                           "claude",
                           "codex",
-                          "gemini",
-                          "copilot",
-                          "apple"
+                          "copilot"
                         ]
                       },
                       {
@@ -98771,9 +98525,7 @@
                           "x-open-enum": [
                             "claude",
                             "codex",
-                            "gemini",
-                            "copilot",
-                            "apple"
+                            "copilot"
                           ]
                         },
                         {
@@ -99074,9 +98826,7 @@
                   "x-open-enum": [
                     "claude",
                     "codex",
-                    "gemini",
-                    "copilot",
-                    "apple"
+                    "copilot"
                   ]
                 },
                 {
@@ -99135,9 +98885,7 @@
                         "x-open-enum": [
                           "claude",
                           "codex",
-                          "gemini",
-                          "copilot",
-                          "apple"
+                          "copilot"
                         ]
                       },
                       {
@@ -99209,9 +98957,7 @@
                           "x-open-enum": [
                             "claude",
                             "codex",
-                            "gemini",
-                            "copilot",
-                            "apple"
+                            "copilot"
                           ]
                         },
                         {
@@ -99322,9 +99068,7 @@
               "x-open-enum": [
                 "claude",
                 "codex",
-                "gemini",
-                "copilot",
-                "apple"
+                "copilot"
               ]
             },
             "name": {
@@ -99941,9 +99685,7 @@
                 "x-open-enum": [
                   "claude",
                   "codex",
-                  "gemini",
-                  "copilot",
-                  "apple"
+                  "copilot"
                 ]
               },
               "agentSessionId": {

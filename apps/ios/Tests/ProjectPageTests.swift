@@ -93,10 +93,10 @@ final class ProjectListLogicTests: XCTestCase {
         XCTAssertEqual(
             ProjectListLogic.actions(for: claude, isView: true, status: .idle, canFork: true),
             [.rename, .icon, .settings, .fork, .snooze, .delete])
-        let gemini = ProjectWire.nodeItem(
-            .object(["id": .string("g"), "kind": .string("chat"), "provider": .string("gemini")]))
+        let grok = ProjectWire.nodeItem(
+            .object(["id": .string("g"), "kind": .string("chat"), "provider": .string("grok")]))
         XCTAssertEqual(
-            ProjectListLogic.actions(for: gemini, isView: false, status: .running, canFork: false),
+            ProjectListLogic.actions(for: grok, isView: false, status: .running, canFork: false),
             [.snooze, .stopTurn])
         XCTAssertEqual(
             ProjectListLogic.actions(for: canvas, isView: true, status: nil, canFork: false),

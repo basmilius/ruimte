@@ -263,13 +263,13 @@ final class ChatModel {
 
     var models: [ProviderModel] { providerEntry?.models ?? [] }
 
-    /// What the desktop says of a chat whose CLI the machine no longer offers, such as Apple Intelligence or Gemini,
+    /// What the desktop says of a chat whose CLI the machine no longer offers, one that left Ruimte,
     /// or no longer has installed; nil while it runs, or before the machine listed its CLIs.
     var missingProvider: String? {
         guard let kind = info?.provider, !kind.isEmpty, !providers.isEmpty else { return nil }
         guard let entry = providerEntry else {
             return String(
-                localized: "\(kind) is not available on this machine.", comment: "%@ is a CLI's id, such as gemini")
+                localized: "\(kind) is not available on this machine.", comment: "%@ is a CLI's id, such as grok")
         }
         return entry.installed
             ? nil : String(localized: "\(entry.name) is not installed on this machine.", comment: "%@ is a CLI")

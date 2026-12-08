@@ -475,7 +475,7 @@ final class MachinePageTests: XCTestCase {
                 reading("claude", account: "off", label: "Off", windows: [window("session", "Session", 0.6)]),
                 reading("claude", account: "broken", label: "Broken", unavailable: "failed"),
                 reading("codex", unavailable: "no-subscription"),
-                reading("gemini", unavailable: "not-installed"),
+                reading("grok", unavailable: "not-installed"),
             ]),
             accounts: loaded(
                 accountList([
