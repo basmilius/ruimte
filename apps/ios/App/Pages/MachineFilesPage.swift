@@ -54,6 +54,13 @@ struct MachineFilesPage: View {
         return chain.reversed()
     }
 
+    /// Files at the top of a project or a machine, the folder's name below it.
+    private var title: String {
+        let resolved = listing?.path ?? path
+        if path == "~" || resolved == project?.folder { return String(localized: "Files") }
+        return MachinePath(inferring: resolved).name(resolved)
+    }
+
     var body: some View {
         let fileMarks = GitFileMarks(marks?.checkouts ?? [])
         let steps = steps
@@ -91,7 +98,8 @@ struct MachineFilesPage: View {
                 PageNote(text: String(localized: "This folder has more entries than the machine can list at once."))
             }
         }
-        .navigationTitle(path == "~" ? String(localized: "Files") : MachinePath(inferring: path).name(path))
+        .navigationTitle(title)
+        .modifier(PhoneSubtitle(text: project?.workspace.title))
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $selectedEntry) { entry in
             Group {
@@ -107,7 +115,7 @@ struct MachineFilesPage: View {
             FileGrepPage(client: client, cwd: listing?.path ?? path, project: project)
         }
         .modifier(FileDeleteConfirmation(client: client, path: $deleting) { Task { await load() } })
-        .searchable(text: $search, prompt: "Filter files")
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter files")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {

@@ -649,8 +649,8 @@ struct ClosablePage<Page: View>: View {
     }
 }
 
-/// A second line under an iPhone page's title: the machine of a project, or the project of a view opened elsewhere.
-private struct PhoneSubtitle: ViewModifier {
+/// A second line under a page's title: the machine of a project, or the project of a view or a panel.
+struct PhoneSubtitle: ViewModifier {
     let text: String?
 
     func body(content: Content) -> some View {

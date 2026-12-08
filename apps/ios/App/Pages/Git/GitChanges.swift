@@ -51,8 +51,8 @@ struct GitChangesList: View {
                     String(localized: "No Git repository"), lucideIcon: "git-branch", description: Text(folder))
             } else {
                 waiting
-                ForEach(checkouts.filter(GitPanel.diverged)) { checkout in
-                    GitDivergedRow(
+                ForEach(checkouts.filter { $0.behind > 0 && $0.status?.upstream != nil }) { checkout in
+                    GitIncomingBanner(
                         client: client, repositories: repositories, checkout: checkout, named: repositories.named)
                 }
                 changes

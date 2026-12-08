@@ -60,6 +60,7 @@ struct GitPage: View {
         }
         .task(id: checkouts.map(\.path)) { await history.load(client: client, sources: checkouts) }
         .navigationTitle("Git")
+        .modifier(PhoneSubtitle(text: workspace?.title))
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $changeFolder) { target in
             GitChangeFolderPage(
@@ -160,18 +161,13 @@ struct GitPage: View {
                 Button(String(localized: "Switch branch"), lucideIcon: "git-branch") { showBranches = true }
             }
         } label: {
+            // Ahead stands on the push beside it and behind in the band over the changes.
             HStack(spacing: 6) {
                 Image(lucide: root == nil ? "git-branch" : "folder-git-2", size: 14)
-                Text(GitPanel.pillTitle(checkouts)).font(.subheadline.weight(.medium)).lineLimit(1)
+                Text(GitPanel.pillTitle(checkouts)).font(.subheadline.weight(.medium).monospaced()).lineLimit(1)
                     .truncationMode(.middle)
-                if repositories.ahead > 0 {
-                    Text("↑\(repositories.ahead)").font(.caption.monospacedDigit()).foregroundStyle(MobileStyle.muted)
-                }
-                if repositories.behind > 0 {
-                    Text("↓\(repositories.behind)").font(.caption.monospacedDigit()).foregroundStyle(MobileStyle.muted)
-                }
+                Image(lucide: "chevron-down", size: 12).foregroundStyle(MobileStyle.muted)
             }
-            .frame(maxWidth: 200)
         }
         .accessibilityLabel(root == nil ? "Branch" : "Worktree")
         .accessibilityValue(GitPanel.pillTitle(checkouts))
@@ -238,6 +234,7 @@ struct GitPage: View {
         }
         .padding(.horizontal, MobileSpacing.large)
         .padding(.vertical, MobileSpacing.xSmall)
+        .pageListLoose()
     }
 
     /// The commits of every repository under the changes, a day at a time.

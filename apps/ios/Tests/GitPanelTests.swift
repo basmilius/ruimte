@@ -100,4 +100,22 @@ final class GitPanelTests: XCTestCase {
         XCTAssertEqual(merged.rows.map(\.at), [500, 450, 400])
         XCTAssertTrue(merged.more)
     }
+
+    func testAHistoryReadsADayAtATime() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        // Noon on a Tuesday; the commits are from this morning, last night and a week before.
+        let now = Date(timeIntervalSince1970: 1_765_281_600)
+        let hour = 3_600.0
+        let at = [
+            now.timeIntervalSince1970 - 2 * hour, now.timeIntervalSince1970 - 20 * hour,
+            now.timeIntervalSince1970 - 170 * hour,
+        ]
+        let rows = GitPanel.mergeLogs([log("one", at, cursor: nil)]).rows
+        let days = GitPanel.historyDays(rows, now: now, calendar: calendar)
+        XCTAssertEqual(days.map(\.rows.count), [1, 1, 1])
+        XCTAssertEqual(days.prefix(2).map(\.title), ["Today", "Yesterday"])
+        XCTAssertEqual(GitPanel.historyTime(at[0], now: now, calendar: calendar), "2h")
+        XCTAssertNotEqual(GitPanel.historyTime(at[1], now: now, calendar: calendar), "20h")
+    }
 }

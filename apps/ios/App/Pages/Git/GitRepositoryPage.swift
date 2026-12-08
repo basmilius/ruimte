@@ -170,6 +170,51 @@ struct GitDivergedRow: View {
     }
 }
 
+/// What the upstream has that the branch lacks, as a band over the changes. Behind alone, a pull fast-forwards; moved
+/// on both sides, the person says how the two come together, as in `GitDivergedRow`.
+struct GitIncomingBanner: View {
+    let client: any MachineRequesting
+    let repositories: GitRepositories
+    let checkout: GitCheckout
+    let named: Bool
+
+    var body: some View {
+        let upstream = checkout.status?.upstream ?? String(localized: "the remote")
+        let diverged = GitPanel.diverged(checkout)
+        PageBanner(
+            icon: "arrow-down", title: String(localized: "\(upstream) has \(checkout.behind) new commits"),
+            subtitle: subtitle(upstream: upstream, diverged: diverged)
+        ) {
+            HStack(spacing: MobileSpacing.small) {
+                if diverged {
+                    Button("Merge") { pull("merge") }
+                    Button("Rebase") { pull("rebase") }
+                } else {
+                    Button("Pull") { pull(nil) }
+                }
+            }
+            .disabled(repositories.busy)
+        }
+    }
+
+    private func subtitle(upstream: String, diverged: Bool) -> String? {
+        let choice = String(
+            localized:
+                "It has \(checkout.ahead) commits of its own and \(checkout.behind) from \(upstream). A pull only fast-forwards until you choose."
+        )
+        let lines = [named ? checkout.label : nil, diverged ? choice : nil].compactMap { $0 }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+
+    private func pull(_ strategy: String?) {
+        Task {
+            await repositories.act(
+                client: client, cwd: checkout.path, kind: "pull",
+                extra: strategy.map { ["strategy": .string($0)] } ?? [:])
+        }
+    }
+}
+
 @MainActor @Observable final class GitRefsState {
     private(set) var refs: [GitRef] = []
     private(set) var stashes: [GitStash] = []

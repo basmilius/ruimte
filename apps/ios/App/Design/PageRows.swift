@@ -291,7 +291,9 @@ struct PageCrumbs: View {
             .font(.subheadline)
             .padding(.horizontal, PageMetrics.margin)
         }
-        .defaultScrollAnchor(.trailing)
+        // A path that fits starts at the margin; a longer one opens on its end, the folder shown.
+        .defaultScrollAnchor(.leading, for: .alignment)
+        .defaultScrollAnchor(.trailing, for: .initialOffset)
         .padding(.vertical, MobileSpacing.xSmall)
         .pageListLoose()
     }

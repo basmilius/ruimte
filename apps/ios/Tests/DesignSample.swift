@@ -164,7 +164,9 @@ import RuimtePulsar
             ])
         case .gitRepos where payload.text("folder") == ruimteFolder:
             return .object([
-                "repos": .array([.object(["path": .string(ruimteFolder), "label": .string("ruimte"), "kind": .string("root")])]),
+                "repos": .array([
+                    .object(["path": .string(ruimteFolder), "label": .string("ruimte"), "kind": .string("root")])
+                ]),
                 "truncated": .bool(false),
             ])
         case .gitStatus where payload.text("cwd") == ruimteFolder:
@@ -184,8 +186,9 @@ import RuimtePulsar
                     commits.enumerated().map { index, commit in
                         .object([
                             "hash": .string(String(repeating: "\(index + 1)", count: 40)),
-                            "shortHash": .string(String(repeating: "\(index + 1)", count: 7)), "subject": .string(commit.0),
-                            "author": .string("Bas"), "at": .number((now - commit.1 * 60 * minute).rounded()),
+                            "shortHash": .string(String(repeating: "\(index + 1)", count: 7)),
+                            "subject": .string(commit.0),
+                            "author": .string("Bas"), "at": .number(((now - commit.1 * 60 * minute) / 1000).rounded()),
                             "refs": .array(commit.2.map { .string($0) }),
                         ])
                     }),
@@ -196,7 +199,8 @@ import RuimtePulsar
             let listing: [(String, String)]
             if path == ruimteFolder || path == "." || path.isEmpty {
                 listing = [
-                    ("apps", "directory"), ("docs", "directory"), ("extensions", "directory"), ("packages", "directory"),
+                    ("apps", "directory"), ("docs", "directory"), ("extensions", "directory"),
+                    ("packages", "directory"),
                     ("scripts", "directory"), ("sql-fixtures", "directory"), ("notes.md", "file"),
                     ("package.json", "file"), ("README.md", "file"), ("tsconfig.base.json", "file"),
                 ]
@@ -214,7 +218,8 @@ import RuimtePulsar
                     listing.map { name, kind in
                         .object([
                             "name": .string(name), "path": .string("\(path)/\(name)"), "kind": .string(kind),
-                            "size": kind == "file" ? .number(1_024) : .null, "mtime": .number(now), "hidden": .bool(false),
+                            "size": kind == "file" ? .number(1_024) : .null, "mtime": .number(now),
+                            "hidden": .bool(false),
                             "ignored": .bool(false),
                         ])
                     }),
