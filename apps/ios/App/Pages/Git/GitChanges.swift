@@ -296,7 +296,7 @@ struct GitHaltedCard: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(MobileStyle.statusNeedsYou.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+            .background(MobileStyle.fill, in: RoundedRectangle(cornerRadius: 14))
         }
         .task(id: checkout.conflictCount) { await session.load(client: client) }
         if session.busy {

@@ -221,7 +221,7 @@ struct PageBanner<Actions: View>: View {
         .padding(.leading, 14)
         .padding(.trailing, MobileSpacing.small)
         .background(
-            warning ? MobileStyle.statusNeedsYou.opacity(0.1) : MobileStyle.fill,
+            MobileStyle.fill,
             in: RoundedRectangle(cornerRadius: 14)
         )
         .padding(.horizontal, MobileSpacing.large)

@@ -17,7 +17,7 @@ struct ScheduledPage: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { timeline in
             let board = model.board(now: timeline.date)
-            MobileList {
+            PageList {
                 if runtime.machines.isEmpty {
                     NoMachinesView(description: Text("Connect a machine to see its routines."), add: addMachine)
                 } else if !board.answered {
@@ -27,10 +27,8 @@ struct ScheduledPage: View {
                         String(localized: "No routines"), lucideIcon: "clock",
                         description: Text("Routines you set up on a machine show up here."))
                 } else {
-                    ScheduledSections(
-                        now: now, board: board, date: timeline.date, namesMachines: runtime.machines.count > 1,
-                        resuming: resuming, connected: now.connected, entry: now.entry(for:),
-                        timeZone: { model.feed($0)?.timeZone }, open: open, resume: resume)
+                    RoutineAgendaList(
+                        board: board, date: timeline.date, namesMachines: runtime.machines.count > 1, open: open)
                 }
                 if board.answered, !board.outdated.isEmpty {
                     Text("Update Ruimte on \(board.outdated.formatted(.list(type: .and))) to see its routines here.")
