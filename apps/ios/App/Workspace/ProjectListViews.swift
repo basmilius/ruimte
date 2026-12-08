@@ -80,7 +80,7 @@ struct PhoneProjectList: View {
             drafts: state.drafts, warnings: state.warnings,
             shared: Set(workspace.header?.shared ?? []),
             snoozes: workspace.session.snoozes.standing, waits: attention.waits, finishedAt: attention.finishedAt,
-            runningShells: attention.runningShells)
+            runningShells: attention.runningShells, providers: attention.agents.mapValues(\.provider))
     }
 
     private func move(section: WorkspaceViewSection, from indices: IndexSet, to destination: Int) {
@@ -125,7 +125,7 @@ private struct ProjectListCell: View {
                         pageLabel(item, marks: marks, indented: false)
                     } else {
                         HStack(spacing: 10) {
-                            WorkspaceViewIcon(item: item, size: 15).foregroundStyle(MobileStyle.muted)
+                            ProjectRowIcon(item: item, provider: sources.providers[item.id], size: 15)
                             Text(item.title).foregroundStyle(MobileStyle.text).lineLimit(1).truncationMode(.tail)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             ProjectRowMarksView(marks: marks, task: workspace.session.tasks.childTask(item.id))
@@ -190,7 +190,7 @@ private struct ProjectListCell: View {
                 pageLabel(node, marks: marks, indented: true)
             } else {
                 HStack(spacing: 10) {
-                    WorkspaceViewIcon(item: node, size: 14).foregroundStyle(MobileStyle.muted)
+                    ProjectRowIcon(item: node, provider: sources.providers[node.id], size: 14)
                     Text(node.title).foregroundStyle(MobileStyle.muted).lineLimit(1).truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     ProjectRowMarksView(marks: marks, task: workspace.session.tasks.childTask(node.id))
@@ -210,16 +210,17 @@ private struct ProjectListCell: View {
         }
     }
 
-    /// A row of the phone's project page. A chat's glyph is its state, so an idle chat reads as the empty circle the
-    /// Inbox draws; any other row keeps the icon of its kind until it works or waits.
+    /// A row of the phone's project page: the icon the iPad's sidebar draws, which the state's glyph takes over while
+    /// the row works, waits or ended unseen.
     private func pageLabel(_ row: ProjectItem, marks: ProjectRowMarks, indented: Bool) -> some View {
         let tone = ProjectListLogic.tone(marks, kind: row.kind)
-        let icon = WorkspaceViewIcon.name(kind: row.kind, chosen: row.icon)
         return PageRow(title: row.title, indented: indented) {
             if let tone {
-                MobileStatusGlyph(tone: tone, symbol: row.kind == "chat" ? nil : icon)
+                let symbol = row.kind == "chat" ? nil : WorkspaceViewIcon.name(kind: row.kind, chosen: row.icon)
+                MobileStatusGlyph(tone: tone, symbol: symbol)
             } else {
-                PageGlyph(icon: icon)
+                ProjectRowIcon(item: row, provider: sources.providers[row.id], size: PageMetrics.glyph * 0.9)
+                    .frame(width: PageMetrics.glyph)
             }
         } trailing: {
             HStack(spacing: MobileSpacing.small) {
@@ -249,6 +250,26 @@ private struct ProjectListCell: View {
                 Circle().fill(MobileStyle.positive).frame(width: 6, height: 6).accessibilityHidden(true)
                 Text("Running")
             }
+        }
+    }
+}
+
+/// What a row of a project's list wears at its left edge, in the desktop's `ViewGlyph` order: the icon a person
+/// picked, a file's own mark, an agent the mark of its CLI, then the glyph of its kind.
+struct ProjectRowIcon: View {
+    let item: ProjectItem
+    /// The CLI the machine says the chat runs, for a view that stores none.
+    var provider: String?
+    var size: CGFloat = 15
+
+    var body: some View {
+        let agent = item.provider ?? provider
+        if item.icon == nil, item.kind == "file", let path = item.path {
+            FileIcon(path: path, size: size)
+        } else if item.icon == nil, let agent, item.kind == "chat" || item.kind == "terminal" {
+            ProviderMark(provider: agent, size: size)
+        } else {
+            WorkspaceViewIcon(item: item, size: size).foregroundStyle(MobileStyle.muted)
         }
     }
 }
@@ -398,7 +419,7 @@ private struct ProjectRowPreview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                WorkspaceViewIcon(item: item, size: 14)
+                ProjectRowIcon(item: item, provider: sources.providers[item.id], size: 14)
                 Text(item.name)
                     .font(.footnote.weight(.semibold)).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)

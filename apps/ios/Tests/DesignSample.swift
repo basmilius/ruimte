@@ -123,6 +123,7 @@ import RuimtePulsar
                 "id": .string(row.id), "kind": .string(row.kind), "name": .string(row.name),
             ]
             if row.kind == "canvas" { fields["nodes"] = .array(notes) }
+            if row.kind == "chat" { fields["node"] = .object(["provider": .string("claude")]) }
             return ProjectWire.view(.object(fields))
         }
     }()

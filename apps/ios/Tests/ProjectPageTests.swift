@@ -55,7 +55,7 @@ final class ProjectListLogicTests: XCTestCase {
 
     func testAPageRowShowsAStateOnlyWhereOneHolds() {
         let error = ProjectRowMarks(status: .error)
-        XCTAssertEqual(ProjectListLogic.tone(ProjectRowMarks(), kind: "chat"), .idle)
+        XCTAssertNil(ProjectListLogic.tone(ProjectRowMarks(), kind: "chat"))
         XCTAssertEqual(ProjectListLogic.tone(error, kind: "chat"), .error)
         // A shell that ended reads as an error, which a terminal's row does not call one.
         XCTAssertNil(ProjectListLogic.tone(error, kind: "terminal"))

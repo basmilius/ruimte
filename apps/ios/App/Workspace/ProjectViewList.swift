@@ -48,6 +48,8 @@ struct ProjectMarkSources {
     /// Epoch milliseconds.
     var finishedAt: [String: Double] = [:]
     var runningShells: Set<String> = []
+    /// The CLI each chat runs, as the machine reports it.
+    var providers: [String: String] = [:]
 }
 
 /// What a long press on a row offers, in the order the menu holds it.
@@ -64,16 +66,13 @@ enum ProjectListLogic {
         return view.nodes.filter { ProjectKinds.runs($0.kind) }
     }
 
-    /// The state a row of the phone's project page stands in, or nil for a row that shows the icon of its kind. A chat
-    /// always has a state; any other row only while it works, waits or ended unseen. A terminal whose shell ended
-    /// reads as an error too, which is no failure to show.
+    /// The state a row of the phone's project page stands in, or nil for a row at rest, which shows its own icon. A
+    /// terminal whose shell ended reads as an error too, which is no failure to show.
     static func tone(_ marks: ProjectRowMarks, kind: String) -> MobileTone? {
-        let chat = kind == "chat"
         if marks.needsYou { return .waiting }
         if marks.working { return .working }
-        if chat && marks.status == .error { return .error }
-        if marks.unseen { return .done }
-        return chat ? .idle : nil
+        if kind == "chat" && marks.status == .error { return .error }
+        return marks.unseen ? .done : nil
     }
 
     /// Since when a row stands as it does: waits on a person, works, or ended its turn.
