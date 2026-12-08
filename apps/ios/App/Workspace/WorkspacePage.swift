@@ -411,6 +411,7 @@ struct WorkspacePage: View {
     @ViewBuilder private func viewDestination(_ id: String) -> some View {
         if let item = workspace.item(id) {
             ProjectItemPage(workspace: workspace, item: item).id(id)
+                .toolbar { NeedsYouToolbarItem(nodeID: id) }
         } else {
             ContentUnavailableView(String(localized: "This view was removed"), lucideIcon: "square-x")
         }
