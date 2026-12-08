@@ -3,9 +3,10 @@ import RuimteShared
 import SwiftUI
 import UIKit
 
-/// The iPhone: four tabs under one stack, with Settings behind the avatar on each. A page pushed on the stack covers
-/// the tab bar, so the bar leaves with the push and comes back with the pop, a swipe back included. The iPad keeps
-/// its split view in `AppHome`.
+/// The iPhone: Inbox, Projects and Machines with Search beside them, under one stack, with Settings behind the avatar
+/// on each tab. A page pushed on the stack covers the tab bar, so the bar leaves with the push and comes back with the
+/// pop, a swipe back included. Every pushed page has the amber button into Needs you while something waits elsewhere.
+/// The iPad keeps its split view in `AppHome`.
 ///
 /// A tab's page is hosted apart from the stack's bar, so its own title and `.toolbar` never reach that bar; the
 /// tabs' title and items sit on the `TabView`, chosen by the selected tab.
@@ -24,10 +25,10 @@ struct PhoneHome: View {
     var body: some View {
         NavigationStack(path: $router.path) {
             TabView(selection: $router.tab) {
-                Tab(value: PhoneTab.now) {
+                Tab(value: PhoneTab.inbox) {
                     NowPage(
                         runtime: runtime, now: now, scheduled: scheduled,
-                        open: { router.show($0, from: .now) },
+                        open: { router.show($0, from: .inbox) },
                         openProject: { target in
                             guard let workspace = workspace(for: target) else { return }
                             router.openProject(workspace, view: target.viewID)
@@ -37,7 +38,7 @@ struct PhoneHome: View {
                     )
                     .background(StackBarTracking())
                 } label: {
-                    Label(String(localized: "Now"), lucideIcon: "inbox")
+                    Label(String(localized: "Inbox"), lucideIcon: "inbox")
                 }
                 .badge(now.waiting(with: scheduled))
 
@@ -51,16 +52,6 @@ struct PhoneHome: View {
                     .background(StackBarTracking())
                 } label: {
                     Label(String(localized: "Projects"), lucideIcon: "folders")
-                }
-
-                Tab(value: PhoneTab.scheduled) {
-                    ScheduledPage(
-                        runtime: runtime, now: now, model: scheduled, open: { router.show($0) },
-                        addMachine: addMachine
-                    )
-                    .background(StackBarTracking())
-                } label: {
-                    Label(String(localized: "Routines"), lucideIcon: "clock")
                 }
 
                 Tab(value: PhoneTab.machines) {
@@ -83,11 +74,17 @@ struct PhoneHome: View {
             .navigationTitle(router.tab.title)
             .navigationBarTitleDisplayMode(.large)
             .toolbar { tabToolbar }
-            .navigationDestination(for: PhoneRoute.self) { page(for: $0) }
+            .navigationDestination(for: PhoneRoute.self) { route in
+                page(for: route).toolbar { NeedsYouToolbarItem(nodeID: shownNode(route)) }
+            }
             .mobileSheet(isPresented: $newChat) {
-                NowNewChatSheet(runtime: runtime, now: now) { router.show($0, from: .now) }
+                NowNewChatSheet(runtime: runtime, now: now) { router.show($0, from: .inbox) }
+            }
+            .sheet(isPresented: $router.needsYou) {
+                NeedsYouSheet(now: now) { open($0) }
             }
         }
+        .environment(\.needsYou, needsYou)
         .containerBackground(MobileStyle.surface, for: .navigation)
         .modifier(
             HomeWatch(runtime: runtime, now: now, scheduled: scheduled) { [router] in
@@ -97,13 +94,38 @@ struct PhoneHome: View {
 
     private var settingsLink: SettingsLink { SettingsLink(runtime: runtime, show: showSettings) }
 
+    private var needsYou: NeedsYouPresenter {
+        NeedsYouPresenter(
+            waiting: { [now] in now.board.needsYou.map(\.target.itemID) },
+            present: { [router] in router.needsYou = true })
+    }
+
+    /// The node a pushed page answers itself, whose own request its amber button leaves out.
+    private func shownNode(_ route: PhoneRoute) -> String? {
+        switch route {
+        case .view(let target): target.itemID
+        case .notification(let notification): notification.nodeID
+        case .project(let navigation): navigation.openedViewID
+        default: nil
+        }
+    }
+
+    /// A view from Needs you opens in its project when that project is known here, and over the Inbox otherwise.
+    private func open(_ target: ProjectViewTarget) {
+        if let workspace = workspace(for: target) {
+            router.openProject(workspace, view: target.viewID)
+        } else {
+            router.show(target, from: .inbox)
+        }
+    }
+
     @ToolbarContentBuilder private var tabToolbar: some ToolbarContent {
-        if router.tab == .now, runtime.showsVoice(in: voiceScene), let voiceScene {
+        if router.tab == .inbox, runtime.showsVoice(in: voiceScene), let voiceScene {
             ToolbarItem(id: "now.voice", placement: .topBarTrailing) {
                 VoiceMicButton(voice: runtime.voice, scene: voiceScene, target: runtime.voiceStartingPoint(now: now))
             }
         }
-        if router.tab == .now && !runtime.machines.isEmpty {
+        if router.tab == .inbox && !runtime.machines.isEmpty {
             ToolbarItem(id: "now.newChat", placement: .topBarTrailing) {
                 Button {
                     newChat = true
@@ -142,6 +164,9 @@ struct PhoneHome: View {
             MachineRoutePage(runtime: runtime, machineID: id, settingsLink: settingsLink)
         case .file(let target):
             ProjectFilePage(runtime: runtime, target: target) { router.openProject($0, view: $1) }.id(target)
+        case .routines:
+            ScheduledPage(
+                runtime: runtime, now: now, model: scheduled, open: { router.show($0) }, addMachine: addMachine)
         case .scheduled(let route):
             ScheduledDestination(runtime: runtime, model: scheduled, route: route, open: { router.show($0) })
         }

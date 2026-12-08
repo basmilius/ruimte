@@ -105,7 +105,10 @@ struct AppHome: View {
             if MobileDevice.isPad {
                 padRouter.open(destination)
             } else {
-                router.open(destination)
+                let waits = now.board.needsYou.contains {
+                    $0.target.machineID == destination.machineID && $0.target.itemID == destination.nodeID
+                }
+                router.open(destination, waits: waits)
             }
             runtime.notifications.destination = nil
         }

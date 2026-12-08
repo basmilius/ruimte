@@ -1,14 +1,14 @@
 import Foundation
 import Observation
 
+/// Three tabs and Search in a circle of its own. Routines have no tab; they come up in the Inbox and open from there.
 enum PhoneTab: Hashable {
-    case now, projects, scheduled, machines, search
+    case inbox, projects, machines, search
 
     var title: String {
         switch self {
-        case .now: String(localized: "Now")
+        case .inbox: String(localized: "Inbox")
         case .projects: String(localized: "Projects")
-        case .scheduled: String(localized: "Routines")
         case .machines: String(localized: "Machines")
         case .search: String(localized: "Search")
         }
@@ -24,7 +24,9 @@ enum PhoneRoute: Hashable {
     case recentProjects
     case machine(String)
     case file(ProjectFileTarget)
-    /// A routine or one of its runs, over Scheduled.
+    /// Every routine of every machine, by week or as a list.
+    case routines
+    /// A routine or one of its runs.
     case scheduled(ScheduledRoute)
 }
 
@@ -36,15 +38,17 @@ struct ProjectFileTarget: Hashable {
     let path: String
 }
 
-/// Where the iPhone stands: the tab under the stack and the pages pushed over it. Nothing goes deeper than two
-/// levels, so a project opened from a machine goes to Projects and a view opened from Now stays under Now.
+/// Where the iPhone stands: the tab under the stack and the pages pushed over it. A project opened from a machine goes
+/// to Projects and a view opened from the Inbox stays under the Inbox.
 ///
 /// Every route is a value of `path`, which the stack only shortens once a pop settles; a swipe back the person takes
 /// back leaves it as it was, so nothing here clears a route on a page's disappearance.
 @MainActor @Observable
 final class PhoneRouter {
-    var tab = PhoneTab.now
+    var tab = PhoneTab.inbox
     var path: [PhoneRoute] = []
+    /// Needs you over whatever page shows, the place a notification about a request lands.
+    var needsYou = false
 
     /// The project open over Projects.
     var project: WorkspaceNavigation? {
@@ -67,16 +71,26 @@ final class PhoneRouter {
         path = [.file(file)]
     }
 
-    /// Shows a view outside its project's list. Search keeps it over its own field; every other tab hands it to Now.
+    /// Shows a view outside its project's list. Search keeps it over its own field; every other tab hands it to the
+    /// Inbox.
     func show(_ target: ProjectViewTarget, from origin: PhoneTab) {
-        tab = origin == .search ? .search : .now
+        tab = origin == .search ? .search : .inbox
         path = [.view(target)]
     }
 
-    /// A notification lands on Now: its chat or terminal on top, or for a machine's overview Now itself.
-    func open(_ notification: NotificationDestination) {
-        tab = .now
+    /// A notification about a request lands where the person was, with Needs you over it. One about a machine opens
+    /// the Inbox, and any other its chat or terminal on top of the Inbox.
+    func open(_ notification: NotificationDestination, waits: Bool) {
+        if waits {
+            needsYou = true
+            return
+        }
+        tab = .inbox
         path = notification.opensMachine ? [] : [.notification(notification)]
+    }
+
+    func showRoutines() {
+        path.append(.routines)
     }
 
     func showRecentProjects() {
@@ -87,13 +101,12 @@ final class PhoneRouter {
         path = [.machine(id)]
     }
 
-    /// A run opened from a routine goes on top of it, the one place Scheduled goes two levels deep.
+    /// A routine or a run goes on top of the page it was opened from, or back to where the stack already shows it.
     func show(_ route: ScheduledRoute) {
-        tab = .scheduled
-        if case .run = route, case .scheduled(.routine) = path.first {
-            path = [path[0], .scheduled(route)]
+        if let index = path.firstIndex(of: .scheduled(route)) {
+            path = Array(path[...index])
         } else {
-            path = [.scheduled(route)]
+            path.append(.scheduled(route))
         }
     }
 }

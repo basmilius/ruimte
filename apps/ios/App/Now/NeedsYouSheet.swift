@@ -1,0 +1,79 @@
+import RuimtePulsar
+import RuimteShared
+import SwiftUI
+
+/// Needs you, from the amber button on any pushed page: every request that waits, answered in place, and what works
+/// elsewhere. Open goes to the chat; the sheet closes by itself once the last request is answered.
+struct NeedsYouSheet: View {
+    let now: NowModel
+    let open: (ProjectViewTarget) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { timeline in
+            let board = now.board
+            NavigationStack {
+                List {
+                    Group {
+                        cards(board, date: timeline.date)
+                        working(board)
+                    }
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .environment(\.defaultMinListRowHeight, 0)
+                .navigationTitle(String(localized: "Needs you"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(role: .close) { dismiss() }
+                    }
+                }
+            }
+            .onChange(of: board.needsYou.isEmpty) { _, empty in
+                if empty { dismiss() }
+            }
+        }
+        .modifier(NowWatch(now: now))
+        .presentationDetents([.medium, .large])
+    }
+
+    private func cards(_ board: NowBoard, date: Date) -> some View {
+        ForEach(board.needsYou) { entry in
+            NowCard(
+                now: now, entry: entry,
+                subtitle: NowCard.subtitle(entry, namesMachine: board.namesMachines, at: date),
+                connected: now.connected(entry.target.machineID), task: now.task(for: entry.target)
+            ) {
+                go(entry.target)
+            }
+            .listRowInsets(NowSections.cardInsets)
+        }
+    }
+
+    @ViewBuilder private func working(_ board: NowBoard) -> some View {
+        if !board.working.isEmpty {
+            PageSection(String(localized: "Working elsewhere")).listRowInsets(EdgeInsets())
+            ForEach(board.working) { entry in
+                Button {
+                    go(entry.target)
+                } label: {
+                    PageRow(title: entry.title) {
+                        MobileStatusGlyph(tone: .working)
+                    } trailing: {
+                        Text(verbatim: entry.projectName)
+                    }
+                }
+                .buttonStyle(.plain)
+                .listRowInsets(EdgeInsets())
+            }
+        }
+    }
+
+    private func go(_ target: ProjectViewTarget) {
+        dismiss()
+        open(target)
+    }
+}

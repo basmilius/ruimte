@@ -2,23 +2,14 @@ import SwiftUI
 
 /// What waits on a person anywhere, and how the sheet that answers it opens. The home puts it in the environment so
 /// every pushed page shows the same amber button without passing it along.
-@MainActor @Observable
-final class NeedsYouPresenter {
-    /// How many requests wait, across every machine.
-    var count = 0
-    var presented = false
-    /// The node a pushed page shows, left out of the count so a chat does not point at its own question.
-    var shownNodeID: String?
-    var countsShown: (String) -> Int = { _ in 0 }
+struct NeedsYouPresenter {
+    /// The nodes that wait, across every machine. Read inside a view's body, so the button follows them.
+    let waiting: @MainActor () -> [String]
+    let present: @MainActor () -> Void
 
-    /// The count a page with `nodeID` on screen shows beside its title.
-    func elsewhere(than nodeID: String?) -> Int {
-        guard let nodeID else { return count }
-        return max(0, count - countsShown(nodeID))
-    }
-
-    func present() {
-        presented = true
+    /// The count a page with `nodeID` on screen shows: a chat does not point at its own question.
+    @MainActor func elsewhere(than nodeID: String?) -> Int {
+        waiting().filter { $0 != nodeID }.count
     }
 }
 

@@ -27256,6 +27256,16 @@
         }
       }
     },
+    "Inbox" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inbox"
+          }
+        }
+      }
+    },
     "Not answered in time" : {
       "localizations" : {
         "nl" : {
@@ -27272,6 +27282,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vervangt de huidige waarde van %@."
+          }
+        }
+      }
+    },
+    "Working elsewhere" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Werkt elders"
           }
         }
       }
