@@ -29,28 +29,24 @@ struct MachinesPage: View {
     var selectedID: String?
 
     var body: some View {
-        MobileList {
+        let sessions = runtime.machines.map { MachineItem(session: runtime.session(for: $0)) }
+        PageList {
             if runtime.machines.isEmpty {
                 NoMachinesView(
                     description: Text("Add a machine to see its projects, devices and processes."), add: addMachine)
             } else {
-                if showsLegend {
-                    MachineLimitLegend().listRowInsets(MachinesPage.textInsets)
-                }
-                ForEach(runtime.machines.map { MachineItem(session: runtime.session(for: $0)) }) { item in
+                ForEach(sessions) { item in
                     MachineSessionRow(session: item.session, selected: selectedID == item.id) { open(item.id) }
-                        .mobileCard(padding: 0, filled: true)
-                        .listRowInsets(NowSections.cardInsets)
                 }
-                Button(action: addMachine) {
-                    Label(String(localized: "Add machine"), lucideIcon: "plus")
+                let plans = sessions.filter(\.session.connected).flatMap { item in
+                    MachineLimits.card(item.session.usageWidget).lines.map { (item.session.machine.name, $0) }
                 }
-                .buttonStyle(.mobileCapsule)
-                .accessibilityIdentifier("machines.add")
-                .listRowInsets(
-                    EdgeInsets(
-                        top: MobileSpacing.large, leading: MobileSpacing.margin, bottom: MobileSpacing.large,
-                        trailing: MobileSpacing.margin))
+                if !plans.isEmpty {
+                    PageSection(String(localized: "Plans"), value: String(localized: "This week"))
+                    ForEach(plans, id: \.1.id) { machine, line in
+                        MachinePlanRow(line: line, machine: sessions.count > 1 ? machine : nil)
+                    }
+                }
             }
         }
         .navigationTitle("Machines")
@@ -121,6 +117,31 @@ struct MachineRow: View {
     @ScaledMetric(relativeTo: .subheadline) private var column = MobileMetrics.statusColumn
 
     var body: some View {
+        Button(action: open) {
+            PageRow(title: name, subtitle: reach, muted: !connected, picked: selected) {
+                PageGlyph(icon: icon ?? "server", color: connected ? MobileStyle.text : MobileStyle.faint)
+            } trailing: {
+                HStack(spacing: MobileSpacing.small) {
+                    if update {
+                        Text("Update", comment: "Badge on a machine that has a newer version to install")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(MobileStyle.statusRunning)
+                    }
+                    if let retry {
+                        Button("Retry", action: retry).buttonStyle(.mobileCapsuleSmall)
+                    } else if connected {
+                        Circle().fill(MobileStyle.positive).frame(width: 6, height: 6)
+                    }
+                    PageChevron()
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// The card this row was before the row system; the iPad's list of machines keeps it beside a picked machine.
+    var card: some View {
         HStack(spacing: MobileSpacing.medium) {
             Button(action: open) {
                 VStack(alignment: .leading, spacing: MobileSpacing.small) {
@@ -161,6 +182,60 @@ struct MachineRow: View {
         .padding(.vertical, MobileSpacing.medium)
         .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
         .background(selected ? MobileStyle.active : .clear, in: .rect(cornerRadius: MobileMetrics.cardRadius))
+    }
+}
+
+/// An account's plan under the machines: the CLI's mark in the account's color, how much of the week it used and when
+/// that resets, as a meter.
+struct MachinePlanRow: View {
+    let line: MachineLimitLine
+    /// The machine's name, for a person with more than one.
+    var machine: String?
+
+    var body: some View {
+        let title = [AgentDirectory.shared.name(line.kind), line.named ? line.name : nil, machine]
+            .compactMap { $0 }.joined(separator: " · ")
+        HStack(spacing: MobileSpacing.medium) {
+            ProviderMark(provider: line.kind, accountColor: line.color, size: 20)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: title).font(.callout).lineLimit(1)
+                switch line.content {
+                case .bars(let session, let week):
+                    if let bar = week ?? session {
+                        Text(verbatim: "\(Int((bar.used * 100).rounded()))% · \(bar.label)")
+                            .font(.footnote).foregroundStyle(MobileStyle.muted).lineLimit(1)
+                        MobileMeter(value: bar.used)
+                    }
+                case .status(let status):
+                    Text(verbatim: status).font(.footnote).foregroundStyle(MobileStyle.muted)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, PageMetrics.margin)
+        .frame(minHeight: PageMetrics.row)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A thin bar of how much is used, amber from 70% and red from 90%, as the desktop's limits color it.
+struct MobileMeter: View {
+    let value: Double
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(MobileStyle.fill)
+                Capsule().fill(color).frame(width: proxy.size.width * min(max(value, 0), 1))
+            }
+        }
+        .frame(height: 4)
+        .padding(.top, 4)
+        .accessibilityHidden(true)
+    }
+
+    private var color: Color {
+        value >= 0.9 ? MobileStyle.statusError : value >= 0.7 ? MobileStyle.statusNeedsYou : MobileStyle.text
     }
 }
 

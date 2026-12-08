@@ -27106,6 +27106,16 @@
         }
       }
     },
+    "All projects" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle projecten"
+          }
+        }
+      }
+    },
     "All routines" : {
       "localizations" : {
         "nl" : {
@@ -27462,6 +27472,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Deels gestaged"
+          }
+        }
+      }
+    },
+    "Plans" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plannen"
           }
         }
       }

@@ -38,6 +38,9 @@ struct ScheduledPage: View {
                 }
             }
         }
+        .navigationTitle(String(localized: "Routines"))
+        .navigationSubtitle(String(localized: "All projects"))
+        .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model.refresh() }
         .modifier(ScheduledWatch(runtime: runtime, model: model))
         .routineNotice($notice)

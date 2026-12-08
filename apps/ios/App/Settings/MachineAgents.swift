@@ -346,8 +346,7 @@ struct MachineAgentsPage: View {
     private func agentRow(_ agent: MachineAgentsModel.Agent) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: MobileSpacing.medium) {
-                ChatProviderMark(provider: agent.kind, size: MobileMetrics.statusGlyph)
-                    .foregroundStyle(MobileStyle.muted)
+                ProviderMark(provider: agent.kind, size: MobileMetrics.statusGlyph)
                     .frame(width: MobileMetrics.statusColumn)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {

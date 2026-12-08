@@ -475,8 +475,7 @@ struct MachineLimitRow: View {
 
     private var name: some View {
         HStack(spacing: 6) {
-            ChatProviderMark(provider: line.kind, size: markSize).foregroundStyle(MobileStyle.muted)
-            if line.named { AccountDot(color: line.color, size: 7) }
+            ProviderMark(provider: line.kind, accountColor: line.color, size: markSize)
             Text(line.name).lineLimit(1).truncationMode(.tail)
         }
     }

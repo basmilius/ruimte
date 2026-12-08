@@ -302,10 +302,9 @@ struct MachineUsagePage: View {
         ForEach(sections) { section in
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
-                    UsageProviderMark(provider: section.kind, size: 14)
-                    if section.named { AccountDot(color: section.color) }
+                    ProviderMark(provider: section.kind, accountColor: section.color, size: 14)
                     Text(section.named ? "\(Self.label(section.kind)) · \(section.name)" : Self.label(section.kind))
-                    .font(.callout.weight(.semibold))
+                        .font(.callout.weight(.semibold))
                     Spacer()
                     if let plan = section.entry?.plan {
                         Text(plan.capitalized).font(.caption).foregroundStyle(MobileStyle.muted)
