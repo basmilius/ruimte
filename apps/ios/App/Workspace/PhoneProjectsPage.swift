@@ -162,8 +162,11 @@ struct PhoneProjectsPage: View {
     }
 
     private func moment(_ entry: ProjectViewEntry) -> Date? {
-        let milliseconds = entry.waitingSince ?? entry.workingSince ?? entry.finishedAt
-        return milliseconds.map { Date(timeIntervalSince1970: $0 / 1000) }
+        if let milliseconds = entry.waitingSince ?? entry.workingSince ?? entry.finishedAt {
+            return Date(timeIntervalSince1970: milliseconds / 1000)
+        }
+        // A turn tells no client when it started, so a working row reads as now, as on the project's page.
+        return tone(entry) == .working ? .now : nil
     }
 
     @ViewBuilder private func menu(_ overview: ProjectOverviewRow) -> some View {

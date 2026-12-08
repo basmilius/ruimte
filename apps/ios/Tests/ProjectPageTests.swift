@@ -53,6 +53,29 @@ final class ProjectListLogicTests: XCTestCase {
         XCTAssertEqual(ProjectListLogic.heaviest([.idle, .running, nil, .exited]), .exited)
     }
 
+    func testAPageRowShowsAStateOnlyWhereOneHolds() {
+        let error = ProjectRowMarks(status: .error)
+        XCTAssertEqual(ProjectListLogic.tone(ProjectRowMarks(), kind: "chat"), .idle)
+        XCTAssertEqual(ProjectListLogic.tone(error, kind: "chat"), .error)
+        // A shell that ended reads as an error, which a terminal's row does not call one.
+        XCTAssertNil(ProjectListLogic.tone(error, kind: "terminal"))
+        XCTAssertEqual(ProjectListLogic.tone(ProjectRowMarks(status: .running), kind: "terminal"), .working)
+        XCTAssertEqual(ProjectListLogic.tone(ProjectRowMarks(unseen: true), kind: "canvas"), .done)
+    }
+
+    func testAPageRowsTimeIsSinceItsStateHolds() {
+        let now = Date(timeIntervalSince1970: 10_000)
+        let request = ChatInfoRequestsItem(requestId: "r", itemId: "i", kind: "approval", createdAt: 4_000_000)
+        let sources = ProjectMarkSources(
+            waits: ["chat": ChatWait(provider: "claude", requests: [request])], finishedAt: ["chat": 2_000_000])
+        let moment = { (marks: ProjectRowMarks) in
+            ProjectListLogic.moment(of: "chat", marks: marks, sources: sources, now: now)
+        }
+        XCTAssertEqual(moment(ProjectRowMarks(status: .needsYou)), Date(timeIntervalSince1970: 4_000))
+        XCTAssertEqual(moment(ProjectRowMarks(status: .running)), now)
+        XCTAssertEqual(moment(ProjectRowMarks(status: .idle)), Date(timeIntervalSince1970: 2_000))
+    }
+
     func testAChatBetweenTurnsMarksWhatItLeftRunningUnlessItWorksOrNeedsYou() throws {
         let chat = ProjectWire.item(.object(["id": .string("chat"), "kind": .string("chat")]))
         let shell = ChatActivity.Background(description: "Run the tests", startedAt: 2, shell: true)

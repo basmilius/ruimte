@@ -67,6 +67,17 @@ import UIKit
             try await Task.sleep(for: .milliseconds(1500))
             try save(window, name: name)
         }
+        // The project Ruimte, and its Git and Files as its pills open them.
+        router.searchQuery = ""
+        router.tab = .projects
+        let ruimte = try #require(projects.open.first { $0.summary.projectId == "ruimte" })
+        for (name, sheet) in [("P3", nil), ("G1", ProjectSheet.git), ("F1", ProjectSheet.files)] as [(String, ProjectSheet?)] {
+            router.path = []
+            try await Task.sleep(for: .milliseconds(800))
+            router.openProject(ruimte.workspace(design.runtime)).pendingSheet = sheet
+            try await Task.sleep(for: .milliseconds(2500))
+            try save(window, name: name)
+        }
         print("design-unanswered \(design.unanswered.sorted())")
         for (type, problem) in design.invalid { print("design-invalid \(type): \(problem)") }
     }
@@ -78,5 +89,11 @@ import UIKit
         let folder = URL(fileURLWithPath: try #require(Self.folder), isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try #require(image.pngData()).write(to: folder.appendingPathComponent("\(name).png"))
+        let fields = Self.views(in: window).compactMap { $0 as? UISearchTextField }.filter { field in
+            sequence(first: field as UIView, next: \.superview).allSatisfy { !$0.isHidden && $0.alpha > 0.01 }
+        }
+        print("design-search \(name): \(fields.map { $0.convert($0.bounds, to: window) })")
     }
+
+    private static func views(in view: UIView) -> [UIView] { [view] + view.subviews.flatMap(views) }
 }

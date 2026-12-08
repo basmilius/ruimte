@@ -143,6 +143,9 @@ final class AttentionStore {
     func blur(_ id: String) { focused[id] = max(0, focused[id, default: 0] - 1) }
     func needsYou(_ id: String) -> Bool { statuses[id] == .needsYou }
 
+    /// The sessions the machine lists whose shell has not ended.
+    var runningShells: Set<String> { Set(readings.filter { !$0.value.shellExited }.keys) }
+
     /// Folds one field of a session's reading in and writes the word that reading now derives. A session the client
     /// knows nothing about reads as idle, which is the mark the desktop draws for no status at all: none.
     func read(_ id: String, _ change: (inout SessionReading) -> Void) {

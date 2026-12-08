@@ -66,7 +66,7 @@ struct WorkspacePage: View {
                 PhoneProjectList(
                     workspace: workspace, state: listState, views: listedViews,
                     selectedID: navigation.selectedViewID, open: openView, act: act,
-                    header: workspace.isScratch ? nil : AnyView(phonePills)
+                    header: workspace.isScratch ? nil : AnyView(phonePills), page: true
                 )
                 .pageBottomBar {
                     if workspace.ready && !machineLost {
@@ -432,7 +432,7 @@ struct WorkspacePage: View {
 
     /// Once git answered, the branch with the lines that changed on it, then the machine.
     private var phoneSubtitle: String {
-        [gitLine?.branchName, gitLine?.diff, workspace.session.machine.name].compactMap { $0 }.joined(separator: " · ")
+        [workspace.session.machine.name, gitLine?.branchName].compactMap { $0 }.joined(separator: " · ")
     }
 
     private var gitLine: ProjectGitLine? {

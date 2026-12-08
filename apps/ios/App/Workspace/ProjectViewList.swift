@@ -44,6 +44,10 @@ struct ProjectMarkSources {
     var warnings: Set<String> = []
     var shared: Set<String> = []
     var snoozes: [String: Date] = [:]
+    var waits: [String: ChatWait] = [:]
+    /// Epoch milliseconds.
+    var finishedAt: [String: Double] = [:]
+    var runningShells: Set<String> = []
 }
 
 /// What a long press on a row offers, in the order the menu holds it.
@@ -58,6 +62,27 @@ enum ProjectListLogic {
     static func nodes(of view: ProjectItem) -> [ProjectItem] {
         guard view.kind == "canvas" else { return [] }
         return view.nodes.filter { ProjectKinds.runs($0.kind) }
+    }
+
+    /// The state a row of the phone's project page stands in, or nil for a row that shows the icon of its kind. A chat
+    /// always has a state; any other row only while it works, waits or ended unseen. A terminal whose shell ended
+    /// reads as an error too, which is no failure to show.
+    static func tone(_ marks: ProjectRowMarks, kind: String) -> MobileTone? {
+        let chat = kind == "chat"
+        if marks.needsYou { return .waiting }
+        if marks.working { return .working }
+        if chat && marks.status == .error { return .error }
+        if marks.unseen { return .done }
+        return chat ? .idle : nil
+    }
+
+    /// Since when a row stands as it does: waits on a person, works, or ended its turn.
+    static func moment(of id: String, marks: ProjectRowMarks, sources: ProjectMarkSources, now: Date) -> Date? {
+        if marks.needsYou, let since = sources.waits[id]?.requests.map(\.createdAt).filter({ $0 > 0 }).min() {
+            return Date(timeIntervalSince1970: since / 1000)
+        }
+        if marks.working { return now }
+        return sources.finishedAt[id].map { Date(timeIntervalSince1970: $0 / 1000) }
     }
 
     static func heaviest(_ statuses: [AgentStatus?]) -> AgentStatus? {

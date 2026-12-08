@@ -10,7 +10,11 @@ import RuimtePulsar
     private static let now = Date.now.timeIntervalSince1970 * 1000
     private static let minute = 60_000.0
 
-    static let macBook = machine(
+    static let macBook: DesignAnswers = { request, payload in
+        ruimte(request, payload) ?? macBookBase(request, payload)
+    }
+
+    private static let macBookBase = machine(
         label: "MacBook Pro",
         projects: [
             project(
@@ -75,6 +79,152 @@ import RuimtePulsar
         let views: [JSONValue]
     }
 
+    /// The changes of Ruimte as the design lists them: six in Sessions, two in Resources, the README and a new file.
+    private static let changes: [JSONValue] = {
+        let files: [(path: String, state: String, status: String, added: Double, deleted: Double)] = [
+            ("apps/ios/App/Sessions/ChatComposerPills.swift", "staged", "M", 12, 4),
+            ("apps/ios/App/Sessions/ChatComposerView.swift", "staged", "M", 3, 1),
+            ("apps/ios/App/Sessions/ChatQueueSheet.swift", "unstaged", "M", 28, 9),
+            ("apps/ios/App/Sessions/ChatModel.swift", "unstaged", "M", 6, 2),
+            ("apps/ios/App/Sessions/ChatSlashCommands.swift", "unstaged", "A", 84, 0),
+            ("apps/ios/App/Sessions/ChatDraft.swift", "unstaged", "M", 4, 4),
+            ("apps/ios/App/Resources/Localizable.strings", "unstaged", "M", 10, 2),
+            ("apps/ios/App/Resources/Info.plist", "unstaged", "M", 1, 1),
+            ("apps/ios/README.md", "unstaged", "M", 2, 1),
+            ("notes.md", "untracked", "?", 0, 0),
+        ]
+        return files.map { file -> JSONValue in
+            .object([
+                "path": .string(file.path), "state": .string(file.state),
+                "status": .string(file.status), "added": .number(file.added), "deleted": .number(file.deleted),
+                "binary": .bool(false),
+            ])
+        }
+    }()
+
+    // MARK: - The project Ruimte, opened
+
+    private static let ruimteFolder = "/Users/bas/Development/Projects/ruimte"
+
+    /// Ruimte's list as the design sections it: chats, design, canvases and terminals.
+    private static let ruimteViews: [JSONValue] = {
+        let rows: [(id: String, kind: String, name: String)] = [
+            ("chats", "subheader", "Chats"), ("composer-queue", "chat", "iOS composer queue"),
+            ("release-notes", "chat", "Release notes"), ("queue-edit-fix", "chat", "Queue edit fix"),
+            ("push-sheet-copy", "chat", "Push sheet copy"), ("design", "subheader", "Design"),
+            ("mobile-design", "design", "Mobile design"), ("sketches", "drawing", "Sketches"),
+            ("sync-diagram", "diagram", "Sync diagram"), ("canvases", "subheader", "Canvases"),
+            ("main", "canvas", "Main"), ("terminals", "subheader", "Terminals"), ("dev", "terminal", "dev"),
+            ("ios-build", "terminal", "ios build"),
+        ]
+        let notes: [JSONValue] = (1...6).map { .object(["id": .string("node-\($0)"), "kind": .string("note")]) }
+        return rows.map { row in
+            var fields: [String: JSONValue] = [
+                "id": .string(row.id), "kind": .string(row.kind), "name": .string(row.name),
+            ]
+            if row.kind == "canvas" { fields["nodes"] = .array(notes) }
+            return ProjectWire.view(.object(fields))
+        }
+    }()
+
+    /// The shell of dev still runs; the one of ios build ended.
+    private static let ruimteSessions: [JSONValue] = [("dev", false), ("ios-build", true)].map { id, exited in
+        .object([
+            "sessionId": .string(id), "cwd": .string(ruimteFolder), "pid": .number(100), "cols": .number(80),
+            "rows": .number(24), "createdAt": .number(now - 90 * minute), "attached": .number(1),
+            "exited": .bool(exited),
+        ])
+    }
+
+    /// What Ruimte answers once it is open: its views, its terminals, its changes, its history and its folders.
+    private static func ruimte(_ request: WireRequest, _ payload: JSONValue) -> JSONValue? {
+        switch request {
+        case .sessionList:
+            return .object(["sessions": .array(ruimteSessions)])
+        case .pushAttention:
+            // Queue edit fix ended its turn an hour ago and nobody read it yet.
+            return .object([
+                "entries": .array([
+                    .object([
+                        "nodeId": .string("queue-edit-fix"), "issuedAt": .number((now - 60 * minute).rounded()),
+                        "readThrough": .number(0),
+                    ])
+                ]),
+                "marksFrom": .number(0),
+            ])
+        case .projectOpen where payload.text("projectId") == "ruimte":
+            return .object([
+                "summary": project("ruimte", "Ruimte", color: "#7c3aed", icon: "rocket", branch: "main").summary,
+                "document": .object([
+                    "version": .number(3), "rev": .number(1), "shared": .array([]), "name": .string("Ruimte"),
+                    "color": .string("#7c3aed"),
+                    "views": .array(ruimteViews),
+                ]),
+                "local": .object(["activeViewId": .null, "views": .object([:])]),
+            ])
+        case .gitRepos where payload.text("folder") == ruimteFolder:
+            return .object([
+                "repos": .array([.object(["path": .string(ruimteFolder), "label": .string("ruimte"), "kind": .string("root")])]),
+                "truncated": .bool(false),
+            ])
+        case .gitStatus where payload.text("cwd") == ruimteFolder:
+            return .object([
+                "repo": .bool(true), "root": .string(ruimteFolder), "branch": .string("main"), "detached": .bool(false),
+                "upstream": .string("origin/main"), "ahead": .number(2), "behind": .number(3), "base": .null,
+                "mergeBase": .null, "truncated": .bool(false), "live": .bool(true),
+                "files": .array(changes),
+            ])
+        case .gitLog where payload.text("cwd") == ruimteFolder:
+            let commits: [(String, Double, [String])] = [
+                ("chore: bump ADE CORE to 0.71.0", 2, ["main"]), ("feat: edit a queued message where it stands", 5, []),
+                ("fix(desktop): keep the inspector out of the way", 26, []),
+            ]
+            return .object([
+                "commits": .array(
+                    commits.enumerated().map { index, commit in
+                        .object([
+                            "hash": .string(String(repeating: "\(index + 1)", count: 40)),
+                            "shortHash": .string(String(repeating: "\(index + 1)", count: 7)), "subject": .string(commit.0),
+                            "author": .string("Bas"), "at": .number((now - commit.1 * 60 * minute).rounded()),
+                            "refs": .array(commit.2.map { .string($0) }),
+                        ])
+                    }),
+                "cursor": .null,
+            ])
+        case .fsList:
+            let path = payload.text("path")
+            let listing: [(String, String)]
+            if path == ruimteFolder || path == "." || path.isEmpty {
+                listing = [
+                    ("apps", "directory"), ("docs", "directory"), ("extensions", "directory"), ("packages", "directory"),
+                    ("scripts", "directory"), ("sql-fixtures", "directory"), ("notes.md", "file"),
+                    ("package.json", "file"), ("README.md", "file"), ("tsconfig.base.json", "file"),
+                ]
+            } else if path.hasSuffix("apps/ios") {
+                listing = [
+                    ("App", "directory"), ("Packages", "directory"), ("Scripts", "directory"), ("Tests", "directory"),
+                    ("project.yml", "file"), ("README.md", "file"), ("Ruimte.xcodeproj", "directory"),
+                ]
+            } else {
+                listing = []
+            }
+            return .object([
+                "path": .string(path),
+                "entries": .array(
+                    listing.map { name, kind in
+                        .object([
+                            "name": .string(name), "path": .string("\(path)/\(name)"), "kind": .string(kind),
+                            "size": kind == "file" ? .number(1_024) : .null, "mtime": .number(now), "hidden": .bool(false),
+                            "ignored": .bool(false),
+                        ])
+                    }),
+                "truncated": .bool(false),
+            ])
+        default:
+            return nil
+        }
+    }
+
     private static func machine(
         label: String, projects: [Project], chats: [JSONValue],
         accounts: [(id: String, kind: String, label: String, color: String, plan: String)], limits: [JSONValue]
@@ -132,6 +282,8 @@ import RuimtePulsar
             case .planList: .object(["plans": .array([])])
             case .serverPing: .object(["time": .number(now)])
             case .taskList: .object(["tasks": .array([])])
+            case .gitWatch, .gitUnwatch, .fsWatch, .projectRelease: .object([:])
+            case .gitWorktreeList: .object(["worktrees": .array([])])
             case .gitStatus:
                 .object([
                     "repo": .bool(true), "root": payload["cwd"] ?? .string("/work"),
