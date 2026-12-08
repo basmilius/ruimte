@@ -21,10 +21,6 @@ struct MachineUsagePage: View {
     @State private var limitReads: UsageLimitsModel
     private var limits: UsageLimits? { limitReads.limits }
     private var accounts: ProviderAccountList? { limitReads.accounts }
-    /// Per CLI, what the machine types to log in under an account; a CLI without one has no login to offer.
-    private var loginCommands: [String: String] { limitReads.loginCommands }
-    private var silentLogins: Set<String> { limitReads.silentLogins }
-    @State private var login: UsageLogin?
     @State private var breakdown = UsageBreakdown.models
     @State private var selected: Date?
     /// One account whose usage the page shows; nil for every account together.
@@ -89,11 +85,6 @@ struct MachineUsagePage: View {
             }
         }
         .refreshable { await load() }
-        .mobileSheet(item: $login) { login in
-            AccountLoginSheet(
-                client: client, kind: login.kind, accountID: login.accountID, name: login.name,
-                silent: silentLogins.contains(login.kind))
-        }
         .task(id: "\(period.rawValue) \(account ?? "") \(ObjectIdentifier(client))") {
             let client = client
             await RemotePageLifecycle.run(
@@ -351,12 +342,6 @@ struct MachineUsagePage: View {
                         Text(verbatim: Self.cardLine(section)).font(.footnote).foregroundStyle(MobileStyle.muted)
                     }
                     Spacer()
-                    if case .signedOut = section.quiet, loginCommands[section.kind] != nil {
-                        Button(String(localized: "Log in")) {
-                            login = UsageLogin(kind: section.kind, accountID: section.id, name: section.name)
-                        }
-                        .buttonStyle(MobileCapsuleButtonStyle(size: .small))
-                    }
                 }
                 if section.quiet == nil, let entry = section.entry { UsageLimitProvenance(entry: entry) }
                 limitRows(section)
@@ -368,9 +353,7 @@ struct MachineUsagePage: View {
     @ViewBuilder private func limitRows(_ section: UsageLimitSection) -> some View {
         switch section.quiet {
         case .signedOut:
-            if loginCommands[section.kind] == nil {
-                Text("Log in on the machine to see limits.").font(.callout).foregroundStyle(MobileStyle.muted)
-            }
+            EmptyView()
         case .notRead(let message):
             Text(message ?? String(localized: "Not read yet. Its limits appear once the machine has read them."))
                 .font(.callout).foregroundStyle(MobileStyle.muted)
@@ -440,7 +423,7 @@ struct MachineUsagePage: View {
     /// Under an account's name: its provider and plan and when it was read, or that it is not logged in.
     static func cardLine(_ section: UsageLimitSection, now: Date = .now) -> String {
         if case .signedOut = section.quiet {
-            return "\(label(section.kind)) · \(String(localized: "not logged in"))"
+            return "\(label(section.kind)) · \(String(localized: "not logged in on this machine"))"
         }
         let updated = section.entry.flatMap { entry -> String? in
             guard let age = UsageLimitSection.age(entry, now: now.timeIntervalSince1970 * 1000) else { return nil }
@@ -578,14 +561,6 @@ private struct UsageMachineMenu: ViewModifier {
             content
         }
     }
-}
-
-private struct UsageLogin: Identifiable {
-    let kind: String
-    let accountID: String
-    let name: String
-
-    var id: String { accountID }
 }
 
 struct UsageLimitProvenance: View {

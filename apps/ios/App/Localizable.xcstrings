@@ -26436,6 +26436,17 @@
         }
       }
     },
+    "%@ account" : {
+      "comment" : "%@ is a CLI, such as Claude Code",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account van %@"
+          }
+        }
+      }
+    },
     "and more" : {
       "localizations" : {
         "nl" : {
@@ -27117,6 +27128,16 @@
         }
       }
     },
+    "Add, rename, sign in and remove accounts in Ruimte on the Mac." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accounts toevoegen, hernoemen, inloggen en verwijderen doe je in Ruimte op de Mac."
+          }
+        }
+      }
+    },
     "Alerts from agents" : {
       "localizations" : {
         "nl" : {
@@ -27233,6 +27254,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Automatisch · %@"
+          }
+        }
+      }
+    },
+    "Automatic picks the first account with room left." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatisch kiest het eerste account dat nog ruimte heeft."
           }
         }
       }
@@ -27657,6 +27688,16 @@
         }
       }
     },
+    "not logged in on this machine" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "niet ingelogd op deze machine"
+          }
+        }
+      }
+    },
     "Not staged" : {
       "localizations" : {
         "nl" : {
@@ -27773,6 +27814,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Opent de limieten"
+          }
+        }
+      }
+    },
+    "Order" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volgorde"
           }
         }
       }
@@ -27904,6 +27955,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Toont de views die bewegen"
+          }
+        }
+      }
+    },
+    "signed out" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "uitgelogd"
           }
         }
       }

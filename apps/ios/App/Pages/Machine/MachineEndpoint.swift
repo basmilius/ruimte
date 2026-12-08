@@ -444,12 +444,18 @@ struct MachineLimitLine: Identifiable, Equatable {
     let content: Content
     /// The plan the limits name; nil until this connection read them.
     var plan: String? = nil
+    /// `ProviderAccountState` as the account list has it; nil without one.
+    var state: String? = nil
+    var signedOut: Bool { state == "signed-out" }
 
     var id: String { "\(kind):\(accountID)" }
 
     /// The provider, and its plan once the limits named one.
     @MainActor var subtitle: String {
-        [AgentDirectory.shared.name(kind), plan?.capitalized].compactMap { $0 }.joined(separator: " · ")
+        if signedOut {
+            return "\(AgentDirectory.shared.name(kind)) · \(String(localized: "signed out"))"
+        }
+        return [AgentDirectory.shared.name(kind), plan?.capitalized].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -524,7 +530,8 @@ struct MachineLimits: Equatable {
             ? read.map(\.provider.accountID)
             : known.map(\.id) + read.map(\.provider.accountID).filter { $0 == kind && !known.map(\.id).contains($0) }
         typealias Row = (
-            id: String, name: String, color: String?, content: MachineLimitLine.Content, plan: String?
+            id: String, name: String, color: String?, content: MachineLimitLine.Content, plan: String?,
+            state: String?
         )
         let rows: [Row] = ids.compactMap { id in
             let account = known.first { $0.id == id }
@@ -534,7 +541,9 @@ struct MachineLimits: Equatable {
             guard let content = content(account: account, reading: reading, now: now) else { return nil }
             let name =
                 account?.name(provider: provider) ?? reading?.provider.account?.label ?? (id == kind ? provider : id)
-            return (id, name, account?.color ?? reading?.provider.account?.color, content, reading?.plan)
+            return (
+                id, name, account?.color ?? reading?.provider.account?.color, content, reading?.plan, account?.state
+            )
         }
         let names = rows.map(\.name)
         return rows.map { row in
@@ -542,7 +551,7 @@ struct MachineLimits: Equatable {
             let twin = names.filter { $0 == row.name }.count > 1
             return MachineLimitLine(
                 kind: kind, accountID: row.id, name: twin ? "\(row.name) (\(row.id))" : row.name,
-                named: rows.count > 1, color: row.color, content: row.content, plan: row.plan)
+                named: rows.count > 1, color: row.color, content: row.content, plan: row.plan, state: row.state)
         }
     }
 

@@ -339,11 +339,10 @@ private actor FakeAccountAPI: AccountAPI {
         XCTAssertEqual(agents[0].models.map(\.slug), ["opus"])
         XCTAssertEqual(agents[0].accounts.map(\.detail), ["Max · bas@example.com", "Not logged in"])
         XCTAssertEqual(agents[0].accounts.map(\.name), ["Claude Code", "Work"])
-        XCTAssertTrue(agents[0].accounts[1].signedOut)
-        XCTAssertEqual(agents[0].defaultAccount, "claude")
+        XCTAssertEqual(agents[0].accounts[1].state, "signed-out")
     }
 
-    @MainActor func testTheAgentsSettingsFollowTheOrderAndTagTheTopAccountThatIsOn() {
+    @MainActor func testTheAgentsSettingsFollowTheMachineOrder() {
         let providers = [ProviderWire.provider("claude").providerInfo]
         let accounts = JSONValue.object([
             "accounts": .object([
@@ -355,13 +354,5 @@ private actor FakeAccountAPI: AccountAPI {
         ])
         let agents = MachineAgentsModel.agents(providers: providers, accounts: accounts.accountsSnapshot)
         XCTAssertEqual(agents[0].accounts.map(\.id), ["off", "work", "claude"])
-        XCTAssertEqual(agents[0].defaultAccount, "work")
-        XCTAssertEqual(
-            MachineAgentsModel.reorderPayload(kind: "claude", ids: ["work", "claude"]),
-            .object(["kind": .string("claude"), "ids": .array([.string("work"), .string("claude")])]))
-        let single = MachineAgentsModel.agents(
-            providers: providers,
-            accounts: AccountsWire.snapshot(accounts: ["claude": .object(["kind": .string("claude")])]).accountsSnapshot)
-        XCTAssertNil(single[0].defaultAccount)
     }
 }

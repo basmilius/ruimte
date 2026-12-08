@@ -19,14 +19,19 @@ struct MachinePage: View {
     @State private var naming = false
     @State private var access = false
     @State private var confirming: MachineWork?
+    @State private var agents: MachineAgentsModel
 
-    private enum Destination: Hashable { case projects, files, devices, processes, usage, agents }
+    private enum Destination: Hashable {
+        case projects, files, devices, processes, usage, agents
+        case account(kind: String, id: String)
+    }
 
     init(session: SharedMachineSession, runtime: AppRuntime, settingsLink: SettingsLink? = nil) {
         self.session = session
         self.runtime = runtime
         self.settingsLink = settingsLink
         _projects = State(initialValue: MachineProjectList(session: session))
+        _agents = State(initialValue: MachineAgentsModel(client: session.rpc))
         let endpoint = session.endpoint
         _devices = State(
             initialValue: MachineDevices(client: session.rpc) { endpoint.info?.platform })
@@ -57,9 +62,9 @@ struct MachinePage: View {
                 MobileSectionHeader(title: String(localized: "Accounts")).padding(.top, MobileSpacing.large)
                 MobileRowGroup(items: accounts) { line in
                     Button {
-                        destination = .agents
+                        destination = .account(kind: line.kind, id: line.accountID)
                     } label: {
-                        PageRow(title: line.name, subtitle: line.subtitle) {
+                        PageRow(title: line.name, subtitle: line.subtitle, muted: line.signedOut) {
                             ProviderMark(provider: line.kind, accountColor: line.color, size: 20)
                         } trailing: {
                             PageChevron()
@@ -82,6 +87,8 @@ struct MachinePage: View {
             case .processes: ProcessesPage(client: session.rpc)
             case .usage: MachineUsagePage(client: session.rpc, machineName: name, machines: usageMachines)
             case .agents: MachineAgentsPage(session: session)
+            case .account(let kind, let id):
+                MachineAccountPage(session: session, model: agents, kind: kind, accountID: id)
             }
         }
         .toolbar {
