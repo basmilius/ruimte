@@ -48,11 +48,12 @@ struct RoutineAgendaList: View {
     let date: Date
     let namesMachines: Bool
     let open: (ScheduledRoute) -> Void
+    var filter: RoutineFilter?
 
     private var items: [ScheduledItem] {
         var seen = Set<String>()
         return (board.needsYou.map(\.item) + board.today + board.overnight + board.later + board.held)
-            .filter { seen.insert($0.id).inserted }
+            .filter { seen.insert($0.id).inserted && (filter?.holds($0) ?? true) }
     }
 
     var body: some View {

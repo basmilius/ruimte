@@ -11,6 +11,8 @@ struct ScheduledPage: View {
     let model: ScheduledModel
     let open: (ScheduledRoute) -> Void
     let addMachine: () -> Void
+    /// One project's routines, as its Routines pill opens them; nil for every routine.
+    var filter: RoutineFilter?
     @State private var resuming = Set<String>()
     @State private var notice: RoutineNotice?
 
@@ -28,7 +30,8 @@ struct ScheduledPage: View {
                         description: Text("Routines you set up on a machine show up here."))
                 } else {
                     RoutineAgendaList(
-                        board: board, date: timeline.date, namesMachines: runtime.machines.count > 1, open: open)
+                        board: board, date: timeline.date, namesMachines: runtime.machines.count > 1, open: open,
+                        filter: filter)
                 }
                 if board.answered, !board.outdated.isEmpty {
                     Text("Update Ruimte on \(board.outdated.formatted(.list(type: .and))) to see its routines here.")
@@ -37,7 +40,7 @@ struct ScheduledPage: View {
             }
         }
         .navigationTitle(String(localized: "Routines"))
-        .navigationSubtitle(String(localized: "All projects"))
+        .navigationSubtitle(filter?.name ?? String(localized: "All projects"))
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await model.refresh() }
         .modifier(ScheduledWatch(runtime: runtime, model: model))

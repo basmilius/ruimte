@@ -331,9 +331,6 @@ struct WorkspacePage: View {
                     Button(String(localized: "Usage"), lucideIcon: "chart-no-axes-column") {
                         navigation.showingUsage = true
                     }
-                    if let showRoutines {
-                        Button(String(localized: "Routines"), lucideIcon: "calendar-clock", action: showRoutines)
-                    }
                 }
                 if !workspace.isScratch {
                     Section {
@@ -364,6 +361,14 @@ struct WorkspacePage: View {
                 pill(gitPillTitle, icon: "git-branch", id: "project.git") { navigation.showingGit = true }
                 pill(String(localized: "Launches"), icon: "rocket", id: "project.launches") {
                     navigation.showingLaunches = true
+                }
+                if let showRoutines {
+                    pill(String(localized: "Routines"), icon: "calendar-clock", id: "project.routines") {
+                        showRoutines(
+                            RoutineFilter(
+                                machineID: workspace.session.machine.id, projectID: workspace.projectID,
+                                name: workspace.title))
+                    }
                 }
                 if OutputMachine.answers(workspace.client) {
                     pill(String(localized: "Output"), icon: "package", id: "project.output") {
@@ -627,8 +632,8 @@ private struct ProjectTool<Page: View>: ViewModifier {
 }
 
 extension EnvironmentValues {
-    /// Every routine, which the iPhone's project menu opens; nil where no page of routines stands to push.
-    @Entry var showRoutines: (() -> Void)?
+    /// The routines of a project, which its Routines pill opens; nil where no page of routines stands to push.
+    @Entry var showRoutines: ((RoutineFilter?) -> Void)?
 }
 
 struct ClosablePage<Page: View>: View {

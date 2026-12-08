@@ -73,11 +73,20 @@ final class PhoneRouterTests: XCTestCase {
         router.showRoutines()
         router.show(routine)
         router.show(run)
-        XCTAssertEqual(router.tab, .inbox)
-        XCTAssertEqual(router.path, [.routines, .scheduled(routine), .scheduled(run)])
+        XCTAssertEqual(router.tab, .routines)
+        XCTAssertEqual(router.path, [.scheduled(routine), .scheduled(run)])
 
         router.show(routine)
-        XCTAssertEqual(router.path, [.routines, .scheduled(routine)])
+        XCTAssertEqual(router.path, [.scheduled(routine)])
+    }
+
+    @MainActor func testAProjectsRoutinesGoOnTopOfThePageThatAsked() {
+        let router = PhoneRouter()
+        let filter = RoutineFilter(machineID: "mac", projectID: "app", name: "App")
+        router.tab = .projects
+        router.showRoutines(filter)
+        XCTAssertEqual(router.tab, .projects)
+        XCTAssertEqual(router.path, [.routines(filter)])
     }
 
     @MainActor func testEveryRouteReplacesWhatWasPushedSoNothingGoesDeeperThanTwoLevels() {

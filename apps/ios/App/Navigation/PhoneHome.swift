@@ -35,7 +35,7 @@ struct PhoneHome: View {
                             router.openProject(workspace, view: target.viewID)
                         },
                         openRoutine: { router.show($0) },
-                        openRoutines: router.showRoutines,
+                        openRoutines: { router.showRoutines() },
                         addMachine: addMachine
                     )
                     .background(StackBarTracking())
@@ -55,6 +55,16 @@ struct PhoneHome: View {
                     .background(StackBarTracking())
                 } label: {
                     Label(String(localized: "Projects"), lucideIcon: "folders")
+                }
+
+                Tab(value: PhoneTab.routines) {
+                    ScheduledPage(
+                        runtime: runtime, now: now, model: scheduled, open: { router.show($0) },
+                        addMachine: addMachine
+                    )
+                    .background(StackBarTracking())
+                } label: {
+                    Label(String(localized: "Routines"), lucideIcon: "calendar-clock")
                 }
 
                 Tab(value: PhoneTab.machines) {
@@ -91,7 +101,7 @@ struct PhoneHome: View {
             }
         }
         .environment(\.needsYou, needsYou)
-        .environment(\.showRoutines, router.showRoutines)
+        .environment(\.showRoutines, { router.showRoutines($0) })
         .containerBackground(MobileStyle.surface, for: .navigation)
         .modifier(
             HomeWatch(runtime: runtime, now: now, scheduled: scheduled) { [router] in
@@ -181,9 +191,10 @@ struct PhoneHome: View {
             MachineRoutePage(runtime: runtime, machineID: id, settingsLink: settingsLink)
         case .file(let target):
             ProjectFilePage(runtime: runtime, target: target) { router.openProject($0, view: $1) }.id(target)
-        case .routines:
+        case .routines(let filter):
             ScheduledPage(
-                runtime: runtime, now: now, model: scheduled, open: { router.show($0) }, addMachine: addMachine)
+                runtime: runtime, now: now, model: scheduled, open: { router.show($0) }, addMachine: addMachine,
+                filter: filter)
         case .scheduled(let route):
             ScheduledDestination(runtime: runtime, model: scheduled, route: route, open: { router.show($0) })
         }

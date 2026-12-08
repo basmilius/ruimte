@@ -1,17 +1,29 @@
 import Foundation
 import Observation
 
-/// Three tabs and Search in a circle of its own. Routines have no tab; they come up in the Inbox and open from there.
+/// Inbox, Projects, Routines and Machines, and Search in a circle of its own.
 enum PhoneTab: Hashable {
-    case inbox, projects, machines, search
+    case inbox, projects, routines, machines, search
 
     var title: String {
         switch self {
         case .inbox: String(localized: "Inbox")
         case .projects: String(localized: "Projects")
+        case .routines: String(localized: "Routines")
         case .machines: String(localized: "Machines")
         case .search: String(localized: "Search")
         }
+    }
+}
+
+/// The routines of one project, as its Routines pill opens them.
+struct RoutineFilter: Hashable {
+    let machineID: String
+    let projectID: String
+    let name: String
+
+    func holds(_ item: ScheduledItem) -> Bool {
+        item.machineID == machineID && item.entry.projectId == projectID
     }
 }
 
@@ -24,8 +36,8 @@ enum PhoneRoute: Hashable {
     case recentProjects
     case machine(String)
     case file(ProjectFileTarget)
-    /// Every routine of every machine, by week or as a list.
-    case routines
+    /// The routines of one project.
+    case routines(RoutineFilter)
     /// A routine or one of its runs.
     case scheduled(ScheduledRoute)
 }
@@ -89,8 +101,14 @@ final class PhoneRouter {
         path = notification.opensMachine ? [] : [.notification(notification)]
     }
 
-    func showRoutines() {
-        path.append(.routines)
+    /// Every routine on its tab, or one project's on top of the page that asked.
+    func showRoutines(_ filter: RoutineFilter? = nil) {
+        guard let filter else {
+            tab = .routines
+            path = []
+            return
+        }
+        path.append(.routines(filter))
     }
 
     func showRecentProjects() {
