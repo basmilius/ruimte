@@ -25,22 +25,30 @@ The app follows the desktop wherever a phone can. These are the deliberate diffe
 
 ## Navigation on an iPhone
 
-Five tabs (Now, Projects, Routines, Machines, Search) are the root of one stack (`PhoneHome`, `PhoneRouter`). Settings is a sheet from the avatar.
+Three tabs (Inbox, Projects, Machines) and Search in the search role are the root of one stack (`PhoneHome`, `PhoneRouter`). Every other page is pushed and covers the tab bar. Settings is a sheet from the avatar on each tab.
 
-Now reads each machine's open projects with `project.sidebar`, again on `project.changed`, `project.summary`, `project.listChanged` (`project.watch`) and `session.list-changed`, and every 15 seconds while it shows on a machine from before `project.watch`. `NowBoard` groups them into Needs you, Working, Finished and Coming up. A needs-you card answers the chat's oldest request in place; `request-not-found` counts as answered.
+Every pushed page carries the same amber button while something waits elsewhere (`NeedsYouToolbarItem`). It opens Needs you, where a person answers without leaving the page; it closes once the last request is answered. A notification about a request lands where the person was, with Needs you over it.
 
-Routines (`ScheduledPage`, `ScheduledBoard`) lists every machine's routines with `routine.list`, again on `routine.changed` (`routine.watch`, renewed after every reconnect). Making, changing and approving a routine happen on the machine.
+Pages share one row system (`PageRows.swift`): a compact row of 44 points, a standard row of 60 with a second line, a margin of 20, and a card only for something a person answers. What floats is Liquid Glass (`pageBottomBar`).
+
+The Inbox reads each machine's open projects with `project.sidebar`, again on `project.changed`, `project.summary`, `project.listChanged` (`project.watch`) and `session.list-changed`, and every 15 seconds while it shows on a machine from before `project.watch`. `NowBoard` groups them into Needs you, Working, Finished, Coming up and Snoozed. A needs-you card answers the chat's oldest request in place; `request-not-found` counts as answered.
+
+Routines have no tab. The next ones stand under Coming up, and All routines opens `ScheduledPage`, which lists every machine's routines with `routine.list`, again on `routine.changed` (`routine.watch`, renewed after every reconnect). Making, changing and approving a routine happen on the machine.
+
+Projects lists each machine's open projects. A project unfolds into the views that move, so an active chat is one tap away; All views opens the project. A project's page has pills for Files, Git, Launches and Output, and ⋯ for Processes, Usage, Routines and Project settings, all pushed. Files and Git show one folder per page, folders first, with a path back to every folder above (`FilesTrail`); a chain of folders with one child each is one row in Git.
+
+File icons are the desktop's: Seti's glyphs, mapping and hues from `@adecore/ui`, written to `FileIconSet.swift` by `Scripts/generate-file-icons.ts` and held to the desktop's `fileIconFor` by `Tests/Fixtures/file-icons.json`. A provider's mark always wears its account's color (`ProviderMark`).
 
 A snooze set offline waits on the phone, across restarts, and goes out once the link is back unless it ran out.
 
 ## The iPad
 
-The iPad keeps the iPhone's pages without tabs (`PadHome`, `PadRouter`): a sidebar with Now, Routines, Machines and the open projects, and Search on ⌘K. Files, Git and sub-agents open in an inspector with its own stack (`PadInspectorPane`).
+The iPad keeps the iPhone's pages without tabs (`PadHome`, `PadRouter`): a sidebar with Inbox, Machines and the open projects, and Search on ⌘K. Files, Git and sub-agents open in an inspector with its own stack (`PadInspectorPane`). Needs you is a popover under the amber button.
 
 ## Views
 
 - Terminal keys follow the cursor mode the program asked for (`TerminalKeys`).
-- A canvas only pans and zooms on a phone. Its move and resize locks are this phone's, in the project's local state.
+- On a canvas a tap selects a node and a double tap opens it. Dragging the selected node's head moves it, a grip outside a corner resizes it, and a glass bar above it opens, links, groups and colors it. A drag that starts anywhere else pans. The move and resize locks are this phone's, in the project's local state.
 - A drawing lets only the Pencil draw once a Pencil touched the page, or with Only Draw with Apple Pencil on. Tool options are per phone.
 - Change with an agent on a diagram sends the question to a chat with `chat.send`, naming the `view_diagram` tool and the file (`DiagramAgentPrompt`).
 - A device view reads `device.list` again on `device.changed` (`device.watch`); on a machine from before it, it polls every two seconds while it waits and every five while it shows. A booted simulator streams `device.frame` events in JPEG. A phone or Android emulator streams video, which the machine refuses for this format, so the page says it shows on the computer only.
@@ -165,6 +173,8 @@ The web authentication callback is exactly `ruimte://pulsar/callback`, checked w
 - CryptoKit's ed25519 signatures differ per call, so fixtures compare message bytes and verify signatures.
 
 ## Notifications and Live Activities
+
+A push sounds as the desktop's packs do: the nine generated packs ship in the app (`App/Resources/Sounds`, copied by `Scripts/generate-sounds.ts`), and the notification extension plays the pack of the node's project, else this phone's, with the motif of the event (`NotificationSounds`). The app records which project each node stands in, since a push names only its node. A pack of a person's own keeps its files in the app group's `Library/Sounds` and stays on this phone.
 
 Notifications are opt-in. The phone picks the kinds (needs you, turn finished, process misbehaves) and per project All, Needs you only or Off (`NotificationPreferences`), and hands them to every machine with `push.subscribe`. Quiet hours (days, a start and an end on this phone's clock) ride along as `quietHours` while they are on; a machine that answers `push.preferences` without them needs an update, and the page says so. The daemon decides what to send (`apps/server/README.md#push-notifications`); the address book relays (`apps/pulsar-worker/APNS.md`).
 
