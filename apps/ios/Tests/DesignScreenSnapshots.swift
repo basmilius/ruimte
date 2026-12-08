@@ -7,9 +7,9 @@ import UIKit
 
 @testable import Ruimte
 
-/// Renders the iPhone's home per tab, Search with and without text among them, to PNG files to hold beside the
-/// design. Runs only when `RUIMTE_DESIGN_SNAPSHOTS` names a folder (`TEST_RUNNER_RUIMTE_DESIGN_SNAPSHOTS` through
-/// `xcodebuild`), since it waits on layout. Its machines never connect, so they stand offline.
+/// Renders the iPhone's home per tab against machines that answer from the design's sample data (`DesignMachines`),
+/// to PNG files to hold beside the design. Runs only when `RUIMTE_DESIGN_SNAPSHOTS` names a folder
+/// (`TEST_RUNNER_RUIMTE_DESIGN_SNAPSHOTS` through `xcodebuild`), since it waits on layout.
 @Suite(.serialized) @MainActor struct DesignScreenSnapshots {
     private nonisolated static let folder = ProcessInfo.processInfo.environment["RUIMTE_DESIGN_SNAPSHOTS"]
 
@@ -17,25 +17,25 @@ import UIKit
         let domain = "DesignScreenSnapshots.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: domain))
         defer { defaults.removePersistentDomain(forName: domain) }
-        let mac = machine("mac", name: "MacBook Pro")
-        let studio = machine("studio", name: "Studio")
-        for (machine, names) in [(mac, ["Ruimte", "ADE CORE", "site"]), (studio, ["mix-renders"])] {
-            let summaries = names.enumerated().map { index, name in
+        let design = DesignMachines(
+            order: ["MacBook Pro", "Mac mini"],
+            answers: ["MacBook Pro": DesignSample.macBook, "Mac mini": DesignSample.macMini],
+            offline: ["Studio", "Old MacBook Air"])
+        defer { design.shutdown() }
+        for machine in design.machines {
+            guard let known = DesignSample.offlineProjects[machine.name] else { continue }
+            let summaries = known.map { id, name in
                 JSONValue.object([
-                    "projectId": .string(name.lowercased()), "name": .string(name),
-                    "folder": .string("/work/\(name)"), "lastOpenedAt": .number(Double(100 - index)),
-                    "closedAt": .null, "available": .bool(true),
+                    "projectId": .string(id), "name": .string(name), "color": .string("#6f6f78"),
+                    "folder": .string("/work/\(id)"), "lastOpenedAt": .number(1), "closedAt": .null,
+                    "available": .bool(true),
                 ])
             }
             defaults.set(try JSONValue.array(summaries).encoded(), forKey: "ruimte.ios.projects.\(machine.id)")
             defaults.set(machine.publicKey, forKey: "ruimte.ios.projects.\(machine.id).publicKey")
         }
-        let connections = MachineConnections(monitorPaths: false)
-        defer { connections.shutdown() }
-        let runtime = AppRuntime(connections: connections)
-        runtime.machines = [mac, studio]
         let projects = UnifiedProjects(defaults: defaults)
-        projects.reconcile(machines: [mac, studio], connect: nil)
+        let now = NowModel()
         let router = PhoneRouter()
 
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -44,29 +44,32 @@ import UIKit
         window.overrideUserInterfaceStyle = .dark
         window.rootViewController = UIHostingController(
             rootView: PhoneHome(
-                runtime: runtime, projects: projects, now: NowModel(), router: router, showSettings: {},
+                runtime: design.runtime, projects: projects, now: now, router: router, showSettings: {},
                 addMachine: {}))
         window.isHidden = false
         defer { window.isHidden = true }
-        try await Task.sleep(for: .milliseconds(800))
+        projects.reconcile(runtime: design.runtime)
+        now.reconcile(runtime: design.runtime)
+        // Until both machines answered what the Inbox and Projects show, or ten seconds passed.
+        for _ in 0..<50 where now.board.needsYou.count < 2 || projects.open.count < 5 {
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        print("design-loaded needs-you \(now.board.needsYou.map(\.title)), open \(projects.open.map(\.summary.name))")
+        try await Task.sleep(for: .milliseconds(1000))
 
         let shots: [(String, PhoneTab, String)] = [
-            ("I1-inbox", .inbox, ""), ("P1-projects", .projects, ""), ("R-routines", .routines, ""),
-            ("M1-machines", .machines, ""), ("Z1-search", .search, ""), ("Z2-search-relea", .search, "relea"),
+            ("I1", .inbox, ""), ("P1", .projects, ""), ("I7", .routines, ""), ("M1", .machines, ""),
+            ("Z1", .search, ""), ("Z2", .search, "relea"),
         ]
         for (name, tab, query) in shots {
             router.tab = tab
             router.searchQuery = query
-            try await Task.sleep(for: .milliseconds(1200))
-            let fields = allViews(window).compactMap { $0 as? UISearchTextField }.filter {
-                $0.window != nil && !$0.isHidden
-            }
-            print("design-snapshot \(name): search fields \(fields.map { $0.convert($0.bounds, to: window) })")
+            try await Task.sleep(for: .milliseconds(1500))
             try save(window, name: name)
         }
+        print("design-unanswered \(design.unanswered.sorted())")
+        for (type, problem) in design.invalid { print("design-invalid \(type): \(problem)") }
     }
-
-    private func allViews(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(allViews) }
 
     private func save(_ window: UIWindow, name: String) throws {
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
@@ -75,11 +78,5 @@ import UIKit
         let folder = URL(fileURLWithPath: try #require(Self.folder), isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try #require(image.pngData()).write(to: folder.appendingPathComponent("\(name).png"))
-    }
-
-    private func machine(_ id: String, name: String) -> Machine {
-        Machine(
-            id: "design-\(id)-\(UUID().uuidString)", name: name, icon: nil, publicKey: DeviceKey().publicKey,
-            brokerUrl: nil, lastSeenAt: Int64(Date.now.addingTimeInterval(-3_600).timeIntervalSince1970 * 1000))
     }
 }
