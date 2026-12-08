@@ -336,8 +336,15 @@ struct NewChatAgentPage: View {
     }
 
     private func subtitle(_ provider: String, _ entry: ProviderAccountEntry, _ catalog: NewChatModel) -> String {
-        let plan = ProviderAccountList.limitsEntry(catalog.limits, account: entry.id)?.plan?.capitalized
-        return [provider, plan].compactMap { $0 }.joined(separator: " · ")
+        let limits = ProviderAccountList.limitsEntry(catalog.limits, account: entry.id)
+        // The week of the whole account; a week of one model ("Weekly · Opus") says less about what is left.
+        let week = limits?.windows.first { $0.kind == .weekly && !$0.label.contains(" · ") }.map { window in
+            let reset = window.resetsAt.map { Double($0) / 1000 <= Date.now.timeIntervalSince1970 } ?? false
+            return String(
+                localized: "\(Int(((reset ? 0 : window.used) * 100).rounded()))% this week",
+                comment: "How much of its weekly limit an account used")
+        }
+        return [provider, limits?.plan?.capitalized, week].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func choice(

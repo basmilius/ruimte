@@ -443,8 +443,15 @@ struct MachineLimitLine: Identifiable, Equatable {
     let named: Bool
     let color: String?
     let content: Content
+    /// The plan the limits name; nil until this connection read them.
+    var plan: String? = nil
 
     var id: String { "\(kind):\(accountID)" }
+
+    /// The provider, and its plan once the limits named one.
+    @MainActor var subtitle: String {
+        [AgentDirectory.shared.name(kind), plan?.capitalized].compactMap { $0 }.joined(separator: " · ")
+    }
 }
 
 /// The rows of a machine's card, and whether the machine could not say which accounts it has, in which case the
@@ -469,7 +476,8 @@ struct MachineLimits: Equatable {
     @MainActor static func of(limits: UsageLimits, accounts: UsageAccounts, now: Date = .now) -> MachineLimits {
         let readings = zip(UsageWidgetRecorder.providers(limits), limits.providers).map { provider, entry in
             Reading(
-                provider: provider, checkedAt: Double(entry.checkedAt), unavailable: entry.unavailable?.reason.rawValue)
+                provider: provider, checkedAt: Double(entry.checkedAt), unavailable: entry.unavailable?.reason.rawValue,
+                plan: entry.plan)
         }
         return of(readings, accounts: accounts, now: now)
     }
@@ -479,7 +487,9 @@ struct MachineLimits: Equatable {
     @MainActor static func of(
         providers: [UsageWidgetSnapshot.Provider], accounts: UsageAccounts, now: Date = .now
     ) -> MachineLimits {
-        of(providers.map { Reading(provider: $0, checkedAt: nil, unavailable: nil) }, accounts: accounts, now: now)
+        of(
+            providers.map { Reading(provider: $0, checkedAt: nil, unavailable: nil, plan: nil) }, accounts: accounts,
+            now: now)
     }
 
     private struct Reading {
@@ -487,6 +497,7 @@ struct MachineLimits: Equatable {
         /// When the machine read it; nil for a snapshot, which keeps only what it read.
         let checkedAt: Double?
         let unavailable: String?
+        let plan: String?
     }
 
     @MainActor private static func of(_ readings: [Reading], accounts: UsageAccounts, now: Date) -> MachineLimits {
@@ -513,7 +524,9 @@ struct MachineLimits: Equatable {
             list == nil
             ? read.map(\.provider.accountID)
             : known.map(\.id) + read.map(\.provider.accountID).filter { $0 == kind && !known.map(\.id).contains($0) }
-        typealias Row = (id: String, name: String, color: String?, content: MachineLimitLine.Content)
+        typealias Row = (
+            id: String, name: String, color: String?, content: MachineLimitLine.Content, plan: String?
+        )
         let rows: [Row] = ids.compactMap { id in
             let account = known.first { $0.id == id }
             let reading = read.first { $0.provider.accountID == id }
@@ -522,7 +535,7 @@ struct MachineLimits: Equatable {
             guard let content = content(account: account, reading: reading, now: now) else { return nil }
             let name =
                 account?.name(provider: provider) ?? reading?.provider.account?.label ?? (id == kind ? provider : id)
-            return (id, name, account?.color ?? reading?.provider.account?.color, content)
+            return (id, name, account?.color ?? reading?.provider.account?.color, content, reading?.plan)
         }
         let names = rows.map(\.name)
         return rows.map { row in
@@ -530,7 +543,7 @@ struct MachineLimits: Equatable {
             let twin = names.filter { $0 == row.name }.count > 1
             return MachineLimitLine(
                 kind: kind, accountID: row.id, name: twin ? "\(row.name) (\(row.id))" : row.name,
-                named: rows.count > 1, color: row.color, content: row.content)
+                named: rows.count > 1, color: row.color, content: row.content, plan: row.plan)
         }
     }
 

@@ -27106,6 +27106,17 @@
         }
       }
     },
+    "%lld%% this week" : {
+      "comment" : "How much of its weekly limit an account used",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld%% deze week"
+          }
+        }
+      }
+    },
     "Alerts from agents" : {
       "localizations" : {
         "nl" : {

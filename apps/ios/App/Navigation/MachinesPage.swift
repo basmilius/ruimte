@@ -200,7 +200,7 @@ struct MachinePlanRow: View {
             VStack(alignment: .leading, spacing: 6) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(verbatim: title).font(.callout).lineLimit(1)
-                    Text(verbatim: AgentDirectory.shared.name(line.kind)).font(.footnote)
+                    Text(verbatim: line.subtitle).font(.footnote)
                         .foregroundStyle(MobileStyle.muted)
                 }
                 switch line.content {

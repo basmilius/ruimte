@@ -462,7 +462,9 @@ final class MachinePageTests: XCTestCase {
             accounts: .unknown, now: now)
         XCTAssertEqual(
             card.lines.first?.content,
-            .bars(session: .init(label: "Session", used: 0), week: .init(label: "Weekly", used: 0.5)))
+            .bars(
+                session: .init(label: "Session", used: 0),
+                week: .init(label: "Weekly", used: 0.5, resetsAt: Date(timeIntervalSince1970: 2_000))))
     }
 
     @MainActor func testWhichAccountsShowIsDecidedBeforeTheirStateStandsInForOldNumbers() {

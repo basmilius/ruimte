@@ -59,7 +59,7 @@ struct MachinePage: View {
                     Button {
                         destination = .agents
                     } label: {
-                        PageRow(title: line.name, subtitle: AgentDirectory.shared.name(line.kind)) {
+                        PageRow(title: line.name, subtitle: line.subtitle) {
                             ProviderMark(provider: line.kind, accountColor: line.color, size: 20)
                         } trailing: {
                             PageChevron()
