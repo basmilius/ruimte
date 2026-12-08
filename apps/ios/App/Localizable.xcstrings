@@ -27086,6 +27086,16 @@
         }
       }
     },
+    "%lld of %lld staged" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld van %lld gestaged"
+          }
+        }
+      }
+    },
     "All %lld views" : {
       "localizations" : {
         "nl" : {
@@ -27162,6 +27172,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dit project sluiten?"
+          }
+        }
+      }
+    },
+    "Conflicts" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conflicten"
           }
         }
       }
@@ -27296,6 +27316,26 @@
         }
       }
     },
+    "Discard changes…" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wijzigingen weggooien…"
+          }
+        }
+      }
+    },
+    "Discard the changes to this file?" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De wijzigingen in dit bestand weggooien?"
+          }
+        }
+      }
+    },
     "Filter files" : {
       "localizations" : {
         "nl" : {
@@ -27366,6 +27406,26 @@
         }
       }
     },
+    "Not staged" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niet gestaged"
+          }
+        }
+      }
+    },
+    "Nothing changed here anymore." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier is niets meer gewijzigd."
+          }
+        }
+      }
+    },
     "Open a project" : {
       "localizations" : {
         "nl" : {
@@ -27382,6 +27442,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Openen als project"
+          }
+        }
+      }
+    },
+    "Open changes" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wijzigingen openen"
+          }
+        }
+      }
+    },
+    "Partly staged" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deels gestaged"
           }
         }
       }
@@ -27426,12 +27506,72 @@
         }
       }
     },
+    "Stages it" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Staget het"
+          }
+        }
+      }
+    },
+    "Summary, then a blank line and the details" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Samenvatting, dan een witregel en de details"
+          }
+        }
+      }
+    },
+    "Unstages it" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haalt het uit de stage"
+          }
+        }
+      }
+    },
+    "Unversioned files" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niet-geversioneerde bestanden"
+          }
+        }
+      }
+    },
     "Working elsewhere" : {
       "localizations" : {
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Werkt elders"
+          }
+        }
+      }
+    },
+    "Write the message with %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Het bericht laten schrijven door %@"
+          }
+        }
+      }
+    },
+    "Writing" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schrijven"
           }
         }
       }

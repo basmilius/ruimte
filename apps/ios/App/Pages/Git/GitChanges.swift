@@ -13,6 +13,11 @@ struct GitChangesList: View {
     let onDiff: (GitDiffTarget) -> Void
     let onConflict: (GitConflictTarget) -> Void
     let onCommit: () -> Void
+    var commit: GitCommitModel?
+    /// Opens a folder of the changes, of the untracked files when the flag says so.
+    var onFolder: ((String, Bool) -> Void)?
+    var header: AnyView?
+    var footer: AnyView?
     @State private var discard: GitConfirmation?
     @State private var confirmAbort = false
 
@@ -24,10 +29,12 @@ struct GitChangesList: View {
     }
 
     var body: some View {
-        MobileList {
+        PageList {
+            if let header { header }
             if let problem = repositories.problem {
                 VStack(alignment: .leading, spacing: 12) {
-                    Label(problem, lucideIcon: "triangle-alert").foregroundStyle(MobileStyle.statusError).textSelection(.enabled)
+                    Label(problem, lucideIcon: "triangle-alert").foregroundStyle(MobileStyle.statusError).textSelection(
+                        .enabled)
                     Button("Try again") { Task { await repositories.reload(client: client, folder: folder) } }
                 }.padding(.vertical, 8)
             }
@@ -50,6 +57,7 @@ struct GitChangesList: View {
                 }
                 changes
             }
+            if let footer { footer }
         }
         .refreshable { await repositories.reload(client: client, folder: folder) }
         .safeAreaInset(edge: .bottom, spacing: 0) { bar }
@@ -84,6 +92,8 @@ struct GitChangesList: View {
                 GitAbortConfirmation(operation: operation, isPresented: $confirmAbort) {
                     Task { await finish(halted, "abort") }
                 })
+        } else if !checkouts.isEmpty, let commit {
+            GitCommitDock(client: client, model: commit, note: $note, more: onCommit)
         } else if !checkouts.isEmpty {
             GitBottomBar {
                 GitBarButton(title: GitPanel.commitTitle(checkouts), action: onCommit)
@@ -110,8 +120,49 @@ struct GitChangesList: View {
 
     @ViewBuilder private var changes: some View {
         if repositories.changeCount == 0 {
-            ContentUnavailableView(String(localized: "Working tree clean"), lucideIcon: "circle-check")
+            PageRow(title: String(localized: "Working tree clean")) {
+                PageGlyph(icon: "circle-check", color: MobileStyle.statusIdle)
+            }
         }
+        if let onFolder {
+            folders(onFolder)
+        } else {
+            groups
+        }
+        if checkouts.contains(where: { $0.status?.truncated == true }) || repositories.truncated {
+            PageNote(text: String(localized: "Some of what changed was left out of this list."))
+        }
+    }
+
+    /// The changes as the desktop's panel shows them: Conflicts, Changes and Unversioned files, each a folder at a
+    /// time with a box per row.
+    @ViewBuilder private func folders(_ open: @escaping (String, Bool) -> Void) -> some View {
+        let conflicted = checkouts.flatMap { checkout in checkout.files(state: "conflicted").map { (checkout, $0) } }
+        if !conflicted.isEmpty {
+            PageSection(String(localized: "Conflicts"), value: conflicted.count.formatted())
+            ForEach(conflicted, id: \.1.path) { checkout, file in
+                fileRow(checkout: checkout, file: file, group: "conflicted")
+            }
+        }
+        let tracked = GitChangeTree.entries(checkouts, named: repositories.named, untracked: false)
+        if !tracked.isEmpty {
+            PageSection(String(localized: "Changes"), value: String(localized: "\(tracked.count) files"))
+            GitChangeRows(
+                client: client, repositories: repositories, entries: tracked, prefix: "", onDiff: onDiff,
+                onDiscard: { discard = .discard(cwd: $0.checkout.path, path: $0.path) },
+                openFolder: { open($0, false) })
+        }
+        let untracked = GitChangeTree.entries(checkouts, named: repositories.named, untracked: true)
+        if !untracked.isEmpty {
+            PageSection(String(localized: "Unversioned files"), value: untracked.count.formatted())
+            GitChangeRows(
+                client: client, repositories: repositories, entries: untracked, prefix: "", onDiff: onDiff,
+                onDiscard: { discard = .discard(cwd: $0.checkout.path, path: $0.path) },
+                openFolder: { open($0, true) })
+        }
+    }
+
+    @ViewBuilder private var groups: some View {
         ForEach(gitFileGroups, id: \.self) { group in
             let sections = checkouts.map { ($0, $0.files(state: group)) }.filter { !$0.1.isEmpty }
             if !sections.isEmpty {
@@ -139,9 +190,6 @@ struct GitChangesList: View {
                     }
                 }
             }
-        }
-        if checkouts.contains(where: { $0.status?.truncated == true }) || repositories.truncated {
-            Text("Some of what changed was left out of this list.").font(.caption).foregroundStyle(MobileStyle.muted)
         }
     }
 

@@ -33,6 +33,9 @@ struct GitPage: View {
     @State private var conflictFile: GitConflictTarget?
     @State private var note: String?
     @State private var detent = PresentationDetent.large
+    @State private var changeFolder: GitFolderTarget?
+    @State private var showBranches = false
+    @State private var discarding: GitChangeEntry?
 
     init(client: any MachineRequesting, folder: String, workspace: MobileWorkspace? = nil) {
         self.client = client
@@ -45,44 +48,41 @@ struct GitPage: View {
     private var checkouts: [GitCheckout] { repositories.checkouts }
 
     var body: some View {
-        Group {
-            switch segment {
-            case .changes:
-                GitChangesList(
-                    client: client, repositories: repositories, folder: current, note: $note,
-                    onDiff: { diff = $0 }, onConflict: { conflictFile = $0 }, onCommit: openCommit)
-            case .history:
-                MobileList {
-                    GitHistoryRows(
-                        client: client, history: history, named: repositories.named,
-                        reload: { Task { await history.load(client: client, sources: checkouts) } },
-                        onOpen: { diff = $0 })
-                }
-                .task(id: checkouts.map(\.path)) { await history.load(client: client, sources: checkouts) }
-                .refreshable { await history.load(client: client, sources: checkouts) }
-            case .branches:
+        GitChangesList(
+            client: client, repositories: repositories, folder: current, note: $note,
+            onDiff: { diff = $0 }, onConflict: { conflictFile = $0 }, onCommit: openCommit,
+            commit: commitModel?.repositories === repositories ? commitModel : nil,
+            onFolder: { key, untracked in changeFolder = GitFolderTarget(key: key, untracked: untracked) },
+            header: AnyView(headerRow), footer: AnyView(historyRows)
+        )
+        .task(id: ObjectIdentifier(repositories)) {
+            if commitModel?.repositories !== repositories { commitModel = GitCommitModel(repositories: repositories) }
+        }
+        .task(id: checkouts.map(\.path)) { await history.load(client: client, sources: checkouts) }
+        .navigationTitle("Git")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $changeFolder) { target in
+            GitChangeFolderPage(
+                client: client, repositories: repositories, untracked: target.untracked, prefix: target.key,
+                onDiff: { diff = $0 },
+                onDiscard: { discarding = $0 },
+                jump: { key in changeFolder = key.map { GitFolderTarget(key: $0, untracked: target.untracked) } }
+            )
+            .toolbar { NeedsYouToolbarItem() }
+        }
+        .navigationDestination(isPresented: $showBranches) {
+            Group {
                 if let first = checkouts.first {
                     GitBranchesSegment(
                         client: client, repositories: repositories, path: first.path,
                         workspace: root == nil ? workspace : nil, onDiff: { diff = $0 }
                     )
                     .id(current)
-                } else {
-                    MobileLoadingRow(String(localized: "Loading")).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
+            .navigationTitle(String(localized: "Branches"))
+            .toolbar { NeedsYouToolbarItem() }
         }
-        .safeAreaInset(edge: .top, spacing: 0) {
-            Picker("Show", selection: $segment) {
-                ForEach(GitSegment.allCases) { segment in
-                    Text(segment.title).tag(segment)
-                }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 20).padding(.vertical, 8)
-        }
-        .navigationTitle("Git")
-        .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $diff) { target in
             GitDiffPage(client: client, target: target)
         }
@@ -103,8 +103,23 @@ struct GitPage: View {
             GitRepositoryPage(client: client, repositories: repositories, path: path, workspace: workspace)
         }
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) { pill }
             ToolbarItem(placement: .topBarTrailing) { moreMenu }
+        }
+        .alert(
+            String(localized: "Discard the changes to this file?"), isPresented: $discarding.isPresent(),
+            presenting: discarding
+        ) { entry in
+            Button(String(localized: "Discard"), role: .destructive) {
+                Task {
+                    let stash = await repositories.discard(client: client, cwd: entry.checkout.path, path: entry.path)
+                    note = stash.map {
+                        String(localized: "Discarded \(entry.path). Restore it with git stash pop \($0).")
+                    }
+                }
+            }
+            Button(String(localized: "Cancel"), role: .cancel) {}
+        } message: { entry in
+            Text(verbatim: entry.path)
         }
         .task(id: current) {
             await repositories.run(client: client, folder: current)
@@ -142,7 +157,7 @@ struct GitPage: View {
             if repositories.named {
                 Button(String(localized: "Repositories"), lucideIcon: "folder-git-2") { showRepositories = true }
             } else if !checkouts.isEmpty {
-                Button(String(localized: "Switch branch"), lucideIcon: "git-branch") { segment = .branches }
+                Button(String(localized: "Switch branch"), lucideIcon: "git-branch") { showBranches = true }
             }
         } label: {
             HStack(spacing: 6) {
@@ -184,12 +199,56 @@ struct GitPage: View {
                 Button(String(localized: "Sync"), lucideIcon: "refresh-cw") { act(only, "sync") }
                 Button(String(localized: "Fetch"), lucideIcon: "cloud-download") { act(only, "fetch") }
                 Divider()
+                Button(String(localized: "Branches"), lucideIcon: "git-branch") { showBranches = true }
                 Button(String(localized: "Repository"), lucideIcon: "folder-git-2") { repositoryPage = only.path }
+            }
+            Divider()
+            Button(String(localized: "Refresh"), lucideIcon: "rotate-cw") {
+                Task { await repositories.reload(client: client, folder: current) }
             }
         } label: {
             Label(String(localized: "More git actions"), lucideIcon: "ellipsis")
         }
         .disabled(repositories.busy || checkouts.isEmpty)
+    }
+
+    /// The branch chip and the push beside it, the first row of the page.
+    private var headerRow: some View {
+        HStack(spacing: MobileSpacing.small) {
+            pill
+                .buttonStyle(MobileCapsuleButtonStyle())
+            Spacer(minLength: 0)
+            if let only = checkouts.first, !repositories.named, only.ahead > 0 || GitPanel.pushKind(only) != "push" {
+                Button {
+                    act(only, GitPanel.pushKind(only))
+                } label: {
+                    Label(only.ahead > 0 ? "\(only.ahead)" : GitPanel.pushLabel(only), lucideIcon: "arrow-up")
+                }
+                .buttonStyle(MobileCapsuleButtonStyle())
+                .disabled(repositories.busy)
+            } else if repositories.named, repositories.ahead > 0 {
+                Button {
+                    Task { await repositories.pushAll(client: client) }
+                } label: {
+                    Label("\(repositories.ahead)", lucideIcon: "arrow-up")
+                }
+                .buttonStyle(MobileCapsuleButtonStyle())
+                .disabled(repositories.busy)
+            }
+        }
+        .padding(.horizontal, MobileSpacing.large)
+        .padding(.vertical, MobileSpacing.xSmall)
+    }
+
+    /// The commits of every repository under the changes, a day at a time.
+    @ViewBuilder private var historyRows: some View {
+        if !checkouts.isEmpty {
+            PageSection(String(localized: "History"))
+            GitHistoryRows(
+                client: client, history: history, named: repositories.named,
+                reload: { Task { await history.load(client: client, sources: checkouts) } },
+                onOpen: { diff = $0 })
+        }
     }
 
     private func act(_ checkout: GitCheckout, _ kind: String) {
@@ -210,6 +269,12 @@ struct GitPage: View {
         commitModel = nil
         note = nil
     }
+}
+
+/// A folder of the changes the page shows on top of itself.
+struct GitFolderTarget: Hashable {
+    let key: String
+    let untracked: Bool
 }
 
 /// The colors the whole app gives the same news, which a row here carries on the porcelain letter alone.
