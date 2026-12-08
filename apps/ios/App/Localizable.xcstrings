@@ -27098,7 +27098,7 @@
       }
     },
     "%@ is not available on this machine." : {
-      "comment" : "%@ is a CLI's id, such as gemini",
+      "comment" : "%@ is a CLI's id, such as grok",
       "localizations" : {
         "nl" : {
           "stringUnit" : {
@@ -27146,6 +27146,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld%% deze week"
+          }
+        }
+      }
+    },
+    "Actions" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acties"
           }
         }
       }
@@ -27516,6 +27526,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fouten"
+          }
+        }
+      }
+    },
+    "file" : {
+      "comment" : "Under a file Search opened before, after its project",
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "bestand"
           }
         }
       }
@@ -27900,6 +27921,16 @@
         }
       }
     },
+    "Projects, views, files, actions" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Projecten, views, bestanden, acties"
+          }
+        }
+      }
+    },
     "Questions and approvals" : {
       "localizations" : {
         "nl" : {
@@ -28087,6 +28118,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Staget het"
+          }
+        }
+      }
+    },
+    "Suggestions" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suggesties"
           }
         }
       }

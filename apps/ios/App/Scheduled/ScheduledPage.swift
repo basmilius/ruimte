@@ -40,8 +40,9 @@ struct ScheduledPage: View {
             }
         }
         .navigationTitle(String(localized: "Routines"))
-        .navigationSubtitle(filter?.name ?? String(localized: "All projects"))
-        .navigationBarTitleDisplayMode(.inline)
+        // As the tab the title stands large; pushed for one project it names that project under it.
+        .navigationSubtitle(filter?.name ?? "")
+        .navigationBarTitleDisplayMode(filter == nil ? .large : .inline)
         .refreshable { await model.refresh() }
         .modifier(ScheduledWatch(runtime: runtime, model: model))
         .routineNotice($notice)

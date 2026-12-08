@@ -3,13 +3,13 @@ import RuimteShared
 import SwiftUI
 import UIKit
 
-/// The iPhone: Inbox, Projects and Machines with Search beside them, under one stack, with Settings behind the avatar
-/// on each tab. A page pushed on the stack covers the tab bar, so the bar leaves with the push and comes back with the
-/// pop, a swipe back included. Every pushed page has the amber button into Needs you while something waits elsewhere.
-/// The iPad keeps its split view in `AppHome`.
+/// The iPhone: Inbox, Projects, Routines and Machines with Search beside them, each tab with a stack of its own and
+/// Settings behind the avatar. A page pushed on a stack covers the tab bar, so the bar leaves with the push and comes
+/// back with the pop, a swipe back included. Every pushed page has the amber button into Needs you while something
+/// waits elsewhere. The iPad keeps its split view in `AppHome`.
 ///
-/// A tab's page is hosted apart from the stack's bar, so its own title and `.toolbar` never reach that bar; the
-/// tabs' title and items sit on the `TabView`, chosen by the selected tab.
+/// The tab view is the root, since only there does `.searchable` become the field in place of the tab bar that Search
+/// opens with. The router keeps one path, which only the selected tab's stack shows.
 struct PhoneHome: View {
     let runtime: AppRuntime
     let projects: UnifiedProjects
@@ -24,9 +24,9 @@ struct PhoneHome: View {
     @Environment(\.voiceScene) private var voiceScene
 
     var body: some View {
-        NavigationStack(path: $router.path) {
-            TabView(selection: $router.tab) {
-                Tab(value: PhoneTab.inbox) {
+        TabView(selection: $router.tab) {
+            Tab(value: PhoneTab.inbox) {
+                stack(.inbox) {
                     InboxPage(
                         runtime: runtime, now: now, scheduled: scheduled,
                         open: { router.show($0, from: .inbox) },
@@ -38,13 +38,14 @@ struct PhoneHome: View {
                         openRoutines: { router.showRoutines() },
                         addMachine: addMachine
                     )
-                    .background(StackBarTracking())
-                } label: {
-                    Label(String(localized: "Inbox"), lucideIcon: "inbox")
                 }
-                .badge(now.waiting(with: scheduled))
+            } label: {
+                Label(String(localized: "Inbox"), lucideIcon: "inbox")
+            }
+            .badge(now.waiting(with: scheduled))
 
-                Tab(value: PhoneTab.projects) {
+            Tab(value: PhoneTab.projects) {
+                stack(.projects) {
                     PhoneProjectsPage(
                         runtime: runtime, projects: projects, now: now, gitLines: gitLines,
                         openProject: { workspace, sheet in
@@ -52,61 +53,86 @@ struct PhoneHome: View {
                         },
                         openView: { router.show($0, from: .projects) }
                     )
-                    .background(StackBarTracking())
-                } label: {
-                    Label(String(localized: "Projects"), lucideIcon: "folders")
                 }
+            } label: {
+                Label(String(localized: "Projects"), lucideIcon: "folders")
+            }
 
-                Tab(value: PhoneTab.routines) {
+            Tab(value: PhoneTab.routines) {
+                stack(.routines) {
                     ScheduledPage(
                         runtime: runtime, now: now, model: scheduled, open: { router.show($0) },
                         addMachine: addMachine
                     )
-                    .background(StackBarTracking())
-                } label: {
-                    Label(String(localized: "Routines"), lucideIcon: "calendar-clock")
                 }
+            } label: {
+                Label(String(localized: "Routines"), lucideIcon: "calendar-clock")
+            }
 
-                Tab(value: PhoneTab.machines) {
+            Tab(value: PhoneTab.machines) {
+                stack(.machines) {
                     MachinesPage(runtime: runtime, addMachine: addMachine, open: router.showMachine)
-                        .background(StackBarTracking())
-                } label: {
-                    Label(String(localized: "Machines"), lucideIcon: "server")
                 }
+            } label: {
+                Label(String(localized: "Machines"), lucideIcon: "server")
+            }
 
-                Tab(value: PhoneTab.search, role: .search) {
-                    SearchPage(
+            Tab(value: PhoneTab.search, role: .search) {
+                stack(.search) {
+                    PhoneSearchPage(
                         now: now, projects: projects, runtime: runtime, navigator: router, showSettings: showSettings,
                         addMachine: addMachine)
-                } label: {
-                    Label(String(localized: "Search"), lucideIcon: "search")
                 }
+            } label: {
+                Label(String(localized: "Search"), lucideIcon: "search")
             }
-            .tabBarMinimizeBehavior(.onScrollDown)
-            .tabViewSearchActivation(.searchTabSelection)
-            .navigationTitle(router.tab.title)
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar { tabToolbar }
-            .navigationDestination(for: PhoneRoute.self) { route in
-                page(for: route).toolbar { NeedsYouToolbarItem(nodeID: shownNode(route)) }
-            }
-            .mobileSheet(isPresented: $newChat) {
-                NowNewChatSheet(runtime: runtime, now: now) { router.show($0, from: .inbox) }
-            }
-            .sheet(isPresented: $router.needsYou) {
-                NeedsYouSheet(now: now) { router.show($0, from: router.tab) }
-            }
-            .mobileSheet(isPresented: $openingProject) {
-                OpenProjectSheet(runtime: runtime, projects: projects) { router.openProject($0) }
-            }
+        }
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .searchable(
+            text: $router.searchQuery, isPresented: $router.searching, prompt: Text("Projects, views, files, actions")
+        )
+        .tabViewSearchActivation(.searchTabSelection)
+        .onChange(of: router.tab, initial: true) { _, tab in
+            router.searching = tab == .search
+        }
+        .mobileSheet(isPresented: $newChat) {
+            NowNewChatSheet(runtime: runtime, now: now) { router.show($0, from: .inbox) }
+        }
+        .sheet(isPresented: $router.needsYou) {
+            NeedsYouSheet(now: now) { router.show($0, from: router.tab) }
+        }
+        .mobileSheet(isPresented: $openingProject) {
+            OpenProjectSheet(runtime: runtime, projects: projects) { router.openProject($0) }
         }
         .environment(\.needsYou, needsYou)
         .environment(\.showRoutines, { router.showRoutines($0) })
-        .containerBackground(MobileStyle.surface, for: .navigation)
         .modifier(
             HomeWatch(runtime: runtime, now: now, scheduled: scheduled) { [router] in
                 router.project.map { (VoiceTarget($0.workspace, shown: $0.openedViewID), $0.workspace.session) }
             })
+    }
+
+    /// A tab's stack: its page under the tab's title and items, and over it what the router pushed while this tab is
+    /// the one shown.
+    private func stack(_ tab: PhoneTab, @ViewBuilder page: () -> some View) -> some View {
+        NavigationStack(
+            path: Binding(
+                get: { router.tab == tab ? router.path : [] },
+                set: { path in
+                    if router.tab == tab { router.path = path }
+                })
+        ) {
+            page()
+                .navigationTitle(tab.title)
+                .navigationBarTitleDisplayMode(.large)
+                .toolbar { tabToolbar(tab) }
+                .navigationDestination(for: PhoneRoute.self) { route in
+                    self.page(for: route)
+                        .toolbar { NeedsYouToolbarItem(nodeID: shownNode(route)) }
+                        .toolbar(.hidden, for: .tabBar)
+                }
+        }
+        .containerBackground(MobileStyle.surface, for: .navigation)
     }
 
     private var settingsLink: SettingsLink { SettingsLink(runtime: runtime, show: showSettings) }
@@ -127,13 +153,13 @@ struct PhoneHome: View {
         }
     }
 
-    @ToolbarContentBuilder private var tabToolbar: some ToolbarContent {
-        if router.tab == .inbox, runtime.showsVoice(in: voiceScene), let voiceScene {
+    @ToolbarContentBuilder private func tabToolbar(_ tab: PhoneTab) -> some ToolbarContent {
+        if tab == .inbox, runtime.showsVoice(in: voiceScene), let voiceScene {
             ToolbarItem(id: "now.voice", placement: .topBarTrailing) {
                 VoiceMicButton(voice: runtime.voice, scene: voiceScene, target: runtime.voiceStartingPoint(now: now))
             }
         }
-        if router.tab == .inbox && !runtime.machines.isEmpty {
+        if tab == .inbox && !runtime.machines.isEmpty {
             ToolbarItem(id: "now.newChat", placement: .topBarTrailing) {
                 Button {
                     newChat = true
@@ -143,7 +169,7 @@ struct PhoneHome: View {
                 .accessibilityIdentifier("now.newChat")
             }
         }
-        if router.tab == .projects && !runtime.machines.isEmpty {
+        if tab == .projects && !runtime.machines.isEmpty {
             ToolbarItem(id: "projects.open", placement: .topBarTrailing) {
                 Button {
                     openingProject = true
@@ -153,10 +179,10 @@ struct PhoneHome: View {
                 .accessibilityIdentifier("projects.openFolder")
             }
         }
-        if router.tab == .projects && (runtime.loading || projects.loading) && !projects.open.isEmpty {
+        if tab == .projects && (runtime.loading || projects.loading) && !projects.open.isEmpty {
             ProjectsUpdatingItem()
         }
-        if router.tab == .machines {
+        if tab == .machines {
             ToolbarItem(id: "machines.add", placement: .topBarTrailing) {
                 Button(action: addMachine) {
                     Image(lucide: "plus").accessibilityLabel("Add machine")
@@ -196,31 +222,6 @@ struct PhoneHome: View {
         let id = UnifiedProjectRow.ID(machineID: target.machineID, projectID: target.projectID)
         let row = (projects.open + projects.chats).first { $0.id == id }
         return MobileWorkspace(session: session, projectID: target.projectID, summary: row?.summary)
-    }
-}
-
-/// Hands the stack's bar the list of the tab that appears. The tab bar controller between them reports no content
-/// scroll view, so the bar kept following the first tab's list and a later tab scrolled under a title that never folds.
-private struct StackBarTracking: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> Controller { Controller() }
-
-    func updateUIViewController(_ controller: Controller, context: Context) {}
-
-    final class Controller: UIViewController {
-        override func viewDidAppear(_ animated: Bool) {
-            super.viewDidAppear(animated)
-            var tab: UIViewController? = self
-            while let current = tab, !(current.parent is UITabBarController) {
-                tab = current.parent
-            }
-            guard let tab, var stackRoot = tab.parent, let navigation = stackRoot.navigationController else {
-                return
-            }
-            while let parent = stackRoot.parent, parent !== navigation {
-                stackRoot = parent
-            }
-            stackRoot.setContentScrollView(tab.contentScrollView(for: .top), for: .top)
-        }
     }
 }
 
