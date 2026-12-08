@@ -44,6 +44,9 @@ struct RoutineDetailPage: View {
                         Text(status(entry)).font(.footnote).foregroundStyle(MobileStyle.muted)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    if case .agent(let routine) = entry.routine {
+                        accountRow(provider: routine.provider, account: entry.local.account)
+                    }
                 }
                 Section {
                     actions(entry)
@@ -81,6 +84,24 @@ struct RoutineDetailPage: View {
             Text("It starts on \(machineName) right away, and what it delivers lands in Output.")
         }
         .routineNotice($notice)
+    }
+
+    /// The account a routine runs on: its provider's mark in the account's color and the account's name, or the
+    /// provider's default account when it names none.
+    private func accountRow(provider: String, account: String?) -> some View {
+        let lines = feed.map { MachineLimits.card($0.session.usageWidget).lines } ?? []
+        let line = lines.first { $0.kind == provider && $0.accountID == account }
+        let name = line?.name ?? account ?? String(localized: "Automatic")
+        return LabeledContent {
+            HStack(spacing: 6) {
+                ProviderMark(provider: provider, accountColor: line?.color, size: 16)
+                Text(verbatim: name)
+            }
+            .foregroundStyle(MobileStyle.text)
+        } label: {
+            Text("Account")
+        }
+        .font(.subheadline)
     }
 
     private func status(_ entry: RoutineEntry) -> String {

@@ -1,0 +1,182 @@
+import RuimtePulsar
+import RuimteTransport
+import SwiftUI
+
+/// A project's choice of accounts: the one a new chat starts on per CLI, and the ones it never offers. One person's,
+/// kept in the private file and changed only with `project.setAccounts`.
+@MainActor @Observable
+final class ProjectAccountsModel {
+    let workspace: MobileWorkspace
+    let catalog: NewChatModel
+    /// What the machine answered last, which a save sends back as what it read.
+    private(set) var saved: JSONValue?
+    var problem: String?
+
+    init(workspace: MobileWorkspace) {
+        self.workspace = workspace
+        catalog = NewChatModel(client: workspace.client, machineID: workspace.session.machine.id)
+    }
+
+    private var accounts: JSONValue? { saved ?? workspace.document["accounts"] }
+    var entries: [ProviderAccountEntry] { catalog.accounts?.entries ?? [] }
+
+    func defaultAccount(_ kind: String) -> String? { accounts?[kind]?["default"]?.stringValue }
+    func off(_ kind: String) -> [String] { accounts?[kind]?.list("off").compactMap(\.stringValue) ?? [] }
+
+    /// The account the project starts on, the first CLI that names one.
+    var chosen: ProviderAccountEntry? {
+        entries.first { defaultAccount($0.kind) == $0.id }
+    }
+
+    var allowed: [ProviderAccountEntry] { entries.filter { !off($0.kind).contains($0.id) } }
+
+    func setDefault(_ entry: ProviderAccountEntry?) async {
+        let kinds = Set(entries.map(\.kind)).filter { defaultAccount($0) != nil }
+        if let entry {
+            for kind in kinds where kind != entry.kind { await save(kind: kind, default: nil, off: off(kind)) }
+            await save(kind: entry.kind, default: entry.id, off: off(entry.kind).filter { $0 != entry.id })
+        } else {
+            for kind in kinds { await save(kind: kind, default: nil, off: off(kind)) }
+        }
+    }
+
+    func toggle(_ entry: ProviderAccountEntry) async {
+        var off = off(entry.kind)
+        if let index = off.firstIndex(of: entry.id) { off.remove(at: index) } else { off.append(entry.id) }
+        let fallback = defaultAccount(entry.kind).flatMap { off.contains($0) ? nil : $0 }
+        await save(kind: entry.kind, default: fallback, off: off)
+    }
+
+    private func save(kind: String, default chosen: String?, off: [String]) async {
+        var seen: [String: JSONValue] = [:]
+        if let current = defaultAccount(kind) { seen["default"] = .string(current) }
+        if !self.off(kind).isEmpty { seen["off"] = .array(self.off(kind).map { .string($0) }) }
+        let payload: JSONValue = .object([
+            "projectId": .string(workspace.projectID), "kind": .string(kind),
+            "default": chosen.map { .string($0) } ?? .null, "off": .array(off.map { .string($0) }),
+            "seen": .object(seen),
+        ])
+        do {
+            let result = try await workspace.client.request(.projectSetAccounts, payload: payload)
+            saved = result["accounts"]
+            problem = nil
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+
+    func subtitle(_ entry: ProviderAccountEntry) -> String {
+        let plan = ProviderAccountList.limitsEntry(catalog.limits, account: entry.id)?.plan?.capitalized
+        return [AgentDirectory.shared.name(entry.kind), plan].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    func name(_ entry: ProviderAccountEntry) -> String {
+        entry.name(provider: AgentDirectory.shared.name(entry.kind))
+    }
+}
+
+/// The accounts as Chat with lists them: Automatic first for a choice of one, then every account with its provider's
+/// mark in its color, its name, and the provider with its plan under it. With `checks`, each account a box instead.
+struct ProjectAccountList: View {
+    let model: ProjectAccountsModel
+    var checks = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        PageList {
+            if !checks {
+                Button {
+                    Task { await model.setDefault(nil) }
+                    dismiss()
+                } label: {
+                    PageRow(
+                        title: String(localized: "Automatic"),
+                        subtitle: String(localized: "Follows the project, then the machine")
+                    ) {
+                        PageGlyph(icon: "sparkles")
+                    } trailing: {
+                        if model.chosen == nil { check }
+                    }
+                }
+                .buttonStyle(.plain)
+                PageSection(String(localized: "Accounts"))
+            }
+            if model.catalog.accounts == nil {
+                MobileLoadingRow(String(localized: "Looking for accounts"))
+            }
+            ForEach(model.entries, id: \.id) { entry in
+                let on = checks ? !model.off(entry.kind).contains(entry.id) : model.chosen?.id == entry.id
+                Button {
+                    Task {
+                        if checks { await model.toggle(entry) } else { await model.setDefault(entry) }
+                    }
+                    if !checks { dismiss() }
+                } label: {
+                    PageRow(title: model.name(entry), subtitle: model.subtitle(entry)) {
+                        ProviderMark(provider: entry.kind, accountColor: entry.color)
+                    } trailing: {
+                        if on { check }
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+            if let problem = model.problem {
+                PageNote(text: problem).foregroundStyle(MobileStyle.statusError)
+            }
+        }
+        .navigationTitle(checks ? String(localized: "Allowed accounts") : String(localized: "Chat with"))
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var check: some View {
+        LucideIcon(name: "check", size: 16).foregroundStyle(MobileStyle.text)
+    }
+}
+
+/// Chat with and Allowed accounts in a project's settings.
+struct ProjectAccountRows: View {
+    let workspace: MobileWorkspace
+    @State private var model: ProjectAccountsModel
+
+    init(workspace: MobileWorkspace) {
+        self.workspace = workspace
+        _model = State(initialValue: ProjectAccountsModel(workspace: workspace))
+    }
+
+    var body: some View {
+        Section {
+            NavigationLink {
+                ProjectAccountList(model: model)
+            } label: {
+                LabeledContent {
+                    if let chosen = model.chosen {
+                        HStack(spacing: 6) {
+                            ProviderMark(provider: chosen.kind, accountColor: chosen.color, size: 16)
+                            Text(verbatim: model.name(chosen))
+                        }
+                    } else {
+                        Text("Automatic")
+                    }
+                } label: {
+                    Text("Chat with")
+                }
+            }
+            NavigationLink {
+                ProjectAccountList(model: model, checks: true)
+            } label: {
+                LabeledContent {
+                    Text(verbatim: model.allowed.map(model.name).formatted(.list(type: .and))).lineLimit(1)
+                } label: {
+                    Text("Allowed accounts")
+                }
+            }
+        } header: {
+            Text("Agents")
+        }
+        .task(id: workspace.session.generation) {
+            guard workspace.session.connected else { return }
+            await model.catalog.load()
+        }
+    }
+}

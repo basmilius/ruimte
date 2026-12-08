@@ -506,6 +506,7 @@
 		DBAB23D19384984149C8E454 /* UsageWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A2764A51BCE359F3B4CCA36 /* UsageWidget.swift */; };
 		DCDA9FE7463803051C29BB51 /* TerminalModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A531355B6DBA1AEA2747E700 /* TerminalModel.swift */; };
 		DD033916C188637B3EA2D645 /* DrawingEditorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 073C4EC8E14E8D8910DEF111 /* DrawingEditorTests.swift */; };
+		DDCF04E0C1485836FD88790A /* ProjectAccountsPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB83DA21C83806D6847E4D78 /* ProjectAccountsPages.swift */; };
 		DEBEAF340DCE410AB89AF227 /* AccountDot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FC200AD66C0ACA562FAF1D4 /* AccountDot.swift */; };
 		DF04E586A8C7F46D99DA7F49 /* ProjectWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72E062F6296A96BEBE3A3546 /* ProjectWidget.swift */; };
 		DF70EC4BAFF7F692F3C49854 /* PlanSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03DC65E136B10CDF5015742E /* PlanSheet.swift */; };
@@ -1087,6 +1088,7 @@
 		D9AC34FA6BB3E2D39E24D463 /* ChatDraftTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatDraftTests.swift; sourceTree = "<group>"; };
 		D9EB0F07BCDBE646AEF4E746 /* UiMeterViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UiMeterViews.swift; sourceTree = "<group>"; };
 		D9F974976FEA8791980073A9 /* GeneratedImageSaveDialog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneratedImageSaveDialog.swift; sourceTree = "<group>"; };
+		DB83DA21C83806D6847E4D78 /* ProjectAccountsPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectAccountsPages.swift; sourceTree = "<group>"; };
 		DB88D12BF01A533C752C2A20 /* ruimte-music-box-knock.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "ruimte-music-box-knock.wav"; sourceTree = "<group>"; };
 		DC1024E7E46E63BA81DAFAD5 /* AboutPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AboutPage.swift; sourceTree = "<group>"; };
 		DCEBB48874CD75525612331D /* ports-merge.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "ports-merge.json"; sourceTree = "<group>"; };
@@ -1275,6 +1277,7 @@
 				26AC269DAFEE733F9F12AEDD /* OpenProjectSheet.swift */,
 				FEAB72CE17549178D0238634 /* PhoneProjectsPage.swift */,
 				D7F137CE09D47800F7B2E9F3 /* PlanStore.swift */,
+				DB83DA21C83806D6847E4D78 /* ProjectAccountsPages.swift */,
 				7AA06E3FD733C07E3345D94F /* ProjectAddButton.swift */,
 				62D07C5E01735816B53D3E59 /* ProjectArtwork.swift */,
 				944B9AE808B11D2BDF440B92 /* ProjectGroupsList.swift */,
@@ -2768,6 +2771,7 @@
 				B813CD6EB25AA3268C59EAAE /* PlanStore.swift in Sources */,
 				82DBD408B052301E4172F075 /* ProcessesModel.swift in Sources */,
 				D7FA9A3E252629C6B70568CA /* ProcessesPage.swift in Sources */,
+				DDCF04E0C1485836FD88790A /* ProjectAccountsPages.swift in Sources */,
 				58D2803E089E210E8483DD30 /* ProjectAddButton.swift in Sources */,
 				F4C315E3ABE645471F0C04C1 /* ProjectArtwork.swift in Sources */,
 				AC4D3E31DFD1FC3CCE3B208E /* ProjectFilePage.swift in Sources */,

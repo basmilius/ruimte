@@ -27126,6 +27126,16 @@
         }
       }
     },
+    "All accounts" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle accounts"
+          }
+        }
+      }
+    },
     "All projects" : {
       "localizations" : {
         "nl" : {
@@ -27142,6 +27152,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Alle routines"
+          }
+        }
+      }
+    },
+    "Allowed accounts" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toegestane accounts"
           }
         }
       }
@@ -27506,6 +27526,26 @@
         }
       }
     },
+    "Log in on the machine to see limits." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log in op de machine om limieten te zien."
+          }
+        }
+      }
+    },
+    "Looking for accounts" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accounts zoeken"
+          }
+        }
+      }
+    },
     "More" : {
       "localizations" : {
         "nl" : {
@@ -27592,6 +27632,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Niet op tijd beantwoord"
+          }
+        }
+      }
+    },
+    "not logged in" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "niet ingelogd"
           }
         }
       }
@@ -28002,6 +28052,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gepland"
+          }
+        }
+      }
+    },
+    "updated %@" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "bijgewerkt %@"
           }
         }
       }

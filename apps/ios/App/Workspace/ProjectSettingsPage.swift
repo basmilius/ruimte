@@ -153,6 +153,7 @@ struct ProjectSettingsPage: View {
                     }
                     LabeledContent("Machine", value: workspace.session.machine.name)
                 }
+                ProjectAccountRows(workspace: workspace)
                 Section {
                     Button(action: showLaunches) {
                         LabeledContent {
