@@ -911,6 +911,8 @@ export function clientApi(host: TestHost) {
                     }
                 }
             },
+            // Not a client event, so `fire` cannot reach it; `showChat` does.
+            onShow: (listener: (chat: NodeRef) => void) => host.listen('agents.onShow', listener as (payload: never) => void),
             // A chat a person can see, unless the test answers otherwise: beside the node it is about on the canvas in front, or a view of its own with none there.
             // With a `folder`, as the machine does: a view of the project there, which in a test is only the open one.
             start: (options: { prompt?: string; provider?: string; title?: string; near?: NodeRef[]; folder?: string; hidden?: boolean }) =>

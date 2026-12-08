@@ -72,6 +72,7 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
         run: (definition, place, extra) => host.run(definition, place, extra),
         menuItems: (menu, place, extra) => host.menuItems(menu, place, extra),
         fire: (name, payload) => host.deliver(name, payload),
+        showChat: (id) => host.deliver('agents.onShow', { id }),
         emit: (name, payload) => host.deliver(`server:${name}`, payload),
         select: (ids) => host.select(ids),
         setSetting(key, value) {

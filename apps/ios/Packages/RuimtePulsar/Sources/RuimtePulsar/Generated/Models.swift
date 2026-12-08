@@ -17022,27 +17022,32 @@ public struct ProjectSidebarResult: Codable, Sendable, Equatable {
 public struct ProjectSidebarEntry: Codable, Sendable, Equatable {
     public let `summary`: ProjectSummary
     public let `views`: [ProjectSidebarView]?
+    public let `drawn`: [ProjectSidebarView]?
 
-    public init(`summary`: ProjectSummary, `views`: [ProjectSidebarView]?) {
+    public init(`summary`: ProjectSummary, `views`: [ProjectSidebarView]?, `drawn`: [ProjectSidebarView]? = nil) {
         self.`summary` = `summary`
         self.`views` = `views`
+        self.`drawn` = `drawn`
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         `summary` = try container.decode(ProjectSummary.self, forKey: .`summary`)
         `views` = try container.decode([ProjectSidebarView]?.self, forKey: .`views`)
+        `drawn` = try container.decodeIfPresent([ProjectSidebarView].self, forKey: .`drawn`)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(`summary`, forKey: .`summary`)
         try container.encode(`views`, forKey: .`views`)
+        try container.encodeIfPresent(`drawn`, forKey: .`drawn`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `summary` = "summary"
         case `views` = "views"
+        case `drawn` = "drawn"
     }
 }
 
@@ -17059,8 +17064,9 @@ public struct ProjectSidebarView: Codable, Sendable, Equatable {
     public let `nodes`: [ProjectSidebarNode]
     public let `itself`: ProjectSidebarNode?
     public let `design`: Bool?
+    public let `drawnBy`: String?
 
-    public init(`id`: String, `name`: String, `titleSource`: ProjectSidebarViewTitleSource? = nil, `kind`: ProjectSidebarViewKind, `icon`: MachineIcon?, `provider`: String?, `path`: String?, `shared`: Bool, `flag`: String? = nil, `nodes`: [ProjectSidebarNode], `itself`: ProjectSidebarNode?, `design`: Bool? = nil) {
+    public init(`id`: String, `name`: String, `titleSource`: ProjectSidebarViewTitleSource? = nil, `kind`: ProjectSidebarViewKind, `icon`: MachineIcon?, `provider`: String?, `path`: String?, `shared`: Bool, `flag`: String? = nil, `nodes`: [ProjectSidebarNode], `itself`: ProjectSidebarNode?, `design`: Bool? = nil, `drawnBy`: String? = nil) {
         self.`id` = `id`
         self.`name` = `name`
         self.`titleSource` = `titleSource`
@@ -17073,6 +17079,7 @@ public struct ProjectSidebarView: Codable, Sendable, Equatable {
         self.`nodes` = `nodes`
         self.`itself` = `itself`
         self.`design` = `design`
+        self.`drawnBy` = `drawnBy`
     }
 
     public init(from decoder: Decoder) throws {
@@ -17089,6 +17096,7 @@ public struct ProjectSidebarView: Codable, Sendable, Equatable {
         `nodes` = try container.decode([ProjectSidebarNode].self, forKey: .`nodes`)
         `itself` = try container.decode(ProjectSidebarNode?.self, forKey: .`itself`)
         `design` = try container.decodeIfPresent(Bool.self, forKey: .`design`)
+        `drawnBy` = try container.decodeIfPresent(String.self, forKey: .`drawnBy`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -17105,6 +17113,7 @@ public struct ProjectSidebarView: Codable, Sendable, Equatable {
         try container.encode(`nodes`, forKey: .`nodes`)
         try container.encode(`itself`, forKey: .`itself`)
         try container.encodeIfPresent(`design`, forKey: .`design`)
+        try container.encodeIfPresent(`drawnBy`, forKey: .`drawnBy`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -17120,6 +17129,7 @@ public struct ProjectSidebarView: Codable, Sendable, Equatable {
         case `nodes` = "nodes"
         case `itself` = "self"
         case `design` = "design"
+        case `drawnBy` = "drawnBy"
     }
 }
 
@@ -17339,27 +17349,32 @@ public enum ProjectSidebarNodeKind: RawRepresentable, Codable, Sendable, Equatab
 public struct ProjectSummaryEvent: Codable, Sendable, Equatable {
     public let `summary`: ProjectSummary
     public let `views`: [ProjectSidebarView]?
+    public let `drawn`: [ProjectSidebarView]?
 
-    public init(`summary`: ProjectSummary, `views`: [ProjectSidebarView]? = nil) {
+    public init(`summary`: ProjectSummary, `views`: [ProjectSidebarView]? = nil, `drawn`: [ProjectSidebarView]? = nil) {
         self.`summary` = `summary`
         self.`views` = `views`
+        self.`drawn` = `drawn`
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         `summary` = try container.decode(ProjectSummary.self, forKey: .`summary`)
         `views` = try container.decodeIfPresent([ProjectSidebarView].self, forKey: .`views`)
+        `drawn` = try container.decodeIfPresent([ProjectSidebarView].self, forKey: .`drawn`)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(`summary`, forKey: .`summary`)
         try container.encodeIfPresent(`views`, forKey: .`views`)
+        try container.encodeIfPresent(`drawn`, forKey: .`drawn`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `summary` = "summary"
         case `views` = "views"
+        case `drawn` = "drawn"
     }
 }
 

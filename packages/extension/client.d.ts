@@ -803,8 +803,14 @@ export const agents: {
     /**
      * Needs `agents.start`. A chat a person sees and can stop, supervised at most: on the canvas in front, or a view of its own in the sidebar with none there.
      * With `folder` it works in the project this machine knows in that folder, as a view of that project, or answers `not-found`. With `hidden` it stays out of the sidebar, a chat of the project in front you draw yourself with {@link Chat}.
+     * While such a chat waits on the person it does stand under "Needs you", and opening it there calls {@link agents.onShow}.
      */
     start(options: { prompt?: string; provider?: string; title?: string; near?: NodeRef[]; folder?: string; hidden?: boolean }): Promise<Result<NodeRef>>;
+    /**
+     * A person asks to see a chat you started with `hidden`, such as from "Needs you": bring the view that draws it in front with
+     * {@link views.open} and show that chat. Without a listener, the chat opens as a view of its own. Answers how to stop.
+     */
+    onShow(listener: (chat: NodeRef) => void): () => void;
 };
 
 /** An accent of Ruimte, which follows the theme. */

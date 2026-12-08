@@ -64,7 +64,7 @@ function openProjectWaits(): ProjectWait[] {
             continue;
         }
 
-        for (const node of sidebarWaitingNodes(background.views, snapshot.statuses, project.endpointId, snoozes)) {
+        for (const node of sidebarWaitingNodes([...background.views, ...(background.drawn ?? [])], snapshot.statuses, project.endpointId, snoozes)) {
             waits.push({
                 id: JSON.stringify([project.endpointId, project.id, node.id]),
                 endpointId: project.endpointId,

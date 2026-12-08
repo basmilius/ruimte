@@ -9,6 +9,7 @@ import { revisionConflictMessage } from '@ruimte/actions';
 import {
     DEFAULT_PROJECT_COLOR,
     EMPTY_LOCAL,
+    projectSidebarDrawn,
     projectSidebarViews,
     type ProjectReferablesResult,
     type ProjectSidebarResult,
@@ -513,7 +514,11 @@ export class ProjectStore {
             summaries.map(async (summary) => {
                 try {
                     const { content, shared } = await this.locked(summary.projectId, () => this.currentOf(summary.projectId, true));
-                    return { summary, views: projectSidebarViews(content.views, shared, content.flags) };
+                    return {
+                        summary,
+                        views: projectSidebarViews(content.views, shared, content.flags),
+                        drawn: projectSidebarDrawn(content.views, shared, content.flags)
+                    };
                 } catch {
                     // One missing or newer project must not hide the other projects on this machine.
                     return { summary, views: null };
@@ -1582,8 +1587,9 @@ export class ProjectStore {
             return;
         }
         const views = projectSidebarViews(document.views, document.shared ?? [], document.flags);
+        const drawn = projectSidebarDrawn(document.views, document.shared ?? [], document.flags);
         for (const clientId of bystanders) {
-            this.sinks.to(clientId, { event: 'project.summary', payload: { summary, views } });
+            this.sinks.to(clientId, { event: 'project.summary', payload: { summary, views, ...(drawn.length > 0 ? { drawn } : {}) } });
         }
     }
 

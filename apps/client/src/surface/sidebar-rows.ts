@@ -60,6 +60,8 @@ export interface SidebarView {
     self: SidebarNode | null;
     /* A chat nobody wrote in yet, which has no row until its first message, even while it is on screen. */
     hidden?: boolean;
+    /* The extension that draws this chat itself: no row in the list, but a question of it waits under "Needs you". */
+    drawnBy?: string;
     /* An extension's view, which opens though its kind is `unknown`. */
     extension?: boolean;
 }
@@ -130,6 +132,8 @@ export interface SidebarProject {
     activeViewId: string | null;
     /* Every view the grid has on screen, the active one among them. */
     openViewIds: readonly string[];
+    /* The chats an extension draws in a project of another window, which the machine sends apart from `views`. */
+    drawn?: SidebarView[];
 }
 
 /* How the nodes under an open canvas are listed; absent keeps the canvas order. */
@@ -239,7 +243,7 @@ export function buildSidebar({ project, expandedIds, order }: SidebarInput): Sid
     const held = (view: SidebarView): SidebarNode[] => [...view.nodes, ...(view.self ? [view.self] : [])];
     const listed = new Set(project.views.flatMap(held).flatMap((node) => [node.id, ...(node.chats ?? []).map((chat) => chat.id)]));
 
-    for (const view of project.views.filter((candidate) => !candidate.hidden)) {
+    for (const view of [...project.views, ...(project.drawn ?? [])].filter((candidate) => !candidate.hidden || candidate.drawnBy !== undefined)) {
         for (const holder of held(view)) {
             for (const node of holder.chats ?? [holder]) {
                 if (waitsOnYou(node) || waitsThroughChild(node, listed)) {

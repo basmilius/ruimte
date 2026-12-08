@@ -150,7 +150,8 @@ export function ProjectTabs({ dirty }: { readonly dirty: boolean }) {
                                 const machine = row.endpointId === LOCAL_ENDPOINT_ID ? null : endpoints.find((endpoint) => endpoint.id === row.endpointId);
                                 const pinned = pins.includes(key);
                                 const snapshot = machines[row.endpointId];
-                                const views = snapshot?.projects.find((project) => project.summary.projectId === summary.projectId)?.views;
+                                const listed = snapshot?.projects.find((project) => project.summary.projectId === summary.projectId);
+                                const views = listed?.views ? [...listed.views, ...(listed.drawn ?? [])] : null;
                                 const isCurrent = currentEndpointId === row.endpointId && current?.projectId === summary.projectId;
                                 return (
                                     <Tabs.Tab

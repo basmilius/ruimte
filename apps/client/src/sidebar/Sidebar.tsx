@@ -4,6 +4,7 @@ import { Icon, Menu, ScrollArea, SectionLabel, SlidingColumn, useWindowControlsI
 import {
     designNodeChats,
     isDesignView,
+    isDrawnChatView,
     isExtensionView,
     isUnlistedView,
     projectSidebarRowHead,
@@ -238,6 +239,7 @@ export function Sidebar({ brandMenu }: { brandMenu?: ReactNode }) {
                           )
                         : own,
                 hidden: isUnlistedView(view, draws),
+                ...(isDrawnChatView(view) && draws(view.drawnBy) ? { drawnBy: view.drawnBy } : {}),
                 ...(isExtensionView(view) ? { extension: true } : {})
             };
         })

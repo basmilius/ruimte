@@ -7,6 +7,7 @@ import {
     isCanvasView,
     isChatHostView,
     isDesignView,
+    isDrawnChatView,
     isSessionView,
     isUnlistedView,
     designNodeChats,
@@ -45,14 +46,18 @@ export const ProjectSidebarViewSchema = z.object({
     nodes: z.array(SidebarNodeSchema),
     self: SidebarNodeSchema.nullable(),
     // A design, which goes as an unknown row since the kinds are a closed list; absent from a daemon from before designs.
-    design: z.boolean().optional()
+    design: z.boolean().optional(),
+    // The extension that draws this chat itself; set only on a row of `drawn`.
+    drawnBy: z.string().optional()
 });
 
 export const ProjectSidebarResultSchema = z.object({
     projects: z.array(
         z.object({
             summary: ProjectSummarySchema,
-            views: z.array(ProjectSidebarViewSchema).nullable()
+            views: z.array(ProjectSidebarViewSchema).nullable(),
+            // The chats an extension draws, out of `views` so an older client lists none of them; only "Needs you" shows them.
+            drawn: z.array(ProjectSidebarViewSchema).optional()
         })
     )
 });
@@ -66,7 +71,8 @@ export type ProjectSidebarResult = z.infer<typeof ProjectSidebarResultSchema>;
  * with the rows of its sidebar.
  */
 export const ProjectSummaryEventSchema = ProjectSummaryResultSchema.extend({
-    views: z.array(ProjectSidebarViewSchema).optional()
+    views: z.array(ProjectSidebarViewSchema).optional(),
+    drawn: z.array(ProjectSidebarViewSchema).optional()
 });
 export type ProjectSummaryEvent = z.infer<typeof ProjectSummaryEventSchema>;
 
@@ -116,34 +122,39 @@ export function projectSidebarSelf(view: ProjectView): ProjectSidebarView['self'
 /* Keep canvas geometry, note text and embedded files off background sidebar requests. A chat nobody
    wrote in yet, a chat an inline edit runs in and a canvas kept for another machine are not listed, so the rows a client builds for its own project read the same. */
 export function projectSidebarViews(views: readonly ProjectView[], shared: readonly string[], flags?: ProjectFlags): ProjectSidebarView[] {
-    return views
-        .filter((view): boolean => !isUnlistedView(view))
-        .map((view) => {
-            return {
-                ...projectSidebarRowHead(view, shared, flags),
-                // The row's kinds are a closed list on the wire, which an artifact view and a design join only as a row an older client can draw.
-                kind: view.kind === 'artifact' || view.kind === 'design' ? UNKNOWN_KIND : view.kind,
-                nodes: isCanvasView(view)
-                    ? view.nodes.flatMap((node) =>
-                          // A design node goes as the chat it is, since the kinds are a closed list on the wire.
-                          node.kind === 'terminal' || node.kind === 'chat' || node.kind === 'design' || node.kind === 'browser' || node.kind === 'device'
-                              ? [
-                                    {
-                                        id: node.id,
-                                        title: node.title,
-                                        titleSource: node.titleSource,
-                                        kind: node.kind === 'design' ? ('chat' as const) : node.kind,
-                                        provider: node.provider ?? null,
-                                        ...(node.kind === 'design' ? { chats: designNodeChats(node).map((chat) => chat.id) } : {})
-                                    }
-                                ]
-                              : []
-                      )
-                    : [],
-                self: projectSidebarSelf(view),
-                ...(isDesignView(view) ? { design: true } : {})
-            };
-        });
+    return views.filter((view): boolean => !isUnlistedView(view)).map((view) => sidebarRow(view, shared, flags));
+}
+
+/* The chats an extension draws itself, with a question of theirs under "Needs you" though the list leaves them out. */
+export function projectSidebarDrawn(views: readonly ProjectView[], shared: readonly string[], flags?: ProjectFlags): ProjectSidebarView[] {
+    return views.filter(isDrawnChatView).map((view) => ({ ...sidebarRow(view, shared, flags), drawnBy: view.drawnBy }));
+}
+
+function sidebarRow(view: ProjectView, shared: readonly string[], flags?: ProjectFlags): ProjectSidebarView {
+    return {
+        ...projectSidebarRowHead(view, shared, flags),
+        // The row's kinds are a closed list on the wire, which an artifact view and a design join only as a row an older client can draw.
+        kind: view.kind === 'artifact' || view.kind === 'design' ? UNKNOWN_KIND : view.kind,
+        nodes: isCanvasView(view)
+            ? view.nodes.flatMap((node) =>
+                  // A design node goes as the chat it is, since the kinds are a closed list on the wire.
+                  node.kind === 'terminal' || node.kind === 'chat' || node.kind === 'design' || node.kind === 'browser' || node.kind === 'device'
+                      ? [
+                            {
+                                id: node.id,
+                                title: node.title,
+                                titleSource: node.titleSource,
+                                kind: node.kind === 'design' ? ('chat' as const) : node.kind,
+                                provider: node.provider ?? null,
+                                ...(node.kind === 'design' ? { chats: designNodeChats(node).map((chat) => chat.id) } : {})
+                            }
+                        ]
+                      : []
+              )
+            : [],
+        self: projectSidebarSelf(view),
+        ...(isDesignView(view) ? { design: true } : {})
+    };
 }
 
 export const PROJECT_SIDEBAR_REQUEST_SCHEMAS = {

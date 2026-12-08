@@ -209,6 +209,8 @@ export interface TestHost {
     menuItems<Place extends SlotName>(menu: object, place: Place, extra?: Partial<Record<keyof SlotContexts[Place], unknown>>): Result<TestMenuItem[]>;
     /** Hands a client event to `useEvent` and `onEvent`. */
     fire<Name extends keyof ClientEvents>(name: Name, payload: ClientEvents[Name]): void;
+    /** A person asking to see a chat the extension draws, as from "Needs you": calls each `agents.onShow`. */
+    showChat(id: string): void;
     /** What `emit` in `server/` says, to `useServerEvent`. Without a payload, the listener hears undefined. */
     emit(name: string, payload?: Json): void;
     /** Selects these nodes, as a person would, which also fires `selection.changed`. */

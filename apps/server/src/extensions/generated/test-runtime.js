@@ -8219,6 +8219,7 @@ function clientApi(host) {
           }
         }
       },
+      onShow: (listener) => host.listen("agents.onShow", listener),
       start: (options) => host.settle("agents.start", [options], () => {
         host.projectId();
         return host.scripted("agents.start", [options], () => {
@@ -8388,6 +8389,7 @@ function publicHost(host, api) {
     run: (definition, place, extra) => host.run(definition, place, extra),
     menuItems: (menu, place, extra) => host.menuItems(menu, place, extra),
     fire: (name, payload) => host.deliver(name, payload),
+    showChat: (id) => host.deliver("agents.onShow", { id }),
     emit: (name, payload) => host.deliver(`server:${name}`, payload),
     select: (ids) => host.select(ids),
     setSetting(key, value) {

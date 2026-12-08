@@ -3,6 +3,8 @@ import type { ProjectView } from '@ruimte/contracts';
 import type { InstalledClientExtension } from '@ruimte/desktop-bridge';
 import { act } from 'react';
 import { useInstalledExtensions } from '@/extensions/loader';
+import { useDocument } from '@/state/document';
+import { onDrawnChatShow } from '@/state/drawn-chat-shows';
 import { mount, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
@@ -38,6 +40,7 @@ beforeEach(async () => {
     // Another file may have left the list of a computer behind; each test starts before one came.
     useInstalledExtensions.setState({ installed: [], failures: {}, listed: false });
     machine = new FakeMachine();
+    machine.answer('chat.list', () => ({ chats: [{ chatId: DRAWN.id, status: 'needs-you' }] }) as never);
     workspace = await openFakeWorkspace(machine, { views: [MAIN, DRAWN] }, { activeViewId: MAIN.id, views: {} });
     page = mount();
 });
@@ -57,5 +60,25 @@ describe('a chat an extension draws itself', () => {
 
         listed([extension(true)]);
         await until(() => row() === null);
+    });
+
+    test('waits under "Needs you", and opening it there hands the chat to its extension instead of opening a view', async () => {
+        const shown: string[] = [];
+        const stop = onDrawnChatShow('acme.chat', (chatId) => shown.push(chatId));
+
+        try {
+            await page.renderApp();
+            listed([extension(true)]);
+
+            const waiting = (): HTMLElement | null => page.host.querySelector<HTMLElement>(`[data-sidebar-row="needs:${DRAWN.id}"]`);
+
+            await until(() => waiting() !== null);
+            act(() => waiting()!.click());
+
+            expect(shown).toEqual([DRAWN.id]);
+            expect(useDocument.getState().activeViewId).toBe(MAIN.id);
+        } finally {
+            stop();
+        }
     });
 });

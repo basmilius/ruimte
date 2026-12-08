@@ -1033,7 +1033,7 @@ export function isUnlistedView(view: ProjectView, draws?: (extensionId: string) 
 }
 
 /* A chat an extension draws itself: listed nowhere, but no inline edit, so it keeps everything an ordinary chat has. */
-export function isDrawnChatView(view: ProjectView): view is ProjectChatView {
+export function isDrawnChatView(view: ProjectView): view is ProjectChatView & { drawnBy: string } {
     return view.kind === 'chat' && view.drawnBy !== undefined;
 }
 

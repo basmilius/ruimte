@@ -114,6 +114,17 @@ Give it a `folder` to start the chat in another project on the machine, such as 
 
 Start it with `hidden: true` to keep it out of the sidebar. It stays in the project and keeps running, but only your surface shows it, so keep its id to show it again.
 
+When a hidden chat waits on the person, it still shows under "Needs you". Opening it there calls `agents.onShow` with the chat. Bring your view in front with `views.open` and show that chat. Without a listener, Ruimte opens the chat as a view of its own.
+
+```ts
+import { agents, views } from '@ruimte/extension/client';
+
+agents.onShow((chat) => {
+    views.open(inboxView);
+    showChat(chat.id);
+});
+```
+
 ```tsx
 import { agents, Chat } from '@ruimte/extension/client';
 import { useState } from 'react';

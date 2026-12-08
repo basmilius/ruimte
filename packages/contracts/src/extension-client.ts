@@ -95,6 +95,8 @@ export const EXTENSION_CALLS_WITHOUT_PERMISSION: readonly string[] = [
     'views.focus',
     'canvas.select',
     'canvas.reveal',
+    // It only hears of chats the extension started hidden, which took `agents.start`.
+    'agents.onShow',
     'storage.get',
     'storage.set',
     'storage.delete',

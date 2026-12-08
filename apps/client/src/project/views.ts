@@ -1,5 +1,14 @@
 import { offerDraft } from '@adecore/agents-react/chat';
-import { designOfChat, isCanvasView, isOpenableView, sessionNodesOfView, type AgentKind, type ProjectView, storedPathOf } from '@ruimte/contracts';
+import {
+    designOfChat,
+    isCanvasView,
+    isDrawnChatView,
+    isOpenableView,
+    sessionNodesOfView,
+    type AgentKind,
+    type ProjectView,
+    storedPathOf
+} from '@ruimte/contracts';
 import i18next from 'i18next';
 import {
     createNodeAction,
@@ -24,6 +33,7 @@ import { currentEndpointId } from '@/state/current-endpoint';
 import { databaseTargetOf, databaseViewName } from '@/state/database-view-name';
 import { useDesignChat } from '@/state/design-chat';
 import { canStandInCell, useDocument, viewOfNode } from '@/state/document';
+import { showDrawnChat } from '@/state/drawn-chat-shows';
 import { fileTabOf, isDatabaseTab, useFiles } from '@/state/files';
 import { announceActivation } from '@/state/node-activation';
 import { endpointOfNodeId } from '@/state/node-endpoint';
@@ -87,6 +97,9 @@ export function revealNode(id: string): void {
     const nodeId = designChatInFront(id);
     const { views, activeViewId } = useDocument.getState();
     const view = viewOfNode(views, nodesOfView, nodeId);
+    if (view && isDrawnChatView(view) && showDrawnChat(view.drawnBy, view.id)) {
+        return;
+    }
     if (view && view.id !== activeViewId) {
         showView(view.id);
     }

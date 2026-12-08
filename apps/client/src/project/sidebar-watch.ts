@@ -1,5 +1,6 @@
 import {
     AgentStatusSchema,
+    projectSidebarDrawn,
     projectSidebarViews,
     type AgentStatus,
     type FromMachine,
@@ -227,14 +228,15 @@ export class SidebarWatch {
             return;
         }
         const views = projectSidebarViews(document.views, document.shared ?? [], document.flags);
+        const drawn = projectSidebarDrawn(document.views, document.shared ?? [], document.flags);
         this.set({
             ...this.snapshot,
-            projects: this.snapshot.projects.map((project) => (project.summary.projectId === projectId ? { ...project, views } : project))
+            projects: this.snapshot.projects.map((project) => (project.summary.projectId === projectId ? { ...project, views, drawn } : project))
         });
     }
 
     /* Every other client gets the rows of a changed document here, from a machine that sends them. */
-    private summary({ summary, views }: FromMachine<ProjectSummaryEvent>): void {
+    private summary({ summary, views, drawn }: FromMachine<ProjectSummaryEvent>): void {
         const known = this.snapshot.projects.some((project) => project.summary.projectId === summary.projectId);
         // A closed project leaves the list and a new one joins it, which only the machine's list says in full.
         if (!known || summary.closedAt != null || this.snapshot.state !== 'ready') {
@@ -244,7 +246,9 @@ export class SidebarWatch {
         this.set({
             ...this.snapshot,
             projects: this.snapshot.projects.map((project) =>
-                project.summary.projectId === summary.projectId ? { ...project, summary, ...(views ? { views: readableViews(views) } : {}) } : project
+                project.summary.projectId === summary.projectId
+                    ? { ...project, summary, ...(views ? { views: readableViews(views), drawn: readableViews(drawn ?? []) } : {}) }
+                    : project
             )
         });
     }
@@ -343,7 +347,8 @@ export class SidebarWatch {
                     projects:
                         overview?.projects.map((project) => ({
                             summary: project.summary,
-                            views: project.views === null ? null : readableViews(project.views)
+                            views: project.views === null ? null : readableViews(project.views),
+                            drawn: readableViews(project.drawn ?? [])
                         })) ?? this.snapshot.projects,
                     statuses: { ...fetched, ...Object.fromEntries(kept) },
                     waitingSince: { ...waitingSince, ...Object.fromEntries(keptDates) },

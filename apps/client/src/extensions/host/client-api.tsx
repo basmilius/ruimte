@@ -62,6 +62,7 @@ import { revealNode } from '@/project/views';
 import { canvasOfNode, focusedCanvas, useCanvas, useCanvasStore, type CanvasState } from '@/state/canvas';
 import { currentEndpointId, useEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
+import { onDrawnChatShow } from '@/state/drawn-chat-shows';
 import {
     contribute,
     useContributions,
@@ -1734,7 +1735,23 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     });
 
                     return { id: nodeId };
-                })
+                }),
+            // Stopped with the extension too, so a chat of one turned off opens as a view of its own again.
+            onShow(listener: (chat: { id: string }) => void): () => void {
+                const stop = onDrawnChatShow(id, (chatId) => {
+                    try {
+                        listener({ id: chatId });
+                    } catch (e) {
+                        reportFailure('agents.onShow')(e instanceof Error ? e.message : String(e));
+
+                        throw e;
+                    }
+                });
+
+                hold(stop);
+
+                return stop;
+            }
         },
         canvas: {
             createNote: (note: { title?: string; text: string; near?: { id: string }[]; color?: NodeAccent }) =>

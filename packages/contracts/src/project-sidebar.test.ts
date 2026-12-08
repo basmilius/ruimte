@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { isOpenableView, isUnlistedView, type ProjectView } from './project';
-import { projectSidebarRowHead, projectSidebarSelf, projectSidebarViews, ProjectSidebarViewSchema } from './project-sidebar';
+import { projectSidebarDrawn, projectSidebarRowHead, projectSidebarSelf, projectSidebarViews, ProjectSidebarViewSchema } from './project-sidebar';
 
 test('the sidebar projection keeps navigation and session identity but excludes canvas content', () => {
     const views: ProjectView[] = [
@@ -113,6 +113,13 @@ test('a chat an extension draws is unlisted only where its extension runs, and a
     expect(isUnlistedView(drawn, () => false)).toBe(false);
     expect(isUnlistedView(drawnEmpty, () => false)).toBe(true);
     expect(projectSidebarViews([drawn], [])).toEqual([]);
+});
+
+test('a chat an extension draws goes apart from the views, with the extension that draws it', () => {
+    const drawn: ProjectView = { id: 'drawn', kind: 'chat', name: 'Kept work', node: {}, drawnBy: 'acme.chat' };
+    const plain: ProjectView = { id: 'plain', kind: 'chat', name: 'Plain', node: {} };
+
+    expect(projectSidebarDrawn([drawn, plain], []).map((row) => [row.id, row.drawnBy, row.self?.id])).toEqual([['drawn', 'acme.chat', 'drawn']]);
 });
 
 test('the open project builds its rows from the same head and session node as the machine does', () => {

@@ -385,6 +385,35 @@ describe('a chat nobody wrote in yet', () => {
     });
 });
 
+describe('a chat an extension draws', () => {
+    const drawn = (id: string, status: AgentStatus | null): SidebarView => ({ ...standalone(id, status), hidden: true, drawnBy: 'ruimte.plans' });
+
+    test('waits under "Needs you" while the list leaves it out', () => {
+        const project: SidebarProject = { views: [standalone('first'), drawn('inbox', 'needs-you')], activeViewId: 'first', openViewIds: ['first'] };
+
+        const sections = buildSidebar({ project, expandedIds: new Set() });
+
+        expect(sections[0]!.rows.map((row) => row.rowId)).toEqual(['needs:inbox']);
+        expect(sections[1]!.rows.map((row) => row.rowId)).toEqual(['view:first']);
+        expect(sections[1]!.viewCount).toBe(2);
+    });
+
+    test('of another project, sent apart from its views, waits under "Needs you" too and moves no drop', () => {
+        const project: SidebarProject = { views: [standalone('first')], drawn: [drawn('inbox', 'needs-you')], activeViewId: null, openViewIds: [] };
+
+        const sections = buildSidebar({ project, expandedIds: new Set() });
+
+        expect(sections[0]!.rows.map((row) => row.rowId)).toEqual(['needs:inbox']);
+        expect(sections[1]!.viewCount).toBe(1);
+    });
+
+    test('that does not wait has no row at all', () => {
+        const project: SidebarProject = { views: [standalone('first'), drawn('inbox', 'running')], activeViewId: 'first', openViewIds: ['first'] };
+
+        expect(buildSidebar({ project, expandedIds: new Set() }).map((section) => section.kind)).toEqual(['views']);
+    });
+});
+
 describe('where a dragged row lands', () => {
     // A and B, a hidden chat at 2 that has no row, then C: the rows by their index in the file and the middle of each.
     const rows = [
