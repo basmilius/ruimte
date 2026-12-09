@@ -60,18 +60,17 @@ describe('PhysicalScreenshotSource', () => {
         let captures = 0;
         let conversions = 0;
         const pauses: (() => void)[] = [];
-        const waitForPause = async (): Promise<() => void> => {
-            for (let i = 0; i < 500 && pauses.length === 0; i++) {
-                await Bun.sleep(0);
-            }
-
+        const pauseWaiters: Array<(resume: () => void) => void> = [];
+        const waitForPause = (): Promise<() => void> => {
             const resume = pauses.shift();
 
-            if (!resume) {
-                throw new Error('Expected capture loop to reach pause');
+            if (resume !== undefined) {
+                return Promise.resolve(resume);
             }
 
-            return resume;
+            return new Promise((resolve) => {
+                pauseWaiters.push(resolve);
+            });
         };
         const source = new PhysicalScreenshotSource(
             'physical-1',
@@ -92,7 +91,14 @@ describe('PhysicalScreenshotSource', () => {
             },
             (_ms, signal) =>
                 new Promise((resolve) => {
-                    pauses.push(resolve);
+                    const waiter = pauseWaiters.shift();
+
+                    if (waiter !== undefined) {
+                        waiter(resolve);
+                    } else {
+                        pauses.push(resolve);
+                    }
+
                     signal.addEventListener('abort', () => resolve(), { once: true });
                 })
         );
