@@ -43,6 +43,8 @@ enum MobileMetrics {
     /// The width a row's leading glyph stands in, so the titles of a list line up.
     static let statusColumn: CGFloat = 20
     static let statusGlyph: CGFloat = 18
+    /// The widest a chat's messages and composer stand, in the middle of a wider column on an iPad.
+    static let chatColumn: CGFloat = 640
 }
 
 /// Puts the middle of a glyph or tile on the middle of the capitals of the first line beside it, for an `HStack`

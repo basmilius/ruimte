@@ -530,7 +530,7 @@ private struct SubagentComposerDock: View {
                     prompts: prompts, item: pending, model: model, hasDraft: false, availableHeight: availableHeight)
             }
         }
-        .frame(maxWidth: 760)
+        .frame(maxWidth: MobileMetrics.chatColumn)
         .padding(.horizontal, 14).padding(.vertical, 12)
         .frame(maxWidth: .infinity)
     }

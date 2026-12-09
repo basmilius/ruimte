@@ -671,7 +671,7 @@ struct ChatScreen: View {
                         .padding(.top, 4)
                 }
             }
-            .frame(maxWidth: 760)
+            .frame(maxWidth: MobileMetrics.chatColumn)
             if scrollButtonBesideComposer {
                 scrollToBottomButton
                     .opacity(showScrollButton ? 1 : 0)
@@ -680,7 +680,7 @@ struct ChatScreen: View {
                     .padding(.bottom, 8)
             }
         }
-        .frame(maxWidth: scrollButtonBesideComposer ? 820 : 760)
+        .frame(maxWidth: scrollButtonBesideComposer ? MobileMetrics.chatColumn + 60 : MobileMetrics.chatColumn)
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity)

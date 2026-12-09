@@ -1302,7 +1302,7 @@ struct ChatEntryView: View {
                     referenced: presentation.referenced))
         )
         .background { ChatRowFlashLight(presentation: presentation, entryID: entry.id) }
-        .frame(maxWidth: entry.visual?.wide == true ? .infinity : 720, alignment: .leading)
+        .frame(maxWidth: entry.visual?.wide == true ? .infinity : MobileMetrics.chatColumn, alignment: .leading)
         .frame(maxWidth: .infinity)
     }
 }
@@ -1339,7 +1339,7 @@ struct ChatObservedRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let bookmark = bookmarkable ? presentation?.bookmarks[record.id] : nil {
-                ChatBookmarkMarker(bookmark: bookmark).frame(maxWidth: 720).frame(maxWidth: .infinity)
+                ChatBookmarkMarker(bookmark: bookmark).frame(maxWidth: MobileMetrics.chatColumn).frame(maxWidth: .infinity)
             }
             ChatTimelineRow(record: record, client: client, chatID: chatID, presentation: presentation)
                 .modifier(
@@ -1381,7 +1381,7 @@ private struct ChatTimelineRow: View {
     @Environment(\.chatContent) private var context
     var body: some View {
         content
-            .frame(maxWidth: 720, alignment: record.item.userItem != nil ? .trailing : .leading)
+            .frame(maxWidth: MobileMetrics.chatColumn, alignment: record.item.userItem != nil ? .trailing : .leading)
             .frame(maxWidth: .infinity)
             .tint(MobileStyle.accent)
     }
