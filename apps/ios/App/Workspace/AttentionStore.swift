@@ -145,6 +145,8 @@ final class AttentionStore {
 
     /// The sessions the machine lists whose shell has not ended.
     var runningShells: Set<String> { Set(readings.filter { !$0.value.shellExited }.keys) }
+    /// Every shell the machine listed, the ended ones too, whose screen it still holds.
+    var knownShells: Set<String> { Set(readings.keys) }
 
     /// Folds one field of a session's reading in and writes the word that reading now derives. A session the client
     /// knows nothing about reads as idle, which is the mark the desktop draws for no status at all: none.

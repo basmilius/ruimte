@@ -52,6 +52,12 @@ struct CanvasPage: View {
     @State private var drawingLine: Bool
     @State private var selectionFrame: CGRect?
     @State private var barWidth: CGFloat = 0
+    @State private var previews: CanvasTerminalPreviews
+    /// The part of the canvas on screen, in canvas coordinates, which the minimap frames.
+    @State private var shownWorld: CGRect?
+    /// A point the minimap asked the canvas to look at, counted so the same point asked twice moves it again.
+    @State private var look: CanvasLook?
+    @AppStorage(Settings.canvasMinimap) private var minimap
 
     /// What stands under the title while the canvas shows, as the page that opened it says.
     private let subtitle: String?
@@ -65,7 +71,33 @@ struct CanvasPage: View {
         _selectingMore = State(initialValue: preset.selectingMore)
         _drawingLine = State(initialValue: preset.line != nil)
         _listed = State(initialValue: preset.listed)
+        _previews = State(initialValue: CanvasTerminalPreviews(client: workspace.client))
         openedPreset = preset.opened
+    }
+
+    /// The terminals on this canvas whose shell the machine knows, which their cards show the screen of.
+    private var followedShells: Set<String> {
+        Set(nodes.filter { $0.text("kind") == "terminal" }.map(\.stableID))
+            .intersection(workspace.session.attention.knownShells)
+    }
+
+    private var faces: [String: CanvasNodeFace] {
+        let attention = workspace.session.attention
+        return CanvasNodeFaces.make(
+            canvas,
+            sources: CanvasFaceSources(
+                statuses: attention.statuses, needingYou: Set(status.needsYou), unseen: attention.unseen,
+                waits: attention.waits, activity: attention.activity,
+                providers: attention.agents.mapValues(\.provider), tasks: tasks, screens: previews.lines))
+    }
+
+    /// The newest task each node was opened with.
+    private var tasks: [String: AgentTask] {
+        workspace.session.tasks.tasks.values.reduce(into: [:]) { marks, task in
+            if marks[task.childId].map({ $0.createdAt <= task.createdAt }) ?? true {
+                marks[task.childId] = task
+            }
+        }
     }
 
     private var canvas: JSONValue { workspace.view(viewID) }
@@ -96,11 +128,7 @@ struct CanvasPage: View {
                 MobileScrollViewport { insets in
                     CanvasViewport(
                         canvas: workspace.storedView(viewID)?.canvas, statuses: workspace.session.attention.statuses,
-                        tasks: workspace.session.tasks.tasks.values.reduce(into: [:]) { marks, task in
-                            if marks[task.childId].map({ $0.createdAt <= task.createdAt }) ?? true {
-                                marks[task.childId] = task
-                            }
-                        },
+                        tasks: tasks, faces: faces,
                         unseen: workspace.session.attention.unseen,
                         needingYou: Set(status.needsYou), camera: workspace.camera(for: viewID), fit: fit,
                         locks: locks, viewportInsets: insets,
@@ -118,10 +146,23 @@ struct CanvasPage: View {
                         moved: move,
                         linked: link,
                         selectionMoved: { selectionFrame = $0 },
-                        nodeMenu: nodeMenu
+                        nodeMenu: nodeMenu,
+                        look: look,
+                        shownMoved: { shownWorld = $0 }
                     )
                 }
                 .overlay { selectionBar }
+                .overlay(alignment: .bottomLeading) {
+                    if minimap, let shownWorld, !nodes.isEmpty {
+                        CanvasMinimap(
+                            canvas: canvas, shown: shownWorld,
+                            needingYou: Set(status.needsYou), panLocked: locks.pan
+                        ) { point in
+                            look = CanvasLook(center: point, count: (look?.count ?? 0) + 1)
+                        }
+                        .padding(.leading, MobileDevice.isPad ? 20 : 12).padding(.bottom, MobileDevice.isPad ? 24 : 8)
+                    }
+                }
                 .overlay {
                     if nodes.isEmpty && canvas.list("texts").isEmpty {
                         CanvasStartGrid(
@@ -133,7 +174,12 @@ struct CanvasPage: View {
                 MobileStyle.canvas.ignoresSafeArea()
             }
         }
-        .onDisappear { workspace.flushCameras() }
+        .onDisappear {
+            workspace.flushCameras()
+            previews.stopAll()
+        }
+        .onChange(of: followedShells) { _, shells in previews.follow(listed ? [] : shells) }
+        .onChange(of: listed) { _, listed in previews.follow(listed ? [] : followedShells) }
         .onChange(of: scenePhase) { _, phase in
             if phase != .active { workspace.flushCameras() }
         }
@@ -257,6 +303,7 @@ struct CanvasPage: View {
         }
         .onAppear {
             AppUsage.screen(.screenCanvas)
+            previews.follow(listed ? [] : followedShells)
             // A destination is pushed on a change of its item, so a preset node is opened once the page stands.
             if let openedPreset, !presetOpened {
                 presetOpened = true
@@ -278,6 +325,9 @@ struct CanvasPage: View {
                     lucideIcon: listed ? "layout-dashboard" : "list"
                 ) {
                     listed.toggle()
+                }
+                Toggle(isOn: $minimap) {
+                    Label(String(localized: "Minimap"), lucideIcon: "map")
                 }
             }
             Section {
@@ -780,10 +830,17 @@ func canvasWithoutNode(_ canvas: JSONValue, id: String) -> JSONValue {
         .setting("layouts", .array(canvas.list("layouts").map { $0.setting("nodes", $0["nodes"]?.setting(id, nil)) }))
 }
 
+/// A point of the canvas to bring to the middle of the screen; `count` tells a second ask for the same point apart.
+struct CanvasLook: Equatable {
+    let center: CGPoint
+    let count: Int
+}
+
 private struct CanvasViewport: UIViewRepresentable {
     let canvas: StoredCanvasView?
     let statuses: [String: AgentStatus]
     let tasks: [String: AgentTask]
+    let faces: [String: CanvasNodeFace]
     let unseen: Set<String>
     let needingYou: Set<String>
     let camera: JSONValue?
@@ -802,11 +859,15 @@ private struct CanvasViewport: UIViewRepresentable {
     var linked: (String, String, String) -> Void = { _, _, _ in }
     var selectionMoved: (CGRect?) -> Void = { _ in }
     var nodeMenu: (String) -> UIMenu? = { _ in nil }
+    var look: CanvasLook?
+    var shownMoved: (CGRect) -> Void = { _ in }
     func makeUIView(context: Context) -> CanvasScrollView { CanvasScrollView() }
     func updateUIView(_ view: CanvasScrollView, context: Context) {
         view.contentInset = viewportInsets
         view.scrollIndicatorInsets = viewportInsets
         view.setAttention(statuses: statuses, unseen: unseen, needingYou: needingYou, tasks: tasks)
+        view.setFaces(faces)
+        view.shownMoved = shownMoved
         view.open = open
         view.cameraChanged = cameraChanged
         view.select = select
@@ -821,6 +882,7 @@ private struct CanvasViewport: UIViewRepresentable {
         view.isScrollEnabled = !locks.pan
         view.pinchGestureRecognizer?.isEnabled = !locks.zoom
         view.update(canvas, camera: camera, fit: fit)
+        if let look { view.look(look) }
         if let line, drawingLine { view.showLine(from: line.from, to: line.to) }
     }
 }
@@ -886,6 +948,10 @@ final class CanvasScrollView: UIScrollView, UIScrollViewDelegate, UIContextMenuI
     var nodeMenu: (String) -> UIMenu? = { _ in nil }
     var canMove = true
     var canResize = true
+    /// The part of the canvas on screen, in canvas coordinates, said again whenever the camera moves.
+    var shownMoved: (CGRect) -> Void = { _ in }
+    private var reportedShown: CGRect?
+    private var lookCount = 0
     private let editPan = UIPanGestureRecognizer()
     private let editGate = CanvasEditGate()
     private var drag: CanvasDrag?
@@ -1091,6 +1157,32 @@ final class CanvasScrollView: UIScrollView, UIScrollViewDelegate, UIContextMenuI
         surface.needingYou = needingYou
         surface.redraw()
     }
+    func setFaces(_ faces: [String: CanvasNodeFace]) {
+        guard surface.faces != faces else { return }
+        surface.faces = faces
+        surface.redraw()
+    }
+
+    /// Brings a point to the middle of the screen at the zoom the canvas has, as a tap or drag on the minimap asks.
+    func look(_ look: CanvasLook) {
+        guard look.count != lookCount, restored else { return }
+        lookCount = look.count
+        apply(center: look.center, zoom: zoomScale)
+        changed()
+    }
+
+    private func reportShown() {
+        let viewport = bounds.inset(by: contentInset)
+        guard restored, viewport.width > 0, viewport.height > 0 else { return }
+        let world = CGRect(
+            x: viewport.minX / zoomScale + surface.origin.x, y: viewport.minY / zoomScale + surface.origin.y,
+            width: viewport.width / zoomScale, height: viewport.height / zoomScale)
+        guard world != reportedShown else { return }
+        reportedShown = world
+        let report = shownMoved
+        DispatchQueue.main.async { report(world) }
+    }
+
     private var previousZoom: CGFloat = 1
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -1115,6 +1207,7 @@ final class CanvasScrollView: UIScrollView, UIScrollViewDelegate, UIContextMenuI
             adjusting = false
         }
         updateVisible()
+        reportShown()
     }
     private var worldCenter: CGPoint {
         CGPoint(
@@ -1135,6 +1228,7 @@ final class CanvasScrollView: UIScrollView, UIScrollViewDelegate, UIContextMenuI
     private func changed() {
         updateVisible()
         reportSelection()
+        reportShown()
         guard restored, !adjusting else { return }
         previousZoom = zoomScale
         let center = worldCenter
@@ -1224,6 +1318,7 @@ private final class CanvasSurface: UIView {
     var tasks: [String: AgentTask] = [:]
     var unseen = Set<String>()
     var needingYou = Set<String>()
+    var faces: [String: CanvasNodeFace] = [:]
     private var nodes: [StoredNode] = []
     /// Groups first, so their frames lie under the nodes they hold.
     private var drawOrder: [Int] = []
@@ -1445,50 +1540,7 @@ private final class CanvasSurface: UIView {
             let node = nodes[index]
             let frame = nodeRect(node)
             guard frame.intersects(viewport) else { continue }
-            let path = UIBezierPath(roundedRect: frame, cornerRadius: 16)
-            let accent = node.kind == .note ? nil : MobileStyle.nodeAccentColor(node.accent ?? "")
-            if node.kind == .note {
-                MobileStyle.notePaperColor(accent: node.accent ?? "", color: node.color ?? "").setFill()
-            } else {
-                MobileStyle.panelColor.setFill()
-            }
-            path.fill()
-            // A note wears its color as paper; any other node on its edge, as the desktop draws it.
-            (accent?.withAlphaComponent(0.6) ?? UIColor.separator).setStroke()
-            path.lineWidth = accent == nil ? 1 : 1.5
-            path.stroke()
-            let id = node.id
-            if needingYou.contains(id) || statuses[id] == .running || unseen.contains(id) {
-                let color: UIColor =
-                    needingYou.contains(id)
-                    ? MobileStyle.statusNeedsYouColor
-                    : statuses[id] == .running ? MobileStyle.statusRunningColor : MobileStyle.accentColor
-                color.setFill()
-                UIBezierPath(ovalIn: CGRect(x: frame.maxX - 28, y: frame.minY + 20, width: 10, height: 10)).fill()
-            }
-            drawText(
-                node.title,
-                rect: CGRect(
-                    x: frame.minX + 20, y: frame.minY + 18, width: frame.width - 40, height: tasks[id] == nil ? 50 : 30),
-                font: .preferredFont(forTextStyle: .headline), color: .label)
-            if let task = tasks[id] {
-                // The line into a task's node says so on the desktop; here the node carries the word itself.
-                let status = task.status
-                drawText(
-                    String(localized: "Task: \(TaskMark.word(status))", comment: "%@ is the status of the task"),
-                    rect: CGRect(x: frame.minX + 20, y: frame.minY + 50, width: frame.width - 40, height: 24),
-                    font: .preferredFont(forTextStyle: .caption1), color: AgentWorkLook(taskStatus: status).uiColor)
-            }
-            let detail =
-                node.kind == .note
-                ? node.body ?? ""
-                : ProjectKinds.label(node.kind.rawValue)
-                    + ((node.url ?? "").isEmpty ? "" : "\n" + (node.url ?? ""))
-            drawText(
-                detail,
-                rect: CGRect(
-                    x: frame.minX + 20, y: frame.minY + 74, width: frame.width - 40, height: max(0, frame.height - 94)),
-                font: .preferredFont(forTextStyle: .body), color: .secondaryLabel)
+            CanvasNodeCard.draw(node, frame: frame, face: faces[node.id])
         }
         for text in texts {
             let frame = textRect(text)
@@ -1505,20 +1557,25 @@ private final class CanvasSurface: UIView {
         let frame = nodeRect(group)
         guard frame.intersects(viewport) else { return }
         let collapsed = group.collapsed == true
-        let tint = MobileStyle.nodeAccentColor(group.accent ?? "") ?? MobileStyle.accentColor
+        // A group is a quiet frame unless a person gave it a color.
+        let accent = MobileStyle.nodeAccentColor(group.accent ?? "")
         let path = UIBezierPath(roundedRect: frame, cornerRadius: 18)
-        tint.withAlphaComponent(collapsed ? 0.14 : 0.06).setFill()
+        (accent ?? .label).withAlphaComponent(collapsed ? 0.1 : accent == nil ? 0.025 : 0.06).setFill()
         path.fill()
-        tint.withAlphaComponent(0.45).setStroke()
+        (accent?.withAlphaComponent(0.45) ?? UIColor.label.withAlphaComponent(0.14)).setStroke()
         path.lineWidth = 1.5
         path.stroke()
-        let font = UIFont.preferredFont(forTextStyle: .subheadline).withWeight(.semibold)
-        let title = group.title
-        let width = min(frame.width - 24, (title as NSString).size(withAttributes: [.font: font]).width + 20)
-        let chip = CGRect(x: frame.minX + 12, y: frame.minY + 8, width: max(0, width), height: font.lineHeight + 8)
-        tint.withAlphaComponent(0.22).setFill()
-        UIBezierPath(roundedRect: chip, cornerRadius: chip.height / 2).fill()
-        drawText(title, rect: chip.insetBy(dx: 10, dy: 4), font: font, color: tint)
+        // The group's head band, which a tap selects it by, holds its icon and title.
+        let font = UIFont.systemFont(ofSize: 15, weight: .semibold)
+        let band = CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: CanvasEditing.groupHeader)
+        let color = accent ?? MobileStyle.mutedColor
+        let glyph: CGFloat = 16
+        CanvasNodeCard.drawIcon(
+            "group", in: CGRect(x: band.minX + 14, y: band.midY - glyph / 2, width: glyph, height: glyph), color: color)
+        let title = CGRect(
+            x: band.minX + 14 + glyph + 8, y: band.midY - font.lineHeight / 2,
+            width: max(0, band.width - 28 - glyph - 8), height: font.lineHeight)
+        drawText(group.title, rect: title, font: font, color: color)
     }
 
     /// Lines between nodes. One an agent reads along is amber and carries its label in a chip halfway.

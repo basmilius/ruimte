@@ -36,6 +36,8 @@ enum Settings {
     /// What a diff opens with; its own menu still turns it for that diff.
     static let showWhitespace = DefaultsKey(name: "ruimte.ios.showWhitespace", fallback: true)
     static let chatStreaming = DefaultsKey(name: "ruimte.chat.streaming", fallback: ChatStreamingMode.words)
+    /// A map of the whole canvas in its corner, off until a person turns it on, as on the desktop.
+    static let canvasMinimap = DefaultsKey(name: "ruimte.ios.canvasMinimap", fallback: false)
 }
 
 /// A machine's last project list, kept so the home screen draws before the machine answers.

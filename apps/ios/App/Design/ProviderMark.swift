@@ -42,7 +42,7 @@ struct ProviderMark: View {
     }
 
     // The Claude API's mark keeps its even-odd holes in its SVG, so the label shows through.
-    private static let assets = [
+    static let assets = [
         "claude": "ClaudeMark",
         "anthropic-claude-api": "ClaudeApiMark",
         "codex": "CodexMark",

@@ -159,6 +159,9 @@ import UIKit
             ("W3", "sync-diagram"), ("W4", "mobile-design"),
         ]
         for (name, chat) in views {
+            // V1 draws the canvas with its minimap on, as its menu (V-m2) shows it checked.
+            UserDefaults.standard.set(name == "V1", forKey: Settings.canvasMinimap.name)
+            defer { UserDefaults.standard.removeObject(forKey: Settings.canvasMinimap.name) }
             router.path = []
             try await Task.sleep(for: .milliseconds(800))
             router.openProject(ruimte.workspace(design.runtime))

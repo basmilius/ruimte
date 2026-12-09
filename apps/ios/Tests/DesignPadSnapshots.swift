@@ -73,9 +73,12 @@ import UIKit
         try await Task.sleep(for: .milliseconds(800))
 
         router.sidebar = .detailOnly
+        UserDefaults.standard.set(true, forKey: Settings.canvasMinimap.name)
+        defer { UserDefaults.standard.removeObject(forKey: Settings.canvasMinimap.name) }
         router.show(view: "main")
         try await Task.sleep(for: .milliseconds(3000))
         try save(window, name: "D3")
+        UserDefaults.standard.removeObject(forKey: Settings.canvasMinimap.name)
 
         // The project itself, pushed in the sidebar with all its views.
         router.sidebar = .all

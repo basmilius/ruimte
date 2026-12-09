@@ -16,6 +16,8 @@ final class DefaultsKeysTests: XCTestCase {
         XCTAssertTrue(Settings.showWhitespace.fallback)
         XCTAssertEqual(Settings.chatStreaming.name, "ruimte.chat.streaming")
         XCTAssertEqual(Settings.chatStreaming.fallback, .words)
+        XCTAssertEqual(Settings.canvasMinimap.name, "ruimte.ios.canvasMinimap")
+        XCTAssertFalse(Settings.canvasMinimap.fallback)
     }
 
     func testHidingToolCallsKeepsTheNameItIsStoredUnder() {
