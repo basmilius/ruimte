@@ -387,6 +387,13 @@
         overflow: hidden;
     }
 
+    /* The page of an HTML file is a document of its own, which takes the wheel before the canvas
+       hears it. Out of the pointer's way until its node is worked in, the wheel pans and the first
+       press lands on the body, which is what makes the node active. */
+    [data-node-id]:not([data-node-active]) [data-node-body] .file-preview-page {
+        pointer-events: none;
+    }
+
     /* A text element is a `contenteditable`, so its placeholder is drawn from an attribute and its
        caret has to lose to the `cursor-default` the view puts on it while it is not being edited. */
     .text-element[contenteditable='plaintext-only'] {
