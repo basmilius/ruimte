@@ -59,7 +59,8 @@ import SwiftUI
             await repositories.act(
                 client: client, cwd: cwd, kind: "checkout", extra: ["ref": .string(ref), "stash": .bool(true)])
         case .deleteBranch(let cwd, let ref, let force):
-            let extra: [String: JSONValue] = force ? ["ref": .string(ref), "force": .bool(true)] : ["ref": .string(ref)]
+            let extra: [String: JSONValue] =
+                force ? ["ref": .string(ref), "force": .bool(true)] : ["ref": .string(ref)]
             await repositories.act(client: client, cwd: cwd, kind: "delete-branch", extra: extra)
             // Only git refusing to delete a branch it has not merged anywhere earns a second ask.
             if !force, repositories.refusal == .branchNotMerged {
@@ -123,7 +124,39 @@ struct GitBranchRow: View {
         }
         .modifier(MobileSidebarRow(selected: isCurrent))
         .disabled(actions.repositories.busy || isCurrent || elsewhere != nil)
-        .contextMenu {
+        .contextMenu { GitBranchRowMenu(client: client, actions: actions, ref: ref) }
+    }
+
+    private func detail(isCurrent: Bool, elsewhere: String?) -> String? {
+        if let elsewhere { return String(localized: "Checked out in \((elsewhere as NSString).lastPathComponent)") }
+        if isCurrent, let checkout = actions.checkout {
+            var parts: [String] = []
+            if checkout.ahead > 0 { parts.append("↑\(checkout.ahead)") }
+            if checkout.behind > 0 { parts.append("↓\(checkout.behind)") }
+            if !checkout.files.isEmpty {
+                parts.append(
+                    String(
+                        localized: "\(checkout.files.count) changed",
+                        comment: "Number of changed files in a git repository"))
+            }
+            return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        }
+        return ref.isDefault ? String(localized: "Default branch") : nil
+    }
+}
+
+/// What a long press on a branch offers: switching to it, merging or rebasing onto it, renaming the one checked out
+/// and deleting another.
+struct GitBranchRowMenu: View {
+    let client: any MachineRequesting
+    let actions: GitBranchActions
+    let ref: GitRef
+
+    var body: some View {
+        let name = ref.name
+        let isCurrent = ref.current
+        let elsewhere = ref.worktree
+        Group {
             if !isCurrent && elsewhere == nil {
                 Button(String(localized: "Switch to this branch"), lucideIcon: "git-branch") {
                     Task { await actions.switchTo(client: client, branch: name) }
@@ -146,21 +179,6 @@ struct GitBranchRow: View {
                 }
             }
         }
-    }
-
-    private func detail(isCurrent: Bool, elsewhere: String?) -> String? {
-        if let elsewhere { return String(localized: "Checked out in \((elsewhere as NSString).lastPathComponent)") }
-        if isCurrent, let checkout = actions.checkout {
-            var parts: [String] = []
-            if checkout.ahead > 0 { parts.append("↑\(checkout.ahead)") }
-            if checkout.behind > 0 { parts.append("↓\(checkout.behind)") }
-            if !checkout.files.isEmpty {
-                parts.append(
-                    String(localized: "\(checkout.files.count) changed", comment: "Number of changed files in a git repository"))
-            }
-            return parts.isEmpty ? nil : parts.joined(separator: " · ")
-        }
-        return ref.isDefault ? String(localized: "Default branch") : nil
     }
 }
 
@@ -236,8 +254,10 @@ struct GitBranchesPage: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem {
-                Button(String(localized: "New branch"), lucideIcon: "plus") { actions.prompt = .createBranch(cwd: actions.path) }
-                    .disabled(actions.repositories.busy)
+                Button(String(localized: "New branch"), lucideIcon: "plus") {
+                    actions.prompt = .createBranch(cwd: actions.path)
+                }
+                .disabled(actions.repositories.busy)
             }
         }
         .refreshable { await actions.load(client: client) }

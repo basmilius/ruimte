@@ -232,7 +232,9 @@ struct PadInspectorPane: View {
                         workspace: workspace, openView: { router.show(view: $0) },
                         openFile: { router.show(file: $0, line: $1) }, shownFile: router.file)
                 case .git:
-                    GitPage(client: workspace.client, folder: workspace.folder, workspace: workspace)
+                    GitPage(
+                        client: workspace.client, folder: workspace.folder, workspace: workspace,
+                        openView: { router.show(view: $0) })
                 case .subagent, nil:
                     EmptyView()
                 }

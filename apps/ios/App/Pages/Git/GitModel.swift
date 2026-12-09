@@ -191,7 +191,7 @@ extension GitPanel {
     }
 
     static func pillTitle(_ checkouts: [GitCheckout]) -> String {
-        if checkouts.count > 1 { return String(localized: "\(checkouts.count) repositories") }
+        if checkouts.count > 1 { return String(localized: "\(checkouts.count) repos") }
         guard let only = checkouts.first else { return "Git" }
         if let branch = only.branch { return branch }
         return only.status?.detached == true ? String(localized: "Detached HEAD") : String(localized: "No commits")

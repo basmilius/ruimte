@@ -17,17 +17,41 @@ struct GitConflictsPage: View {
     @State private var confirmAbort = false
 
     var body: some View {
-        MobileList {
+        PageList {
             GitConflictStatusRows(client: client, session: session)
+                .padding(.horizontal, PageMetrics.margin)
             if !session.loaded {
                 MobileLoadingRow(String(localized: "Loading")).frame(maxWidth: .infinity).padding()
             } else {
                 files
-                GitOperationSection(client: client, session: session, confirmAbort: $confirmAbort)
+                if session.operation != nil {
+                    PageNote(
+                        text: session.entries.isEmpty
+                            ? String(localized: "All files resolved.")
+                            : String(localized: "\(session.entries.count) files left."))
+                }
             }
         }
-        .navigationTitle(GitConflictModel.title(session.operation))
+        .navigationTitle(String(localized: "Conflicts"))
+        .modifier(PhoneSubtitle(text: GitConflictModel.subtitle(session)))
         .navigationBarTitleDisplayMode(.inline)
+        .pageBottomBar {
+            if let operation = session.operation {
+                Button(role: .destructive) {
+                    confirmAbort = true
+                } label: {
+                    Label(GitConflictModel.abortLabel(operation), lucideIcon: "ban")
+                }
+                .disabled(session.busy)
+                Spacer(minLength: 0)
+                Button {
+                    Task { await session.finish(client: client, action: "continue") }
+                } label: {
+                    Label(GitConflictModel.continueLabel(operation), lucideIcon: "git-merge")
+                }
+                .disabled(session.busy || !session.entries.isEmpty)
+            }
+        }
         .toolbar {
             ToolbarItem {
                 let text = session.entries.filter { $0.kind == .text }.map(\.path)
@@ -50,7 +74,7 @@ struct GitConflictsPage: View {
     }
 
     @ViewBuilder private var files: some View {
-        Section {
+        PageGroup("\(session.ours) against \(session.theirs)") {
             if session.entries.isEmpty {
                 ContentUnavailableView(
                     String(localized: "No conflicts left"), lucideIcon: "circle-check",
@@ -66,32 +90,39 @@ struct GitConflictsPage: View {
                     GitConflictFilePage(client: client, session: session, path: entry.path)
                 } label: {
                     fileRow(entry)
-                }.disabled(session.busy)
+                }
+                .buttonStyle(.plain)
+                .disabled(session.busy)
             }
-        } header: {
-            MobileSectionTitle("\(session.ours) against \(session.theirs)")
-        }
-        let ready = session.ready
-        if ready.count > 1 {
-            Button(String(localized: "Mark \(ready.count) files resolved"), lucideIcon: "check") {
-                Task { await session.save(client: client, paths: ready) }
-            }.disabled(session.busy)
+            let ready = session.ready
+            if ready.count > 1 {
+                Button {
+                    Task { await session.save(client: client, paths: ready) }
+                } label: {
+                    PageRow(title: String(localized: "Mark \(ready.count) files resolved")) {
+                        PageGlyph(icon: "check")
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(session.busy)
+            }
         }
     }
 
     private func fileRow(_ entry: GitConflictSession.Entry) -> some View {
         let open = session.openCount(entry.path)
-        return HStack(spacing: 10) {
-            Image(lucide: open == 0 ? "check" : "file-exclamation-point", size: 15)
-                .foregroundStyle(open == 0 ? MobileStyle.statusIdle : MobileStyle.statusNeedsYou)
-            VStack(alignment: .leading, spacing: 3) {
-                Text((entry.path as NSString).lastPathComponent).lineLimit(1)
-                Text(entry.path).font(.caption).foregroundStyle(MobileStyle.muted).lineLimit(1).truncationMode(.head)
-            }
-            Spacer(minLength: 8)
-            if let open, open > 0 {
-                Text("\(open)").font(.caption.monospacedDigit()).foregroundStyle(MobileStyle.faint)
-            }
+        return PageRow(
+            title: (entry.path as NSString).lastPathComponent,
+            subtitle: open.map {
+                $0 == 0
+                    ? String(localized: "Resolved", comment: "A conflicted file") : String(localized: "\($0) conflicts")
+            } ?? entry.path
+        ) {
+            PageGlyph(
+                icon: open == 0 ? "circle-check" : "triangle-alert",
+                color: open == 0 ? MobileStyle.statusIdle : MobileStyle.statusNeedsYou)
+        } trailing: {
+            PageChevron()
         }
         .accessibilityElement(children: .combine)
     }
@@ -116,29 +147,6 @@ struct GitConflictStatusRows: View {
         }
         if let note = session.note {
             Text(note).font(.caption).foregroundStyle(MobileStyle.muted)
-        }
-    }
-}
-
-/// Finishing or taking back the operation that waits in a checkout. Finishing waits until no file conflicts.
-struct GitOperationSection: View {
-    let client: any MachineRequesting
-    let session: GitConflictSession
-    @Binding var confirmAbort: Bool
-
-    var body: some View {
-        if let operation = session.operation {
-            Section {
-                Button(GitConflictModel.continueLabel(operation), lucideIcon: "git-merge") {
-                    Task { await session.finish(client: client, action: "continue") }
-                }.disabled(session.busy || !session.entries.isEmpty)
-                Button(GitConflictModel.abortLabel(operation), lucideIcon: "ban", role: .destructive) {
-                    confirmAbort = true
-                }.disabled(session.busy)
-            } footer: {
-                Text(
-                    session.entries.isEmpty ? "All files resolved." : "\(session.entries.count) files left.")
-            }
         }
     }
 }
@@ -183,8 +191,9 @@ struct GitConflictFilePage: View {
     private var draft: GitConflictDraft { session.draft(path) }
 
     var body: some View {
-        MobileList {
+        PageList {
             GitConflictStatusRows(client: client, session: session)
+                .padding(.horizontal, PageMetrics.margin)
             if let file {
                 if file.whole {
                     whole(file)
@@ -219,37 +228,39 @@ struct GitConflictFilePage: View {
             }
         }
         .navigationTitle((path as NSString).lastPathComponent)
+        .modifier(PhoneSubtitle(text: GitConflictModel.subtitle(session)))
         .navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+        .pageBottomBar {
             if let file, !file.whole {
-                GitBottomBar {
-                    Menu {
-                        let wandable = draft.wandable(in: file).count
-                        Button(
-                            wandable == 0
-                                ? String(localized: "Nothing to auto-resolve")
-                                : String(
-                                    localized: "Resolve the \(wandable) that need no choice",
-                                    comment: "%lld counts conflicts"),
-                            lucideIcon: "wand-sparkles"
-                        ) { session.wand(path) }.disabled(wandable == 0)
-                        Button(String(localized: "Ask an agent about this file"), lucideIcon: "sparkles") {
-                            Task { await session.ask(client: client, paths: [path]) }
-                        }
-                        Button(String(localized: "Edit the whole file"), lucideIcon: "square-pen") {
-                            editing = GitBlockEdit(block: nil, text: draft.lines(in: file).joined(separator: "\n"))
-                        }
-                    } label: {
-                        Text("Resolve with an agent").frame(maxWidth: .infinity)
+                Menu {
+                    let wandable = draft.wandable(in: file).count
+                    Button(
+                        wandable == 0
+                            ? String(localized: "Nothing to auto-resolve")
+                            : String(
+                                localized: "Resolve the \(wandable) that need no choice",
+                                comment: "%lld counts conflicts"),
+                        lucideIcon: "wand-sparkles"
+                    ) { session.wand(path) }.disabled(wandable == 0)
+                    Button(String(localized: "Ask an agent about this file"), lucideIcon: "sparkles") {
+                        Task { await session.ask(client: client, paths: [path]) }
                     }
-                    .buttonStyle(.mobileGlass)
-                    .disabled(session.busy)
-                    GitBarButton(title: String(localized: "Mark resolved")) {
-                        Task {
-                            if await session.save(client: client, paths: [path]) { dismiss() }
-                        }
-                    }.disabled(session.busy || !draft.open(in: file).isEmpty)
+                    Button(String(localized: "Edit the whole file"), lucideIcon: "square-pen") {
+                        editing = GitBlockEdit(block: nil, text: draft.lines(in: file).joined(separator: "\n"))
+                    }
+                } label: {
+                    Label(String(localized: "Resolve with an agent"), lucideIcon: "sparkles").labelStyle(.iconOnly)
                 }
+                .disabled(session.busy)
+                Spacer(minLength: 0)
+                Button {
+                    Task {
+                        if await session.save(client: client, paths: [path]) { dismiss() }
+                    }
+                } label: {
+                    Label(String(localized: "Stage as resolved"), lucideIcon: "check")
+                }
+                .disabled(session.busy || !draft.open(in: file).isEmpty)
             }
         }
         .task(id: path) {
@@ -284,25 +295,34 @@ struct GitConflictFilePage: View {
     private func summary(_ file: GitConflictFile) -> some View {
         let open = draft.open(in: file).count
         let total = file.conflictIndexes.count
-        return VStack(alignment: .leading, spacing: 4) {
-            Text(path).font(.caption.monospaced()).foregroundStyle(MobileStyle.muted).lineLimit(2).truncationMode(.head)
-            Text(total == 0 ? "Nothing in this file needs a choice." : "\(open) of \(total) open")
-                .font(.caption.monospacedDigit()).foregroundStyle(
-                    open == 0 ? MobileStyle.statusIdle : MobileStyle.statusNeedsYou)
+        return PageRow(
+            title: (path as NSString).lastPathComponent,
+            subtitle: total == 0
+                ? String(localized: "Nothing in this file needs a choice.")
+                : String(localized: "\(open) of \(total) open")
+        ) {
+            PageGlyph(
+                icon: open == 0 ? "circle-check" : "triangle-alert",
+                color: open == 0 ? MobileStyle.statusIdle : MobileStyle.statusNeedsYou)
         }
+        .pageListLoose()
     }
 
     @ViewBuilder private func whole(_ file: GitConflictFile) -> some View {
-        Section {
-            Text(GitConflictModel.wholeDetail(kind: file.kind, ours: session.ours, theirs: session.theirs))
-            Button(String(localized: "Keep \(session.ours)"), lucideIcon: "check") { Task { await take("ours") } }
-                .disabled(session.busy || file.kind == .deletedByUs)
-            Button(String(localized: "Take \(session.theirs)"), lucideIcon: "check") { Task { await take("theirs") } }
-                .disabled(session.busy || file.kind == .deletedByThem)
-            Button(String(localized: "Drop file"), lucideIcon: "trash", role: .destructive) { confirmDrop = true }
-                .disabled(session.busy)
-        } header: {
-            MobileSectionTitle(path).textCase(nil)
+        PageGroup(path) {
+            PageNote(text: GitConflictModel.wholeDetail(kind: file.kind, ours: session.ours, theirs: session.theirs))
+            HStack(spacing: MobileSpacing.small) {
+                Button(String(localized: "Keep \(session.ours)")) { Task { await take("ours") } }
+                    .disabled(session.busy || file.kind == .deletedByUs)
+                Button(String(localized: "Keep \(session.theirs)")) { Task { await take("theirs") } }
+                    .disabled(session.busy || file.kind == .deletedByThem)
+                Button(String(localized: "Drop file"), role: .destructive) { confirmDrop = true }
+                    .disabled(session.busy)
+            }
+            .buttonStyle(.mobileCapsuleSmall)
+            .lineLimit(1)
+            .padding(.horizontal, PageMetrics.margin)
+            .pageListLoose()
         }
     }
 
@@ -329,6 +349,9 @@ private struct GitMergedBlockView: View {
                     .font(.caption.monospacedDigit()).foregroundStyle(MobileStyle.faint)
             }
         }
+        .padding(.horizontal, PageMetrics.margin)
+        .padding(.vertical, MobileSpacing.xSmall)
+        .pageListLoose()
         .contextMenu {
             Button(String(localized: "Edit"), lucideIcon: "pencil", action: onEdit)
         }
@@ -355,24 +378,26 @@ private struct GitConflictBlockView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Text("Conflict \(number) of \(total)").font(.callout.weight(.medium))
+                Text("Conflict \(number) of \(total)").font(.footnote.weight(.semibold))
+                    .foregroundStyle(MobileStyle.muted)
                 Spacer(minLength: 8)
-                MobileStatus(
-                    title: state,
-                    color: answer.map { $0.byAgent ? MobileStyle.accent : MobileStyle.statusIdle }
-                        ?? MobileStyle.statusNeedsYou)
+                if answer != nil {
+                    MobileStatus(
+                        title: state,
+                        color: answer.map { $0.byAgent ? MobileStyle.accent : MobileStyle.statusIdle }
+                            ?? MobileStyle.statusNeedsYou)
+                }
             }
             if let answer {
                 side(
                     answer.byAgent ? String(localized: "The agent's proposal") : String(localized: "Result"),
                     lines: answer.lines, tint: MobileStyle.statusIdle)
             }
-            side(ours, lines: block.ours, tint: MobileStyle.accent)
-            side(theirs, lines: block.theirs, tint: MobileStyle.statusNeedsYou)
+            side(ours, lines: block.ours, tint: MobileStyle.statusError)
+            side(theirs, lines: block.theirs, tint: MobileStyle.positive)
             HStack(spacing: 8) {
-                Button("Take \(ours)") { onAnswer(block.ours) }
-                Button("Take \(theirs)") { onAnswer(block.theirs) }
-                Spacer(minLength: 0)
+                Button("Keep \(ours)") { onAnswer(block.ours) }
+                Button("Keep \(theirs)") { onAnswer(block.theirs) }
                 Menu {
                     Button("Both, \(ours) first") { onAnswer(ThreeWayMerge.bothLines(block, oursFirst: true)) }
                     Button("Both, \(theirs) first") { onAnswer(ThreeWayMerge.bothLines(block, oursFirst: false)) }
@@ -386,16 +411,22 @@ private struct GitConflictBlockView: View {
                             action: onClear)
                     }
                 } label: {
-                    Label(String(localized: "More answers"), lucideIcon: "ellipsis")
-                        .labelStyle(.iconOnly)
+                    Text("Both")
                 }
-                .buttonStyle(.mobileIcon)
+                Spacer(minLength: 0)
             }
             .buttonStyle(.mobileCapsuleSmall)
             .lineLimit(1)
             .disabled(busy)
         }
-        .padding(.vertical, 4)
+        .padding(14)
+        .background(MobileStyle.subtleFill, in: RoundedRectangle(cornerRadius: MobileMetrics.cardRadius))
+        .overlay {
+            RoundedRectangle(cornerRadius: MobileMetrics.cardRadius).strokeBorder(MobileStyle.border, lineWidth: 1)
+        }
+        .padding(.horizontal, MobileSpacing.large)
+        .padding(.vertical, MobileSpacing.xSmall)
+        .pageListLoose()
     }
 
     private func side(_ title: String, lines: [String], tint: Color) -> some View {

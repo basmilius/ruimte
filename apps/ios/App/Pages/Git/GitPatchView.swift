@@ -8,6 +8,8 @@ struct GitPatchLine: Equatable {
     let text: String
     var old: Int?
     var new: Int?
+    /// On a hunk after the first, how many unchanged lines lie between it and the one before.
+    var gap: Int?
 }
 
 enum GitPatch {
@@ -15,14 +17,18 @@ enum GitPatch {
         var result: [GitPatchLine] = []
         var old = 0
         var new = 0
+        var seenHunk = false
         for raw in diff.components(separatedBy: "\n") {
             if raw.hasPrefix("@@") {
                 let numbers = raw.split(separator: " ").dropFirst().prefix(2).map {
                     Int($0.dropFirst().split(separator: ",").first ?? "") ?? 0
                 }
+                let start = numbers.count > 1 ? numbers[1] : 0
+                let gap = seenHunk ? max(0, start - new) : nil
                 old = numbers.first ?? 0
-                new = numbers.count > 1 ? numbers[1] : 0
-                result.append(GitPatchLine(kind: .hunk, text: raw))
+                new = start
+                seenHunk = true
+                result.append(GitPatchLine(kind: .hunk, text: raw, gap: gap))
             } else if raw.hasPrefix("+++") || raw.hasPrefix("---") || raw.hasPrefix("diff ") || raw.hasPrefix("index ")
             {
                 result.append(GitPatchLine(kind: .meta, text: raw))
@@ -107,7 +113,19 @@ struct GitPatchView: View {
     }
 
     @ViewBuilder private func cell(_ line: GitPatchLine?, side: GitPatchLine.Kind?) -> some View {
-        if let line {
+        if let line, line.kind == .hunk {
+            // The first hunk's header says nothing a reader needs; between two, the lines left out.
+            if let gap = line.gap, gap > 0 {
+                HStack(spacing: 6) {
+                    Text(verbatim: "\u{22EF}")
+                    Text("\(gap) unchanged lines")
+                }
+                .foregroundStyle(MobileStyle.faint)
+                .padding(.leading, 42)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else if let line {
             let number = side == .removed ? line.old : side == .added ? line.new : (line.new ?? line.old)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(number.map(String.init) ?? "").foregroundStyle(MobileStyle.faint)
@@ -125,8 +143,8 @@ struct GitPatchView: View {
 
     private func ground(_ kind: GitPatchLine.Kind) -> Color {
         switch kind {
-        case .added: MobileStyle.positive.opacity(0.14)
-        case .removed: MobileStyle.statusError.opacity(0.14)
+        case .added: MobileStyle.positive.opacity(0.2)
+        case .removed: MobileStyle.statusError.opacity(0.2)
         case .hunk: MobileStyle.fill
         default: .clear
         }

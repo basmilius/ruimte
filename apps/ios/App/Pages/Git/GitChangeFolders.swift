@@ -37,6 +37,43 @@ struct GitChangeEntry: Identifiable, Equatable {
     var added: Int { Int((staged?.added ?? 0) + (unstaged?.added ?? 0)) }
     var deleted: Int { Int((staged?.deleted ?? 0) + (unstaged?.deleted ?? 0)) }
     var name: String { (path as NSString).lastPathComponent }
+    var absolute: String { "\(checkout.path)/\(path)" }
+    var target: GitDiffTarget { GitDiffTarget(cwd: checkout.path, path: path, staged: check == .on, commit: nil) }
+}
+
+/// Where a row of changes leads outside Git: the file itself, or its folder in Files.
+enum GitOpen: Hashable {
+    case file(String)
+    case reveal(String)
+}
+
+/// Copy as @mention and the other ways to copy a path, for the menus of files and folders.
+struct GitCopyItems: View {
+    let absolute: String
+    /// The path under the repository, which git and a mention name it by.
+    let relative: String
+    var project: FilesProject?
+
+    private var mention: String {
+        "@" + (project.flatMap { FilesMention.relative(folder: $0.folder, path: absolute) } ?? relative)
+    }
+
+    var body: some View {
+        Button(String(localized: "Copy as @mention"), lucideIcon: "at-sign") {
+            UIPasteboard.general.string = mention
+        }
+        Menu {
+            Button(String(localized: "Copy path"), lucideIcon: "copy") { UIPasteboard.general.string = absolute }
+            Button(String(localized: "Copy relative path"), lucideIcon: "copy") {
+                UIPasteboard.general.string = relative
+            }
+            Button(String(localized: "Copy name"), lucideIcon: "copy") {
+                UIPasteboard.general.string = (absolute as NSString).lastPathComponent
+            }
+        } label: {
+            Label(String(localized: "More ways to copy"), lucideIcon: "copy")
+        }
+    }
 }
 
 /// A row of a folder of changes: a folder, with every file below it, or a file.
@@ -157,11 +194,15 @@ struct GitChangeRows: View {
     let onDiff: (GitDiffTarget) -> Void
     let onDiscard: (GitChangeEntry) -> Void
     let openFolder: (String) -> Void
+    var project: FilesProject?
+    /// Opens a file or reveals a folder in Files; nil leaves those out of the menus.
+    var open: ((GitOpen) -> Void)?
 
     var body: some View {
         ForEach(GitChangeTree.rows(entries, under: prefix)) { row in
             switch row {
             case .folder(let name, let key, let inside):
+                let folder = folderPath(key: key, inside: inside)
                 HStack(spacing: 0) {
                     GitCheckbox(check: GitCheck.of(inside)) { toggle(inside) }
                         .padding(.leading, PageMetrics.margin - 6)
@@ -183,29 +224,34 @@ struct GitChangeRows: View {
                     .buttonStyle(.plain)
                 }
                 .disabled(repositories.busy)
+                .contextMenu {
+                    let staged = GitCheck.of(inside) == .on
+                    Button(
+                        staged
+                            ? String(localized: "Unstage everything here") : String(localized: "Stage everything here"),
+                        lucideIcon: staged ? "minus" : "plus"
+                    ) { toggle(inside) }
+                    if let open, let folder {
+                        Button(String(localized: "Reveal in Files"), lucideIcon: "folder-search") {
+                            open(.reveal(folder.absolute))
+                        }
+                    }
+                    if let folder {
+                        Divider()
+                        GitCopyItems(absolute: folder.absolute, relative: folder.relative, project: project)
+                    }
+                }
             case .file(let entry):
                 HStack(spacing: 0) {
                     GitCheckbox(check: entry.check) { toggle([entry]) }
                         .padding(.leading, PageMetrics.margin - 6)
                     Button {
-                        onDiff(
-                            GitDiffTarget(
-                                cwd: entry.checkout.path, path: entry.path, staged: entry.check == .on, commit: nil))
+                        onDiff(entry.target)
                     } label: {
                         PageRow(title: entry.name) {
                             FileIcon(path: entry.path, size: 16)
                         } trailing: {
-                            HStack(spacing: 7) {
-                                if entry.added > 0 {
-                                    Text(verbatim: "+\(entry.added)").foregroundStyle(MobileStyle.statusIdle)
-                                }
-                                if entry.deleted > 0 {
-                                    Text(verbatim: "\u{2212}\(entry.deleted)").foregroundStyle(MobileStyle.statusError)
-                                }
-                                Text(verbatim: entry.letter).font(.footnote.monospaced().weight(.semibold))
-                                    .foregroundStyle(gitStatusColor(entry.letter == "U" ? "?" : entry.letter))
-                            }
-                            .font(.footnote.monospacedDigit())
+                            GitLineDelta(added: entry.added, deleted: entry.deleted, letter: entry.letter)
                         }
                         .padding(.leading, -PageMetrics.margin + 4)
                     }
@@ -221,18 +267,27 @@ struct GitChangeRows: View {
                         .tint(MobileStyle.swipeDestructive)
                 }
                 .contextMenu {
-                    Button(String(localized: "Open changes"), lucideIcon: "file-diff") {
-                        onDiff(
-                            GitDiffTarget(
-                                cwd: entry.checkout.path, path: entry.path, staged: entry.check == .on, commit: nil))
+                    Button(String(localized: "Open changes"), lucideIcon: "file-diff") { onDiff(entry.target) }
+                    if let open {
+                        Button(String(localized: "Open file"), lucideIcon: "file") { open(.file(entry.absolute)) }
                     }
                     Button(
                         entry.check == .on ? String(localized: "Unstage") : String(localized: "Stage"),
                         lucideIcon: entry.check == .on ? "minus" : "plus"
                     ) { toggle([entry]) }
-                    Button(String(localized: "Copy path"), lucideIcon: "copy") {
-                        UIPasteboard.general.string = entry.path
+                    Divider()
+                    if let project {
+                        Button(String(localized: "Open as view"), lucideIcon: "app-window") {
+                            Task { await project.openAsView(entry.absolute) }
+                        }
                     }
+                    if let open {
+                        Button(String(localized: "Reveal in Files"), lucideIcon: "folder-search") {
+                            open(.reveal((entry.absolute as NSString).deletingLastPathComponent))
+                        }
+                    }
+                    Divider()
+                    GitCopyItems(absolute: entry.absolute, relative: entry.path, project: project)
                     Divider()
                     Button(String(localized: "Discard changes…"), lucideIcon: "undo-2", role: .destructive) {
                         onDiscard(entry)
@@ -240,6 +295,16 @@ struct GitChangeRows: View {
                 }
             }
         }
+    }
+
+    /// A folder row's path on the machine and under its repository; nil for a repository's own row.
+    private func folderPath(key: String, inside: [GitChangeEntry]) -> (absolute: String, relative: String)? {
+        guard let first = inside.first else { return nil }
+        var steps = key.split(separator: "/").map(String.init)
+        if repositories.named { steps.removeFirst() }
+        guard !steps.isEmpty else { return nil }
+        let relative = steps.joined(separator: "/")
+        return ("\(first.checkout.path)/\(relative)", relative)
     }
 
     /// A box that is not wholly checked stages everything it holds; a checked one takes it all out.
@@ -353,7 +418,13 @@ struct GitChangeFolderPage: View {
     let onDiff: (GitDiffTarget) -> Void
     let onDiscard: (GitChangeEntry) -> Void
     let jump: (String?) -> Void
+    var project: FilesProject?
+    var open: ((GitOpen) -> Void)?
+    /// The commit box of the page below, which floats here too.
+    var commit: GitCommitModel?
+    var more: () -> Void = {}
     @State private var deeper: String?
+    @State private var note: String?
 
     /// The group of changes the folder stands in, under its name.
     private var group: String {
@@ -373,26 +444,34 @@ struct GitChangeFolderPage: View {
             PageCrumbs(steps: [String(localized: "Changes")] + steps) { index in
                 jump(index == 0 ? nil : steps.prefix(index).joined(separator: "/"))
             }
+            let all = GitCheck.of(entries) == .on
             HStack(spacing: 0) {
-                GitCheckbox(check: GitCheck.of(entries)) {
-                    let stage = GitCheck.of(entries) != .on
-                    Task {
-                        for (cwd, files) in Dictionary(grouping: entries, by: \.checkout.path) {
-                            await repositories.stage(client: client, cwd: cwd, paths: files.map(\.path), staged: stage)
-                        }
-                    }
-                }
-                .padding(.leading, PageMetrics.margin - 6)
+                GitCheckbox(check: GitCheck.of(entries)) { stageAll(entries) }
+                    .padding(.leading, PageMetrics.margin - 6)
                 PageRow(title: String(localized: "\(stagedCount) of \(entries.count) staged")) {
                     EmptyView()
+                } trailing: {
+                    Button(all ? String(localized: "Unstage all") : String(localized: "Stage all")) {
+                        stageAll(entries)
+                    }
+                    .buttonStyle(MobileCapsuleButtonStyle(size: .small))
+                    .disabled(repositories.busy || entries.isEmpty)
                 }
                 .padding(.leading, -PageMetrics.margin + 4)
             }
+            if let note {
+                PageNote(text: note)
+            }
             GitChangeRows(
                 client: client, repositories: repositories, entries: entries, prefix: prefix, onDiff: onDiff,
-                onDiscard: onDiscard, openFolder: { deeper = $0 })
+                onDiscard: onDiscard, openFolder: { deeper = $0 }, project: project, open: open)
             if entries.isEmpty {
                 PageNote(text: String(localized: "Nothing changed here anymore."))
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let commit {
+                GitCommitDock(client: client, model: commit, note: $note, more: more)
             }
         }
         .navigationTitle(steps.last ?? String(localized: "Changes"))
@@ -404,9 +483,19 @@ struct GitChangeFolderPage: View {
                 onDiscard: onDiscard,
                 jump: { target in
                     if target == prefix { deeper = nil } else { jump(target) }
-                }
+                }, project: project, open: open, commit: commit, more: more
             )
             .toolbar { NeedsYouToolbarItem() }
+        }
+    }
+
+    /// A folder not wholly staged stages everything in it; a wholly staged one takes it all out.
+    private func stageAll(_ entries: [GitChangeEntry]) {
+        let stage = GitCheck.of(entries) != .on
+        Task {
+            for (cwd, files) in Dictionary(grouping: entries, by: \.checkout.path) {
+                await repositories.stage(client: client, cwd: cwd, paths: files.map(\.path), staged: stage)
+            }
         }
     }
 }
