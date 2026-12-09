@@ -107,6 +107,52 @@ import UIKit
             try await Task.sleep(for: .milliseconds(2000))
             try save(window, name: name)
         }
+        // What the queue chat opens over itself: its queue, plan, sub-agents, a fork and its messages.
+        let chat = ChatModel(client: workspace.client, chatID: "composer-queue", machineID: workspace.session.machine.id)
+        chat.start()
+        defer { chat.stop() }
+        try await Task.sleep(for: .milliseconds(1500))
+        let marks = ChatForking.marks(entries: chat.presentation.entries)
+        let pages: [(String, AnyView)] = [
+            ("C4", AnyView(ChatQueueSheet(model: chat, edited: {}))),
+            (
+                "C5",
+                AnyView(
+                    PlanSheet(
+                        store: workspace.session.plans, chatID: "composer-queue", chatTitle: "iOS composer queue",
+                        model: chat))
+            ),
+            (
+                "C6",
+                AnyView(
+                    NavigationStack {
+                        SubagentListPage(model: chat, tasks: workspace.session.tasks, session: workspace.session)
+                    })
+            ),
+            (
+                "C7",
+                AnyView(
+                    ChatForkSheet(
+                        model: chat, turnID: "turn-1", originalTitle: "iOS composer queue", origin: nil, forked: { _ in }
+                    ))
+            ),
+            (
+                "C8",
+                AnyView(
+                    ChatMessageIndex(
+                        marks: marks, onScreen: [], olderCursor: nil, presentation: chat.presentation, loadOlder: {},
+                        jump: { _ in }, fork: { _ in }))
+            ),
+        ]
+        for (name, page) in pages {
+            let sheet = UIHostingController(rootView: page.environment(\.colorScheme, .dark))
+            sheet.sheetPresentationController?.detents = [.medium(), .large()]
+            window.rootViewController?.present(sheet, animated: false)
+            try await Task.sleep(for: .milliseconds(1500))
+            try save(window, name: name)
+            sheet.dismiss(animated: false)
+            try await Task.sleep(for: .milliseconds(500))
+        }
         print("design-unanswered \(design.unanswered.sorted())")
         for (type, problem) in design.invalid { print("design-invalid \(type): \(problem)") }
     }
