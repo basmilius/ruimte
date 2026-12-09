@@ -11,13 +11,22 @@ struct VoiceTimelineList: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
+                Text("Timeline")
+                    .font(.footnote.weight(.semibold)).foregroundStyle(MobileStyle.muted)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.bottom, 6)
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                    row(item).padding(.top, index == 0 ? 0 : spacing(above: item))
+                    if index > 0, Self.ruled(item), Self.ruled(items[index - 1]) {
+                        Rectangle().fill(MobileStyle.separator).frame(height: 1).padding(.leading, 36)
+                    }
+                    row(item).padding(.top, index == 0 ? 0 : spacing(above: item, after: items[index - 1]))
                 }
             }
             .padding(.horizontal, 20).padding(.vertical, 18)
         }
-        .defaultScrollAnchor(.bottom)
+        // A short timeline starts under the band; a long one opens and stays on its newest line.
+        .defaultScrollAnchor(.top, for: .alignment)
+        .defaultScrollAnchor(.bottom, for: .initialOffset)
         .defaultScrollAnchor(.bottom, for: .sizeChanges)
         .scrollIndicators(.hidden)
     }
@@ -50,35 +59,53 @@ struct VoiceTimelineList: View {
         return nil
     }
 
-    private func spacing(above item: VoiceTimelineItem) -> CGFloat {
+    /// Lines and actions are rows with a hairline between them; a question card and the end stand apart.
+    private static func ruled(_ item: VoiceTimelineItem) -> Bool {
         switch item {
-        case .line: 22
-        case .action: 10
-        case .ended: 26
+        case .line: true
+        case .action(let action): action.question == nil
+        case .ended: false
         }
+    }
+
+    private func spacing(above item: VoiceTimelineItem, after previous: VoiceTimelineItem) -> CGFloat {
+        if Self.ruled(item) && Self.ruled(previous) { return 0 }
+        return item == .ended ? 26 : 12
     }
 }
 
+/// A line of the conversation as a row: who spoke by its glyph and under it, and what they said on one line. Voice's
+/// last line stays whole, since it is what a person reads along with.
 private struct VoiceLineRow: View {
     let line: VoiceUtterance
     /// The reply still comes in, so a cursor stands at its end.
     let streaming: Bool
-    /// The last thing Voice said, which stands as a subtitle above the rest.
+    /// The last thing Voice said, which stands whole.
     let subtitle: Bool
 
+    private var person: Bool { line.speaker == .person }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: subtitle ? 8 : 6) {
-            Text(line.speaker == .person ? String(localized: "You") : String(localized: "Voice"))
-                .font(.footnote.weight(.semibold))
-                .foregroundStyle(line.speaker == .person ? MobileStyle.muted : VoiceStyle.voice)
-            Text(text).font(subtitle ? .title2.weight(.medium) : .callout).lineSpacing(subtitle ? 4 : 2)
-                .textSelection(.enabled)
-            if line.interrupted {
-                Text("Interrupted").font(.caption).foregroundStyle(MobileStyle.faint)
+        HStack(alignment: .firstTextBaseline, spacing: MobileSpacing.medium) {
+            Image(lucide: person ? "mic" : "audio-lines", size: 16)
+                .foregroundStyle(person ? MobileStyle.muted : VoiceStyle.voice)
+                .frame(width: 24)
+                .centeredOnFirstLine(of: .callout)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(text).font(.callout).lineLimit(subtitle ? nil : 1)
+                    .textSelection(.enabled)
+                Text(speaker).font(.footnote).foregroundStyle(MobileStyle.muted)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 12)
         .accessibilityElement(children: .combine)
+    }
+
+    private var speaker: String {
+        let name = person ? String(localized: "You") : String(localized: "Voice")
+        guard line.interrupted else { return name }
+        return "\(name) · \(String(localized: "Interrupted"))"
     }
 
     private var text: AttributedString {
@@ -96,21 +123,19 @@ private struct VoiceActionRow: View {
     /// The session still reports on it. Once it ended, an action that ran is no longer followed and shows no status.
     let followed: Bool
 
-    private var running: Bool { followed && action.status == "running" }
-
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(alignment: .firstTextBaseline, spacing: MobileSpacing.medium) {
             Image(lucide: Self.icon(action.kind), size: 16).foregroundStyle(MobileStyle.muted)
-            Text(title).font(.subheadline).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                .frame(width: 24)
+                .centeredOnFirstLine(of: .callout)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.callout).lineLimit(1)
+                Text("Voice").font(.footnote).foregroundStyle(MobileStyle.muted)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
             status
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(MobileStyle.panel, in: RoundedRectangle(cornerRadius: MobileMetrics.cardRadius))
-        .overlay {
-            if running {
-                RoundedRectangle(cornerRadius: MobileMetrics.cardRadius).strokeBorder(VoiceStyle.voice.opacity(0.7), lineWidth: 1)
-            }
-        }
+        .padding(.vertical, 12)
         .accessibilityElement(children: .combine)
     }
 
@@ -183,7 +208,10 @@ private struct VoiceQuestionCard: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .background(MobileStyle.panel, in: RoundedRectangle(cornerRadius: MobileMetrics.cardRadius))
-        .overlay { RoundedRectangle(cornerRadius: MobileMetrics.cardRadius).strokeBorder(VoiceStyle.voice.opacity(0.7), lineWidth: 1) }
+        .overlay {
+            RoundedRectangle(cornerRadius: MobileMetrics.cardRadius).strokeBorder(
+                VoiceStyle.voice.opacity(0.7), lineWidth: 1)
+        }
         .accessibilityElement(children: .contain)
     }
 

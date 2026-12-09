@@ -12,12 +12,16 @@ struct VoiceWaveform: View {
     var inputSpeaks = false
     var outputSpeaks = false
     var muted = false
+    /// Who speaks, above the band; a sheet that says what Voice does under the band leaves it out.
+    var labeled = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var motion = VoiceWaveformMotion()
 
     var body: some View {
         VStack(spacing: 12) {
-            labels
+            if labeled {
+                labels
+            }
             TimelineView(.animation(paused: reduceMotion)) { timeline in
                 let bands = displayed(at: timeline.date)
                 Canvas { context, size in Self.draw(bands, in: &context, size: size) }

@@ -56,7 +56,10 @@ struct VoiceSheet: View {
         let items = elsewhere ? [] : voice.timeline(in: scene)
         VStack(spacing: 0) {
             header.padding(.horizontal, 20).padding(.top, 18)
-            band.padding(.horizontal, 20).padding(.top, 14)
+            band.padding(.horizontal, 20).padding(.top, 28)
+            if running {
+                status.padding(.top, 20)
+            }
             Group {
                 if !items.isEmpty {
                     VoiceTimelineList(items: items, voice: voice, problem: voice.problem(in: scene))
@@ -73,16 +76,9 @@ struct VoiceSheet: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Voice").font(.title2.weight(.semibold))
-                if running, let target = voice.target {
-                    HStack(spacing: 0) {
-                        Text(VoiceText.place(target)).lineLimit(1).truncationMode(.middle)
-                        if let startedAt = voice.startedAt {
-                            Text(verbatim: " · ")
-                            Text(timerInterval: startedAt...Date.distantFuture, countsDown: false).monospacedDigit()
-                                .fixedSize()
-                        }
-                    }
-                    .font(.subheadline).foregroundStyle(MobileStyle.muted)
+                if running {
+                    Text(VoiceText.route(voice.route, machine: voice.target?.machineName))
+                        .font(.subheadline).foregroundStyle(MobileStyle.muted).lineLimit(1).truncationMode(.middle)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -101,7 +97,8 @@ struct VoiceSheet: View {
         let bands = voice.bands
         return VoiceWaveform(
             listening: listening, live: bands, inputSpeaks: VoiceWaveformBands.inputSpeaks(bands.input),
-            outputSpeaks: VoiceWaveformBands.outputSpeaks(bands.output), muted: running && voice.muted
+            outputSpeaks: VoiceWaveformBands.outputSpeaks(bands.output), muted: running && voice.muted,
+            labeled: !running
         )
         .task(id: listening) {
             guard listening else { return }
@@ -110,6 +107,23 @@ struct VoiceSheet: View {
                 try? await Task.sleep(for: .milliseconds(32))
             }
         }
+    }
+
+    /// Under the band: what Voice does now, the project it works in and how long the conversation runs.
+    private var status: some View {
+        HStack(spacing: 0) {
+            Text(voice.muted ? String(localized: "Muted") : VoiceText.phase(voice.phase))
+            if let project = voice.target?.projectName, !project.isEmpty {
+                Text(verbatim: " · \(project)").lineLimit(1)
+            }
+            if let startedAt = voice.startedAt {
+                Text(verbatim: " · ")
+                Text(timerInterval: startedAt...Date.distantFuture, countsDown: false).monospacedDigit().fixedSize()
+            }
+        }
+        .font(.callout)
+        .foregroundStyle(voice.muted ? MobileStyle.statusError : MobileStyle.muted)
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder private var middle: some View {
@@ -148,14 +162,12 @@ struct VoiceSheet: View {
 
     @ViewBuilder private var footer: some View {
         if running {
-            VStack(spacing: 12) {
-                HStack(spacing: 12) {
+            GlassEffectContainer(spacing: 16) {
+                HStack(spacing: 16) {
                     muteButton
                     stopButton
                 }
-                Text(VoiceText.route(voice.route, machine: voice.target?.machineName))
-                    .font(.footnote).foregroundStyle(MobileStyle.muted).multilineTextAlignment(.center)
-                    .lineLimit(2)
+                .buttonStyle(PageGlassButtonStyle())
             }
         } else if !elsewhere, let place {
             VStack(spacing: 12) {
@@ -177,15 +189,10 @@ struct VoiceSheet: View {
         return Button {
             voice.setMuted(!muted, scene: scene)
         } label: {
-            Image(lucide: muted ? "mic-off" : "mic", size: 22)
-                .foregroundStyle(muted ? MobileStyle.canvas : MobileStyle.text)
-                .frame(width: 56, height: 56)
-                .background(muted ? MobileStyle.text : MobileStyle.panel, in: .circle)
-                .contentShape(.circle)
+            Label(
+                muted ? String(localized: "Unmute") : String(localized: "Mute"), lucideIcon: muted ? "mic" : "mic-off")
         }
-        .buttonStyle(.plain)
         .disabled(voice.phase == .stopping)
-        .accessibilityLabel(muted ? Text("Unmute") : Text("Mute"))
         .accessibilityIdentifier("voice.panel.mute")
     }
 
@@ -196,10 +203,9 @@ struct VoiceSheet: View {
             Label {
                 Text("Stop Voice")
             } icon: {
-                LucideSwift.LucideIcon(.square, style: .filled, size: 14)
+                LucideSwift.LucideIcon(.square, size: 16)
             }
         }
-        .buttonStyle(.mobileCapsuleLarge)
         .disabled(voice.phase == .stopping)
         .accessibilityIdentifier("voice.panel.stop")
     }
