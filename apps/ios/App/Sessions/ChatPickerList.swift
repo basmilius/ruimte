@@ -50,6 +50,12 @@ struct ChatPickerList: View {
 
     /// A view or node says what kind it is, as Chat, Canvas or Browser; anything else its own detail.
     static func subtitle(_ suggestion: ChatSuggestion) -> String? {
+        // A file names its folder, since its own name is the title.
+        if suggestion.kind == "@", suggestion.section == nil, suggestion.referable == nil,
+            suggestion.detail.hasSuffix("/" + suggestion.title)
+        {
+            return String(suggestion.detail.dropLast(suggestion.title.count + 1))
+        }
         guard let referable = suggestion.referable else { return suggestion.detail.isEmpty ? nil : suggestion.detail }
         return [ProjectKinds.label(referable.kind), referable.detail].compactMap { $0 }.joined(separator: " · ")
     }

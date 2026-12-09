@@ -382,11 +382,21 @@ struct ChatContextPicker: View {
     var body: some View {
         NavigationStack {
             ChatPickerList(model: model, choose: choose)
-                .searchable(text: $query)
+                .searchable(
+                    text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(prompt))
                 .task(id: query) { await model.search(kind, query: query) }
-                .navigationTitle(ChatSuggestion.heading(kind))
+                .navigationTitle(kind == "@" ? String(localized: "Mention") : ChatSuggestion.heading(kind))
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } }
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } } }
+        }
+    }
+
+    private var prompt: String {
+        switch kind {
+        case "@": String(localized: "Search files")
+        case "#": String(localized: "Search views and nodes")
+        case "$": String(localized: "Search skills")
+        default: String(localized: "Search commands")
         }
     }
 }
