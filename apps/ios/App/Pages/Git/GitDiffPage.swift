@@ -42,7 +42,9 @@ struct GitDiffPage: View {
     @State private var target: GitDiffTarget
     @State private var state = RemotePageState()
     @State private var diff: GitDiffResult?
-    @State private var showWhitespace = true
+    @State private var showWhitespace =
+        UserDefaults.standard.object(forKey: Settings.showWhitespace.name) as? Bool
+        ?? Settings.showWhitespace.fallback
     @State private var openFile = false
 
     init(

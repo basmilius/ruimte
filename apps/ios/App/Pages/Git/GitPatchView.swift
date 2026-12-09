@@ -151,10 +151,12 @@ struct GitPatchView: View {
     }
 }
 
-/// Files and Git: how a diff lays out, and whether hidden and ignored files show.
+/// Files and Git: how a diff lays out and whether it opens with whitespace changes, and whether hidden and ignored
+/// files show.
 struct FilesAndGitSettingsPage: View {
     @AppStorage(Settings.diffLayout) private var layout
     @AppStorage(Settings.showHiddenFiles) private var hidden
+    @AppStorage(Settings.showWhitespace) private var whitespace
 
     var body: some View {
         PageList {
@@ -167,6 +169,11 @@ struct FilesAndGitSettingsPage: View {
                     localized:
                         "On an iPhone held upright, Split shows as Stacked. Turned sideways and on an iPad it splits."
                 ))
+            PageGroup(String(localized: "Diff")) {
+                Toggle(String(localized: "Show whitespace changes"), isOn: $whitespace)
+                    .padding(.horizontal, PageMetrics.margin)
+                    .frame(minHeight: PageMetrics.compactRow)
+            }
             PageGroup(String(localized: "Files")) {
                 Toggle(String(localized: "Show hidden and ignored files"), isOn: $hidden)
                     .padding(.horizontal, PageMetrics.margin)

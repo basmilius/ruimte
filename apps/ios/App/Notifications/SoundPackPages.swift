@@ -1,6 +1,7 @@
 import AVFoundation
 import SwiftUI
 import UniformTypeIdentifiers
+import UserNotifications
 
 /// Plays a pack's sound once, for the play buttons beside a pack.
 @MainActor final class SoundPreview {
@@ -19,6 +20,19 @@ import UniformTypeIdentifiers
         guard let url else { return }
         player = try? AVAudioPlayer(contentsOf: url)
         player?.play()
+    }
+}
+
+/// What a kind of notification is like: its sound in the chosen pack, and a sample banner where notifications are
+/// allowed. The banner is silent, since the sound already played.
+@MainActor enum NotificationSample {
+    static func show(title: String, event: NotificationSounds.Event) {
+        SoundPreview.shared.play(pack: NotificationSounds.pack, event: event)
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = String(localized: "A sample notification.")
+        let request = UNNotificationRequest(identifier: "ruimte.sample", content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request)
     }
 }
 
@@ -58,7 +72,8 @@ struct SoundPackPage: View {
                         title: String(localized: "As in Settings (\(SoundPackNames.title(NotificationSounds.pack)))"))
                 }
                 choice(
-                    NotificationSounds.noSound, title: SoundPackNames.title(NotificationSounds.noSound), plays: false)
+                    NotificationSounds.noSound, title: SoundPackNames.title(NotificationSounds.noSound), plays: false,
+                    icon: "volume-x")
             }
             PageGroup(String(localized: "Built in")) {
                 ForEach(
@@ -71,7 +86,9 @@ struct SoundPackPage: View {
             PageGroup(String(localized: "Your packs")) {
                 ForEach(packs) { pack in
                     choice(
-                        pack.id, title: pack.name, subtitle: String(localized: "\(pack.files.count) sounds of your own")
+                        pack.id, title: pack.name,
+                        subtitle: String(localized: "\(pack.files.count) sounds of your own"),
+                        edit: { editing = pack }
                     )
                     .contextMenu {
                         Button(String(localized: "Edit"), lucideIcon: "square-pen") { editing = pack }
@@ -81,6 +98,7 @@ struct SoundPackPage: View {
             }
         }
         .navigationTitle(String(localized: "Sound pack"))
+        .modifier(PhoneSubtitle(text: project == nil ? String(localized: "Notifications and sounds") : nil))
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $editing) { pack in
             CustomSoundPackPage(pack: pack) { packs = NotificationSounds.customPacks }
@@ -108,7 +126,10 @@ struct SoundPackPage: View {
         .buttonStyle(.plain)
     }
 
-    private func choice(_ pack: String?, title: String, subtitle: String? = nil, plays: Bool = true) -> some View {
+    private func choice(
+        _ pack: String?, title: String, subtitle: String? = nil, plays: Bool = true, icon: String? = nil,
+        edit: (() -> Void)? = nil
+    ) -> some View {
         Button {
             chosen = pack
             if let project {
@@ -118,7 +139,7 @@ struct SoundPackPage: View {
             }
         } label: {
             PageRow(title: title, subtitle: subtitle) {
-                EmptyView()
+                if let icon { PageGlyph(icon: icon, color: MobileStyle.faint) }
             } trailing: {
                 HStack(spacing: MobileSpacing.small) {
                     if chosen == pack {
@@ -133,6 +154,13 @@ struct SoundPackPage: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(Text("Play \(title)"))
+                    }
+                    if let edit {
+                        Button(action: edit) {
+                            PageChevron().frame(width: 28, height: 36).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text("Edit \(title)"))
                     }
                 }
             }
@@ -149,13 +177,17 @@ struct CustomSoundPackPage: View {
     let changed: () -> Void
     @State private var importing: NotificationSounds.Event?
     @State private var problem: String?
+    @State private var deleting = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         PageList {
             TextField(String(localized: "Name"), text: $pack.name)
-                .padding(.horizontal, PageMetrics.margin)
-                .frame(minHeight: PageMetrics.compactRow)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
+                .background(MobileStyle.fill, in: .rect(cornerRadius: 12))
+                .padding(.horizontal, MobileSpacing.large)
+                .padding(.top, MobileSpacing.small)
                 .pageListLoose()
             PageGroup(String(localized: "Sounds")) {
                 ForEach(NotificationSounds.Event.allCases, id: \.self) { event in
@@ -204,18 +236,27 @@ struct CustomSoundPackPage: View {
                 PageNote(text: problem).foregroundStyle(MobileStyle.statusError)
             }
             Button {
-                NotificationSounds.customPacks.removeAll { $0.id == pack.id }
-                changed()
-                dismiss()
+                deleting = true
             } label: {
                 PageRow(title: String(localized: "Delete pack"), destructive: true) {
-                    PageGlyph(icon: "trash-2", color: MobileStyle.statusError)
+                    PageGlyph(icon: "trash", color: MobileStyle.statusError)
                 }
             }
             .buttonStyle(.plain)
         }
         .navigationTitle(pack.name)
+        .navigationSubtitle(String(localized: "Sound pack"))
         .navigationBarTitleDisplayMode(.inline)
+        .alert("Delete \(pack.name)?", isPresented: $deleting) {
+            Button("Delete", role: .destructive) {
+                NotificationSounds.customPacks.removeAll { $0.id == pack.id }
+                changed()
+                dismiss()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This cannot be undone.")
+        }
         .onChange(of: pack.name) { _, _ in save() }
         .fileImporter(
             isPresented: Binding(get: { importing != nil }, set: { if !$0 { importing = nil } }),

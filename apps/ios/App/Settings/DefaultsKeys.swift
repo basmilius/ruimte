@@ -32,6 +32,8 @@ enum Settings {
     static let showHiddenFiles = DefaultsKey(name: "ruimte.ios.showHiddenFiles", fallback: false)
     /// `stacked` or `split`, how a diff lays out its old and new lines.
     static let diffLayout = DefaultsKey(name: "ruimte.ios.diffLayout", fallback: "stacked")
+    /// What a diff opens with; its own menu still turns it for that diff.
+    static let showWhitespace = DefaultsKey(name: "ruimte.ios.showWhitespace", fallback: true)
     static let chatStreaming = DefaultsKey(name: "ruimte.chat.streaming", fallback: ChatStreamingMode.words)
 }
 

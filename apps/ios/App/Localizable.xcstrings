@@ -1,6 +1,23 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ of %@ free disk" : {
+      "comment" : "The free space of a machine's disk beside its Output",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ of %@ free disk"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ van %2$@ vrij op de schijf"
+          }
+        }
+      }
+    },
     "%@ used" : {
       "comment" : "%@ is a percentage of a plan's limit",
       "localizations" : {
@@ -155,6 +172,46 @@
         }
       }
     },
+    "%lld items" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld launches" : {
       "localizations" : {
         "en" : {
@@ -288,6 +345,55 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "A sample notification." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A sample notification."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een voorbeeldmelding."
+          }
+        }
+      }
+    },
+    "Access" : {
+      "comment" : "Who and what can reach a machine",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Access"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toegang"
+          }
+        }
+      }
+    },
+    "Add a machine" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add a machine"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Machine toevoegen"
           }
         }
       }
@@ -500,6 +606,23 @@
         }
       }
     },
+    "Checked versions are removed from %@ for good." : {
+      "comment" : "%@ is a machine",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checked versions are removed from %@ for good."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aangevinkte versies gaan voorgoed weg van %@."
+          }
+        }
+      }
+    },
     "Commit %@" : {
       "comment" : "%@ is the short hash of a git commit",
       "localizations" : {
@@ -578,6 +701,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kosten in %@"
+          }
+        }
+      }
+    },
+    "Could not erase %@. %@" : {
+      "comment" : "%1$@ is a device, %2$@ the reason",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not erase %@. %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon %1$@ niet wissen. %2$@"
+          }
+        }
+      }
+    },
+    "Could not remove %@" : {
+      "comment" : "%@ is a machine",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not remove %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kon %@ niet verwijderen"
+          }
+        }
+      }
+    },
+    "Delete account…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete account…"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account verwijderen…"
           }
         }
       }
@@ -680,6 +853,72 @@
         }
       }
     },
+    "Frees %@, %@" : {
+      "comment" : "%1$@ is a size, %2$@ a count of versions",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frees %@, %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maakt %1$@ vrij, %2$@"
+          }
+        }
+      }
+    },
+    "How your notifications sound" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How your notifications sound"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hoe je meldingen klinken"
+          }
+        }
+      }
+    },
+    "In Ruimte on the Mac, open Settings and sign in under Account." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In Ruimte on the Mac, open Settings and sign in under Account."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in Ruimte op de Mac Instellingen en log in onder Account."
+          }
+        }
+      }
+    },
+    "Last seen %@" : {
+      "comment" : "%@ is a relative time",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last seen %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laatst gezien %@"
+          }
+        }
+      }
+    },
     "Launch actions" : {
       "localizations" : {
         "en" : {
@@ -692,6 +931,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Acties van de launch"
+          }
+        }
+      }
+    },
+    "Looking for new machines" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looking for new machines"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zoekt naar nieuwe machines"
           }
         }
       }
@@ -776,6 +1031,22 @@
         }
       }
     },
+    "Network" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Network"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Netwerk"
+          }
+        }
+      }
+    },
     "New file" : {
       "localizations" : {
         "en" : {
@@ -856,6 +1127,87 @@
         }
       }
     },
+    "Nothing saved yet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing saved yet."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nog niets bewaard."
+          }
+        }
+      }
+    },
+    "Notify me about" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notify me about"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meld me over"
+          }
+        }
+      }
+    },
+    "Older versions of %@" : {
+      "comment" : "%@ is an item in Output",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Older versions of %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oudere versies van %@"
+          }
+        }
+      }
+    },
+    "On a machine without the app, run `npx ruimte login`." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On a machine without the app, run `npx ruimte login`."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Draai op een machine zonder de app `npx ruimte login`."
+          }
+        }
+      }
+    },
+    "Open Ruimte on the Mac and sign in with this account. It shows up here by itself." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Ruimte on the Mac and sign in with this account. It shows up here by itself."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Ruimte op de Mac en log in met dit account. Hij verschijnt hier vanzelf."
+          }
+        }
+      }
+    },
     "Open file" : {
       "localizations" : {
         "en" : {
@@ -868,6 +1220,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bestand openen"
+          }
+        }
+      }
+    },
+    "Opens Usage for this account" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens Usage for this account"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opent Usage voor dit account"
+          }
+        }
+      }
+    },
+    "Output stays on this machine and is never shared with your team." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Output stays on this machine and is never shared with your team."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Output blijft op deze machine en wordt nooit met je team gedeeld."
           }
         }
       }
@@ -921,6 +1305,22 @@
         }
       }
     },
+    "Privacy" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privacy"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privacy"
+          }
+        }
+      }
+    },
     "Push one repository" : {
       "localizations" : {
         "en" : {
@@ -966,6 +1366,79 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Opname"
+          }
+        }
+      }
+    },
+    "Remove %@ from your account?" : {
+      "comment" : "%@ is a machine",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove %@ from your account?"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ uit je account verwijderen?"
+          }
+        }
+      }
+    },
+    "Remove %lld versions" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Remove %lld version"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Remove %lld versions"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld versie verwijderen"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld versies verwijderen"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Remove from account…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove from account…"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uit account verwijderen…"
           }
         }
       }
@@ -1102,6 +1575,22 @@
         }
       }
     },
+    "Revoke access…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revoke access…"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toegang intrekken…"
+          }
+        }
+      }
+    },
     "Search Output" : {
       "localizations" : {
         "en" : {
@@ -1114,6 +1603,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Output doorzoeken"
+          }
+        }
+      }
+    },
+    "Send feedback" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send feedback"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Feedback sturen"
           }
         }
       }
@@ -1166,6 +1671,22 @@
         }
       }
     },
+    "Sign in again to remove this machine." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in again to remove this machine."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log opnieuw in om deze machine te verwijderen."
+          }
+        }
+      }
+    },
     "Someone changed this launch in the shared project file. It runs only after you approve it." : {
       "localizations" : {
         "en" : {
@@ -1210,6 +1731,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wijzigingen stashen…"
+          }
+        }
+      }
+    },
+    "Storage" : {
+      "comment" : "What a machine keeps on its disk",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Storage"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opslag"
           }
         }
       }
@@ -1279,6 +1817,38 @@
         }
       }
     },
+    "This cannot be undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This cannot be undone."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit kan niet ongedaan worden gemaakt."
+          }
+        }
+      }
+    },
+    "This device" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dit apparaat"
+          }
+        }
+      }
+    },
     "This file changed on the machine while you had unsaved changes." : {
       "localizations" : {
         "en" : {
@@ -1291,6 +1861,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dit bestand veranderde op de machine terwijl je niet-bewaarde wijzigingen had."
+          }
+        }
+      }
+    },
+    "This iPad" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This iPad"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze iPad"
+          }
+        }
+      }
+    },
+    "This iPhone" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This iPhone"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze iPhone"
           }
         }
       }
@@ -1328,6 +1930,38 @@
         }
       }
     },
+    "Version %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %lld"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versie %lld"
+          }
+        }
+      }
+    },
+    "Waiting for" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wacht op"
+          }
+        }
+      }
+    },
     "When" : {
       "comment" : "Heading over when a launch starts",
       "localizations" : {
@@ -1358,6 +1992,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gewekt"
+          }
+        }
+      }
+    },
+    "Your devices lose it. The machine keeps running with its projects, and signing in there adds it again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your devices lose it. The machine keeps running with its projects, and signing in there adds it again."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je apparaten verliezen hem. De machine blijft draaien met zijn projecten, en inloggen op de machine voegt hem weer toe."
           }
         }
       }

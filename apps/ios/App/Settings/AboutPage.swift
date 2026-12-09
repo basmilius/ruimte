@@ -5,46 +5,45 @@ import SwiftUI
 struct AboutPage: View {
     @State private var eclipseAnchor: CGFloat?
     @State private var eclipseInteraction = EclipseInteraction()
+    @State private var licenses = false
 
     var body: some View {
         List {
             Group {
-                Section {
-                    VStack(spacing: 6) {
-                        AppIconImage(size: 76).eclipseAnchor($eclipseAnchor)
-                        Text("Ruimte").font(.title2.weight(.bold)).padding(.top, 10)
-                        Text("Space for AI Engineering.").font(.subheadline).foregroundStyle(MobileStyle.muted)
-                        Text("\(AppVersion.marketing) (\(AppVersion.build))")
-                            .font(.caption.monospaced()).foregroundStyle(MobileStyle.faint).padding(.top, 4)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 24)
-                    .padding(.bottom, 20)
-                    .listRowBackground(Color.clear)
-                    .accessibilityElement(children: .combine)
+                VStack(spacing: 2) {
+                    AppIconImage(size: 80).eclipseAnchor($eclipseAnchor)
+                    Text("Ruimte").font(.title3.weight(.bold)).padding(.top, 12)
+                    Text(verbatim: "\(AppVersion.marketing) (\(AppVersion.build))")
+                        .font(.subheadline).monospacedDigit().foregroundStyle(MobileStyle.muted)
                 }
-                Section {
+                .frame(maxWidth: .infinity)
+                .padding(.top, 30)
+                .padding(.bottom, 20)
+                .accessibilityElement(children: .combine)
+                .pageListLoose()
+                PageGroup {
+                    link(String(localized: "Privacy"), icon: "file-text", url: "https://ruimte.app/privacy")
+                    Button {
+                        licenses = true
+                    } label: {
+                        row(String(localized: "Licenses"), icon: "scale")
+                    }
+                    .buttonStyle(.plain)
+                    link(
+                        String(localized: "Send feedback"), icon: "message-circle",
+                        url: "https://github.com/basmilius/ruimte/issues/new")
                     link("ruimte.app", icon: "globe", url: "https://ruimte.app")
                     link(
                         String(localized: "Source on GitHub"), icon: "git-branch",
                         url: "https://github.com/basmilius/ruimte")
-                    link(
-                        String(localized: "Report a problem"), icon: "message-circle-question-mark",
-                        url: "https://github.com/basmilius/ruimte/issues/new")
-                    NavigationLink {
-                        LicensesPage()
-                    } label: {
-                        Label(String(localized: "Licenses"), lucideIcon: "file-text")
-                    }
-                } footer: {
-                    Text("Projects and sessions stay on your machines. This app connects to them.")
                 }
-                .listRowBackground(MobileStyle.panel)
+                PageNote(
+                    text: String(localized: "Projects and sessions stay on your machines. This app connects to them."))
             }
-            .mobileFormRows()
+            .pageListRows()
         }
-        .listStyle(.grouped)
-        .environment(\.defaultMinListRowHeight, MobileMetrics.compactRow)
+        .listStyle(.plain)
+        .environment(\.defaultMinListRowHeight, 0)
         .scrollContentBackground(.hidden)
         .background {
             // Behind the form rather than in its first row, so the sky runs under the bar to the top of the screen.
@@ -58,11 +57,18 @@ struct AboutPage: View {
         .foregroundStyle(MobileStyle.text)
         .navigationTitle("About")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(isPresented: $licenses) { LicensesPage() }
     }
 
     private func link(_ title: String, icon: String, url: String) -> some View {
-        Link(destination: URL(string: url)!) {
-            Label(title, lucideIcon: icon).foregroundStyle(MobileStyle.text)
+        Link(destination: URL(string: url)!) { row(title, icon: icon) }.buttonStyle(.plain)
+    }
+
+    private func row(_ title: String, icon: String) -> some View {
+        PageRow(title: title) {
+            PageGlyph(icon: icon)
+        } trailing: {
+            PageChevron()
         }
     }
 }

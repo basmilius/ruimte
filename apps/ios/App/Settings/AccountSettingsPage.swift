@@ -9,6 +9,7 @@ struct AccountSettingsPage: View {
     /// Closes the Settings sheet once the account is gone; nil where Settings is not a sheet.
     let closeSettings: (() -> Void)?
     @State private var confirmSignOut = false
+    @State private var deleting = false
 
     static func providerName(_ provider: ProviderId) -> String {
         switch provider {
@@ -18,57 +19,67 @@ struct AccountSettingsPage: View {
     }
 
     var body: some View {
-        MobileForm {
-            Section {
-                VStack(spacing: 8) {
-                    AccountPicture(account: runtime.account, size: 64)
-                    Text(AccountAvatar.title(of: runtime.account))
-                        .font(.title3.weight(.semibold))
-                    if let account = runtime.account {
-                        Text("Signed in with \(Self.providerName(account.provider))")
-                            .font(.footnote).foregroundStyle(MobileStyle.muted)
-                    } else {
-                        Text("Sign in to reach your machines.")
-                            .font(.footnote).foregroundStyle(MobileStyle.muted).multilineTextAlignment(.center)
-                    }
+        PageList {
+            VStack(spacing: 4) {
+                AccountPicture(account: runtime.account, size: 72)
+                Text(AccountAvatar.title(of: runtime.account))
+                    .font(.title3.weight(.bold)).padding(.top, 6)
+                if let account = runtime.account {
+                    Text("Signed in with \(Self.providerName(account.provider))")
+                        .font(.subheadline).foregroundStyle(MobileStyle.muted)
+                } else {
+                    Text("Sign in to reach your machines.")
+                        .font(.subheadline).foregroundStyle(MobileStyle.muted).multilineTextAlignment(.center)
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-                .listRowBackground(Color.clear)
-                .accessibilityElement(children: .combine)
             }
-            MobileSection("Machines") {
+            .frame(maxWidth: .infinity)
+            .padding(.top, MobileSpacing.small)
+            .padding(.bottom, MobileSpacing.medium)
+            .accessibilityElement(children: .combine)
+            .pageListLoose()
+            PageGroup(String(localized: "Machines")) {
                 ForEach(runtime.machines, id: \.id) { machine in
-                    MobileGlyphLabel(
-                        title: machine.name, subtitle: reach(runtime.session(for: machine)),
-                        symbol: machine.icon?.value ?? "server")
+                    let online = runtime.session(for: machine).connected
+                    PageRow(title: machine.name, muted: !online) {
+                        PageGlyph(
+                            icon: machine.icon?.value ?? "server", color: online ? MobileStyle.muted : MobileStyle.faint
+                        )
+                    } trailing: {
+                        if online {
+                            MobileStatus(title: String(localized: "Online"), color: MobileStyle.positive)
+                        } else {
+                            Text("Offline").font(.caption.weight(.medium))
+                        }
+                    }
                 }
                 if runtime.machines.isEmpty {
-                    Text("No machines yet.").foregroundStyle(MobileStyle.muted)
+                    PageNote(text: String(localized: "No machines yet."))
                 }
             }
-            if let account = runtime.account {
-                Section {
-                    Button(role: .destructive) {
+            if runtime.account != nil {
+                PageGroup("", topSpace: 28) {
+                    Button {
                         confirmSignOut = true
                     } label: {
-                        Label(String(localized: "Sign out"), lucideIcon: "log-out")
+                        PageRow(title: String(localized: "Sign out")) { PageGlyph(icon: "log-out") }
                     }
+                    .buttonStyle(.plain)
                     .disabled(runtime.signingOut)
                     .accessibilityIdentifier("settings.signOut")
-                }
-                Section {
-                    NavigationLink {
-                        DeleteAccountPage(model: deletion(account))
+                    Button {
+                        deleting = true
                     } label: {
-                        Label(String(localized: "Delete account"), lucideIcon: "trash")
-                            .foregroundStyle(MobileStyle.statusError)
+                        PageRow(title: String(localized: "Delete account…"), destructive: true) {
+                            PageGlyph(icon: "trash", color: MobileStyle.statusError)
+                        }
                     }
+                    .buttonStyle(.plain)
                     .accessibilityIdentifier("settings.deleteAccount")
-                } footer: {
-                    Text("Deletes this account and every sign-in to it. Your machines and their projects stay.")
                 }
             }
+        }
+        .navigationDestination(isPresented: $deleting) {
+            if let account = runtime.account { DeleteAccountPage(model: deletion(account)) }
         }
         .navigationTitle("Account")
         .navigationBarTitleDisplayMode(.inline)
@@ -81,11 +92,6 @@ struct AccountSettingsPage: View {
             }
             Button("Cancel", role: .cancel) {}
         }
-    }
-
-    private func reach(_ session: SharedMachineSession) -> String {
-        if session.connected { return session.route?.label ?? String(localized: "Connected") }
-        return session.problem ?? String(localized: "Not connected")
     }
 
     /// The window in front, which Sign in with Apple presents its sheet over.

@@ -23,14 +23,13 @@ struct NotificationsSettingsPage: View {
                 Text("Get notified on this iPhone while Ruimte is closed.")
             }
             if coordinator.enabled {
-                MobileSection("Notify me when") {
-                    kind(.needsYou, String(localized: "An agent needs you"), icon: "hand")
-                    Toggle(isOn: $coordinator.approvals) {
-                        Label(String(localized: "Approval requests"), lucideIcon: "shield-check")
-                    }
-                    .disabled(!coordinator.preferences.notify.contains(.needsYou))
-                    kind(.turn, String(localized: "A turn finishes"), icon: "circle-check")
-                    kind(.process, String(localized: "A process misbehaves"), icon: "triangle-alert")
+                MobileSection("Notify me about") {
+                    kind(.needsYou, String(localized: "An agent needs you"), sample: .question)
+                    notifyRow(
+                        String(localized: "Approval requests"), isOn: $coordinator.approvals, sample: .question,
+                        disabled: !coordinator.preferences.notify.contains(.needsYou))
+                    kind(.turn, String(localized: "A turn finishes"), sample: .finished)
+                    kind(.process, String(localized: "A process misbehaves"), sample: .error)
                 }
                 MobileSection("Sound") {
                     NavigationLink {
@@ -39,19 +38,26 @@ struct NotificationsSettingsPage: View {
                         LabeledContent {
                             Text(verbatim: SoundPackNames.title(NotificationSounds.pack))
                         } label: {
-                            Label(String(localized: "Sound pack"), lucideIcon: "music")
+                            Text("Sound pack")
+                            Text("How your notifications sound")
+                        }
+                    }
+                    if !projects.open.isEmpty {
+                        NavigationLink {
+                            NotificationProjectsPage(coordinator: coordinator, projects: projects)
+                        } label: {
+                            LabeledContent("Per project") {
+                                Text(
+                                    "\(chosenProjects) projects",
+                                    comment: "Projects with a notification choice of their own")
+                            }
                         }
                     }
                 }
             }
-            if coordinator.enabled {
-                quietHoursSection
-            }
             if coordinator.supportsActivities {
                 Section {
-                    Toggle(isOn: $coordinator.activities) {
-                        Label(String(localized: "While agents work"), lucideIcon: "loader-circle")
-                    }
+                    Toggle("While agents work", isOn: $coordinator.activities)
                 } header: {
                     MobileSectionTitle("Live Activity")
                 } footer: {
@@ -60,16 +66,8 @@ struct NotificationsSettingsPage: View {
                     )
                 }
             }
-            if coordinator.enabled && !projects.open.isEmpty {
-                Section {
-                    ForEach(projects.open) { row in
-                        projectRow(row)
-                    }
-                } header: {
-                    MobileSectionTitle("Per project")
-                } footer: {
-                    Text("Snoozed views stay quiet until their snooze ends, on every device.")
-                }
+            if coordinator.enabled {
+                quietHoursSection
             }
             if let problem = coordinator.problem {
                 Section {
@@ -85,7 +83,7 @@ struct NotificationsSettingsPage: View {
                 }
             }
         }
-        .navigationTitle("Notifications")
+        .navigationTitle("Notifications and sounds")
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await coordinator.restore()
@@ -96,9 +94,7 @@ struct NotificationsSettingsPage: View {
     /// Hours in which no machine pushes to this phone. They follow this phone's clock and time zone.
     private var quietHoursSection: some View {
         Section {
-            Toggle(isOn: quietBinding(\.on)) {
-                Label(String(localized: "Keep quiet in these hours"), lucideIcon: "moon")
-            }
+            Toggle("Keep quiet in these hours", isOn: quietBinding(\.on))
             if coordinator.preferences.quiet.on {
                 HStack(spacing: 6) {
                     ForEach(1...7, id: \.self) { day in
@@ -177,8 +173,9 @@ struct NotificationsSettingsPage: View {
         .accessibilityAddTraits(listed ? .isSelected : [])
     }
 
-    private func kind(_ kind: PushNotifyKind, _ title: String, icon: String) -> some View {
-        Toggle(
+    private func kind(_ kind: PushNotifyKind, _ title: String, sample: NotificationSounds.Event) -> some View {
+        notifyRow(
+            title,
             isOn: Binding(
                 get: { coordinator.preferences.notify.contains(kind) },
                 set: { on in
@@ -187,10 +184,52 @@ struct NotificationsSettingsPage: View {
                     } else {
                         coordinator.preferences.notify.remove(kind)
                     }
-                })
-        ) {
-            Label(title, lucideIcon: icon)
+                }), sample: sample)
+    }
+
+    /// A kind of notification with the bell that plays its sound and shows what its notification is like.
+    private func notifyRow(
+        _ title: String, isOn: Binding<Bool>, sample: NotificationSounds.Event, disabled: Bool = false
+    ) -> some View {
+        HStack(spacing: MobileSpacing.medium) {
+            Text(verbatim: title).frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                NotificationSample.show(title: title, event: sample)
+            } label: {
+                LucideIcon(name: "bell", size: 16).frame(width: 36, height: 36).background(
+                    MobileStyle.fill, in: .circle)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text("Preview \(title)"))
+            Toggle(title, isOn: isOn).labelsHidden().disabled(disabled)
         }
+    }
+
+    /// The projects that notify otherwise than this phone does.
+    private var chosenProjects: Int {
+        coordinator.preferences.projects.values.reduce(0) { sum, machine in
+            sum + machine.values.filter { $0 != .all }.count
+        }
+    }
+}
+
+/// Each open project's notifications: all that this phone gets, only what needs a person, or none.
+private struct NotificationProjectsPage: View {
+    @Bindable var coordinator: NotificationCoordinator
+    let projects: UnifiedProjects
+
+    var body: some View {
+        MobileForm {
+            Section {
+                ForEach(projects.open) { row in
+                    projectRow(row)
+                }
+            } footer: {
+                Text("Snoozed views stay quiet until their snooze ends, on every device.")
+            }
+        }
+        .navigationTitle("Per project")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func projectRow(_ row: UnifiedProjectRow) -> some View {
