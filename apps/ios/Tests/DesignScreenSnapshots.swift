@@ -153,6 +153,16 @@ import UIKit
             ]))
         try await Task.sleep(for: .milliseconds(2000))
         try save(window, name: "C1-live")
+        // To the Inbox with the tab bar, the chat left open under Projects, and in again from there.
+        router.tab = .inbox
+        try await Task.sleep(for: .milliseconds(800))
+        router.show(
+            ProjectViewTarget(
+                machineID: ruimte.id.machineID, projectID: "ruimte", viewID: "composer-queue",
+                itemID: "composer-queue"),
+            from: .inbox)
+        try await Task.sleep(for: .milliseconds(2500))
+        try save(window, name: "C1-again")
         // What the queue chat opens over itself: its queue, plan, sub-agents, a fork and its messages.
         let chat = ChatModel(
             client: workspace.client, chatID: "composer-queue", machineID: workspace.session.machine.id)
