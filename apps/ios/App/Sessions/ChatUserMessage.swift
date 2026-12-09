@@ -441,15 +441,15 @@ struct ChatMessageMenu: ViewModifier {
                     UIPasteboard.general.string =
                         (try? AttributedString(markdown: text)).map { String($0.characters) } ?? text
                 }
-                Button(String(localized: "Copy as Markdown"), lucideIcon: "file-text") {
+                Button(String(localized: "Copy as Markdown"), lucideIcon: "file-code") {
                     UIPasteboard.general.string = text
                 }
             }
-            if let presentation, presentation.forkable, !turnID.isEmpty {
-                ChatForkButton(presentation: presentation, turnID: turnID)
-            }
             if let bookmarks, !itemID.isEmpty {
                 ChatBookmarkButtons(presentation: bookmarks, itemID: itemID)
+            }
+            if let presentation, presentation.forkable, !turnID.isEmpty {
+                Section { ChatForkButton(presentation: presentation, turnID: turnID) }
             }
         }
     }

@@ -162,7 +162,7 @@ struct ChatBookmarkButtons: View {
 
     var body: some View {
         if presentation.bookmarks[itemID] == nil {
-            Button(String(localized: "Bookmark message"), lucideIcon: "bookmark-plus") {
+            Button(String(localized: "Bookmark"), lucideIcon: "bookmark") {
                 presentation.bookmarkRequest = ChatBookmarkRequest(itemID: itemID, action: .add)
             }
         } else {

@@ -143,7 +143,7 @@ struct ChatDiffView: View {
             }
         }
         .contextMenu {
-            Button(String(localized: "Copy diff"), lucideIcon: "copy") { UIPasteboard.general.string = diff }
+            Button(String(localized: "Copy diff"), lucideIcon: "file-diff") { UIPasteboard.general.string = diff }
         }
     }
 }

@@ -274,7 +274,7 @@ struct ChatScreen: View {
             ChatBackgroundOutputSheet(model: model, task: route.task)
         }
         .navigationDestination(item: $subagentList) { _ in
-            SubagentListPage(model: model, tasks: machineSession?.tasks, session: machineSession)
+            SubagentListPage(model: model, tasks: machineSession?.tasks, session: machineSession, chatTitle: title)
         }
         .navigationDestination(
             item: Binding(
@@ -433,18 +433,24 @@ struct ChatScreen: View {
             ?? String(localized: "Fork", comment: "A forked conversation")
     }
 
-    /// The chat's menu as the desktop sidebar and conversation menu have it. Sub-agents and the queue live in the
-    /// composer's chips and pills, so the full sub-agent list only shows here while no chip stands for it.
+    /// The chat's menu in the design's order: what opens over the chat, then fork, snooze and reload, then clearing it.
     @ViewBuilder private var chatMenu: some View {
         if forkOf != nil {
             Section(forkLine ?? "") { forkBackItems }
         }
         Section {
+            if workspace.map({ ChatForking.origin(in: $0.storedViews, chatID: model.chatID) != nil }) == true {
+                Button(String(localized: "Rename"), lucideIcon: "square-pen") {
+                    renameText = title
+                    renaming = true
+                }
+                .disabled(!isPrepared)
+            }
             if let plans = machineSession?.plans, let plan = plans.plans(for: model.chatID).first {
                 Button {
                     showingPlans = true
                 } label: {
-                    Label(String(localized: "Plan"), lucideIcon: "check-check")
+                    Label(String(localized: "Plan"), lucideIcon: "list-checks")
                     Text(
                         plans.unseen.contains(model.chatID)
                             ? "New · \(plan.progress.finished) of \(plan.progress.total)"
@@ -452,12 +458,11 @@ struct ChatScreen: View {
                 }
                 .accessibilityIdentifier("chat.plan")
             }
-            if messageMarks.count >= 3 {
-                Button(String(localized: "Messages"), lucideIcon: "list") {
-                    indexOnScreen = Set(model.presentation.visibleEntryIDs())
-                    showingIndex = true
+            if model.hasSubagentRows {
+                Button(String(localized: "Sub-agents"), lucideIcon: "bot") {
+                    subagentList = SubagentListRoute(chatID: model.chatID)
                 }
-                .accessibilityIdentifier("chat.messages")
+                .accessibilityIdentifier("chat.subagents")
             }
             if !model.presentation.bookmarks.isEmpty {
                 Button {
@@ -468,25 +473,21 @@ struct ChatScreen: View {
                 }
                 .accessibilityIdentifier("chat.bookmarks")
             }
-            if model.hasSubagentRows && model.activitySubagents.isEmpty {
-                Button(String(localized: "Sub-agents"), lucideIcon: "bot") {
-                    subagentList = SubagentListRoute(chatID: model.chatID)
+            if messageMarks.count >= 3 {
+                Button(String(localized: "Messages"), lucideIcon: "list") {
+                    indexOnScreen = Set(model.presentation.visibleEntryIDs())
+                    showingIndex = true
                 }
-                .accessibilityIdentifier("chat.subagents")
+                .accessibilityIdentifier("chat.messages")
             }
         }
         Section {
-            forkItem
-            if workspace.map({ ChatForking.origin(in: $0.storedViews, chatID: model.chatID) != nil }) == true {
-                Button(String(localized: "Rename"), lucideIcon: "pencil") {
-                    renameText = title
-                    renaming = true
-                }
+            Group {
+                forkItem
+                snoozeItems
+                Button(String(localized: "Reload conversation"), lucideIcon: "rotate-cw") { model.attach() }
             }
-            snoozeItems
-        }
-        .disabled(!isPrepared)
-        Section {
+            .disabled(!isPrepared)
             Picker(selection: $streamingMode) {
                 ForEach(ChatStreamingMode.allCases, id: \.self) { mode in Text(mode.label).tag(mode) }
             } label: {
@@ -494,11 +495,9 @@ struct ChatScreen: View {
                 Text(streamingMode.label)
             }
             .pickerStyle(.menu)
-            Button(String(localized: "Reload"), lucideIcon: "refresh-cw") { model.attach() }
-                .disabled(!isPrepared)
         }
         Section {
-            Button(String(localized: "Clear conversation"), lucideIcon: "trash", role: .destructive) {
+            Button(String(localized: "Clear conversation…"), lucideIcon: "eraser", role: .destructive) {
                 showingClear = true
             }
             .disabled(!isPrepared)
