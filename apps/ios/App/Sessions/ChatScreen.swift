@@ -845,7 +845,9 @@ private struct ChatComposerRow<Composer: View, Stop: View>: View {
                 if stopShown { stop().transition(.scale.combined(with: .opacity)) }
             }
         }
-        .onChange(of: showsStop) { _, next in
+        // From the first appearance on, since the row can be rebuilt while a request already holds the composer.
+        .onChange(of: showsStop, initial: true) { _, next in
+            guard next != stopShown else { return }
             // The composer's own morph runs this long, so the width settles with the height.
             withAnimation(reduceMotion ? nil : .smooth(duration: 0.35)) { stopShown = next }
         }
