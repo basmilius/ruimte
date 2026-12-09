@@ -68,15 +68,13 @@ struct TerminalScreen: View {
                 .overlay {
                     if model.loading { MobileLoadingRow(String(localized: "Loading terminal…")) }
                 }
+                // An ended shell says so under the title, where it covers no output; only a lost link floats here.
                 .overlay(alignment: .top) {
-                    if isPrepared && (model.exited || !model.connected) {
-                        MobileStatus(
-                            title: model.exited ? String(localized: "Exited") : String(localized: "Reconnecting"),
-                            color: model.exited ? MobileStyle.muted : MobileStyle.statusNeedsYou
-                        )
-                        .padding(.horizontal, 14).padding(.vertical, 8)
-                        .glassEffect(.regular, in: .capsule)
-                        .padding(.top, 8)
+                    if isPrepared && !model.exited && !model.connected {
+                        MobileStatus(title: String(localized: "Reconnecting"), color: MobileStyle.statusNeedsYou)
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .glassEffect(.regular, in: .capsule)
+                            .padding(.top, 8)
                     }
                 }
         }
@@ -128,11 +126,12 @@ struct TerminalScreen: View {
                 }
                 .disabled(model.loading)
                 Button(
-                    String(localized: "terminal.clear", defaultValue: "Clear", comment: "Clears a terminal's scrollback"),
+                    String(
+                        localized: "terminal.clear", defaultValue: "Clear", comment: "Clears a terminal's scrollback"),
                     lucideIcon: "eraser"
                 ) { clearing = true }
-                    .keyboardShortcut("k", modifiers: .command)
-                    .disabled(!model.usable)
+                .keyboardShortcut("k", modifiers: .command)
+                .disabled(!model.usable)
                 if let viewActions {
                     // Only an ended shell starts over, as on the desktop.
                     Button(String(localized: "Restart command"), lucideIcon: "rotate-cw") {
