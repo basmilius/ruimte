@@ -179,7 +179,8 @@ struct RoutineAgendaList: View {
         let glyph = RoutineAgenda.glyph(agendaRun.run)
         // Within one project the project goes without saying; a planned run says nothing more than where.
         let place = shown == nil ? agendaRun.item.place(namesMachine: namesMachines) : nil
-        let subtitle = [place, agendaRun.run.map { $0.words(now: date) }].compactMap { $0 }.joined(separator: " · ")
+        let state = agendaRun.run.map { $0.words(now: date) } ?? agendaRun.item.entry.routine.runs
+        let subtitle = [place, state].compactMap { $0 }.joined(separator: " · ")
         return Button {
             if let chatID = agendaRun.run?.chatId {
                 open(
