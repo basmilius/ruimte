@@ -136,6 +136,8 @@ import UIKit
         let output = OutputContext(workspace: workspace)
         let launchPages: [(String, AnyView)] = [
             ("L2", AnyView(LaunchOutputPage(store: launches, launchID: "dev"))),
+            // A launch whose command runs on a simulator the machine has, which Show device opens.
+            ("L2-device", AnyView(LaunchOutputPage(store: launches, launchID: "ios-build"))),
             (
                 "Q1",
                 AnyView(

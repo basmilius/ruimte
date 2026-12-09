@@ -84,6 +84,16 @@ import RuimtePulsar
                 "screen": .string(lines.joined(separator: "\r\n")), "cols": .number(60), "rows": .number(24),
                 "exited": .bool(false),
             ])
+        case .sessionAttach where payload.text("sessionId") == "launch-ios-build":
+            let lines = [
+                "▸ Compiling ChatComposerPills.swift", "▸ Compiling ChatQueueSheet.swift",
+                "\u{1b}[31merror:\u{1b}[0m ChatSendTests.swift:88: cannot find 'queuePill' in scope",
+                "** BUILD FAILED **",
+            ]
+            return .object([
+                "screen": .string(lines.joined(separator: "\r\n")), "cols": .number(60), "rows": .number(24),
+                "exited": .bool(true),
+            ])
         case .gitStatus where payload.text("cwd").hasPrefix(ruimte + "/"):
             // A folder inside Ruimte answers as the repository it sits in.
             return DesignSample.macBook(.gitStatus, .object(["cwd": .string(ruimte)]))

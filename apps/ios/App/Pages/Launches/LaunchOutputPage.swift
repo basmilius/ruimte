@@ -4,13 +4,28 @@ import SwiftUI
 
 /// The output of a launch: where it runs, its command and address above the machine's terminal for it, followed and
 /// never created here, so its screen outlives the process until the next start. A group shows the member that runs,
-/// else the one that failed. Restart and Stop float at the bottom; Force stop, Edit and Delete are in the menu.
+/// else the one that failed. Show device, Restart and Stop float at the bottom; Force stop, Show device, Edit and
+/// Delete are in the menu.
 struct LaunchOutputPage: View {
     let store: ProjectLaunches
     let launchID: String
     @State private var editing = false
     @State private var deleting: LaunchEntry?
+    @State private var deviceFinder: LaunchDeviceFinder
+    @State private var shownDevice: DeviceInfo?
     @Environment(\.dismiss) private var dismiss
+
+    init(store: ProjectLaunches, launchID: String) {
+        self.store = store
+        self.launchID = launchID
+        _deviceFinder = State(initialValue: LaunchDeviceFinder(client: store.client))
+    }
+
+    /// The command whose device Show device opens: the one of the launch whose output shows.
+    private var command: String? {
+        let views = store.views
+        return views[launchID].flatMap { LaunchLogic.output(views: views, launch: $0.launch) }?.launch.command
+    }
 
     var body: some View {
         let views = store.views
@@ -37,6 +52,16 @@ struct LaunchOutputPage: View {
             if let view { bar(view) }
         }
         .mobileSheet(isPresented: $editing) { LaunchEditorSheet(store: store, launchID: launchID) }
+        .navigationDestination(isPresented: $shownDevice.isPresent()) {
+            if let device = shownDevice {
+                DeviceViewPage(client: store.client, reference: LaunchDevice.reference(device))
+                    .navigationTitle(device.name)
+                    .navigationBarTitleDisplayMode(.inline)
+            }
+        }
+        .onAppear { deviceFinder.follow(command: command) }
+        .onChange(of: command) { _, command in deviceFinder.follow(command: command) }
+        .onDisappear { deviceFinder.stop() }
         .alert(
             "Delete \(deleting?.name ?? String(localized: "this launch"))?",
             isPresented: $deleting.isPresent(),
@@ -108,6 +133,13 @@ struct LaunchOutputPage: View {
     /// Restart and Stop while it runs, Approve while it waits for a person, Force stop while it stops, else Launch.
     @ViewBuilder private func bar(_ view: LaunchView) -> some View {
         let name = view.launch.name
+        if let device = deviceFinder.device {
+            Button {
+                shownDevice = device
+            } label: {
+                Label(String(localized: "Show device"), lucideIcon: "smartphone")
+            }
+        }
         Spacer(minLength: 0)
         if view.phase == .stopping {
             Button(role: .destructive) {
@@ -153,6 +185,9 @@ struct LaunchOutputPage: View {
                 Task { await store.stop(view.launch.id, force: true) }
             }
             .disabled(!view.live && view.phase != .stopping)
+            if let device = deviceFinder.device {
+                Button(String(localized: "Show device"), lucideIcon: "smartphone") { shownDevice = device }
+            }
             Divider()
             Button(String(localized: "Edit…"), lucideIcon: "square-pen") { editing = true }
             Button(String(localized: "Delete…"), lucideIcon: "trash", role: .destructive) { deleting = view.launch }
