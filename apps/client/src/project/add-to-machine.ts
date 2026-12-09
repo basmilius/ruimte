@@ -1,5 +1,5 @@
 import { messageOf } from '@adecore/ui';
-import { IGNORED_COPY_MAX_BYTES, type FsReadResult, type GitIgnoredFilesResult } from '@ruimte/contracts';
+import { IGNORED_COPY_MAX_BYTES, type FsReadContent, type GitIgnoredFilesResult } from '@ruimte/contracts';
 
 export type RemoteProtocol = 'ssh' | 'https';
 
@@ -94,7 +94,7 @@ export type CopyOutcome =
     | { path: string; copied: false; reason: 'binary' | 'too-large' | 'link' | 'private' | 'failed'; message?: string };
 
 interface CopyIo {
-    read(path: string): Promise<FsReadResult>;
+    read(path: string): Promise<FsReadContent>;
     write(path: string, text: string, mode: number): Promise<void>;
     /* Whether the machine written to makes a file with the bits it is given; one that does not makes every file 0644. */
     keepsMode: boolean;
@@ -139,9 +139,6 @@ async function copyOne(file: CopyCandidate, from: string, to: string, io: CopyIo
         }
         if (read.kind === 'too-large' || read.size > IGNORED_COPY_MAX_BYTES) {
             return { path: file.path, copied: false, reason: 'too-large' };
-        }
-        if (read.kind !== 'text') {
-            return { path: file.path, copied: false, reason: 'failed', message: 'File contents were not returned' };
         }
         await io.write(joined(to, file.path), read.text, file.mode);
         return { path: file.path, copied: true };

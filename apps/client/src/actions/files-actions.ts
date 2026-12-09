@@ -12,6 +12,7 @@ import { useProject } from '@/state/project';
 import { useSettings } from '@/state/settings';
 import { canCopyFilesOn } from '@/surface/panels/file-copy';
 import { revealableInFiles } from '@/surface/panels/files-tree';
+import { readFileContent } from '@/transport/file-content';
 import { machineFor } from '@/workspace/connections';
 
 /* What the file actions reach outside the document; a test hands in a fake of each. */
@@ -158,20 +159,11 @@ export function filesActions(overrides: Partial<FilesMachine> = {}): ActionHandl
         },
         'file.read': async ({ path, fromLine, lines }, { actor }) => {
             const absolute = resolvedPath(machine, path, actor.kind);
-            const read = await refusing(connected().request('fs.read', { path: absolute }));
+            const read = await refusing(readFileContent(connected(), absolute));
             const from = fromLine ?? 1;
             if (read.kind !== 'text') {
                 return {
-                    output: {
-                        path: absolute,
-                        kind: read.kind === 'unchanged' ? 'text' : read.kind,
-                        text: null,
-                        fromLine: from,
-                        toLine: from - 1,
-                        totalLines: 0,
-                        truncated: false,
-                        size: read.size
-                    }
+                    output: { path: absolute, kind: read.kind, text: null, fromLine: from, toLine: from - 1, totalLines: 0, truncated: false, size: read.size }
                 };
             }
             const all = read.text.split('\n');
