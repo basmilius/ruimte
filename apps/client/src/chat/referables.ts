@@ -15,23 +15,29 @@ import {
     type ProjectView
 } from '@ruimte/contracts';
 import { Plug } from 'lucide-react';
+import { useSyncExternalStore } from 'react';
 import { useReachedProjects, useReachedReferables } from '@/chat/reached-referables';
 import { useExtensionReferables } from '@/extensions/chat-references';
 import { useChatDrawers } from '@/extensions/drawn-chats';
 import { openProject } from '@/project/open';
+import { useProjectSource } from '@/project/project-source';
 import { revealNode, showView } from '@/project/views';
-import { liveCanvas } from '@/state/canvas';
+import { defaultCanvases, liveCanvas, subscribeCanvases, type TextElement } from '@/state/canvas';
 import { useDocument } from '@/state/document';
+import { memoByIdentity } from '@/state/identity-memo';
 import { isThisMachine } from '@/state/local-machine';
 import { useProject } from '@/state/project';
 import { useServers } from '@/state/server';
 import { useUi } from '@/state/ui';
-import { useViewNodes, type NodesOfView } from '@/state/view-nodes';
+import { nodesOfView, type NodesOfView } from '@/state/view-nodes';
 
 type ReachedProject = ProjectReferablesResult['projects'][number];
 
+/* A text's id and body alone: dragging, resizing or styling a text changes no `#` reference. */
+type TextIdentity = Pick<ProjectText, 'id' | 'text'>;
+
 /* A reader of a canvas view's texts, handed in so a test can pass its own. */
-type TextsOfView = (view: ProjectView) => readonly ProjectText[];
+type TextsOfView = (view: ProjectView) => readonly TextIdentity[];
 
 // A text's first line is its name, as the daemon names it to an agent.
 function textName(text: string): string {
@@ -146,9 +152,22 @@ export function projectReferables(
     // A node showing a drawing or a diagram has the id of that view, which is offered once, as a view.
     const viewIds = new Set(views.map((view) => view.id));
     const items = [...onCanvas, ...offered.filter((item) => !taken.has(item.id) && (item.trail === undefined || !viewIds.has(item.id)))];
-    const twins = (item: Referable): boolean =>
-        items.some((other) => other !== item && other.kind === item.kind && other.name.toLowerCase() === item.name.toLowerCase());
-    return items.map((item) => (canvas !== undefined && item.group === 'canvas' && twins(item) ? { ...item, detail: canvas.name } : item));
+
+    if (canvas === undefined) {
+        return items;
+    }
+
+    const labelCounts = new Map<string, number>();
+
+    for (const item of items) {
+        const key = `${item.kind}\0${item.name.toLowerCase()}`;
+
+        labelCounts.set(key, (labelCounts.get(key) ?? 0) + 1);
+    }
+
+    return items.map((item) =>
+        item.group === 'canvas' && (labelCounts.get(`${item.kind}\0${item.name.toLowerCase()}`) ?? 0) > 1 ? { ...item, detail: canvas.name } : item
+    );
 }
 
 /*
@@ -195,30 +214,95 @@ export function withReachedProjects(
     ];
 }
 
-/* The texts of a canvas view: what its editor holds while it is on screen, else what the document has. */
-function textsOfView(view: ProjectView): readonly ProjectText[] {
-    if (!isCanvasView(view)) {
-        return [];
-    }
-    const live = liveCanvas(view.id);
-    return live === null || live.viewId !== view.id ? view.texts : Object.values(live.texts);
+const NO_TEXTS: readonly TextIdentity[] = [];
+
+interface TextsSnapshot {
+    readonly byView: Readonly<Record<string, readonly TextIdentity[]>>;
+    readonly textsOf: TextsOfView;
 }
 
-function sameReferables(before: readonly Referable[], next: readonly Referable[]): boolean {
-    return (
-        before.length === next.length &&
-        before.every((item, i) => {
-            const other = next[i]!;
-            return (
-                item.id === other.id &&
-                item.name === other.name &&
-                item.kind === other.kind &&
-                item.group === other.group &&
-                item.detail === other.detail &&
-                item.trail?.map((step) => step.name).join() === other.trail?.map((step) => step.name).join()
-            );
-        })
-    );
+const liveTextEntries = memoByIdentity((texts: Record<string, TextElement>): readonly TextIdentity[] =>
+    Object.values(texts).map(({ id, text }) => ({ id, text }))
+);
+
+const storedTextEntries = memoByIdentity((texts: readonly ProjectText[]): readonly TextIdentity[] => texts.map(({ id, text }) => ({ id, text })));
+
+/* The texts of a canvas view: what its editor holds while it is on screen, else what the document has. */
+function textEntriesOf(view: ProjectView): readonly TextIdentity[] {
+    if (!isCanvasView(view)) {
+        return NO_TEXTS;
+    }
+
+    const live = liveCanvas(view.id);
+
+    return live === null || live.viewId !== view.id ? storedTextEntries(view.texts) : liveTextEntries(live.texts);
+}
+
+function sameTextList(before: readonly TextIdentity[] | undefined, next: readonly TextIdentity[]): boolean {
+    if (before === next) {
+        return true;
+    }
+
+    return before !== undefined && before.length === next.length && next.every((entry, at) => entry.id === before[at]!.id && entry.text === before[at]!.text);
+}
+
+function sameTextsSnapshot(before: TextsSnapshot, next: TextsSnapshot): boolean {
+    const beforeKeys = Object.keys(before.byView);
+    const nextKeys = Object.keys(next.byView);
+
+    if (beforeKeys.length !== nextKeys.length) {
+        return false;
+    }
+
+    return nextKeys.every((id) => sameTextList(before.byView[id], next.byView[id]!));
+}
+
+let cachedTexts: TextsSnapshot | null = null;
+
+function buildTextsSnapshot(): TextsSnapshot {
+    const views = useDocument.getState().views;
+    const byView: Record<string, readonly TextIdentity[]> = {};
+
+    for (const view of views) {
+        if (isCanvasView(view)) {
+            byView[view.id] = textEntriesOf(view);
+        }
+    }
+
+    const next: TextsSnapshot = {
+        byView,
+        textsOf: (view) => byView[view.id] ?? NO_TEXTS
+    };
+
+    if (cachedTexts === null || !sameTextsSnapshot(cachedTexts, next)) {
+        cachedTexts = next;
+    }
+
+    return cachedTexts;
+}
+
+function subscribeCanvasTexts(listener: () => void): () => void {
+    const offDocument = useDocument.subscribe((state, previous) => {
+        if (state.views !== previous.views) {
+            listener();
+        }
+    });
+    const offCanvases = subscribeCanvases((_viewId, state, previous) => {
+        if (state.texts !== previous.texts || state.viewId !== previous.viewId) {
+            listener();
+        }
+    });
+    const offShape = defaultCanvases.subscribeShape(listener);
+
+    return () => {
+        offDocument();
+        offCanvases();
+        offShape();
+    };
+}
+
+function useCanvasTexts(): TextsSnapshot {
+    return useSyncExternalStore(subscribeCanvasTexts, buildTextsSnapshot);
 }
 
 /* A chip's click: a view opens, a node is zoomed to on its canvas, which comes to the front first. */
@@ -257,11 +341,14 @@ export function outsideReference(endpointId: string, id: string): OutsideReferen
 /* The open project's views and nodes for a chat's `#`; a machine from before `viewReferences` is offered its chats only. */
 export function useReferables(endpointId: string, chatId: string): Referables {
     const draws = useChatDrawers();
-    const items = useViewNodes((views, nodesOf) => projectReferables(views, nodesOf, textsOfView, chatId, draws), sameReferables);
+    const source = useProjectSource();
+    const texts = useCanvasTexts();
     const chatsOnly = useServers((s) => s.byEndpoint[endpointId]?.viewReferences !== true);
     const own = useProject((s) => s.current);
     const reached = useReachedProjects(endpointId);
     const fromExtensions = useExtensionReferables();
+    const nodesOf: NodesOfView<ProjectNode> = (view) => (source.nodes[view.id] === undefined ? [] : nodesOfView(view));
+    const items = projectReferables(source.views, nodesOf, texts.textsOf, chatId, draws);
 
     return { items: [...withReachedProjects(items, own, reached), ...fromExtensions], chatsOnly };
 }

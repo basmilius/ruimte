@@ -82,6 +82,16 @@ export function subscribeProjectSource(listener: () => void): () => void {
     };
 }
 
-export function useProjectSource(): ProjectSource {
-    return useSyncExternalStore(subscribeProjectSource, build);
+function noopSubscribe(): () => void {
+    return () => {};
+}
+
+function emptySource(): null {
+    return null;
+}
+
+export function useProjectSource(): ProjectSource;
+export function useProjectSource(enabled: boolean): ProjectSource | null;
+export function useProjectSource(enabled = true): ProjectSource | null {
+    return useSyncExternalStore(enabled ? subscribeProjectSource : noopSubscribe, enabled ? build : emptySource);
 }

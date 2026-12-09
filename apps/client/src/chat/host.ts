@@ -3,7 +3,7 @@ import { useChats } from '@adecore/agents-react/state';
 import { messageOf } from '@adecore/ui';
 import { type AgentKind, CHAT_MODEL_MAX_BYTES } from '@ruimte/contracts';
 import i18next from 'i18next';
-import { createElement } from 'react';
+import { createElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { perform } from '@/action-port/perform';
 import { PERSON_PROMPT_CLIENTS } from '@/action-port/person-actions';
@@ -118,6 +118,46 @@ export function configureChat(): void {
     configureChatStorage({ namespace: 'ruimte' });
 }
 
+function useAttachmentUrl(endpointId: string, chatId: string, attachmentId: string) {
+    return useMachineUrl({ kind: 'attachment', chatId, attachmentId }, endpointId);
+}
+
+function useCodeThemes(): { light: string; dark: string } {
+    const light = useSettings((s) => s.codeThemeLight);
+    const dark = useSettings((s) => s.codeThemeDark);
+
+    return { light, dark };
+}
+
+// The iPhone app's words for an item of a newer machine, so a person reads the same on both.
+function useUnknownItemWords(): { item: string; request: string } {
+    const { t } = useTranslation('chat');
+
+    return { item: t('unknownItem.item'), request: t('unknownItem.request') };
+}
+
+function useProjectLook(endpointId: string, projectId: string | null): { name: string; mark: ReactNode } | null {
+    const summary = useProjectList(
+        (s) => s.projects.find((row) => row.endpointId === endpointId && projectId !== null && row.summary.projectId === projectId)?.summary
+    );
+
+    if (summary === undefined) {
+        return null;
+    }
+
+    return {
+        name: summary.name,
+        mark: createElement(ProjectGlyph, {
+            projectId: summary.projectId,
+            endpointId,
+            icon: summary.icon,
+            color: summary.color,
+            size: 16,
+            scratch: summary.scratch === true
+        })
+    };
+}
+
 /*
  * What the chat takes from Ruimte that the start screen may already need. What only a workspace draws
  * is in `workspace-host.ts`, so none of it reaches the first chunk.
@@ -189,7 +229,7 @@ export const CHAT_HOST: ChatHostLayer = {
     },
     searchFiles,
     attachments: {
-        useUrl: (endpointId, chatId, attachmentId) => useMachineUrl({ kind: 'attachment', chatId, attachmentId }, endpointId),
+        useUrl: useAttachmentUrl,
         read: async (endpointId, chatId, attachmentId) => {
             const transport = requireTransport(endpointId);
             return readResource((piece) => readPiece(transport, piece), { kind: 'attachment', chatId, attachmentId }, { maxBytes: CHAT_MODEL_MAX_BYTES });
@@ -231,7 +271,7 @@ export const CHAT_HOST: ChatHostLayer = {
     visuals: visualHostFor(window.location.origin, desktop, (url) => void window.open(url, '_blank', 'noopener,noreferrer')),
     code: {
         useMode: () => useTheme((s) => s.resolved),
-        useThemes: () => ({ light: useSettings((s) => s.codeThemeLight), dark: useSettings((s) => s.codeThemeDark) }),
+        useThemes: useCodeThemes,
         custom: CODE_THEMES,
         highlighter: codeHighlighter,
         syntaxWorker: () => new DiffSyntaxWorker(),
@@ -243,11 +283,7 @@ export const CHAT_HOST: ChatHostLayer = {
     useStreaming: () => useSettings((s) => s.chatStreaming),
     useSendDelivery: () => useSettings((s) => (s.chatSteerByDefault ? 'steer' : 'queue')),
     useHidesToolCalls: () => useSettings((s) => s.chatHideToolCalls),
-    // The iPhone app's words for an item of a newer machine, so a person reads the same on both.
-    useUnknownItemWords: () => {
-        const { t } = useTranslation('chat');
-        return { item: t('unknownItem.item'), request: t('unknownItem.request') };
-    },
+    useUnknownItemWords,
     tasks: {
         useTasks: (endpointId) => useTasks((s) => s.byEndpoint[endpointId]),
         useTask: (endpointId, taskId) => useTasks((s) => (taskId === null ? null : (s.byEndpoint[endpointId]?.[taskId] ?? null)))
@@ -257,24 +293,7 @@ export const CHAT_HOST: ChatHostLayer = {
         stopTask: (endpointId, childId, title, run) => void askBeforeStoppingTask(transportFor(endpointId), childId, title, run)
     },
     openLogin,
-    useProjectLook: (endpointId, projectId) => {
-        const summary = useProjectList(
-            (s) => s.projects.find((row) => row.endpointId === endpointId && projectId !== null && row.summary.projectId === projectId)?.summary
-        );
-        return summary === undefined
-            ? null
-            : {
-                  name: summary.name,
-                  mark: createElement(ProjectGlyph, {
-                      projectId: summary.projectId,
-                      endpointId,
-                      icon: summary.icon,
-                      color: summary.color,
-                      size: 16,
-                      scratch: summary.scratch === true
-                  })
-              };
-    },
+    useProjectLook,
     fork: openForkDialog,
     openSettings: (section) => useUi.getState().setSettings({ open: true, section }),
     useMachineLabel: (endpointId) => useEndpoints((s) => s.endpoints.find((endpoint) => endpoint.id === endpointId)?.label ?? null),
