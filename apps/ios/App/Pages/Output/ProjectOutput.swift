@@ -57,6 +57,27 @@ enum OutputKind {
         }
     }
 
+    /// The kind in words, as a row's second line starts.
+    static func label(_ kind: String) -> String {
+        switch drawn(kind) {
+        case "report": String(localized: "Report", comment: "A kind of Output")
+        case "image": String(localized: "Image", comment: "A kind of Output")
+        case "build": String(localized: "Build", comment: "A kind of Output")
+        case "recording": String(localized: "Recording", comment: "A kind of Output")
+        case "page": String(localized: "Page", comment: "A kind of Output")
+        default: String(localized: "Export", comment: "A kind of Output")
+        }
+    }
+
+    /// Who made a version, in a word.
+    static func makerLabel(_ maker: ArtifactProvenanceMaker) -> String {
+        switch maker {
+        case .person: String(localized: "You")
+        case .routine: String(localized: "Routine")
+        case .agent: String(localized: "Agent")
+        }
+    }
+
     static func makerIcon(_ maker: ArtifactProvenanceMaker) -> String {
         switch maker {
         case .person: "user"
@@ -67,12 +88,14 @@ enum OutputKind {
 }
 
 struct OutputGroup: Equatable, Identifiable {
-    enum Period: Equatable { case today, week, earlier }
+    enum Period: Hashable { case today, week, earlier }
     let period: Period
     var items: [OutputItem]
     var id: Period { period }
 
-    var title: String {
+    var title: String { Self.title(period) }
+
+    static func title(_ period: Period) -> String {
         switch period {
         case .today: String(localized: "Today")
         case .week: String(localized: "This week")

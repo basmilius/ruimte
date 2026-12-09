@@ -42,6 +42,10 @@ struct OutputContext {
 struct OutputPage: View {
     @State private var store: ProjectOutput
     @State private var opened: String?
+    @State private var query = ""
+    @State private var kind: String?
+    @State private var maker: ArtifactProvenanceMaker?
+    @State private var period: OutputGroup.Period?
     private let context: OutputContext
     /// Named under the title on an iPhone, whose sheet stands over the project.
     private let projectName: String?
@@ -53,18 +57,27 @@ struct OutputPage: View {
     }
 
     var body: some View {
-        MobileList {
+        PageList {
             if store.reachable, let items = store.items, !items.isEmpty {
+                filters
                 TimelineView(.periodic(from: .now, by: 60)) { timeline in
-                    ForEach(store.groups(now: timeline.date)) { group in
-                        MobileSection(group.title) {
+                    let shown = OutputFilter(query: query, kind: kind, maker: maker, period: period)
+                        .apply(items, now: timeline.date)
+                    ForEach(OutputGroup.groups(shown, now: timeline.date)) { group in
+                        PageGroup(group.title) {
                             ForEach(group.items) { item in row(item, now: timeline.date) }
                         }
                     }
+                    PageNote(
+                        text: String(
+                            localized:
+                                "\(shown.count) shown · \(mobileByteCount(Double(shown.reduce(0) { $0 + $1.totalBytes })))"
+                        ))
                 }
             }
         }
         .overlay { state }
+        .searchable(text: $query, prompt: Text("Search Output"))
         .navigationTitle("Output")
         .navigationSubtitle(projectName ?? "")
         .navigationBarTitleDisplayMode(.inline)
@@ -102,32 +115,88 @@ struct OutputPage: View {
         }
     }
 
+    /// Kind, source and time, as pills under the search; each narrows the list on the phone.
+    private var filters: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: MobileSpacing.small) {
+                pill(kind.map(OutputKind.label) ?? String(localized: "Kind"), picked: kind != nil) {
+                    Button(String(localized: "Every kind")) { kind = nil }
+                    ForEach(OutputKind.known, id: \.self) { value in
+                        Button(OutputKind.label(value), lucideIcon: OutputKind.icon(value)) { kind = value }
+                    }
+                }
+                // "Source" already names a file's source text, so the pill says who made an item.
+                pill(maker.map(OutputKind.makerLabel) ?? String(localized: "Made by"), picked: maker != nil) {
+                    Button(String(localized: "Anyone")) { maker = nil }
+                    ForEach([ArtifactProvenanceMaker.agent, .routine, .person], id: \.self) { value in
+                        Button(OutputKind.makerLabel(value), lucideIcon: OutputKind.makerIcon(value)) { maker = value }
+                    }
+                }
+                pill(period.map(OutputGroup.title) ?? String(localized: "Time"), picked: period != nil) {
+                    Button(String(localized: "Any time")) { period = nil }
+                    ForEach([OutputGroup.Period.today, .week, .earlier], id: \.self) { value in
+                        Button(OutputGroup.title(value)) { period = value }
+                    }
+                }
+            }
+            .padding(.horizontal, PageMetrics.margin)
+        }
+        .scrollClipDisabled()
+        .padding(.vertical, MobileSpacing.xSmall)
+        .pageListLoose()
+    }
+
+    private func pill<Items: View>(_ title: String, picked: Bool, @ViewBuilder items: () -> Items) -> some View {
+        Menu {
+            items()
+        } label: {
+            HStack(spacing: 6) {
+                Text(verbatim: title)
+                LucideIcon(name: "chevron-down", size: 14).foregroundStyle(MobileStyle.muted)
+            }
+        }
+        .buttonStyle(MobileCapsuleButtonStyle(prominent: picked))
+    }
+
     private func row(_ item: OutputItem, now: Date) -> some View {
         Button {
             opened = item.id
         } label: {
-            HStack(spacing: 12) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    OutputKindGlyph(kind: item.kind).centeredOnFirstLine(of: .body)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: item.title).fontWeight(.medium).lineLimit(1)
-                        HStack(spacing: 4) {
-                            OutputMakerIcon(provenance: item.latest.provenance, size: 12)
-                                .foregroundStyle(MobileStyle.faint)
-                            Text("\(item.versionCount) versions")
-                        }
-                        .font(.caption).foregroundStyle(MobileStyle.muted).lineLimit(1)
-                    }
-                }
-                Spacer(minLength: 8)
-                Text(Format.moment(item.latest.date, now: now))
-                    .font(.caption).monospacedDigit().foregroundStyle(MobileStyle.faint)
+            PageRow(
+                title: item.title,
+                subtitle: [
+                    OutputKind.label(item.kind), OutputKind.makerLabel(item.latest.provenance.maker),
+                    String(localized: "\(item.versionCount) versions"),
+                ].joined(separator: " · ")
+            ) {
+                OutputKindGlyph(kind: item.kind)
+            } trailing: {
+                Text(Format.moment(item.latest.date, now: now)).monospacedDigit()
             }
-            .frame(minHeight: 48)
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("output.item.\(item.id)")
+        .contextMenu {
+            Button(String(localized: "Open"), lucideIcon: "eye") { opened = item.id }
+        }
+    }
+}
+
+/// What the search and the pills of Output leave of its items.
+struct OutputFilter {
+    var query = ""
+    var kind: String?
+    var maker: ArtifactProvenanceMaker?
+    var period: OutputGroup.Period?
+
+    func apply(_ items: [OutputItem], now: Date) -> [OutputItem] {
+        let needle = query.trimmingCharacters(in: .whitespaces)
+        return items.filter { item in
+            (needle.isEmpty || item.title.localizedCaseInsensitiveContains(needle))
+                && (kind == nil || OutputKind.drawn(item.kind) == kind)
+                && (maker == nil || item.latest.provenance.maker == maker)
+                && (period == nil || OutputGroup.period(item.latest.date, now: now) == period)
+        }
     }
 }
 

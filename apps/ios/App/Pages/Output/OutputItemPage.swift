@@ -22,39 +22,30 @@ struct OutputItemPage: View {
     }
 
     var body: some View {
-        content
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .modifier(MobilePageSurface())
-            .overlay(alignment: .bottom) {
-                if model.reachable, !model.gone, model.versions.count > 1 { versionsButton }
-            }
-            .navigationTitle(Text(verbatim: model.title ?? title))
-            .navigationSubtitle(model.version.map { Format.dayClock($0.date) } ?? "")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showingOrigin = true
-                    } label: {
-                        Image(lucide: "info").accessibilityLabel("Origin")
-                    }
-                    .disabled(model.version == nil)
-                }
-            }
-            .mobileSheet(isPresented: $showingOrigin) {
-                if let version = model.version {
-                    NavigationStack {
-                        OutputOriginPage(model: model, version: version, context: context)
-                            .toolbar {
-                                ToolbarItem(placement: .confirmationAction) {
-                                    Button(role: .close) { showingOrigin = false }
-                                }
+        VStack(spacing: 0) {
+            if model.reachable, !model.gone, model.version != nil { topRow }
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .modifier(MobilePageSurface())
+        .pageBottomBar { shareButton }
+        .navigationTitle(Text(verbatim: model.title ?? title))
+        .navigationSubtitle(subtitle)
+        .navigationBarTitleDisplayMode(.inline)
+        .mobileSheet(isPresented: $showingOrigin) {
+            if let version = model.version {
+                NavigationStack {
+                    OutputOriginPage(model: model, version: version, context: context)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button(role: .close) { showingOrigin = false }
                             }
-                    }
+                        }
                 }
             }
-            .onAppear { model.start() }
-            .onDisappear { model.stop() }
+        }
+        .onAppear { model.start() }
+        .onDisappear { model.stop() }
     }
 
     @ViewBuilder private var content: some View {
@@ -86,6 +77,44 @@ struct OutputItemPage: View {
         }
     }
 
+    /// Its kind and who made the version on screen.
+    private var subtitle: String {
+        [OutputKind.label(model.kind), model.version.map { model.maker($0.provenance) }].compactMap { $0 }
+            .joined(separator: " · ")
+    }
+
+    /// The version on screen, which opens the others, and where it came from.
+    private var topRow: some View {
+        HStack(spacing: MobileSpacing.small) {
+            versionsButton
+            Spacer(minLength: 0)
+            Button {
+                showingOrigin = true
+            } label: {
+                Label(String(localized: "Origin"), lucideIcon: "info").labelStyle(.iconOnly)
+                    .frame(width: 36, height: 36)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(MobileStyle.muted)
+        }
+        .padding(.horizontal, MobileSpacing.large)
+        .padding(.vertical, MobileSpacing.small)
+    }
+
+    /// Share for the first file of the version, which the machine reads only once a person picks where it goes.
+    @ViewBuilder private var shareButton: some View {
+        if let version = model.version, let file = version.files.first, file.readable {
+            let name = OutputFiles.safeName(file.shortName)
+            ShareLink(
+                item: OutputSharedFile(name: name) { [model, version] in try await model.read(version, file: 0) },
+                preview: SharePreview(name)
+            ) {
+                Label(String(localized: "Share"), lucideIcon: "share")
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
     /// Every version, newest first. Picking the newest follows the latest again, as the desktop does.
     private var versionsButton: some View {
         Menu {
@@ -102,10 +131,14 @@ struct OutputItemPage: View {
                 }
             }
         } label: {
-            Label("\(model.versions.count) versions", lucideIcon: "history", iconSize: 16)
+            HStack(spacing: 6) {
+                Text(verbatim: model.version?.label ?? "")
+                LucideIcon(name: "chevron-down", size: 14).foregroundStyle(MobileStyle.muted)
+            }
         }
-        .buttonStyle(.mobileGlass)
-        .padding(.bottom, 12)
+        .buttonStyle(MobileCapsuleButtonStyle())
+        .disabled(model.versions.count < 2)
+        .accessibilityLabel(Text("\(model.versions.count) versions"))
         .accessibilityIdentifier("output.versions")
     }
 }
