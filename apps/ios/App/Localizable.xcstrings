@@ -805,6 +805,23 @@
         }
       }
     },
+    "Chats and views" : {
+      "comment" : "Group of the iPad's palette that lists chats and other views",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats and views"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats en weergaven"
+          }
+        }
+      }
+    },
     "Checked versions are removed from %@ for good." : {
       "comment" : "%@ is a machine",
       "localizations" : {
@@ -2362,6 +2379,23 @@
         }
       }
     },
+    "Return" : {
+      "comment" : "Accessibility label of the Return key mark on the palette row that Return opens",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Return"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Return"
+          }
+        }
+      }
+    },
     "Reveal in Files" : {
       "localizations" : {
         "en" : {
@@ -2635,6 +2669,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Verstuurd na deze turn, in deze volgorde"
+          }
+        }
+      }
+    },
+    "Shortcut %@" : {
+      "comment" : "Accessibility label of a command's keyboard shortcut in the iPad's palette; %@ is the keys",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shortcut %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sneltoets %@"
           }
         }
       }

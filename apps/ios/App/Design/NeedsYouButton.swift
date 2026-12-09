@@ -8,6 +8,8 @@ struct NeedsYouPresenter {
     let present: @MainActor () -> Void
     /// On an iPad, Needs you as a popover under the button, which leaves the page undimmed; nil for the sheet.
     var popover: (@MainActor () -> AnyView)?
+    /// Whether the popover shows, held by the home so it stays up while the page under it changes.
+    var popoverShown: Binding<Bool>?
 
     /// The count a page with `nodeID` on screen shows: a chat does not point at its own question.
     @MainActor func elsewhere(than nodeID: String?) -> Int {
@@ -29,8 +31,8 @@ struct NeedsYouToolbarItem: ToolbarContent {
     var body: some ToolbarContent {
         if let needsYou, needsYou.elsewhere(than: nodeID) > 0 {
             ToolbarItem(id: "needsYou", placement: .topBarTrailing) {
-                if let popover = needsYou.popover {
-                    NeedsYouPopoverButton(count: needsYou.elsewhere(than: nodeID), content: popover)
+                if let popover = needsYou.popover, let shown = needsYou.popoverShown {
+                    NeedsYouPopoverButton(count: needsYou.elsewhere(than: nodeID), shown: shown, content: popover)
                 } else {
                     NeedsYouButton(count: needsYou.elsewhere(than: nodeID), open: needsYou.present)
                 }
@@ -41,13 +43,14 @@ struct NeedsYouToolbarItem: ToolbarContent {
 
 private struct NeedsYouPopoverButton: View {
     let count: Int
+    @Binding var shown: Bool
     let content: @MainActor () -> AnyView
-    @State private var shown = false
 
     var body: some View {
         NeedsYouButton(count: count) { shown = true }
             .popover(isPresented: $shown, arrowEdge: .top) {
-                content().frame(minWidth: 400, minHeight: 420)
+                content().frame(width: 400).frame(maxHeight: 680)
+                    .presentationBackground(MobileStyle.panel)
             }
     }
 }

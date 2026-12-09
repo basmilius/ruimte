@@ -12,6 +12,8 @@ struct ProjectsPage<Notice: View>: View {
     var now: NowModel? = nil
     var gitLines: ProjectGitLines? = nil
     var cards = false
+    /// The view in the iPad's content, which its project's rows list and mark.
+    var shown: SidebarShownView?
     let showRecent: () -> Void
     @ViewBuilder let notice: () -> Notice
     @State private var search = ""
@@ -22,7 +24,7 @@ struct ProjectsPage<Notice: View>: View {
         MobileSidebarPage {
             notice()
             if grouped {
-                ProjectGroupsList(runtime: runtime, groups: groups, cards: cards)
+                ProjectGroupsList(runtime: runtime, groups: groups, cards: cards, board: now?.board, shown: shown)
             } else if !visibleProjects.isEmpty {
                 Section {
                     ProjectLinks(runtime: runtime, rows: visibleProjects)
@@ -118,7 +120,6 @@ struct ProjectsPage<Notice: View>: View {
             MobileStyle.border.frame(height: 1).padding(.vertical, 10)
                 .listRowInsets(EdgeInsets(top: 0, leading: 28, bottom: 0, trailing: 28))
                 .accessibilityHidden(true)
-            NewChatRow(machines: runtime.machines) { newChat = NewChatTarget(machineID: $0.id) }
             ForEach(grouped ? [] : projects.chats) { row in
                 Button {
                     openWorkspace(row.workspace(runtime))

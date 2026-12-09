@@ -1,44 +1,42 @@
 import RuimtePulsar
 import SwiftUI
 
-/// The iPad: a sidebar with Now, the machines and the open projects, which pushes a project's views when one opens,
-/// and beside it Now, the machines or the project's view. Files and Git stand in an inspector beside the content, the
-/// palette opens with ⌘K, and settings and adding a machine are form sheets.
+/// The iPad: a sidebar with the Inbox, the machines, the routines and the open projects with what moves in them, and
+/// beside it the page or view picked there. Files, Git and sub-agents stand in an inspector beside the content, the
+/// palette opens in the middle with ⌘K, and settings and adding a machine are form sheets.
 struct PadHome: View {
     let runtime: AppRuntime
     let projects: UnifiedProjects
     let now: NowModel
-    let router: PadRouter
+    @Bindable var router: PadRouter
     let showSettings: () -> Void
     let addMachine: () -> Void
     @State private var gitLines = ProjectGitLines()
     @State private var scheduled = ScheduledModel()
-    @State private var palette = false
-    @State private var sidebarVisibility = NavigationSplitViewVisibility.automatic
-    /// What the palette asked for that is a sheet of its own, put up once the palette is gone.
-    @State private var afterPalette: (() -> Void)?
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $sidebarVisibility) {
+        NavigationSplitView(columnVisibility: $router.sidebar) {
             PadSidebar(
                 runtime: runtime, projects: projects, now: now, scheduled: scheduled, router: router,
-                gitLines: gitLines, settingsLink: settingsLink
+                gitLines: gitLines, settingsLink: settingsLink, openPalette: { router.palette = true }, open: open
             )
             .anchorPreference(key: SidebarBounds.self, value: .bounds) { $0 }
             .navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 420)
         } detail: {
             PadDetailColumn(
-                runtime: runtime, projects: projects, now: now, scheduled: scheduled, router: router,
-                openPalette: { palette = true }, open: open, addMachine: addMachine)
+                runtime: runtime, projects: projects, now: now, scheduled: scheduled, router: router, open: open,
+                addMachine: addMachine)
         }
         .navigationSplitViewStyle(.balanced)
         .inspector(isPresented: inspectorShown) {
+            // The content's bar already holds Needs you, so the inspector's pages leave it out.
             PadInspectorPane(router: router)
-                .inspectorColumnWidth(min: 300, ideal: 360, max: 520)
+                .environment(\.needsYou, nil)
+                .inspectorColumnWidth(min: 300, ideal: 340, max: 520)
         }
         .overlayPreferenceValue(SidebarBounds.self) { anchor in
             GeometryReader { geometry in
-                if let anchor, sidebarVisibility != .detailOnly {
+                if let anchor, router.sidebar != .detailOnly {
                     let bounds = geometry[anchor]
                     if bounds.minX >= 0 && bounds.maxX > 1 && bounds.maxX < geometry.size.width {
                         SidebarDivider().offset(x: bounds.maxX - 1)
@@ -48,33 +46,45 @@ struct PadHome: View {
             .ignoresSafeArea(.container, edges: .vertical)
             .allowsHitTesting(false)
         }
-        // On the window rather than a page's bar, so ⌘K opens the palette whatever the content column shows.
-        .background {
-            Button("Search") { palette = true }
-                .keyboardShortcut("k", modifiers: .command)
-                .opacity(0)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+        .overlay {
+            if router.palette {
+                PadPalette(close: { router.palette = false }) {
+                    SearchPage(
+                        now: now, projects: projects, runtime: runtime, navigator: navigator,
+                        query: $router.paletteQuery,
+                        palette: true, showSettings: { closePalette(then: showSettings) },
+                        addMachine: { closePalette(then: addMachine) })
+                }
+            }
         }
-        .environment(\.openMobileWorkspace, router.openAction { palette = false })
+        // On the window rather than a page's bar, so the keys work whatever the content column shows.
+        .background {
+            Group {
+                Button("Search") { router.palette = true }
+                    .keyboardShortcut("k", modifiers: .command)
+                Button("New chat") {
+                    router.palette = false
+                    router.newChat = true
+                }
+                .keyboardShortcut(PadKeys.newChat, modifiers: [.command, .option])
+                Button("Settings") { closePalette(then: showSettings) }
+                    .keyboardShortcut(PadKeys.settings, modifiers: .command)
+            }
+            .opacity(0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+        .onChange(of: router.palette) { _, shown in
+            if !shown { router.paletteQuery = "" }
+        }
+        .environment(\.openMobileWorkspace, router.openAction { router.palette = false })
         .environment(
             \.needsYou,
             NeedsYouPresenter(
                 waiting: { [now] in now.board.needsYou.map(\.target.itemID) }, present: {},
-                popover: { AnyView(NeedsYouSheet(now: now) { open($0) }) })
+                popover: { AnyView(NeedsYouSheet(now: now, popover: true) { open($0) }) },
+                popoverShown: $router.needsYou)
         )
-        .mobileSheet(isPresented: $palette, onDismiss: runAfterPalette) {
-            NavigationStack {
-                SearchPage(
-                    now: now, projects: projects, runtime: runtime, navigator: navigator,
-                    showSettings: { closePalette(then: showSettings) }, addMachine: { closePalette(then: addMachine) }
-                )
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button(role: .close) { palette = false } }
-                }
-            }
-        }
         .modifier(
             HomeWatch(runtime: runtime, now: now, scheduled: scheduled) { [router] in
                 router.project.map { (VoiceTarget($0.workspace, shown: $0.selectedViewID), $0.workspace.session) }
@@ -88,23 +98,59 @@ struct PadHome: View {
     private var settingsLink: SettingsLink { SettingsLink(runtime: runtime, show: showSettings) }
 
     private var navigator: PadPaletteNavigator {
-        PadPaletteNavigator(runtime: runtime, router: router) { palette = false }
+        PadPaletteNavigator(runtime: runtime, router: router) { router.palette = false }
     }
 
-    /// Opens a view of any project, which pushes that project in the sidebar.
+    /// Opens a view of any project beside the sidebar.
     private func open(_ target: ProjectViewTarget) {
         PadPaletteNavigator(runtime: runtime, router: router) {}.show(view: target)
     }
 
-    private func closePalette(then action: @escaping () -> Void) {
-        afterPalette = action
-        palette = false
+    private func closePalette(then action: () -> Void) {
+        router.palette = false
+        action()
     }
+}
 
-    private func runAfterPalette() {
-        let action = afterPalette
-        afterPalette = nil
-        action?()
+/// The keys of the iPad's own commands, the desktop's where it has one, which the palette names beside them.
+enum PadKeys {
+    static let newChat: KeyEquivalent = "n"
+    static let settings: KeyEquivalent = ","
+
+    static func shortcut(for action: PaletteCommand.Action) -> String? {
+        guard MobileDevice.isPad else { return nil }
+        switch action {
+        case .newChat: return "⌥⌘N"
+        case .settings: return "⌘,"
+        default: return nil
+        }
+    }
+}
+
+/// Search as a palette in the middle of the window, over a dimmed page: a tap beside it or Escape closes it.
+private struct PadPalette<Content: View>: View {
+    let close: () -> Void
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color.black.opacity(0.5)
+                .ignoresSafeArea()
+                .onTapGesture(perform: close)
+                .accessibilityHidden(true)
+            content
+                .frame(width: 600, height: 560)
+                .background(MobileStyle.panel, in: RoundedRectangle(cornerRadius: 28))
+                .overlay(RoundedRectangle(cornerRadius: 28).stroke(MobileStyle.border))
+                .clipShape(RoundedRectangle(cornerRadius: 28))
+                .padding(.top, 80)
+            Button("Close", action: close)
+                .keyboardShortcut(.cancelAction)
+                .opacity(0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        .accessibilityAddTraits(.isModal)
     }
 }
 

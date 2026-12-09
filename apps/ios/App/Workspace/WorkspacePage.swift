@@ -575,11 +575,21 @@ struct WorkspacePage: View {
         .listSectionSeparator(.hidden)
     }
 
-    /// The bar of the project in the iPad's sidebar: its menu, and a new view (a new chat in the Chats project) as a
-    /// popover from the plus.
+    /// The bar of the project in the iPad's sidebar: its menu with what the iPhone's pills open besides Files and Git,
+    /// which stand in the inspector, and a new view (a new chat in the Chats project) as a popover from the plus.
     @ToolbarContentBuilder private var sidebarToolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
+                Section {
+                    if !workspace.isScratch {
+                        Button(String(localized: "Launches"), lucideIcon: "rocket") {
+                            navigation.showingLaunches = true
+                        }
+                    }
+                    if OutputMachine.answers(workspace.client) {
+                        Button(String(localized: "Output"), lucideIcon: "package") { navigation.showingOutput = true }
+                    }
+                }
                 Button(String(localized: "Processes"), lucideIcon: "activity") { showProcesses = true }
                 Button(String(localized: "Usage"), lucideIcon: "chart-no-axes-column") {
                     navigation.showingUsage = true

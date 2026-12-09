@@ -2,13 +2,15 @@ import RuimtePulsar
 import RuimteShared
 import SwiftUI
 
-/// The iPhone's open projects under the machine each is on, with how that machine is reached, and the machine's Chats
-/// among them.
+/// The open projects of every machine: as a card per machine on the iPhone, or in the iPad's sidebar as one list
+/// under Projects, each with the views that move in it under it and the view in the content among them.
 struct ProjectGroupsList: View {
     let runtime: AppRuntime
     let groups: [ProjectMachineGroup]
     /// A card per machine as the iPhone's Projects tab draws them, instead of the rows of the iPad's sidebar.
     var cards = false
+    var board: NowBoard?
+    var shown: SidebarShownView?
     @Environment(\.openMobileWorkspace) private var openWorkspace
 
     var body: some View {
@@ -22,104 +24,101 @@ struct ProjectGroupsList: View {
     }
 
     private var sidebarRows: some View {
-        ForEach(groups) { group in
-            Section {
-                // A row and not the section's header: a plain list pins its headers, and they piled up under the bar.
-                MachineLinkStateHeading(
-                    machine: group.machine, icon: runtime.session(for: group.machine).icons.icon?.value,
-                    reach: group.reach
-                )
-                .listRowInsets(EdgeInsets(top: 0, leading: 28, bottom: 2, trailing: 18))
+        Section {
+            // A row and not the section's header: a plain list pins its headers, and they piled up under the bar.
+            Text("Projects")
+                .font(.footnote.weight(.semibold)).foregroundStyle(MobileStyle.muted)
+                .padding(.top, MobileSpacing.large)
+                .listRowInsets(EdgeInsets(top: 0, leading: 32, bottom: 2, trailing: 22))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
+                .accessibilityAddTraits(.isHeader)
+            ForEach(groups) { group in
                 ForEach(group.rows) { overview in
-                    Button {
-                        openWorkspace(overview.row.workspace(runtime))
-                    } label: {
-                        ProjectOverviewLabel(
-                            overview: overview, session: runtime.session(for: overview.row.machine),
-                            offline: group.reach == .offline
-                        )
-                        .modifier(MobileSidebarLabel())
-                    }
-                    .modifier(MobileSidebarRow())
-                    .accessibilityIdentifier(overview.accessibilityID)
+                    projectRows(overview, offline: group.reach == .offline)
                 }
             }
-            .listSectionSeparator(.hidden)
         }
+        .listSectionSeparator(.hidden)
     }
-}
 
-/// A machine's name over its projects, with a green dot while it answers and "via relay" when it answers through
-/// one.
-struct MachineLinkStateHeading: View {
-    let machine: Machine
-    let icon: String?
-    let reach: MachineLinkState
-    @ScaledMetric(relativeTo: .caption) private var glyph = 12.0
-
-    var body: some View {
-        HStack(spacing: 7) {
-            LucideIcon(name: icon ?? machine.icon?.value ?? "server", size: glyph).accessibilityHidden(true)
-            Text(machine.name).lineLimit(1).truncationMode(.tail)
-            switch reach {
-            case .connected(let relayed):
-                if relayed { Text("via relay").foregroundStyle(MobileStyle.faint).fontWeight(.medium) }
-                Circle().fill(MobileStyle.positive).frame(width: 6, height: 6).padding(.leading, 2)
-                    .accessibilityLabel(relayed ? "Connected via relay" : "Connected")
-            case .connecting:
-                Text("Connecting").foregroundStyle(MobileStyle.faint).fontWeight(.medium)
-            case .offline:
-                Text("Offline").foregroundStyle(MobileStyle.faint).fontWeight(.medium)
-            }
-        }
-        .font(.caption.weight(.semibold))
-        .foregroundStyle(MobileStyle.muted)
-        .textCase(nil)
-        .padding(.top, 10)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-    }
-}
-
-struct ProjectOverviewLabel: View {
-    let overview: ProjectOverviewRow
-    let session: SharedMachineSession
-    var offline = false
-
-    var body: some View {
-        HStack(spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
+    @ViewBuilder private func projectRows(_ overview: ProjectOverviewRow, offline: Bool) -> some View {
+        let session = runtime.session(for: overview.row.machine)
+        Button {
+            openWorkspace(overview.row.workspace(runtime))
+        } label: {
+            HStack(spacing: 12) {
                 ProjectBadge(
                     summary: overview.row.summary, session: session, chats: overview.isChats, size: 20, tile: false
                 )
+                .grayscale(offline ? 1 : 0).opacity(offline ? 0.5 : 1)
                 .frame(width: 32)
-                .centeredOnFirstLine(of: .body)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(overview.title)
-                        .foregroundStyle(offline ? MobileStyle.muted : MobileStyle.text)
-                        .lineLimit(1).truncationMode(.tail)
-                    if let detail = overview.detail {
-                        Text(detail).font(.caption).foregroundStyle(MobileStyle.muted)
-                            .lineLimit(1).truncationMode(.middle)
-                    }
+                Text(verbatim: overview.title)
+                    .foregroundStyle(offline ? MobileStyle.muted : MobileStyle.text)
+                    .lineLimit(1).truncationMode(.tail)
+                if overview.isChats && groups.count > 1 {
+                    Text(verbatim: overview.row.machine.name).foregroundStyle(MobileStyle.faint).lineLimit(1)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if let activity = overview.activity {
-                if activity.needsYou > 0 {
-                    Text("\(activity.needsYou)").font(.footnote.weight(.semibold)).monospacedDigit()
-                        .foregroundStyle(MobileStyle.statusNeedsYou)
-                        .accessibilityLabel("\(activity.needsYou) need you")
-                }
-                if activity.working > 0 {
-                    Spinner(size: 12, label: String(localized: "Working")).foregroundStyle(MobileStyle.statusRunning)
-                }
-            }
+            .modifier(MobileSidebarLabel())
         }
-        .frame(minHeight: 40)
-        .accessibilityElement(children: .combine)
+        .modifier(MobileSidebarRow())
+        .accessibilityIdentifier(overview.accessibilityID)
+        ForEach(offline ? [] : views(of: overview.row.id)) { view in
+            Button {
+                openWorkspace(overview.row.workspace(runtime), view: view.id)
+            } label: {
+                HStack(spacing: 12) {
+                    ViewGlyph(kind: view.kind, icon: view.icon, provider: view.provider)
+                    Text(verbatim: view.title).foregroundStyle(MobileStyle.text).lineLimit(1).truncationMode(.tail)
+                    Spacer(minLength: 0)
+                    MobileStateMark(tone: view.tone)
+                }
+                .padding(.leading, 38)
+                .modifier(MobileSidebarLabel())
+            }
+            .modifier(MobileSidebarRow(selected: shown?.project == overview.row.id && shown?.id == view.id))
+            .accessibilityIdentifier("sidebar.view.\(view.id)")
+        }
+    }
+
+    /// What moves in a project, and the view in the content after it while it rests.
+    private func views(of project: UnifiedProjectRow.ID) -> [SidebarShownView] {
+        var views = board.map { ProjectOverview.moving(project, board: $0) }?.map(SidebarShownView.init) ?? []
+        if let shown, shown.project == project, !views.contains(where: { $0.id == shown.id }) {
+            views.append(shown)
+        }
+        return views
+    }
+}
+
+/// A view as a row under its project in the iPad's sidebar.
+struct SidebarShownView: Identifiable, Equatable {
+    let project: UnifiedProjectRow.ID
+    let id: String
+    let title: String
+    let kind: String
+    let icon: String
+    var provider: String?
+    var tone = MobileTone.idle
+
+    init(project: UnifiedProjectRow.ID, item: ProjectItem) {
+        self.project = project
+        id = item.id
+        title = item.name
+        kind = item.kind
+        icon = WorkspaceViewIcon.name(kind: item.kind, chosen: item.icon)
+        provider = item.provider
+    }
+
+    init(_ entry: ProjectViewEntry) {
+        project = UnifiedProjectRow.ID(machineID: entry.target.machineID, projectID: entry.target.projectID)
+        id = entry.target.itemID
+        title = entry.title
+        kind = entry.kind
+        icon = entry.iconName
+        provider = entry.agent?.provider
+        tone = ProjectOverview.tone(entry)
     }
 }
 

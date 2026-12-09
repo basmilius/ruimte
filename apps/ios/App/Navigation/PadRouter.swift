@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 
 /// What the iPad's content column shows beside the sidebar.
 enum PadDetail: Hashable {
@@ -20,11 +21,14 @@ enum PadInspector: Hashable {
     case subagent(PadSubagentPane)
 }
 
-/// Where the iPad stands. The sidebar lists Now, the machines and the open projects; a project opened from anywhere is
-/// pushed in it with its views, and its back button closes it again.
+/// Where the iPad stands. The sidebar lists the Inbox, the machines, the routines and the open projects with what moves
+/// in them; a view opened from anywhere stands beside it, and a project opened itself is pushed in it with its views.
 @MainActor @Observable
 final class PadRouter {
     private(set) var project: WorkspaceNavigation?
+    /// Whether the sidebar shows `project` pushed with all its views, as opening the project itself does. A view opened
+    /// from the sidebar's projects, the Inbox or Search leaves them standing.
+    var browsing = false
     var detail = PadDetail.now
     var inspector: PadInspector?
     /// The machine shown beside the list of machines.
@@ -35,6 +39,13 @@ final class PadRouter {
     private(set) var fileLine: Int?
     /// A sub-agent of a chat opened as a view of its own, which lives on this iPad only, as on the desktop.
     private(set) var subagent: PadSubagent?
+    var sidebar = NavigationSplitViewVisibility.automatic
+    var palette = false
+    var paletteQuery = ""
+    /// New chat under its button at the top of the sidebar.
+    var newChat = false
+    /// Needs you under the amber button of the content column.
+    var needsYou = false
 
     /// The view or node in the content, which its row in the sidebar marks.
     var shownID: String? { file == nil && subagent == nil ? project?.selectedViewID : nil }
@@ -47,10 +58,12 @@ final class PadRouter {
             project.workspace.projectID == workspace.projectID
         {
             navigation = project
+            if view == nil { browsing = true }
         } else {
             navigation = WorkspaceNavigation(workspace: workspace)
             project = navigation
             leaveProject()
+            browsing = view == nil
         }
         if let view {
             if navigation.workspace.ready, navigation.workspace.item(view) != nil {
@@ -74,9 +87,10 @@ final class PadRouter {
         }
     }
 
-    /// Leaves the project, for the sidebar's back button, one that was closed or a machine that went.
+    /// Leaves the project, for one that was closed or a machine that went.
     func closeProject() {
         project = nil
+        browsing = false
         leaveProject()
         if detail == .project { detail = .now }
     }

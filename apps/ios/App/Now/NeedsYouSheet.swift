@@ -8,52 +8,76 @@ struct NeedsYouSheet: View {
     let now: NowModel
     /// The node a notification landed on, whose card comes first and outlined.
     var focus: String?
+    /// Under the amber button on an iPad, as tall as its cards and without a way to close: a tap beside it does. What
+    /// works elsewhere is the sidebar's there.
+    var popover = false
     let open: (ProjectViewTarget) -> Void
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { timeline in
+        TimelineView(.periodic(from: .now, by: 60)) { _ in
             let board = now.board
-            NavigationStack {
-                List {
-                    Group {
-                        cards(board, date: timeline.date)
-                        working(board)
+            if popover {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: MobileSpacing.medium) {
+                        Text("Needs you").font(.headline).foregroundStyle(MobileStyle.text)
+                            .padding(.horizontal, MobileSpacing.small)
+                            .accessibilityAddTraits(.isHeader)
+                        ForEach(ordered(board)) { entry in card(entry) }
                     }
-                    .pageListRows()
+                    .padding(MobileSpacing.large)
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
-                .environment(\.defaultMinListRowHeight, 0)
-                .navigationTitle(String(localized: "Needs you"))
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button(role: .close) { dismiss() }
-                    }
+                .scrollBounceBehavior(.basedOnSize)
+                .onChange(of: board.needsYou.isEmpty) { _, empty in
+                    if empty { dismiss() }
                 }
-            }
-            .onChange(of: board.needsYou.isEmpty) { _, empty in
-                if empty { dismiss() }
+            } else {
+                sheet(board)
             }
         }
         .modifier(NowWatch(now: now))
+    }
+
+    private func sheet(_ board: NowBoard) -> some View {
+        NavigationStack {
+            List {
+                Group {
+                    ForEach(ordered(board)) { entry in
+                        card(entry).listRowInsets(NowSections.cardInsets).pageListLoose()
+                    }
+                    working(board)
+                }
+                .pageListRows()
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+            .environment(\.defaultMinListRowHeight, 0)
+            .navigationTitle(String(localized: "Needs you"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(role: .close) { dismiss() }
+                }
+            }
+        }
+        .onChange(of: board.needsYou.isEmpty) { _, empty in
+            if empty { dismiss() }
+        }
         .presentationDetents([.medium, .large])
     }
 
-    private func cards(_ board: NowBoard, date: Date) -> some View {
-        let focused = board.needsYou.filter { $0.target.itemID == focus }
-        return ForEach(focused + board.needsYou.filter { $0.target.itemID != focus }) { entry in
-            NowCard(
-                now: now, entry: entry,
-                subtitle: NowCard.subtitle(entry),
-                connected: now.connected(entry.target.machineID), task: now.task(for: entry.target),
-                answerField: true, highlighted: entry.target.itemID == focus
-            ) {
-                go(entry.target)
-            }
-            .listRowInsets(NowSections.cardInsets)
-            .pageListLoose()
+    private func ordered(_ board: NowBoard) -> [ProjectViewEntry] {
+        board.needsYou.filter { $0.target.itemID == focus } + board.needsYou.filter { $0.target.itemID != focus }
+    }
+
+    private func card(_ entry: ProjectViewEntry) -> some View {
+        NowCard(
+            now: now, entry: entry,
+            subtitle: NowCard.subtitle(entry),
+            connected: now.connected(entry.target.machineID), task: now.task(for: entry.target),
+            answerField: true, highlighted: entry.target.itemID == focus
+        ) {
+            go(entry.target)
         }
     }
 

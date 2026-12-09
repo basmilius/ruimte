@@ -39,6 +39,22 @@ final class PadRouterTests: XCTestCase {
         XCTAssertEqual(router.detail, .now)
     }
 
+    @MainActor func testAViewOpensBesideTheSidebarsProjectsAndOnlyTheProjectItselfIsPushed() {
+        let (runtime, machine, connections) = fixture()
+        defer { connections.shutdown() }
+        let router = PadRouter()
+        let session = runtime.session(for: machine)
+        router.openProject(MobileWorkspace(session: session, projectID: "app"), view: "chat")
+        XCTAssertFalse(router.browsing, "A view from the sidebar, the Inbox or Search leaves the projects standing")
+        router.openProject(MobileWorkspace(session: session, projectID: "app"))
+        XCTAssertTrue(router.browsing)
+        router.openProject(MobileWorkspace(session: session, projectID: "site"), view: "notes")
+        XCTAssertFalse(router.browsing, "Another project's view does not push that project")
+        router.openProject(MobileWorkspace(session: session, projectID: "site"))
+        router.closeProject()
+        XCTAssertFalse(router.browsing)
+    }
+
     @MainActor func testGoingBackFromAProjectLeavesAnotherPageWhereItIs() {
         let (runtime, machine, connections) = fixture()
         defer { connections.shutdown() }

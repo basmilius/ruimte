@@ -104,17 +104,6 @@ struct PhoneProjectsPage: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    /// The views of a project that move, in the order the Inbox has them: waiting, working, then finished.
-    private func moving(_ overview: ProjectOverviewRow) -> [ProjectViewEntry] {
-        let id = overview.row.id
-        let board = now.board
-        // The latest first, as the design orders them: what started working now above what waits since a while.
-        return (board.needsYou + board.working + board.finished).filter {
-            $0.target.machineID == id.machineID && $0.target.projectID == id.projectID
-        }
-        .sorted { (moment($0) ?? .distantFuture) > (moment($1) ?? .distantFuture) }
-    }
-
     /// A project, and under it what moves in it. Of an offline machine nothing is known to move, and its project stands
     /// in gray so its mark does not draw the eye.
     @ViewBuilder private func projectRows(_ overview: ProjectOverviewRow, offline: Bool, date: Date) -> some View {
@@ -134,7 +123,7 @@ struct PhoneProjectsPage: View {
         .accessibilityIdentifier(overview.accessibilityID)
         .contextMenu { menu(overview) }
         // What works, waits on you or just finished stands under its project, always; the rest is a tap away.
-        ForEach(offline ? [] : moving(overview)) { entry in
+        ForEach(offline ? [] : ProjectOverview.moving(overview.row.id, board: now.board)) { entry in
             Button {
                 openView(entry.target)
             } label: {
@@ -142,8 +131,8 @@ struct PhoneProjectsPage: View {
                     ViewGlyph(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider)
                 } trailing: {
                     HStack(spacing: MobileSpacing.small) {
-                        if let at = moment(entry) { Text(verbatim: MobileTime.since(at, now: date)) }
-                        MobileStateMark(tone: tone(entry))
+                        if let at = ProjectOverview.moment(entry) { Text(verbatim: MobileTime.since(at, now: date)) }
+                        MobileStateMark(tone: ProjectOverview.tone(entry))
                     }
                 }
             }
@@ -157,19 +146,6 @@ struct PhoneProjectsPage: View {
         let parts = [overview.git?.branchName, overview.activity?.words]
         let line = parts.compactMap { $0 }.joined(separator: " · ")
         return line.isEmpty ? overview.detail : line
-    }
-
-    private func tone(_ entry: ProjectViewEntry) -> MobileTone {
-        if entry.status == .needsYou { return .waiting }
-        return entry.status == .running || entry.delegating ? .working : .done
-    }
-
-    private func moment(_ entry: ProjectViewEntry) -> Date? {
-        if let milliseconds = entry.waitingSince ?? entry.workingSince ?? entry.finishedAt {
-            return Date(timeIntervalSince1970: milliseconds / 1000)
-        }
-        // A turn tells no client when it started, so a working row reads as now, as on the project's page.
-        return tone(entry) == .working ? .now : nil
     }
 
     @ViewBuilder private func menu(_ overview: ProjectOverviewRow) -> some View {

@@ -9,13 +9,9 @@ struct PadDetailColumn: View {
     let now: NowModel
     let scheduled: ScheduledModel
     @Bindable var router: PadRouter
-    let openPalette: () -> Void
     let open: (ProjectViewTarget) -> Void
     let addMachine: () -> Void
     @State private var diagnostics = false
-    @State private var newChat = false
-    @State private var launches = false
-    @State private var output = false
     @State private var scheduledPath: [ScheduledRoute] = []
     @Environment(\.voiceScene) private var voiceScene
 
@@ -91,96 +87,43 @@ struct PadDetailColumn: View {
         }
     }
 
-    /// What every page beside the sidebar has in its bar: a new chat, the project's launches and Output, the palette,
-    /// and Files and Git while a project folder is open.
+    /// What every page beside the sidebar has in its bar before its own: Needs you, the mic, and Git and Files while a
+    /// project folder is open, each lit while it stands in the inspector. New chat and Search are the sidebar's; the
+    /// project's launches and Output are in its menu.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         if router.detail != .now {
             NeedsYouToolbarItem(nodeID: router.shownID)
         }
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            if let voiceScene, runtime.showsVoice(in: voiceScene) {
+        if let voiceScene, runtime.showsVoice(in: voiceScene) {
+            ToolbarItem(placement: .topBarTrailing) {
                 VoiceMicButton(
                     voice: runtime.voice, scene: voiceScene,
                     target: voiceTarget ?? runtime.voiceStartingPoint(now: now))
             }
-            if !runtime.machines.isEmpty {
-                Button {
-                    newChat = true
-                } label: {
-                    Image(lucide: "message-square-plus").accessibilityLabel("New chat")
-                }
-                .accessibilityIdentifier("pad.newChat")
-                .popover(isPresented: $newChat, arrowEdge: .top) {
-                    NowNewChatSheet(runtime: runtime, now: now, project: chatProject, opened: open)
-                        .frame(minWidth: 380, idealWidth: 420, minHeight: 480)
-                        .modifier(MobileSheetSurface())
-                }
-            }
-            if let navigation = router.project, router.offersFilesAndGit {
-                Button {
-                    launches = true
-                } label: {
-                    Image(lucide: "rocket").accessibilityLabel("Launches")
-                }
-                .disabled(!navigation.workspace.ready)
-                .accessibilityIdentifier("pad.launches")
-                .popover(isPresented: $launches, arrowEdge: .top) {
-                    NavigationStack {
-                        LaunchesPage(
-                            client: navigation.workspace.client, projectID: navigation.workspace.projectID,
-                            folder: navigation.workspace.folder
-                        )
-                        .navigationBarTitleDisplayMode(.inline)
-                    }
-                    .frame(minWidth: 400, idealWidth: 440, minHeight: 520)
-                    .modifier(MobileSheetSurface())
-                }
-            }
-            if let navigation = router.project, router.detail == .project,
-                OutputMachine.answers(navigation.workspace.client)
-            {
-                Button {
-                    output = true
-                } label: {
-                    Image(lucide: "package").accessibilityLabel("Output")
-                }
-                .disabled(!navigation.workspace.ready)
-                .accessibilityIdentifier("pad.output")
-                .popover(isPresented: $output, arrowEdge: .top) {
-                    NavigationStack {
-                        OutputPage(
-                            context: OutputContext(workspace: navigation.workspace),
-                            projectID: navigation.workspace.projectID)
-                    }
-                    .frame(minWidth: 400, idealWidth: 440, minHeight: 560)
-                    .modifier(MobileSheetSurface())
-                }
-            }
         }
         if router.offersFilesAndGit && router.detail == .project {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button {
-                    router.toggle(.files)
-                } label: {
-                    Image(lucide: "folder").accessibilityLabel("Files")
-                }
-                .accessibilityAddTraits(router.inspector == .files ? .isSelected : [])
-                .accessibilityIdentifier("pad.files")
-                Button {
-                    router.toggle(.git)
-                } label: {
-                    Image(lucide: "git-branch").accessibilityLabel("Git")
-                }
-                .accessibilityAddTraits(router.inspector == .git ? .isSelected : [])
-                .accessibilityIdentifier("pad.git")
+            ToolbarItem(placement: .topBarTrailing) {
+                inspectorButton(.git, icon: "git-branch", label: "Git", id: "pad.git")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                inspectorButton(.files, icon: "folder", label: "Files", id: "pad.files")
             }
         }
-        ToolbarItem(placement: .topBarTrailing) {
-            Button(action: openPalette) {
-                Image(lucide: "search").accessibilityLabel("Search")
-            }
-            .accessibilityIdentifier("pad.search")
+    }
+
+    private func inspectorButton(
+        _ panel: PadInspector, icon: String, label: LocalizedStringKey, id: String
+    ) -> some View {
+        let shown = router.inspector == panel
+        return Button {
+            router.toggle(panel)
+        } label: {
+            Image(lucide: icon).accessibilityLabel(Text(label))
         }
+        .tint(shown ? MobileStyle.text : nil)
+        .background(shown ? MobileStyle.text.opacity(0.2) : .clear, in: .circle)
+        .accessibilityAddTraits(shown ? .isSelected : [])
+        .accessibilityIdentifier(id)
     }
 
     /// The project in the sidebar, which the mic proposes to talk about.
@@ -191,13 +134,6 @@ struct PadDetailColumn: View {
             return nil
         }
         return (VoiceTarget(workspace, shown: navigation.selectedViewID), workspace.session)
-    }
-
-    /// Where the write button starts a chat: the open project, or with the Chats project open, Chats itself.
-    private var chatProject: NowChatProject? {
-        guard let workspace = router.project?.workspace, !workspace.isScratch else { return nil }
-        return NowChatProject(
-            machineID: workspace.session.machine.id, projectID: workspace.projectID, name: workspace.title)
     }
 
     private func openProject(_ target: ProjectViewTarget) {
@@ -252,6 +188,7 @@ private struct PadProjectCell<Bar: ToolbarContent>: View {
     let router: PadRouter
     let diagnostics: () -> Void
     @ToolbarContentBuilder let toolbar: () -> Bar
+    @Environment(\.canvasPreset) private var canvasPreset
 
     private var workspace: MobileWorkspace { navigation.workspace }
 
@@ -270,7 +207,16 @@ private struct PadProjectCell<Bar: ToolbarContent>: View {
                 MachineLostCard(session: workspace.session, diagnostics: diagnostics) { router.closeProject() }
             }
         }
-        .task(id: workspace.ready) { router.adoptActiveView() }
+        // A view opened from the sidebar's projects, the Inbox or a notification leaves the project's page unpushed, so
+        // the content opens the project and the view itself.
+        .task { workspace.start() }
+        .task(id: workspace.ready) {
+            if workspace.ready, let id = navigation.pendingViewID {
+                navigation.pendingViewID = nil
+                if await workspace.arrival(of: id) { router.open(view: id, in: navigation, animation: nil) }
+            }
+            router.adoptActiveView()
+        }
         .onChange(of: workspace.views.map(\.stableID)) { _, _ in
             guard workspace.ready else { return }
             router.forget { workspace.item($0) != nil }
@@ -292,7 +238,8 @@ private struct PadProjectCell<Bar: ToolbarContent>: View {
         } else if let subagent = router.subagent {
             PadSubagentPage(workspace: workspace, subagent: subagent) { router.show(view: subagent.chatID) }
         } else if let id = navigation.selectedViewID, let item = workspace.item(id) {
-            ProjectItemPage(workspace: workspace, item: item).id(id)
+            // The sidebar does not name the project above the content, so the title does.
+            ProjectItemPage(workspace: workspace, item: item, showsProject: true, canvasPreset: canvasPreset).id(id)
         } else {
             ContentUnavailableView(
                 String(localized: "Select a view"), lucideIcon: "panel-left",

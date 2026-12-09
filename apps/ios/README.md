@@ -43,7 +43,7 @@ A snooze set offline waits on the phone, across restarts, and goes out once the 
 
 ## The iPad
 
-The iPad keeps the iPhone's pages without tabs (`PadHome`, `PadRouter`): a sidebar with Inbox, Machines and the open projects, and Search on ⌘K. Files, Git and sub-agents open in an inspector with its own stack (`PadInspectorPane`). Needs you is a popover under the amber button.
+The iPad keeps the iPhone's pages without tabs (`PadHome`, `PadRouter`): a sidebar with Inbox, Machines, Routines and the open projects, each with the views that move in it under it. A view opened there, from the Inbox or from Search stands beside the sidebar and leaves the list as it is; opening a project itself pushes it in the sidebar with all its views, Launches and Output in its menu. Search is a palette in the middle of the window on ⌘K or the sidebar's field, with the iPhone's results. Files, Git and sub-agents open in an inspector with its own stack (`PadInspectorPane`). Needs you is a popover under the amber button. A chat's messages and composer stand at most 640 points wide.
 
 ## Views
 

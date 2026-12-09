@@ -85,9 +85,9 @@ struct PhoneHome: View {
 
             Tab(value: PhoneTab.search, role: .search) {
                 stack(.search) {
-                    PhoneSearchPage(
-                        now: now, projects: projects, runtime: runtime, navigator: router, showSettings: showSettings,
-                        addMachine: addMachine)
+                    SearchPage(
+                        now: now, projects: projects, runtime: runtime, navigator: router,
+                        query: $router.searchQuery, showSettings: showSettings, addMachine: addMachine)
                 }
                 // On the Search tab's stack alone: on the tab view, the other tabs' stacks get a field under their title too.
                 .searchable(

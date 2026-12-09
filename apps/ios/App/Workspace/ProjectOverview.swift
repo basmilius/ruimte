@@ -114,6 +114,28 @@ struct ProjectMachineGroup: Identifiable {
 }
 
 enum ProjectOverview {
+    /// The views of a project that move, as they stand under it in a list of projects: what waits, works or just
+    /// finished, the latest first, as the design orders them: what started working now above what waits since a while.
+    static func moving(_ id: UnifiedProjectRow.ID, board: NowBoard) -> [ProjectViewEntry] {
+        (board.needsYou + board.working + board.finished).filter {
+            $0.target.machineID == id.machineID && $0.target.projectID == id.projectID
+        }
+        .sorted { (moment($0) ?? .distantFuture) > (moment($1) ?? .distantFuture) }
+    }
+
+    static func tone(_ entry: ProjectViewEntry) -> MobileTone {
+        if entry.status == .needsYou { return .waiting }
+        return entry.status == .running || entry.delegating ? .working : .done
+    }
+
+    static func moment(_ entry: ProjectViewEntry) -> Date? {
+        if let milliseconds = entry.waitingSince ?? entry.workingSince ?? entry.finishedAt {
+            return Date(timeIntervalSince1970: milliseconds / 1000)
+        }
+        // A turn tells no client when it started, so a working row reads as now, as on the project's page.
+        return tone(entry) == .working ? .now : nil
+    }
+
     static func activity(views: [ProjectSidebarView], attention: NowAttention, snoozed: Set<String>) -> ProjectActivity
     {
         var activity = ProjectActivity()

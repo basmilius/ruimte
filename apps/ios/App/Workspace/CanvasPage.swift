@@ -19,6 +19,11 @@ struct CanvasLinePreset: Equatable {
     let to: String
 }
 
+extension EnvironmentValues {
+    /// The preset of a canvas the harness cannot hand a page itself, such as the one beside the iPad's sidebar.
+    @Entry var canvasPreset = CanvasPreset()
+}
+
 struct CanvasPage: View {
     @Environment(\.scenePhase) private var scenePhase
     let workspace: MobileWorkspace

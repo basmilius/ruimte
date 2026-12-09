@@ -91,21 +91,6 @@ private struct MobileSidebarButtonSurface<Label: View>: View {
     }
 }
 
-struct SidebarBrand: View {
-    var body: some View {
-        HStack(spacing: 8) {
-            Image("RuimteLogo").renderingMode(.original)
-                .resizable().scaledToFit()
-                .frame(width: 32, height: 32)
-            Text("Ruimte").font(.headline).foregroundStyle(MobileStyle.text)
-        }
-        .padding(.leading, 8)
-        .fixedSize(horizontal: true, vertical: false)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Ruimte")
-    }
-}
-
 struct SidebarBounds: PreferenceKey {
     static let defaultValue: Anchor<CGRect>? = nil
 
