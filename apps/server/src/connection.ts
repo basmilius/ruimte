@@ -153,7 +153,8 @@ export function socketChannel(ws: ServerWebSocket<ClientAccess>): SocketChannel 
     let queuedPeak = 0;
     return {
         send: (data) => {
-            const sent = ws.send(data);
+            // Only JSON text frames compress; binary frames carry already-compressed media or raw `bytes.read` blobs.
+            const sent = ws.send(data, typeof data === 'string');
             // Only a send that waited or was dropped reads the queue, so the usual send costs nothing more.
             if (sent <= 0) {
                 queuedPeak = Math.max(queuedPeak, ws.getBufferedAmount());

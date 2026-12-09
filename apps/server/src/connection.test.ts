@@ -1,13 +1,14 @@
+import type { ServerWebSocket } from 'bun';
 import { describe, expect, test } from 'bun:test';
 import { decodeLiveFrame, type EventMap, type LiveFrame, type ServerFrame } from '@ruimte/contracts';
 import type { Area } from './area.ts';
 import { HIGH_WATER_MARK } from './backpressure.ts';
 import type { LiveSink } from './client-sinks.ts';
 import { ConnectedClients } from './clients/connected-clients.ts';
-import { connectionOpener, socketCloseLine } from './connection.ts';
+import { connectionOpener, socketChannel, socketCloseLine } from './connection.ts';
 import { Dispatcher } from './dispatcher.ts';
 import { clientArea } from './handlers/client.ts';
-import { sendEvent, type SessionEvent, type SessionSink, type ClientChannel } from './wire.ts';
+import { sendEvent, type ClientAccess, type ClientChannel, type SessionEvent, type SessionSink } from './wire.ts';
 
 class FakeChannel implements ClientChannel {
     readonly frames: ServerFrame[] = [];
@@ -281,5 +282,38 @@ describe('the log line of a client socket that closed', () => {
         expect(socketCloseLine(1005, '', 0)).toBeNull();
         expect(socketCloseLine(1009, 'Message too big', 0)).toBe("A client's socket closed (code 1009, Message too big)");
         expect(socketCloseLine(1000, '', 15.5 * 1_048_576)).toBe("A client's socket closed (code 1000, its queue peaked at 15.5 MB of 16 MB)");
+    });
+});
+
+describe('socketChannel', () => {
+    test('compresses text frames, skips compression for binary frames, and records peak queue on backpressure', () => {
+        const calls: Array<{ data: string | Uint8Array; compress: boolean | undefined }> = [];
+        let nextStatus = 10;
+        let buffered = 0;
+        const socket = {
+            send(data: string | Uint8Array, compress?: boolean) {
+                calls.push({ data, compress });
+
+                return nextStatus;
+            },
+            getBufferedAmount: () => buffered,
+            close: () => undefined
+        } as unknown as ServerWebSocket<ClientAccess>;
+        const channel = socketChannel(socket);
+        const binary = new Uint8Array([1, 2, 3, 4]);
+
+        expect(channel.send('{"ok":true}')).toBe(10);
+        expect(channel.send(binary)).toBe(10);
+        expect(channel.queuedPeak()).toBe(0);
+
+        nextStatus = -1;
+        buffered = 4096;
+        expect(channel.send('{"queued":true}')).toBe(-1);
+        expect(channel.queuedPeak()).toBe(4096);
+        expect(calls).toEqual([
+            { data: '{"ok":true}', compress: true },
+            { data: binary, compress: false },
+            { data: '{"queued":true}', compress: true }
+        ]);
     });
 });

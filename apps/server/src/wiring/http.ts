@@ -369,6 +369,8 @@ export function listenFirst(config: ServerConfig): Doorway {
         maxRequestBodySize: MAX_MCP_BODY_BYTES,
         fetch: (request, server) => answerDoorway(handlers, request, server),
         websocket: {
+            // Dedicated context per socket keeps the deflate window warm across streaming JSON frames; binary frames opt out in `socketChannel`.
+            perMessageDeflate: { compress: 'dedicated', decompress: 'dedicated' },
             backpressureLimit: SOCKET_BACKPRESSURE_LIMIT,
             closeOnBackpressureLimit: true,
             open: (ws) => handlers?.websocket.open(ws),
