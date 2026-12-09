@@ -1,7 +1,8 @@
 import RuimtePulsar
 import SwiftUI
 
-/// The messages written while a turn ran, each with what can still happen to it before it goes.
+/// The messages written while a turn ran, a row each with Edit on it. Send now and Remove are a swipe away, and both
+/// stand in the row's menu too.
 struct ChatQueueSheet: View {
     @Bindable var model: ChatModel
     let edited: () -> Void
@@ -9,73 +10,87 @@ struct ChatQueueSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    if let error = model.queueProblem {
-                        Text(error).font(.subheadline).foregroundStyle(MobileStyle.statusError)
-                    }
-                    if model.queue.isEmpty {
-                        Text("No messages waiting").foregroundStyle(MobileStyle.muted)
-                    }
-                    ForEach(Array(model.queue.enumerated()), id: \.offset) { _, message in card(message) }
+            PageList {
+                if let error = model.queueProblem {
+                    PageNote(text: error).foregroundStyle(MobileStyle.statusError)
                 }
-                .padding(.horizontal, 20).padding(.vertical, 12)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                if model.queue.isEmpty {
+                    PageNote(text: String(localized: "No messages waiting"))
+                }
+                ForEach(model.queue, id: \.id) { message in row(message) }
+                if !model.queue.isEmpty {
+                    PageNote(text: String(localized: "Swipe left to remove a message, right to send it now."))
+                }
             }
             .overlay {
                 if model.queueBusy {
                     ProgressView().padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
                 }
             }
-            .navigationTitle("Queue (\(model.queue.count))")
-            .navigationSubtitle("Sent as soon as the current turn finishes.")
+            .navigationTitle("In queue")
+            .navigationSubtitle("Sent after this turn, in this order")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(role: .close) { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
     }
 
-    private func card(_ message: ChatInfoQueueItem) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            if model.editingQueued == message.id {
-                Label(String(localized: "Editing in the composer"), lucideIcon: "pencil", iconSize: 12)
-                    .font(.caption).foregroundStyle(MobileStyle.muted)
-            }
-            Text(verbatim: RuimteSkillNames.withTitles(message.text)).font(.body).lineLimit(6)
-            let attachments = message.attachments?.count ?? 0
-            if attachments > 0 {
-                Text("\(attachments) attachments").font(.caption)
-                    .foregroundStyle(MobileStyle.muted)
-            }
-            HStack(spacing: 8) {
-                Button(String(localized: "Send now"), lucideIcon: "fast-forward") {
-                    Task { await model.queueAction(message, sendNow: true) }
-                }
-                .accessibilityHint("Stops the current turn and sends this message.")
-                Button(String(localized: "Edit"), lucideIcon: "pencil") {
-                    Task {
-                        await model.queueAction(message, edit: true)
-                        if model.queueProblem == nil {
-                            dismiss()
-                            edited()
-                        }
-                    }
-                }
-                .disabled(model.editingQueued == message.id)
-                Spacer(minLength: 0)
-                Button(role: .destructive) {
-                    Task { await model.queueAction(message) }
-                } label: {
-                    Image(lucide: "x", size: 16)
-                }
-                .buttonStyle(.mobileIcon)
-                .accessibilityLabel("Remove from queue")
-            }
-            .buttonStyle(.mobileCapsule)
+    private var locked: Bool {
+        !model.connected || model.queueBusy || model.sending || model.composition.importing
+    }
+
+    private func row(_ message: ChatInfoQueueItem) -> some View {
+        PageRow(title: RuimteSkillNames.withTitles(message.text), subtitle: detail(message)) {
+            EmptyView()
+        } trailing: {
+            Button(String(localized: "Edit")) { edit(message) }
+                .buttonStyle(MobileCapsuleButtonStyle(size: .small))
+                .disabled(locked || model.editingQueued == message.id)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(MobileStyle.inset.opacity(0.65), in: RoundedRectangle(cornerRadius: 20))
-        .disabled(!model.connected || model.queueBusy || model.sending || model.composition.importing)
+        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+            Button(role: .destructive) {
+                Task { await model.queueAction(message) }
+            } label: {
+                Label(String(localized: "Remove"), lucideIcon: "trash-2")
+            }
+            .tint(MobileStyle.swipeDestructive)
+        }
+        .swipeActions(edge: .leading) {
+            Button {
+                Task { await model.queueAction(message, sendNow: true) }
+            } label: {
+                Label(String(localized: "Send now"), lucideIcon: "fast-forward")
+            }
+            .tint(MobileStyle.swipeQuiet)
+        }
+        .contextMenu {
+            Button(String(localized: "Send now"), lucideIcon: "fast-forward") {
+                Task { await model.queueAction(message, sendNow: true) }
+            }
+            .accessibilityHint("Stops the current turn and sends this message.")
+            Button(String(localized: "Edit"), lucideIcon: "pencil") { edit(message) }
+                .disabled(model.editingQueued == message.id)
+            Button(String(localized: "Remove from queue"), lucideIcon: "x", role: .destructive) {
+                Task { await model.queueAction(message) }
+            }
+        }
+        .disabled(locked)
+    }
+
+    /// Whether the composer has it, otherwise what goes along with it.
+    private func detail(_ message: ChatInfoQueueItem) -> String? {
+        if model.editingQueued == message.id { return String(localized: "Editing in the composer") }
+        let attachments = message.attachments?.count ?? 0
+        return attachments > 0 ? String(localized: "\(attachments) attachments") : nil
+    }
+
+    private func edit(_ message: ChatInfoQueueItem) {
+        Task {
+            await model.queueAction(message, edit: true)
+            if model.queueProblem == nil {
+                dismiss()
+                edited()
+            }
+        }
     }
 }

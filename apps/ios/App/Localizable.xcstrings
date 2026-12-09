@@ -100,6 +100,55 @@
         }
       }
     },
+    "Sent after this turn, in this order" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sent after this turn, in this order"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verstuurd na deze turn, in deze volgorde"
+          }
+        }
+      }
+    },
+    "Swipe left to remove a message, right to send it now." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Swipe left to remove a message, right to send it now."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Veeg naar links om een bericht te verwijderen, naar rechts om het nu te versturen."
+          }
+        }
+      }
+    },
+    "Woken" : {
+      "comment" : "A turn the agent started by itself, without a message",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Woken"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gewekt"
+          }
+        }
+      }
+    },
     "connected %@" : {
       "comment" : "%@ is a relative time",
       "localizations" : {

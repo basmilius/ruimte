@@ -76,25 +76,23 @@ struct ChatMessageIndex: View {
             jump(mark.id)
             dismiss()
         } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Circle()
-                    .fill(visible ? MobileStyle.accent : MobileStyle.border)
-                    .frame(width: 8, height: 8)
-                    .centeredOnFirstLine(of: .body)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(mark.text.isEmpty ? String(localized: "Message") : mark.text)
-                        .lineLimit(3)
-                        .foregroundStyle(mark.kind == .wake ? MobileStyle.muted : MobileStyle.text)
-                    Text(Format.clock(Date(timeIntervalSince1970: mark.createdAt / 1000)))
-                        .font(.caption).foregroundStyle(MobileStyle.muted).monospacedDigit()
+            // Who wrote it and when under the first line, as the design lists messages; the dot marks the ones on
+            // screen.
+            let time = Format.clock(Date(timeIntervalSince1970: mark.createdAt / 1000))
+            let who = mark.kind == .wake ? String(localized: "Woken") : String(localized: "You")
+            PageRow(title: mark.text.isEmpty ? String(localized: "Message") : mark.text, subtitle: "\(who) · \(time)") {
+                PageGlyph(icon: mark.kind == .wake ? "alarm-clock" : "user")
+            } trailing: {
+                HStack(spacing: MobileSpacing.small) {
+                    if visible {
+                        Circle().fill(MobileStyle.accent).frame(width: 6, height: 6).accessibilityHidden(true)
+                    }
+                    PageChevron()
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .listRowInsets(EdgeInsets())
         .id(mark.id)
         .accessibilityValue(visible ? "On screen" : "")
         .accessibilityHint("Jumps to this message")
