@@ -54,20 +54,17 @@ struct WelcomePage: View {
     }
 
     private var introduction: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 12) {
             AppIconImage(size: 104).eclipseAnchor($eclipseAnchor)
-            Text("Ruimte")
-                .font(.largeTitle.weight(.bold))
-                .padding(.top, 20)
+            Text("Your agents, wherever you are")
+                .font(.title.weight(.bold))
+                .padding(.top, 24)
                 .accessibilityAddTraits(.isHeader)
-            Text("Space for AI Engineering.")
+            Text("See what your machines run, answer what needs you and pick up any chat on the go.")
                 .font(.body)
-                .foregroundStyle(MobileStyle.text.opacity(0.8))
-            Text("Pick up your projects and check in on your agents.")
-                .font(.subheadline)
                 .foregroundStyle(MobileStyle.muted)
-                .padding(.top, 20)
         }
+        .padding(.horizontal, 8)
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -144,7 +141,7 @@ private struct ProviderAccountButton: View {
 
     private var apple: Bool { provider == .apple }
     private var title: String {
-        apple ? String(localized: "Continue with Apple") : String(localized: "Continue with GitHub")
+        apple ? String(localized: "Sign in with Apple") : String(localized: "Sign in with GitHub")
     }
     private var solidFill: Color { colorScheme == .dark ? .white : .black }
     private var solidText: Color { colorScheme == .dark ? .black : .white }

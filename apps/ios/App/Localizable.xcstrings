@@ -400,6 +400,38 @@
         }
       }
     },
+    "A notification when an agent asks something, and a Live Activity while agents work. Quiet while you sit at your Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A notification when an agent asks something, and a Live Activity while agents work. Quiet while you sit at your Mac."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een melding als een agent iets vraagt, en een Live Activity terwijl agents werken. Stil zolang je aan je Mac zit."
+          }
+        }
+      }
+    },
+    "A notification when an agent asks something. Quiet while you sit at your Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A notification when an agent asks something. Quiet while you sit at your Mac."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Een melding als een agent iets vraagt. Stil zolang je aan je Mac zit."
+          }
+        }
+      }
+    },
     "A sample notification." : {
       "localizations" : {
         "en" : {
@@ -970,6 +1002,22 @@
         }
       }
     },
+    "Definition" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Definition"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Definitie"
+          }
+        }
+      }
+    },
     "Delete account…" : {
       "localizations" : {
         "en" : {
@@ -1082,6 +1130,22 @@
         }
       }
     },
+    "Example: Release notes in Ruimte wants to run bun run check." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Example: Release notes in Ruimte wants to run bun run check."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voorbeeld: Release notes in Ruimte wil bun run check uitvoeren."
+          }
+        }
+      }
+    },
     "Export" : {
       "comment" : "A kind of Output",
       "localizations" : {
@@ -1116,6 +1180,23 @@
         }
       }
     },
+    "Finished in %@" : {
+      "comment" : "How long a run of a routine took, such as 3m",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finished in %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klaar in %@"
+          }
+        }
+      }
+    },
     "Force push…" : {
       "localizations" : {
         "en" : {
@@ -1128,6 +1209,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Force push…"
+          }
+        }
+      }
+    },
+    "Found" : {
+      "comment" : "Machines the first run found on the account",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Found"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gevonden"
           }
         }
       }
@@ -1246,6 +1344,22 @@
         }
       }
     },
+    "It no longer runs on %@. What it delivered stays in Output." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It no longer runs on %@. What it delivered stays in Output."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hij draait dan niet meer op %@. Wat hij opleverde blijft in Output."
+          }
+        }
+      }
+    },
     "Its shell ends on the machine, with everything running in it. The view stays, to start it again." : {
       "localizations" : {
         "en" : {
@@ -1258,6 +1372,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "De shell stopt op de machine, met alles wat erin draait. De view blijft, om hem opnieuw te starten."
+          }
+        }
+      }
+    },
+    "Just now" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Just now"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zojuist"
           }
         }
       }
@@ -1372,6 +1502,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Worktrees mergen…"
+          }
+        }
+      }
+    },
+    "Mode" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mode"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modus"
           }
         }
       }
@@ -1516,6 +1662,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Volgend bestand"
+          }
+        }
+      }
+    },
+    "Next run" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next run"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volgende run"
           }
         }
       }
@@ -1674,6 +1836,22 @@
         }
       }
     },
+    "Open Ruimte on your Mac" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Ruimte on your Mac"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Ruimte op je Mac"
+          }
+        }
+      }
+    },
     "Open file" : {
       "localizations" : {
         "en" : {
@@ -1686,6 +1864,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bestand openen"
+          }
+        }
+      }
+    },
+    "Open in Ruimte" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in Ruimte"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Openen in Ruimte"
           }
         }
       }
@@ -1799,6 +1993,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Privacy"
+          }
+        }
+      }
+    },
+    "Prompt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prompt"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prompt"
           }
         }
       }
@@ -2021,6 +2231,22 @@
         }
       }
     },
+    "Remove this routine?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove this routine?"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze routine verwijderen?"
+          }
+        }
+      }
+    },
     "Rename %@" : {
       "comment" : "%@ is a file or folder",
       "localizations" : {
@@ -2066,6 +2292,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hernoemen…"
+          }
+        }
+      }
+    },
+    "Repeat" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repeat"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herhalen"
           }
         }
       }
@@ -2202,6 +2444,23 @@
         }
       }
     },
+    "Routine · %@" : {
+      "comment" : "Under a routine's title: its project",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Routine · %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Routine · %@"
+          }
+        }
+      }
+    },
     "Running for %@" : {
       "comment" : "%@ is how long, such as 4m",
       "localizations" : {
@@ -2215,6 +2474,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Loopt al %@"
+          }
+        }
+      }
+    },
+    "Runs on" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Runs on"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Draait op"
           }
         }
       }
@@ -2316,6 +2591,22 @@
         }
       }
     },
+    "See what your machines run, answer what needs you and pick up any chat on the go." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See what your machines run, answer what needs you and pick up any chat on the go."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zie wat je machines draaien, beantwoord wat op je wacht en pak onderweg elke chat op."
+          }
+        }
+      }
+    },
     "Send feedback" : {
       "localizations" : {
         "en" : {
@@ -2408,6 +2699,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Log opnieuw in om deze machine te verwijderen."
+          }
+        }
+      }
+    },
+    "Sign in there with the same account. The Mac puts itself on your account and shows up here." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in there with the same account. The Mac puts itself on your account and shows up here."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Log daar in met hetzelfde account. De Mac zet zichzelf op je account en verschijnt hier."
+          }
+        }
+      }
+    },
+    "Sign in with Apple" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in with Apple"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inloggen met Apple"
+          }
+        }
+      }
+    },
+    "Sign in with GitHub" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in with GitHub"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inloggen met GitHub"
           }
         }
       }
@@ -2638,6 +2977,56 @@
         }
       }
     },
+    "Timeline" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timeline"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tijdlijn"
+          }
+        }
+      }
+    },
+    "Today %@" : {
+      "comment" : "%@ is a time",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vandaag %@"
+          }
+        }
+      }
+    },
+    "Tomorrow %@" : {
+      "comment" : "%@ is a time",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tomorrow %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Morgen %@"
+          }
+        }
+      }
+    },
     "Turn %lld of %lld" : {
       "localizations" : {
         "en" : {
@@ -2719,6 +3108,22 @@
         }
       }
     },
+    "Wants to run bun run check" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wants to run bun run check"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wil bun run check uitvoeren"
+          }
+        }
+      }
+    },
     "When" : {
       "comment" : "Heading over when a launch starts",
       "localizations" : {
@@ -2749,6 +3154,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gewekt"
+          }
+        }
+      }
+    },
+    "Your agents, wherever you are" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your agents, wherever you are"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je agents, waar je ook bent"
           }
         }
       }
@@ -6290,6 +6711,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ingesteld op de machine"
+          }
+        }
+      }
+    },
+    "v%lld in Output" : {
+      "comment" : "The version a run delivered to Output",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "v%lld in Output"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "v%lld in Output"
           }
         }
       }

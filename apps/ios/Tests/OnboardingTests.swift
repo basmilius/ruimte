@@ -16,16 +16,36 @@ import XCTest
         XCTAssertEqual(onboarding.step(signedIn: false, machines: 0, notificationsEnabled: false), .welcome)
     }
 
-    func testNotificationStepFollowsTheFirstMachine() {
+    func testAddAMachineFollowsTheSignInUntilItIsPassed() {
+        let store = defaults()
+        let onboarding = Onboarding(defaults: store)
+        onboarding.begin()
+        XCTAssertEqual(onboarding.step(signedIn: true, machines: 0, notificationsEnabled: false), .machine)
+        XCTAssertEqual(onboarding.step(signedIn: true, machines: 1, notificationsEnabled: true), .machine)
+        XCTAssertEqual(
+            Onboarding(defaults: store).step(signedIn: true, machines: 1, notificationsEnabled: false), .machine)
+        onboarding.finishMachineStep()
+        XCTAssertEqual(
+            Onboarding(defaults: store).step(signedIn: true, machines: 1, notificationsEnabled: false), .notifications)
+    }
+
+    func testAMachineWithoutAnAccountSkipsAddAMachine() {
         let onboarding = Onboarding(defaults: defaults())
         onboarding.begin()
         XCTAssertEqual(onboarding.step(signedIn: false, machines: 1, notificationsEnabled: false), .notifications)
+    }
+
+    func testNotificationStepFollowsTheFirstMachine() {
+        let onboarding = Onboarding(defaults: defaults())
+        onboarding.begin()
+        onboarding.finishMachineStep()
         XCTAssertEqual(onboarding.step(signedIn: true, machines: 2, notificationsEnabled: false), .notifications)
     }
 
     func testAnAccountWithoutMachinesGoesHomeUntilOneArrives() {
         let onboarding = Onboarding(defaults: defaults())
         onboarding.begin()
+        onboarding.finishMachineStep()
         XCTAssertEqual(onboarding.step(signedIn: true, machines: 0, notificationsEnabled: false), .home)
         XCTAssertEqual(onboarding.step(signedIn: true, machines: 1, notificationsEnabled: false), .notifications)
     }
@@ -47,7 +67,8 @@ import XCTest
         onboarding.begin()
         onboarding.finish()
         XCTAssertEqual(onboarding.step(signedIn: false, machines: 1, notificationsEnabled: false), .home)
-        XCTAssertEqual(Onboarding(defaults: store).step(signedIn: false, machines: 1, notificationsEnabled: false), .home)
+        XCTAssertEqual(
+            Onboarding(defaults: store).step(signedIn: false, machines: 1, notificationsEnabled: false), .home)
     }
 
     func testAnUnansweredStepSurvivesARelaunch() {
@@ -56,11 +77,5 @@ import XCTest
         XCTAssertEqual(
             Onboarding(defaults: store).step(signedIn: false, machines: 1, notificationsEnabled: false),
             .notifications)
-    }
-
-    func testTheStepNamesTheConnectedMachines() {
-        XCTAssertNil(Onboarding.connected([]))
-        XCTAssertEqual(Onboarding.connected(["MacBook Pro"]), "MacBook Pro is connected")
-        XCTAssertEqual(Onboarding.connected(["MacBook Pro", "Studio"]), "2 machines are connected")
     }
 }

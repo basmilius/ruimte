@@ -41,7 +41,9 @@ struct AppHome: View {
 
     var body: some View {
         Group {
-            if onboardingStep == .notifications {
+            if onboardingStep == .machine {
+                MachineStepPage(runtime: runtime, onboarding: onboarding)
+            } else if onboardingStep == .notifications {
                 notificationStep
             } else if usesSidebar {
                 PadHome(
@@ -135,8 +137,7 @@ struct AppHome: View {
     private var usesSidebar: Bool { MobileDevice.isPad && hasWorkspace }
 
     private var notificationStep: some View {
-        NotificationStepPage(
-            coordinator: runtime.notifications, onboarding: onboarding, machines: runtime.machines.map(\.name))
+        NotificationStepPage(coordinator: runtime.notifications, onboarding: onboarding)
     }
 
     private func openWorkspace(_ workspace: MobileWorkspace, view: String?) {

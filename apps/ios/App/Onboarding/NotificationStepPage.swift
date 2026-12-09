@@ -1,49 +1,42 @@
 import SwiftUI
 
-/// The last step of the first run: what notifications bring, with an example of each, before the system asks. Either
-/// answer ends the step, and the app opens on Now.
+/// The last step of the first run: an example of a notification and of the Live Activity, then what they bring, before
+/// the system asks. Either answer ends the step, and the app opens on the Inbox.
 struct NotificationStepPage: View {
     @Bindable var coordinator: NotificationCoordinator
     let onboarding: Onboarding
-    let machines: [String]
 
     private var activities: Bool { coordinator.supportsActivities }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 32) {
-                VStack(alignment: .leading, spacing: 8) {
-                    if let connected = Onboarding.connected(machines) {
-                        Label(connected, lucideIcon: "check", iconSize: 14)
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(MobileStyle.positive)
-                            .padding(.bottom, 8)
-                    }
-                    Text("Hear when an agent needs you")
-                        .font(.title2.weight(.bold))
-                        .accessibilityAddTraits(.isHeader)
-                    Text(
-                        activities
-                            ? "Approve, answer or snooze straight from the notification. A Live Activity shows what is still running."
-                            : "Approve, answer or snooze straight from the notification."
-                    )
-                    .font(.subheadline)
-                    .foregroundStyle(MobileStyle.muted)
-                }
-                VStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 40) {
+                VStack(spacing: MobileSpacing.large) {
                     ExampleNotification()
                     if activities {
                         ExampleActivity()
                     }
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Example: Claude wants to edit pool.ts in Recept Maker.")
+                .accessibilityLabel("Example: Release notes in Ruimte wants to run bun run check.")
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Hear when an agent needs you")
+                        .font(.title.weight(.bold))
+                        .accessibilityAddTraits(.isHeader)
+                    Text(
+                        activities
+                            ? "A notification when an agent asks something, and a Live Activity while agents work. Quiet while you sit at your Mac."
+                            : "A notification when an agent asks something. Quiet while you sit at your Mac."
+                    )
+                    .font(.body)
+                    .foregroundStyle(MobileStyle.muted)
+                }
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: 480, alignment: .leading)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 24)
-            .padding(.top, 48)
+            .padding(.top, 96)
             .padding(.bottom, 24)
         }
         .scrollBounceBehavior(.basedOnSize)
@@ -53,13 +46,11 @@ struct NotificationStepPage: View {
     }
 
     private var actions: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 12) {
             Button(action: turnOn) {
                 HStack(spacing: 8) {
                     if coordinator.busy {
                         ProgressView()
-                    } else {
-                        Image(lucide: "bell", size: 18).accessibilityHidden(true)
                     }
                     Text("Turn on notifications")
                 }
@@ -68,9 +59,7 @@ struct NotificationStepPage: View {
             .disabled(coordinator.busy)
             .accessibilityIdentifier("onboarding.notifications.enable")
             Button("Not now") { onboarding.finish() }
-                .font(.subheadline)
-                .foregroundStyle(MobileStyle.muted)
-                .frame(maxWidth: .infinity, minHeight: 44)
+                .buttonStyle(MobileCapsuleButtonStyle(size: .large))
                 .disabled(coordinator.busy)
                 .accessibilityIdentifier("onboarding.notifications.skip")
         }
@@ -92,40 +81,39 @@ private struct ExampleNotification: View {
         HStack(spacing: 12) {
             AppIconImage(size: 38, lifted: false)
             VStack(alignment: .leading, spacing: 2) {
-                HStack {
-                    Text("Refactor reconnect loop").fontWeight(.semibold).lineLimit(1)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(verbatim: "Release notes · Ruimte").fontWeight(.semibold).lineLimit(1)
                     Spacer(minLength: 8)
                     Text("now", comment: "Time of a notification that just arrived")
                         .font(.caption).foregroundStyle(MobileStyle.faint)
                 }
-                Text("Claude wants to edit pool.ts in Recept Maker.").foregroundStyle(MobileStyle.text.opacity(0.8))
+                Text("Wants to run bun run check").foregroundStyle(MobileStyle.text.opacity(0.8)).lineLimit(1)
             }
             .font(.subheadline)
         }
-        .modifier(ExampleCard())
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(MobileStyle.panel, in: .rect(cornerRadius: 22))
+        .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(MobileStyle.hairline))
     }
 }
 
+/// The Live Activity as the lock screen shows it: the app, what waits on you, and what works.
 private struct ExampleActivity: View {
     var body: some View {
-        HStack(spacing: 10) {
-            AppIconImage(size: 22, lifted: false)
-            Text("Ruimte").frame(maxWidth: .infinity, alignment: .leading)
-            Text("1 needs you").fontWeight(.semibold).foregroundStyle(MobileStyle.statusNeedsYou)
-            Text("3 working").fontWeight(.semibold).foregroundStyle(MobileStyle.statusRunning)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(verbatim: "Ruimte").fontWeight(.semibold)
+                Spacer(minLength: 8)
+                Text("1 needs you").foregroundStyle(MobileStyle.statusNeedsYou)
+            }
+            HStack(spacing: 10) {
+                Spinner(size: 16).foregroundStyle(MobileStyle.statusRunning)
+                Text("3 working").foregroundStyle(MobileStyle.text.opacity(0.8))
+            }
         }
         .font(.subheadline)
         .lineLimit(1)
-        .modifier(ExampleCard())
-    }
-}
-
-private struct ExampleCard: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .background(MobileStyle.panel, in: .rect(cornerRadius: 26))
-            .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(MobileStyle.text.opacity(0.06)))
+        .padding(.horizontal, 16)
     }
 }
