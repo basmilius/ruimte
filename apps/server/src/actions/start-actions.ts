@@ -5,10 +5,12 @@ import { KeyedSerializer } from '@adecore/utils/async';
 import type { ActionActor, ActionHandlers, ActionName, ActionOutput } from '@ruimte/actions';
 import {
     isCanvasView,
+    isDesignView,
     joinGroupUnder,
     withMemberIds,
     withView,
     type AgentKind,
+    type DesignChat,
     type ModelSelection,
     type ProjectChatView,
     type ProjectContent,
@@ -19,7 +21,19 @@ import {
 import { agentNode, groupLines, grownGroup, namedAccount, readsOf, requireInstalled, requireOfferedKind, startPrompt, terminalMode } from '../canvas/agents.ts';
 import { depthForOpening } from '../canvas/depth.ts';
 import { freeAgentDesignFolder, refuseDesignStart } from '../canvas/design-agent.ts';
-import { NEW_NODE, OPENING_OFF_CANVAS, canvasFor, canvasLines, field, newNode, type AgentStartHost, type ProjectHost, type AgentCall } from '../canvas/host.ts';
+import { designChatName, designNamed, reachesDesign, refuseDesignChatStart, withDesignChat, withoutDesignChat } from '../canvas/design-chats.ts';
+import {
+    NEW_NODE,
+    OPENING_OFF_CANVAS,
+    canvasFor,
+    canvasLines,
+    field,
+    newNode,
+    referencedBy,
+    type AgentStartHost,
+    type ProjectHost,
+    type AgentCall
+} from '../canvas/host.ts';
 import { modeForOpening } from '../canvas/mode.ts';
 import { EFFORT_REFUSALS, selectionForOpening } from '../canvas/model.ts';
 import { MAX_CANVAS_NODES, canvasFull, newId, nodeLines, nodesNamed } from '../canvas/nodes.ts';
@@ -250,12 +264,187 @@ async function startWorktrees(
     return { source, paths: made.worktrees.map((worktree) => worktree.path), undo: made.undo };
 }
 
+function requireTaskPrompt(task: string | null, prompt: string | null): void {
+    if (task !== null && prompt === null) {
+        throw new ToolRefusal('task-needs-prompt', 'task gives a task and the prompt is what it asks; add prompt or promptFile');
+    }
+    if (task !== null && prompt !== null && prompt.length > MAX_TASK_PROMPT_LENGTH) {
+        throw new ToolRefusal(
+            'prompt-too-long',
+            `The prompt is ${prompt.length} characters and a task takes at most ${MAX_TASK_PROMPT_LENGTH}, since the child is also told how to report back; put the rest in a file and tell the agent to read it`
+        );
+    }
+}
+
+/*
+ * Takes away a further chat of a design a refused start wrote, under the project's lock and only while it is still
+ * exactly that. False when it stays, in which case its lineage and held prompt go once the chat does.
+ */
+async function withdrawDesignChat(projects: ProjectHost, projectId: string, written: DesignChat): Promise<boolean> {
+    return projects
+        .mutate(projectId, (content) => {
+            const still = laterChats(content).some((raw) => raw.id === written.id && isDeepStrictEqual(asStored(raw), asStored(written)));
+
+            return still ? { content: { ...content, views: withoutDesignChat(content.views, written.id) }, result: true } : { content: null, result: false };
+        })
+        .catch((failure: unknown) => {
+            console.warn(`The design chat ${written.id} stays without its agent: ${errorText(failure)}`);
+            return false;
+        });
+}
+
+/* Every further chat of every design, as stored. */
+function laterChats(content: ProjectContent): readonly Record<string, unknown>[] {
+    return content.views.flatMap((view) => {
+        if (isCanvasView(view)) {
+            return view.nodes.flatMap((node) => node.chats ?? []);
+        }
+
+        return isDesignView(view) ? (view.chats ?? []) : [];
+    });
+}
+
+/*
+ * A further chat of the design `designId`, started from a chat as a person's New chat there would: on the design's
+ * folder, with no node, no line and no place of its own. Only a chat the design reaches it from starts one.
+ */
+async function startDesignChat(input: StartInput, call: Parameters<StartHandler>[1], designId: string): Promise<Awaited<ReturnType<StartHandler>>> {
+    const { context, dryRun = false } = call;
+    const { host, place } = context;
+    const caller = agentCallOf(call);
+    const kind = input.provider;
+    const provider = host.starts.provider(kind);
+    const readIds = readsOf(input.reads ?? null);
+    refuseDesignChatStart({
+        bounded: boundedOpener(call.actor) !== null,
+        terminal: input.terminal,
+        chat: opensAsChat(provider),
+        elsewhere: context.origin !== undefined,
+        placing: {
+            beside: input.beside != null,
+            group: input.group != null,
+            reads: readIds.length > 0,
+            cwd: input.cwd != null,
+            worktree: input.worktree === true,
+            branch: input.branch != null,
+            base: input.base != null,
+            machine: input.machine != null,
+            design: input.design === true
+        }
+    });
+    requireOfferedKind(host.starts, kind);
+    const depth = depthForOpening(caller, 'agent_start', 1);
+    const ceiling = modeForOpening(caller, input.mode ?? undefined);
+    const selection = selectionForOpening(provider, true, input.model ?? undefined, input.effort ?? undefined, host.starts.preferredSelection(kind));
+    requireInstalled(host.starts, await host.starts.installedAgents(), kind);
+    const prompt = await startPrompt(input.prompt ?? null, input.promptFile ?? null, host, place.folder);
+    requireTaskPrompt(input.task ?? null, prompt);
+    refuseUntrustedStart(host, caller.caller, undefined, [{ provider: kind, chat: true }]);
+    const runtimeMode = input.mode ?? undefined;
+    const account = await namedAccount(caller, kind, place.projectId, input.account, null);
+    context.stillAllowed?.();
+    let withdrawn: DesignChat | null = null;
+
+    return host.projects
+        .mutate<Awaited<ReturnType<StartHandler>>>(place.projectId, async (content) => {
+            depthForOpening(caller, 'agent_start', 1);
+            context.stillAllowed?.();
+            if (input.task != null) {
+                requireChatParent(content, caller.caller, host.hiddenAgents?.get(caller.caller)?.node.kind);
+            }
+            const design = designNamed(content, designId);
+            if (design === null) {
+                throw new ToolRefusal('unknown-view', `${designId} left the project; view_list names the designs there are`);
+            }
+            if (!reachesDesign(content, design, caller.caller, (id) => referencedBy(host, caller.caller, id))) {
+                throw new ToolRefusal(
+                    'design-not-reached',
+                    `You reach ${design.id} neither over a line nor through a # a person gave you, so you start no chat in it; ask the person to point you there with #`
+                );
+            }
+            const viewId = design.canvasId ?? design.id;
+
+            if (dryRun) {
+                return {
+                    content: null,
+                    result: { output: { nodeId: NEW_NODE, kind: 'chat', viewId, provider: kind, edge: null, reads: [], taskId: null } }
+                };
+            }
+
+            const id = newId(
+                'chat',
+                content,
+                host.hiddenAgents?.inProject(place.projectId).map((agent) => agent.node.id)
+            );
+            const chat: DesignChat = {
+                id,
+                ...designChatName(design, provider.name, input.title ?? input.task ?? null, prompt),
+                node: { provider: kind, providerFixed: true, ...(account === undefined ? {} : { account }) }
+            };
+            const output: ActionOutput<'agent.start'> = { nodeId: id, kind: 'chat', viewId, provider: kind, edge: null, reads: [], taskId: null };
+            const stillAllowed = (): void => {
+                try {
+                    context.stillAllowed?.();
+                } catch (e) {
+                    withdrawn = chat;
+                    throw e;
+                }
+            };
+            const start = async (): Promise<void> => {
+                stillAllowed();
+                await host.lineage.put({ projectId: place.projectId, nodeId: id, openedBy: caller.caller, depth, agent: true, ceiling });
+                stillAllowed();
+                if (input.task != null && prompt !== null) {
+                    const task = await host.tasks.open({ projectId: place.projectId, parentId: caller.caller, childId: id, title: input.task, prompt });
+                    output.taskId = task.id;
+                    stillAllowed();
+                }
+                if (prompt !== null) {
+                    const first: FirstPrompt = input.task == null ? { prompt } : taskFirstPrompt(prompt, true);
+                    await host.starts.holdPrompt(place.projectId, id, first.prompt, first.brief);
+                    stillAllowed();
+                }
+                await host.starts.startAgent({
+                    projectId: place.projectId,
+                    nodeId: id,
+                    openedBy: caller.caller,
+                    node: 'chat',
+                    provider: kind,
+                    ...(selection ? { selection } : {}),
+                    cwd: place.folder,
+                    ...(runtimeMode === undefined ? {} : { runtimeMode }),
+                    ...(account === undefined ? {} : { account })
+                });
+            };
+
+            return {
+                landed: start,
+                content: { ...content, views: withDesignChat(content.views, design.id, chat) },
+                result: { output, operation: { id: operationIdOf('agent.start', [id]), status: 'running' } }
+            };
+        })
+        .catch(async (e: unknown) => {
+            const written: DesignChat | null = withdrawn;
+            if (written !== null && !(await withdrawDesignChat(host.projects, place.projectId, written))) {
+                throw new ToolRefusal(
+                    'failed',
+                    `The start was refused after its chat ${written.id} was written, and ${written.id} stays in the design without its agent`
+                );
+            }
+            throw e;
+        });
+}
+
 const startAgent: StartHandler = (input, call) => callerStarts.run(call.actor.id, async () => await startAgentNow(input, call));
 
 /* The start itself; a retried one never gets here, since its claim answers first. */
 const startAgentNow: StartHandler = async (input, call) => {
     const { context, dryRun = false } = call;
     const { host, place } = context;
+    // A design a view names takes a further chat of it, which stands on no canvas and keeps rules of its own.
+    if (input.viewId != null && designNamed(await host.projects.read(place.projectId), input.viewId) !== null) {
+        return await startDesignChat(input, call, input.viewId);
+    }
     const caller = agentCallOf(call);
     const kind = input.provider;
     const boundedBy = boundedOpener(call.actor);
@@ -337,15 +526,7 @@ const startAgentNow: StartHandler = async (input, call) => {
 
     // Everything that touches the disk or git runs before the lock, so a slow repository holds up no save.
     const prompt = await startPrompt(input.prompt ?? null, input.promptFile ?? null, host, place.folder);
-    if (input.task != null && prompt === null) {
-        throw new ToolRefusal('task-needs-prompt', 'task gives a task and the prompt is what it asks; add prompt or promptFile');
-    }
-    if (input.task != null && prompt !== null && prompt.length > MAX_TASK_PROMPT_LENGTH) {
-        throw new ToolRefusal(
-            'prompt-too-long',
-            `The prompt is ${prompt.length} characters and a task takes at most ${MAX_TASK_PROMPT_LENGTH}, since the child is also told how to report back; put the rest in a file and tell the agent to read it`
-        );
-    }
+    requireTaskPrompt(input.task ?? null, prompt);
     const checkedCwd = input.cwd == null ? undefined : await checkCwd(place.folder, input.cwd, (folder) => host.checkouts.paths(folder));
     // A bounded opener gives no cwd, and an agent of another project stands in none of this one's folders, so the project's own folder is judged for both.
     refuseUntrustedStart(host, caller.caller, checkedCwd, [{ provider: kind, chat }], bounded || context.origin !== undefined ? place.folder : undefined);

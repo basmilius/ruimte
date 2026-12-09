@@ -29,10 +29,10 @@ import {
     type ProjectContent,
     type ProjectEdge,
     type ProjectNode,
-    type ProjectView,
     type Worktree
 } from '@ruimte/contracts';
 import { agentNode, grownGroup } from '../canvas/agents.ts';
+import { withDesignChat } from '../canvas/design-chats.ts';
 import type { CanvasHost, MachineHost, ProjectHost } from '../canvas/host.ts';
 import { MAX_CANVAS_NODES, newId } from '../canvas/nodes.ts';
 import { containersOf, groupMembers, placeFree, placeInGroup } from '../canvas/placement.ts';
@@ -643,9 +643,8 @@ async function landFork(
         // A chat of a design forks into a further chat of that design, which goes on with the files it knows.
         const design = place.canvasId === null ? chatHostOf(content.views, payload.chatId)?.view : undefined;
         if (design !== undefined && isDesignView(design)) {
-            const forked: ProjectView = { ...design, chats: [...(design.chats ?? []), { id: forkId, name: title, node: chat.node }] };
             return {
-                content: { ...content, views: content.views.map((view) => (view.id === design.id ? forked : view)) },
+                content: { ...content, views: withDesignChat(content.views, design.id, { id: forkId, name: title, node: chat.node }) },
                 result: { info: forkInfo, nodeId: forkId, viewId: design.id, edgeId: null, ...answer },
                 landed
             };
@@ -664,16 +663,8 @@ async function landFork(
             name: title,
             node: { provider, providerFixed: true, ...(account === undefined ? {} : { account }), ...(nodeCwd === undefined ? {} : { cwd: nodeCwd }) }
         };
-        const forked: ProjectNode = { ...designNode, chats: [...(designNode.chats ?? []), later] };
         return {
-            content: {
-                ...content,
-                views: content.views.map((view) =>
-                    view.id === place.canvasId && isCanvasView(view)
-                        ? { ...view, nodes: view.nodes.map((node) => (node.id === designNode.id ? forked : node)) }
-                        : view
-                )
-            },
+            content: { ...content, views: withDesignChat(content.views, designNode.id, later) },
             result: { info: forkInfo, nodeId: forkId, viewId: place.canvasId!, edgeId: null, ...answer },
             landed
         };

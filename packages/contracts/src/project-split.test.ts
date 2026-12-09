@@ -228,6 +228,23 @@ describe('splitContent', () => {
         expect(split.private.overlay['board-2']).toEqual({ resume: 'thread-4' });
     });
 
+    test('a name a session gave a later chat of a design stays out of git and comes back on merge, a typed one travels', () => {
+        const chats = [
+            { id: 'd1-2', name: 'Darker sidebar', titleSource: 'auto' as const, node: {} },
+            { id: 'd1-3', name: 'Dark mode', titleSource: 'user' as const, node: {} }
+        ];
+        const design: ProjectDesignView = { kind: 'design', id: 'd1', name: 'Desktop', node: {}, path: 'designs/desktop', chats };
+        const board = node('board', { kind: 'design', path: 'pricing', chats: [chats[0]!] });
+
+        const split = splitContent(content([design, canvas('c1', [board])]), ['d1', 'c1'], 1);
+        expect((split.shared.views[0] as ProjectDesignView).chats).toEqual([{ id: 'd1-2', name: 'New chat', node: {} }, chats[1]]);
+        expect((split.shared.views[1] as ProjectCanvasView).nodes[0]!.chats).toEqual([{ id: 'd1-2', name: 'New chat', node: {} }]);
+        expect(split.private.overlay['d1-2']).toEqual({ name: 'Darker sidebar' });
+
+        const merged = mergeFiles(parsedSharedFile(split.shared.views), split.private, fallback).content.views;
+        expect((merged[0] as ProjectDesignView).chats).toEqual(chats);
+    });
+
     test('a separator travels with the group under it and stays home when that whole stretch is private', () => {
         const views = [separator('s1'), canvas('a'), canvas('b'), separator('s2'), canvas('mine')];
         const split = splitContent(content(views), ['b'], 1);

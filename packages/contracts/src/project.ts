@@ -645,7 +645,9 @@ export type ProjectChatView = z.infer<typeof ProjectChatViewSchema>;
 
 // A chat that works on a design: the view shows the HTML files of the folder at `path`, relative to the project folder, beside the thread.
 // A further chat of a design, on the same folder, under an id of its own in the one namespace of views and nodes.
-export const DesignChatSchema = keepingUnknown(z.object({ id: z.string().min(1), name: z.string().min(1), node: StandaloneNodeSchema }));
+export const DesignChatSchema = keepingUnknown(
+    z.object({ id: z.string().min(1), name: z.string().min(1), node: StandaloneNodeSchema, titleSource: NodeTitleSourceSchema.optional() })
+);
 export type DesignChat = z.infer<typeof DesignChatSchema>;
 
 // A control character or a backtick would break out of the code span the path stands in, in the chat's prompt.
@@ -862,19 +864,26 @@ export interface ViewChat {
     id: string;
     name: string;
     node: StandaloneNode;
+    titleSource?: NodeTitleSource;
+}
+
+function withTitleSource<T extends object>(chat: T, titleSource: NodeTitleSource | undefined): T & { titleSource?: NodeTitleSource } {
+    return titleSource === undefined ? chat : { ...chat, titleSource };
 }
 
 /* Every chat a view holds: a chat view its own, a design its first under the view's id and every later one under its own. */
 export function viewChats(view: ProjectView): ViewChat[] {
-    if (view.kind === 'chat') {
-        return [{ id: view.id, name: view.name, node: view.node }];
-    }
-
-    if (view.kind !== 'design') {
+    if (view.kind !== 'chat' && view.kind !== 'design') {
         return [];
     }
 
-    return [{ id: view.id, name: view.name, node: view.node }, ...designNodeChats(view).map((chat) => ({ id: chat.id, name: chat.name, node: chat.node }))];
+    const own = withTitleSource({ id: view.id, name: view.name, node: view.node }, view.titleSource);
+
+    if (view.kind === 'chat') {
+        return [own];
+    }
+
+    return [own, ...designNodeChats(view).map((chat) => withTitleSource({ id: chat.id, name: chat.name, node: chat.node }, chat.titleSource))];
 }
 
 /* The view that holds the chat of this id outside a canvas, with that chat; null for any other id. */
@@ -926,13 +935,35 @@ export function mapDesignChats(chats: readonly Record<string, unknown>[], map: (
     });
 }
 
+/* The later chats of a design with the one of this id renamed; null when none is that chat or it already has this name from this source. */
+export function withRenamedDesignChat(
+    chats: readonly Record<string, unknown>[],
+    id: string,
+    name: string,
+    source: NodeTitleSource | null
+): Record<string, unknown>[] | null {
+    const current = designNodeChats({ chats }).find((chat) => chat.id === id);
+    if (current === undefined || (current.name === name && (current.titleSource ?? null) === source)) {
+        return null;
+    }
+
+    return chats.map((raw) => {
+        if (raw.id !== id) {
+            return raw;
+        }
+        const { titleSource: _before, ...rest } = raw;
+
+        return source === null ? { ...rest, name } : { ...rest, name, titleSource: source };
+    });
+}
+
 /* Every chat a node holds: a chat node its own, a design its first under the node's id and every later one under its own. */
 export function nodeChats(node: ProjectNode): ViewChat[] {
     if (!isChatNode(node)) {
         return [];
     }
 
-    const own = { id: node.id, name: node.title, node: standaloneOf(node) };
+    const own = withTitleSource({ id: node.id, name: node.title, node: standaloneOf(node) }, node.titleSource);
 
     return node.kind === 'design' ? [own, ...designNodeChats(node)] : [own];
 }

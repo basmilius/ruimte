@@ -25,6 +25,7 @@ import {
     type ProjectView,
     viewChats,
     designNodeChats,
+    withRenamedDesignChat,
     isDesignNode,
     isDesignPath,
     nodeChats,
@@ -97,9 +98,11 @@ export function withView(views: readonly ProjectView[], view: ProjectView, after
  */
 export function withRenamedView(views: readonly ProjectView[], id: string, name: string, source: NodeTitleSource | null = 'user'): ProjectView[] | null {
     const current = views.find((view) => view.id === id);
+    if (!current) {
+        return withRenamedLaterChat(views, id, name, source);
+    }
     // A view of an unknown kind is written back as it was read, so a new name reaches the file only through an extension's own entry.
     if (
-        !current ||
         (isUnknownView(current) && !isExtensionView(current)) ||
         (current.name === name && (isDividerView(current) || isUnknownView(current) || (current.titleSource ?? null) === source))
     ) {
@@ -114,6 +117,17 @@ export function withRenamedView(views: readonly ProjectView[], id: string, name:
         }
         return isDividerView(view) ? { ...view, name } : { ...view, name, titleSource: source ?? undefined };
     });
+}
+
+/* A later chat of a design view is no view of its own, so its name lives in the design's list of chats. */
+function withRenamedLaterChat(views: readonly ProjectView[], id: string, name: string, source: NodeTitleSource | null): ProjectView[] | null {
+    const design = views.find((view) => isDesignView(view) && designNodeChats(view).some((chat) => chat.id === id));
+    if (design === undefined || !isDesignView(design)) {
+        return null;
+    }
+    const chats = withRenamedDesignChat(design.chats ?? [], id, name, source);
+
+    return chats === null ? null : views.map((view) => (view === design ? { ...design, chats } : view));
 }
 
 /* A mark a person or an agent picked over the one the view's kind gives it; null hands it back. */

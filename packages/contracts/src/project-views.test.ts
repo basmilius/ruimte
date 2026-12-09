@@ -78,6 +78,24 @@ describe('renaming', () => {
         expect(withRenamedView(views, 'a', 'Board', null)).not.toBeNull();
     });
 
+    test('a later chat of a design view takes its name and source in the design', () => {
+        const design: ProjectView = {
+            kind: 'design',
+            id: 'd1',
+            name: 'Desktop',
+            node: {},
+            path: 'desktop',
+            chats: [{ id: 'd1-2', name: 'Claude Code 2', node: {} }]
+        };
+
+        const named = withRenamedView([design], 'd1-2', 'Darker sidebar', 'auto')!;
+        expect(named[0]).toMatchObject({ name: 'Desktop', chats: [{ id: 'd1-2', name: 'Darker sidebar', titleSource: 'auto' }] });
+        expect(withRenamedView(named, 'd1-2', 'Darker sidebar', 'auto')).toBeNull();
+
+        const typed = withRenamedView(named, 'd1-2', 'Sidebar', 'user')!;
+        expect(typed[0]).toMatchObject({ chats: [{ id: 'd1-2', name: 'Sidebar', titleSource: 'user' }] });
+    });
+
     test('a divider carries a bare label and no source, since nothing it hosts could rename it', () => {
         const views = withRenamedView([{ kind: 'separator', id: 'sep' }], 'sep', 'Scratch')!;
         expect(views[0]).toEqual({ kind: 'separator', id: 'sep', name: 'Scratch' });
