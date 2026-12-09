@@ -115,8 +115,10 @@ struct MachineFilesPage: View {
             FileGrepPage(client: client, cwd: listing?.path ?? path, project: project)
         }
         .modifier(FileDeleteConfirmation(client: client, path: $deleting) { Task { await load() } })
-        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Filter files")
+        // In the bar at the bottom, where it stays put while the page slides in; a drawer under the title moved with it.
+        .searchable(text: $search, prompt: "Filter files")
         .toolbar {
+            DefaultToolbarItem(kind: .search, placement: .bottomBar)
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     if project != nil {
