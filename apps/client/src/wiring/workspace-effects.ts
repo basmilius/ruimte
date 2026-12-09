@@ -1,4 +1,5 @@
 import { watchHostSkills } from '@/chat/host-skills';
+import { watchReachedProjects } from '@/chat/reached-referables';
 import { ensureDatabaseConnections } from '@/database/connections';
 import { startLaunchWatch } from '@/launches/watch';
 import { workspaceEffects } from '@/registry/workspace-effects';
@@ -21,6 +22,13 @@ export function installWorkspaceEffects(): void {
             mounted: () =>
                 watchEveryMachine((endpointId, transport) =>
                     watchHostSkills(endpointId, transport, () => machineAnswers(pool.statusOf(endpointId), 'skill.list'))
+                )
+        },
+        {
+            id: 'reached-projects',
+            mounted: () =>
+                watchEveryMachine((endpointId, transport) =>
+                    watchReachedProjects(endpointId, transport, () => machineAnswers(pool.statusOf(endpointId), 'project.referables'))
                 )
         }
     );
