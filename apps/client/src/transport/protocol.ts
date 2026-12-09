@@ -27,7 +27,7 @@ function parseFrame(data: string): CheckFrame | null {
 
 interface ProtocolGateEvents {
     send(data: string): void;
-    open(features: readonly string[]): void;
+    open(features: readonly string[], binaryRequests: boolean): void;
     message(data: string | Uint8Array): void;
     refuse(failure: string, mismatch: ProtocolMismatch): void;
 }
@@ -65,7 +65,7 @@ export function protocolGate(events: ProtocolGateEvents, client: number = PROTOC
                 events.refuse(protocolRefusal(refusal), refusal);
                 return;
             }
-            events.open(features);
+            events.open(features, result?.binaryRequests === true);
             for (const entry of held.splice(0)) {
                 events.message(entry);
             }

@@ -2,15 +2,20 @@ import { randomBytes } from 'node:crypto';
 import { CodedError } from '@adecore/agents';
 import { wait, withTimeout } from '@adecore/utils/async';
 import {
+    BYTES_REPLY_MAX_BYTES,
+    BinaryFrameAssembler,
     ChannelLiveness,
     channelBinding,
+    decodePeerPieceReply,
     DIRECT_ATTEMPT_TIMEOUT_MS,
     DIRECT_PING_TICK_MS,
     ICE_GATHER_TIMEOUT_MS,
     directPingFrame,
     DIRECT_CHANNEL_LABEL,
     daemonProvedItself,
+    isBinaryPiece,
     keyProofFrame,
+    PEER_PIECE_REPLY_MAX_BYTES,
     parseHandshakeFrame,
     secretProofFrame,
     type DirectChallengeFrame,
@@ -21,10 +26,15 @@ import { verifySignature } from '@ruimte/pulsar/verify-node';
 import { RTCPeerConnection, type RTCDataChannel } from 'werift';
 import { signMessage } from '../auth/keys.ts';
 import { bestEffort } from '../best-effort.ts';
-import { AUTHENTICATED_FRAME_CHARS, directChannel, fromWerift, UNAUTHENTICATED_FRAME_CHARS, type DirectChannel } from './data-channel.ts';
+import { AUTHENTICATED_FRAME_CHARS, directChannel, fromWerift, UNAUTHENTICATED_FRAME_CHARS, type DirectChannel, type RawDataChannel } from './data-channel.ts';
 
 // How long a close waits for the channel's stream reset to be answered before the peer goes anyway.
 const CLOSE_GRACE_MS = 2_000;
+
+// The largest binary reply a direct client reads: one piece and room for its header.
+const DIRECT_BINARY_FRAME_MAX_BYTES = Math.max(BYTES_REPLY_MAX_BYTES, PEER_PIECE_REPLY_MAX_BYTES);
+
+export type PeerPieceAnswer = { kind: 'binary'; size: number; offset: number; bytes: Uint8Array<ArrayBuffer> } | { kind: 'json'; result: unknown };
 
 export type DirectCredential =
     | { kind: 'key'; publicKey: string; privateKey: string; daemonId: string; daemonPublicKey: string }
@@ -51,6 +61,7 @@ interface DirectClientOptions {
 interface Pending {
     resolve(value: unknown): void;
     reject(reason: Error): void;
+    peerPiece?: true;
 }
 
 /*
@@ -65,8 +76,10 @@ export class DirectClient {
     private readonly peer: RTCPeerConnection;
     private readonly pending = new Map<string, Pending>();
     private readonly frameListeners = new Set<(frame: string) => void>();
+    private readonly binaryAssembler = new BinaryFrameAssembler();
     private channel: DirectChannel | null = null;
     private raw: RTCDataChannel | null = null;
+    private authenticated = false;
     private closing = false;
     private offerSdp: string | null = null;
     private answered: (sdp: string) => void = () => undefined;
@@ -98,7 +111,7 @@ export class DirectClient {
     async open(): Promise<{ ticket: string | null }> {
         const started = Date.now();
         const raw = this.peer.createDataChannel(DIRECT_CHANNEL_LABEL, { ordered: true });
-        const channel = directChannel(fromWerift(raw));
+        const channel = directChannel(interceptBinary(fromWerift(raw), (piece) => this.receiveBinaryPiece(piece)));
         this.raw = raw;
         this.channel = channel;
         const answer = new Promise<string>((resolve, reject) => {
@@ -133,6 +146,7 @@ export class DirectClient {
         this.timings.channelOpenMs = Date.now() - started;
         const verdict = await withTimeout(handshake, timeoutMs, 'The handshake did not finish');
         this.timings.authenticatedMs = Date.now() - started;
+        this.authenticated = true;
         channel.receiveWith((frame) => this.receive(frame), AUTHENTICATED_FRAME_CHARS);
         if (this.options.ping) {
             this.liveness = new ChannelLiveness({
@@ -188,6 +202,21 @@ export class DirectClient {
             this.pending.delete(id);
             return Promise.reject(new Error('The channel is not open'));
         }
+        return reply;
+    }
+
+    /* Asks for a peer piece in binary; resolves with the binary frame or the JSON fallback from an older peer. */
+    requestPiece(type: 'peer.bundleRead' | 'peer.artifactRead', payload: Record<string, unknown>): Promise<PeerPieceAnswer> {
+        const id = `d${this.nextId++}`;
+        const reply = new Promise<PeerPieceAnswer>((resolve, reject) => {
+            this.pending.set(id, { resolve: (value) => resolve(value as PeerPieceAnswer), reject, peerPiece: true });
+        });
+
+        if (this.send(JSON.stringify({ id, type, payload: { ...payload, binary: true } })) === 0) {
+            this.pending.delete(id);
+            return Promise.reject(new Error('The channel is not open'));
+        }
+
         return reply;
     }
 
@@ -266,11 +295,83 @@ export class DirectClient {
         }
         this.pending.delete(frame.id);
         if (frame.ok) {
-            entry.resolve(frame.result);
+            entry.resolve(entry.peerPiece ? ({ kind: 'json', result: frame.result } satisfies PeerPieceAnswer) : frame.result);
         } else {
             entry.reject(new CodedError(frame.error?.code ?? 'internal', frame.error?.message ?? 'The machine gave no reason'));
         }
     }
+
+    private receiveBinaryPiece(piece: Uint8Array): void {
+        if (!this.authenticated) {
+            this.close();
+            return;
+        }
+
+        this.liveness?.heard();
+        const result = this.binaryAssembler.push(piece, DIRECT_BINARY_FRAME_MAX_BYTES);
+
+        if (result.kind === 'invalid') {
+            this.close();
+            return;
+        }
+
+        if (result.kind === 'frame') {
+            this.receiveBinary(result.frame);
+        }
+    }
+
+    private receiveBinary(frame: Uint8Array): void {
+        const reply = decodePeerPieceReply(frame);
+
+        if (reply === null) {
+            this.close();
+            return;
+        }
+
+        const entry = this.pending.get(reply.id);
+
+        if (!entry?.peerPiece) {
+            return;
+        }
+
+        this.pending.delete(reply.id);
+        entry.resolve({ kind: 'binary', size: reply.result.size, offset: reply.result.offset, bytes: reply.bytes } satisfies PeerPieceAnswer);
+    }
+}
+
+/* Routes incoming binary piece frames (`0x01`/`0x02`) to `onBinaryPiece` without altering `directChannel`'s text/deflate path. */
+function interceptBinary(base: RawDataChannel, onBinaryPiece: (piece: Uint8Array) => void): RawDataChannel {
+    return {
+        get label() {
+            return base.label;
+        },
+        get readyState() {
+            return base.readyState;
+        },
+        get bufferedAmount() {
+            return base.bufferedAmount;
+        },
+        get bufferedAmountLowThreshold() {
+            return base.bufferedAmountLowThreshold;
+        },
+        set bufferedAmountLowThreshold(value: number) {
+            base.bufferedAmountLowThreshold = value;
+        },
+        send: (data) => base.send(data),
+        close: () => base.close(),
+        onMessage: (listener) => {
+            base.onMessage((data) => {
+                if (typeof data !== 'string' && isBinaryPiece(data)) {
+                    onBinaryPiece(data);
+                    return;
+                }
+
+                listener(data);
+            });
+        },
+        onState: (listener) => base.onState(listener),
+        onBufferedAmountLow: (listener) => base.onBufferedAmountLow(listener)
+    };
 }
 
 /* The answer to a challenge, or null when the machine that sent it is not the one this credential pinned. */

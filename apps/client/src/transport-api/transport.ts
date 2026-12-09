@@ -1,4 +1,14 @@
-import type { BytesReadPayload, EventType, LiveFrameEvent, LiveFrameHeader, ReadEventMap, ReadRequestMap, RequestType } from '@ruimte/contracts';
+import type {
+    BytesReadPayload,
+    EventType,
+    GitBundlePutHeader,
+    GitBundlePutResult,
+    LiveFrameEvent,
+    LiveFrameHeader,
+    ReadEventMap,
+    ReadRequestMap,
+    RequestType
+} from '@ruimte/contracts';
 import type { BytesPiece } from './piece';
 
 export type TransportStatus = 'connecting' | 'open' | 'closed';
@@ -31,6 +41,8 @@ export interface Transport {
     request<T extends RequestType>(type: T, payload: ReadRequestMap[T]['payload']): Promise<ReadRequestMap[T]['result']>;
     /* `bytes.read` answered as a binary reply, by a transport that reads those; see `readPiece`. */
     readBytes?(payload: BytesReadPayload): Promise<BytesPiece>;
+    /* `git.bundlePut` sent as a binary request when the link and daemon both support it, else base64 JSON. */
+    putBundle?(payload: GitBundlePutHeader, bytes: Uint8Array): Promise<GitBundlePutResult>;
     on<E extends EventType>(event: E, handler: (payload: ReadEventMap[E]) => void): () => void;
     /* The frames of a stream opened with `binary`, by a transport that reads those; without it a client asks for JSON. */
     onLiveFrame?<E extends LiveFrameEvent>(event: E, handler: LiveFrameHandler<E>): () => void;

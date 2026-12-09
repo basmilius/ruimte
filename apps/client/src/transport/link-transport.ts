@@ -4,12 +4,15 @@ import {
     REQUEST_SCHEMAS,
     decodeBytesReply,
     decodeLiveFrame,
+    encodeBundlePutRequest,
     isEventType,
     parseServerFrame,
     readFromMachine,
     type BytesReadPayload,
     type EventMap,
     type EventType,
+    type GitBundlePutHeader,
+    type GitBundlePutResult,
     type LiveFrameEvent,
     type RequestMap,
     REQUEST_TIMEOUT_MS,
@@ -17,6 +20,7 @@ import {
     type WireDegradation
 } from '@ruimte/contracts';
 import i18next from 'i18next';
+import { base64Of } from '@/base64';
 import type { Degraded, LinkProblem, UnreadFrame } from '@/telemetry/events';
 import type { LinkMeter, ReconnectReason } from '@/telemetry/metrics';
 import type { BytesPiece } from '../transport-api/piece';
@@ -84,6 +88,8 @@ export type SocketAddress = string | (() => Promise<string>);
 /* One connection to a daemon, whatever carries it: a WebSocket, or a DataChannel with the handshake run on it. */
 export interface Link {
     send(data: string): void;
+    /* Sends a binary request frame on links that support inbound binary frames on the daemon (WebSocket). */
+    sendBinary?(data: Uint8Array<ArrayBuffer>): void;
     /* Ends the link; its `close` event still fires, once. */
     close(): void;
 }
@@ -139,6 +145,8 @@ export class LinkTransport implements PooledTransport {
     private link: Link | null = null;
     // Which link the events belong to; a link that was replaced may still report, and nobody listens to it.
     private linkToken: object | null = null;
+    // True once the current open link's `endpoint.info` advertised binary request support.
+    private binaryRequests = false;
     private currentConnection: ConnectionState = { status: 'connecting', attempts: 0, retryAt: null, failure: null };
     private readonly statusHandlers = new Set<(status: TransportStatus) => void>();
     private readonly eventHandlers = new Map<EventType, Set<(payload: never) => void>>();
@@ -216,6 +224,7 @@ export class LinkTransport implements PooledTransport {
         // Let go of the link before closing it, so the next attempt never waits on a close event the old link may not send.
         this.link = null;
         this.linkToken = null;
+        this.binaryRequests = false;
         if (link) {
             link.close();
             this.log.info('Reconnecting to the machine');
@@ -246,6 +255,18 @@ export class LinkTransport implements PooledTransport {
 
     readBytes(payload: BytesReadPayload): Promise<BytesPiece> {
         return this.ask('bytes.read', { ...payload, binary: true }, true);
+    }
+
+    putBundle(payload: GitBundlePutHeader, bytes: Uint8Array): Promise<GitBundlePutResult> {
+        if (this.status !== 'open' || !this.link) {
+            return Promise.reject(new TransportError('not-connected', i18next.t('machines:connection.notConnected')));
+        }
+
+        if (!this.binaryRequests || !this.link.sendBinary) {
+            return this.request('git.bundlePut', { ...payload, data: base64Of(bytes) });
+        }
+
+        return this.askWithFrame('git.bundlePut', false, (id) => encodeBundlePutRequest(id, 'git.bundlePut', payload, bytes));
     }
 
     dispose(): void {
@@ -351,9 +372,10 @@ export class LinkTransport implements PooledTransport {
         };
         const gate = protocolGate({
             send: (data) => link?.send(data),
-            open: (features) => {
+            open: (features, binaryRequests) => {
                 stopGateTimer();
                 if (this.linkToken === token) {
+                    this.binaryRequests = binaryRequests;
                     this.stopDropTimer();
                     this.meter.connected({ relayed, signaled }, 'ok', this.now() - this.attemptStartedAt);
                     this.setConnection({ status: 'open', attempts: 0, retryAt: null, failure: null, relayed, signaled, features });
@@ -410,6 +432,7 @@ export class LinkTransport implements PooledTransport {
                 }
                 this.linkToken = null;
                 this.link = null;
+                this.binaryRequests = false;
                 // The code tells a machine that closed a socket with a full queue (Bun's backpressure limit) from a network that dropped it.
                 const closeCode = code === undefined ? '' : ` (code ${code})`;
                 if (failure === null) {
@@ -464,6 +487,10 @@ export class LinkTransport implements PooledTransport {
     }
 
     private ask<R>(type: RequestType, payload: unknown, bytes: boolean): Promise<R> {
+        return this.askWithFrame(type, bytes, (id) => JSON.stringify({ id, type, payload }));
+    }
+
+    private askWithFrame<R>(type: RequestType, bytes: boolean, build: (id: string) => string | Uint8Array<ArrayBuffer>): Promise<R> {
         if (this.status !== 'open' || !this.link) {
             return Promise.reject(new TransportError('not-connected', i18next.t('machines:connection.notConnected')));
         }
@@ -498,7 +525,14 @@ export class LinkTransport implements PooledTransport {
             }
             this.pending.set(id, entry);
         });
-        this.link.send(JSON.stringify({ id, type, payload }));
+        const frame = build(id);
+
+        if (typeof frame === 'string') {
+            this.link.send(frame);
+        } else {
+            this.link.sendBinary!(frame);
+        }
+
         return promise;
     }
 

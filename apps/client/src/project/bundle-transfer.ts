@@ -4,7 +4,7 @@ import { readPiece } from '@/transport-api/piece';
 import type { Transport } from '@/transport-api/transport';
 
 export type BundleSource = Pick<Transport, 'request' | 'readBytes'>;
-export type BundleTarget = Pick<Transport, 'request'>;
+export type BundleTarget = Pick<Transport, 'request' | 'putBundle'>;
 
 /*
  * Reads a bundle one piece at a time from the machine that wrote it and hands each piece to the
@@ -17,7 +17,9 @@ export async function moveBundle(from: BundleSource, to: BundleTarget, bundleId:
         if (piece.size !== size || piece.bytes.byteLength === 0) {
             throw new Error('The transfer changed while it was being sent. Try again.');
         }
-        const { received } = await to.request('git.bundlePut', { bundleId, offset, data: base64Of(piece.bytes), total: size });
+        const { received } = to.putBundle
+            ? await to.putBundle({ bundleId, offset, total: size }, piece.bytes)
+            : await to.request('git.bundlePut', { bundleId, offset, data: base64Of(piece.bytes), total: size });
         offset += piece.bytes.byteLength;
         if (received !== offset) {
             throw new Error('The other machine lost part of the transfer. Try again.');

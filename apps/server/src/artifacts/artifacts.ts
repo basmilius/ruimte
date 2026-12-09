@@ -469,11 +469,11 @@ export class Artifacts {
         return this.get(artifactId);
     }
 
-    /* A piece of a file of an artifact of one project, as base64, with the size of the whole file. */
-    async readPiece(
+    /* A piece of a file of an artifact of one project, as raw bytes, with the size of the whole file. */
+    async readPieceBytes(
         projectId: string,
         query: { artifactId: string; versionId: string; file: number; offset: number; length: number }
-    ): Promise<{ size: number; offset: number; data: string }> {
+    ): Promise<{ size: number; offset: number; bytes: Uint8Array }> {
         const found = this.store.get(query.artifactId);
         const file =
             found?.artifact.projectId === projectId ? found.versions.find((version) => version.versionId === query.versionId)?.files[query.file] : undefined;
@@ -490,7 +490,16 @@ export class Artifacts {
             query.offset,
             Math.min(query.length, PEER_ARTIFACT_PIECE_BYTES)
         );
-        return { size: file.size, offset: query.offset, data: Buffer.from(bytes ?? new Uint8Array()).toString('base64') };
+        return { size: file.size, offset: query.offset, bytes: bytes ?? new Uint8Array() };
+    }
+
+    /* A piece of a file of an artifact of one project, as base64, with the size of the whole file. */
+    async readPiece(
+        projectId: string,
+        query: { artifactId: string; versionId: string; file: number; offset: number; length: number }
+    ): Promise<{ size: number; offset: number; data: string }> {
+        const { bytes, ...header } = await this.readPieceBytes(projectId, query);
+        return { ...header, data: Buffer.from(bytes).toString('base64') };
     }
 
     cleanupPreview(): ArtifactCleanupProposal[] {

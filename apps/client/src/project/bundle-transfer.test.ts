@@ -96,6 +96,26 @@ describe('moveBundle', () => {
         const forgetful: BundleTarget = { request: async () => ({ received: 0 }) as never };
         await expect(moveBundle(source([]), forgetful, 'bundle-one', BUNDLE.length)).rejects.toThrow('lost');
     });
+
+    test('uses putBundle when the target transport supports binary uploads', async () => {
+        const log: string[] = [];
+        const received: Uint8Array[] = [];
+        const binaryTarget: BundleTarget = {
+            request: async () => {
+                throw new Error('should not fall back to JSON git.bundlePut');
+            },
+            putBundle: async (payload, bytes) => {
+                log.push(`putBundle ${payload.offset}+${bytes.byteLength}`);
+                received.push(bytes);
+                return { received: payload.offset + bytes.byteLength };
+            }
+        };
+
+        await moveBundle(source(log), binaryTarget, 'bundle-one', BUNDLE.length);
+
+        expect(Buffer.concat(received)).toEqual(Buffer.from(BUNDLE));
+        expect(log.filter((entry) => entry.startsWith('putBundle '))).toHaveLength(3);
+    });
 });
 
 describe('handOff', () => {

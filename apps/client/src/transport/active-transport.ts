@@ -1,5 +1,15 @@
-import type { BytesReadPayload, ReadEventMap, EventType, LiveFrameEvent, ReadRequestMap, RequestType } from '@ruimte/contracts';
+import type {
+    BytesReadPayload,
+    EventType,
+    GitBundlePutHeader,
+    GitBundlePutResult,
+    LiveFrameEvent,
+    ReadEventMap,
+    ReadRequestMap,
+    RequestType
+} from '@ruimte/contracts';
 import i18next from 'i18next';
+import { base64Of } from '@/base64';
 import { readPiece, type BytesPiece } from '../transport-api/piece';
 import { TransportError, type ConnectionState, type LiveFrameHandler, type Transport, type TransportStatus } from '../transport-api/transport';
 
@@ -102,6 +112,14 @@ export class ActiveTransport implements Transport {
             return notConnected();
         }
         return readPiece(this.bound, payload);
+    }
+
+    putBundle(payload: GitBundlePutHeader, bytes: Uint8Array): Promise<GitBundlePutResult> {
+        if (!this.bound) {
+            return notConnected();
+        }
+
+        return this.bound.putBundle ? this.bound.putBundle(payload, bytes) : this.bound.request('git.bundlePut', { ...payload, data: base64Of(bytes) });
     }
 
     on<E extends EventType>(event: E, handler: (payload: ReadEventMap[E]) => void): () => void {

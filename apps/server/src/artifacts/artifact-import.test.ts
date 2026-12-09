@@ -16,7 +16,7 @@ async function storeOn(fs: MemoryArtifactFs, prefix: string): Promise<ArtifactSt
 }
 
 /* Machine B with one artifact in its linked project, and machine A that copies from it over a fake link. */
-async function setup(options: { tamper?: (data: string) => string; unreachable?: boolean } = {}) {
+async function setup(options: { tamper?: (data: string) => string; unreachable?: boolean; binary?: boolean } = {}) {
     const remote = await storeOn(new MemoryArtifactFs(), 'b');
     const save = async (bytes: Uint8Array, requestId: string) => {
         const stagingId = await remote.openStaging();
@@ -53,7 +53,16 @@ async function setup(options: { tamper?: (data: string) => string; unreachable?:
             }
             const piece = await remoteArtifacts.readPiece(asked.projectId, asked);
             return checkedReply<T>(type, { ...piece, data: options.tamper?.(piece.data) ?? piece.data });
-        }
+        },
+        ...(options.binary === true
+            ? {
+                  readPiece: async (_type: 'peer.artifactRead', payload: Record<string, unknown>) => {
+                      const asked = payload as { projectId: string; artifactId: string; versionId: string; file: number; offset: number; length: number };
+                      requests.push({ type: 'peer.artifactRead:binary', length: asked.length });
+                      return await remoteArtifacts.readPieceBytes(asked.projectId, asked);
+                  }
+              }
+            : {})
     };
     const importer = new ArtifactImporter({
         store: local,
@@ -135,5 +144,22 @@ describe('ArtifactImporter', () => {
         const reachable = await setup();
         await expect(reachable.importer.importFrom({ ...payload, versionId: 'ver-gone' })).rejects.toMatchObject({ code: 'not-found' });
         expect(reachable.local.list()).toEqual([]);
+    });
+
+    test('uses binary readPiece when the peer link supports it', async () => {
+        const { save, local, importer, requests } = await setup({ binary: true });
+        const payloadBytes = Uint8Array.from({ length: PEER_ARTIFACT_PIECE_BYTES + 17 }, (_, i) => i % 251);
+        const saved = await save(payloadBytes, 'r-bin');
+        const copied = await importer.importFrom({
+            machineId: 'machine-b',
+            artifactId: saved.artifactId,
+            versionId: saved.versionId,
+            projectId: 'local-project'
+        });
+
+        expect(requests.filter((request) => request.type === 'peer.artifactRead:binary')).toHaveLength(2);
+        expect(requests.filter((request) => request.type === 'peer.artifactRead')).toHaveLength(0);
+        const version = local.get(copied.artifactId)!.versions[0]!;
+        expect(version.files[0]!.size).toBe(payloadBytes.byteLength);
     });
 });

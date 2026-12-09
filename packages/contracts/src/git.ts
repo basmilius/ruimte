@@ -2,7 +2,7 @@ import { EmptySchema } from '@adecore/agent-contracts/protocol';
 import { WorktreeSchema } from '@adecore/agent-contracts/worktree';
 import { z } from 'zod';
 import { AgentKindSchema } from './agent.ts';
-import { BYTES_CHUNK_MAX } from './bytes.ts';
+import { BYTES_CHUNK_MAX, decodeHeadedFrame, encodeHeadedFrame } from './bytes.ts';
 
 // Made under the app data dir when the branch has no worktree yet.
 export const WorktreeAddPayloadSchema = z.object({
@@ -753,6 +753,63 @@ export const GitBundlePutPayloadSchema = z.object({
 });
 
 export const GitBundlePutResultSchema = z.object({ received: z.number().int().nonnegative() });
+export type GitBundlePutResult = z.infer<typeof GitBundlePutResultSchema>;
+
+// First byte of a binary bundle-upload request frame (`git.bundlePut` or `peer.bundlePut`).
+export const BUNDLE_PUT_REQUEST_KIND = 4;
+
+// The largest binary bundle-put request frame a daemon reads: one piece and room for its header.
+export const BUNDLE_PUT_REQUEST_MAX_BYTES = BYTES_CHUNK_MAX + 16 * 1024;
+
+export const GitBundlePutHeaderSchema = GitBundlePutPayloadSchema.omit({ data: true });
+export type GitBundlePutHeader = z.infer<typeof GitBundlePutHeaderSchema>;
+
+export type BundlePutRequestType = 'git.bundlePut' | 'peer.bundlePut';
+
+const BundlePutRequestHeadSchema = z.object({
+    id: z.string().min(1),
+    type: z.enum(['git.bundlePut', 'peer.bundlePut']),
+    payload: GitBundlePutHeaderSchema
+});
+
+export interface BinaryBundlePutRequest {
+    id: string;
+    type: BundlePutRequestType;
+    payload: GitBundlePutHeader;
+    bytes: Uint8Array<ArrayBuffer>;
+}
+
+export function encodeBundlePutRequest(id: string, type: BundlePutRequestType, payload: GitBundlePutHeader, bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+    return encodeHeadedFrame(BUNDLE_PUT_REQUEST_KIND, { id, type, payload }, bytes);
+}
+
+/* A binary bundle-put request read back, or null for a frame that is malformed, oversized or of another kind. */
+export function decodeBundlePutRequest(frame: Uint8Array): BinaryBundlePutRequest | null {
+    if (frame.byteLength > BUNDLE_PUT_REQUEST_MAX_BYTES) {
+        return null;
+    }
+
+    const decoded = decodeHeadedFrame(frame, BUNDLE_PUT_REQUEST_KIND);
+
+    if (decoded === null || decoded.bytes.byteLength > BYTES_CHUNK_MAX) {
+        return null;
+    }
+
+    const head = BundlePutRequestHeadSchema.safeParse(decoded.head);
+
+    if (!head.success) {
+        return null;
+    }
+
+    const { bundleId, offset, total } = head.data.payload;
+
+    return {
+        id: head.data.id,
+        type: head.data.type,
+        payload: { bundleId, offset, ...(total === undefined ? {} : { total }) },
+        bytes: decoded.bytes
+    };
+}
 
 /*
  * Takes a bundle that came in with `git.bundlePut` into a project's repository. `worktree` makes a

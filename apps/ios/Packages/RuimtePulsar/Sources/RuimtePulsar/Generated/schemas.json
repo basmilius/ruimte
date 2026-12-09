@@ -42333,6 +42333,9 @@
       },
       "viewReferences": {
         "type": "boolean"
+      },
+      "binaryRequests": {
+        "type": "boolean"
       }
     },
     "required": [
@@ -42959,6 +42962,9 @@
         }
       },
       "viewReferences": {
+        "type": "boolean"
+      },
+      "binaryRequests": {
         "type": "boolean"
       }
     },
@@ -44320,6 +44326,9 @@
       },
       "viewReferences": {
         "type": "boolean"
+      },
+      "binaryRequests": {
+        "type": "boolean"
       }
     },
     "required": [
@@ -44966,6 +44975,9 @@
       },
       "viewReferences": {
         "type": "boolean"
+      },
+      "binaryRequests": {
+        "type": "boolean"
       }
     },
     "required": [
@@ -45571,6 +45583,9 @@
         }
       },
       "viewReferences": {
+        "type": "boolean"
+      },
+      "binaryRequests": {
         "type": "boolean"
       }
     },
@@ -46315,6 +46330,9 @@
         }
       },
       "viewReferences": {
+        "type": "boolean"
+      },
+      "binaryRequests": {
         "type": "boolean"
       }
     },
@@ -54849,6 +54867,9 @@
         "type": "integer",
         "exclusiveMinimum": 0,
         "maximum": 262144
+      },
+      "binary": {
+        "type": "boolean"
       }
     },
     "required": [
@@ -55039,6 +55060,9 @@
         "type": "integer",
         "exclusiveMinimum": 0,
         "maximum": 262144
+      },
+      "binary": {
+        "type": "boolean"
       }
     },
     "required": [

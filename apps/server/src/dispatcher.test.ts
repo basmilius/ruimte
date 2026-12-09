@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { CodedError } from '@adecore/agents';
-import type { ServerFrame } from '@ruimte/contracts';
+import { BUNDLE_PUT_REQUEST_KIND, encodeBundlePutRequest, type ServerFrame } from '@ruimte/contracts';
 import { Dispatcher } from './dispatcher.ts';
 import type { ClientConnection } from './wire.ts';
 
@@ -179,5 +179,42 @@ describe('Dispatcher and a peer', () => {
         const dispatcher = listed();
         expect(dispatcher.peerTypes()).toEqual(['server.ping']);
         expect(dispatcher.types()).toEqual(['server.hello', 'server.ping']);
+    });
+
+    test('dispatches binary bundle-put requests with the same peer access rules and refuses malformed frames', async () => {
+        const dispatcher = new Dispatcher();
+        const received: Array<{ type: string; bundleId: string; offset: number; bytes: Uint8Array }> = [];
+        dispatcher.register('git.bundlePut', () => ({ received: 0 }));
+        dispatcher.registerBinary('git.bundlePut', (payload, bytes) => {
+            received.push({ type: 'git.bundlePut', bundleId: payload.bundleId, offset: payload.offset, bytes });
+            return { received: payload.offset + bytes.byteLength };
+        });
+        dispatcher.register('peer.bundlePut', () => ({ received: 0 }), { peer: true });
+        dispatcher.registerBinary('peer.bundlePut', (payload, bytes) => {
+            received.push({ type: 'peer.bundlePut', bundleId: payload.bundleId, offset: payload.offset, bytes });
+            return { received: payload.offset + bytes.byteLength };
+        });
+
+        const client = new FakeSocket();
+        await dispatcher.handle(
+            client,
+            encodeBundlePutRequest('b1', 'git.bundlePut', { bundleId: 'bundle-1', offset: 0, total: 3 }, new Uint8Array([1, 2, 3]))
+        );
+        expect(client.last()).toEqual({ id: 'b1', ok: true, result: { received: 3 } });
+
+        const peer = new PeerSocket();
+        await dispatcher.handle(peer, encodeBundlePutRequest('b2', 'git.bundlePut', { bundleId: 'bundle-1', offset: 0 }, new Uint8Array([4])));
+        expect(peer.last()).toMatchObject({ id: 'b2', ok: false, error: { code: 'forbidden' } });
+
+        await dispatcher.handle(peer, encodeBundlePutRequest('b3', 'peer.bundlePut', { bundleId: 'bundle-2', offset: 5 }, new Uint8Array([7, 8])));
+        expect(peer.last()).toEqual({ id: 'b3', ok: true, result: { received: 7 } });
+
+        await dispatcher.handle(client, Uint8Array.of(BUNDLE_PUT_REQUEST_KIND, 0, 0, 0, 99, 123));
+        expect(client.last()).toMatchObject({ id: null, ok: false, error: { code: 'bad-request' } });
+
+        expect(received).toEqual([
+            { type: 'git.bundlePut', bundleId: 'bundle-1', offset: 0, bytes: new Uint8Array([1, 2, 3]) },
+            { type: 'peer.bundlePut', bundleId: 'bundle-2', offset: 5, bytes: new Uint8Array([7, 8]) }
+        ]);
     });
 });

@@ -393,17 +393,23 @@ export class RemoteTasks {
         }
         const { bundles, worktrees } = deps.git();
         for (let offset = 0; offset < bundle.size;) {
-            const piece = await link.request<{ size: number; data: string }>('peer.bundleRead', {
+            const read = {
                 bundleId: bundle.bundleId,
                 offset,
                 length: Math.min(BYTES_CHUNK_MAX, bundle.size - offset)
-            });
-            const bytes = Buffer.from(piece.data, 'base64');
-            if (piece.size !== bundle.size || bytes.byteLength === 0) {
+            };
+            const piece = link.readPiece
+                ? await link.readPiece('peer.bundleRead', read)
+                : await link.request<{ size: number; offset: number; data: string }>('peer.bundleRead', read).then((reply) => ({
+                      size: reply.size,
+                      offset: reply.offset,
+                      bytes: Buffer.from(reply.data, 'base64')
+                  }));
+            if (piece.size !== bundle.size || piece.offset !== offset || piece.bytes.byteLength === 0) {
                 throw new Error('The work changed while it was being sent');
             }
-            await bundles.receive(bundle.bundleId, offset, bytes, bundle.size);
-            offset += bytes.byteLength;
+            await bundles.receive(bundle.bundleId, offset, piece.bytes, bundle.size);
+            offset += piece.bytes.byteLength;
         }
         // Work of a machine this one no longer shares an account with is never taken into a repository.
         if (this.leaves !== era) {
