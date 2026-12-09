@@ -5,8 +5,8 @@
  */
 export const START_SCREEN_MODULES: readonly string[] = [
     'App.tsx',
+    'action-port/chat-opening.ts',
     'action-port/client-action-loader.ts',
-    'action-port/opening-mode.ts',
     'action-port/perform.ts',
     'action-port/person-actions.ts',
     'agents/dialogs.ts',
