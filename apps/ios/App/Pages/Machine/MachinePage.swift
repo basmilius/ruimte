@@ -84,7 +84,7 @@ struct MachinePage: View {
             case .projects: MachineProjectsPage(session: session, list: projects)
             case .files: MachineFilesPage(client: session.rpc, path: "~").environment(\.filesTrail, filesTrail)
             case .devices: MachineDevicesPage(session: session, devices: devices, projects: projects)
-            case .processes: ProcessesPage(client: session.rpc)
+            case .processes: ProcessesPage(client: session.rpc, machineName: name)
             case .usage: MachineUsagePage(client: session.rpc, machineName: name, machines: usageMachines)
             case .agents: MachineAgentsPage(session: session)
             case .account(let kind, let id):

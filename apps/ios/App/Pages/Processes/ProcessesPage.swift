@@ -10,15 +10,25 @@ import SwiftUI
 struct ProcessesPage: View {
     /// Node titles by id, for the project this page was opened from; a machine's own page knows none.
     let titles: [String: String]
+    /// The machine, under the title.
+    var machineName: String?
+    /// Opens the view a node's process runs in; nil where the page knows no project's views.
+    var openView: ((String) -> Void)?
     @State private var model: ProcessesModel
     @State private var projectNames: [String: String] = [:]
     @State private var forcing: ProcessTarget?
     @State private var order = [KeyPathComparator(\ProcessTableRow.cpu, order: .reverse)]
     @State private var picked = Set<String>()
+    @State private var folded = Set<String>()
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    init(client: any MachineRequesting, titles: [String: String] = [:]) {
+    init(
+        client: any MachineRequesting, titles: [String: String] = [:], machineName: String? = nil,
+        openView: ((String) -> Void)? = nil
+    ) {
         self.titles = titles
+        self.machineName = machineName
+        self.openView = openView
         _model = State(initialValue: ProcessesModel(client: client))
     }
 
@@ -27,6 +37,7 @@ struct ProcessesPage: View {
             if wide { table } else { form }
         }
         .navigationTitle("Processes")
+        .modifier(PhoneSubtitle(text: machineName))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { model.start() }
         .onDisappear { model.stop() }
@@ -154,7 +165,7 @@ struct ProcessesPage: View {
         } else if !model.connected {
             ContentUnavailableView(String(localized: "The machine is not answering"), lucideIcon: "activity")
         } else if let sample = model.sample {
-            charts(sample)
+            bars(sample)
             list(sample)
         } else {
             MobileLoadingRow(String(localized: "Measuring processes")).frame(maxWidth: .infinity).padding()
@@ -190,35 +201,32 @@ struct ProcessesPage: View {
         }
     }
 
-    @ViewBuilder private func charts(_ sample: ProcessSample) -> some View {
-        let series = series
+    /// CPU, memory and disk of the machine as bars, each with the part Ruimte takes of it.
+    @ViewBuilder private func bars(_ sample: ProcessSample) -> some View {
         let machine = sample.machine
+        let point = sample.fine ?? sample.coarse
+        let disk = (machine.diskRead ?? 0) + (machine.diskWrite ?? 0)
+        let ruimteDisk = point?.diskRuimte ?? sample.groups.reduce(0) { $0 + ($1.diskRead ?? 0) + ($1.diskWrite ?? 0) }
         Section {
-            chartPair(sample, series: series)
-            HStack(spacing: 6) {
-                RoundedRectangle(cornerRadius: 2).fill(MobileStyle.muted).frame(width: 8, height: 8)
-                Text("Machine")
-                RoundedRectangle(cornerRadius: 2).fill(MobileStyle.accent).frame(width: 8, height: 8)
-                    .padding(.leading, 8)
-                Text("Ruimte")
-                Spacer()
-                Text(series.fine ? "Last 10 minutes" : "Last 24 hours")
-            }
-            .font(.caption2).foregroundStyle(MobileStyle.muted)
-            .padding(.horizontal, 4)
-            .accessibilityElement(children: .combine)
-            Text(diskLine(machine)).font(.caption2).foregroundStyle(MobileStyle.muted).padding(.horizontal, 4)
+            ProcessBar(
+                label: String(localized: "CPU"), value: ProcessesText.percent(machine.cpu),
+                share: ProcessesText.percent(point?.cpuRuimte), whole: (machine.cpu ?? 0) / 100,
+                part: (point?.cpuRuimte ?? 0) / 100)
+            ProcessBar(
+                label: String(localized: "Memory"),
+                value: String(
+                    localized:
+                        "\(ProcessesText.bytes(machine.memoryUsed)) of \(ProcessesText.bytes(machine.memoryTotal))"),
+                share: ProcessesText.bytes(point?.memoryRuimte),
+                whole: (machine.memoryUsed ?? 0) / max(machine.memoryTotal, 1),
+                part: (point?.memoryRuimte ?? 0) / max(machine.memoryTotal, 1))
+            ProcessBar(
+                label: String(localized: "Disk"),
+                value: machine.diskFree.map {
+                    String(localized: "\(ProcessesText.rate(disk)) · \(ProcessesText.bytes($0)) free")
+                } ?? ProcessesText.rate(disk),
+                share: ProcessesText.rate(ruimteDisk), whole: disk > 0 ? 1 : 0, part: disk > 0 ? ruimteDisk / disk : 0)
         }
-    }
-
-    /// Disk is the total for the processes Ruimte can read, so it is a line under the two charts and not one of them.
-    private func diskLine(_ machine: ProcessMachine) -> String {
-        let read = ProcessesText.rate(machine.diskRead)
-        let write = ProcessesText.rate(machine.diskWrite)
-        guard let free = machine.diskFree else {
-            return String(localized: "Disk reads \(read) and writes \(write).")
-        }
-        return String(localized: "Disk reads \(read) and writes \(write), \(ProcessesText.bytes(free)) free.")
     }
 
     @ViewBuilder private func list(_ sample: ProcessSample) -> some View {
@@ -233,35 +241,41 @@ struct ProcessesPage: View {
         // Headings are rows and not the sections' headers: a plain list pins its headers under the bar.
         ForEach(sections) { section in
             Section {
-                sectionHeading(section, first: section.id == sections.first?.id)
-                ForEach(section.groups) { group in
-                    groupRow(group, alerting: !(placed[group.id] ?? []).isEmpty)
-                    ForEach(placed[group.id] ?? []) { alert in alertRow(alert, now: sample.at) }
-                    if model.isOpen(group) {
-                        ForEach(group.processes) { process in processRow(process) }
+                sectionHeading(section)
+                if !folded.contains(section.id) {
+                    ForEach(section.groups) { group in
+                        groupRow(group, alerting: !(placed[group.id] ?? []).isEmpty)
+                        ForEach(placed[group.id] ?? []) { alert in alertRow(alert, now: sample.at) }
+                        if model.isOpen(group) {
+                            ForEach(group.processes) { process in processRow(process, in: group) }
+                        }
                     }
                 }
             }
         }
     }
 
-    private func sectionHeading(_ section: ProcessSection, first: Bool) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: MobileSpacing.small) {
-            Label(section.title, lucideIcon: section.id.isEmpty ? "server" : "folder")
-                .font(.subheadline.weight(.semibold)).foregroundStyle(MobileStyle.text)
-                .accessibilityAddTraits(.isHeader)
-            Spacer()
-            if first {
-                Group {
-                    Text("CPU").frame(width: 44, alignment: .trailing)
-                    Text("Memory").frame(width: 60, alignment: .trailing)
-                }
-                .font(.caption).foregroundStyle(MobileStyle.muted)
-                Color.clear.frame(width: 11, height: 1)
+    /// A project, or the machine's own tasks, which folds its nodes away, with what they take together.
+    private func sectionHeading(_ section: ProcessSection) -> some View {
+        let open = !folded.contains(section.id)
+        let cpu = section.groups.reduce(0) { $0 + ($1.cpu ?? 0) }
+        let memory = section.groups.reduce(0) { $0 + ($1.memory ?? 0) }
+        return Button {
+            if open { folded.insert(section.id) } else { folded.remove(section.id) }
+        } label: {
+            HStack(spacing: 9) {
+                Image(lucide: open ? "chevron-down" : "chevron-right", size: 13).foregroundStyle(MobileStyle.faint)
+                    .frame(width: 14)
+                Image(lucide: section.id.isEmpty ? "server" : "folder", size: 16).foregroundStyle(MobileStyle.muted)
+                Text(section.title).font(.callout).lineLimit(1).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                numbers(cpu: cpu, memory: memory)
             }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
-        .padding(.top, MobileSpacing.large)
-        .padding(.bottom, MobileSpacing.xSmall)
+        .buttonStyle(.plain)
+        .accessibilityValue(open ? "Expanded" : "Collapsed")
     }
 
     private func groupRow(_ group: ProcessGroup, alerting: Bool) -> some View {
@@ -271,8 +285,10 @@ struct ProcessesPage: View {
             model.toggle(group)
         } label: {
             HStack(spacing: 9) {
+                Image(lucide: open ? "chevron-down" : "chevron-right", size: 13).foregroundStyle(MobileStyle.faint)
+                    .frame(width: 14)
                 HStack(alignment: .firstTextBaseline, spacing: 9) {
-                    Image(lucide: Self.icon(group.kind), size: 14).foregroundStyle(MobileStyle.muted).frame(width: 18)
+                    Image(lucide: Self.icon(group.kind), size: 15).foregroundStyle(MobileStyle.muted).frame(width: 18)
                         .centeredOnFirstLine(of: .body)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {
@@ -294,85 +310,87 @@ struct ProcessesPage: View {
                 }
                 Spacer(minLength: 8)
                 numbers(cpu: group.cpu, memory: group.memory)
-                Image(lucide: "chevron-right", size: 11).foregroundStyle(MobileStyle.faint)
-                    .rotationEffect(.degrees(open ? 90 : 0))
             }
             .font(.callout)
-            .frame(minHeight: 36)
+            .padding(.leading, 20)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityValue(open ? "Expanded" : "Collapsed")
         .contextMenu {
-            if let root = group.signalableRoot { signalMenu(ProcessTarget(root)) }
+            if let root = group.signalableRoot { signalMenu(ProcessTarget(root), nodeID: group.nodeId) }
         }
     }
 
-    private func processRow(_ process: ProcessRow) -> some View {
+    private func processRow(_ process: ProcessRow, in group: ProcessGroup) -> some View {
         let highlighted = model.highlight?.pid == Int(process.pid) && model.highlight?.startTime == process.startTime
-        return HStack(spacing: 6) {
+        return HStack(spacing: 9) {
+            Image(lucide: "cpu", size: 15).foregroundStyle(MobileStyle.muted).frame(width: 18)
             Text(process.name).foregroundStyle(process.readable ? MobileStyle.text : MobileStyle.faint)
                 .lineLimit(1)
-            Text(String(process.pid)).font(.caption2).foregroundStyle(MobileStyle.faint).monospacedDigit()
             if let family = process.family {
-                Text(family).font(.caption2).foregroundStyle(MobileStyle.faint)
+                Text(family).font(.caption).foregroundStyle(MobileStyle.faint)
             }
             Spacer(minLength: 8)
             numbers(cpu: process.cpu, memory: process.memory)
-            Color.clear.frame(width: 11, height: 1)
         }
-        .font(.caption)
-        .padding(.leading, 27 + CGFloat(process.depth) * 12)
-        .padding(.vertical, 2)
+        .font(.callout)
+        .padding(.leading, 63 + CGFloat(process.depth) * 12)
+        .frame(minHeight: 44)
         .listRowBackground(highlighted ? MobileStyle.active : Color.clear)
+        .accessibilityHint(Text(verbatim: "PID \(process.pid)"))
         .contextMenu {
-            if process.signalable { signalMenu(ProcessTarget(process)) }
+            if process.signalable { signalMenu(ProcessTarget(process), nodeID: group.nodeId) }
         }
     }
 
-    @ViewBuilder private func signalMenu(_ target: ProcessTarget) -> some View {
+    /// A long press on a process or a node's group: the three signals, and the view the node runs in.
+    @ViewBuilder private func signalMenu(_ target: ProcessTarget, nodeID: String? = nil) -> some View {
         Section("\(target.name) (\(target.pid))") {
-            Button(String(localized: "Interrupt"), lucideIcon: "pause") {
+            Button(String(localized: "Interrupt"), lucideIcon: "octagon-pause") {
                 Task { await model.signal(target, .interrupt) }
             }
             Button(String(localized: "Terminate"), lucideIcon: "circle-stop") {
                 Task { await model.signal(target, .terminate) }
             }
-            Button(String(localized: "Force quit…"), lucideIcon: "octagon-x", role: .destructive) { forcing = target }
+            Button(String(localized: "Force quit…"), lucideIcon: "skull", role: .destructive) { forcing = target }
+        }
+        if let openView, let nodeID, titles[nodeID] != nil {
+            Divider()
+            Button(String(localized: "Show in its view"), lucideIcon: "square-terminal") { openView(nodeID) }
         }
     }
 
+    /// A warning as the design's amber card: what is wrong, and the buttons that fit it.
     private func alertRow(_ alert: ProcessAlert, now: Double) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 8) {
-                Image(lucide: "triangle-alert", size: 14).foregroundStyle(MobileStyle.statusNeedsYou)
-                Text(ProcessesText.alert(alert, now: now)).font(.footnote)
-                Spacer(minLength: 4)
-                Button(String(localized: "Dismiss"), lucideIcon: "x") { Task { await model.dismiss(alert) } }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.mobileIcon)
-            }
-            HStack(spacing: 6) {
-                ForEach(ProcessesText.actions(alert), id: \.rawValue) { action in
-                    Button(action.label) { Task { await model.act(alert, action) } }
-                        .buttonStyle(.mobileCapsuleSmall)
+        HStack(alignment: .top, spacing: MobileSpacing.medium) {
+            LucideIcon(name: "triangle-alert", size: 18).foregroundStyle(MobileStyle.statusNeedsYou).padding(.top, 2)
+            VStack(alignment: .leading, spacing: MobileSpacing.small) {
+                Text(ProcessesText.alert(alert, now: now)).font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(ProcessesText.actions(alert), id: \.rawValue) { action in
+                            Button(action.label) { Task { await model.act(alert, action) } }
+                        }
+                        Button(String(localized: "Dismiss")) { Task { await model.dismiss(alert) } }
+                    }
+                    .buttonStyle(.mobileCapsuleSmall)
                 }
             }
-            .padding(.leading, 22)
         }
-        .padding(.vertical, MobileSpacing.small)
+        .padding(14)
+        .background(MobileStyle.statusNeedsYou.opacity(0.14), in: RoundedRectangle(cornerRadius: 14))
+        .padding(.vertical, MobileSpacing.xSmall)
     }
 
+    /// CPU and memory as one value, amber once the CPU runs hot.
     private func numbers(cpu: Double?, memory: Double?) -> some View {
-        HStack(spacing: 0) {
-            Text(ProcessesText.percent(cpu)).frame(width: 44, alignment: .trailing)
-                .foregroundStyle((cpu ?? 0) >= 80 ? MobileStyle.statusNeedsYou : MobileStyle.text)
-            Text(ProcessesText.bytes(memory)).frame(width: 60, alignment: .trailing)
-                .foregroundStyle(MobileStyle.muted)
-        }
-        .font(.caption).monospacedDigit().lineLimit(1)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("CPU \(ProcessesText.percent(cpu)), memory \(ProcessesText.bytes(memory))")
+        Text(verbatim: "\(ProcessesText.percent(cpu)) · \(ProcessesText.bytes(memory))")
+            .font(.subheadline).monospacedDigit().lineLimit(1)
+            .foregroundStyle((cpu ?? 0) >= 50 ? MobileStyle.statusNeedsYou : MobileStyle.muted)
+            .accessibilityLabel("CPU \(ProcessesText.percent(cpu)), memory \(ProcessesText.bytes(memory))")
     }
 
     private static func icon(_ kind: ProcessGroupKind) -> String {
@@ -394,6 +412,38 @@ struct ProcessesPage: View {
         projectNames = Dictionary(
             result.projects.map { ($0.projectId, $0.name) },
             uniquingKeysWith: { first, _ in first })
+    }
+}
+
+/// One of the machine's measures as a bar: what the machine uses in grey, the part of it Ruimte takes in white.
+private struct ProcessBar: View {
+    let label: String
+    let value: String
+    let share: String
+    /// What the machine uses, from 0 to 1.
+    let whole: Double
+    /// What Ruimte takes, from 0 to 1 of the same scale.
+    let part: Double
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(label).font(.callout)
+                Spacer()
+                Text(verbatim: value).font(.subheadline).foregroundStyle(MobileStyle.muted).monospacedDigit()
+            }
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(MobileStyle.border)
+                    Capsule().fill(MobileStyle.muted).frame(width: proxy.size.width * min(1, max(0, whole)))
+                    Capsule().fill(MobileStyle.text).frame(width: proxy.size.width * min(1, max(0, part)))
+                }
+            }
+            .frame(height: 6)
+            Text("of which Ruimte \(share)").font(.footnote).foregroundStyle(MobileStyle.muted).monospacedDigit()
+        }
+        .padding(.vertical, MobileSpacing.xSmall)
+        .accessibilityElement(children: .combine)
     }
 }
 

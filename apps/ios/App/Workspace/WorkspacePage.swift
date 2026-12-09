@@ -235,12 +235,20 @@ struct WorkspacePage: View {
         )
         .modifier(
             ProjectTool(pushed: !isSidebar, isPresented: $showProcesses) {
-                ProcessesPage(client: workspace.client, titles: workspace.nodeTitles)
+                ProcessesPage(
+                    client: workspace.client, titles: workspace.nodeTitles, machineName: workspace.session.machine.name
+                ) { id in
+                    showProcesses = false
+                    openView(id)
+                }
             }
         )
         .modifier(
             ProjectTool(pushed: true, isPresented: phoneSheet($navigation.showingGit)) {
-                GitPage(client: workspace.client, folder: workspace.folder, workspace: workspace)
+                GitPage(client: workspace.client, folder: workspace.folder, workspace: workspace) { id in
+                    navigation.showingGit = false
+                    openView(id)
+                }
             }
         )
         .modifier(
