@@ -1,5 +1,6 @@
 import { messageOf } from '@adecore/ui';
 import {
+    BYTES_CHUNK_MAX,
     EVENT_SCHEMAS,
     REQUEST_SCHEMAS,
     decodeBytesReply,
@@ -245,7 +246,10 @@ export class LinkTransport implements PooledTransport {
     }
 
     readBytes(payload: BytesReadPayload): Promise<BytesPiece> {
-        return this.ask('bytes.read', { ...payload, binary: true }, true);
+        const { acceptEncoding: _ignored, ...rest } = payload;
+        const acceptEncoding = typeof DecompressionStream === 'function' ? ('deflate-raw' as const) : undefined;
+
+        return this.ask('bytes.read', { ...rest, binary: true, ...(acceptEncoding === undefined ? {} : { acceptEncoding }) }, true);
     }
 
     dispose(): void {
@@ -589,7 +593,27 @@ export class LinkTransport implements PooledTransport {
             return;
         }
         this.takePending(reply.id);
-        entry.resolve({ ...reply.result, bytes: reply.bytes } satisfies BytesPiece);
+        const { encoding, ...header } = reply.result;
+
+        if (encoding === undefined) {
+            entry.resolve({ ...header, bytes: reply.bytes } satisfies BytesPiece);
+            return;
+        }
+
+        void inflateBytes(reply.bytes).then(
+            (bytes) => {
+                entry.resolve({ ...header, bytes } satisfies BytesPiece);
+            },
+            () => {
+                this.reportUnread({ kind: 'bad-reply', request: entry.type });
+                entry.reject(
+                    new TransportError('bad-reply', i18next.t('machines:connection.badReply', { type: entry.type }), {
+                        request: entry.type,
+                        cause: entry.callSite
+                    })
+                );
+            }
+        );
     }
 
     private receiveLiveFrame(raw: Uint8Array): void {
@@ -652,6 +676,46 @@ export class LinkTransport implements PooledTransport {
             (handler as (payload: unknown) => void)(parsed.data);
         }
     }
+}
+
+/* Inflates a raw-deflated `bytes.read` piece with a strict byte ceiling against decompression bombs. */
+async function inflateBytes(deflated: Uint8Array<ArrayBuffer>, maxBytes: number = BYTES_CHUNK_MAX): Promise<Uint8Array<ArrayBuffer>> {
+    const reader = new Blob([deflated]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+    const chunks: Uint8Array[] = [];
+    let length = 0;
+
+    for (let read = await reader.read(); !read.done; read = await reader.read()) {
+        length += read.value.byteLength;
+
+        if (length > maxBytes) {
+            await reader.cancel().catch(() => undefined);
+            throw new Error('A deflated bytes reply grew past the chunk limit');
+        }
+
+        chunks.push(read.value);
+    }
+
+    if (chunks.length === 0) {
+        return new Uint8Array(0);
+    }
+
+    if (chunks.length === 1) {
+        const single = chunks[0]!;
+
+        if (single.buffer instanceof ArrayBuffer && single.byteOffset === 0 && single.byteLength === single.buffer.byteLength) {
+            return single as Uint8Array<ArrayBuffer>;
+        }
+    }
+
+    const result = new Uint8Array(length);
+    let offset = 0;
+
+    for (const chunk of chunks) {
+        result.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+
+    return result;
 }
 
 function listenIn<K, H>(map: Map<K, Set<H>>, key: K, handler: H): () => void {

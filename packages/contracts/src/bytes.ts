@@ -43,12 +43,20 @@ export const BYTES_READ_MAX_BYTES = 32 * 1024 * 1024;
 // The largest 3D model an agent attaches to its chat, which a client loads whole to draw it.
 export const CHAT_MODEL_MAX_BYTES = 50 * 1024 * 1024;
 
+// Below this size deflate-raw adds overhead without meaningful wire savings.
+export const BYTES_COMPRESS_MIN_BYTES = 512;
+
+export const BytesEncodingSchema = z.literal('deflate-raw');
+export type BytesEncoding = z.infer<typeof BytesEncodingSchema>;
+
 export const BytesReadPayloadSchema = z.object({
     resource: ByteResourceSchema,
     offset: z.number().int().nonnegative(),
     length: z.number().int().positive().max(BYTES_CHUNK_MAX),
     // Asks for the piece as a binary reply (`encodeBytesReply`); a connection that cannot carry one gets base64 in JSON.
-    binary: z.boolean().optional()
+    binary: z.boolean().optional(),
+    // Compression the client can inflate on a binary reply; omitted by older clients, which always get raw bytes.
+    acceptEncoding: BytesEncodingSchema.optional()
 });
 export type BytesReadPayload = z.infer<typeof BytesReadPayloadSchema>;
 
@@ -61,7 +69,9 @@ export const BytesReadResultSchema = z.object({
     offset: z.number().int().nonnegative(),
     data: z.string(),
     // A highlighter id for an archive entry that is text, guessed from its name.
-    language: z.string().optional()
+    language: z.string().optional(),
+    // Set on a binary reply whose payload bytes are compressed with this encoding; never set unless the client asked for it.
+    encoding: BytesEncodingSchema.optional()
 });
 export type BytesReadResult = z.infer<typeof BytesReadResultSchema>;
 
@@ -81,6 +91,35 @@ const DRAWABLE = /^(image\/(png|jpeg|gif|webp|avif|heic|heif|bmp|x-icon|tiff|svg
 
 export function blobTypeFor(mime: string): string {
     return DRAWABLE.test(mime) ? mime : 'application/octet-stream';
+}
+
+const COMPRESSIBLE_MIME = new Set([
+    'image/svg+xml',
+    'application/json',
+    'application/javascript',
+    'application/ecmascript',
+    'application/xml',
+    'application/xhtml+xml',
+    'application/sql',
+    'application/graphql',
+    'application/x-yaml',
+    'application/toml'
+]);
+
+/* Whether a resource's MIME type is worth deflating before sending a binary `bytes.read` reply. */
+export function isCompressibleMime(mime: string): boolean {
+    const essence = mime.split(';', 1)[0]!.trim().toLowerCase();
+    const slash = essence.indexOf('/');
+
+    if (slash <= 0 || slash === essence.length - 1) {
+        return false;
+    }
+
+    if (essence.startsWith('text/') || COMPRESSIBLE_MIME.has(essence)) {
+        return true;
+    }
+
+    return essence.endsWith('+json') || essence.endsWith('+xml');
 }
 
 // The first byte of a binary reply, so a later kind of binary frame can be told apart.

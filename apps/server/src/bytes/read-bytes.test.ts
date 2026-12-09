@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BUNDLE_MAX_BYTES, BYTES_CHUNK_MAX, decodeBytesReply, type ByteResource } from '@ruimte/contracts';
+import { inflateRawSync } from 'node:zlib';
+import { BUNDLE_MAX_BYTES, BYTES_CHUNK_MAX, BYTES_COMPRESS_MIN_BYTES, decodeBytesReply, type ByteResource } from '@ruimte/contracts';
 import { MachineHome } from '../disk/machine-home.ts';
 import { Dispatcher } from '../dispatcher.ts';
 import { readServedFile } from '../fs/read.ts';
@@ -192,6 +193,117 @@ describe('readBytes', () => {
             };
             await dispatcher.handle(client, readRequest(binary));
             expect(Buffer.from(frames[0]?.result?.data ?? '', 'base64')).toEqual(Buffer.from(picture.subarray(10, 110)));
+        }
+    });
+
+    test('compresses binary replies for compressible resources when the client asks for deflate-raw', async () => {
+        const html = new TextEncoder().encode(`<!doctype html><html><body>${'<section><h1>Design</h1><p>Hello world</p></section>'.repeat(80)}</body></html>`);
+        const svg = new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${'<path d="M0 0h24v24H0z"/>'.repeat(60)}</svg>`);
+        const json = new TextEncoder().encode(JSON.stringify(Array.from({ length: 100 }, (_, i) => ({ id: i, label: 'item', active: true }))));
+        const text = new TextEncoder().encode('export function greet(name: string): string { return `Hello ${name}`; }\n'.repeat(40));
+        const svgPath = join(folder, 'icon.svg');
+        const textPath = join(folder, 'source.ts');
+        await writeFile(svgPath, svg);
+        await writeFile(textPath, text);
+
+        const extraSources: ByteSources = {
+            ...sources,
+            projectIcon: async (projectId) => (projectId === 'svg-project' ? { path: svgPath, mime: 'image/svg+xml' } : null),
+            designPage: (_clientId, pageId) => (pageId === 'page-1' ? html : null),
+            archiveEntry: async () => ({ bytes: json, mime: 'application/json', version: '1-json' })
+        };
+        const dispatcher = new Dispatcher();
+        bytesArea({ sources: extraSources, machineHome: new MachineHome(join(folder, 'home')) }).handlers?.(dispatcher);
+
+        const cases: Array<{ name: string; resource: ByteResource; raw: Uint8Array<ArrayBuffer> }> = [
+            { name: 'designPage HTML', resource: { kind: 'designPage', pageId: 'page-1' }, raw: html },
+            { name: 'projectIcon SVG', resource: { kind: 'projectIcon', projectId: 'svg-project', theme: 'light' }, raw: svg },
+            { name: 'archive JSON', resource: { kind: 'file', path: join(folder, 'data.zip'), entry: 'data.json' }, raw: json },
+            { name: 'text file', resource: { kind: 'file', path: textPath }, raw: text }
+        ];
+
+        for (const entry of cases) {
+            const binary: Uint8Array[] = [];
+            const client: ClientConnection = { id: 'c1', send: () => undefined, sendBinary: (frame) => binary.push(frame) };
+            await dispatcher.handle(
+                client,
+                JSON.stringify({
+                    id: entry.name,
+                    type: 'bytes.read',
+                    payload: { resource: entry.resource, offset: 0, length: BYTES_CHUNK_MAX, binary: true, acceptEncoding: 'deflate-raw' }
+                })
+            );
+
+            const reply = decodeBytesReply(binary[0]!);
+            expect(reply?.result.encoding).toBe('deflate-raw');
+            expect(reply!.bytes.byteLength).toBeLessThan(entry.raw.byteLength);
+            expect(new Uint8Array(inflateRawSync(reply!.bytes))).toEqual(entry.raw);
+        }
+    });
+
+    test('leaves replies uncompressed for older clients, already-compressed media, small chunks and incompressible bytes', async () => {
+        const html = new TextEncoder().encode(`<html>${'<p>Repeated copy</p>'.repeat(100)}</html>`);
+        const tinyHtml = new TextEncoder().encode('a'.repeat(BYTES_COMPRESS_MIN_BYTES - 1));
+        const randomBytes = new Uint8Array(2048);
+        crypto.getRandomValues(randomBytes);
+
+        const extraSources: ByteSources = {
+            ...sources,
+            designPage: (_clientId, pageId) => (pageId === 'big' ? html : pageId === 'tiny' ? tinyHtml : null),
+            archiveEntry: async () => ({ bytes: randomBytes, mime: 'text/plain', version: '1-rand' })
+        };
+        const dispatcher = new Dispatcher();
+        bytesArea({ sources: extraSources, machineHome: new MachineHome(join(folder, 'home')) }).handlers?.(dispatcher);
+
+        const cases: Array<{ id: string; payload: Record<string, unknown>; expected: Uint8Array<ArrayBuffer> }> = [
+            {
+                id: 'older-client',
+                payload: { resource: { kind: 'designPage', pageId: 'big' }, offset: 0, length: BYTES_CHUNK_MAX, binary: true },
+                expected: html
+            },
+            {
+                id: 'already-compressed',
+                payload: {
+                    resource: { kind: 'file', path: join(folder, 'picture.gif') },
+                    offset: 0,
+                    length: 4096,
+                    binary: true,
+                    acceptEncoding: 'deflate-raw'
+                },
+                expected: picture.slice(0, 4096)
+            },
+            {
+                id: 'below-min-bytes',
+                payload: {
+                    resource: { kind: 'designPage', pageId: 'tiny' },
+                    offset: 0,
+                    length: BYTES_CHUNK_MAX,
+                    binary: true,
+                    acceptEncoding: 'deflate-raw'
+                },
+                expected: tinyHtml
+            },
+            {
+                id: 'incompressible-text',
+                payload: {
+                    resource: { kind: 'file', path: join(folder, 'rand.zip'), entry: 'rand.txt' },
+                    offset: 0,
+                    length: BYTES_CHUNK_MAX,
+                    binary: true,
+                    acceptEncoding: 'deflate-raw'
+                },
+                expected: randomBytes
+            }
+        ];
+
+        for (const entry of cases) {
+            const binary: Uint8Array[] = [];
+            const client: ClientConnection = { id: 'c1', send: () => undefined, sendBinary: (frame) => binary.push(frame) };
+            await dispatcher.handle(client, JSON.stringify({ id: entry.id, type: 'bytes.read', payload: entry.payload }));
+
+            const reply = decodeBytesReply(binary[0]!);
+            expect(reply?.result.encoding).toBeUndefined();
+            expect(reply?.bytes).toEqual(entry.expected);
         }
     });
 });

@@ -10,7 +10,7 @@ export function decodeBase64(data: string): Uint8Array<ArrayBuffer> {
     return bytes;
 }
 
-export interface BytesPiece extends BytesReadHeader {
+export interface BytesPiece extends Omit<BytesReadHeader, 'encoding'> {
     bytes: Uint8Array<ArrayBuffer>;
 }
 
@@ -19,6 +19,8 @@ export async function readPiece(transport: Pick<Transport, 'request' | 'readByte
     if (transport.readBytes) {
         return transport.readBytes(payload);
     }
-    const { data, ...header } = await transport.request('bytes.read', payload);
+
+    const { data, encoding: _encoding, ...header } = await transport.request('bytes.read', payload);
+
     return { ...header, bytes: decodeBase64(data) };
 }
