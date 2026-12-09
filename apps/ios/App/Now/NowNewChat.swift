@@ -121,6 +121,29 @@ final class NowNewChatModel {
         AppUsage.count(.chatStarted)
         return ProjectViewTarget(machineID: machineID, projectID: projectID, viewID: id, itemID: id)
     }
+
+    /// Sends the first message to a chat just started. One the machine did not take stays in the chat's draft, so
+    /// nothing typed is lost and the chat opens all the same.
+    func send(_ text: String, to target: ProjectViewTarget, on session: SharedMachineSession) async {
+        let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !message.isEmpty else { return }
+        let workspace = MobileWorkspace(session: session, projectID: target.projectID)
+        workspace.start()
+        defer { workspace.stop() }
+        do {
+            _ = await waitUntil(timeout: .seconds(15)) { workspace.item(target.itemID) != nil }
+            if let item = workspace.item(target.itemID) { try await workspace.ensureSession(item) }
+            _ = try await session.rpc.request(
+                .chatSend, payload: .object(["chatId": .string(target.itemID), "text": .string(message)]))
+            AppUsage.count(.messageSent)
+        } catch {
+            // A second copy in the draft would be sent again once the first did arrive.
+            guard !ChatModel.mayHaveArrived(error) else { return }
+            let draft = ChatComposition(machineID: target.machineID, chatID: target.itemID)
+            draft.text = message
+            await draft.flush()
+        }
+    }
 }
 
 struct NowNewChatSheet: View {
@@ -129,6 +152,8 @@ struct NowNewChatSheet: View {
     let opened: (ProjectViewTarget) -> Void
     @State private var model: NowNewChatModel
     @State private var lease: MachineNavigationLease?
+    @State private var message = ""
+    @State private var choosingAgent = false
     @Environment(\.dismiss) private var dismiss
 
     /// `project` is where the chat starts unless a person picks another place, such as the project an iPad has open.
@@ -165,8 +190,9 @@ struct NowNewChatSheet: View {
                         Button(project.name) { model.projectID = project.projectID }
                     }
                 }
-                NavigationLink {
-                    NewChatAgentPage(model: model, project: model.projectDocument, connected: session?.connected)
+                // A button that pushes, since a link in a list draws a second chevron beside the row's own.
+                Button {
+                    choosingAgent = true
                 } label: {
                     PageRow(title: String(localized: "Chat with")) {
                         EmptyView()
@@ -174,7 +200,7 @@ struct NowNewChatSheet: View {
                         HStack(spacing: 6) {
                             if let provider = model.provider, let catalog = model.catalog {
                                 ProviderMark(provider: provider, accountColor: accountColor, size: 16)
-                                Text(verbatim: accountName(catalog, provider: provider))
+                                Text(verbatim: accountName(catalog, provider: provider)).lineLimit(1)
                             }
                             PageChevron()
                         }
@@ -182,31 +208,13 @@ struct NowNewChatSheet: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("now.newChat.agent")
-                PageNote(
-                    text: model.projectID == nil
-                        ? String(localized: "A chat in Chats works outside any project.")
-                        : String(localized: "The chat works in the project's folder and is listed with its views."))
                 if let problem = model.problem ?? model.catalog?.problem {
                     PageNote(text: problem).foregroundStyle(MobileStyle.statusError)
                 }
-                Button(String(localized: "Start chat")) {
-                    guard let session else { return }
-                    Task {
-                        guard let target = await model.start(session) else { return }
-                        dismiss()
-                        opened(target)
-                    }
-                }
-                .buttonStyle(MobileCapsuleButtonStyle(prominent: true, size: .large))
-                .padding(.horizontal, MobileSpacing.large)
-                .padding(.vertical, MobileSpacing.medium)
-                .disabled(
-                    model.starting || model.provider == nil || session?.connected != true
-                        || model.provider.flatMap {
-                            model.catalog?.refusal(provider: $0, project: model.projectDocument)
-                        } != nil
-                )
-                .accessibilityIdentifier("now.newChat.start")
+            }
+            .safeAreaInset(edge: .bottom) { composer }
+            .navigationDestination(isPresented: $choosingAgent) {
+                NewChatAgentPage(model: model, project: model.projectDocument, connected: session?.connected)
             }
             .navigationTitle("New chat")
             .navigationBarTitleDisplayMode(.inline)
@@ -227,6 +235,55 @@ struct NowNewChatSheet: View {
             guard let session, session.connected else { return }
             await RemotePageLifecycle.run(
                 client: session.rpc, events: [.accountsChanged], load: { await model.load(session) })
+        }
+    }
+
+    private var startable: Bool {
+        !model.starting && model.provider != nil && session?.connected == true
+            && model.provider.flatMap { model.catalog?.refusal(provider: $0, project: model.projectDocument) } == nil
+    }
+
+    /// The first message, which starts the chat and opens it. Sent empty, it opens the chat to write in there.
+    private var composer: some View {
+        HStack(alignment: .bottom, spacing: MobileSpacing.small) {
+            TextField(String(localized: "Message the agent…"), text: $message, axis: .vertical)
+                .lineLimit(1...6)
+                .font(.body)
+                .padding(.vertical, 10)
+                .accessibilityIdentifier("now.newChat.message")
+            Button(action: start) {
+                Group {
+                    if model.starting {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(lucide: "arrow-up", size: 18)
+                    }
+                }
+                .foregroundStyle(startable ? MobileStyle.onAccent : MobileStyle.muted)
+                .frame(width: 34, height: 34)
+                .background(startable ? MobileStyle.accent : MobileStyle.fill, in: .circle)
+            }
+            .buttonStyle(.plain)
+            .disabled(!startable)
+            .padding(.bottom, 5)
+            .accessibilityLabel(message.isEmpty ? Text("Start chat") : Text("Send"))
+            .accessibilityIdentifier("now.newChat.start")
+        }
+        .padding(.leading, MobileSpacing.large)
+        .padding(.trailing, 6)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22))
+        .padding(.horizontal, MobileSpacing.medium)
+        .padding(.bottom, MobileSpacing.small)
+    }
+
+    private func start() {
+        guard let session else { return }
+        let text = message
+        Task {
+            guard let target = await model.start(session) else { return }
+            await model.send(text, to: target, on: session)
+            dismiss()
+            opened(target)
         }
     }
 
