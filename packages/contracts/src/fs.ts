@@ -175,10 +175,13 @@ export const FsReadPayloadSchema = z.object({
     path: z.string().min(1),
     // As for `fs.list`.
     within: z.string().min(1).optional(),
-    // When both match the file on disk, the machine replies `unchanged` instead of sending the contents again.
-    knownMtime: z.number().optional(),
-    knownSize: z.number().optional()
+    // The `version` of an earlier reply for this path. While the file is still that one, the machine answers `unchanged` without its contents.
+    knownVersion: z.string().min(1).optional()
 });
+
+// Names one state of a file for `knownVersion`, opaque to a client. Left out of a reply for a file that changed
+// moments before it was read, since a second change within the clock's grain would carry the same name.
+const fsReadVersion = z.string().min(1).optional();
 
 export const FsReadTextSchema = z.object({
     kind: z.literal('text'),
@@ -187,7 +190,8 @@ export const FsReadTextSchema = z.object({
     size: z.number(),
     mtime: z.number(),
     // A highlighter id guessed from the extension; a name nothing recognizes leaves it off.
-    language: z.string().optional()
+    language: z.string().optional(),
+    version: fsReadVersion
 });
 export type FsReadText = z.infer<typeof FsReadTextSchema>;
 
@@ -196,7 +200,8 @@ export const FsReadBinarySchema = z.object({
     kind: z.literal('binary'),
     mime: z.string(),
     size: z.number(),
-    mtime: z.number()
+    mtime: z.number(),
+    version: fsReadVersion
 });
 export type FsReadBinary = z.infer<typeof FsReadBinarySchema>;
 
@@ -204,7 +209,8 @@ export const FsReadTooLargeSchema = z.object({
     kind: z.literal('too-large'),
     size: z.number(),
     // Pins the version the client fetches as bytes.
-    mtime: z.number().optional()
+    mtime: z.number().optional(),
+    version: fsReadVersion
 });
 export type FsReadTooLarge = z.infer<typeof FsReadTooLargeSchema>;
 

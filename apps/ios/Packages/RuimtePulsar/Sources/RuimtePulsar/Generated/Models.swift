@@ -13019,14 +13019,16 @@ public struct FsTextRead: Codable, Sendable, Equatable {
     public let `size`: Double
     public let `mtime`: Double
     public let `language`: String?
+    public let `version`: String?
 
-    public init(`kind`: String = "text", `text`: String, `encoding`: String = "utf-8", `size`: Double, `mtime`: Double, `language`: String? = nil) {
+    public init(`kind`: String = "text", `text`: String, `encoding`: String = "utf-8", `size`: Double, `mtime`: Double, `language`: String? = nil, `version`: String? = nil) {
         self.`kind` = `kind`
         self.`text` = `text`
         self.`encoding` = `encoding`
         self.`size` = `size`
         self.`mtime` = `mtime`
         self.`language` = `language`
+        self.`version` = `version`
     }
 
     public init(from decoder: Decoder) throws {
@@ -13037,6 +13039,7 @@ public struct FsTextRead: Codable, Sendable, Equatable {
         `size` = try container.decode(Double.self, forKey: .`size`)
         `mtime` = try container.decode(Double.self, forKey: .`mtime`)
         `language` = try container.decodeIfPresent(String.self, forKey: .`language`)
+        `version` = try container.decodeIfPresent(String.self, forKey: .`version`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -13047,6 +13050,7 @@ public struct FsTextRead: Codable, Sendable, Equatable {
         try container.encode(`size`, forKey: .`size`)
         try container.encode(`mtime`, forKey: .`mtime`)
         try container.encodeIfPresent(`language`, forKey: .`language`)
+        try container.encodeIfPresent(`version`, forKey: .`version`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -13056,6 +13060,7 @@ public struct FsTextRead: Codable, Sendable, Equatable {
         case `size` = "size"
         case `mtime` = "mtime"
         case `language` = "language"
+        case `version` = "version"
     }
 }
 
@@ -13064,12 +13069,14 @@ public struct FsBinaryRead: Codable, Sendable, Equatable {
     public let `mime`: String
     public let `size`: Double
     public let `mtime`: Double
+    public let `version`: String?
 
-    public init(`kind`: String = "binary", `mime`: String, `size`: Double, `mtime`: Double) {
+    public init(`kind`: String = "binary", `mime`: String, `size`: Double, `mtime`: Double, `version`: String? = nil) {
         self.`kind` = `kind`
         self.`mime` = `mime`
         self.`size` = `size`
         self.`mtime` = `mtime`
+        self.`version` = `version`
     }
 
     public init(from decoder: Decoder) throws {
@@ -13078,6 +13085,7 @@ public struct FsBinaryRead: Codable, Sendable, Equatable {
         `mime` = try container.decode(String.self, forKey: .`mime`)
         `size` = try container.decode(Double.self, forKey: .`size`)
         `mtime` = try container.decode(Double.self, forKey: .`mtime`)
+        `version` = try container.decodeIfPresent(String.self, forKey: .`version`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -13086,6 +13094,7 @@ public struct FsBinaryRead: Codable, Sendable, Equatable {
         try container.encode(`mime`, forKey: .`mime`)
         try container.encode(`size`, forKey: .`size`)
         try container.encode(`mtime`, forKey: .`mtime`)
+        try container.encodeIfPresent(`version`, forKey: .`version`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -13093,6 +13102,7 @@ public struct FsBinaryRead: Codable, Sendable, Equatable {
         case `mime` = "mime"
         case `size` = "size"
         case `mtime` = "mtime"
+        case `version` = "version"
     }
 }
 
@@ -13100,11 +13110,13 @@ public struct FsTooLargeRead: Codable, Sendable, Equatable {
     public let `kind`: String
     public let `size`: Double
     public let `mtime`: Double?
+    public let `version`: String?
 
-    public init(`kind`: String = "too-large", `size`: Double, `mtime`: Double? = nil) {
+    public init(`kind`: String = "too-large", `size`: Double, `mtime`: Double? = nil, `version`: String? = nil) {
         self.`kind` = `kind`
         self.`size` = `size`
         self.`mtime` = `mtime`
+        self.`version` = `version`
     }
 
     public init(from decoder: Decoder) throws {
@@ -13112,6 +13124,7 @@ public struct FsTooLargeRead: Codable, Sendable, Equatable {
         `kind` = try container.decode(String.self, forKey: .`kind`)
         `size` = try container.decode(Double.self, forKey: .`size`)
         `mtime` = try container.decodeIfPresent(Double.self, forKey: .`mtime`)
+        `version` = try container.decodeIfPresent(String.self, forKey: .`version`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -13119,12 +13132,14 @@ public struct FsTooLargeRead: Codable, Sendable, Equatable {
         try container.encode(`kind`, forKey: .`kind`)
         try container.encode(`size`, forKey: .`size`)
         try container.encodeIfPresent(`mtime`, forKey: .`mtime`)
+        try container.encodeIfPresent(`version`, forKey: .`version`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `kind` = "kind"
         case `size` = "size"
         case `mtime` = "mtime"
+        case `version` = "version"
     }
 }
 

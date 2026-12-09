@@ -25,9 +25,11 @@ export async function readLargeText(
         return previous;
     }
     const bytes = await readMachineFile(endpointId, { path, mtime, size }, limit);
+    // The bytes are pinned to this mtime and size, so they are the version the machine named.
+    const stat = { size, mtime, ...(read.version === undefined ? {} : { version: read.version }) };
     try {
-        return { kind: 'text', text: new TextDecoder('utf-8', { fatal: true }).decode(bytes), encoding: 'utf-8', size, mtime };
+        return { kind: 'text', text: new TextDecoder('utf-8', { fatal: true }).decode(bytes), encoding: 'utf-8', ...stat };
     } catch {
-        return { kind: 'binary', mime: 'application/octet-stream', size, mtime };
+        return { kind: 'binary', mime: 'application/octet-stream', ...stat };
     }
 }

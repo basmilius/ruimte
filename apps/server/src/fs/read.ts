@@ -66,6 +66,20 @@ interface FileStat {
     mtime: number;
     dev: number;
     ino: number;
+
+    /* The later of its content's and its inode's last change, in milliseconds. */
+    touched: number;
+
+    /* Differs once the file is another one or was changed; the inode's own change time is in it, which no tool sets back. */
+    version: string;
+}
+
+// Wider than the grain of any clock a volume keeps (two seconds on FAT), as git treats a file changed as late as its index.
+const SETTLED_AFTER_MS = 2000;
+
+/* The version a later read may name, or none while a second change could still land on the same clock tick. */
+function settledVersion(file: FileStat, now: number): string | undefined {
+    return now - file.touched >= SETTLED_AFTER_MS ? file.version : undefined;
 }
 
 /*
@@ -86,7 +100,15 @@ async function statFile(path: string): Promise<FileStat> {
     if (!stats.isFile()) {
         throw new ReadError('not-a-file', 'That path is not a file');
     }
-    return { path: resolved, size: stats.size, mtime: Math.round(stats.mtimeMs), dev: stats.dev, ino: stats.ino };
+    return {
+        path: resolved,
+        size: stats.size,
+        mtime: Math.round(stats.mtimeMs),
+        dev: stats.dev,
+        ino: stats.ino,
+        touched: Math.max(stats.mtimeMs, stats.ctimeMs),
+        version: `${stats.dev}-${stats.ino}-${stats.size}-${stats.mtimeMs}-${stats.ctimeMs}`
+    };
 }
 
 export const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
@@ -130,34 +152,33 @@ function decodeWhole(bytes: Uint8Array): string | null {
  * One file for the viewer. Text comes back decoded, an image or another known format comes back as
  * its mime alone (the bytes travel over `GET /fs/file`), and a text file past the cap comes back as
  * its size and mtime, so the client fetches the bytes over that route instead of one frame on the socket.
- * When `known` matches the file's mtime and size, returns `unchanged` without reading the file.
+ * A read for a client (`asked`) carries the file's version once it has settled, and one that names the
+ * version the file still has is answered `unchanged` before any of it is read.
  */
-export function readFile(path: string): Promise<FsReadContent>;
-export function readFile(path: string, known?: { mtime: number; size: number }): Promise<FsReadResult>;
-export async function readFile(path: string, known?: { mtime: number; size: number }): Promise<FsReadResult> {
-    const statResult = await statFile(path);
-    if (known !== undefined && statResult.mtime === known.mtime && statResult.size === known.size) {
-        return { kind: 'unchanged', size: statResult.size, mtime: statResult.mtime };
+export function readFile(path: string, asked?: { known?: undefined; now: number }): Promise<FsReadContent>;
+export function readFile(path: string, asked: { known?: string; now: number }): Promise<FsReadResult>;
+export async function readFile(path: string, asked?: { known?: string; now: number }): Promise<FsReadResult> {
+    const found = await statFile(path);
+
+    if (asked?.known !== undefined && asked.known === found.version) {
+        return { kind: 'unchanged', size: found.size, mtime: found.mtime };
     }
-    const { file, mime } = await inspectFile(statResult);
+
+    const { file, mime } = await inspectFile(found);
+    const version = asked === undefined ? undefined : settledVersion(file, asked.now);
+    const stat = { size: file.size, mtime: file.mtime, ...(version === undefined ? {} : { version }) };
+
     if (mime) {
-        return { kind: 'binary', mime, size: file.size, mtime: file.mtime };
+        return { kind: 'binary', mime, ...stat };
     }
     if (file.size > FS_READ_MAX_TEXT_BYTES) {
-        return { kind: 'too-large', size: file.size, mtime: file.mtime };
+        return { kind: 'too-large', ...stat };
     }
     const text = decodeWhole(await Bun.file(file.path).bytes());
     if (text === null) {
-        return { kind: 'binary', mime: 'application/octet-stream', size: file.size, mtime: file.mtime };
+        return { kind: 'binary', mime: 'application/octet-stream', ...stat };
     }
-    return {
-        kind: 'text',
-        text,
-        encoding: 'utf-8',
-        size: file.size,
-        mtime: file.mtime,
-        language: languageOf(basename(file.path))
-    };
+    return { kind: 'text', text, encoding: 'utf-8', ...stat, language: languageOf(basename(file.path)) };
 }
 
 // Whatever its name says, so an HTML file the route serves never runs in the origin of the page that asked.

@@ -47649,11 +47649,9 @@
         "type": "string",
         "minLength": 1
       },
-      "knownMtime": {
-        "type": "number"
-      },
-      "knownSize": {
-        "type": "number"
+      "knownVersion": {
+        "type": "string",
+        "minLength": 1
       }
     },
     "required": [
@@ -47685,6 +47683,10 @@
           },
           "language": {
             "type": "string"
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -47710,6 +47712,10 @@
           },
           "mtime": {
             "type": "number"
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -47731,6 +47737,10 @@
           },
           "mtime": {
             "type": "number"
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [

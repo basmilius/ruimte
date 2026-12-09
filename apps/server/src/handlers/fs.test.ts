@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -219,25 +219,30 @@ describe('a read within a folder', () => {
         expect(await request('fs.read', { path: join(project, 'secret.txt') })).toMatchObject({ ok: true, result: { text: 'secret' } });
     });
 
-    test('conditional fs.read returns unchanged only when both knownMtime and knownSize match', async () => {
+    test('fs.read answers unchanged to the version it gave, and the contents to any other', async () => {
         const target = join(project, 'notes.md');
-        const initial = (await request('fs.read', { path: target, within: project })) as { ok: true; result: { kind: 'text'; mtime: number; size: number } };
-        expect(initial).toMatchObject({ ok: true, result: { kind: 'text', text: '# Notes' } });
+        setSystemTime(new Date((await stat(target)).ctimeMs + 60_000));
 
-        const { mtime, size } = initial.result;
-        expect(await request('fs.read', { path: target, within: project, knownMtime: mtime, knownSize: size })).toEqual({
-            id: expect.any(String),
-            ok: true,
-            result: { kind: 'unchanged', mtime, size }
-        });
-        expect(await request('fs.read', { path: target, within: project, knownMtime: mtime })).toMatchObject({
-            ok: true,
-            result: { kind: 'text', text: '# Notes' }
-        });
-        expect(await request('fs.read', { path: target, within: project, knownMtime: mtime + 1, knownSize: size })).toMatchObject({
-            ok: true,
-            result: { kind: 'text', text: '# Notes' }
-        });
+        try {
+            const initial = (await request('fs.read', { path: target, within: project })) as {
+                ok: true;
+                result: { kind: 'text'; mtime: number; size: number; version: string };
+            };
+            const { mtime, size, version } = initial.result;
+
+            expect(initial).toMatchObject({ ok: true, result: { kind: 'text', text: '# Notes', version: expect.any(String) } });
+            expect(await request('fs.read', { path: target, within: project, knownVersion: version })).toEqual({
+                id: expect.any(String),
+                ok: true,
+                result: { kind: 'unchanged', mtime, size }
+            });
+            expect(await request('fs.read', { path: target, within: project, knownVersion: `${version}0` })).toMatchObject({
+                ok: true,
+                result: { kind: 'text', text: '# Notes', version }
+            });
+        } finally {
+            setSystemTime();
+        }
     });
 });
 
