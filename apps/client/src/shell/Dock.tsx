@@ -58,11 +58,9 @@ export function Dock({ onHiddenChange }: { onHiddenChange?: (hidden: boolean) =>
         const view = activeViewOf(s);
         return view !== null && isCanvasView(view);
     });
-    const { zoom, locks, hasSelection, layouts } = useCanvasCamera(
+    const { locks, layouts } = useCanvas(
         useShallow((s) => ({
-            zoom: s.camera.zoom,
             locks: s.locks,
-            hasSelection: s.selection.length > 0,
             layouts: s.layouts
         }))
     );
@@ -71,8 +69,6 @@ export function Dock({ onHiddenChange }: { onHiddenChange?: (hidden: boolean) =>
         return id && s.nodes[id]?.kind === 'terminal' && !s.hidden.has(id) ? id : null;
     });
     const dockAutoHide = useSettings((s) => s.dockAutoHide);
-    const zoomKeys = { zoomReset: useKeyOf('zoom-reset'), fitAll: useKeyOf('fit') };
-    const zoomSelectionKey = useKeyOf('zoom-selection');
     // A maximized node is all the canvas shows, so the controls for the rest of it step aside.
     const maximized = useCanvas((s) => maximizedNodeOf(s) !== null);
     /* A file comes out of the open folder, so a project without one has nothing to pick from. */
@@ -92,10 +88,14 @@ export function Dock({ onHiddenChange }: { onHiddenChange?: (hidden: boolean) =>
 
     // Temporary: DockShell is ADE CORE's and draws its bar as its first child, with no hook of its own to mark it a floor by.
     useEffect(() => {
+        if (!onCanvas || maximized) {
+            return;
+        }
+
         const bar = document.querySelector(`[data-dock="${CSS.escape(dockId)}"]`)?.firstElementChild;
 
         bar?.setAttribute(CANVAS_FLOOR_ATTRIBUTE, 'ledge');
-    });
+    }, [dockId, onCanvas, maximized]);
 
     if (!onCanvas || maximized) {
         return null;
@@ -133,18 +133,7 @@ export function Dock({ onHiddenChange }: { onHiddenChange?: (hidden: boolean) =>
 
             <Separator />
 
-            <ZoomControls
-                zoom={zoom}
-                shortcuts={zoomKeys}
-                onZoomChange={(next) => canvasStore.getState().zoomTo(next)}
-                onFitAll={() => fitAction()}
-                selection={{
-                    label: t('dock.zoomToSelection'),
-                    shortcut: zoomSelectionKey,
-                    enabled: hasSelection,
-                    onZoom: () => canvasStore.getState().zoomToSelection()
-                }}
-            />
+            <CanvasZoomControls />
             <Separator />
 
             {dictationEnabled && (
@@ -211,6 +200,31 @@ export function Dock({ onHiddenChange }: { onHiddenChange?: (hidden: boolean) =>
                 </Menu.Root>
             </ButtonGroup>
         </DockShell>
+    );
+}
+
+/* Isolated from `Dock` so zoom frames update only the zoom controls, never the menus around them. */
+function CanvasZoomControls() {
+    const { t } = useTranslation('shell');
+    const canvasStore = useCanvasStore();
+    const zoom = useCanvasCamera((s) => s.camera.zoom);
+    const hasSelection = useCanvas((s) => s.selection.length > 0);
+    const zoomKeys = { zoomReset: useKeyOf('zoom-reset'), fitAll: useKeyOf('fit') };
+    const zoomSelectionKey = useKeyOf('zoom-selection');
+
+    return (
+        <ZoomControls
+            zoom={zoom}
+            shortcuts={zoomKeys}
+            onZoomChange={(next) => canvasStore.getState().zoomTo(next)}
+            onFitAll={() => fitAction()}
+            selection={{
+                label: t('dock.zoomToSelection'),
+                shortcut: zoomSelectionKey,
+                enabled: hasSelection,
+                onZoom: () => canvasStore.getState().zoomToSelection()
+            }}
+        />
     );
 }
 

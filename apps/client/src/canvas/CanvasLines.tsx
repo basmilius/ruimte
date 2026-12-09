@@ -1,7 +1,7 @@
 import { ColorSwatch, ContextMenu, Icon, IconButton, Menu, Surface, Tooltip } from '@adecore/ui';
 import type { ProjectCanvasLine } from '@ruimte/contracts';
 import { Copy, FlipHorizontal2, SlidersHorizontal, Trash } from 'lucide-react';
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { accentColor, accentLabel, NODE_ACCENTS } from '@/canvas-model/accents';
 import { constrainedLineEnd, LINE_GRID, lineArrow, lineBounds, lineDash } from '@/canvas-model/line-geometry';
@@ -18,7 +18,7 @@ function worldPoint(event: { clientX: number; clientY: number }, surface: Elemen
     return toWorld(camera, { x: event.clientX - rect.left, y: event.clientY - rect.top });
 }
 
-function LinePaint({ line, selected = false, zoom = 1 }: { line: ProjectCanvasLine; selected?: boolean; zoom?: number }) {
+function LinePaint({ line }: { line: ProjectCanvasLine }) {
     const from = { x: line.x, y: line.y };
     const to = { x: line.endX, y: line.endY };
     const d = `M${from.x},${from.y} L${to.x},${to.y}`;
@@ -35,12 +35,46 @@ function LinePaint({ line, selected = false, zoom = 1 }: { line: ProjectCanvasLi
     );
     return (
         <>
-            {selected && <path d={d} fill="none" stroke="var(--accent)" strokeWidth={line.strokeWidth + 6 / zoom} opacity={0.22} />}
             <path d={d} fill="none" stroke={stroke} strokeWidth={line.strokeWidth} strokeDasharray={lineDash(line)} strokeLinecap="round" />
             {line.arrowStart && arrow(from, to)}
             {line.arrowEnd && arrow(to, from)}
         </>
     );
+}
+
+/* Mounted only while a line is selected, so unselected lines stay off the camera subscription. */
+function SelectedLineHalo({ line }: { line: ProjectCanvasLine }) {
+    const zoom = useCanvasCamera((s) => s.camera.zoom);
+
+    return (
+        <path
+            d={`M${line.x},${line.y} L${line.endX},${line.endY}`}
+            fill="none"
+            stroke="var(--accent)"
+            strokeWidth={line.strokeWidth + 6 / zoom}
+            opacity={0.22}
+        />
+    );
+}
+
+/* Mounted only while a line is selected and resizable, so zoom frames never re-render `CanvasLine`. */
+function SelectedLineHandles({ line }: { line: ProjectCanvasLine }) {
+    const zoom = useCanvasCamera((s) => s.camera.zoom);
+
+    return (['start', 'end'] as const).map((end) => (
+        <circle
+            key={end}
+            data-line-handle={end}
+            cx={end === 'start' ? line.x : line.endX}
+            cy={end === 'start' ? line.y : line.endY}
+            r={5 / zoom}
+            fill="var(--surface)"
+            stroke="var(--accent)"
+            strokeWidth={1.5 / zoom}
+            className="cursor-crosshair"
+            style={{ pointerEvents: 'all' }}
+        />
+    ));
 }
 
 function LineStyleItems({ line, onChange }: { line: ProjectCanvasLine; onChange(patch: LinePatch): void }) {
@@ -109,12 +143,12 @@ function LineStyleItems({ line, onChange }: { line: ProjectCanvasLine; onChange(
     );
 }
 
-function CanvasLine({ id }: { id: string }) {
+// Kept by hand: a row of a long list.
+const CanvasLine = memo(function CanvasLine({ id }: { id: string }) {
     const { t } = useTranslation(['drawing', 'common', 'canvas']);
     const store = useCanvasStore();
     const line = useCanvas((s) => s.lines[id]);
     const selected = useCanvas((s) => s.selection.includes(id));
-    const zoom = useCanvasCamera((s) => s.camera.zoom);
     const locks = useCanvas((s) => s.locks);
     const hidden = useCanvas((s) => s.hidden.has(id));
     const drag = useRef<Drag | null>(null);
@@ -195,31 +229,18 @@ function CanvasLine({ id }: { id: string }) {
                     store.getState().select([id]);
                 }}
             >
-                <LinePaint line={line} selected={selected} zoom={zoom} />
+                {selected && <SelectedLineHalo line={line} />}
+                <LinePaint line={line} />
                 <path
                     d={`M${line.x},${line.y} L${line.endX},${line.endY}`}
                     fill="none"
                     stroke="transparent"
-                    strokeWidth={Math.max(12 / zoom, line.strokeWidth)}
+                    strokeWidth={12}
+                    vectorEffect="non-scaling-stroke"
                     className="cursor-move"
                     style={{ pointerEvents: 'stroke' }}
                 />
-                {selected &&
-                    !locks.resize &&
-                    (['start', 'end'] as const).map((end) => (
-                        <circle
-                            key={end}
-                            data-line-handle={end}
-                            cx={end === 'start' ? line.x : line.endX}
-                            cy={end === 'start' ? line.y : line.endY}
-                            r={5 / zoom}
-                            fill="var(--surface)"
-                            stroke="var(--accent)"
-                            strokeWidth={1.5 / zoom}
-                            className="cursor-crosshair"
-                            style={{ pointerEvents: 'all' }}
-                        />
-                    ))}
+                {selected && !locks.resize && <SelectedLineHandles line={line} />}
             </ContextMenu.Trigger>
             <ContextMenu.Popup className="min-w-52">
                 <LineStyleItems line={line} onChange={(patch) => store.getState().updateLine(id, patch)} />
@@ -241,7 +262,7 @@ function CanvasLine({ id }: { id: string }) {
             </ContextMenu.Popup>
         </ContextMenu.Root>
     );
-}
+});
 
 export function CanvasLineLayer() {
     const lines = useCanvas((s) => s.lines);
