@@ -137,6 +137,45 @@ import RuimtePulsar
         ])
     }
 
+    // MARK: - Ruimte's launches
+
+    /// The launches of the design: two services, three tasks of which one waits on approval, and a group.
+    private static let launches: [JSONValue] = {
+        let rows: [(id: String, name: String, kind: String, command: String?, url: String?)] = [
+            ("dev", "dev", "service", "bun dev", "http://localhost:5173"),
+            ("release-check", "release-check", "task", "bun run check", nil),
+            ("docs", "docs", "service", "bun run docs", nil), ("migrate", "migrate", "task", "bun run migrate", nil),
+            ("ios-build", "ios build", "task", "xcodebuild build", nil), ("everything", "everything", "group", nil, nil),
+        ]
+        return rows.map { row in
+            var fields: [String: JSONValue] = [
+                "id": .string(row.id), "name": .string(row.name), "kind": .string(row.kind), "shared": .bool(true),
+            ]
+            if let command = row.command { fields["command"] = .string(command) }
+            if let url = row.url { fields["url"] = .string(url) }
+            if row.kind == "group" { fields["launches"] = .array(["dev", "docs", "migrate"].map { .string($0) }) }
+            return .object(fields)
+        }
+    }()
+
+    /// What runs: dev and docs up, migrate passed, ios build failed.
+    private static let launchStatuses: [JSONValue] = {
+        let rows: [(id: String, kind: String, state: String, exit: Double?, minutes: Double)] = [
+            ("dev", "service", "running", nil, 120), ("docs", "service", "running", nil, 3),
+            ("migrate", "task", "exited", 0, 14), ("ios-build", "task", "exited", 65, 2),
+        ]
+        return rows.map { row in
+            .object([
+                "projectId": .string("ruimte"), "launchId": .string(row.id), "sessionId": .string("launch-\(row.id)"),
+                "kind": .string(row.kind), "state": .string(row.state), "exitCode": row.exit.map { .number($0) } ?? .null,
+                "startedAt": .number(now - row.minutes * minute),
+                "endedAt": row.state == "exited" ? .number(now - row.minutes * minute + 10_000) : .null,
+                "port": row.id == "dev" ? .number(5173) : .null,
+                "url": row.id == "dev" ? .string("http://localhost:5173") : .null, "stopped": .bool(false),
+            ])
+        }
+    }()
+
     // MARK: - Two chats of Ruimte
 
     /// The thread of a chat as `chat.attach` answers it: the queue one works with two messages waiting and three
@@ -237,6 +276,11 @@ import RuimtePulsar
         switch request {
         case .chatAttach:
             return thread(payload.text("chatId"))
+        case .launchesRead where payload.text("projectId") == "ruimte":
+            return .object(["rev": .number(1), "launches": .array(launches), "approved": .array(
+                ["dev", "docs", "migrate", "ios-build", "everything"].map { .string($0) })])
+        case .launchList:
+            return .object(["launches": .array(launchStatuses)])
         case .gitCapabilities:
             return .object(["gh": .bool(false), "messageProvider": .string("claude"), "amend": .bool(true)])
         case .planList:

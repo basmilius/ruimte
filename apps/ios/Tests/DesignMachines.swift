@@ -12,6 +12,7 @@ import UIKit
     let runtime: AppRuntime
     let machines: [Machine]
     private var holders: [MachineLease] = []
+    private var links: [String: DesignLink] = [:]
     /// Every request type a screen asked that no answer covers, for filling the fixtures in.
     private(set) var unanswered: Set<String> = []
     /// Answers the wire schema refuses, which the app would drop as a broken reply.
@@ -36,11 +37,18 @@ import UIKit
                     machineID: machine.id,
                     open: { [weak self] events in
                         guard let answer else { throw TransportFailure.invalid("Offline") }
-                        return DesignLink(
+                        let link = DesignLink(
                             events: events, answer: answer, missed: { self?.unanswered.insert($0) },
                             refused: { self?.invalid[$0] = $1 })
+                        self?.links[machine.id] = link
+                        return link
                     }, events: LinkEvents(opened: {}, message: { _ in }, closed: { _ in })))
         }
+    }
+
+    /// Sends an event from a machine, as one that happens while a screen is open.
+    func push(_ machineID: String, event: String, payload: JSONValue) {
+        links[machineID]?.push(event: event, payload: payload)
     }
 
     func shutdown() {
@@ -94,6 +102,11 @@ typealias DesignAnswers = (WireRequest, JSONValue) -> JSONValue?
         Task { @MainActor in
             events.message(String(decoding: (try? reply.encoded()) ?? Data(), as: UTF8.self))
         }
+    }
+
+    func push(event: String, payload: JSONValue) {
+        let frame: JSONValue = .object(["type": .string("event"), "event": .string(event), "payload": payload])
+        events.message(String(decoding: (try? frame.encoded()) ?? Data(), as: UTF8.self))
     }
 
     func close() {}

@@ -72,7 +72,7 @@ import UIKit
         router.tab = .projects
         let ruimte = try #require(projects.open.first { $0.summary.projectId == "ruimte" })
         let sheets: [(String, ProjectSheet?)] = [
-            ("P3", nil), ("G1", .git), ("F1", .files), ("P6", .settings),
+            ("P3", nil), ("G1", .git), ("F1", .files), ("L1", .launches), ("P6", .settings),
         ]
         for (name, sheet) in sheets {
             router.path = []
@@ -127,6 +127,32 @@ import UIKit
             try await Task.sleep(for: .milliseconds(2000))
             try save(window, name: name)
         }
+        // An approval that comes in while the queue chat is open, which the composer turns into.
+        router.path = []
+        try await Task.sleep(for: .milliseconds(800))
+        router.openProject(ruimte.workspace(design.runtime))
+        try await Task.sleep(for: .milliseconds(2000))
+        router.show(
+            ProjectViewTarget(
+                machineID: ruimte.id.machineID, projectID: "ruimte", viewID: "composer-queue", itemID: "composer-queue"),
+            from: .projects)
+        try await Task.sleep(for: .milliseconds(2000))
+        let liveApproval: JSONValue = .object([
+            "id": .string("approval-live"), "kind": .string("approval"),
+            "createdAt": .number(Date.now.timeIntervalSince1970 * 1000),
+            "turnId": .string("turn-1"), "requestId": .string("live"), "toolUseId": .string("toolu-live"),
+            "toolName": .string("Bash"), "input": .object(["command": .string("git worktree remove /tmp/bisect")]),
+            "description": .string("Remove the temporary checkout"), "canAllowAlways": .bool(false),
+            "decision": .string("pending"),
+        ])
+        design.push(
+            ruimte.id.machineID, event: "chat.event",
+            payload: .object([
+                "chatId": .string("composer-queue"), "seq": .number(9_000),
+                "event": .object(["type": .string("item"), "item": liveApproval]),
+            ]))
+        try await Task.sleep(for: .milliseconds(2000))
+        try save(window, name: "C1-live")
         // What the queue chat opens over itself: its queue, plan, sub-agents, a fork and its messages.
         let chat = ChatModel(
             client: workspace.client, chatID: "composer-queue", machineID: workspace.session.machine.id)
@@ -166,7 +192,21 @@ import UIKit
                         jump: { _ in }, fork: { _ in }))
             ),
         ]
-        for (name, page) in pages {
+        // A launch's output, its editor and the approval a changed command waits on.
+        let launches = ProjectLaunches(
+            client: workspace.client, projectID: "ruimte", folder: "/Users/design/Development/Projects/ruimte")
+        launches.start()
+        defer { launches.stop() }
+        try await Task.sleep(for: .milliseconds(1500))
+        let held = LaunchHeld(
+            launchId: "release-check", command: "bun run check", cwd: "~/Development/Projects/ruimte",
+            env: ["CI": "1"])
+        let launchPages: [(String, AnyView)] = [
+            ("L2", AnyView(NavigationStack { LaunchOutputPage(store: launches, launchID: "dev") })),
+            ("L3", AnyView(LaunchEditorSheet(store: launches, launchID: "dev"))),
+            ("L4", AnyView(LaunchApprovalSheet(held: [held], onApprove: {}, onCancel: {}))),
+        ]
+        for (name, page) in pages + launchPages {
             let sheet = UIHostingController(rootView: page.environment(\.colorScheme, .dark))
             sheet.sheetPresentationController?.detents = [.medium(), .large()]
             window.rootViewController?.present(sheet, animated: false)
