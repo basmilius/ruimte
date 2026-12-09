@@ -65,7 +65,10 @@ scan and ships its own CSS; keep that in mind before copying a component out.
   Its button still takes the keyboard. A text on the canvas is not counted, and neither is a card
   beside a node, such as a design's pages.
 - One interval for the page drives every pet (`ticker.ts`), only while a pet is mounted, and a pet
-  whose node is out of view mounts no canvas (`useInView`).
+  whose node is out of view mounts no canvas (`useInView`). While the window is hidden or another
+  window or app has the keyboard, every pet holds its frame: a window that paints at all keeps
+  hundreds of megabytes of GPU memory, which Chromium frees only after about ten seconds without a
+  frame. A mood that changes meanwhile is painted once.
 
 ## Along the bottom of the screen
 
