@@ -45,7 +45,9 @@ struct LaunchesPage: View {
             LaunchOutputPage(store: store, launchID: launchID)
         }
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
+            // A button of its own beside Needs you, as the design draws it.
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            ToolbarItem(id: "launches.add", placement: .topBarTrailing) {
                 Menu {
                     Button(String(localized: "New launch"), lucideIcon: "plus") { sheet = .edit(nil) }
                     Button(String(localized: "Find in project…"), lucideIcon: "search") { sheet = .importing }
