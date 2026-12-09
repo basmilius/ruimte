@@ -8,8 +8,10 @@ import { MachineHome } from '../disk/machine-home.ts';
 import { Dispatcher } from '../dispatcher.ts';
 import { readServedFile } from '../fs/read.ts';
 import { bytesArea } from '../handlers/bytes.ts';
-import type { ClientConnection } from '../wire.ts';
+import type { ClientAccess, ClientConnection } from '../wire.ts';
 import { BytesError, readBytes, type ByteSources } from './read-bytes.ts';
+
+const OVER_LAN: ClientAccess = { reachability: 'lan', sessionId: null };
 
 let folder: string;
 let picture: Uint8Array;
@@ -224,7 +226,7 @@ describe('readBytes', () => {
 
         for (const entry of cases) {
             const binary: Uint8Array[] = [];
-            const client: ClientConnection = { id: 'c1', send: () => undefined, sendBinary: (frame) => binary.push(frame) };
+            const client: ClientConnection = { id: 'c1', access: OVER_LAN, send: () => undefined, sendBinary: (frame) => binary.push(frame) };
             await dispatcher.handle(
                 client,
                 JSON.stringify({
@@ -298,12 +300,29 @@ describe('readBytes', () => {
 
         for (const entry of cases) {
             const binary: Uint8Array[] = [];
-            const client: ClientConnection = { id: 'c1', send: () => undefined, sendBinary: (frame) => binary.push(frame) };
+            const client: ClientConnection = { id: 'c1', access: OVER_LAN, send: () => undefined, sendBinary: (frame) => binary.push(frame) };
             await dispatcher.handle(client, JSON.stringify({ id: entry.id, type: 'bytes.read', payload: entry.payload }));
 
             const reply = decodeBytesReply(binary[0]!);
             expect(reply?.result.encoding).toBeUndefined();
             expect(reply?.bytes).toEqual(entry.expected);
+        }
+    });
+
+    test('leaves a reply to a client on this machine uncompressed, whatever it accepts', async () => {
+        const html = new TextEncoder().encode(`<html>${'<p>Repeated copy</p>'.repeat(100)}</html>`);
+        const dispatcher = new Dispatcher();
+        bytesArea({ sources: { ...sources, designPage: () => html }, machineHome: new MachineHome(join(folder, 'home')) }).handlers?.(dispatcher);
+        const payload = { resource: { kind: 'designPage', pageId: 'big' }, offset: 0, length: BYTES_CHUNK_MAX, binary: true, acceptEncoding: 'deflate-raw' };
+
+        for (const access of [{ reachability: 'loopback', sessionId: null } as const, undefined]) {
+            const binary: Uint8Array[] = [];
+            const client: ClientConnection = { id: 'c1', access, send: () => undefined, sendBinary: (frame) => binary.push(frame) };
+            await dispatcher.handle(client, JSON.stringify({ id: 'local', type: 'bytes.read', payload }));
+
+            const reply = decodeBytesReply(binary[0]!);
+            expect(reply?.result.encoding).toBeUndefined();
+            expect(reply?.bytes).toEqual(html);
         }
     });
 });

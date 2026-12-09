@@ -26,7 +26,10 @@ function registerRequests(dispatcher: Dispatcher, { sources, machineHome }: Byte
         const { bytes, ...header } = await readBytes(sources, payload, client.id);
 
         if (payload.binary === true && client.sendBinary) {
-            if (payload.acceptEncoding === 'deflate-raw' && bytes.byteLength >= BYTES_COMPRESS_MIN_BYTES && isCompressibleMime(header.mime)) {
+            // A client on this machine gains nothing from fewer bytes, so deflating for it only costs CPU on both ends.
+            const overNetwork = (client.access?.reachability ?? 'loopback') !== 'loopback';
+
+            if (overNetwork && payload.acceptEncoding === 'deflate-raw' && bytes.byteLength >= BYTES_COMPRESS_MIN_BYTES && isCompressibleMime(header.mime)) {
                 const compressed = await compressRaw(bytes);
 
                 if (compressed.byteLength < bytes.byteLength) {
