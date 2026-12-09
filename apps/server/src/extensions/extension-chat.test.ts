@@ -86,13 +86,13 @@ async function nodesOnCanvas(): Promise<string[]> {
 }
 
 describe('an extension starts a chat', () => {
-    test('on the canvas, as an AI Chat under the CLI of the machine, supervised at most', async () => {
+    test('on the canvas, as an AI Chat under the CLI of the machine, in the mode it names and with no ceiling a person has to fight', async () => {
         const extensions = await extensionOn(daemon.host);
-        const { nodeId } = await extensions.startAgent(ID, { projectId, viewId: 'main', prompt: 'Hello', title: 'Helper' });
+        const { nodeId } = await extensions.startAgent(ID, { projectId, viewId: 'main', prompt: 'Hello', title: 'Helper', mode: 'full-access' });
 
         expect(await nodesOnCanvas()).toEqual([nodeId]);
         expect(daemon.enqueued.find((work) => work.kind === 'start-agent')).toMatchObject({
-            payload: { node: 'chat', provider: 'claude', ceiling: 'supervised' }
+            payload: { node: 'chat', provider: 'claude', runtimeMode: 'full-access', ceiling: 'full-access' }
         });
     });
 

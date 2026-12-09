@@ -1,5 +1,6 @@
 import type { RuntimeMode } from '@ruimte/contracts';
 import { startCwdGuard } from '../canvas/project-paths.ts';
+import { openerOf } from '../opener.ts';
 import type { CommandApprovals } from '../sessions/command-approvals.ts';
 import { SessionError, type CommandGate } from '../sessions/manager.ts';
 
@@ -7,6 +8,8 @@ interface AgentBoundsDeps {
     commandApprovals: Pick<CommandApprovals, 'admit' | 'approve'>;
     /* The widest mode the lineage gives a node; null for no limit. */
     ceilingOf(nodeId: string): RuntimeMode | null;
+    /* Who opened the node as an agent, as the lineage stores it; null for one no agent opened. */
+    startedBy(nodeId: string): string | null;
     madeByAgent(nodeId: string): boolean;
     /* The folder of the project that places the node; null when no project this machine knows does. */
     folderOf(nodeId: string): string | null;
@@ -40,7 +43,8 @@ export function agentBounds(deps: AgentBoundsDeps): AgentBounds {
                 await deps.commandApprovals.approve(folder, nodeId, command, cwd);
             }
         },
-        modeCeiling: (nodeId) => deps.ceilingOf(nodeId),
+        // A chat an extension opened before its ceiling was lifted still has supervised written down, which no longer holds.
+        modeCeiling: (nodeId) => (openerOf(deps.startedBy(nodeId) ?? '').kind === 'extension' ? null : deps.ceilingOf(nodeId)),
         checkCwd: startCwdGuard({ madeByAgent: deps.madeByAgent, folderOf: deps.folderOf, worktreePaths: deps.worktreePaths })
     };
 }

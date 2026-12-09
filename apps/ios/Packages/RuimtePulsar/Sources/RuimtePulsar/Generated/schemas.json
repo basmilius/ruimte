@@ -46573,6 +46573,15 @@
       "prompt": {
         "type": "string"
       },
+      "mode": {
+        "type": "string",
+        "x-open-enum": [
+          "supervised",
+          "auto-accept-edits",
+          "auto",
+          "full-access"
+        ]
+      },
       "folder": {
         "type": "string",
         "minLength": 1

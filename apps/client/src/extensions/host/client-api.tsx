@@ -1,3 +1,4 @@
+import { readChatPreferences } from '@adecore/agents-react/chat';
 import { useChats, useProvidersStore } from '@adecore/agents-react/state';
 import { ErrorBoundary } from '@adecore/ui';
 import * as format from '@adecore/ui/format';
@@ -22,7 +23,8 @@ import {
     type ExtensionManifest,
     type ExtensionResult,
     type NodeAccent,
-    type ReadRequestMap
+    type ReadRequestMap,
+    type RuntimeMode
 } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { Package, type LucideIcon } from 'lucide-react';
@@ -1715,7 +1717,15 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 }
             },
             // A chat a person can see, follow and stop: on the canvas in front, or a view of its own with none there.
-            start: (options: { prompt?: string; provider?: string; title?: string; near?: { id: string }[]; folder?: string; hidden?: boolean }) =>
+            start: (options: {
+                prompt?: string;
+                provider?: string;
+                title?: string;
+                mode?: RuntimeMode;
+                near?: { id: string }[];
+                folder?: string;
+                hidden?: boolean;
+            }) =>
                 settle('agents.start', async () => {
                     const { views, activeViewId } = useDocument.getState();
                     // A chat in another project's folder is a view of that project, and one the extension draws stands on no canvas.
@@ -1730,6 +1740,8 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                         ...(options.provider === undefined ? {} : { provider: options.provider }),
                         ...(options.title === undefined ? {} : { title: options.title }),
                         ...(options.prompt === undefined ? {} : { prompt: options.prompt }),
+                        // Without a mode of the extension's own, the chat starts in the one the person picked for new chats, as a chat they open does.
+                        mode: options.mode ?? readChatPreferences().runtimeMode,
                         ...(options.folder === undefined ? {} : { folder: options.folder }),
                         ...(options.hidden === true ? { hidden: true } : {})
                     });

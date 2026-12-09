@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { ToolRefusal } from '@adecore/agents/context';
+import { narrowerMode } from '@adecore/agents/providers';
 import { KeyedSerializer } from '@adecore/utils/async';
 import type { ActionActor, ActionHandlers, ActionName, ActionOutput } from '@ruimte/actions';
 import {
@@ -132,8 +133,15 @@ type StartHandler = NonNullable<ActionHandlers<ServerActionContext>['agent.start
 type TeamHandler = NonNullable<ActionHandlers<ServerActionContext>['team.start']>;
 type StartInput = Parameters<StartHandler>[0];
 
-/* The widest mode a chat a bounded opener starts may run in, until a person decides Voice may give more. */
-const BOUNDED_CEILING: RuntimeMode = 'supervised';
+/*
+ * The widest mode a chat each bounded opener starts may run in. Voice stays at supervised until a person decides it may
+ * give more. An extension is trusted code a person chose to run, so its chat starts in the mode it or the person asks
+ * and the person changes it from there, by Bas's choice.
+ */
+const BOUNDED_CEILINGS: Record<BoundedOpener, RuntimeMode> = {
+    voice: 'supervised',
+    extension: 'full-access'
+};
 
 type BoundedOpener = 'voice' | 'extension';
 
@@ -143,17 +151,17 @@ const BOUNDED_NAMES: Record<BoundedOpener, { sentence: string; inline: string }>
 };
 
 /*
- * Voice and an extension are no node, so each starts only an AI Chat under the person's own CLI, no wider than
- * supervised, with a view of its own in the sidebar when it has no canvas to stand on. The catalog keeps every
- * other field an agent's.
+ * Voice and an extension are no node, so each starts only an AI Chat under the person's own CLI, no wider than its
+ * ceiling, with a view of its own in the sidebar when it has no canvas to stand on. The catalog keeps every other
+ * field an agent's.
  */
 function boundedOpener(actor: ActionActor): BoundedOpener | null {
     return actor.kind === 'voice' || actor.kind === 'extension' ? actor.kind : null;
 }
 
 /*
- * The refusals left of what a bounded opener may start: an AI Chat, never a terminal, and no wider than supervised,
- * which is also the ceiling a caller that is no node gets. Worded for a voice or an extension, not for a command line.
+ * The refusals left of what a bounded opener may start: an AI Chat, never a terminal, and no wider than its ceiling.
+ * Worded for a voice or an extension, not for a command line.
  */
 function refuseBoundedStart(starts: Pick<AgentStartHost, 'provider'>, opener: BoundedOpener, input: StartInput): void {
     const { sentence, inline } = BOUNDED_NAMES[opener];
@@ -165,8 +173,10 @@ function refuseBoundedStart(starts: Pick<AgentStartHost, 'provider'>, opener: Bo
     if (!opensAsChat(provider)) {
         throw new ToolRefusal('voice-chat-only', `${provider.name} has no AI Chat, and ${inline} starts only AI Chats`);
     }
-    if (input.mode != null && input.mode !== BOUNDED_CEILING) {
-        throw new ToolRefusal('mode-above-voice', `A chat ${inline} starts runs supervised at most, never ${input.mode}`);
+    const ceiling = BOUNDED_CEILINGS[opener];
+
+    if (input.mode != null && narrowerMode(input.mode, ceiling) !== input.mode) {
+        throw new ToolRefusal('mode-above-voice', `A chat ${inline} starts runs ${ceiling} at most, never ${input.mode}`);
     }
 }
 
@@ -495,8 +505,8 @@ const startAgentNow: StartHandler = async (input, call) => {
         });
     }
     const depth = depthForOpening(caller, 'agent_start', 1);
-    // A bounded opener is no node, so the daemon knows no mode of its own; what it starts is held to supervised, whatever the host says.
-    const ceiling = bounded ? BOUNDED_CEILING : modeForOpening(caller, input.mode ?? undefined);
+    // A bounded opener is no node, so the daemon knows no mode of its own; what it starts is held to the opener's ceiling, whatever the host says.
+    const ceiling = boundedBy !== null ? BOUNDED_CEILINGS[boundedBy] : modeForOpening(caller, input.mode ?? undefined);
     const selection = selectionForOpening(provider, chat, input.model ?? undefined, input.effort ?? undefined, host.starts.preferredSelection(kind));
     if (input.branch != null && !input.worktree) {
         throw new ToolRefusal('branch-needs-worktree', 'branch names the branch of a worktree; add worktree');
@@ -738,6 +748,7 @@ const startAgentNow: StartHandler = async (input, call) => {
                     ...(selection ? { selection } : {}),
                     cwd: cwd ?? place.folder,
                     ...(runtimeMode === undefined ? {} : { runtimeMode }),
+                    ...(bounded ? { ceiling } : {}),
                     ...(account === undefined ? {} : { account })
                 });
             };

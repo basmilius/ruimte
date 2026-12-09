@@ -67,7 +67,7 @@ export function startAgentWork(start: AgentStart, deps: NodeModeDeps): OutboxWor
             ...(start.selection ? { selection: start.selection } : {}),
             cwd: start.cwd,
             ...(runtimeMode ? { runtimeMode } : {}),
-            ceiling: nodeMode(deps)(start.openedBy),
+            ceiling: start.ceiling ?? nodeMode(deps)(start.openedBy),
             ...(start.account === undefined ? {} : { account: start.account })
         }
     };

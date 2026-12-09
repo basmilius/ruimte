@@ -203,6 +203,7 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
     const bounds = agentBounds({
         commandApprovals,
         ceilingOf: (nodeId) => lineage.ceilingOf(nodeId),
+        startedBy: (nodeId) => lineage.startedBy(nodeId),
         madeByAgent: (nodeId) => lineage.madeBy(nodeId) !== null,
         folderOf,
         worktreePaths: (folder) => later.git().checkouts.paths(folder)

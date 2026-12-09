@@ -18,7 +18,8 @@ beforeEach(async () => {
     await approvals.load();
     bounds = agentBounds({
         commandApprovals: approvals,
-        ceilingOf: (nodeId) => (nodeId === 'child' ? 'supervised' : null),
+        ceilingOf: (nodeId) => (nodeId === 'child' || nodeId === 'plans-chat' ? 'supervised' : null),
+        startedBy: (nodeId) => (nodeId === 'plans-chat' ? 'extension:acme.plans' : nodeId === 'child' ? 'parent' : null),
         madeByAgent: (nodeId) => nodeId === 'child',
         folderOf: (nodeId) => (nodeId === 'unplaced' ? null : project),
         worktreePaths: () => Promise.resolve([])
@@ -62,5 +63,10 @@ describe('the bounds the daemon builds its terminals and chats with', () => {
     test('keep a node an agent made inside its project folder', async () => {
         await expect(bounds.checkCwd('child', join(project, 'src'))).resolves.toBeUndefined();
         await expect(bounds.checkCwd('child', root)).rejects.toMatchObject({ code: 'cwd-outside-project' });
+    });
+
+    test("hold an agent's child to its ceiling, and no longer a chat an extension opened with supervised written down", () => {
+        expect(bounds.modeCeiling('child')).toBe('supervised');
+        expect(bounds.modeCeiling('plans-chat')).toBeNull();
     });
 });

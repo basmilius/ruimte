@@ -376,7 +376,9 @@ describe('agent.start from Voice', () => {
         const result = await serverActions.execute('agent.start', voiceStart, voiceCall());
         expect(result).toMatchObject({ status: 'running', output: { kind: 'chat', viewId: 'main', edge: null, taskId: null } });
         const nodeId = (result as { output: ActionOutput<'agent.start'> }).output.nodeId;
-        expect(fx.started).toEqual([{ projectId: fx.projectId, nodeId, openedBy: 'voice:session-1', node: 'chat', provider: 'claude', cwd: fx.folder }]);
+        expect(fx.started).toEqual([
+            { projectId: fx.projectId, nodeId, openedBy: 'voice:session-1', node: 'chat', provider: 'claude', cwd: fx.folder, ceiling: 'supervised' }
+        ]);
         expect(fx.held).toEqual([{ projectId: fx.projectId, nodeId, prompt: 'Run the tests' }]);
         expect([fx.lineage.depthOf(nodeId), fx.lineage.ceilingOf(nodeId), fx.lineage.startedBy(nodeId)]).toEqual([1, 'supervised', 'voice:session-1']);
         expect((await fx.canvasOnDisk()).edges).toEqual([]);

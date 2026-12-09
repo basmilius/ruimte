@@ -4,7 +4,14 @@ import { appendFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises
 import { dirname, join } from 'node:path';
 import { ToolRefusal } from '@adecore/agents/context';
 import { isNotFound } from '@adecore/utils/errors';
-import { ANSWER_TIMEOUT_MS, EXTENSION_API_VERSION, type ExtensionActionName, type ExtensionInfo, type ExtensionStatus } from '@ruimte/contracts';
+import {
+    ANSWER_TIMEOUT_MS,
+    EXTENSION_API_VERSION,
+    type ExtensionActionName,
+    type ExtensionInfo,
+    type ExtensionStatus,
+    type RuntimeMode
+} from '@ruimte/contracts';
 import { z } from 'zod';
 import { bestEffort } from '../best-effort.ts';
 import { ClientSinks } from '../client-sinks.ts';
@@ -130,6 +137,7 @@ interface ExtensionChatStart {
     provider?: string | undefined;
     title?: string | undefined;
     prompt?: string | undefined;
+    mode?: RuntimeMode | undefined;
 }
 
 export interface ExtensionHostOptions {

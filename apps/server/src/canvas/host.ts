@@ -139,6 +139,8 @@ export interface AgentStart {
     cwd: string | null;
     /* The mode the field `mode` asked for, and for a terminal the mode it was written down with; absent leaves a chat to the daemon. */
     runtimeMode?: RuntimeMode;
+    /* The widest mode it may start in, for an opener that is no node and so has no mode to hand on; absent takes the opener's mode. */
+    ceiling?: RuntimeMode;
     selection?: ModelSelection;
     /* The account it starts under: its opener's, when that runs the same CLI. */
     account?: string;

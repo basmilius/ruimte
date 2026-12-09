@@ -1,4 +1,4 @@
-import { EmptySchema } from '@adecore/agent-contracts';
+import { EmptySchema, RuntimeModeSchema } from '@adecore/agent-contracts';
 import { z } from 'zod';
 
 /* What a person's Ruimte promises an extension. It moves only when an extension built for the old one stops working. */
@@ -202,6 +202,8 @@ export const ExtensionAgentStartPayloadSchema = z.object({
     provider: z.string().optional(),
     title: z.string().max(200).optional(),
     prompt: z.string().optional(),
+    // The mode the chat starts in; without one the CLI's own default. A person changes it from there.
+    mode: RuntimeModeSchema.optional(),
     // The folder of another project on the machine to start the chat in, instead of `projectId`.
     folder: z.string().min(1).optional(),
     // A chat the extension draws itself: kept in the project as a chat view the sidebar leaves out (`drawnBy`).

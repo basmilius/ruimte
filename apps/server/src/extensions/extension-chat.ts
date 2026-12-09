@@ -15,8 +15,8 @@ interface ExtensionChatDeps {
 }
 
 /*
- * Started as Voice starts one, by the extension actor: under the person's own CLI, an AI Chat and no wider than supervised, and with no canvas a view
- * of its own. `check` goes along into the action, which calls it after each of its own awaits, so a turn off while it
+ * Started as Voice starts one, by the extension actor: under the person's own CLI, an AI Chat, in the mode the extension
+ * names, and with no canvas a view of its own. `check` goes along into the action, which calls it after each of its own awaits, so a turn off while it
  * waits makes nothing. With a `folder` it starts in the project the machine knows there, as a view of that project,
  * since an extension is trusted code that a person chose to run.
  */
@@ -37,7 +37,7 @@ export function extensionChatStarter({
         const projectId = elsewhere ?? start.projectId;
         // A canvas and a node beside it belong to the project the request came from, and a chat the extension draws stands on none.
         const { viewId, beside } = elsewhere === null && start.hidden !== true ? start : { viewId: undefined, beside: undefined };
-        const { provider, title, prompt } = start;
+        const { provider, title, prompt, mode } = start;
         const folder = folderOf(projectId);
 
         if (folder === null) {
@@ -63,6 +63,7 @@ export function extensionChatStarter({
                 terminal: false,
                 ...(prompt === undefined ? {} : { prompt }),
                 ...(title === undefined ? {} : { title }),
+                ...(mode === undefined ? {} : { mode }),
                 ...(viewId === undefined ? {} : { viewId }),
                 ...(beside === undefined ? {} : { beside })
             },
