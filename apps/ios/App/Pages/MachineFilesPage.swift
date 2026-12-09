@@ -61,6 +61,13 @@ struct MachineFilesPage: View {
         return MachinePath(inferring: resolved).name(resolved)
     }
 
+    /// The project under Files, and under a folder of it, "Files · Ruimte".
+    private var subtitle: String? {
+        guard let project else { return nil }
+        let name = project.workspace.title
+        return title == String(localized: "Files") ? name : "\(String(localized: "Files")) · \(name)"
+    }
+
     var body: some View {
         let fileMarks = GitFileMarks(marks?.checkouts ?? [])
         let steps = steps
@@ -99,7 +106,7 @@ struct MachineFilesPage: View {
             }
         }
         .navigationTitle(title)
-        .modifier(PhoneSubtitle(text: project?.workspace.title))
+        .modifier(PhoneSubtitle(text: subtitle))
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $selectedEntry) { entry in
             Group {

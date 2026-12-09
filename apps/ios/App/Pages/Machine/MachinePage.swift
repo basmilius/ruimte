@@ -54,9 +54,7 @@ struct MachinePage: View {
                 MachineProblemRow(problem: problem, reconnect: session.connected ? nil : { session.reconnect() })
                     .listRowInsets(NowSections.cardInsets)
             }
-            MobileRowGroup(items: MachineLink.allCases) { link in
-                linkRow(link)
-            }
+            pills
             let accounts = session.connected ? MachineLimits.card(session.usageWidget).lines : []
             if !accounts.isEmpty {
                 MobileSectionHeader(title: String(localized: "Accounts")).padding(.top, MobileSpacing.large)
@@ -79,6 +77,8 @@ struct MachinePage: View {
             }
         }
         .navigationTitle(name)
+        .modifier(PhoneSubtitle(text: MobileDevice.isPad ? nil : endpoint.version.map { "Ruimte \($0)" }))
+        .navigationBarTitleDisplayMode(MobileDevice.isPad ? .automatic : .inline)
         .navigationDestination(item: $destination) { destination in
             switch destination {
             case .projects: MachineProjectsPage(session: session, list: projects)
@@ -91,16 +91,21 @@ struct MachinePage: View {
                 MachineAccountPage(session: session, model: agents, kind: kind, accountID: id)
             }
         }
+        // An iPhone's bar keeps room for the name: Open folder goes in the menu, and settings stay on the tabs' pages.
         .toolbar {
-            ToolbarItem(id: "machine.openFolder", placement: .topBarTrailing) {
-                Button(String(localized: "Open folder"), lucideIcon: "folder-open") { openingFolder = true }.disabled(
-                    !session.connected)
+            if MobileDevice.isPad {
+                ToolbarItem(id: "machine.openFolder", placement: .topBarTrailing) {
+                    Button(String(localized: "Open folder"), lucideIcon: "folder-open") { openingFolder = true }
+                        .disabled(!session.connected)
+                }
             }
             ToolbarItem(id: "machine.menu", placement: .topBarTrailing) {
                 Menu {
                     if MobileDevice.isPad {
                         Button(String(localized: "Machine settings"), lucideIcon: "pencil") { naming = true }
                     } else {
+                        Button(String(localized: "Open folder"), lucideIcon: "folder-open") { openingFolder = true }
+                        Divider()
                         Button(String(localized: "Name and icon"), lucideIcon: "pencil") { naming = true }
                         Button(String(localized: "Apps with access"), lucideIcon: "key-round") { access = true }
                     }
@@ -111,7 +116,7 @@ struct MachinePage: View {
                 }
                 .disabled(!session.connected)
             }
-            if let settingsLink {
+            if MobileDevice.isPad, let settingsLink {
                 SettingsToolbarItem(link: settingsLink)
             }
         }
@@ -161,12 +166,54 @@ struct MachinePage: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 MobileStatus(title: reach, color: session.connected ? MobileStyle.positive : MobileStyle.faint)
-                if let version = endpoint.version {
+                // On an iPhone the version stands under the page's title.
+                if MobileDevice.isPad, let version = endpoint.version {
                     Text("Ruimte \(version)").font(.caption).foregroundStyle(MobileStyle.muted)
                 }
             }
         }
         .modifier(MachinePageRow())
+    }
+
+    /// The machine's tools: pills under the title on an iPhone, as a project's are, and rows beside the iPad's list.
+    @ViewBuilder private var pills: some View {
+        if MobileDevice.isPad {
+            MobileRowGroup(items: MachineLink.allCases) { link in
+                linkRow(link)
+            }
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: MobileSpacing.small) {
+                    pill(
+                        String(localized: "Projects"), icon: "folders",
+                        count: projects.listed.isEmpty ? nil : projects.listed.count
+                    ) { destination = .projects }
+                    pill(String(localized: "Files"), icon: "folder") { destination = .files }
+                        .disabled(!session.connected)
+                    pill(String(localized: "Devices"), icon: "tablet-smartphone", count: devices.runningCount) {
+                        destination = .devices
+                    }
+                    pill(String(localized: "Processes"), icon: "activity") { destination = .processes }
+                    pill(String(localized: "Usage"), icon: "chart-no-axes-column") { destination = .usage }
+                }
+                .padding(.horizontal, PageMetrics.margin)
+                .padding(.vertical, MobileSpacing.xSmall)
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+        }
+    }
+
+    /// A count above zero follows the name, as the project page's Git pill counts its changes.
+    private func pill(_ title: String, icon: String, count: Int? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                LucideIcon(name: icon, size: 15).foregroundStyle(MobileStyle.muted)
+                Text(verbatim: count.map { $0 > 0 ? "\(title) · \($0.formatted())" : title } ?? title)
+            }
+        }
+        .buttonStyle(MobileCapsuleButtonStyle())
     }
 
     private enum MachineLink: CaseIterable, Identifiable {

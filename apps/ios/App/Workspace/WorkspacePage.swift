@@ -881,7 +881,11 @@ struct ProjectItemPage: View {
         CanvasEditing.members(of: workspace.rawItem(current.id) ?? .null, in: canvasHolding)
     }
 
-    private var subtitle: String { workspace.ready ? workspace.title : projectName ?? workspace.title }
+    /// The project, and what kind of view this is unless it is a chat, as "Ruimte · Canvas".
+    private var subtitle: String {
+        let project = workspace.ready ? workspace.title : projectName ?? workspace.title
+        return current.kind == "chat" ? project : "\(project) · \(ProjectKinds.label(current.kind))"
+    }
     private var title: String { current.name }
     private func absolutePath(_ path: String) -> String {
         path.hasPrefix("/") || path.hasPrefix("~") ? path : workspace.folder + "/" + path

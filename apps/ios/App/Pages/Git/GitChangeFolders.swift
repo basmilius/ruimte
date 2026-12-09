@@ -355,6 +355,11 @@ struct GitChangeFolderPage: View {
     let jump: (String?) -> Void
     @State private var deeper: String?
 
+    /// The group of changes the folder stands in, under its name.
+    private var group: String {
+        untracked ? String(localized: "Unversioned files") : String(localized: "Changes")
+    }
+
     private var entries: [GitChangeEntry] {
         GitChangeTree.entries(repositories.checkouts, named: repositories.named, untracked: untracked)
             .filter { $0.key.hasPrefix(prefix + "/") }
@@ -391,6 +396,7 @@ struct GitChangeFolderPage: View {
             }
         }
         .navigationTitle(steps.last ?? String(localized: "Changes"))
+        .navigationSubtitle(Text(verbatim: "Git · \(group)"))
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $deeper) { key in
             GitChangeFolderPage(
