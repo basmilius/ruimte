@@ -71,13 +71,16 @@ struct WorkspacePage: View {
                 .pageBottomBar {
                     if workspace.ready && !machineLost {
                         Spacer()
-                        Button {
-                            navigation.newChat = true
-                        } label: {
-                            Label(String(localized: "New chat"), lucideIcon: "message-square-plus")
-                        }
-                        .accessibilityIdentifier("project.newChat")
-                        if !workspace.isScratch {
+                        // A new chat lands in the machine's Chats project, so only that project offers one; another
+                        // adds a chat as a view.
+                        if workspace.isScratch {
+                            Button {
+                                navigation.newChat = true
+                            } label: {
+                                Label(String(localized: "New chat"), lucideIcon: "message-square-plus")
+                            }
+                            .accessibilityIdentifier("project.newChat")
+                        } else {
                             Button {
                                 navigation.adding = true
                             } label: {

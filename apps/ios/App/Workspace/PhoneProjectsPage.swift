@@ -150,8 +150,11 @@ struct PhoneProjectsPage: View {
 
     @ViewBuilder private func menu(_ overview: ProjectOverviewRow) -> some View {
         let workspace = overview.row.workspace(runtime)
-        Button(String(localized: "New chat"), lucideIcon: "message-square-plus") { openProject(workspace, .newChat) }
-        if !overview.isChats {
+        if overview.isChats {
+            Button(String(localized: "New chat"), lucideIcon: "message-square-plus") {
+                openProject(workspace, .newChat)
+            }
+        } else {
             Button(String(localized: "New view"), lucideIcon: "plus") { openProject(workspace, .newView) }
             Divider()
             Button(String(localized: "Files"), lucideIcon: "folder") { openProject(workspace, .files) }
