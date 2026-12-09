@@ -55,53 +55,64 @@ struct ChatForkSheet: View {
 
     var body: some View {
         NavigationStack {
-            MobileForm {
-                Section {
-                    Text(point?.label ?? String(localized: "This turn is no longer in the conversation."))
-                    TextField("Title", text: $title)
-                        .onChange(of: title) { _, value in
-                            if value.count > ChatForking.titleMax { title = String(value.prefix(ChatForking.titleMax)) }
-                        }
-                        .accessibilityIdentifier("fork.title")
-                    if shapes.count > 1 {
-                        Picker("Fork into", selection: $shape) {
-                            ForEach(shapes) { Text($0.label).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
+            PageList {
+                PageGroup {
+                    PageRow(title: String(localized: "From")) {
+                        EmptyView()
+                    } trailing: {
+                        Text(verbatim: point?.turn ?? String(localized: "Not in the conversation"))
                     }
-                } footer: {
-                    Text(
-                        shape == .view
-                            ? origin == .node
-                                ? "A new chat view continues from there, right after its canvas. Ruimte sends nothing until you write the first message."
-                                : "A new chat view continues from there, right after the original. Ruimte sends nothing until you write the first message."
-                            : "A new chat node continues from there, beside the original. Ruimte sends nothing until you write the first message."
-                    )
+                    PageRow(title: String(localized: "Name")) {
+                        EmptyView()
+                    } trailing: {
+                        TextField("Name", text: $title)
+                            .multilineTextAlignment(.trailing)
+                            .onChange(of: title) { _, value in
+                                if value.count > ChatForking.titleMax {
+                                    title = String(value.prefix(ChatForking.titleMax))
+                                }
+                            }
+                            .accessibilityIdentifier("fork.title")
+                    }
+                    if shapes.count > 1 {
+                        pickerRow(String(localized: "Fork into"), value: shape.label) {
+                            Picker("Fork into", selection: $shape) {
+                                ForEach(shapes) { Text($0.label).tag($0) }
+                            }
+                        }
+                    }
+                    if !pickable.isEmpty {
+                        cliRows
+                    }
+                    folderRows
                 }
-                if !pickable.isEmpty {
-                    cliSection
-                }
-                folderSection
+                PageNote(text: notes)
                 if let refusal {
-                    Section { Text(refusal + ".").foregroundStyle(MobileStyle.muted) }
+                    PageNote(text: refusal + ".")
                 }
                 if let failure {
-                    Section { Text(failure).foregroundStyle(MobileStyle.statusError) }
+                    PageNote(text: failure).foregroundStyle(MobileStyle.statusError)
                 }
+                Button {
+                    Task { await submit() }
+                } label: {
+                    if busy {
+                        MobileLoadingRow(String(localized: "Forking"))
+                    } else {
+                        Text("Fork")
+                    }
+                }
+                .buttonStyle(MobileCapsuleButtonStyle(prominent: true, size: .large))
+                .disabled(!ready || busy)
+                .padding(.horizontal, MobileSpacing.medium)
+                .padding(.vertical, MobileSpacing.small)
+                .pageListLoose()
+                .accessibilityIdentifier("fork.submit")
             }
             .navigationTitle("Fork conversation")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    if busy {
-                        MobileLoadingRow(String(localized: "Forking"))
-                    } else {
-                        Button("Fork") { Task { await submit() } }
-                            .disabled(!ready)
-                            .accessibilityIdentifier("fork.submit")
-                    }
-                }
+                ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
             }
             .interactiveDismissDisabled(busy)
         }
@@ -115,8 +126,10 @@ struct ChatForkSheet: View {
         .task { await askFolder() }
     }
 
-    private var cliSection: some View {
-        Section {
+    @ViewBuilder private var cliRows: some View {
+        pickerRow(
+            String(localized: "Continue with"), value: pickable.first { $0.kind == chosenProvider }?.name ?? ""
+        ) {
             Picker(
                 "Continue with",
                 selection: Binding(
@@ -130,72 +143,122 @@ struct ChatForkSheet: View {
                     Text(entry.name).tag(entry.kind)
                 }
             }
-            let options = models(of: chosenProvider)
-            if !options.isEmpty {
+        }
+        let options = models(of: chosenProvider)
+        if !options.isEmpty {
+            pickerRow(String(localized: "Model"), value: options.first { $0.slug == chosenModel }?.name ?? "") {
                 Picker("Model", selection: Binding(get: { chosenModel }, set: { modelSlug = $0 })) {
                     ForEach(options, id: \.slug) { option in
                         Text(option.name).tag(option.slug)
                     }
                 }
             }
-        } footer: {
-            if chosenProvider != originalProvider {
-                Text(
-                    "The new agent gets the last part of the conversation as text. It can read the rest in the original."
+        }
+    }
+
+    @ViewBuilder private var folderRows: some View {
+        if folder == nil {
+            MobileLoadingRow(String(localized: "Looking at the folder…"))
+                .padding(.horizontal, PageMetrics.margin)
+                .frame(maxWidth: .infinity, minHeight: PageMetrics.compactRow, alignment: .leading)
+        } else if repository {
+            toggleRow(String(localized: "Own worktree"), isOn: $inWorktree)
+            if inWorktree {
+                PageRow(title: String(localized: "Branch"), subtitle: branchProblem) {
+                    EmptyView()
+                } trailing: {
+                    TextField("Branch", text: Binding(get: { branchName }, set: { branch = $0 }))
+                        .font(.subheadline.monospaced())
+                        .multilineTextAlignment(.trailing)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .accessibilityIdentifier("fork.branch")
+                }
+                toggleRow(
+                    point?.last ?? true
+                        ? String(localized: "Take uncommitted files along")
+                        : String(localized: "Undo the work after this turn"),
+                    isOn: Binding(get: { filesAfterTurn && canRestoreFiles }, set: { filesAfterTurn = $0 })
                 )
+                .disabled(!canRestoreFiles)
             }
         }
     }
 
-    @ViewBuilder private var folderSection: some View {
-        if folder == nil {
-            Section {
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text("Looking at the folder…").foregroundStyle(MobileStyle.muted)
-                }
-            }
-        } else if !repository {
-            Section {
-                Text(
-                    point?.last == false
-                        ? "Not a git repository, so the fork works in the same folder. The files stay as they are now. The agent knows they changed after this turn."
-                        : "Not a git repository, so the fork works in the same folder."
-                ).foregroundStyle(MobileStyle.muted)
-            }
-        } else {
-            Section {
-                Toggle("Work in a git worktree", isOn: $inWorktree)
-                if inWorktree {
-                    TextField("Branch", text: Binding(get: { branchName }, set: { branch = $0 }))
-                        .font(.body.monospaced())
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        .accessibilityIdentifier("fork.branch")
-                    if let branchProblem {
-                        Text(branchProblem).font(.footnote).foregroundStyle(MobileStyle.statusError)
-                    }
-                    Toggle(
-                        point?.last ?? true ? "Take uncommitted files along" : "Undo the work after this turn",
-                        isOn: Binding(get: { filesAfterTurn && canRestoreFiles }, set: { filesAfterTurn = $0 })
-                    )
-                    .disabled(!canRestoreFiles)
-                }
-            } footer: {
-                if !inWorktree {
-                    if point?.last == false {
-                        Text("The files stay as they are now. The agent knows they changed after this turn.")
-                    }
-                } else if !canRestoreFiles {
-                    Text(
-                        "The files of this turn are no longer in the repository, so the worktree starts from the latest commit."
-                    )
-                } else if filesAfterTurn {
-                    Text("The worktree starts from the files as they were after this turn. The original keeps its own.")
-                } else {
-                    Text("The worktree starts from the latest commit, without uncommitted work.")
-                }
+    /// What the fork does with its place and its files, as the desktop dialog says it under its fields.
+    private var notes: String {
+        let place =
+            shape == .view
+            ? origin == .node
+                ? String(
+                    localized:
+                        "A new chat view continues from there, right after its canvas. Ruimte sends nothing until you write the first message."
+                )
+                : String(
+                    localized:
+                        "A new chat view continues from there, right after the original. Ruimte sends nothing until you write the first message."
+                )
+            : String(
+                localized:
+                    "A new chat node continues from there, beside the original. Ruimte sends nothing until you write the first message."
+            )
+        var lines = [place]
+        if chosenProvider != originalProvider && !pickable.isEmpty {
+            lines.append(
+                String(
+                    localized:
+                        "The new agent gets the last part of the conversation as text. It can read the rest in the original."
+                ))
+        }
+        if folder != nil {
+            lines.append(folderNote)
+        }
+        return lines.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    private var folderNote: String {
+        if !repository {
+            return point?.last == false
+                ? String(
+                    localized:
+                        "Not a git repository, so the fork works in the same folder. The files stay as they are now. The agent knows they changed after this turn."
+                )
+                : String(localized: "Not a git repository, so the fork works in the same folder.")
+        }
+        if !inWorktree {
+            return point?.last == false
+                ? String(localized: "The files stay as they are now. The agent knows they changed after this turn.") : ""
+        }
+        if !canRestoreFiles {
+            return String(
+                localized:
+                    "The files of this turn are no longer in the repository, so the worktree starts from the latest commit."
+            )
+        }
+        return filesAfterTurn
+            ? String(localized: "The worktree starts from the files as they were after this turn. The original keeps its own.")
+            : String(localized: "The worktree starts from the latest commit, without uncommitted work.")
+    }
+
+    private func toggleRow(_ title: String, isOn: Binding<Bool>) -> some View {
+        PageRow(title: title) {
+            EmptyView()
+        } trailing: {
+            Toggle(title, isOn: isOn).labelsHidden()
+        }
+    }
+
+    /// A row whose value opens a menu of choices, as the design's rows with a value and a chevron.
+    private func pickerRow(_ title: String, value: String, @ViewBuilder picker: () -> some View) -> some View {
+        Menu {
+            picker()
+        } label: {
+            PageRow(title: title) {
+                EmptyView()
+            } trailing: {
+                PageValue(value: value)
             }
         }
+        .buttonStyle(.plain)
     }
 
     /// The newest pick for a CLI when that model is still offered, else what the machine calls its default.
