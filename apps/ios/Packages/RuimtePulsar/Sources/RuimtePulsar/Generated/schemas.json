@@ -47648,6 +47648,12 @@
       "within": {
         "type": "string",
         "minLength": 1
+      },
+      "knownMtime": {
+        "type": "number"
+      },
+      "knownSize": {
+        "type": "number"
       }
     },
     "required": [
@@ -47730,6 +47736,26 @@
         "required": [
           "kind",
           "size"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "unchanged"
+          },
+          "size": {
+            "type": "number"
+          },
+          "mtime": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "size",
+          "mtime"
         ]
       }
     ]

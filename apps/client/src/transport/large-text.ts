@@ -1,4 +1,4 @@
-import { BYTES_READ_MAX_BYTES, type FsReadResult, type FsReadText, type FsReadTooLarge } from '@ruimte/contracts';
+import { BYTES_READ_MAX_BYTES, type FsReadContent, type FsReadText, type FsReadTooLarge } from '@ruimte/contracts';
 import { readMachineFile } from '@/transport/machine-url';
 
 // Over loopback or in pieces that never hold up a terminal, so only what a page holds in memory limits it.
@@ -16,7 +16,7 @@ export async function readLargeText(
     read: FsReadTooLarge,
     previous: FsReadText | null,
     limit: number = TEXT_MAX_BYTES
-): Promise<FsReadResult> {
+): Promise<FsReadContent> {
     const { mtime, size } = read;
     if (mtime === undefined || size > limit) {
         return read;

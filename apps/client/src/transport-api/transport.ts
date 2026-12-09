@@ -1,4 +1,14 @@
-import type { BytesReadPayload, EventType, LiveFrameEvent, LiveFrameHeader, ReadEventMap, ReadRequestMap, RequestType } from '@ruimte/contracts';
+import type {
+    BytesReadPayload,
+    EndpointInfo,
+    EventType,
+    FromMachine,
+    LiveFrameEvent,
+    LiveFrameHeader,
+    ReadEventMap,
+    ReadRequestMap,
+    RequestType
+} from '@ruimte/contracts';
 import type { BytesPiece } from './piece';
 
 export type TransportStatus = 'connecting' | 'open' | 'closed';
@@ -22,6 +32,8 @@ export interface ConnectionState {
     signaled?: SignalRoute | null;
     /* What the machine answered at open, the requests it handles (`endpoint.info`); absent before the first open. */
     features?: readonly string[];
+    /* What the machine answered at open (`endpoint.info`), reused so opening does not ask a second time; cleared on close. */
+    endpointInfo?: FromMachine<EndpointInfo>;
 }
 
 export type LiveFrameHandler<E extends LiveFrameEvent> = (header: LiveFrameHeader<E>, bytes: Uint8Array) => void;

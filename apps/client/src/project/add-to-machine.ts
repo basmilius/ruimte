@@ -140,6 +140,9 @@ async function copyOne(file: CopyCandidate, from: string, to: string, io: CopyIo
         if (read.kind === 'too-large' || read.size > IGNORED_COPY_MAX_BYTES) {
             return { path: file.path, copied: false, reason: 'too-large' };
         }
+        if (read.kind !== 'text') {
+            return { path: file.path, copied: false, reason: 'failed', message: 'File contents were not returned' };
+        }
         await io.write(joined(to, file.path), read.text, file.mode);
         return { path: file.path, copied: true };
     } catch (e) {

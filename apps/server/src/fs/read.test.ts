@@ -275,4 +275,22 @@ describe('fs.read', () => {
         await expect(readFile('relative.txt')).rejects.toThrow(ReadError);
         await expect(readFile(`${join(root, 'real.txt')}\0.png`)).rejects.toThrow(ReadError);
     });
+
+    test('answers unchanged when known mtime and size match, and reads again when either differs', async () => {
+        const path = await write('cached.ts', 'export const n = 1;\n');
+        const first = await readFile(path);
+        expect(first.kind).toBe('text');
+        if (first.kind !== 'text') {
+            return;
+        }
+
+        expect(await readFile(path, { mtime: first.mtime, size: first.size })).toEqual({
+            kind: 'unchanged',
+            mtime: first.mtime,
+            size: first.size
+        });
+        expect(await readFile(path, { mtime: first.mtime - 1, size: first.size })).toMatchObject({ kind: 'text', text: first.text });
+        expect(await readFile(path, { mtime: first.mtime, size: first.size + 1 })).toMatchObject({ kind: 'text', text: first.text });
+        await expect(readFile(join(root, 'missing.ts'), { mtime: first.mtime, size: first.size })).rejects.toThrow(ReadError);
+    });
 });

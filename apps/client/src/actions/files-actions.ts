@@ -162,7 +162,16 @@ export function filesActions(overrides: Partial<FilesMachine> = {}): ActionHandl
             const from = fromLine ?? 1;
             if (read.kind !== 'text') {
                 return {
-                    output: { path: absolute, kind: read.kind, text: null, fromLine: from, toLine: from - 1, totalLines: 0, truncated: false, size: read.size }
+                    output: {
+                        path: absolute,
+                        kind: read.kind === 'unchanged' ? 'text' : read.kind,
+                        text: null,
+                        fromLine: from,
+                        toLine: from - 1,
+                        totalLines: 0,
+                        truncated: false,
+                        size: read.size
+                    }
                 };
             }
             const all = read.text.split('\n');

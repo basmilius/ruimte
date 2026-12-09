@@ -12987,6 +12987,7 @@ public enum FsReadResult: Codable, Sendable, Equatable {
     case `text`(FsTextRead)
     case `binary`(FsBinaryRead)
     case `tooLarge`(FsTooLargeRead)
+    case `unchanged`(FsUnchangedRead)
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: Tag.self)
@@ -12994,6 +12995,7 @@ public enum FsReadResult: Codable, Sendable, Equatable {
         case "text": self = .`text`(try FsTextRead(from: decoder))
         case "binary": self = .`binary`(try FsBinaryRead(from: decoder))
         case "too-large": self = .`tooLarge`(try FsTooLargeRead(from: decoder))
+        case "unchanged": self = .`unchanged`(try FsUnchangedRead(from: decoder))
         default: throw WireValidationError.invalid("Unknown FsReadResult tag")
         }
     }
@@ -13003,6 +13005,7 @@ public enum FsReadResult: Codable, Sendable, Equatable {
         case .`text`(let value): try value.encode(to: encoder)
         case .`binary`(let value): try value.encode(to: encoder)
         case .`tooLarge`(let value): try value.encode(to: encoder)
+        case .`unchanged`(let value): try value.encode(to: encoder)
         }
     }
 
@@ -13116,6 +13119,38 @@ public struct FsTooLargeRead: Codable, Sendable, Equatable {
         try container.encode(`kind`, forKey: .`kind`)
         try container.encode(`size`, forKey: .`size`)
         try container.encodeIfPresent(`mtime`, forKey: .`mtime`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `kind` = "kind"
+        case `size` = "size"
+        case `mtime` = "mtime"
+    }
+}
+
+public struct FsUnchangedRead: Codable, Sendable, Equatable {
+    public let `kind`: String
+    public let `size`: Double
+    public let `mtime`: Double
+
+    public init(`kind`: String = "unchanged", `size`: Double, `mtime`: Double) {
+        self.`kind` = `kind`
+        self.`size` = `size`
+        self.`mtime` = `mtime`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `kind` = try container.decode(String.self, forKey: .`kind`)
+        `size` = try container.decode(Double.self, forKey: .`size`)
+        `mtime` = try container.decode(Double.self, forKey: .`mtime`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`kind`, forKey: .`kind`)
+        try container.encode(`size`, forKey: .`size`)
+        try container.encode(`mtime`, forKey: .`mtime`)
     }
 
     private enum CodingKeys: String, CodingKey {

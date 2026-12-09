@@ -1992,6 +1992,7 @@
     "reply fs.read #/oneOf/0": ["encoding","kind","mtime","size","text"],
     "reply fs.read #/oneOf/1": ["kind","mime","mtime","size"],
     "reply fs.read #/oneOf/2": ["kind","size"],
+    "reply fs.read #/oneOf/3": ["kind","mtime","size"],
     "reply fs.rename #": [],
     "reply fs.reveal #": [],
     "reply fs.search #": ["files","truncated"],

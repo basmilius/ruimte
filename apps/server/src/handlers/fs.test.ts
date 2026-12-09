@@ -218,6 +218,27 @@ describe('a read within a folder', () => {
         expect(await request('fs.list', { path: project, within: project })).toMatchObject({ ok: true });
         expect(await request('fs.read', { path: join(project, 'secret.txt') })).toMatchObject({ ok: true, result: { text: 'secret' } });
     });
+
+    test('conditional fs.read returns unchanged only when both knownMtime and knownSize match', async () => {
+        const target = join(project, 'notes.md');
+        const initial = (await request('fs.read', { path: target, within: project })) as { ok: true; result: { kind: 'text'; mtime: number; size: number } };
+        expect(initial).toMatchObject({ ok: true, result: { kind: 'text', text: '# Notes' } });
+
+        const { mtime, size } = initial.result;
+        expect(await request('fs.read', { path: target, within: project, knownMtime: mtime, knownSize: size })).toEqual({
+            id: expect.any(String),
+            ok: true,
+            result: { kind: 'unchanged', mtime, size }
+        });
+        expect(await request('fs.read', { path: target, within: project, knownMtime: mtime })).toMatchObject({
+            ok: true,
+            result: { kind: 'text', text: '# Notes' }
+        });
+        expect(await request('fs.read', { path: target, within: project, knownMtime: mtime + 1, knownSize: size })).toMatchObject({
+            ok: true,
+            result: { kind: 'text', text: '# Notes' }
+        });
+    });
 });
 
 describe('a write within a folder', () => {

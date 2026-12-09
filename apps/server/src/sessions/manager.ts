@@ -650,7 +650,6 @@ export class SessionManager {
         // The attaching client reads the grid from its reply.
         this.sized(session, before, clientId);
         const screen = await attached;
-        this.broadcastListChanged();
         return { screen, cols: session.cols, rows: session.rows, exited: session.exited };
     }
 
@@ -660,25 +659,19 @@ export class SessionManager {
             return;
         }
         session.detach(clientId);
-        this.broadcastListChanged();
     }
 
     /* A client that leaves; the sessions opened for it alone go with it, since no node will ever end them. */
     detachAll(clientId: string): void {
-        let changed = false;
         for (const session of this.sessions.values()) {
             if (session.isAttached(clientId)) {
                 session.detach(clientId);
-                changed = true;
             }
         }
         for (const [sessionId, owner] of [...this.clientSessions]) {
             if (owner.clientId === clientId) {
                 void this.kill(sessionId).catch((e: unknown) => console.warn(`Ending ${sessionId} of a client that left failed:`, errorText(e)));
             }
-        }
-        if (changed) {
-            this.broadcastListChanged();
         }
     }
 
@@ -718,7 +711,6 @@ export class SessionManager {
         for (const clientId of session.attachedClients().filter((id) => id !== except)) {
             this.emit(clientId, { event: 'session.size', payload: { sessionId: session.id, cols: session.cols, rows: session.rows } });
         }
-        this.broadcastListChanged();
     }
 
     // Every attached client repaints from the screen the daemon owns, the same way it does after a resync.

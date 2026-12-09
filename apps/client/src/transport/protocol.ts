@@ -1,4 +1,14 @@
-import { PROTOCOL_VERSION, protocolMismatch, type EndpointInfo, type EndpointInfoPayload, type ProtocolMismatch } from '@ruimte/contracts';
+import {
+    PROTOCOL_VERSION,
+    REQUEST_SCHEMAS,
+    protocolMismatch,
+    readFromMachine,
+    type EndpointInfo,
+    type EndpointInfoPayload,
+    type FromMachine,
+    type ProtocolMismatch,
+    type WireDegradation
+} from '@ruimte/contracts';
 import i18next from 'i18next';
 import { clientIdentity } from './client-kind';
 
@@ -27,7 +37,7 @@ function parseFrame(data: string): CheckFrame | null {
 
 interface ProtocolGateEvents {
     send(data: string): void;
-    open(features: readonly string[]): void;
+    open(features: readonly string[], info?: FromMachine<EndpointInfo>, degraded?: readonly WireDegradation[]): void;
     message(data: string | Uint8Array): void;
     refuse(failure: string, mismatch: ProtocolMismatch): void;
 }
@@ -65,7 +75,8 @@ export function protocolGate(events: ProtocolGateEvents, client: number = PROTOC
                 events.refuse(protocolRefusal(refusal), refusal);
                 return;
             }
-            events.open(features);
+            const parsed = readFromMachine(REQUEST_SCHEMAS['endpoint.info'].result, result);
+            events.open(features, parsed.success ? parsed.data : undefined, parsed.success ? parsed.degraded : undefined);
             for (const entry of held.splice(0)) {
                 events.message(entry);
             }

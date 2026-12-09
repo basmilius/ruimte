@@ -351,12 +351,15 @@ export class LinkTransport implements PooledTransport {
         };
         const gate = protocolGate({
             send: (data) => link?.send(data),
-            open: (features) => {
+            open: (features, info, degraded) => {
                 stopGateTimer();
                 if (this.linkToken === token) {
                     this.stopDropTimer();
                     this.meter.connected({ relayed, signaled }, 'ok', this.now() - this.attemptStartedAt);
-                    this.setConnection({ status: 'open', attempts: 0, retryAt: null, failure: null, relayed, signaled, features });
+                    if (degraded !== undefined) {
+                        this.reportDegraded({ request: 'endpoint.info' }, degraded);
+                    }
+                    this.setConnection({ status: 'open', attempts: 0, retryAt: null, failure: null, relayed, signaled, features, endpointInfo: info });
                 }
             },
             message: (data) => {
@@ -419,7 +422,7 @@ export class LinkTransport implements PooledTransport {
                 }
                 // Scheduling first, so the closed status arrives with the attempt it announces.
                 this.scheduleReconnect();
-                this.setConnection({ status: 'closed', failure, relayed: false, signaled: null });
+                this.setConnection({ status: 'closed', failure, relayed: false, signaled: null, endpointInfo: undefined });
                 this.rejectPending('disconnected', i18next.t('machines:connection.closedBeforeAnswer'));
             }
         };

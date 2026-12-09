@@ -1,7 +1,16 @@
 import { lstat, stat } from 'node:fs/promises';
 import { basename, isAbsolute, resolve } from 'node:path';
 import { CodedError } from '@adecore/agents';
-import { FS_READ_MAX_TEXT_BYTES, isAudioMime, isImageMime, isModelMime, isPdfMime, isVideoMime, type FsReadResult } from '@ruimte/contracts';
+import {
+    FS_READ_MAX_TEXT_BYTES,
+    isAudioMime,
+    isImageMime,
+    isModelMime,
+    isPdfMime,
+    isVideoMime,
+    type FsReadContent,
+    type FsReadResult
+} from '@ruimte/contracts';
 import { languageOf } from '../disk/language-of.ts';
 import { looksLikeSvg, sniffMime } from '../disk/sniff.ts';
 
@@ -86,12 +95,7 @@ function startsWithBom(head: Uint8Array): boolean {
     return UTF8_BOM.every((byte, index) => head[index] === byte);
 }
 
-/*
- * What the head of a file says it is, before anything decides to read the rest of it. A null mime is
- * text. `bom` is whether it opens with a UTF-8 byte order mark, which decoding drops and a save puts back.
- */
-export async function inspect(path: string): Promise<{ file: FileStat; mime: string | null; bom: boolean }> {
-    const file = await statFile(path);
+async function inspectFile(file: FileStat): Promise<{ file: FileStat; mime: string | null; bom: boolean }> {
     const head = new Uint8Array(await Bun.file(file.path).slice(0, SNIFF_BYTES).arrayBuffer());
     const bom = startsWithBom(head);
     const magic = sniffMime(head, file.size);
@@ -102,6 +106,14 @@ export async function inspect(path: string): Promise<{ file: FileStat; mime: str
         return { file, mime: 'application/octet-stream', bom };
     }
     return { file, mime: looksLikeSvg(head) ? 'image/svg+xml' : null, bom };
+}
+
+/*
+ * What the head of a file says it is, before anything decides to read the rest of it. A null mime is
+ * text. `bom` is whether it opens with a UTF-8 byte order mark, which decoding drops and a save puts back.
+ */
+export async function inspect(path: string): Promise<{ file: FileStat; mime: string | null; bom: boolean }> {
+    return inspectFile(await statFile(path));
 }
 
 /* The whole file as text, or null when a byte past the head is not UTF-8 after all; text with
@@ -118,9 +130,16 @@ function decodeWhole(bytes: Uint8Array): string | null {
  * One file for the viewer. Text comes back decoded, an image or another known format comes back as
  * its mime alone (the bytes travel over `GET /fs/file`), and a text file past the cap comes back as
  * its size and mtime, so the client fetches the bytes over that route instead of one frame on the socket.
+ * When `known` matches the file's mtime and size, returns `unchanged` without reading the file.
  */
-export async function readFile(path: string): Promise<FsReadResult> {
-    const { file, mime } = await inspect(path);
+export function readFile(path: string): Promise<FsReadContent>;
+export function readFile(path: string, known?: { mtime: number; size: number }): Promise<FsReadResult>;
+export async function readFile(path: string, known?: { mtime: number; size: number }): Promise<FsReadResult> {
+    const statResult = await statFile(path);
+    if (known !== undefined && statResult.mtime === known.mtime && statResult.size === known.size) {
+        return { kind: 'unchanged', size: statResult.size, mtime: statResult.mtime };
+    }
+    const { file, mime } = await inspectFile(statResult);
     if (mime) {
         return { kind: 'binary', mime, size: file.size, mtime: file.mtime };
     }

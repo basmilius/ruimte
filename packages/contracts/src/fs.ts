@@ -174,7 +174,10 @@ export const FS_READ_MAX_TEXT_BYTES = 2 * 1024 * 1024;
 export const FsReadPayloadSchema = z.object({
     path: z.string().min(1),
     // As for `fs.list`.
-    within: z.string().min(1).optional()
+    within: z.string().min(1).optional(),
+    // When both match the file on disk, the machine replies `unchanged` instead of sending the contents again.
+    knownMtime: z.number().optional(),
+    knownSize: z.number().optional()
 });
 
 export const FsReadTextSchema = z.object({
@@ -205,8 +208,16 @@ export const FsReadTooLargeSchema = z.object({
 });
 export type FsReadTooLarge = z.infer<typeof FsReadTooLargeSchema>;
 
-export const FsReadResultSchema = z.discriminatedUnion('kind', [FsReadTextSchema, FsReadBinarySchema, FsReadTooLargeSchema]);
+export const FsReadUnchangedSchema = z.object({
+    kind: z.literal('unchanged'),
+    size: z.number(),
+    mtime: z.number()
+});
+export type FsReadUnchanged = z.infer<typeof FsReadUnchangedSchema>;
+
+export const FsReadResultSchema = z.discriminatedUnion('kind', [FsReadTextSchema, FsReadBinarySchema, FsReadTooLargeSchema, FsReadUnchangedSchema]);
 export type FsReadResult = z.infer<typeof FsReadResultSchema>;
+export type FsReadContent = FsReadText | FsReadBinary | FsReadTooLarge;
 
 // Held to `FS_READ_MAX_TEXT_BYTES` in UTF-8; a file whose mtime moved past `expectedMtime` is refused as `stale`.
 export const FsWritePayloadSchema = z.object({

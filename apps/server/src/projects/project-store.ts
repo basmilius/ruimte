@@ -662,8 +662,6 @@ export class ProjectStore {
         };
         entry = opened;
         await this.registry.update((entries) => [...entries.filter((candidate) => candidate.projectId !== opened.projectId), opened]);
-        // Every other client lists it too: a project new to this machine, or one moving to the top.
-        this.publish(entry);
 
         if (found.closedAt != null) {
             this.tellReopened(entry.projectId);
@@ -692,8 +690,11 @@ export class ProjectStore {
 
         // Opening a project is the moment to look at the folder again, whatever the cache holds.
         this.summaries.invalidate(entry.folder);
+        const summary = await this.summaries.summarize(entry);
+        // Every other client lists it too: a project new to this machine, or one moving to the top.
+        this.sinks.emit({ event: 'project.summary', payload: { summary } });
         return {
-            summary: await this.summaries.summarize(entry),
+            summary,
             document: this.onTheWire(entry.projectId, daemonSide),
             local: await this.readLocal(entry.projectId)
         };

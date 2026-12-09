@@ -102,7 +102,9 @@ function registerRequests(dispatcher: Dispatcher, { watcher, boundaryOf, machine
         async (payload) => {
             await machineHome.refuse(payload.path);
             await refuseOutside(payload.path, payload.within);
-            return readFile(payload.path);
+            const known =
+                payload.knownMtime !== undefined && payload.knownSize !== undefined ? { mtime: payload.knownMtime, size: payload.knownSize } : undefined;
+            return readFile(payload.path, known);
         },
         { count: (payload) => [{ counter: 'files.opened', once: payload.path }] }
     );
