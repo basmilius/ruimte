@@ -24,6 +24,7 @@ import { randomToken } from '@ruimte/pulsar';
 import i18next from 'i18next';
 import { fireAndForget } from '@/transport-api/transport';
 import { mergeIceServers, relayedFromStats } from './ice';
+import { inflateRaw } from './inflate';
 import type { Link, LinkOpener } from './link-transport';
 import { protocolRefusal } from './protocol';
 import { socketSignaling, type Signal, type Signaling, type SignalingOpener } from './signaling';
@@ -70,21 +71,12 @@ function closeReason(reason: string): string {
 }
 
 export async function inflateFrame(deflated: Uint8Array<ArrayBuffer>, maxBytes: number = INFLATED_FRAME_BYTES): Promise<string> {
-    const reader = new Blob([deflated]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
-    const chunks: Uint8Array[] = [];
-    let length = 0;
-    for (let read = await reader.read(); !read.done; read = await reader.read()) {
-        length += read.value.byteLength;
-        if (length > maxBytes) {
-            await reader.cancel();
-            throw new Error('A deflated frame grew past the frame limit');
-        }
-        chunks.push(read.value);
-    }
-    const frame = await new Blob(chunks as Uint8Array<ArrayBuffer>[]).text();
+    const frame = new TextDecoder().decode(await inflateRaw(deflated, maxBytes));
+
     if (frame.length > FRAME_CHARS) {
         throw new Error('A deflated frame grew past the frame limit');
     }
+
     return frame;
 }
 

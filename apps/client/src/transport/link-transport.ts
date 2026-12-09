@@ -1,6 +1,5 @@
 import { messageOf } from '@adecore/ui';
 import {
-    BYTES_CHUNK_MAX,
     EVENT_SCHEMAS,
     REQUEST_SCHEMAS,
     decodeBytesReply,
@@ -22,6 +21,7 @@ import type { Degraded, LinkProblem, UnreadFrame } from '@/telemetry/events';
 import type { LinkMeter, ReconnectReason } from '@/telemetry/metrics';
 import type { BytesPiece } from '../transport-api/piece';
 import { TransportError, type ConnectionState, type LiveFrameHandler, type SignalRoute, type TransportStatus } from '../transport-api/transport';
+import { inflateRaw } from './inflate';
 import type { PooledTransport } from './pool';
 import { protocolGate } from './protocol';
 
@@ -126,7 +126,8 @@ interface Pending {
     resolve(result: unknown): void;
     reject(error: TransportError): void;
     // Asked by `readBytes`, which resolves with the `BytesPiece` of a binary reply; a JSON answer is no reply to it.
-    bytes?: true;
+    // The length it asked for, which a piece never passes and so a deflated one never inflates past.
+    pieceBytes?: number;
     timer?: ReturnType<typeof setTimeout>;
 }
 
@@ -242,14 +243,14 @@ export class LinkTransport implements PooledTransport {
     }
 
     request<T extends RequestType>(type: T, payload: RequestMap[T]['payload']): Promise<RequestMap[T]['result']> {
-        return this.ask(type, payload, false);
+        return this.ask(type, payload);
     }
 
     readBytes(payload: BytesReadPayload): Promise<BytesPiece> {
         const { acceptEncoding: _ignored, ...rest } = payload;
         const acceptEncoding = typeof DecompressionStream === 'function' ? ('deflate-raw' as const) : undefined;
 
-        return this.ask('bytes.read', { ...rest, binary: true, ...(acceptEncoding === undefined ? {} : { acceptEncoding }) }, true);
+        return this.ask('bytes.read', { ...rest, binary: true, ...(acceptEncoding === undefined ? {} : { acceptEncoding }) }, payload.length);
     }
 
     dispose(): void {
@@ -467,7 +468,7 @@ export class LinkTransport implements PooledTransport {
         }, delay);
     }
 
-    private ask<R>(type: RequestType, payload: unknown, bytes: boolean): Promise<R> {
+    private ask<R>(type: RequestType, payload: unknown, pieceBytes?: number): Promise<R> {
         if (this.status !== 'open' || !this.link) {
             return Promise.reject(new TransportError('not-connected', i18next.t('machines:connection.notConnected')));
         }
@@ -486,7 +487,7 @@ export class LinkTransport implements PooledTransport {
                 callSite,
                 resolve: resolve as (result: unknown) => void,
                 reject,
-                ...(bytes ? { bytes: true as const } : {})
+                ...(pieceBytes === undefined ? {} : { pieceBytes })
             };
             if (!UNBOUNDED_REQUESTS.has(type)) {
                 entry.timer = setTimeout(() => {
@@ -571,7 +572,7 @@ export class LinkTransport implements PooledTransport {
             return;
         }
         const result = readFromMachine(REQUEST_SCHEMAS[entry.type].result, frame.result);
-        if (!result.success || entry.bytes) {
+        if (!result.success || entry.pieceBytes !== undefined) {
             this.reportUnread({ kind: 'bad-reply', request: entry.type });
             entry.reject(
                 new TransportError('bad-reply', i18next.t('machines:connection.badReply', { type: entry.type }), { request: entry.type, cause: entry.callSite })
@@ -589,7 +590,7 @@ export class LinkTransport implements PooledTransport {
             return;
         }
         const entry = this.pending.get(reply.id);
-        if (!entry?.bytes) {
+        if (entry?.pieceBytes === undefined) {
             return;
         }
         this.takePending(reply.id);
@@ -600,7 +601,7 @@ export class LinkTransport implements PooledTransport {
             return;
         }
 
-        void inflateBytes(reply.bytes).then(
+        void inflateRaw(reply.bytes, entry.pieceBytes).then(
             (bytes) => {
                 entry.resolve({ ...header, bytes } satisfies BytesPiece);
             },
@@ -676,46 +677,6 @@ export class LinkTransport implements PooledTransport {
             (handler as (payload: unknown) => void)(parsed.data);
         }
     }
-}
-
-/* Inflates a raw-deflated `bytes.read` piece with a strict byte ceiling against decompression bombs. */
-async function inflateBytes(deflated: Uint8Array<ArrayBuffer>, maxBytes: number = BYTES_CHUNK_MAX): Promise<Uint8Array<ArrayBuffer>> {
-    const reader = new Blob([deflated]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
-    const chunks: Uint8Array[] = [];
-    let length = 0;
-
-    for (let read = await reader.read(); !read.done; read = await reader.read()) {
-        length += read.value.byteLength;
-
-        if (length > maxBytes) {
-            await reader.cancel().catch(() => undefined);
-            throw new Error('A deflated bytes reply grew past the chunk limit');
-        }
-
-        chunks.push(read.value);
-    }
-
-    if (chunks.length === 0) {
-        return new Uint8Array(0);
-    }
-
-    if (chunks.length === 1) {
-        const single = chunks[0]!;
-
-        if (single.buffer instanceof ArrayBuffer && single.byteOffset === 0 && single.byteLength === single.buffer.byteLength) {
-            return single as Uint8Array<ArrayBuffer>;
-        }
-    }
-
-    const result = new Uint8Array(length);
-    let offset = 0;
-
-    for (const chunk of chunks) {
-        result.set(chunk, offset);
-        offset += chunk.byteLength;
-    }
-
-    return result;
 }
 
 function listenIn<K, H>(map: Map<K, Set<H>>, key: K, handler: H): () => void {

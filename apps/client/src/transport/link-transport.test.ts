@@ -122,7 +122,7 @@ describe('LinkTransport', () => {
         expect('encoding' in resolved).toBe(false);
     });
 
-    test('readBytes rejects corrupt and oversized deflate-raw replies with bad-reply', async () => {
+    test('readBytes rejects a deflate-raw reply that is corrupt or inflates past the length it asked for with bad-reply', async () => {
         const problems: LinkProblem[] = [];
         const links: FakeLink[] = [];
         const transport = new LinkTransport(
@@ -137,11 +137,11 @@ describe('LinkTransport', () => {
         await tick();
         open(links[0]!);
 
-        const bomb = new Uint8Array(deflateRawSync(new Uint8Array(BYTES_CHUNK_MAX + 1)));
+        const bomb = new Uint8Array(deflateRawSync(new Uint8Array(1025)));
         const malformedCases = [new Uint8Array([0xff, 0xff, 0xff, 0xff]), new Uint8Array(0), bomb];
 
         for (const badBytes of malformedCases) {
-            const read = transport.readBytes({ resource, offset: 0, length: BYTES_CHUNK_MAX });
+            const read = transport.readBytes({ resource, offset: 0, length: 1024 });
             const { id } = JSON.parse(links[0]!.sent.at(-1)!) as { id: string };
             links[0]!.events.message(encodeBytesReply(id, { ...piece, encoding: 'deflate-raw' }, badBytes));
             await expect(read).rejects.toMatchObject({ code: 'bad-reply' });

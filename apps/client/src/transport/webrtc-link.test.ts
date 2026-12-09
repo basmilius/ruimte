@@ -534,6 +534,6 @@ describe('webRtcLink and deflate', () => {
     test('a frame that inflates past the limit is refused', async () => {
         const deflated = new Uint8Array(Bun.deflateSync('x'.repeat(10_000)));
         expect(await inflateFrame(deflated)).toBe('x'.repeat(10_000));
-        await expect(inflateFrame(deflated, 1_000)).rejects.toThrow('grew past the frame limit');
+        await expect(inflateFrame(deflated, 1_000)).rejects.toThrow('grew past the limit');
     });
 });
