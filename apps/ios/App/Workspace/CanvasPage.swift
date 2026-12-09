@@ -210,7 +210,8 @@ struct CanvasPage: View {
             }
         }
         .modifier(
-            PhoneSubtitle(text: listed ? "\(workspace.title) · \(String(localized: "Canvas as a list"))" : subtitle))
+            PhoneSubtitle(text: listed ? "\(workspace.title) · \(String(localized: "Canvas as a list"))" : subtitle)
+        )
         .toolbar {
             ToolbarItem(id: "canvas.actions", placement: .topBarTrailing) { canvasMenu }
         }
@@ -379,7 +380,11 @@ struct CanvasPage: View {
                     }
                 }
                 .fixedSize()
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { barWidth = $0 }
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.width
+                } action: {
+                    barWidth = $0
+                }
                 .position(
                     x: min(max(frame.midX, half), max(half, geometry.size.width - half)),
                     y: max(frame.minY - 34, geometry.safeAreaInsets.top + 30))
@@ -532,7 +537,8 @@ struct CanvasPage: View {
         let picked = CanvasColors.picked(node)
         let accents = RuimteColors.nodeAccentNames.map { accent in
             UIAction(
-                title: CanvasColors.name(accent), image: CanvasColors.swatch(accent), state: picked == accent ? .on : .off
+                title: CanvasColors.name(accent), image: CanvasColors.swatch(accent),
+                state: picked == accent ? .on : .off
             ) { _ in setColor(node, accent) }
         }
         let none = UIAction(title: String(localized: "None"), state: picked == nil ? .on : .off) { _ in
@@ -1286,7 +1292,8 @@ final class CanvasScrollView: UIScrollView, UIScrollViewDelegate, UIContextMenuI
         parameters.backgroundColor = .clear
         parameters.visiblePath = UIBezierPath(roundedRect: snapshot.bounds, cornerRadius: 16 * zoomScale)
         return UITargetedPreview(
-            view: snapshot, parameters: parameters, target: UIPreviewTarget(container: self, center: CGPoint(x: rect.midX, y: rect.midY)))
+            view: snapshot, parameters: parameters,
+            target: UIPreviewTarget(container: self, center: CGPoint(x: rect.midX, y: rect.midY)))
     }
 }
 
@@ -1578,28 +1585,39 @@ private final class CanvasSurface: UIView {
         drawText(group.title, rect: title, font: font, color: color)
     }
 
-    /// Lines between nodes. One an agent reads along is amber and carries its label in a chip halfway.
+    /// Lines between nodes, as the desktop routes them when nothing stands in the way: out of the sides the two nodes
+    /// face, at right angles with rounded corners, into a head at the node read from. Two edges one each way are one
+    /// line with a head at both ends. One an agent reads along is amber and carries its label in a chip halfway.
     private func drawEdges(viewport: CGRect) {
-        for edge in edges {
-            guard let from = nodeMap[edge.from], let to = nodeMap[edge.to] else { continue }
+        var drawn = Set<String>()
+        for edge in edges where !drawn.contains(edge.id) {
+            drawn.insert(edge.id)
+            guard let from = nodeMap[edge.from], let to = nodeMap[edge.to], edge.from != edge.to else { continue }
+            let back = edges.first { $0.from == edge.to && $0.to == edge.from && !drawn.contains($0.id) }
+            if let back { drawn.insert(back.id) }
             let a = nodeRect(from)
             let b = nodeRect(to)
-            guard a.union(b).intersects(viewport) else { continue }
+            guard a.union(b).insetBy(dx: -20, dy: -20).intersects(viewport) else { continue }
             let context = CanvasEditing.isContext(edge, nodes: nodeMap)
             let color = context ? MobileStyle.statusNeedsYouColor : UIColor.tertiaryLabel
-            let start = CGPoint(x: a.midX, y: a.midY)
-            let end = CGPoint(x: b.midX, y: b.midY)
-            let line = UIBezierPath()
-            line.move(to: start)
-            line.addLine(to: end)
+            let sides = CanvasEdgeRoute.facingSides(a, b, from: edge.fromSide?.rawValue, to: edge.toSide?.rawValue)
+            let gap: CGFloat = 6
+            let start = CanvasEdgeRoute.push(CanvasEdgeRoute.sidePoint(a, sides.from), sides.from, gap)
+            let end = CanvasEdgeRoute.push(CanvasEdgeRoute.sidePoint(b, sides.to), sides.to, gap)
+            let points = CanvasEdgeRoute.legs(from: start, fromSide: sides.from, to: end, toSide: sides.to)
+            let line = CanvasEdgeRoute.rounded(points, radius: 12)
             line.lineWidth = context ? 2 : 1.5
+            line.lineCapStyle = .round
             color.setStroke()
             line.stroke()
-            guard let label = edge.label, !label.isEmpty else { continue }
+            CanvasEdgeRoute.head(at: end, side: sides.to, color: color, width: line.lineWidth)
+            if back != nil { CanvasEdgeRoute.head(at: start, side: sides.from, color: color, width: line.lineWidth) }
+            guard let label = edge.label ?? back?.label, !label.isEmpty else { continue }
+            let middle = CanvasEdgeRoute.middle(of: points)
             let font = UIFont.preferredFont(forTextStyle: .caption1).withWeight(.semibold)
             let size = (label as NSString).size(withAttributes: [.font: font])
             let chip = CGRect(
-                x: (start.x + end.x) / 2 - size.width / 2 - 8, y: (start.y + end.y) / 2 - size.height / 2 - 3,
+                x: middle.x - size.width / 2 - 8, y: middle.y - size.height / 2 - 3,
                 width: size.width + 16, height: size.height + 6)
             MobileStyle.canvasColor.setFill()
             let shape = UIBezierPath(roundedRect: chip, cornerRadius: chip.height / 2)

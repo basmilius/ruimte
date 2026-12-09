@@ -84,6 +84,7 @@
 		23CDD312532CDF5AE55DE682 /* OnboardingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 210D752BD396B0B86AF4E33A /* OnboardingTests.swift */; };
 		24B349C3F95056EEE6F2813B /* NeedsYouWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7ADB19BC0057C18E3665C69E /* NeedsYouWidget.swift */; };
 		250CB8DD4F4E53FB323912C3 /* ProjectPageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 660952DFC7C7DA25ADB2BC92 /* ProjectPageTests.swift */; };
+		254BA3EF896DAC1ADF0A813E /* CanvasEdgeRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = 182E8C7DB9B01A6BF8494776 /* CanvasEdgeRoute.swift */; };
 		2584E2F5B2AAE5CCA1F0E64A /* GitModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DD11F76EADCD5FAC67A6C80 /* GitModel.swift */; };
 		25B3E234A2F95B854AF29BCD /* FileIconTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15542F2FD61D0B88BB8C8EE3 /* FileIconTests.swift */; };
 		25B4857503D8DFE755FF2A5B /* ChatUserMessage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 471831BDC3DDCA0967459945 /* ChatUserMessage.swift */; };
@@ -567,6 +568,7 @@
 		F1A931557F44FF6FC65B7AFD /* NotificationStepPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AD446245C58A36AE2F1CBBB /* NotificationStepPage.swift */; };
 		F224DF80655AF5E08A5C578A /* ConnectionScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49B30EC9B23C65C35FC2E1B0 /* ConnectionScreen.swift */; };
 		F24552354436CBEEE458C7B3 /* CanvasNodeCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6EACFAC181FF07C413FAD8C7 /* CanvasNodeCard.swift */; };
+		F30FC52B5B4FF1B1B52EC13B /* CanvasEdgeRouteTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D90F5412BA64502856AF78EF /* CanvasEdgeRouteTests.swift */; };
 		F38A8826258A06EF947C6676 /* PhoneRouterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DAC3BBE10240D8F0B9E349A /* PhoneRouterTests.swift */; };
 		F3BE1BAA358CCBF1FE99AAAC /* AdecorePortTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D3D1432370C3B5FE5C56D58 /* AdecorePortTests.swift */; };
 		F4C315E3ABE645471F0C04C1 /* ProjectArtwork.swift in Sources */ = {isa = PBXBuildFile; fileRef = 62D07C5E01735816B53D3E59 /* ProjectArtwork.swift */; };
@@ -697,6 +699,7 @@
 		1813EA5208B26BEDB337A946 /* SessionWorkspaceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionWorkspaceTests.swift; sourceTree = "<group>"; };
 		18244780945D74ED9A9F9368 /* ChatVisuals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatVisuals.swift; sourceTree = "<group>"; };
 		182666BB542DAB125B18E1DB /* DeviceViewPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceViewPage.swift; sourceTree = "<group>"; };
+		182E8C7DB9B01A6BF8494776 /* CanvasEdgeRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasEdgeRoute.swift; sourceTree = "<group>"; };
 		1872DE55827E2897B8AFB130 /* DocumentSceneLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentSceneLoader.swift; sourceTree = "<group>"; };
 		18BC34E5919BC7662D31AEDE /* ScheduledBoard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScheduledBoard.swift; sourceTree = "<group>"; };
 		19213197837E4A7C2B4035B8 /* MermaidDiagramTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MermaidDiagramTests.swift; sourceTree = "<group>"; };
@@ -1119,6 +1122,7 @@
 		D74F291DD8E4AE6C0AC54175 /* UsageMoneyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UsageMoneyTests.swift; sourceTree = "<group>"; };
 		D779BA807ED5F459698AC2C0 /* BrowserPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserPage.swift; sourceTree = "<group>"; };
 		D7F137CE09D47800F7B2E9F3 /* PlanStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanStore.swift; sourceTree = "<group>"; };
+		D90F5412BA64502856AF78EF /* CanvasEdgeRouteTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CanvasEdgeRouteTests.swift; sourceTree = "<group>"; };
 		D938536D0453E8C833E785E7 /* ChatPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatPreferences.swift; sourceTree = "<group>"; };
 		D96A6B0E983DF98BFAA61C16 /* ProcessesPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessesPage.swift; sourceTree = "<group>"; };
 		D9AC34FA6BB3E2D39E24D463 /* ChatDraftTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatDraftTests.swift; sourceTree = "<group>"; };
@@ -1285,6 +1289,7 @@
 				D779BA807ED5F459698AC2C0 /* BrowserPage.swift */,
 				4F5029D34919FB53783D340C /* CanvasAddSheet.swift */,
 				3ADF9EDED24291297CDF6751 /* CanvasDock.swift */,
+				182E8C7DB9B01A6BF8494776 /* CanvasEdgeRoute.swift */,
 				39056D51C8E87E6BB0A1342B /* CanvasEditing.swift */,
 				E5FC9E4DA8F939C67429ADBF /* CanvasMinimap.swift */,
 				6EACFAC181FF07C413FAD8C7 /* CanvasNodeCard.swift */,
@@ -1704,6 +1709,7 @@
 				97203F1CB27A45176505F61D /* AttentionStoreTests.swift */,
 				5322181ED6A4B8005CFB9C79 /* BrowserLoopbackTests.swift */,
 				D10DAC60D7E4E0809235DD2C /* CanvasDockTests.swift */,
+				D90F5412BA64502856AF78EF /* CanvasEdgeRouteTests.swift */,
 				243B9BF84545E50A59368AD9 /* CanvasNodeFaceTests.swift */,
 				33E930A4EAA5FC937E4EADCD /* CanvasNodeMenuTests.swift */,
 				EE5B1DCD63DC630D3ABFE455 /* CanvasRenderTests.swift */,
@@ -2470,6 +2476,7 @@
 				3FF11289E9C9D97393BA9DEC /* AttentionStoreTests.swift in Sources */,
 				7A48EBA3B5F027B4F784818E /* BrowserLoopbackTests.swift in Sources */,
 				AD8738B6245554F4CFF1B01B /* CanvasDockTests.swift in Sources */,
+				F30FC52B5B4FF1B1B52EC13B /* CanvasEdgeRouteTests.swift in Sources */,
 				E07AF08CA3D625F784047FC9 /* CanvasNodeFaceTests.swift in Sources */,
 				8E756E68D540FFC23FE1F57F /* CanvasNodeMenuTests.swift in Sources */,
 				0E75E028596697B06343F2F1 /* CanvasRenderTests.swift in Sources */,
@@ -2641,6 +2648,7 @@
 				3391D7C7568ED8FABAA9E13F /* BrowserPage.swift in Sources */,
 				40968DE2CF7F8F078B2A7E89 /* CanvasAddSheet.swift in Sources */,
 				E120D5A93435BDD2BB29492A /* CanvasDock.swift in Sources */,
+				254BA3EF896DAC1ADF0A813E /* CanvasEdgeRoute.swift in Sources */,
 				EA568F00903EE93AF1613AA7 /* CanvasEditing.swift in Sources */,
 				5E98E294CC12F1EF949644A5 /* CanvasMinimap.swift in Sources */,
 				F24552354436CBEEE458C7B3 /* CanvasNodeCard.swift in Sources */,
