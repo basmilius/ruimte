@@ -118,7 +118,6 @@ class BrowserSession implements LiveFrameSource {
     private streaming = false;
     private bootstrapping = false;
     private capturingHighDensityFrame = false;
-    private lastFrame: { width: number; height: number; base64: string } | null = null;
 
     constructor(id: string, clientId: string, streamId: string, page: BrowserPage, width: number, height: number, changed: (state: BrowserInfo) => void) {
         this.id = id;
@@ -170,7 +169,12 @@ class BrowserSession implements LiveFrameSource {
             if (!publish) {
                 return;
             }
-            this.emitFrame(publish, frame.data, Math.round(frame.metadata?.deviceWidth ?? this.width), Math.round(frame.metadata?.deviceHeight ?? this.height));
+            this.emitFrame(
+                publish,
+                Buffer.from(frame.data, 'base64'),
+                Math.round(frame.metadata?.deviceWidth ?? this.width),
+                Math.round(frame.metadata?.deviceHeight ?? this.height)
+            );
         });
     }
 
@@ -309,7 +313,6 @@ class BrowserSession implements LiveFrameSource {
         if (this.streaming) {
             return;
         }
-        this.lastFrame = null;
         await this.enqueueCdp('Page.enable');
         await this.enqueueCdp('Page.startScreencast', {
             format: 'jpeg',
@@ -323,7 +326,6 @@ class BrowserSession implements LiveFrameSource {
 
     async stop(): Promise<void> {
         this.publish = null;
-        this.lastFrame = null;
         if (!this.streaming) {
             return;
         }
@@ -333,18 +335,12 @@ class BrowserSession implements LiveFrameSource {
 
     close(): void {
         this.publish = null;
-        this.lastFrame = null;
         this.page.close();
     }
 
-    private emitFrame(publish: PublishFrame, base64: string, width: number, height: number): void {
-        if (this.lastFrame !== null && this.lastFrame.width === width && this.lastFrame.height === height && this.lastFrame.base64 === base64) {
-            return;
-        }
-
-        this.lastFrame = { width, height, base64 };
+    private emitFrame(publish: PublishFrame, data: Uint8Array, width: number, height: number): void {
         this.sequence = (this.sequence + 1) >>> 0;
-        publish({ sequence: this.sequence, width, height, data: Buffer.from(base64, 'base64') });
+        publish({ sequence: this.sequence, width, height, data });
     }
 
     private captureHighDensityFrame(publish: PublishFrame, screencastSessionId: number): void {
@@ -368,7 +364,7 @@ class BrowserSession implements LiveFrameSource {
                 });
             }).then((captured) => {
                 if (this.publish === publish) {
-                    this.emitFrame(publish, captured.data, width, height);
+                    this.emitFrame(publish, Buffer.from(captured.data, 'base64'), width, height);
                 }
             })
         ).finally(() => {
@@ -541,6 +537,11 @@ export class BrowserManager {
     /* Whichever client opened it, the page under one node is one page, so the first session answers. */
     private sessionOf(browserId: string): BrowserSession | undefined {
         return [...this.sessions.values()].find((candidate) => candidate.id === browserId);
+    }
+
+    /* For a client that lost the picture of a page that stands still. */
+    resendFrame(browserId: string, clientId: string): void {
+        this.frames.resend(browserId, clientId);
     }
 
     detach(browserId: string, clientId: string): void {

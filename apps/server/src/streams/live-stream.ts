@@ -37,7 +37,6 @@ function samePictureFrame(source: LiveFrameSource, previous: LiveStreamFrame, ne
         frameFormatOf(source, previous) === frameFormatOf(source, next) &&
         previous.width === next.width &&
         previous.height === next.height &&
-        previous.data.byteLength === next.data.byteLength &&
         Buffer.compare(previous.data, next.data) === 0
     );
 }
@@ -76,6 +75,11 @@ export class LiveStreamHub {
     format(id: string): LiveStreamFormat | null {
         const entry = this.entries.get(id);
         return entry ? (entry.source.format ?? 'jpeg') : null;
+    }
+
+    /* The picture a viewer of this stream has on screen; null for a video, which has no frame that stands alone. */
+    latest(id: string): LiveStreamFrame | null {
+        return this.entries.get(id)?.lastFrame ?? null;
     }
 
     async subscribe(id: string, viewer: (frame: LiveStreamFrame) => void): Promise<() => void> {

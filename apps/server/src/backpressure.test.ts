@@ -65,6 +65,7 @@ function deviceFrame(sequence: number, keyFrame?: boolean): ServerFrame {
 function setup(screens: Record<string, string | null> = { a: 'screen-a', b: 'screen-b' }) {
     const socket = new FakeSocket();
     const keyFrameRequests: string[] = [];
+    const pictureRequests: string[] = [];
     const gate = new OutputGate({
         socket,
         // A session answers a screen later, the way the emulator's parse marker does.
@@ -76,9 +77,10 @@ function setup(screens: Record<string, string | null> = { a: 'screen-a', b: 'scr
             queueMicrotask(() => deliver(screen));
             return true;
         },
-        requestKeyFrame: ({ backendId, deviceId }) => keyFrameRequests.push(`${backendId}/${deviceId}`)
+        requestKeyFrame: ({ backendId, deviceId }) => keyFrameRequests.push(`${backendId}/${deviceId}`),
+        resendPicture: (stream) => pictureRequests.push('browserId' in stream ? stream.browserId : `${stream.backendId}/${stream.deviceId}`)
     });
-    return { socket, gate, screens, keyFrameRequests };
+    return { socket, gate, screens, keyFrameRequests, pictureRequests };
 }
 
 // The gate resyncs across an await; one macrotask is enough for its whole loop.
@@ -152,6 +154,48 @@ describe('OutputGate', () => {
 
         expect(socket.of('device.frame').map((payload) => payload.sequence)).toEqual([2]);
         expect(keyFrameRequests).toEqual([]);
+    });
+
+    test('a picture stream that lost its last frame is asked for it once the socket has room, and one that sent a newer frame is not', () => {
+        const { socket, gate, pictureRequests } = setup();
+        socket.buffered = HIGH_WATER_MARK + 1;
+        gate.send(deviceFrame(1));
+        gate.send(browserFrame(1));
+        gate.onDrain();
+        expect(pictureRequests).toEqual([]);
+
+        socket.buffered = 0;
+        gate.onDrain();
+        expect(pictureRequests).toEqual(['android/phone-1', 'browser-1']);
+
+        gate.send(deviceFrame(2));
+        gate.onDrain();
+        expect(pictureRequests).toEqual(['android/phone-1', 'browser-1']);
+    });
+
+    test('a picture sent again into a socket that filled up again waits for the next drain', () => {
+        const socket = new FakeSocket();
+        let asked = 0;
+        const gate = new OutputGate({
+            socket,
+            screenOf: () => false,
+            resendPicture: () => {
+                asked += 1;
+                socket.buffered = asked === 1 ? HIGH_WATER_MARK + 1 : 0;
+                gate.send(deviceFrame(1));
+            }
+        });
+        socket.buffered = HIGH_WATER_MARK + 1;
+        gate.send(deviceFrame(1));
+
+        socket.buffered = 0;
+        gate.onDrain();
+        expect(socket.of('device.frame')).toEqual([]);
+
+        socket.buffered = 0;
+        gate.onDrain();
+        expect(asked).toBe(2);
+        expect(socket.of('device.frame').map((payload) => payload.sequence)).toEqual([1]);
     });
 
     test('a video that lost a frame skips to the next key frame, asked for once the socket has room', async () => {

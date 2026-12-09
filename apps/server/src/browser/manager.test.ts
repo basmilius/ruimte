@@ -17,15 +17,9 @@ class FakePage implements BrowserPage {
     pageText = '';
     activeOperations = 0;
     maxActiveOperations = 0;
-    nextScreenshot: Uint8Array = new Uint8Array([1, 2, 3]);
-    private frameListener:
-        | ((event: MessageEvent<{ data: string; sessionId: number; metadata?: { deviceWidth?: number; deviceHeight?: number } }>) => void)
-        | null = null;
+    private frameListener: ((event: MessageEvent<{ data: string; sessionId: number }>) => void) | null = null;
 
-    addEventListener(
-        _type: string,
-        listener: (event: MessageEvent<{ data: string; sessionId: number; metadata?: { deviceWidth?: number; deviceHeight?: number } }>) => void
-    ): void {
+    addEventListener(_type: string, listener: (event: MessageEvent<{ data: string; sessionId: number }>) => void): void {
         this.frameListener = listener;
     }
 
@@ -76,19 +70,18 @@ class FakePage implements BrowserPage {
             }
             if (method === 'Page.captureScreenshot') {
                 queueMicrotask(() => this.emitFrame());
-                return { data: Buffer.from(this.nextScreenshot).toString('base64') } as T;
+                return { data: Buffer.from([1, 2, 3]).toString('base64') } as T;
             }
             return {} as T;
         });
     }
 
-    emitFrame(bytes: Uint8Array = new Uint8Array([1, 2, 3]), sessionId = 7, metadata?: { deviceWidth?: number; deviceHeight?: number }): void {
+    emitFrame(): void {
         this.frameListener?.(
             new MessageEvent('Page.screencastFrame', {
                 data: {
-                    data: Buffer.from(bytes).toString('base64'),
-                    sessionId,
-                    metadata
+                    data: Buffer.from([1, 2, 3]).toString('base64'),
+                    sessionId: 7
                 }
             })
         );
@@ -318,63 +311,6 @@ describe('BrowserManager', () => {
         await until(() => page.activeOperations === 0);
 
         expect(page.maxActiveOperations).toBe(1);
-        manager.closeAll();
-    });
-
-    test('suppresses consecutive identical screencast frames while still acknowledging CDP and replaying the latest frame to new viewers', async () => {
-        const page = new FakePage();
-        const hub = new LiveStreamHub();
-        const manager = new BrowserManager(hub, () => page);
-        const opened = await manager.open('node-1', 'client-1', 'https://example.com', 800, 600);
-        const first: number[] = [];
-        const offFirst = await hub.subscribe(opened.streamId!, (frame) => first.push(frame.sequence));
-
-        page.emitFrame(new Uint8Array([1, 2, 3]), 11);
-        page.emitFrame(new Uint8Array([1, 2, 3]), 12);
-        page.emitFrame(new Uint8Array([4, 5, 6]), 13);
-        await until(() => page.calls.filter(([method]) => method === 'Page.screencastFrameAck').length === 3);
-
-        expect(first).toEqual([1, 2]);
-        expect(page.calls.filter(([method]) => method === 'Page.screencastFrameAck')).toEqual([
-            ['Page.screencastFrameAck', { sessionId: 11 }],
-            ['Page.screencastFrameAck', { sessionId: 12 }],
-            ['Page.screencastFrameAck', { sessionId: 13 }]
-        ]);
-
-        const second: number[] = [];
-        const offSecond = await hub.subscribe(opened.streamId!, (frame) => second.push(frame.sequence));
-        expect(second).toEqual([2]);
-
-        offFirst();
-        offSecond();
-        manager.closeAll();
-    });
-
-    test('suppresses consecutive identical high-density capture frames', async () => {
-        const page = new FakePage();
-        const manager = new BrowserManager(new LiveStreamHub(), () => page);
-        const frames: Array<LiveFrameHeader<'browser.frame'>> = [];
-        manager.subscribe('client-1', (event) => {
-            if (event.event === 'browser.frame') {
-                frames.push(event.payload);
-            }
-        });
-
-        await manager.open('node-1', 'client-1', 'https://example.com', 800, 600, 'events', 2);
-        page.nextScreenshot = new Uint8Array([10, 20, 30]);
-        page.emitFrame(new Uint8Array([1]), 21);
-        await until(() => frames.length === 1 && page.activeOperations === 0);
-
-        // Identical high-density capture is dropped; changed capture emits immediately.
-        page.emitFrame(new Uint8Array([1]), 22);
-        await until(() => page.calls.filter(([method]) => method === 'Page.captureScreenshot').length === 2 && page.activeOperations === 0);
-        expect(frames).toHaveLength(1);
-
-        page.nextScreenshot = new Uint8Array([10, 20, 31]);
-        page.emitFrame(new Uint8Array([1]), 23);
-        await until(() => frames.length === 2 && page.activeOperations === 0);
-        expect(frames.map((frame) => frame.sequence)).toEqual([1, 2]);
-
         manager.closeAll();
     });
 });

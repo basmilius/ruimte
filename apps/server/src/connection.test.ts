@@ -104,7 +104,8 @@ function setup(screens: Record<string, string> = {}, extra: Area[] = []) {
             queueMicrotask(() => deliver(screens[sessionId] as string));
             return true;
         },
-        requestKeyFrame: () => undefined
+        requestKeyFrame: () => undefined,
+        resendPicture: () => undefined
     });
     return { open, sources, order };
 }

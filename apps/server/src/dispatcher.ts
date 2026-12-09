@@ -39,6 +39,8 @@ interface HandlerOptions<T extends RequestType> {
     peer?: boolean;
     /* What a person's request counts once it was answered, by what its payload says when that matters. */
     count?: readonly UsageCount[] | ((payload: RequestMap[T]['payload']) => readonly UsageCount[]);
+    /* Runs once the answer is on its way, for what a client takes in only after it read that answer. */
+    replied?: (payload: RequestMap[T]['payload'], client: ClientConnection) => void;
 }
 
 function errorReply(id: string | null, code: string, message: string): ReplyError {
@@ -54,6 +56,7 @@ export class Dispatcher {
     private readonly ownerOnly = new Set<RequestType>();
     private readonly peerAllowed = new Set<RequestType>();
     private readonly counts = new Map<RequestType, (payload: never) => readonly UsageCount[]>();
+    private readonly replied = new Map<RequestType, (payload: never, client: ClientConnection) => void>();
     private readonly observers: RequestObserver[] = [];
 
     register<T extends RequestType>(type: T, handler: Handler<T>, options: HandlerOptions<T> = {}): void {
@@ -70,9 +73,12 @@ export class Dispatcher {
         if (options.peer === true) {
             this.peerAllowed.add(type);
         }
-        const { count } = options;
+        const { count, replied } = options;
         if (count !== undefined) {
             this.counts.set(type, typeof count === 'function' ? count : () => count);
+        }
+        if (replied !== undefined) {
+            this.replied.set(type, replied);
         }
     }
 
@@ -156,6 +162,14 @@ export class Dispatcher {
             }
             console.error(`Handler for ${type} failed:`, errorText(e));
             client.send(errorReply(id, 'internal', 'Request failed'));
+            return;
+        }
+
+        // The request has its answer, so a failure from here on is never a second one.
+        try {
+            this.replied.get(type)?.(payloadParse.data as never, client);
+        } catch (e) {
+            console.error(`After the answer to ${type}:`, errorText(e));
         }
     }
 }
