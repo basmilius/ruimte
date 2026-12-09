@@ -25,7 +25,7 @@ export type PhysicalFrameCapture = (
     sequence: number,
     directory: string,
     signal: AbortSignal,
-    state?: PhysicalCaptureState
+    state: PhysicalCaptureState
 ) => Promise<LiveStreamFrame | null>;
 
 export interface PhysicalFrameOps {
@@ -108,7 +108,7 @@ export async function capturePhysicalFrame(
     sequence: number,
     directory: string,
     signal: AbortSignal,
-    state?: PhysicalCaptureState,
+    state: PhysicalCaptureState,
     ops: PhysicalFrameOps = DEFAULT_FRAME_OPS
 ): Promise<LiveStreamFrame | null> {
     const png = join(directory, 'screen.png');
@@ -117,16 +117,13 @@ export async function capturePhysicalFrame(
     const pngBytes = new Uint8Array(await Bun.file(png).arrayBuffer());
     const fingerprint = fingerprintPng(dimensions.width, dimensions.height, pngBytes);
 
-    if (state?.lastPng !== null && state?.lastPng !== undefined && sameFingerprint(state.lastPng, fingerprint)) {
+    if (state.lastPng !== null && sameFingerprint(state.lastPng, fingerprint)) {
         return null;
     }
 
     await ops.convertToJpeg(png, jpeg, signal);
     const data = new Uint8Array(await Bun.file(jpeg).arrayBuffer());
-
-    if (state) {
-        state.lastPng = fingerprint;
-    }
+    state.lastPng = fingerprint;
 
     return { sequence, width: dimensions.width, height: dimensions.height, data };
 }
