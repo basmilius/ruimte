@@ -1,49 +1,59 @@
 import SwiftUI
 
 /// Where a machine comes from: a machine is reached only through the account it is on, and only the machine itself
-/// puts it there.
+/// puts it there. The sheet looks for it while it is open and closes once it arrived.
 struct AddMachineSheet: View {
     let runtime: AppRuntime
     @Environment(\.dismiss) private var dismiss
-    @State private var checking = false
     @ScaledMetric(relativeTo: .callout) private var iconSize = 30
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    Text("A machine shows up here once it is on your account. You add it from the machine.")
-                        .font(.subheadline).foregroundStyle(MobileStyle.muted)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Open Ruimte on the Mac and sign in with this account. It shows up here by itself.")
+                        .font(.callout).foregroundStyle(MobileStyle.muted)
+                        .padding(.horizontal, PageMetrics.margin)
+                        .padding(.bottom, MobileSpacing.medium)
                     VStack(alignment: .leading, spacing: 18) {
-                        step("terminal", "On the machine, run `npx ruimte login`.")
-                        step("monitor", "Or open the Ruimte app there and add it to your account.")
+                        step("monitor", "In Ruimte on the Mac, open Settings and sign in under Account.")
+                        step("terminal", "On a machine without the app, run `npx ruimte login`.")
                     }
+                    .padding(MobileSpacing.large)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: MobileMetrics.cardRadius)
+                            .strokeBorder(MobileStyle.hairline, style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                    )
+                    .padding(.horizontal, MobileSpacing.large)
+                    PageSection(title: String(localized: "Waiting for"), topSpace: 24) { EmptyView() }
+                    HStack(spacing: MobileSpacing.medium) {
+                        Spinner(size: 16).foregroundStyle(MobileStyle.statusRunning)
+                            .frame(width: PageMetrics.glyph)
+                        Text("Looking for new machines").font(.callout)
+                    }
+                    .padding(.horizontal, PageMetrics.margin)
+                    .frame(minHeight: PageMetrics.compactRow)
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 480, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 12)
+                .padding(.vertical, MobileSpacing.small)
             }
             .scrollBounceBehavior(.basedOnSize)
             .safeAreaInset(edge: .bottom) {
-                Button(action: check) {
-                    HStack(spacing: 8) {
-                        if checking { ProgressView() }
-                        Text("Check again")
-                    }
-                }
-                .buttonStyle(.mobileCapsuleLarge)
-                .disabled(checking)
-                .frame(maxWidth: 480)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 12)
+                Button("Done") { dismiss() }
+                    .buttonStyle(MobileCapsuleButtonStyle(size: .large))
+                    .frame(maxWidth: 480)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 12)
             }
-            .navigationTitle("Add machine")
+            .navigationTitle("Add a machine")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button(role: .close) { dismiss() } }
             }
+            .task { await look() }
         }
     }
 
@@ -57,13 +67,17 @@ struct AddMachineSheet: View {
         }
     }
 
-    private func check() {
+    /// The account says nothing when a machine joins it, so the list is read again until one more is on it.
+    private func look() async {
         let known = runtime.machines.count
-        checking = true
-        Task {
-            defer { checking = false }
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
             await runtime.refreshMachines()
-            if runtime.machines.count > known { dismiss() }
+            if runtime.machines.count > known {
+                dismiss()
+                return
+            }
         }
     }
 }

@@ -8,6 +8,7 @@ struct MachineAgentPage: View {
     let session: SharedMachineSession
     let model: MachineAgentsModel
     let agent: MachineAgentsModel.Agent
+    @State private var opened: String?
 
     var body: some View {
         let lines = MachineLimits.card(session.usageWidget).lines.filter { $0.kind == agent.kind }
@@ -15,8 +16,9 @@ struct MachineAgentPage: View {
             PageGroup(String(localized: "Accounts")) {
                 ForEach(agent.accounts) { account in
                     let line = lines.first { $0.accountID == account.id }
-                    NavigationLink {
-                        MachineAccountPage(session: session, model: model, kind: agent.kind, accountID: account.id)
+                    // A button rather than a link, which would add the list's own chevron beside the row's.
+                    Button {
+                        opened = account.id
                     } label: {
                         MachineAccountRow(kind: agent.kind, account: account, line: line, color: color(account))
                     }
@@ -48,6 +50,9 @@ struct MachineAgentPage: View {
         .navigationTitle(agent.name)
         .navigationSubtitle(String(localized: "Agents on \(session.machine.name)"))
         .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(item: $opened) { id in
+            MachineAccountPage(session: session, model: model, kind: agent.kind, accountID: id)
+        }
     }
 
     private func color(_ account: MachineAgentsModel.Account) -> String? {
@@ -142,11 +147,13 @@ struct MachineAccountPage: View {
                         .pageListLoose()
                 }
             }
-            PageGroup(String(localized: "This week")) {
+            PageGroup(topSpace: MobileSpacing.small) {
                 Button {
                     usage = true
                 } label: {
-                    PageRow(title: String(localized: "Usage")) {
+                    PageRow(
+                        title: String(localized: "Usage"), subtitle: String(localized: "Opens Usage for this account")
+                    ) {
                         EmptyView()
                     } trailing: {
                         PageChevron()
