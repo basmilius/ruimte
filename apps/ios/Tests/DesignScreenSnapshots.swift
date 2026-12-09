@@ -24,11 +24,14 @@ import UIKit
         defer { design.shutdown() }
         for machine in design.machines {
             guard let known = DesignSample.offlineProjects[machine.name] else { continue }
+            // The marks the design gives them; a summary without a mark is no summary to the wire schema.
+            let marks = ["website": "palette", "portfolio": "camera", "language-server-sql": "braces"]
             let summaries = known.map { id, name in
                 JSONValue.object([
                     "projectId": .string(id), "name": .string(name), "color": .string("#6f6f78"),
                     "folder": .string("/work/\(id)"), "lastOpenedAt": .number(1), "closedAt": .null,
-                    "available": .bool(true),
+                    "available": .bool(true), "nameSource": .string("chosen"),
+                    "icon": .object(["kind": .string("lucide"), "value": .string(marks[id] ?? "folder")]),
                 ])
             }
             defaults.set(try JSONValue.array(summaries).encoded(), forKey: "ruimte.ios.projects.\(machine.id)")
@@ -66,6 +69,36 @@ import UIKit
             router.searchQuery = query
             try await Task.sleep(for: .milliseconds(1500))
             try save(window, name: name)
+        }
+        // Projects scrolled down to the offline machines and Recent.
+        router.searchQuery = ""
+        router.tab = .projects
+        try await Task.sleep(for: .milliseconds(1500))
+        // A list lays its rows out as it scrolls, so its height grows on the way down; a few steps reach the end.
+        for _ in 0..<4 {
+            for scroll in Self.views(in: window).compactMap({ $0 as? UICollectionView }) where !scroll.isHidden {
+                scroll.layoutIfNeeded()
+                let bottom = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
+                if bottom > 0 { scroll.setContentOffset(CGPoint(x: 0, y: bottom), animated: false) }
+            }
+            try await Task.sleep(for: .milliseconds(400))
+        }
+        try save(window, name: "P9")
+        // Open a project, at the machines and in a folder of the MacBook.
+        let macBook = try #require(design.machines.first { $0.name == "MacBook Pro" })
+        let steps = ["/Users/bas", "/Users/bas/Development", DesignSample.projectsFolder].map {
+            OpenProjectStep(machineID: macBook.id, path: $0)
+        }
+        for (name, path) in [("P2", [OpenProjectStep]()), ("P8", steps)] {
+            let sheet = UIHostingController(
+                rootView: OpenProjectSheet(runtime: design.runtime, projects: projects, open: { _ in }, path: path)
+                    .environment(\.colorScheme, .dark))
+            sheet.sheetPresentationController?.detents = [.large()]
+            window.rootViewController?.present(sheet, animated: false)
+            try await Task.sleep(for: .milliseconds(2000))
+            try save(window, name: name)
+            sheet.dismiss(animated: false)
+            try await Task.sleep(for: .milliseconds(500))
         }
         // The project Ruimte, and its Git and Files as its pills open them.
         router.searchQuery = ""
@@ -109,7 +142,16 @@ import UIKit
             try await Task.sleep(for: .milliseconds(1500))
             try save(window, name: "P5")
             sheet.dismiss(animated: false)
+            try await Task.sleep(for: .milliseconds(500))
         }
+        // New view over the project, from its plus.
+        let newView = UIHostingController(rootView: NewViewSheet(workspace: workspace) { _ in })
+        newView.sheetPresentationController?.detents = [.medium(), .large()]
+        window.rootViewController?.present(newView, animated: false)
+        try await Task.sleep(for: .milliseconds(1500))
+        try save(window, name: "P4")
+        newView.dismiss(animated: false)
+        try await Task.sleep(for: .milliseconds(500))
         // A chat of it, pushed from its list. This window never showed a keyboard, so its keyboard guide is the empty
         // rect a chat has to stand without.
         let views = [
@@ -168,6 +210,15 @@ import UIKit
             client: workspace.client, chatID: "composer-queue", machineID: workspace.session.machine.id)
         chat.start()
         defer { chat.stop() }
+        // What `#` offers, as the chat's screen hands it the project's views.
+        chat.referenceSource = ChatReferenceSource(
+            items: { [weak workspace] in
+                guard let workspace else { return [] }
+                return ChatReferables.withReached(
+                    ChatReferables.project(views: workspace.storedViews, chatID: "composer-queue"),
+                    ownID: "ruimte", ownName: "Ruimte", reached: [])
+            },
+            viewReferences: { true })
         try await Task.sleep(for: .milliseconds(1500))
         let marks = ChatForking.marks(entries: chat.presentation.entries)
         let pages: [(String, AnyView)] = [
@@ -179,18 +230,13 @@ import UIKit
                         store: workspace.session.plans, chatID: "composer-queue", chatTitle: "iOS composer queue",
                         model: chat))
             ),
-            (
-                "C6",
-                AnyView(
-                    NavigationStack {
-                        SubagentListPage(model: chat, tasks: workspace.session.tasks, session: workspace.session)
-                    })
-            ),
+            ("C3", AnyView(ChatContextPicker(model: chat, kind: "@", choose: { _ in }))),
+            ("C9", AnyView(ChatContextPicker(model: chat, kind: "#", choose: { _ in }))),
             (
                 "C7",
                 AnyView(
                     ChatForkSheet(
-                        model: chat, turnID: "turn-1", originalTitle: "iOS composer queue", origin: nil,
+                        model: chat, turnID: "turn-0", originalTitle: "iOS composer queue", origin: nil,
                         forked: { _ in }
                     ))
             ),
@@ -225,6 +271,19 @@ import UIKit
             sheet.dismiss(animated: false)
             try await Task.sleep(for: .milliseconds(500))
         }
+        // The sub-agents, pushed from the chat as the app pushes them.
+        let subagents = UIHostingController(
+            rootView: Pushed {
+                SubagentListPage(
+                    model: chat, tasks: workspace.session.tasks, session: workspace.session,
+                    chatTitle: "iOS composer queue")
+            }
+            .environment(\.colorScheme, .dark))
+        subagents.modalPresentationStyle = .fullScreen
+        window.rootViewController?.present(subagents, animated: false)
+        try await Task.sleep(for: .milliseconds(2000))
+        try save(window, name: "C6")
+        subagents.dismiss(animated: false)
         print("design-unanswered \(design.unanswered.sorted())")
         for (type, problem) in design.invalid { print("design-invalid \(type): \(problem)") }
     }

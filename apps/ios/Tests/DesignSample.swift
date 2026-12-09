@@ -30,6 +30,7 @@ import RuimtePulsar
                 views: [chat("bump-agents", "Bump agents package", status: "running")]),
             project("language-server-php", "language-server-php", color: "#d49a2a", icon: "braces", branch: "main"),
         ],
+        closed: [("ruimte-plans", "ruimte-plans"), ("aftermotion", "aftermotion")],
         chats: [
             info("composer-queue", provider: "claude", account: "personal", status: "running", since: 0),
             info(
@@ -105,6 +106,14 @@ import RuimtePulsar
     // MARK: - The project Ruimte, opened
 
     private static let ruimteFolder = "/Users/bas/Development/Projects/ruimte"
+    static let projectsFolder = "/Users/bas/Development/Projects"
+
+    private static func entry(name: String, path: String, kind: String) -> JSONValue {
+        .object([
+            "name": .string(name), "path": .string(path), "kind": .string(kind), "size": .null,
+            "mtime": .number(now), "hidden": .bool(name.hasPrefix(".")), "ignored": .bool(false),
+        ])
+    }
 
     /// Ruimte's list as the design sections it: chats, design, canvases and terminals.
     private static let ruimteViews: [JSONValue] = {
@@ -198,8 +207,10 @@ import RuimtePulsar
                         ])
                     }))
             items = [
+                // The turn a fork goes on from.
+                ChatWire.item(["id": .string("turn-0"), "kind": .string("turn"), "turnId": .string("turn-0")]),
                 ChatWire.item([
-                    "id": .string("u1"), "kind": .string("user"),
+                    "id": .string("u1"), "kind": .string("user"), "turnId": .string("turn-0"),
                     "text": .string("Keep the queue pill when the draft is empty, and show the count inside it."),
                 ]),
                 ChatWire.item([
@@ -234,6 +245,7 @@ import RuimtePulsar
                 ChatWire.item([
                     "id": .string("s\($0.offset)"), "kind": .string("subagent"), "description": .string($0.element),
                     "startedAt": .number(now - 60_000),
+                    "subagentType": .string($0.offset == 0 ? "Explore" : "general-purpose"),
                 ])
             }
         case "release-notes":
@@ -284,21 +296,64 @@ import RuimtePulsar
         case .gitCapabilities:
             return .object(["gh": .bool(false), "messageProvider": .string("claude"), "amend": .bool(true)])
         case .planList:
-            // The queue chat's plan, four of its six steps done.
-            let steps: [JSONValue] = (1...6).map { index in
+            // The queue chat's second plan as the design has it: three sections, the agent on an iPad step, a step
+            // only it checks and one that failed; the first plan, all done, under it.
+            func step(_ id: String, _ title: String, _ state: String, checks: String? = nil) -> JSONValue {
+                var fields: [String: JSONValue] = [
+                    "type": .string("step"), "id": .string(id), "title": .string(title), "state": .string(state),
+                ]
+                if let checks { fields["checks"] = .string(checks) }
+                return .object(fields)
+            }
+            func section(_ id: String, _ title: String, _ items: [JSONValue]) -> JSONValue {
+                .object(["type": .string("section"), "id": .string(id), "title": .string(title), "items": .array(items)])
+            }
+            func plan(_ id: String, _ title: String, created: String, _ items: [JSONValue]) -> JSONValue {
                 .object([
-                    "type": .string("step"), "id": .string("step-\(index)"), "title": .string("Step \(index)"),
-                    "state": .string(index <= 4 ? "done" : "open"),
+                    "chatId": .string("composer-queue"),
+                    "plan": .object([
+                        "id": .string(id), "rev": .number(1), "createdAt": .string(created),
+                        "meta": .object([
+                            "title": .string(title), "kind": .string("steps"), "checks": .string("anyone"),
+                        ]),
+                        "items": .array(items),
+                    ]),
                 ])
             }
-            let plan: JSONValue = .object([
-                "id": .string("plan"), "rev": .number(1), "createdAt": .string("2026-12-08T10:00:00Z"),
-                "meta": .object([
-                    "title": .string("Queue pill"), "kind": .string("steps"), "checks": .string("anyone"),
-                ]),
-                "items": .array(steps),
+            let pill = plan(
+                "plan-pill", "Queue pill", created: "2026-12-08T10:00:00Z",
+                [
+                    section(
+                        "composer", "Composer",
+                        [
+                            step("pill-draft", "Keep the queue pill with an empty draft", "done"),
+                            step("pill-count", "Move the count into the pill", "done"),
+                            step("pill-tests", "Update ChatSendTests", "done"),
+                        ]),
+                    section(
+                        "ipad", "iPad",
+                        [
+                            step("ipad-read", "Read the iPad composer", "done"),
+                            step("ipad-layout", "Check the iPad layout", "active"),
+                            step("ipad-shots", "Screenshot both sizes", "open", checks: "agent"),
+                        ]),
+                    section(
+                        "wrap-up", "Wrap up",
+                        [
+                            step("wrap-suite", "Run the full suite", "failed"),
+                            step("wrap-note", "Write the release note", "open"),
+                            step("wrap-tag", "Tag the release", "open"),
+                        ]),
+                ])
+            let edit = plan(
+                "plan-edit", "Queue edit", created: "2026-12-07T10:00:00Z",
+                [step("edit-row", "Edit a queued message where it stands", "done")])
+            return .object(["plans": .array([pill, edit])])
+        case .chatForkInfo:
+            return .object([
+                "repository": .bool(true), "branch": .string("fork/ios-composer-queue"),
+                "branches": .array([.string("main")]), "filesAfterTurn": .bool(true),
             ])
-            return .object(["plans": .array([.object(["chatId": .string("composer-queue"), "plan": plan])])])
         case .chatCreate:
             return thread(payload.text("chatId"))?["info"]
         case .sessionList:
@@ -356,6 +411,27 @@ import RuimtePulsar
                     }),
                 "cursor": .null,
             ])
+        case .fsSearch:
+            return .object([
+                "files": .array(
+                    [
+                        "apps/ios/App/Sessions/ChatComposerView.swift", "apps/ios/App/Sessions/ChatComposerPills.swift",
+                        "apps/client/src/chat/composer.tsx",
+                    ].map { .string($0) }),
+                "truncated": .bool(false),
+            ])
+        case .fsList where payload.text("path") == projectsFolder:
+            // The folder Open a project walks into: five repositories and a plain folder.
+            let repositories = ["adecore", "aftermotion", "language-server-php", "ruimte", "ruimte-plans"]
+            let folders = (repositories + ["scratch"]).map { name in
+                entry(name: name, path: "\(projectsFolder)/\(name)", kind: "directory")
+            }
+            let gits = repositories.map { name in
+                entry(name: ".git", path: "\(projectsFolder)/\(name)/.git", kind: "directory")
+            }
+            return .object([
+                "path": .string(projectsFolder), "entries": .array(folders + gits), "truncated": .bool(false),
+            ])
         case .fsList:
             let path = payload.text("path")
             let listing: [(String, String)]
@@ -393,10 +469,20 @@ import RuimtePulsar
     }
 
     private static func machine(
-        label: String, projects: [Project], chats: [JSONValue],
+        label: String, projects: [Project], closed: [(id: String, name: String)] = [], chats: [JSONValue],
         accounts: [(id: String, kind: String, label: String, color: String, plan: String)], limits: [JSONValue]
     ) -> DesignAnswers {
-        let summaries = projects.map(\.summary)
+        // What closed lately stands under Recent, the latest first.
+        let recent = closed.enumerated().map { index, project in
+            JSONValue.object([
+                "projectId": .string(project.id), "name": .string(project.name), "color": .string("#6f6f78"),
+                "folder": .string("\(projectsFolder)/\(project.id)"), "lastOpenedAt": .number(now - 900 * minute),
+                "closedAt": .number(now - Double(60 + index * 60) * minute), "available": .bool(true),
+                "icon": .object(["kind": .string("initial"), "value": .string(String(project.name.prefix(1)))]),
+                "nameSource": .string("folder"),
+            ])
+        }
+        let summaries = projects.map(\.summary) + recent
         let branches = Dictionary(
             uniqueKeysWithValues: projects.map { ($0.summary.text("folder"), $0.branch) })
         let sidebar = JSONValue.object([

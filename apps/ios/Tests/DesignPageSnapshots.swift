@@ -274,6 +274,7 @@ import UIKit
             ("X4", AnyView(AboutPage())),
             ("X5", AnyView(FilesAndGitSettingsPage())),
             ("X6", AnyView(SoundPackPage())),
+            ("P7", AnyView(SoundPackPage(project: (machine.id, "observatory")))),
             ("X7", AnyView(CustomSoundPackPage(pack: pack, changed: {}))),
         ]
         for (name, page) in pages {
@@ -322,7 +323,7 @@ import UIKit
 }
 
 /// A page as the app pushes it: on a stack, with the way back.
-private struct Pushed<Page: View>: View {
+struct Pushed<Page: View>: View {
     @ViewBuilder let page: Page
     @State private var shown = true
 
