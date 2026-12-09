@@ -14,7 +14,8 @@ struct OpenProjectSheet: View {
     let runtime: AppRuntime
     let projects: UnifiedProjects
     let open: (MobileWorkspace) -> Void
-    @State private var path: [OpenProjectStep] = []
+    /// The folders walked down to; a caller may start the sheet in one.
+    @State var path: [OpenProjectStep] = []
     @State private var search = ""
     @Environment(\.dismiss) private var dismiss
 
@@ -28,7 +29,11 @@ struct OpenProjectSheet: View {
                             Button {
                                 choose(row.workspace(runtime))
                             } label: {
-                                PageRow(title: row.summary.name, subtitle: row.machine.name) {
+                                PageRow(
+                                    title: row.summary.name,
+                                    subtitle: [row.machine.name, OpenProjectPlace.parent(of: row.summary.folder)]
+                                        .compactMap { $0 }.joined(separator: " · ")
+                                ) {
                                     PageGlyph(icon: "rotate-ccw-clock")
                                 }
                             }
@@ -43,12 +48,7 @@ struct OpenProjectSheet: View {
                         Button {
                             path = [OpenProjectStep(machineID: machine.id, path: session.endpoint.startFolder ?? "~")]
                         } label: {
-                            PageRow(
-                                title: machine.name,
-                                subtitle: session.connected
-                                    ? String(localized: "Online") : String(localized: "Offline"),
-                                muted: !session.connected
-                            ) {
+                            PageRow(title: machine.name, subtitle: state(of: machine), muted: !session.connected) {
                                 PageGlyph(
                                     icon: session.icons.icon?.value ?? machine.icon?.value ?? "server",
                                     color: session.connected ? MobileStyle.text : MobileStyle.faint)
@@ -58,11 +58,12 @@ struct OpenProjectSheet: View {
                         }
                         .buttonStyle(.plain)
                         .disabled(!session.connected)
-                        .opacity(session.connected ? 1 : 0.45)
                     }
                 }
             }
-            .searchable(text: $search, prompt: Text("Search projects on every machine"))
+            .searchable(
+                text: $search, placement: .navigationBarDrawer(displayMode: .always),
+                prompt: Text("Search projects on every machine"))
             .navigationTitle("Open a project")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -71,11 +72,24 @@ struct OpenProjectSheet: View {
             .navigationDestination(for: OpenProjectStep.self) { step in
                 if let session = runtime.session(machineID: step.machineID) {
                     OpenProjectFolderPage(
-                        session: session, step: step, trail: trail(to: step), jump: jump, choose: choose,
-                        deeper: { path.append($0) })
+                        session: session, step: step, trail: trail(to: step),
+                        openProjects: Set(
+                            projects.open.filter { $0.machine.id == step.machineID }.map(\.summary.folder)),
+                        jump: jump, choose: choose, deeper: { path.append($0) }, close: { dismiss() })
                 }
             }
         }
+    }
+
+    /// Online with how many of its projects are open, or since when it is offline.
+    private func state(of machine: Machine) -> String {
+        let session = runtime.session(for: machine)
+        guard session.connected else {
+            return ProjectMachineHeading.state(reach: .offline, latency: nil, lastSeen: session.lastSeen)
+        }
+        let open = projects.open.filter { $0.machine.id == machine.id }.count
+        guard open > 0 else { return String(localized: "Online") }
+        return String(localized: "Online · \(open) projects open")
     }
 
     private var machines: [Machine] {
@@ -103,15 +117,30 @@ struct OpenProjectSheet: View {
     }
 }
 
+enum OpenProjectPlace {
+    /// The folder a project's folder stands in, with a home folder of macOS or Linux written as `~`.
+    static func parent(of folder: String) -> String? {
+        let parent = MachinePath(inferring: folder).parent(folder)
+        guard !parent.isEmpty, parent != folder else { return nil }
+        let parts = parent.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count >= 3, parts[0].isEmpty, parts[1] == "Users" || parts[1] == "home" else { return parent }
+        return (["~"] + parts.dropFirst(3)).joined(separator: "/")
+    }
+}
+
 /// One folder of a machine: its folders, a repository opening as a project with a tap, and a button to open the folder
 /// itself.
 private struct OpenProjectFolderPage: View {
     let session: SharedMachineSession
     let step: OpenProjectStep
     let trail: [String]
+    /// The folders of the machine's open projects, which say so under their name.
+    let openProjects: Set<String>
     let jump: (Int) -> Void
     let choose: (MobileWorkspace) -> Void
     let deeper: (OpenProjectStep) -> Void
+    let close: () -> Void
+    @State private var search = ""
     @State private var listing: FsListResult?
     @State private var state = RemotePageState()
     @State private var opening = RemotePageState()
@@ -131,12 +160,18 @@ private struct OpenProjectFolderPage: View {
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    private var name: String {
+        let current = listing?.path ?? step.path
+        return MachinePath(inferring: current).name(current)
+    }
+
     var body: some View {
         let repositories = repositories
+        let shown = folders.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
         PageList {
             PageCrumbs(steps: trail, open: jump)
             RemotePageStatus(state: state) { Task { await load() } }
-            ForEach(folders, id: \.path) { entry in
+            ForEach(shown, id: \.path) { entry in
                 let repository = repositories.contains(entry.path)
                 Button {
                     if repository {
@@ -145,33 +180,38 @@ private struct OpenProjectFolderPage: View {
                         deeper(OpenProjectStep(machineID: step.machineID, path: entry.path))
                     }
                 } label: {
-                    PageRow(title: entry.name) {
+                    PageRow(title: entry.name, subtitle: openProjects.contains(entry.path) ? String(localized: "Open") : nil) {
                         PageGlyph(icon: repository ? "folder-git-2" : "folder")
                     } trailing: {
-                        if !repository { PageChevron() }
+                        PageChevron()
                     }
                 }
                 .buttonStyle(.plain)
                 .disabled(opening.busy)
             }
-            if listing != nil && folders.isEmpty {
-                PageNote(text: String(localized: "No folders here."))
+            if listing != nil && shown.isEmpty {
+                PageNote(
+                    text: search.isEmpty ? String(localized: "No folders here.") : String(localized: "No matches"))
             }
             if let problem = opening.problem {
                 PageNote(text: problem).foregroundStyle(MobileStyle.statusError)
             }
         }
+        .searchable(
+            text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: Text("Search in \(name)")
+        )
         .navigationTitle(trail.last ?? session.machine.name)
+        .navigationSubtitle(session.machine.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { Button(role: .close, action: close) }
+        }
         .pageBottomBar {
             Spacer()
             Button {
                 Task { await open(listing?.path ?? step.path) }
             } label: {
-                let current = listing?.path ?? step.path
-                Label(
-                    String(localized: "Open \(MachinePath(inferring: current).name(current))"),
-                    lucideIcon: "folder-open")
+                Label(String(localized: "Open \(name) as project"), lucideIcon: "folder-open")
             }
             .disabled(opening.busy || !session.connected || listing == nil)
         }

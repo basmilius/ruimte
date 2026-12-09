@@ -1,6 +1,23 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@ name" : {
+      "comment" : "Placeholder of a new view's name; %@ is its kind, such as Canvas",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ name"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naam van %@"
+          }
+        }
+      }
+    },
     "%@ of %@ free disk" : {
       "comment" : "The free space of a machine's disk beside its Output",
       "localizations" : {
@@ -398,6 +415,23 @@
         }
       }
     },
+    "Add to %@" : {
+      "comment" : "Adds a new view to a project; %@ is the project's name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add to %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toevoegen aan %@"
+          }
+        }
+      }
+    },
     "Against the base branch" : {
       "localizations" : {
         "en" : {
@@ -539,6 +573,39 @@
         }
       }
     },
+    "Background commands" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Background commands"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Achtergrondcommando's"
+          }
+        }
+      }
+    },
+    "Bookmark" : {
+      "comment" : "Bookmarks a message",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bookmark"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bladwijzer"
+          }
+        }
+      }
+    },
     "Both" : {
       "comment" : "Keep both sides of a git conflict",
       "localizations" : {
@@ -623,6 +690,22 @@
         }
       }
     },
+    "Clear conversation…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear conversation…"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gesprek wissen…"
+          }
+        }
+      }
+    },
     "Commit %@" : {
       "comment" : "%@ is the short hash of a git commit",
       "localizations" : {
@@ -668,6 +751,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kopiëren als @vermelding"
+          }
+        }
+      }
+    },
+    "Copy plan as Markdown" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy plan as Markdown"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plan kopiëren als Markdown"
           }
         }
       }
@@ -919,6 +1018,22 @@
         }
       }
     },
+    "Latest turn" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Latest turn"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Laatste turn"
+          }
+        }
+      }
+    },
     "Launch actions" : {
       "localizations" : {
         "en" : {
@@ -947,6 +1062,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zoekt naar nieuwe machines"
+          }
+        }
+      }
+    },
+    "Mark as" : {
+      "comment" : "Opens the states a plan step can be set to",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mark as"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Markeren als"
           }
         }
       }
@@ -1127,6 +1259,22 @@
         }
       }
     },
+    "Not in the conversation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not in the conversation"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niet in het gesprek"
+          }
+        }
+      }
+    },
     "Nothing saved yet." : {
       "localizations" : {
         "en" : {
@@ -1188,6 +1336,63 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Draai op een machine zonder de app `npx ruimte login`."
+          }
+        }
+      }
+    },
+    "Online · %lld projects open" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Online · 1 project open"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Online · %lld projects open"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Online · 1 project open"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Online · %lld projecten open"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Open %@ as project" : {
+      "comment" : "%@ is a folder's name",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open %@ as project"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ openen als project"
           }
         }
       }
@@ -1268,6 +1473,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Overschrijven"
+          }
+        }
+      }
+    },
+    "Own worktree" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Own worktree"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eigen worktree"
           }
         }
       }
@@ -1591,6 +1812,23 @@
         }
       }
     },
+    "Running for %@" : {
+      "comment" : "%@ is how long, such as 4m",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Running for %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loopt al %@"
+          }
+        }
+      }
+    },
     "Search Output" : {
       "localizations" : {
         "en" : {
@@ -1603,6 +1841,87 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Output doorzoeken"
+          }
+        }
+      }
+    },
+    "Search commands" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search commands"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commando's zoeken"
+          }
+        }
+      }
+    },
+    "Search files" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search files"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bestanden zoeken"
+          }
+        }
+      }
+    },
+    "Search in %@" : {
+      "comment" : "%@ is the folder the search looks in",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search in %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zoeken in %@"
+          }
+        }
+      }
+    },
+    "Search skills" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search skills"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skills zoeken"
+          }
+        }
+      }
+    },
+    "Search views and nodes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search views and nodes"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Views en nodes zoeken"
           }
         }
       }
@@ -1893,6 +2212,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Deze iPhone"
+          }
+        }
+      }
+    },
+    "This turn" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This turn"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze turn"
+          }
+        }
+      }
+    },
+    "Turn %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn %lld of %lld"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn %1$lld van %2$lld"
           }
         }
       }
