@@ -210,23 +210,17 @@ private struct ProjectListCell: View {
         }
     }
 
-    /// A row of the phone's project page: the icon the iPad's sidebar draws, which the state's glyph takes over while
-    /// the row works, waits or ended unseen.
+    /// A row of the phone's project page: the view's own icon, and at the end how long its state holds and the marks
+    /// the desktop's sidebar draws there.
     private func pageLabel(_ row: ProjectItem, marks: ProjectRowMarks, indented: Bool) -> some View {
         let tone = ProjectListLogic.tone(marks, kind: row.kind)
         return PageRow(title: row.title, indented: indented) {
-            if let tone {
-                let symbol = row.kind == "chat" ? nil : WorkspaceViewIcon.name(kind: row.kind, chosen: row.icon)
-                MobileStatusGlyph(tone: tone, symbol: symbol)
-            } else {
-                ProjectRowIcon(item: row, provider: sources.providers[row.id], size: PageMetrics.glyph * 0.9)
-                    .frame(width: PageMetrics.glyph)
-            }
+            ProjectRowIcon(item: row, provider: sources.providers[row.id], size: PageMetrics.glyph * 0.9)
+                .frame(width: PageMetrics.glyph)
         } trailing: {
             HStack(spacing: MobileSpacing.small) {
-                ProjectRowMarksView(
-                    marks: marks, task: workspace.session.tasks.childTask(row.id), showsState: false)
                 pageDetail(row, marks: marks, tone: tone)
+                ProjectRowMarksView(marks: marks, task: workspace.session.tasks.childTask(row.id))
             }
         }
         .accessibilityElement(children: .combine)
@@ -320,8 +314,6 @@ private struct ProjectRowButton: ViewModifier {
 struct ProjectRowMarksView: View {
     let marks: ProjectRowMarks
     var task: AgentTask?
-    /// Off where the row's glyph already says whether it waits, works or ended unseen.
-    var showsState = true
 
     var body: some View {
         HStack(spacing: 8) {
@@ -340,9 +332,9 @@ struct ProjectRowMarksView: View {
             if let until = marks.snoozedUntil {
                 Image(lucide: "alarm-clock", size: 12).foregroundStyle(MobileStyle.muted)
                     .accessibilityLabel("Snoozed until \(SnoozeChoice.moment(until, from: .now))")
-            } else if showsState && marks.needsYou {
+            } else if marks.needsYou {
                 Circle().fill(MobileStyle.statusNeedsYou).frame(width: 6, height: 6).accessibilityLabel("Needs you")
-            } else if showsState && marks.working {
+            } else if marks.working {
                 Spinner(size: 12, label: String(localized: "Working"))
                     .foregroundStyle(marks.status == .running ? MobileStyle.statusRunning : MobileStyle.faint)
             } else if let background = marks.background {
@@ -352,7 +344,7 @@ struct ProjectRowMarksView: View {
                 )
                 .foregroundStyle(MobileStyle.faint)
                 .accessibilityLabel(ProjectListLogic.backgroundLine(background))
-            } else if showsState && marks.unseen {
+            } else if marks.unseen {
                 Circle().fill(MobileStyle.accent).frame(width: 6, height: 6).accessibilityLabel("New activity")
             }
         }

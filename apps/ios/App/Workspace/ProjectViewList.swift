@@ -66,8 +66,8 @@ enum ProjectListLogic {
         return view.nodes.filter { ProjectKinds.runs($0.kind) }
     }
 
-    /// The state a row of the phone's project page stands in, or nil for a row at rest, which shows its own icon. A
-    /// terminal whose shell ended reads as an error too, which is no failure to show.
+    /// The state a row of the phone's project page stands in, whose time it shows, or nil for a row at rest. A
+    /// terminal whose shell ended reads as an error too, which is no failure to time.
     static func tone(_ marks: ProjectRowMarks, kind: String) -> MobileTone? {
         if marks.needsYou { return .waiting }
         if marks.working { return .working }
