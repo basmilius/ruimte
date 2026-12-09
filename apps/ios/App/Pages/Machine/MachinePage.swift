@@ -18,11 +18,15 @@ struct MachinePage: View {
     @State private var openingFolder = false
     @State private var naming = false
     @State private var access = false
+    @State private var diagnostics = false
+    @State private var removing = false
+    @State private var removal: String?
     @State private var confirming: MachineWork?
+    @Environment(\.dismiss) private var dismiss
     @State private var agents: MachineAgentsModel
 
     private enum Destination: Hashable {
-        case projects, files, devices, processes, usage, agents
+        case projects, files, devices, processes, usage, storage, agents
         case account(kind: String, id: String)
     }
 
@@ -38,6 +42,10 @@ struct MachinePage: View {
     }
 
     private var endpoint: MachineEndpoint { session.endpoint }
+    /// Output is newer than the oldest machine the app talks to.
+    private var keepsOutput: Bool {
+        session.connected && (session.rpc as? MachineFeatures)?.answers(.artifactStorage) == true
+    }
     private var name: String { endpoint.label ?? session.machine.name }
 
     var body: some View {
@@ -86,6 +94,7 @@ struct MachinePage: View {
             case .devices: MachineDevicesPage(session: session, devices: devices, projects: projects)
             case .processes: ProcessesPage(client: session.rpc, machineName: name)
             case .usage: MachineUsagePage(client: session.rpc, machineName: name, machines: usageMachines)
+            case .storage: MachineStoragePage(session: session, machineName: name, projects: projects.listed)
             case .agents: MachineAgentsPage(session: session)
             case .account(let kind, let id):
                 MachineAccountPage(session: session, model: agents, kind: kind, accountID: id)
@@ -101,20 +110,32 @@ struct MachinePage: View {
             }
             ToolbarItem(id: "machine.menu", placement: .topBarTrailing) {
                 Menu {
-                    if MobileDevice.isPad {
-                        Button(String(localized: "Machine settings"), lucideIcon: "pencil") { naming = true }
-                    } else {
-                        Button(String(localized: "Open folder"), lucideIcon: "folder-open") { openingFolder = true }
-                        Divider()
-                        Button(String(localized: "Name and icon"), lucideIcon: "pencil") { naming = true }
-                        Button(String(localized: "Apps with access"), lucideIcon: "key-round") { access = true }
+                    Group {
+                        if MobileDevice.isPad {
+                            Button(String(localized: "Machine settings"), lucideIcon: "pencil") { naming = true }
+                        } else {
+                            Button(String(localized: "Name and icon"), lucideIcon: "square-pen") { naming = true }
+                            Button(String(localized: "Access"), lucideIcon: "key-round") { access = true }
+                            Button(String(localized: "Open folder as project…"), lucideIcon: "folder-open") {
+                                openingFolder = true
+                            }
+                        }
                     }
+                    .disabled(!session.connected)
                     Divider()
                     Button(String(localized: "Reconnect"), lucideIcon: "refresh-cw") { session.reconnect() }
+                    Button(String(localized: "Connection diagnostics"), lucideIcon: "stethoscope") {
+                        diagnostics = true
+                    }
+                    if runtime.account != nil {
+                        Divider()
+                        Button(String(localized: "Remove from account…"), lucideIcon: "unlink", role: .destructive) {
+                            removing = true
+                        }
+                    }
                 } label: {
                     Image(lucide: "ellipsis").accessibilityLabel("Machine")
                 }
-                .disabled(!session.connected)
             }
             if MobileDevice.isPad, let settingsLink {
                 SettingsToolbarItem(link: settingsLink)
@@ -156,7 +177,32 @@ struct MachinePage: View {
                 access: MobileDevice.isPad ? (session: session, runtime: runtime) : nil)
         }
         .mobileSheet(isPresented: $access) { MachineAccessSheet(session: session, runtime: runtime, name: name) }
+        .mobileSheet(isPresented: $diagnostics) { ConnectionScreen(runtime: runtime) }
+        .alert("Remove \(name) from your account?", isPresented: $removing) {
+            Button("Remove", role: .destructive) { Task { await remove() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(
+                "Your devices lose it. The machine keeps running with its projects, and signing in there adds it again."
+            )
+        }
+        .alert(
+            "Could not remove \(name)", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(verbatim: removal ?? "")
+        }
         .onAppear { AppUsage.screen(.screenMachine) }
+    }
+
+    private func remove() async {
+        do {
+            try await runtime.removeFromAccount(session.machine.id)
+            dismiss()
+        } catch {
+            removal = error.localizedDescription
+        }
     }
 
     private var header: some View {
@@ -195,6 +241,9 @@ struct MachinePage: View {
                     }
                     pill(String(localized: "Processes"), icon: "activity") { destination = .processes }
                     pill(String(localized: "Usage"), icon: "chart-no-axes-column") { destination = .usage }
+                    if keepsOutput {
+                        pill(String(localized: "Storage"), icon: "hard-drive") { destination = .storage }
+                    }
                 }
                 .padding(.horizontal, PageMetrics.margin)
                 .padding(.vertical, MobileSpacing.xSmall)
@@ -217,7 +266,7 @@ struct MachinePage: View {
     }
 
     private enum MachineLink: CaseIterable, Identifiable {
-        case projects, files, devices, processes, usage
+        case projects, files, devices, processes, usage, storage
 
         var id: Self { self }
     }
@@ -245,6 +294,10 @@ struct MachinePage: View {
             row(String(localized: "Processes"), icon: "activity") { destination = .processes }
         case .usage:
             usageRow
+        case .storage:
+            if keepsOutput {
+                row(String(localized: "Storage"), icon: "hard-drive") { destination = .storage }
+            }
         }
     }
 

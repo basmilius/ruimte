@@ -63,6 +63,11 @@ struct ConnectedMachineClient: Identifiable, Equatable {
         }
     }
 
+    /// The name of the connection this app holds itself.
+    var ownName: String {
+        device == "tablet" ? String(localized: "This iPad") : String(localized: "This iPhone")
+    }
+
     fileprivate var groupKey: [String?] {
         access == "mcp" ? [id] : [access, label, client, version, os, osVersion, device, reachability]
     }
@@ -213,13 +218,13 @@ struct MachineClientsSection: View {
             MobileStatusGlyph(tone: .idle, symbol: group.client.icon).centeredOnFirstLine(of: .body)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(group.client.name).lineLimit(1)
-                    if group.current {
-                        Text("· this device").font(.caption).foregroundStyle(MobileStyle.muted)
-                    }
-                }
+                Text(group.current ? group.client.ownName : group.client.name).lineLimit(1)
                 Text(group.detail(now: now)).font(.caption).foregroundStyle(MobileStyle.muted).lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if group.current {
+                LucideIcon(name: "check", size: 16).foregroundStyle(MobileStyle.text)
+                    .accessibilityLabel(Text("This device"))
             }
         }
         .padding(.vertical, 4)

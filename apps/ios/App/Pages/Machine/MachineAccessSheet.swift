@@ -32,6 +32,12 @@ struct MachineClientAccess: Identifiable, Equatable {
         return "laptop"
     }
 
+    func lastSeen(now: Date = Date()) -> String {
+        String(
+            localized: "Last seen \(Format.ago(milliseconds: now.timeIntervalSince(lastSeenAt) * 1000))",
+            comment: "%@ is a relative time")
+    }
+
     func detail(now: Date = Date()) -> String {
         let since = Format.day(createdAt)
         let seen = Format.ago(milliseconds: now.timeIntervalSince(lastSeenAt) * 1000)
@@ -91,7 +97,7 @@ final class MachineAccess {
     }
 }
 
-/// The desktop's Apps with access: every client with access to the machine, how it came in and when it was there.
+/// Who is connected to the machine now, which apps have access to it, and whether it is reachable on the local network.
 struct MachineAccessSheet: View {
     let session: SharedMachineSession
     let runtime: AppRuntime
@@ -103,8 +109,23 @@ struct MachineAccessSheet: View {
             MobileForm {
                 MachineClientsSection(session: session)
                 MachineAccessSection(session: session, runtime: runtime, name: name)
+                if let open = session.endpoint.lanDoor {
+                    MobileSection("Network") {
+                        Toggle(
+                            "Reachable on the local network",
+                            isOn: Binding(
+                                get: { open }, set: { value in Task { await session.endpoint.setLanDoor(value) } })
+                        )
+                        .disabled(
+                            session.endpoint.lanDoorFixed || session.endpoint.savingLanDoor || !session.connected)
+                    } footer: {
+                        if session.endpoint.lanDoorFixed {
+                            Text("Set when this machine started.")
+                        }
+                    }
+                }
             }
-            .navigationTitle("Apps with access")
+            .navigationTitle("Access")
             .navigationSubtitle(name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -137,7 +158,10 @@ struct MachineAccessSection: View {
                 MobileLoadingRow(String(localized: "Loading devices")).frame(maxWidth: .infinity)
             }
             ForEach(access.clients) { client in
-                HStack(spacing: MobileSpacing.medium) {
+                NavigationLink {
+                    // The row leaves the list once revoked, which takes its page with it.
+                    MachineClientAccessPage(client: client, busy: access.state.busy) { await revoke(client) }
+                } label: {
                     HStack(alignment: .firstTextBaseline, spacing: MobileSpacing.medium) {
                         MobileStatusGlyph(tone: .idle, symbol: client.icon).centeredOnFirstLine(of: .body)
                             .accessibilityHidden(true)
@@ -148,15 +172,14 @@ struct MachineAccessSection: View {
                                     Text("· this device").font(.caption).foregroundStyle(MobileStyle.muted)
                                 }
                             }
-                            Text(client.detail()).font(.caption).foregroundStyle(MobileStyle.muted).lineLimit(2)
+                            Text(client.lastSeen()).font(.caption).foregroundStyle(MobileStyle.muted).lineLimit(1)
                         }
                     }
-                    Spacer(minLength: 8)
-                    Button("Revoke", role: .destructive) { revoking = client }
-                        .buttonStyle(.mobileCapsuleSmall)
-                        .disabled(access.state.busy)
+                    .padding(.vertical, 4)
                 }
-                .padding(.vertical, 4)
+                .swipeActions {
+                    Button("Revoke", role: .destructive) { revoking = client }
+                }
             }
             if access.loaded && access.clients.isEmpty {
                 Text("Nothing else has access to this machine.").foregroundStyle(MobileStyle.muted)
@@ -166,7 +189,7 @@ struct MachineAccessSection: View {
                 Button("Try again") { Task { await access.load() } }
             }
         } header: {
-            MobileSectionTitle("Browsers and apps with access to this machine.")
+            MobileSectionTitle("Apps with access")
         } footer: {
             Text("An app gets in by signing in to the account \(name) is on.")
         }
@@ -187,5 +210,43 @@ struct MachineAccessSection: View {
         guard await access.revoke(client), client.current else { return }
         dismiss()
         runtime.forgetMachine(session.machine.id)
+    }
+}
+
+/// One app with access: how it came in and when it was last there, with Revoke under it.
+private struct MachineClientAccessPage: View {
+    let client: MachineClientAccess
+    let busy: Bool
+    let revoke: () async -> Void
+    @State private var confirming = false
+
+    var body: some View {
+        PageList {
+            PageGroup {
+                PageRow(title: client.label, subtitle: client.current ? String(localized: "This device") : nil) {
+                    PageGlyph(icon: client.icon)
+                }
+            }
+            PageNote(text: client.detail())
+            PageGroup(topSpace: MobileSpacing.small) {
+                Button {
+                    confirming = true
+                } label: {
+                    PageRow(title: String(localized: "Revoke access…"), destructive: true) {
+                        PageGlyph(icon: "ban", color: MobileStyle.statusError)
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(busy)
+            }
+        }
+        .navigationTitle(client.label)
+        .navigationBarTitleDisplayMode(.inline)
+        .alert("Revoke \(client.label)?", isPresented: $confirming) {
+            Button("Revoke", role: .destructive) { Task { await revoke() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(client.revokeMessage)
+        }
     }
 }

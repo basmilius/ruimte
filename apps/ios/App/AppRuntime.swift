@@ -272,6 +272,20 @@ final class AppRuntime {
         publishWidgetMachines()
     }
 
+    /// As the desktop's Remove from account: the account forgets the machine, and so does this phone. A machine the
+    /// account no longer has counts as removed.
+    func removeFromAccount(_ id: String) async throws {
+        guard let token = try await vault?.accessToken() else {
+            throw AddressBookRequestError(
+                code: "unauthorized", status: 401, message: String(localized: "Sign in again to remove this machine."))
+        }
+        do {
+            try await client.deleteMachine(accessToken: token, machineID: id)
+        } catch let error as AddressBookRequestError where error.code == "not-found" {}
+        forgetMachine(id)
+        await refreshMachines()
+    }
+
     private func applyMachines(_ next: [Machine]) {
         let byID = Dictionary(uniqueKeysWithValues: next.map { ($0.id, $0) })
         let previous = Dictionary(
