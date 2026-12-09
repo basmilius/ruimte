@@ -17658,6 +17658,23 @@
         }
       }
     },
+    "Plan %lld/%lld" : {
+      "comment" : "A chat's plan above its composer: steps done, then all steps",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plan %1$lld/%2$lld"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plan %1$lld/%2$lld"
+          }
+        }
+      }
+    },
     "Plan actions" : {
       "localizations" : {
         "nl" : {

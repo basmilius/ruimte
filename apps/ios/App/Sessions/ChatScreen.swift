@@ -650,7 +650,9 @@ struct ChatScreen: View {
                         model: model, tasks: machineSession?.tasks,
                         openList: { subagentList = SubagentListRoute(chatID: model.chatID) },
                         failure: $activityFailure,
-                        opened: $backgroundOutput
+                        opened: $backgroundOutput,
+                        plans: machineSession?.plans,
+                        openPlans: { showingPlans = true }
                     )
                     ChatComposerAccessory(model: model, focused: $composerFocused, availableHeight: viewportHeight)
                 }
