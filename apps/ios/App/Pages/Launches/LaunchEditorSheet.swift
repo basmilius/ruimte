@@ -121,9 +121,9 @@ struct LaunchEditorSheet: View {
             .navigationTitle(model.isNew ? "New launch" : "Edit launch")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                // Swiping the sheet away leaves the launch as it was, as the design has no Cancel.
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { Task { if await model.save() { dismiss() } } }.disabled(model.busy)
+                    Button("Done") { Task { if await model.save() { dismiss() } } }.disabled(model.busy)
                 }
             }
         }
@@ -155,7 +155,7 @@ struct LaunchEditorSheet: View {
             }
             .pickerStyle(.segmented)
             .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets())
+            .listRowInsets(EdgeInsets(top: 0, leading: MobileSpacing.small, bottom: 0, trailing: MobileSpacing.small))
         }
         Section {
             Self.field("Name") {

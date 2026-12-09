@@ -301,57 +301,6 @@ struct LaunchStatusIcon: View {
     }
 }
 
-/// The output and Stop while it runs, Approve while it waits for a person, Force stop while it stops, else Launch:
-/// the desktop's buttons on a launch. Restart is in the row's menu.
-struct LaunchButtons: View {
-    let store: ProjectLaunches
-    let view: LaunchView
-    /// Nil where the output is on screen already.
-    var showOutput: (() -> Void)?
-
-    var body: some View {
-        HStack(spacing: 6) {
-            let name = view.launch.name
-            if view.phase == .stopping {
-                button("octagon-x", label: String(localized: "Force stop \(name)")) {
-                    await store.stop(view.launch.id, force: true)
-                }
-            } else if view.live {
-                if let showOutput {
-                    Button(action: showOutput) {
-                        Image(lucide: "square-terminal", size: 13)
-                    }
-                    .buttonStyle(.mobileIcon)
-                    .accessibilityLabel("Output of \(name)")
-                }
-                button("square", label: String(localized: "Stop \(name)")) { await store.stop(view.launch.id) }
-            } else if view.phase == .held {
-                Button {
-                    Task { await store.press(view.launch) }
-                } label: {
-                    Text("Approve")
-                }
-                .buttonStyle(.mobileCapsuleSmallProminent)
-                .accessibilityLabel("Approve and launch \(name)")
-            } else {
-                button("play", label: String(localized: "Launch \(name)")) { await store.press(view.launch) }
-            }
-        }
-        .foregroundStyle(MobileStyle.text)
-        .disabled(!store.connected)
-    }
-
-    private func button(_ icon: String, label: String, action: @escaping () async -> Void) -> some View {
-        Button {
-            Task { await action() }
-        } label: {
-            Image(lucide: icon, size: 13)
-        }
-        .buttonStyle(.mobileIcon)
-        .accessibilityLabel(label)
-    }
-}
-
 struct LaunchMenuItems: View {
     let store: ProjectLaunches
     let view: LaunchView
@@ -433,30 +382,41 @@ struct LaunchApprovalSheet: View {
 
     var body: some View {
         NavigationStack {
-            MobileList {
-                Text(
-                    "This launch runs on this machine only after you approve it."
-                )
-                .foregroundStyle(MobileStyle.muted)
-                ForEach(held) { entry in
-                    VStack(alignment: .leading, spacing: 2) {
-                        ForEach((entry.env ?? [:]).sorted { $0.key < $1.key }, id: \.key) { variable in
-                            Text("\(Text("\(variable.key)=").foregroundStyle(MobileStyle.faint))\(variable.value)")
+            ScrollView {
+                VStack(alignment: .leading, spacing: MobileSpacing.medium) {
+                    Text("Someone changed this launch in the shared project file. It runs only after you approve it.")
+                        .font(.subheadline)
+                        .foregroundStyle(MobileStyle.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ForEach(held) { entry in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(verbatim: entry.cwd)
+                            Text(verbatim: "$ \(entry.command)")
+                            ForEach((entry.env ?? [:]).sorted { $0.key < $1.key }, id: \.key) { variable in
+                                Text(verbatim: "\(variable.key)=\(variable.value)")
+                            }
                         }
-                        Text("\(Text("\(entry.cwd) $ ").foregroundStyle(MobileStyle.faint))\(entry.command)")
+                        .font(.footnote.monospaced())
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14)
+                        .background(MobileStyle.fill, in: RoundedRectangle(cornerRadius: MobileMetrics.tileRadius))
                     }
-                    .font(.caption.monospaced())
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-                    .background(MobileStyle.inset, in: RoundedRectangle(cornerRadius: 8))
+                    VStack(spacing: MobileSpacing.small) {
+                        Button("Launch", action: onApprove)
+                            .buttonStyle(MobileCapsuleButtonStyle(prominent: true, size: .large))
+                        Button("Cancel", action: onCancel)
+                            .buttonStyle(MobileCapsuleButtonStyle(size: .large))
+                    }
+                    .padding(.top, MobileSpacing.xSmall)
                 }
+                .padding(.horizontal, MobileSpacing.large)
+                .padding(.bottom, MobileSpacing.large)
             }
             .navigationTitle("Run a command from the project file?")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
-                ToolbarItem(placement: .confirmationAction) { Button("Launch", action: onApprove) }
+                ToolbarItem(placement: .topBarTrailing) { Button(role: .close, action: onCancel) }
             }
         }
         .presentationDetents([.medium, .large])

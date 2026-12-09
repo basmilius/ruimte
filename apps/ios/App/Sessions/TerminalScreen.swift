@@ -14,15 +14,18 @@ struct TerminalScreen: View {
     /// False while the session is still being made, so the page stands with its bar before the screen attaches.
     let isPrepared: Bool
     let held: TerminalHeldCommand?
+    /// Only the screen, for a page that holds a terminal's output under its own title, menu and bar: a launch's.
+    let screenOnly: Bool
 
     init(
         client: any MachineRequesting, sessionID: String, title: String, isPrepared: Bool = true,
-        held: TerminalHeldCommand? = nil
+        held: TerminalHeldCommand? = nil, screenOnly: Bool = false
     ) {
         _model = State(initialValue: TerminalModel(client: client, sessionID: sessionID))
         self.title = title
         self.isPrepared = isPrepared
         self.held = held
+        self.screenOnly = screenOnly
     }
 
     var body: some View {
@@ -48,45 +51,21 @@ struct TerminalScreen: View {
         }
         .background(MobileStyle.surface)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            GlassEffectContainer(spacing: 8) {
-                VStack(spacing: 8) {
-                    if let held {
-                        TerminalHeldPrompt(held: held)
-                    }
-                    TerminalKeyBar(model: model, keyboardShown: keyboardShown)
-                        .disabled(!model.usable)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            .padding(.horizontal, 12).padding(.vertical, 8)
-        }
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(id: "terminal.actions", placement: .topBarTrailing) {
-                Menu {
-                    Section("Font size") {
-                        ForEach([10.0, 12, 13, 14, 16, 18, 20], id: \.self) { size in
-                            Button("\(Int(size)) pt") { fontSize = size }
+            if !screenOnly {
+                GlassEffectContainer(spacing: 8) {
+                    VStack(spacing: 8) {
+                        if let held {
+                            TerminalHeldPrompt(held: held)
                         }
-                    }
-                    Picker("Theme", selection: $theme) {
-                        Text("System").tag("system")
-                        Text("Light").tag("light")
-                        Text("Dark").tag("dark")
-                    }
-                    Section("Following the machine's \(model.cols) × \(model.rows)") {
-                        Button(String(localized: "Reload screen"), lucideIcon: "refresh-cw") { model.attach() }
-                        Button(String(localized: "Clear scrollback"), lucideIcon: "eraser") { clearing = true }
-                            .keyboardShortcut("k", modifiers: .command)
+                        TerminalKeyBar(model: model, keyboardShown: keyboardShown)
                             .disabled(!model.usable)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                } label: {
-                    Image(lucide: "ellipsis")
                 }
-                .accessibilityLabel("Terminal actions")
+                .padding(.horizontal, 12).padding(.vertical, 8)
             }
         }
+        .modifier(TerminalChrome(title: title, shown: !screenOnly) { actions })
         .onAppear { if isPrepared { model.start() } }
         .onChange(of: isPrepared) { _, prepared in if prepared { model.start() } }
         .onDisappear { model.stop() }
@@ -103,6 +82,50 @@ struct TerminalScreen: View {
             Text("This clears the terminal scrollback on every device.")
         }
         .onAppear { AppUsage.screen(.screenTerminal) }
+    }
+
+    private var actions: some View {
+        Menu {
+            Section("Font size") {
+                ForEach([10.0, 12, 13, 14, 16, 18, 20], id: \.self) { size in
+                    Button("\(Int(size)) pt") { fontSize = size }
+                }
+            }
+            Picker("Theme", selection: $theme) {
+                Text("System").tag("system")
+                Text("Light").tag("light")
+                Text("Dark").tag("dark")
+            }
+            Section("Following the machine's \(model.cols) × \(model.rows)") {
+                Button(String(localized: "Reload screen"), lucideIcon: "refresh-cw") { model.attach() }
+                Button(String(localized: "Clear scrollback"), lucideIcon: "eraser") { clearing = true }
+                    .keyboardShortcut("k", modifiers: .command)
+                    .disabled(!model.usable)
+            }
+        } label: {
+            Image(lucide: "ellipsis")
+        }
+        .accessibilityLabel("Terminal actions")
+    }
+}
+
+/// A terminal page's title and its menu, left to the page around a screen that shows output alone.
+private struct TerminalChrome<Actions: View>: ViewModifier {
+    let title: String
+    let shown: Bool
+    @ViewBuilder var actions: Actions
+
+    func body(content: Content) -> some View {
+        if shown {
+            content
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(id: "terminal.actions", placement: .topBarTrailing) { actions }
+                }
+        } else {
+            content
+        }
     }
 }
 
