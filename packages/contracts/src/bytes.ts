@@ -69,17 +69,22 @@ export const BytesReadResultSchema = z.object({
     offset: z.number().int().nonnegative(),
     data: z.string(),
     // A highlighter id for an archive entry that is text, guessed from its name.
-    language: z.string().optional(),
-    // Set on a binary reply whose payload bytes are compressed with this encoding; never set unless the client asked for it.
-    encoding: BytesEncodingSchema.optional()
+    language: z.string().optional()
 });
 export type BytesReadResult = z.infer<typeof BytesReadResultSchema>;
 
-/* A piece without its bytes, which is what a binary reply carries as JSON. */
+/* A piece without its bytes. */
 export const BytesReadHeaderSchema = BytesReadResultSchema.omit({ data: true });
 export type BytesReadHeader = z.infer<typeof BytesReadHeaderSchema>;
 
-const BytesReplyHeadSchema = z.object({ id: z.string().min(1), result: BytesReadHeaderSchema });
+/* What a binary reply carries as JSON. Only its bytes are ever compressed, so base64 in JSON has no `encoding`. */
+export const BytesReplyHeaderSchema = BytesReadHeaderSchema.extend({
+    // How the bytes after the head are compressed; never set unless the request named it in `acceptEncoding`.
+    encoding: BytesEncodingSchema.optional()
+});
+export type BytesReplyHeader = z.infer<typeof BytesReplyHeaderSchema>;
+
+const BytesReplyHeadSchema = z.object({ id: z.string().min(1), result: BytesReplyHeaderSchema });
 
 /*
  * What a URL on a client's origin may claim to be. Anything a browser would run when it is opened
@@ -163,13 +168,13 @@ export function decodeHeadedFrame(frame: Uint8Array, kind: number): { head: unkn
  * A successful `bytes.read` as one binary message, for a request that set `binary`: a headed frame
  * whose head is `{ id, result }`, the result without `data`. An error still answers in JSON.
  */
-export function encodeBytesReply(id: string, header: BytesReadHeader, bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+export function encodeBytesReply(id: string, header: BytesReplyHeader, bytes: Uint8Array): Uint8Array<ArrayBuffer> {
     return encodeHeadedFrame(BYTES_REPLY_KIND, { id, result: header }, bytes);
 }
 
 export interface BytesReply {
     id: string;
-    result: BytesReadHeader;
+    result: BytesReplyHeader;
     bytes: Uint8Array<ArrayBuffer>;
 }
 

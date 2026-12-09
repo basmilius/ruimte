@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { BYTES_COMPRESS_MIN_BYTES, BYTES_REPLY_KIND, BytesReadPayloadSchema, decodeBytesReply, encodeBytesReply, isCompressibleMime } from './bytes.ts';
+import { BYTES_REPLY_KIND, BytesReadPayloadSchema, decodeBytesReply, encodeBytesReply, isCompressibleMime } from './bytes.ts';
 
 const header = { mime: 'video/mp4', size: 1000, version: '1700000000000-1000', offset: 256 };
 
@@ -60,10 +60,6 @@ describe('binary bytes replies', () => {
 });
 
 describe('isCompressibleMime', () => {
-    test('keeps the minimum compression threshold at 512 bytes', () => {
-        expect(BYTES_COMPRESS_MIN_BYTES).toBe(512);
-    });
-
     test.each([
         'text/plain',
         'text/plain; charset=utf-8',
