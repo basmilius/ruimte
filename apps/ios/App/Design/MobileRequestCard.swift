@@ -1,10 +1,13 @@
 import SwiftUI
 
-/// A request an agent waits on, as Now, Scheduled and the chat draw it: who asks (the waiting glyph, the title and
-/// where it stands, with how long it waits), what it asks, and the content to answer it with. The header opens the
-/// asker when `open` is set. The accessory follows the title, for a mark such as a task's.
+/// A request an agent waits on, as Now, Scheduled and the chat draw it: who asks (its own icon, the title and where it
+/// stands, then the waiting mark and how long it waits), what it asks, and the content to answer it with. The header
+/// opens the asker when `open` is set. The accessory follows the title, for a mark such as a task's.
 struct MobileRequestCard<Accessory: View, Content: View>: View {
+    /// The asker's icon, as `ViewGlyph` takes it.
     var symbol: String?
+    var kind = ""
+    var provider: String?
     let title: String
     var subtitle: String?
     /// The account the asking chat runs on, after where it stands.
@@ -33,7 +36,8 @@ struct MobileRequestCard<Accessory: View, Content: View>: View {
     private func header(disclosure: Bool) -> some View {
         HStack(spacing: MobileSpacing.medium) {
             HStack(alignment: .firstTextBaseline, spacing: MobileSpacing.medium) {
-                MobileStatusGlyph(tone: .waiting, symbol: symbol).centeredOnFirstLine(of: .subheadline)
+                ViewGlyph(kind: kind, icon: symbol ?? MobileTone.waiting.symbol, provider: provider)
+                    .centeredOnFirstLine(of: .subheadline)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
                         Text(verbatim: title).font(.subheadline.weight(.semibold)).foregroundStyle(MobileStyle.text)
@@ -56,6 +60,7 @@ struct MobileRequestCard<Accessory: View, Content: View>: View {
             if let time {
                 Text(verbatim: time).font(.caption).monospacedDigit().foregroundStyle(MobileStyle.muted)
             }
+            MobileStateMark(tone: .waiting)
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)

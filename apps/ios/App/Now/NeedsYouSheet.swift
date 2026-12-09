@@ -61,9 +61,12 @@ struct NeedsYouSheet: View {
                         go(entry.target)
                     } label: {
                         PageRow(title: entry.title) {
-                            MobileStatusGlyph(tone: .working)
+                            ViewGlyph(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider)
                         } trailing: {
-                            Text(verbatim: entry.projectName)
+                            HStack(spacing: MobileSpacing.small) {
+                                Text(verbatim: entry.projectName)
+                                MobileStateMark(tone: .working)
+                            }
                         }
                     }
                     .buttonStyle(.plain)

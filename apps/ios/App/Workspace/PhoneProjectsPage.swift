@@ -139,9 +139,12 @@ struct PhoneProjectsPage: View {
                 openView(entry.target)
             } label: {
                 PageRow(title: entry.title, indented: true) {
-                    MobileStatusGlyph(tone: tone(entry), symbol: entry.iconName)
+                    ViewGlyph(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider)
                 } trailing: {
-                    if let at = moment(entry) { Text(verbatim: MobileTime.since(at, now: date)) }
+                    HStack(spacing: MobileSpacing.small) {
+                        if let at = moment(entry) { Text(verbatim: MobileTime.since(at, now: date)) }
+                        MobileStateMark(tone: tone(entry))
+                    }
                 }
             }
             .buttonStyle(.plain)

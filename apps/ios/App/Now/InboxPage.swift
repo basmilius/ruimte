@@ -167,21 +167,27 @@ struct InboxSections: View {
 
     private func workingRow(_ entry: ProjectViewEntry) -> some View {
         PageRow(title: entry.title, subtitle: entry.workingLine) {
-            MobileStatusGlyph(tone: .working, symbol: entry.iconName)
+            ViewGlyph(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider)
         } trailing: {
-            if let task = now.task(for: entry.target) { TaskMark(task: task) }
-            if let since = entry.workingSince {
-                Text(verbatim: Format.duration(milliseconds: date.timeIntervalSince1970 * 1000 - since))
+            HStack(spacing: MobileSpacing.small) {
+                if let task = now.task(for: entry.target) { TaskMark(task: task) }
+                if let since = entry.workingSince {
+                    Text(verbatim: Format.duration(milliseconds: date.timeIntervalSince1970 * 1000 - since))
+                }
+                MobileStateMark(tone: .working)
             }
         }
     }
 
     private func finishedRow(_ entry: ProjectViewEntry) -> some View {
         PageRow(title: entry.title, subtitle: entry.place) {
-            MobileStatusGlyph(tone: .done, symbol: entry.iconName)
+            ViewGlyph(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider)
         } trailing: {
-            if let finishedAt = entry.finishedAt {
-                Text(verbatim: MobileTime.since(Date(timeIntervalSince1970: finishedAt / 1000), now: date))
+            HStack(spacing: MobileSpacing.small) {
+                if let finishedAt = entry.finishedAt {
+                    Text(verbatim: MobileTime.since(Date(timeIntervalSince1970: finishedAt / 1000), now: date))
+                }
+                MobileStateMark(tone: .done)
             }
         }
     }
@@ -195,7 +201,7 @@ struct InboxSections: View {
                         open(entry.target)
                     } label: {
                         PageRow(title: entry.title, subtitle: entry.place) {
-                            MobileStatusGlyph(tone: .idle, symbol: entry.iconName)
+                            ViewGlyph(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider)
                         } trailing: {
                             if let until = entry.snoozedUntil {
                                 Text(verbatim: SnoozeChoice.moment(until, from: date))

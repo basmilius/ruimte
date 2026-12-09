@@ -249,7 +249,8 @@ private struct ProjectListCell: View {
 }
 
 /// What a row of a project's list wears at its left edge, in the desktop's `ViewGlyph` order: the icon a person
-/// picked, a file's own mark, an agent the mark of its CLI, then the glyph of its kind.
+/// picked, a file's own mark, an agent the mark of its CLI in the muted color of the other views, then the glyph of
+/// its kind.
 struct ProjectRowIcon: View {
     let item: ProjectItem
     /// The CLI the machine says the chat runs, for a view that stores none.
@@ -261,7 +262,7 @@ struct ProjectRowIcon: View {
         if item.icon == nil, item.kind == "file", let path = item.path {
             FileIcon(path: path, size: size)
         } else if item.icon == nil, let agent, item.kind == "chat" || item.kind == "terminal" {
-            ProviderMark(provider: agent, size: size)
+            ProviderMark(provider: agent, size: size, tint: MobileStyle.muted)
         } else {
             WorkspaceViewIcon(item: item, size: size).foregroundStyle(MobileStyle.muted)
         }

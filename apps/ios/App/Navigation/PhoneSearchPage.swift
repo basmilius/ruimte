@@ -137,11 +137,9 @@ struct PhoneSearchPage: View {
             navigator.show(view: entry.target)
         } label: {
             PageRow(title: entry.title, subtitle: detail) {
-                if let tone {
-                    MobileStatusGlyph(tone: tone, symbol: entry.iconName)
-                } else {
-                    PageGlyph(icon: entry.iconName)
-                }
+                ViewGlyph(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider)
+            } trailing: {
+                if let tone { MobileStateMark(tone: tone) }
             }
         }
         .buttonStyle(.plain)

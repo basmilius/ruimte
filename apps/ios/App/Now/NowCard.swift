@@ -33,7 +33,7 @@ struct NowCard: View {
 
     var body: some View {
         MobileRequestCard(
-            symbol: request?.approval == nil && request != nil ? "message-circle-question-mark" : entry.iconName,
+            symbol: entry.iconName, kind: entry.kind, provider: entry.agent?.provider,
             title: entry.title, subtitle: subtitle, account: now.account(of: entry),
             time: entry.waitingSince.map { MobileTime.since(Date(timeIntervalSince1970: $0 / 1000)) },
             openHint: entry.kind == "chat"
