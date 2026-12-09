@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { ActionRegistry } from '@ruimte/actions';
-import type { GitFile, GitStatus, ProjectCanvasView, RequestMap, RequestType, Worktree } from '@ruimte/contracts';
+import { textCheck, type GitFile, type GitStatus, type ProjectCanvasView, type RequestMap, type RequestType, type Worktree } from '@ruimte/contracts';
 import { PERSON_ACTION_CALL, VOICE_ACTION_CALL } from '@/action-port/perform';
 import { useDocument } from '@/state/document';
 import { TransportError, type Transport } from '@/transport-api/transport';
@@ -488,7 +488,8 @@ describe('git.diff action', () => {
                 deleted: 1,
                 binary: false,
                 oldText: 'one\ntwo\n',
-                newTextOmitted: true
+                newTextOmitted: true,
+                newTextCheck: textCheck('one\nTWO\n')
             })
         });
 
@@ -504,6 +505,32 @@ describe('git.diff action', () => {
             output: { oldText: 'one\ntwo\n', newText: 'one\nTWO\n' }
         });
         expect((outcome as { output: { newTextOmitted?: boolean } }).output.newTextOmitted).toBeUndefined();
+    });
+
+    test('asks again for the whole reply when the text it rebuilt is not the one the daemon checked', async () => {
+        const { registry, of } = fake({
+            'git.diff': ({ path, omitNewText }) => ({
+                path: path ?? '',
+                diff: PATCH,
+                added: 1,
+                deleted: 1,
+                binary: false,
+                oldText: 'one\ntwo\n',
+                ...(omitNewText === true ? { newTextOmitted: true, newTextCheck: textCheck('one\nTWO\nthree\n') } : { newText: 'one\nTWO\nthree\n' })
+            })
+        });
+
+        const outcome = await registry.execute(
+            'git.diff',
+            { repository: FOLDER, path: 'src/a.ts', scope: 'worktree', commit: null, staged: false, ignoreWhitespace: false, base: null },
+            PERSON_ACTION_CALL
+        );
+
+        expect(of('git.diff')).toEqual([
+            { cwd: FOLDER, scope: 'worktree', path: 'src/a.ts', omitNewText: true, staged: false, ignoreWhitespace: false },
+            { cwd: FOLDER, scope: 'worktree', path: 'src/a.ts', staged: false, ignoreWhitespace: false }
+        ]);
+        expect(outcome).toMatchObject({ status: 'completed', output: { oldText: 'one\ntwo\n', newText: 'one\nTWO\nthree\n' } });
     });
 
     test('accepts a full reply from an older daemon and skips omitNewText for whole-commit diffs', async () => {

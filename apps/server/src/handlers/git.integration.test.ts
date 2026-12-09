@@ -99,5 +99,5 @@ test('git.diff forwards omitNewText and omits newText only when asked', async ()
     expect(compactResult.oldText).toBe('one\ntwo\nthree\n');
     expect(compactResult.newText).toBeUndefined();
     expect(compactResult.newTextOmitted).toBe(true);
-    expect(hydrateGitDiff(compactResult).newText).toBe('one\nTWO\nthree\n');
+    expect(hydrateGitDiff(compactResult)?.newText).toBe('one\nTWO\nthree\n');
 });

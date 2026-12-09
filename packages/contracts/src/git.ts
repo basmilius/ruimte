@@ -184,7 +184,8 @@ export const GitDiffPayloadSchema = z.object({
     ignoreWhitespace: z.boolean().optional(),
     // Base scope starts at this ref's merge base with HEAD; omitting a path includes every file.
     base: z.string().min(1).optional(),
-    // Lets the daemon leave `newText` out when applying `diff` to `oldText` reproduces it byte for byte.
+    // `newText` repeats `oldText` but for what `diff` already says, so a client that can rebuild it asks the
+    // daemon to leave it out, and a large file's reply is about half the size.
     omitNewText: z.boolean().optional()
 });
 
@@ -233,8 +234,11 @@ export const GitDiffResultSchema = GitDiffFileSchema.extend({
     // out when a side is not text, is too large or no longer matches the patch.
     oldText: z.string().optional(),
     newText: z.string().optional(),
-    // Set only when the caller asked for `omitNewText` and `applyUnifiedDiff(oldText, diff)` matches `newText` exactly.
-    newTextOmitted: z.boolean().optional()
+    // Tells a `newText` the daemon left out for `omitNewText` from one it could not hand over.
+    newTextOmitted: z.boolean().optional(),
+    // The client may run another release's patch reader than the daemon that checked the patch, so it
+    // holds what it rebuilt against this (`textCheck`) and asks again for the whole reply when they differ.
+    newTextCheck: z.string().optional()
 });
 export type GitDiffResult = z.infer<typeof GitDiffResultSchema>;
 

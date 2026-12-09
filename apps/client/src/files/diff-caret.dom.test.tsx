@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { isApplePlatform } from '@adecore/ui';
+import { textCheck } from '@ruimte/contracts';
 import { act } from 'react';
 import { useFiles } from '@/state/files';
 import { useSettings } from '@/state/settings';
@@ -116,7 +117,16 @@ describe('a diff opens its file at the line of the caret', () => {
     });
 
     test('reconstructs newText from newTextOmitted and still jumps to the exact source line', async () => {
-        machine.answer('git.diff', () => ({ path: 'src/cart.ts', diff: PATCH, added: 1, deleted: 1, binary: false, oldText: OLD, newTextOmitted: true }));
+        machine.answer('git.diff', () => ({
+            path: 'src/cart.ts',
+            diff: PATCH,
+            added: 1,
+            deleted: 1,
+            binary: false,
+            oldText: OLD,
+            newTextOmitted: true,
+            newTextCheck: textCheck(NEW)
+        }));
         const input = await caretAt(3, 2);
 
         expect(machine.requests('git.diff')[0]).toMatchObject({ path: 'src/cart.ts', omitNewText: true });

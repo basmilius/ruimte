@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { z } from 'zod';
 import { GitDiffPayloadSchema, GitDiffResultSchema, type GitDiffResult } from './git.ts';
-import { applyUnifiedDiff, hydrateGitDiff } from './unified-diff.ts';
+import { applyUnifiedDiff, hydrateGitDiff, textCheck } from './unified-diff.ts';
 
 const HEADER = 'diff --git a/file.txt b/file.txt\n--- a/file.txt\n+++ b/file.txt\n';
 
@@ -115,23 +115,34 @@ describe('hydrateGitDiff', () => {
             deleted: 1,
             binary: false,
             oldText: 'one\ntwo\n',
-            newTextOmitted: true
+            newTextOmitted: true,
+            newTextCheck: textCheck('one\nTWO\n')
         };
         const hydrated = hydrateGitDiff(omitted);
 
-        expect(hydrated.newText).toBe('one\nTWO\n');
-        expect(hydrated.newTextOmitted).toBeUndefined();
+        expect(hydrated).toEqual({ path: 'file.txt', diff: patch, added: 1, deleted: 1, binary: false, oldText: 'one\ntwo\n', newText: 'one\nTWO\n' });
     });
 
-    test('leaves replies from older daemons, deleted files, and unapplicable diffs untouched', () => {
+    test('leaves replies from older daemons and deleted files untouched', () => {
         const legacy = { path: 'file.txt', diff: patch, added: 1, deleted: 1, binary: false, oldText: 'one\ntwo\n', newText: 'one\nTWO\n' };
         expect(hydrateGitDiff(legacy)).toBe(legacy);
 
         const deleted = { path: 'file.txt', diff: patch, added: 0, deleted: 2, binary: false, oldText: 'one\ntwo\n', newText: '' };
         expect(hydrateGitDiff(deleted)).toBe(deleted);
+    });
 
-        const broken = { path: 'file.txt', diff: patch, added: 1, deleted: 1, binary: false, oldText: 'mismatch\n', newTextOmitted: true };
-        expect(hydrateGitDiff(broken)).toBe(broken);
+    test('answers null for a text it cannot rebuild or that is not the one the daemon checked', () => {
+        const omitted = { path: 'file.txt', diff: patch, added: 1, deleted: 1, binary: false, newTextOmitted: true };
+
+        expect(hydrateGitDiff({ ...omitted, oldText: 'mismatch\n', newTextCheck: textCheck('one\nTWO\n') })).toBeNull();
+        expect(hydrateGitDiff({ ...omitted, oldText: 'one\ntwo\n', newTextCheck: textCheck('one\nTWO') })).toBeNull();
+        expect(hydrateGitDiff({ ...omitted, oldText: 'one\ntwo\n' })).toBeNull();
+    });
+
+    test('checks a text by its length and its content', () => {
+        expect(textCheck('')).toBe('0:811c9dc5');
+        expect(textCheck('a')).toBe('1:e40c292c');
+        expect(textCheck('ab')).not.toBe(textCheck('ba'));
     });
 
     test('schemas remain backward compatible with older daemons that strip unknown payload fields', () => {
@@ -152,7 +163,8 @@ describe('hydrateGitDiff', () => {
                 deleted: 1,
                 binary: false,
                 oldText: 'one\ntwo\n',
-                newTextOmitted: true
+                newTextOmitted: true,
+                newTextCheck: '8:0'
             }).success
         ).toBe(true);
     });

@@ -1,3 +1,5 @@
+import type { GitDiffResult } from './git.ts';
+
 const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?: .*)?\r?$/;
 const NO_NEWLINE_MARKER = '\\ No newline at end of file';
 
@@ -60,9 +62,7 @@ export function applyUnifiedDiff(oldText: string, patch: string): string | null 
         return true;
     };
 
-    for (let i = 0; i < patchLines.length; i += 1) {
-        const line = patchLines[i]!;
-
+    for (const line of patchLines) {
         if (line.startsWith('@@')) {
             if (!closeHunk()) {
                 return null;
@@ -93,8 +93,8 @@ export function applyUnifiedDiff(oldText: string, patch: string): string | null 
                 return null;
             }
 
-            for (let k = oldCursor; k < hunkOldStart; k += 1) {
-                outLines.push(oldLines[k]!);
+            for (const untouched of oldLines.slice(oldCursor, hunkOldStart)) {
+                outLines.push(untouched);
             }
 
             oldCursor = hunkOldStart;
@@ -215,8 +215,8 @@ export function applyUnifiedDiff(oldText: string, patch: string): string | null 
             return null;
         }
 
-        for (let k = oldCursor; k < oldLines.length; k += 1) {
-            outLines.push(oldLines[k]!);
+        for (const untouched of oldLines.slice(oldCursor)) {
+            outLines.push(untouched);
         }
 
         outTrailingNewline = oldTrailingNewline;
@@ -231,28 +231,39 @@ export function applyUnifiedDiff(oldText: string, patch: string): string | null 
     return outTrailingNewline ? `${outLines.join('\n')}\n` : outLines.join('\n');
 }
 
-export interface HydratableGitDiff {
-    diff: string;
-    oldText?: string | undefined;
-    newText?: string | undefined;
-    newTextOmitted?: boolean | undefined;
+/**
+ * A length and a 32-bit FNV-1a hash of `text`, the same on a daemon and in a page. It catches a
+ * reconstruction that went wrong, never one that was made to collide.
+ */
+export function textCheck(text: string): string {
+    let hash = 0x811c9dc5;
+
+    for (let i = 0; i < text.length; i += 1) {
+        hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
+    }
+
+    return `${text.length}:${(hash >>> 0).toString(16)}`;
 }
 
 /**
- * Reconstructs `newText` on a `git.diff` reply when the daemon omitted it with `newTextOmitted: true`.
+ * Puts back the `newText` a daemon left out of a `git.diff` reply. Returns `null` when this build cannot
+ * rebuild the text the daemon checked, so the caller asks again for the whole reply.
  */
-export function hydrateGitDiff<T extends HydratableGitDiff>(result: T): T {
-    if (result.newTextOmitted !== true || result.newText !== undefined || result.oldText === undefined) {
+export function hydrateGitDiff(result: GitDiffResult): GitDiffResult | null {
+    if (result.newTextOmitted !== true || result.newText !== undefined) {
         return result;
     }
 
-    const reconstructed = applyUnifiedDiff(result.oldText, result.diff);
+    const newText = result.oldText === undefined ? null : applyUnifiedDiff(result.oldText, result.diff);
 
-    if (reconstructed === null) {
-        return result;
+    if (newText === null || result.newTextCheck !== textCheck(newText)) {
+        return null;
     }
 
-    const { newTextOmitted: _, ...rest } = result;
+    const hydrated: GitDiffResult = { ...result, newText };
 
-    return { ...rest, newText: reconstructed } as T;
+    delete hydrated.newTextOmitted;
+    delete hydrated.newTextCheck;
+
+    return hydrated;
 }

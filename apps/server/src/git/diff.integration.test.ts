@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
-import { applyUnifiedDiff, hydrateGitDiff } from '@ruimte/contracts';
+import { applyUnifiedDiff, hydrateGitDiff, textCheck } from '@ruimte/contracts';
 import { diffFile, type DiffOptions } from './diff.ts';
 import { mergeBaseOf } from './status.ts';
 import { gitIn, initRepo, repoTemplate, type RepoTemplate } from './test-repo.ts';
@@ -196,7 +196,8 @@ describe('diffFile with the whole texts', () => {
             expect(omitted.newText).toBeUndefined();
             expect(omitted.newTextOmitted).toBe(true);
             expect(applyUnifiedDiff(omitted.oldText!, omitted.diff)).toBe(item.next);
-            expect(hydrateGitDiff(omitted).newText).toBe(item.next);
+            expect(omitted.newTextCheck).toBe(textCheck(item.next));
+            expect(hydrateGitDiff(omitted)?.newText).toBe(item.next);
         }
     });
 
@@ -236,7 +237,7 @@ describe('diffFile with the whole texts', () => {
 
         expect(compact.newText).toBeUndefined();
         expect(compact.newTextOmitted).toBe(true);
-        expect(hydrateGitDiff(compact).newText).toBe(newBody);
+        expect(hydrateGitDiff(compact)?.newText).toBe(newBody);
         expect(compactRaw).toBeLessThan(fullRaw * 0.55);
         expect(compactDeflated).toBeLessThan(fullDeflated * 0.6);
     });
