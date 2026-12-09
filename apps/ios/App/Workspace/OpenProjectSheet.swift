@@ -29,7 +29,7 @@ struct OpenProjectSheet: View {
                                 choose(row.workspace(runtime))
                             } label: {
                                 PageRow(title: row.summary.name, subtitle: row.machine.name) {
-                                    PageGlyph(icon: "history")
+                                    PageGlyph(icon: "rotate-ccw-clock")
                                 }
                             }
                             .buttonStyle(.plain)

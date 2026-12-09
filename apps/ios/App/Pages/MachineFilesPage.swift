@@ -265,7 +265,7 @@ struct MachineFilesPage: View {
             absolute: entryPath, relative: FilesMention.relative(folder: project.folder, path: entryPath) ?? entry.name,
             project: project)
         Divider()
-        Button(String(localized: "Move to trash…"), lucideIcon: "trash-2", role: .destructive) { deleting = entryPath }
+        Button(String(localized: "Move to trash…"), lucideIcon: "trash", role: .destructive) { deleting = entryPath }
     }
 
     /// The diff of a changed file against what its repository last committed; nil for a file git sees no change in.
@@ -544,7 +544,7 @@ struct FileContentPage: View {
                 absolute: path, relative: FilesMention.relative(folder: project.folder, path: path) ?? name,
                 project: project)
             Divider()
-            Button(String(localized: "Move to trash…"), lucideIcon: "trash-2", role: .destructive) { deleting = path }
+            Button(String(localized: "Move to trash…"), lucideIcon: "trash", role: .destructive) { deleting = path }
         } label: {
             Label(String(localized: "File actions"), lucideIcon: "ellipsis")
         }

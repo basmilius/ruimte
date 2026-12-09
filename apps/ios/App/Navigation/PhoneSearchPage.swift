@@ -211,7 +211,7 @@ struct PhoneSearchPage: View {
             }
         } label: {
             PageRow(title: recent.title, subtitle: recent.detail) {
-                PageGlyph(icon: "history")
+                PageGlyph(icon: "rotate-ccw-clock")
             }
         }
         .buttonStyle(.plain)

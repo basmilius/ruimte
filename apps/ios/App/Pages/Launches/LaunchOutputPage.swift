@@ -155,7 +155,7 @@ struct LaunchOutputPage: View {
             .disabled(!view.live && view.phase != .stopping)
             Divider()
             Button(String(localized: "Edit…"), lucideIcon: "square-pen") { editing = true }
-            Button(String(localized: "Delete…"), lucideIcon: "trash-2", role: .destructive) { deleting = view.launch }
+            Button(String(localized: "Delete…"), lucideIcon: "trash", role: .destructive) { deleting = view.launch }
         } label: {
             Label(String(localized: "Launch actions"), lucideIcon: "ellipsis")
         }

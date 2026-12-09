@@ -51,7 +51,7 @@ struct ChatQueueSheet: View {
             Button(role: .destructive) {
                 Task { await model.queueAction(message) }
             } label: {
-                Label(String(localized: "Remove"), lucideIcon: "trash-2")
+                Label(String(localized: "Remove"), lucideIcon: "trash")
             }
             .tint(MobileStyle.swipeDestructive)
         }

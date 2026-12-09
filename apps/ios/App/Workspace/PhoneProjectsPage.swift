@@ -200,7 +200,7 @@ struct PhoneProjectsPage: View {
                         openProject(row.workspace(runtime), nil)
                     } label: {
                         PageRow(title: row.summary.name) {
-                            PageGlyph(icon: "history")
+                            PageGlyph(icon: "rotate-ccw-clock")
                         } trailing: {
                             Text(verbatim: row.machine.name)
                         }
