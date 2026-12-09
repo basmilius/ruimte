@@ -66,15 +66,18 @@ enum NewViewFactory {
     }
 }
 
-/// New view without a form: one tap makes the view and opens it. A browser asks for its address and a heading for
-/// its words once they are made; a file view starts from a file picked in the project's files.
+/// New view as tiles of its kinds, one name field and one button, which makes the view and opens it. A browser asks
+/// for its address once it is made, a subheader without a name for its words; a file view starts from a file picked
+/// in the project's files.
 struct NewViewSheet: View {
     let workspace: MobileWorkspace
     let made: (NewViewResult) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var agents: [(kind: String, name: String)]?
     @State private var saving = false
-    @State private var designing = false
+    @State private var kind = "chat"
+    @State private var name = ""
+    @State private var agentKind: String?
 
     /// A design keeps its pages in the project folder, and a machine before designs would not know its folder.
     private var designOffered: Bool {
@@ -82,59 +85,54 @@ struct NewViewSheet: View {
             && agents?.isEmpty == false
     }
 
-    private var kinds: [String] { ProjectKinds.newView + (designOffered ? ["design"] : []) }
+    /// The desktop's kinds in the design's order, with a file and a separator after them.
+    private var kinds: [String] {
+        ["chat", "canvas", "terminal", "drawing", "diagram"] + (designOffered ? ["design"] : [])
+            + ["browser", "file", "subheader", "separator"]
+    }
+
+    /// A kind an agent runs, which asks which one.
+    private var needsAgent: Bool { kind == "chat" || kind == "design" }
+    /// A file starts from one picked in the project's files and a separator has no words, so neither takes a name.
+    private var takesName: Bool { kind != "file" && kind != "separator" }
+    private var agent: (kind: String, name: String)? {
+        agents?.first { $0.kind == agentKind } ?? agents?.first
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 6) {
-                    heading(String(localized: "Chat with"))
-                    agentTiles
-                    heading(String(localized: "View", comment: "Heading over the kinds of view to make"))
-                        .padding(.top, 10)
+                VStack(alignment: .leading, spacing: 10) {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                        ForEach(kinds, id: \.self) { kind in
-                            Button {
-                                switch kind {
-                                case "file": pickFile()
-                                case "design": designing = true
-                                default: create(kind)
-                                }
-                            } label: {
-                                VStack(spacing: 8) {
-                                    LucideIcon(
-                                        name: WorkspaceViewIcon.name(for: .object(["kind": .string(kind)])), size: 22)
-                                    Text(ProjectKinds.label(kind)).font(.subheadline.weight(.medium))
-                                }
-                                .frame(maxWidth: .infinity, minHeight: 80)
-                                .background(MobileStyle.fill, in: .rect(cornerRadius: 16))
-                                .contentShape(.rect(cornerRadius: 16))
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("newView.\(kind)")
-                        }
+                        ForEach(kinds, id: \.self) { tile($0) }
                     }
-                    heading(String(localized: "Divide the list")).padding(.top, 10)
-                    HStack(spacing: 8) {
-                        capsule(String(localized: "Separator"), icon: "minus") { create("separator") }
-                        capsule(String(localized: "Subheader"), icon: "heading") { create("subheader") }
+                    if needsAgent { agentRow }
+                    if takesName {
+                        TextField(
+                            String(localized: "\(ProjectKinds.label(kind)) name"), text: $name
+                        )
+                        .submitLabel(.done)
+                        .onSubmit(add)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 48)
+                        .background(MobileStyle.fill, in: .rect(cornerRadius: 14))
                     }
+                    Button(String(localized: "Add to \(workspace.title)"), action: add)
+                        .buttonStyle(MobileCapsuleButtonStyle(prominent: true, size: .large))
+                        .disabled(needsAgent && agent == nil)
+                        .accessibilityIdentifier("newView.add")
                     if let problem = workspace.problem {
-                        Text(problem).font(.footnote).foregroundStyle(MobileStyle.statusError).padding(.top, 8)
+                        Text(problem).font(.footnote).foregroundStyle(MobileStyle.statusError)
                     }
                 }
                 .padding(.horizontal, 16).padding(.bottom, 24)
             }
             .disabled(saving || !workspace.ready)
+            .modifier(MobilePageSurface())
             .navigationTitle("New view")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } }
-            }
-        }
-        .confirmationDialog(String(localized: "Design with"), isPresented: $designing, titleVisibility: .visible) {
-            ForEach(agents ?? [], id: \.kind) { agent in
-                Button(agent.name) { createDesign(agent) }
+                ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
             }
         }
         .presentationDetents([.medium, .large])
@@ -147,63 +145,85 @@ struct NewViewSheet: View {
         }
     }
 
-    @ViewBuilder private var agentTiles: some View {
-        if let agents {
-            if agents.isEmpty {
-                Text("No chat agent is installed on \(workspace.session.machine.name).")
-                    .font(.footnote).foregroundStyle(MobileStyle.muted).padding(.vertical, 8)
-            } else {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+    private func tile(_ tileKind: String) -> some View {
+        let picked = kind == tileKind
+        return Button {
+            kind = tileKind
+        } label: {
+            VStack(spacing: 8) {
+                LucideIcon(name: WorkspaceViewIcon.name(for: .object(["kind": .string(tileKind)])), size: 20)
+                Text(ProjectKinds.label(tileKind)).font(.subheadline)
+            }
+            .foregroundStyle(MobileStyle.text)
+            .frame(maxWidth: .infinity, minHeight: 80)
+            .background(picked ? MobileStyle.text.opacity(0.14) : MobileStyle.fill, in: .rect(cornerRadius: 16))
+            .overlay {
+                if picked { RoundedRectangle(cornerRadius: 16).strokeBorder(MobileStyle.text, lineWidth: 2) }
+            }
+            .contentShape(.rect(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(picked ? .isSelected : [])
+        .accessibilityIdentifier("newView.\(tileKind)")
+    }
+
+    /// Which agent a chat or design runs, as a row that opens the machine's agents.
+    @ViewBuilder private var agentRow: some View {
+        if let agents, agents.isEmpty {
+            Text("No chat agent is installed on \(workspace.session.machine.name).")
+                .font(.footnote).foregroundStyle(MobileStyle.muted)
+        } else if let agents {
+            Menu {
+                Picker(String(localized: "Chat with"), selection: $agentKind) {
                     ForEach(agents, id: \.kind) { agent in
-                        Button {
-                            create("chat", agent: agent)
-                        } label: {
-                            HStack(spacing: 10) {
-                                ProviderMark(provider: agent.kind)
-                                Text(agent.name).font(.callout.weight(.medium)).lineLimit(1)
-                                Spacer(minLength: 0)
-                            }
-                            .padding(.horizontal, 14)
-                            .frame(maxWidth: .infinity, minHeight: 56)
-                            .background(MobileStyle.fill, in: .rect(cornerRadius: 16))
-                            .contentShape(.rect(cornerRadius: 16))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("newView.chat.\(agent.kind)")
+                        Text(agent.name).tag(Optional(agent.kind))
                     }
                 }
+            } label: {
+                HStack(spacing: 10) {
+                    Text("Chat with").foregroundStyle(MobileStyle.text)
+                    Spacer(minLength: 8)
+                    if let agent { ProviderMark(provider: agent.kind, size: 16) }
+                    Text(verbatim: agent?.name ?? "").foregroundStyle(MobileStyle.muted)
+                    Image(lucide: "chevrons-up-down", size: 14).foregroundStyle(MobileStyle.muted)
+                }
+                .font(.callout)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 48)
+                .background(MobileStyle.fill, in: .rect(cornerRadius: 14))
             }
+            .accessibilityIdentifier("newView.agent")
         } else {
             MobileLoadingRow(String(localized: "Finding the agents on this machine"))
-                .frame(maxWidth: .infinity, minHeight: 56)
+                .frame(maxWidth: .infinity, minHeight: 48)
         }
     }
 
-    private func heading(_ text: String) -> some View {
-        Text(text).font(.caption.weight(.semibold)).foregroundStyle(MobileStyle.muted).padding(.horizontal, 4)
-            .padding(.vertical, 4)
-    }
-
-    private func capsule(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                LucideIcon(name: icon, size: 15)
-                Text(title)
-            }
-            .frame(maxWidth: .infinity)
+    private func add() {
+        switch kind {
+        case "file": pickFile()
+        case "design": if let agent { createDesign(agent) }
+        case "chat": if let agent { create("chat", agent: agent) }
+        default: create(kind)
         }
-        .buttonStyle(.mobileCapsule)
     }
 
     private func create(_ kind: String, agent: (kind: String, name: String)? = nil) {
         saving = true
         Task {
             defer { saving = false }
-            let item = NewViewFactory.view(kind: kind, agent: agent, existing: workspace.views)
+            let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            var item = NewViewFactory.view(kind: kind, agent: agent, existing: workspace.views)
+            if !typed.isEmpty {
+                item = item.setting("name", .string(typed)).setting("titleSource", .string("user"))
+            }
             await workspace.edit { $0.setting("views", .array($0.list("views") + [item])) }
             guard workspace.problem == nil else { return }
             if kind == "chat" { AppUsage.count(.chatStarted) }
-            if let result = NewViewFactory.result(for: item) { made(result) }
+            // A subheader named here is done; one without words asks for them as before.
+            if let result = NewViewFactory.result(for: item), !(kind == "subheader" && !typed.isEmpty) {
+                made(result)
+            }
             dismiss()
         }
     }
@@ -225,10 +245,11 @@ struct NewViewSheet: View {
                 ).decoded(as: FsListResult.self)
                 onDisk += (listed?.entries ?? []).filter { $0.kind == .directory }.map(\.name)
             }
-            let name = DesignFiles.freeName(workspace.views)
+            let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = typed.isEmpty ? DesignFiles.freeName(workspace.views) : typed
             let item = DesignFiles.view(
-                agent: agent.kind, name: name, path: DesignFiles.freeFolder(workspace.views, name: name, onDisk: onDisk)
-            )
+                agent: agent.kind, name: title,
+                path: DesignFiles.freeFolder(workspace.views, name: title, onDisk: onDisk))
             await workspace.edit { $0.setting("views", .array($0.list("views") + [item])) }
             guard workspace.problem == nil else { return }
             AppUsage.count(.chatStarted)
