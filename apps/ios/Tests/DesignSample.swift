@@ -135,6 +135,7 @@ import RuimtePulsar
                 fields["edges"] = .array(mainEdges)
             }
             if row.kind == "chat" { fields["node"] = .object(["provider": .string("claude")]) }
+            if row.id == "dev" { fields["node"] = .object(["command": .string("bun dev")]) }
             return ProjectWire.view(.object(fields))
         }
     }()
@@ -191,6 +192,25 @@ import RuimtePulsar
         ])
     }
 
+    /// What the screens of dev and of release-check on Main hold, as `session.attach` serializes them.
+    private static let terminalScreens: [String: [String]] = {
+        let green = "\u{1b}[32m"
+        let blue = "\u{1b}[34m"
+        let amber = "\u{1b}[33m"
+        let faint = "\u{1b}[90m"
+        let reset = "\u{1b}[0m"
+        return [
+            "dev": [
+                "\(green)~/ruimte\(reset) $ bun dev", "\(blue)[server]\(reset) listening on localhost:4211",
+                "\(blue)[client]\(reset) VITE ready in 412 ms", "\(faint)  ➜  Local:   http://localhost:5173/\(reset)",
+                "\(blue)[server]\(reset) project.watch Ruimte",
+                "\(blue)[client]\(reset) hmr update /src/chat/composer.tsx",
+                "\(amber)[server]\(reset) slow request chat.list 820 ms", "",
+            ],
+            "release-check": ["$ bun run check", "✓ types", "… lint"],
+        ]
+    }()
+
     // MARK: - Ruimte's launches
 
     /// The launches of the design: two services, three tasks of which one waits on approval, and a group.
@@ -199,7 +219,11 @@ import RuimtePulsar
             ("dev", "dev", "service", "bun dev", "http://localhost:5173"),
             ("release-check", "release-check", "task", "bun run check", nil),
             ("docs", "docs", "service", "bun run docs", nil), ("migrate", "migrate", "task", "bun run migrate", nil),
-            ("ios-build", "ios build", "task", "xcodebuild build", nil), ("everything", "everything", "group", nil, nil),
+            (
+                "ios-build", "ios build", "task",
+                "xcodebuild build -scheme Ruimte -destination 'platform=iOS Simulator,name=iPhone 17'", nil
+            ),
+            ("everything", "everything", "group", nil, nil),
         ]
         return rows.map { row in
             var fields: [String: JSONValue] = [
@@ -403,6 +427,15 @@ import RuimtePulsar
             return thread(payload.text("chatId"))?["info"]
         case .sessionList:
             return .object(["sessions": .array(ruimteSessions)])
+        case .sessionCreate:
+            return ruimteSessions.first { $0.text("sessionId") == payload.text("sessionId") }
+        case .sessionAttach:
+            return terminalScreens[payload.text("sessionId")].map { lines in
+                .object([
+                    "screen": .string(lines.joined(separator: "\r\n")), "cols": .number(60), "rows": .number(30),
+                    "exited": .bool(false),
+                ])
+            }
         case .pushAttention:
             // Queue edit fix ended its turn an hour ago and nobody read it yet.
             return .object([
@@ -580,7 +613,7 @@ import RuimtePulsar
             case .planList: .object(["plans": .array([])])
             case .serverPing: .object(["time": .number(now)])
             case .taskList: .object(["tasks": .array([])])
-            case .gitWatch, .gitUnwatch, .fsWatch, .projectRelease: .object([:])
+            case .gitWatch, .gitUnwatch, .fsWatch, .projectRelease, .sessionDetach: .object([:])
             case .gitWorktreeList: .object(["worktrees": .array([])])
             case .gitStatus:
                 .object([

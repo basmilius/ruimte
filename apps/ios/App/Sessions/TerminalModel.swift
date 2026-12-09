@@ -199,6 +199,10 @@ final class TerminalModel {
         write(TerminalKeys.arrow(up: up, applicationCursor: applicationCursor?() ?? false))
     }
 
+    func arrow(right: Bool) {
+        write(TerminalKeys.arrow(right: right, applicationCursor: applicationCursor?() ?? false))
+    }
+
     func clear() async {
         do { _ = try await client.request(.sessionClear, payload: target()) } catch {
             self.error = error.localizedDescription

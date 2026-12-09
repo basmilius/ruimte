@@ -772,6 +772,22 @@
         }
       }
     },
+    "Canvas map" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canvas map"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canvaskaart"
+          }
+        }
+      }
+    },
     "Capture" : {
       "comment" : "A device tool that takes a screenshot",
       "localizations" : {
@@ -1519,6 +1535,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Worktrees mergen…"
+          }
+        }
+      }
+    },
+    "Minimap" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minimap"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minimap"
           }
         }
       }
@@ -2495,6 +2527,23 @@
         }
       }
     },
+    "Running %@…" : {
+      "comment" : "%@ is what a chat runs in the background",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Running %@…"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ loopt…"
+          }
+        }
+      }
+    },
     "Running for %@" : {
       "comment" : "%@ is how long, such as 4m",
       "localizations" : {
@@ -2686,6 +2735,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sneltoets %@"
+          }
+        }
+      }
+    },
+    "Show device" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show device"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apparaat tonen"
           }
         }
       }
@@ -3159,6 +3224,23 @@
         }
       }
     },
+    "Wants to run" : {
+      "comment" : "Above the command a chat waits to run, on its card on a canvas",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wants to run"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wil uitvoeren"
+          }
+        }
+      }
+    },
     "Wants to run bun run check" : {
       "localizations" : {
         "en" : {
@@ -3205,6 +3287,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gewekt"
+          }
+        }
+      }
+    },
+    "Working…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Working…"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bezig…"
           }
         }
       }
@@ -3650,6 +3748,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "exit %@"
+          }
+        }
+      }
+    },
+    "exited" : {
+      "comment" : "A terminal whose shell ended",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "exited"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "beëindigd"
           }
         }
       }

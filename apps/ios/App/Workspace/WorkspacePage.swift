@@ -881,7 +881,9 @@ struct ProjectItemPage: View {
                         renaming = true
                     },
                     restart: restartTerminal,
-                    end: { ending = true }))
+                    end: { ending = true }),
+                command: workspace.rawItem(current.id).flatMap { ($0["node"] ?? $0)["command"]?.stringValue },
+                subtitle: shownSubtitle)
         case "browser":
             if current.browserOwner != nil {
                 ContentUnavailableView {
@@ -982,7 +984,7 @@ struct ProjectItemPage: View {
 
     /// Kinds whose page says more under its title than this page knows, such as its state or address. A subtitle set
     /// here would win over theirs, so they set it themselves.
-    private static let ownsSubtitle: Set<String> = ["canvas", "browser", "device", "file"]
+    private static let ownsSubtitle: Set<String> = ["canvas", "browser", "device", "file", "terminal"]
     private var title: String { current.name }
     private func absolutePath(_ path: String) -> String {
         path.hasPrefix("/") || path.hasPrefix("~") ? path : workspace.folder + "/" + path

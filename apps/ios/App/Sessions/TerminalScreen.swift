@@ -26,10 +26,14 @@ struct TerminalScreen: View {
     /// Only the screen, for a page that holds a terminal's output under its own title, menu and bar: a launch's.
     let screenOnly: Bool
     let viewActions: TerminalViewActions?
+    /// What runs in it, which leads the line under the title; without one the page's own subtitle does.
+    let command: String?
+    let subtitle: String?
 
     init(
         client: any MachineRequesting, sessionID: String, title: String, isPrepared: Bool = true,
-        held: TerminalHeldCommand? = nil, screenOnly: Bool = false, viewActions: TerminalViewActions? = nil
+        held: TerminalHeldCommand? = nil, screenOnly: Bool = false, viewActions: TerminalViewActions? = nil,
+        command: String? = nil, subtitle: String? = nil
     ) {
         _model = State(initialValue: TerminalModel(client: client, sessionID: sessionID))
         self.title = title
@@ -37,14 +41,30 @@ struct TerminalScreen: View {
         self.held = held
         self.screenOnly = screenOnly
         self.viewActions = viewActions
+        self.command = command
+        self.subtitle = subtitle
+    }
+
+    /// The command or the page's subtitle, then whether the shell runs, as "bun dev · running".
+    private var shownSubtitle: String? {
+        let lead = command.flatMap { $0.isEmpty ? nil : $0 } ?? subtitle
+        let state =
+            model.exited
+            ? String(localized: "exited", comment: "A terminal whose shell ended")
+            : isPrepared && model.connected && !model.loading ? String(localized: "running") : nil
+        let parts = [lead, state].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     var body: some View {
         VStack(spacing: 0) {
             if let error = model.error { SessionErrorBanner(message: error) { model.attach() } }
             NativeTerminal(model: model, fontSize: fontSize, theme: theme)
-                .padding(.horizontal, 12).padding(.top, 12)
-                .background(MobileStyle.surface)
+                .padding(.horizontal, 14).padding(.top, 14)
+                .background(MobileStyle.inset)
+                // A page of its own holds the screen as a card; a launch's page draws the card around it.
+                .clipShape(RoundedRectangle(cornerRadius: screenOnly ? 0 : MobileMetrics.cardRadius))
+                .padding(.horizontal, screenOnly ? 0 : 12).padding(.top, screenOnly ? 0 : 6)
                 .overlay {
                     if model.loading { MobileLoadingRow(String(localized: "Loading terminal…")) }
                 }
@@ -78,7 +98,7 @@ struct TerminalScreen: View {
                 .padding(.horizontal, 12).padding(.vertical, 8)
             }
         }
-        .modifier(TerminalChrome(title: title, shown: !screenOnly) { actions })
+        .modifier(TerminalChrome(title: title, subtitle: shownSubtitle, shown: !screenOnly) { actions })
         .onAppear { if isPrepared { model.start() } }
         .onChange(of: isPrepared) { _, prepared in if prepared { model.start() } }
         .onDisappear { model.stop() }
@@ -166,6 +186,7 @@ struct TerminalScreen: View {
 /// A terminal page's title and its menu, left to the page around a screen that shows output alone.
 private struct TerminalChrome<Actions: View>: ViewModifier {
     let title: String
+    let subtitle: String?
     let shown: Bool
     @ViewBuilder var actions: Actions
 
@@ -173,6 +194,7 @@ private struct TerminalChrome<Actions: View>: ViewModifier {
         if shown {
             content
                 .navigationTitle(title)
+                .modifier(PhoneSubtitle(text: subtitle))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(id: "terminal.actions", placement: .topBarTrailing) { actions }
@@ -282,9 +304,9 @@ final class TerminalContainer: UIScrollView {
         if chosenTheme != theme {
             chosenTheme = theme
             overrideUserInterfaceStyle = theme == "dark" ? .dark : theme == "light" ? .light : .unspecified
-            terminal.nativeBackgroundColor = MobileStyle.surfaceColor
+            terminal.nativeBackgroundColor = MobileStyle.insetColor
             terminal.nativeForegroundColor = MobileStyle.textColor
-            backgroundColor = MobileStyle.surfaceColor
+            backgroundColor = MobileStyle.insetColor
         }
     }
 
