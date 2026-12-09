@@ -268,6 +268,7 @@ final class NowBoardTests: XCTestCase {
             snapshot.items.map(\.detail), ["Edit pool.ts", "Waiting for your answer", "Waiting in the terminal"])
         XCTAssertEqual(snapshot.items.map(\.target), ["chat", "chat", "terminal"])
         XCTAssertEqual(snapshot.working, 1)
+        XCTAssertEqual(snapshot.workingProjects, 1)
         XCTAssertEqual(snapshot.projects, 1)
         XCTAssertEqual(snapshot.items[0].url?.absoluteString, "ruimte://node?machine=mac&node=a&target=chat")
         XCTAssertTrue(snapshot.says(NeedsYouWidgetRecorder.snapshot(board, at: Date(timeIntervalSince1970: 2))))

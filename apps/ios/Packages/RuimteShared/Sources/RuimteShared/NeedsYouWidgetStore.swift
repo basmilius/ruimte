@@ -33,18 +33,25 @@ public struct NeedsYouWidgetItem: Codable, Sendable, Equatable, Identifiable {
 public struct NeedsYouWidgetSnapshot: Codable, Sendable, Equatable {
     public var items: [NeedsYouWidgetItem]
     public var working: Int
+    /// The projects the working ones are in; nil in a snapshot written before it was kept.
+    public var workingProjects: Int?
     public var updatedAt: Date
 
-    public init(items: [NeedsYouWidgetItem] = [], working: Int = 0, updatedAt: Date = .now) {
+    public init(
+        items: [NeedsYouWidgetItem] = [], working: Int = 0, workingProjects: Int? = nil, updatedAt: Date = .now
+    ) {
         self.items = items
         self.working = working
+        self.workingProjects = workingProjects
         self.updatedAt = updatedAt
     }
 
     public var projects: Int { Set(items.map { "\($0.machineID):\($0.projectID)" }).count }
 
     /// Whether two snapshots say the same, whenever each was taken.
-    public func says(_ other: NeedsYouWidgetSnapshot) -> Bool { items == other.items && working == other.working }
+    public func says(_ other: NeedsYouWidgetSnapshot) -> Bool {
+        items == other.items && working == other.working && workingProjects == other.workingProjects
+    }
 
     public static let nowURL = URL(string: "ruimte://now")!
 }

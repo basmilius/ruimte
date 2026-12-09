@@ -4,14 +4,14 @@ import RuimteShared
 import SwiftUI
 import WidgetKit
 
-/// How many nodes wait on you over every machine, beside how many work.
+/// How many agents work over every machine and in how many projects, beside how many wait on you.
 struct NeedsYouCountWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: NeedsYouWidgetStore.countKind, provider: NeedsYouTimeline()) { entry in
             NeedsYouCountView(entry: entry)
         }
-        .configurationDisplayName("Needs you")
-        .description("How many agents wait for you, and how many are working.")
+        .configurationDisplayName("Working")
+        .description("How many agents are working, and how many wait for you.")
         .supportedFamilies([.systemSmall])
     }
 }
@@ -69,35 +69,41 @@ private struct NeedsYouColors {
     var needsYou: Color { RuimteColors.statusNeedsYou.color(in: scheme) }
     var working: Color { RuimteColors.statusRunning.color(in: scheme) }
     var muted: Color { RuimteColors.muted.color(in: scheme) }
+    var text: Color { RuimteColors.text.color(in: scheme) }
     var ground: Color { RuimteColors.surface.color(in: scheme) }
 }
 
-private struct NeedsYouCountView: View {
+/// Working: how many agents work and in how many projects, with the hand and how many wait on you in its corner.
+struct NeedsYouCountView: View {
     let entry: NeedsYouEntry
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let colors = NeedsYouColors(scheme: scheme)
-        let count = entry.snapshot?.items.count ?? 0
+        let waiting = entry.snapshot?.items.count ?? 0
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                LucideIcon(.inbox, size: 14)
-                Text("Now").font(.caption.weight(.semibold))
-            }
-            .foregroundStyle(colors.muted)
-            Spacer(minLength: 0)
-            if entry.snapshot == nil {
-                Text("Open Ruimte to see what waits for you.").font(.caption).foregroundStyle(colors.muted)
-            } else {
-                Text("\(count)").font(.system(size: 44, weight: .semibold, design: .rounded)).monospacedDigit()
-                    .foregroundStyle(count > 0 ? colors.needsYou : colors.muted)
-                Text(count == 1 ? "needs you" : "need you").font(.subheadline.weight(.medium))
-                if let working = entry.snapshot?.working, working > 0 {
-                    HStack(spacing: 5) {
-                        Circle().fill(colors.working).frame(width: 6, height: 6)
-                        Text("\(working) working").font(.caption).foregroundStyle(colors.muted)
+                Text("Working").font(.subheadline.weight(.semibold)).foregroundStyle(colors.muted)
+                Spacer(minLength: 4)
+                if waiting > 0 {
+                    HStack(spacing: 3) {
+                        LucideIcon(.hand, size: 13)
+                        Text("\(waiting)").font(.subheadline.weight(.semibold)).monospacedDigit()
                     }
+                    .foregroundStyle(colors.needsYou)
+                    .accessibilityLabel(Text("\(waiting) need you"))
                 }
+            }
+            Spacer(minLength: 0)
+            if let snapshot = entry.snapshot {
+                Text("\(snapshot.working)").font(.system(size: 44, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                if let projects = snapshot.workingProjects, snapshot.working > 0 {
+                    Text(projects == 1 ? "in 1 project" : "in \(projects) projects").font(.subheadline)
+                        .foregroundStyle(colors.muted)
+                }
+            } else {
+                Text("Open Ruimte to see what waits for you.").font(.caption).foregroundStyle(colors.muted)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -107,7 +113,8 @@ private struct NeedsYouCountView: View {
     }
 }
 
-private struct NeedsYouListView: View {
+/// Needs you: what waits on you, each row its title and where it waits under it, opening its chat or terminal.
+struct NeedsYouListView: View {
     let entry: NeedsYouEntry
     @Environment(\.colorScheme) private var scheme
     @Environment(\.widgetFamily) private var family
@@ -115,17 +122,17 @@ private struct NeedsYouListView: View {
     var body: some View {
         let colors = NeedsYouColors(scheme: scheme)
         let items = entry.snapshot?.items ?? []
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
-                Circle().fill(colors.needsYou).frame(width: 6, height: 6)
-                Text("Needs you").font(.caption.weight(.semibold))
-                Text("\(items.count)").font(.caption.weight(.semibold)).monospacedDigit()
+                Text("Needs you").font(.subheadline.weight(.semibold))
                 Spacer(minLength: 4)
-                if let projects = entry.snapshot?.projects, projects > 0 {
-                    Text("\(projects) projects").font(.caption)
+                if !items.isEmpty {
+                    Text("\(items.count)").font(.caption.weight(.semibold)).monospacedDigit()
+                        .foregroundStyle(colors.needsYou)
+                        .frame(minWidth: 22, minHeight: 22)
+                        .background(colors.needsYou.opacity(0.18), in: .circle)
                 }
             }
-            .foregroundStyle(colors.muted)
             if entry.snapshot == nil {
                 message(String(localized: "Open Ruimte to see what waits for you."), colors: colors)
             } else if items.isEmpty {
@@ -143,13 +150,14 @@ private struct NeedsYouListView: View {
     }
 
     private func row(_ item: NeedsYouWidgetItem, colors: NeedsYouColors) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(1)
-                Spacer(minLength: 4)
-                Text(item.projectName).font(.caption).foregroundStyle(colors.muted).lineLimit(1)
+        HStack(alignment: .top, spacing: 10) {
+            LucideIcon(.hand, size: 16).foregroundStyle(colors.needsYou).padding(.top, 1)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.title).font(.subheadline).foregroundStyle(colors.text).lineLimit(1)
+                Text(verbatim: "\(item.projectName) · \(item.detail)").font(.caption).foregroundStyle(colors.muted)
+                    .lineLimit(1)
             }
-            Text(item.detail).font(.caption).foregroundStyle(colors.needsYou).lineLimit(1)
+            Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)
     }

@@ -12,7 +12,9 @@ enum NeedsYouWidgetRecorder {
                     machineID: entry.target.machineID, projectID: entry.target.projectID,
                     nodeID: entry.target.itemID, target: entry.kind == "terminal" ? "terminal" : "chat",
                     title: entry.title, projectName: entry.projectName, detail: detail(entry))
-            }, working: board.working.count, updatedAt: date)
+            }, working: board.working.count,
+            workingProjects: Set(board.working.map { "\($0.target.machineID):\($0.target.projectID)" }).count,
+            updatedAt: date)
     }
 
     /// Writes only what changed, since every write wakes the widgets.
