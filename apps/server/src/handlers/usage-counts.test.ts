@@ -9,7 +9,8 @@ import { gitDepsWith } from './test-helpers.ts';
 function declaredCounts(): (type: string, payload?: unknown) => readonly UsageCount[] {
     const declared = new Map<string, unknown>();
     const recorder = {
-        register: (type: string, _handler: unknown, options?: { count?: unknown }) => void declared.set(type, options?.count)
+        register: (type: string, _handler: unknown, options?: { count?: unknown }) => void declared.set(type, options?.count),
+        registerBinary: () => undefined
     } as unknown as Dispatcher;
     const unused = {} as never;
     for (const area of [
