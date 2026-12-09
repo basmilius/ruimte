@@ -41,6 +41,46 @@
         }
       }
     },
+    "%lld launches" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 launch"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld launches"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 launch"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld launches"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Amend" : {
       "localizations" : {
         "en" : {
@@ -116,6 +156,23 @@
         }
       }
     },
+    "Review" : {
+      "comment" : "Opens the approval of a launch that waits for a person",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bekijken"
+          }
+        }
+      }
+    },
     "Sent after this turn, in this order" : {
       "localizations" : {
         "en" : {
@@ -144,6 +201,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Veeg naar links om een bericht te verwijderen, naar rechts om het nu te versturen."
+          }
+        }
+      }
+    },
+    "When" : {
+      "comment" : "Heading over when a launch starts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wanneer"
           }
         }
       }
@@ -506,6 +580,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tijd van laatste update onbekend"
+          }
+        }
+      }
+    },
+    "exit %@" : {
+      "comment" : "%@ is the exit code of a process",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "exit %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "exit %@"
           }
         }
       }
@@ -2538,6 +2629,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Overgeslagen, hij was niet goedgekeurd"
+          }
+        }
+      }
+    },
+    "not running" : {
+      "comment" : "A launch that has not run yet, after its kind",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not running"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "niet actief"
+          }
+        }
+      }
+    },
+    "running" : {
+      "comment" : "A launch that runs, after its kind",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "running"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "actief"
           }
         }
       }

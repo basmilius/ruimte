@@ -148,13 +148,19 @@ struct LaunchEditorSheet: View {
             }
         }
         Section {
-            TextField("Name", text: $model.draft.name)
             Picker("Kind", selection: $model.draft.kind) {
                 Text("Service").tag(LaunchConfigKind.service)
                 Text("Task").tag(LaunchConfigKind.task)
                 Text("Group").tag(LaunchConfigKind.group)
             }
             .pickerStyle(.segmented)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
+        }
+        Section {
+            Self.field("Name") {
+                TextField("Name", text: $model.draft.name)
+            }
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 if let shown, shown.id == model.draftID, shown.problem == .name {
@@ -184,6 +190,8 @@ struct LaunchEditorSheet: View {
                     .font(.caption).foregroundStyle(MobileStyle.muted)
                 }
             }
+        } header: {
+            MobileSectionTitle("When")
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 if model.draft.shared && model.draft.hasOverlay {
@@ -216,28 +224,30 @@ struct LaunchEditorSheet: View {
     }
 
     @ViewBuilder private func run(_ shown: (id: String, problem: LaunchDraftProblem)?) -> some View {
-        MobileSection("Directory") {
-            Picker("Checkout", selection: $model.root) {
+        Section {
+            Picker("Directory", selection: $model.root) {
                 ForEach(model.roots, id: \.self) { root in
                     Text(root.isEmpty ? String(localized: "Project folder") : root).tag(root)
                 }
             }
             .onChange(of: model.root) { model.moveFolder() }
-            TextField("Subfolder", text: $model.sub)
-                .font(.callout.monospaced()).textInputAutocapitalization(.never).autocorrectionDisabled()
-                .onChange(of: model.sub) { model.moveFolder() }
-        }
-        Section {
-            TextField("Command", text: $model.draft.command, axis: .vertical)
-                .font(.callout.monospaced()).textInputAutocapitalization(.never).autocorrectionDisabled()
-                .lineLimit(1...6)
-            if model.draft.kind == .service {
-                TextField("Address, such as http://localhost:8000", text: $model.draft.url)
+            Self.field("Subfolder") {
+                TextField("Subfolder", text: $model.sub, prompt: Text(verbatim: "."))
                     .font(.callout.monospaced()).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .keyboardType(.URL)
+                    .onChange(of: model.sub) { model.moveFolder() }
             }
-        } header: {
-            MobileSectionTitle("Command")
+            Self.field("Command") {
+                TextField("Command", text: $model.draft.command, axis: .vertical)
+                    .font(.callout.monospaced()).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .lineLimit(1...6)
+            }
+            if model.draft.kind == .service {
+                Self.field("Address") {
+                    TextField("Address", text: $model.draft.url, prompt: Text(verbatim: "localhost:8000"))
+                        .font(.callout.monospaced()).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .keyboardType(.URL)
+                }
+            }
         } footer: {
             if let shown, shown.id == model.draftID, shown.problem == .command {
                 Text(shown.problem.message).foregroundStyle(MobileStyle.statusError)
@@ -246,14 +256,22 @@ struct LaunchEditorSheet: View {
         MobileSection("Environment") {
             ForEach($model.draft.env) { $row in
                 HStack {
-                    TextField("Name", text: $row.key).frame(maxWidth: 140)
-                    TextField("Value", text: $row.value)
+                    TextField("Name", text: $row.key).frame(maxWidth: 160)
+                    TextField("Value", text: $row.value).multilineTextAlignment(.trailing)
+                        .foregroundStyle(MobileStyle.muted)
                     Button(String(localized: "Remove \(row.key)"), lucideIcon: "x") { model.removeVariable(row.id) }
                         .labelStyle(.iconOnly).buttonStyle(.mobileIcon)
                 }
                 .font(.callout.monospaced()).textInputAutocapitalization(.never).autocorrectionDisabled()
             }
             Button(String(localized: "Add variable"), lucideIcon: "plus") { model.addVariable() }
+        }
+    }
+
+    /// A row with its label on the left and what a person types on the right, as the design's form rows read.
+    private static func field(_ title: LocalizedStringKey, @ViewBuilder content: () -> some View) -> some View {
+        LabeledContent(title) {
+            content().multilineTextAlignment(.trailing).foregroundStyle(MobileStyle.muted)
         }
     }
 
