@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AgentLineageStore, TaskStore } from '@adecore/agents/coordination';
-import { encodeBundlePutRequest, isCanvasView, type PeerTaskStartPayload, type ProjectCanvasView, type ProjectContent } from '@ruimte/contracts';
+import { isCanvasView, type PeerTaskStartPayload, type ProjectCanvasView, type ProjectContent } from '@ruimte/contracts';
 import type { FirstPrompt } from '../../canvas/pending-prompts.ts';
 import { taskFirstPrompt } from '../../canvas/tasks.ts';
 import { Dispatcher } from '../../dispatcher.ts';
@@ -553,30 +553,5 @@ describe('the requests a peer may ask', () => {
 
     test('with a link, a task starts', async () => {
         expect(await ask(connection(MACHINE), 'peer.taskStart', start())).toMatchObject({ ok: true });
-    });
-
-    test('binary peer.bundlePut requires a link and stores raw bytes directly', async () => {
-        const store = new BundleStore(home, MACHINE);
-        const dispatcher = new Dispatcher();
-        peerTasksArea({
-            links: { list: () => (linked ? [{ machineId: MACHINE, label: 'Studio', projectId: PROJECT, ceiling, createdAt: 0 }] : []) },
-            tasks: new PeerTasks({ ...deps(), peerBundles: () => store })
-        }).handlers?.(dispatcher);
-
-        const sendBinaryPut = async (client: ClientConnection, bytes: Uint8Array) => {
-            const frames: Array<{ id: string | null; ok: boolean; result?: { received: number }; error?: { code: string } }> = [];
-            await dispatcher.handle(
-                { ...client, send: (frame) => void frames.push(frame as never) },
-                encodeBundlePutRequest('bp1', 'peer.bundlePut', { bundleId: 'bundle-bin1', offset: 0, total: bytes.byteLength }, bytes)
-            );
-            return frames[0]!;
-        };
-
-        linked = false;
-        expect(await sendBinaryPut(connection(MACHINE), new Uint8Array([1, 2, 3]))).toMatchObject({ ok: false, error: { code: 'peer-not-linked' } });
-
-        linked = true;
-        expect(await sendBinaryPut(connection(MACHINE), new Uint8Array([1, 2, 3, 4]))).toEqual({ id: 'bp1', ok: true, result: { received: 4 } });
-        expect(new Uint8Array(await Bun.file(store.incomingPathOf('bundle-bin1')).arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4]));
     });
 });

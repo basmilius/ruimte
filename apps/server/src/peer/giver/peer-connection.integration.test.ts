@@ -214,12 +214,12 @@ describe('the link of one machine to another, over a real broker', () => {
         await expect(link.request('peer.result', { nodeId: 'chat-one' })).rejects.toThrow(/not an answer to it/);
 
         // 256 KiB bundle and artifact pieces travel in binary over WebRTC, while older peers answering base64 JSON still work.
-        const bundlePiece = await link.readPiece!('peer.bundleRead', { bundleId: 'bin-bundle', offset: 0, length: BYTES_CHUNK_MAX });
+        const bundlePiece = await link.readPiece('peer.bundleRead', { bundleId: 'bin-bundle', offset: 0, length: BYTES_CHUNK_MAX });
         expect(bundlePiece.size).toBe(BINARY_CHUNK.byteLength);
         expect(bundlePiece.offset).toBe(0);
         expect(bundlePiece.bytes).toEqual(BINARY_CHUNK);
 
-        const artifactPiece = await link.readPiece!('peer.artifactRead', {
+        const artifactPiece = await link.readPiece('peer.artifactRead', {
             projectId: 'p1',
             artifactId: 'art123456',
             versionId: 'ver123456',
@@ -231,13 +231,13 @@ describe('the link of one machine to another, over a real broker', () => {
         expect(artifactPiece.offset).toBe(0);
         expect(artifactPiece.bytes).toEqual(BINARY_CHUNK);
 
-        const legacyPiece = await link.readPiece!('peer.bundleRead', { bundleId: 'legacy', offset: 0, length: LEGACY_CHUNK.byteLength });
+        const legacyPiece = await link.readPiece('peer.bundleRead', { bundleId: 'legacy', offset: 0, length: LEGACY_CHUNK.byteLength });
         expect(legacyPiece.size).toBe(LEGACY_CHUNK.byteLength);
         expect(legacyPiece.offset).toBe(0);
         expect(new Uint8Array(legacyPiece.bytes)).toEqual(LEGACY_CHUNK);
 
         // A corrupted binary reply closes the channel instead of hanging the pending read.
-        await expect(link.readPiece!('peer.bundleRead', { bundleId: 'corrupt', offset: 0, length: 16 })).rejects.toThrow(/disconnected/);
+        await expect(link.readPiece('peer.bundleRead', { bundleId: 'corrupt', offset: 0, length: 16 })).rejects.toThrow(/disconnected/);
     }, 60_000);
 
     test('opens again on the peer key alone once the machine let it in, notices when the other machine closes the channel, and is refused once its key was revoked', async () => {

@@ -393,18 +393,11 @@ export class RemoteTasks {
         }
         const { bundles, worktrees } = deps.git();
         for (let offset = 0; offset < bundle.size;) {
-            const read = {
+            const piece = await link.readPiece('peer.bundleRead', {
                 bundleId: bundle.bundleId,
                 offset,
                 length: Math.min(BYTES_CHUNK_MAX, bundle.size - offset)
-            };
-            const piece = link.readPiece
-                ? await link.readPiece('peer.bundleRead', read)
-                : await link.request<{ size: number; offset: number; data: string }>('peer.bundleRead', read).then((reply) => ({
-                      size: reply.size,
-                      offset: reply.offset,
-                      bytes: Buffer.from(reply.data, 'base64')
-                  }));
+            });
             if (piece.size !== bundle.size || piece.offset !== offset || piece.bytes.byteLength === 0) {
                 throw new Error('The work changed while it was being sent');
             }

@@ -50,14 +50,10 @@ function registerRequests(dispatcher: Dispatcher, { links, tasks }: PeerTasksDep
         peer: true
     });
 
-    dispatcher.registerBinary('peer.bundlePut', async (payload, bytes, client) => ({
-        received: await tasks.bundlePutBytes(machineOf(client), client.id, payload, bytes)
-    }));
-
     dispatcher.register(
         'peer.bundleRead',
         async (payload, client) => {
-            const { bytes, ...header } = await tasks.bundleReadBytes(machineOf(client), payload);
+            const { bytes, ...header } = await tasks.bundleRead(machineOf(client), payload);
 
             if (payload.binary === true && client.sendBinary) {
                 return new BinaryReply((id) => encodePeerPieceReply(id, header, bytes));

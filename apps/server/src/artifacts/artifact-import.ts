@@ -7,8 +7,7 @@ import {
     type ArtifactGetResult,
     type ArtifactImportFromPayload,
     type ArtifactSaveResult,
-    type ArtifactVersion,
-    type PeerArtifactReadResult
+    type ArtifactVersion
 } from '@ruimte/contracts';
 import { ArtifactError } from './artifact-names.ts';
 import type { ArtifactStore } from './artifact-store.ts';
@@ -16,7 +15,7 @@ import type { ArtifactStore } from './artifact-store.ts';
 /* What an import asks of an open link to another machine. */
 interface PeerRequests {
     request<T>(type: string, payload: unknown): Promise<T>;
-    readPiece?(type: 'peer.artifactRead', payload: Record<string, unknown>): Promise<{ size: number; offset: number; bytes: Uint8Array }>;
+    readPiece(type: 'peer.artifactRead', payload: Record<string, unknown>): Promise<{ size: number; offset: number; bytes: Uint8Array }>;
 }
 
 interface ArtifactImportDeps {
@@ -135,21 +134,14 @@ export class ArtifactImporter {
         // An empty file is a file too, and the store counts the ones staged.
         await store.stageAppend(stagingId, place.index, new Uint8Array());
         for (let offset = 0; offset < file.size;) {
-            const read = {
+            const piece = await link.readPiece('peer.artifactRead', {
                 projectId: place.projectId,
                 artifactId: place.artifactId,
                 versionId: place.version.versionId,
                 file: place.index,
                 offset,
                 length: Math.min(PEER_ARTIFACT_PIECE_BYTES, file.size - offset)
-            };
-            const piece = link.readPiece
-                ? await link.readPiece('peer.artifactRead', read)
-                : await link.request<PeerArtifactReadResult>('peer.artifactRead', read).then((reply) => ({
-                      size: reply.size,
-                      offset: reply.offset,
-                      bytes: Buffer.from(reply.data, 'base64')
-                  }));
+            });
             if (piece.size !== file.size || piece.offset !== offset || piece.bytes.byteLength === 0 || offset + piece.bytes.byteLength > file.size) {
                 throw new ArtifactError('hash-mismatch', 'The other machine sent a file that differs from the one it named');
             }

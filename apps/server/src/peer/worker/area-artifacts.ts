@@ -42,7 +42,7 @@ function registerRequests(dispatcher: Dispatcher, { links, artifacts }: PeerArti
     dispatcher.register(
         'peer.artifactRead',
         async ({ projectId, binary, ...query }, client) => {
-            const { bytes, ...header } = await artifacts.readPieceBytes(linkedProject(client, projectId), query);
+            const { bytes, ...header } = await artifacts.readPiece(linkedProject(client, projectId), query);
 
             if (binary === true && client.sendBinary) {
                 return new BinaryReply((id) => encodePeerPieceReply(id, header, bytes));

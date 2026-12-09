@@ -32,8 +32,8 @@ export type PeerPieceRequestType = 'peer.bundleRead' | 'peer.artifactRead';
 
 export interface PeerLink {
     request<T>(type: string, payload: unknown): Promise<T>;
-    /* Reads a bundle or artifact piece as raw bytes when the other machine answers in binary, falling back to base64 JSON. */
-    readPiece?(type: PeerPieceRequestType, payload: Record<string, unknown>): Promise<PeerPiece>;
+    /* A piece of a bundle or an Output file, asked for as a binary reply; a machine that answers in base64 JSON is read too. */
+    readPiece(type: PeerPieceRequestType, payload: Record<string, unknown>): Promise<PeerPiece>;
     /* Every frame that is not the reply to a request, as the machine wrote it. */
     onFrame(listener: (raw: string) => void): () => void;
     /* Once, when nothing answers any more or the channel closed. */

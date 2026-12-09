@@ -12,7 +12,7 @@ import { projectOverlays } from '../../projects/overlays.ts';
 import { projectLinks } from '../../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../../projects/project-store.ts';
 import { bootTestDaemon, invokeTool, type TestDaemon } from '../../testing/test-daemon.ts';
-import type { PeerLink } from './peer-connection.ts';
+import type { PeerLink, PeerPiece } from './peer-connection.ts';
 import { leadContent } from './test-helpers.ts';
 
 /*
@@ -81,6 +81,11 @@ class InProcessLink implements PeerLink {
             throw new Error(`${reply.error?.code}: ${reply.error?.message}`);
         }
         return reply.result as T;
+    }
+
+    async readPiece(type: string, payload: unknown): Promise<PeerPiece> {
+        const { data, ...header } = await this.request<{ size: number; offset: number; data: string }>(type, payload);
+        return { ...header, bytes: Buffer.from(data, 'base64') };
     }
 
     onFrame(listener: (raw: string) => void): () => void {

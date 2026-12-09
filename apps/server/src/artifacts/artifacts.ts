@@ -469,8 +469,8 @@ export class Artifacts {
         return this.get(artifactId);
     }
 
-    /* A piece of a file of an artifact of one project, as raw bytes, with the size of the whole file. */
-    async readPieceBytes(
+    /* A piece of a file of an artifact of one project, with the size of the whole file. */
+    async readPiece(
         projectId: string,
         query: { artifactId: string; versionId: string; file: number; offset: number; length: number }
     ): Promise<{ size: number; offset: number; bytes: Uint8Array }> {
@@ -491,15 +491,6 @@ export class Artifacts {
             Math.min(query.length, PEER_ARTIFACT_PIECE_BYTES)
         );
         return { size: file.size, offset: query.offset, bytes: bytes ?? new Uint8Array() };
-    }
-
-    /* A piece of a file of an artifact of one project, as base64, with the size of the whole file. */
-    async readPiece(
-        projectId: string,
-        query: { artifactId: string; versionId: string; file: number; offset: number; length: number }
-    ): Promise<{ size: number; offset: number; data: string }> {
-        const { bytes, ...header } = await this.readPieceBytes(projectId, query);
-        return { ...header, data: Buffer.from(bytes).toString('base64') };
     }
 
     cleanupPreview(): ArtifactCleanupProposal[] {
