@@ -116,18 +116,7 @@ struct GitCheckbox: View {
 
     var body: some View {
         Button(action: toggle) {
-            RoundedRectangle(cornerRadius: 6)
-                .strokeBorder(check == .off ? MobileStyle.faint : MobileStyle.text, lineWidth: 1.5)
-                .background(
-                    check == .off ? Color.clear : MobileStyle.text, in: RoundedRectangle(cornerRadius: 6)
-                )
-                .overlay {
-                    if check != .off {
-                        LucideIcon(name: check == .on ? "check" : "minus", size: 12).foregroundStyle(
-                            MobileStyle.surface)
-                    }
-                }
-                .frame(width: 20, height: 20)
+            GitCheckboxMark(check: check)
                 .frame(width: 32, height: 44)
                 .contentShape(Rectangle())
         }
@@ -136,6 +125,26 @@ struct GitCheckbox: View {
             check == .on ? Text("Staged") : check == .partial ? Text("Partly staged") : Text("Not staged")
         )
         .accessibilityHint(check == .on ? Text("Unstages it") : Text("Stages it"))
+    }
+}
+
+/// The box itself, for a row that is a button as a whole.
+struct GitCheckboxMark: View {
+    var check: GitCheck
+
+    init(check: GitCheck) { self.check = check }
+    init(on: Bool) { check = on ? .on : .off }
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 6)
+            .strokeBorder(check == .off ? MobileStyle.faint : MobileStyle.text, lineWidth: 1.5)
+            .background(check == .off ? Color.clear : MobileStyle.text, in: RoundedRectangle(cornerRadius: 6))
+            .overlay {
+                if check != .off {
+                    LucideIcon(name: check == .on ? "check" : "minus", size: 12).foregroundStyle(MobileStyle.surface)
+                }
+            }
+            .frame(width: 20, height: 20)
     }
 }
 
@@ -289,11 +298,26 @@ struct GitCommitDock: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text("Write the message with \(model.providerName)"))
                 }
+                if model.amendTarget != nil {
+                    Button {
+                        Task { await model.setAmending(!model.amending, client: client) }
+                    } label: {
+                        HStack(spacing: 8) {
+                            GitCheckboxMark(on: model.amending)
+                            Text("Amend").font(.subheadline)
+                        }
+                        .frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(model.amending ? .isSelected : [])
+                    .accessibilityHint(Text("Change the last commit instead of making a new one"))
+                }
                 Button(String(localized: "Details"), action: more)
                     .buttonStyle(MobileCapsuleButtonStyle(size: .small))
                 Spacer(minLength: 0)
                 Menu {
                     Button(String(localized: "Commit and push"), lucideIcon: "arrow-up") { commit(push: true) }
+                        .disabled(model.amending)
                 } label: {
                     Text("Commit")
                 } primaryAction: {

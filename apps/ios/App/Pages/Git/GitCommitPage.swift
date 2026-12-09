@@ -14,15 +14,30 @@ import SwiftUI
     private(set) var provider: String?
     private(set) var writing = false
     private var writingID: String?
+    /// An older machine makes a new commit of an amend it does not know, so Amend shows only where it says it can.
+    private(set) var canAmend = false
+    private(set) var amending = false
 
     init(repositories: GitRepositories) {
         self.repositories = repositories
     }
 
     var plan: (targets: [GitCheckout], stageAll: Bool) { GitPanel.commitTargets(repositories.checkouts) }
+    var amendTarget: GitCheckout? { canAmend ? GitPanel.amendTarget(repositories.checkouts) : nil }
+    private var amendsNow: Bool { amending && amendTarget != nil }
     var ready: Bool {
-        !subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !plan.targets.isEmpty
+        !subject.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && (amendsNow || !plan.targets.isEmpty)
             && !repositories.busy && !writing
+    }
+
+    /// An empty field starts from the last commit's subject, which is what an amend usually rewords.
+    func setAmending(_ on: Bool, client: any MachineRequesting) async {
+        amending = on
+        guard on, let target = amendTarget, subject.isEmpty, body.isEmpty else { return }
+        let answer = try? await client.request(
+            .gitLog, payload: .object(["cwd": .string(target.path), "limit": .number(1)])
+        ).decoded(as: GitLogResult.self)
+        if amending, subject.isEmpty, let last = answer?.commits.first?.subject { subject = last }
     }
     /// A message is written from one repository's staged diff; over two there is no one diff to read.
     var writeFrom: String? { plan.targets.count == 1 ? plan.targets[0].path : nil }
@@ -51,6 +66,7 @@ import SwiftUI
         let answer = try? await client.request(.gitCapabilities, payload: .object(["cwd": .string(probe)]))
             .decoded(as: GitCapabilitiesResult.self)
         provider = answer?.messageProvider
+        canAmend = answer?.amend == true
         // The machine's own name for the CLI, in case nothing else has asked for the list yet.
         if provider != nil { _ = try? await AgentCatalog.load(client) }
     }
@@ -89,6 +105,17 @@ import SwiftUI
 
     /// Commits, and pushes when asked; the line it returns is what the sheet says afterwards.
     func commit(client: any MachineRequesting, push: Bool) async -> String? {
+        if amendsNow, let target = amendTarget {
+            // An amended commit is pushed on its own, as the desktop leaves it.
+            let ok = await repositories.commit(
+                client: client, targets: [target], subject: subject, body: body, stageAll: false, push: false,
+                amend: true)
+            guard ok else { return nil }
+            subject = ""
+            body = ""
+            amending = false
+            return String(localized: "Amended the last commit in \(target.label).")
+        }
         let targets = plan.targets
         let ok = await repositories.commit(
             client: client, targets: targets, subject: subject, body: body, stageAll: plan.stageAll, push: push)

@@ -237,6 +237,8 @@ import RuimtePulsar
         switch request {
         case .chatAttach:
             return thread(payload.text("chatId"))
+        case .gitCapabilities:
+            return .object(["gh": .bool(false), "messageProvider": .string("claude"), "amend": .bool(true)])
         case .planList:
             // The queue chat's plan, four of its six steps done.
             let steps: [JSONValue] = (1...6).map { index in

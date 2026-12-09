@@ -30,6 +30,16 @@ final class GitPanelTests: XCTestCase {
                 states.enumerated().map { file("\($0.offset).ts", $0.element) }, ahead: ahead, upstream: upstream))
     }
 
+    func testAnAmendRewritesTheOneRepositoryWithSomethingStagedOrTheOnlyOne() {
+        let staged = checkout("app", ["staged"])
+        let changed = checkout("lib", ["unstaged"])
+        XCTAssertEqual(GitPanel.amendTarget([staged, changed])?.label, "app")
+        XCTAssertNil(GitPanel.amendTarget([staged, checkout("web", ["staged"])]))
+        // Nothing staged anywhere: only a lone repository's last commit, which an amend may reword.
+        XCTAssertEqual(GitPanel.amendTarget([checkout("app", [])])?.label, "app")
+        XCTAssertNil(GitPanel.amendTarget([changed, checkout("web", [])]))
+    }
+
     func testTheUntrackedFolderARepositoryShowsUpAsInTheOneAboveItIsDropped() {
         let before = status([file("inner/", "untracked"), file("a.ts", "unstaged")])
         let after = GitPanel.withoutNestedRepos(before, root: "/work/app", others: ["/work/app", "/work/app/inner"])

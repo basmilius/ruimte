@@ -83,6 +83,15 @@ enum GitPanel {
         return changed.count == 1 ? (changed, true) : ([], false)
     }
 
+    /// The one repository whose last commit an amend rewrites, as `amendTarget` on the desktop: the one with something
+    /// staged, otherwise the only repository there is.
+    static func amendTarget(_ checkouts: [GitCheckout]) -> GitCheckout? {
+        let staged = checkouts.filter(\.hasStaged)
+        if !staged.isEmpty { return staged.count == 1 ? staged[0] : nil }
+        guard checkouts.count == 1, checkouts[0].status != nil else { return nil }
+        return checkouts[0]
+    }
+
     static func pushable(_ checkouts: [GitCheckout]) -> [(checkout: GitCheckout, kind: String)] {
         checkouts.compactMap { checkout in
             guard checkout.isRepository, checkout.branch != nil, checkout.status?.upstream == nil || checkout.ahead > 0
