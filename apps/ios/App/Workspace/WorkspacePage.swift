@@ -197,17 +197,17 @@ struct WorkspacePage: View {
         .mobileSheet(isPresented: phoneSheet($navigation.adding), onDismiss: afterNewView) {
             NewViewSheet(workspace: workspace) { newView = $0 }
         }
-        .modifier(
-            ProjectTool(pushed: !isSidebar, isPresented: $navigation.showingSettings) {
-                ProjectSettingsPage(workspace: workspace) {
-                    afterSettings = .launches
-                    navigation.showingSettings = false
-                } closed: {
-                    afterSettings = .leave
-                    navigation.showingSettings = false
-                }
+        // A sheet everywhere: the page brings its own stack and its own Close and Done, and pushed into the project's
+        // stack a second stack threw the navigation off.
+        .mobileSheet(isPresented: $navigation.showingSettings) {
+            ProjectSettingsPage(workspace: workspace) {
+                afterSettings = .launches
+                navigation.showingSettings = false
+            } closed: {
+                afterSettings = .leave
+                navigation.showingSettings = false
             }
-        )
+        }
         .onChange(of: navigation.showingSettings) { _, showing in
             // The next page or the way back waits for this one to be gone.
             guard !showing, let next = afterSettings else { return }

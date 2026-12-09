@@ -119,11 +119,12 @@ struct PhoneHome: View {
     /// A tab's stack: its page under the tab's title and items, and over it what the router pushed while this tab is
     /// the one shown.
     private func stack(_ tab: PhoneTab, @ViewBuilder page: () -> some View) -> some View {
-        // Read here rather than in the getter, so the body observes the path and a push from the router shows.
-        let path = router.tab == tab ? router.path : []
+        // Read here as well, so the body observes the path and a push from the router shows. The getter stays live: a
+        // page pushed on top with `isPresented` writes the path between two renders.
+        _ = router.path
         return NavigationStack(
             path: Binding(
-                get: { path },
+                get: { router.tab == tab ? router.path : [] },
                 set: { path in
                     if router.tab == tab { router.path = path }
                 })
