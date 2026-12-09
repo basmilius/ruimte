@@ -137,9 +137,124 @@ import RuimtePulsar
         ])
     }
 
+    // MARK: - Two chats of Ruimte
+
+    /// The thread of a chat as `chat.attach` answers it: the queue one works with two messages waiting and three
+    /// sub-agents, the release one waits on a command.
+    private static func thread(_ id: String) -> JSONValue? {
+        let items: [JSONValue]
+        var info: JSONValue
+        var subagents: [JSONValue] = []
+        switch id {
+        case "composer-queue":
+            info = Self.info("composer-queue", provider: "claude", account: "personal", status: "running", since: 0)
+                .setting("activeTurnId", .string("turn-1"))
+            info = info.setting(
+                "queue",
+                .array(
+                    ["Also keep it when a draft has an image", "Then run the composer tests"].enumerated().map {
+                        .object([
+                            "id": .string("queued-\($0.offset)"), "text": .string($0.element),
+                            "createdAt": .number(now),
+                        ])
+                    }))
+            items = [
+                ChatWire.item([
+                    "id": .string("u1"), "kind": .string("user"),
+                    "text": .string("Keep the queue pill when the draft is empty, and show the count inside it."),
+                ]),
+                ChatWire.item([
+                    "id": .string("t1"), "kind": .string("tool"), "name": .string("Read"),
+                    "input": .object(["file_path": .string("apps/ios/App/Sessions/ChatComposerPills.swift")]),
+                ]),
+                ChatWire.item([
+                    "id": .string("t2"), "kind": .string("tool"), "name": .string("Edit"),
+                    "input": .object([
+                        "file_path": .string("apps/ios/App/Sessions/ChatComposerPills.swift"),
+                        "old_string": .string((1...4).map { "old \($0)" }.joined(separator: "\n")),
+                        "new_string": .string((1...12).map { "new \($0)" }.joined(separator: "\n")),
+                    ]),
+                ]),
+                ChatWire.item([
+                    "id": .string("a1"), "kind": .string("assistant"),
+                    "text": .string(
+                        "The pill now stays while the queue holds a message, also with an empty draft. The count sits inside the pill, so it reads `2 In queue`."
+                    ),
+                ]),
+                ChatWire.item([
+                    "id": .string("t3"), "kind": .string("tool"), "name": .string("Bash"),
+                    "input": .object(["command": .string("swift test --filter ChatSendTests")]),
+                    "output": .string("Executed 18 tests, with 0 failures"),
+                ]),
+                ChatWire.item([
+                    "id": .string("a2"), "kind": .string("assistant"),
+                    "text": .string("Want me to move the queue sheet's Edit button to the row as well?"),
+                ]),
+            ]
+            subagents = ["Read the composer tests", "Check the queue sheet", "Look for other pills"].enumerated().map {
+                ChatWire.item([
+                    "id": .string("s\($0.offset)"), "kind": .string("subagent"), "description": .string($0.element),
+                    "startedAt": .number(now - 60_000),
+                ])
+            }
+        case "release-notes":
+            info = Self.info(
+                "release-notes", provider: "claude", account: "personal", status: "needs-you", since: 2,
+                requests: [approval("release-notes", command: "bun run check")])
+            items = [
+                ChatWire.item([
+                    "id": .string("u1"), "kind": .string("user"),
+                    "text": .string("Write the release notes for 0.95 and run the checks."),
+                ]),
+                ChatWire.item([
+                    "id": .string("t1"), "kind": .string("tool"), "name": .string("Edit"),
+                    "input": .object([
+                        "file_path": .string("docs/RELEASE.md"), "old_string": .string(""),
+                        "new_string": .string((1...48).map { "line \($0)" }.joined(separator: "\n")),
+                    ]),
+                ]),
+                ChatWire.item([
+                    "id": .string("a1"), "kind": .string("assistant"),
+                    "text": .string("The notes are in. I want to run the checks before you tag."),
+                ]),
+                ChatWire.item([
+                    "id": .string("release-notes-item"), "kind": .string("approval"),
+                    "requestId": .string("release-notes-request"),
+                    "input": .object(["command": .string("bun run check")]), "canAllowAlways": .bool(true),
+                ]),
+            ]
+        default:
+            return nil
+        }
+        // A sub-agent stands in the thread too; the composer's chip reads them from there.
+        return .object([
+            "info": info, "items": .array(items + subagents), "subagents": .array(subagents), "seq": .number(1),
+        ])
+    }
+
     /// What Ruimte answers once it is open: its views, its terminals, its changes, its history and its folders.
     private static func ruimte(_ request: WireRequest, _ payload: JSONValue) -> JSONValue? {
         switch request {
+        case .chatAttach:
+            return thread(payload.text("chatId"))
+        case .planList:
+            // The queue chat's plan, four of its six steps done.
+            let steps: [JSONValue] = (1...6).map { index in
+                .object([
+                    "type": .string("step"), "id": .string("step-\(index)"), "title": .string("Step \(index)"),
+                    "state": .string(index <= 4 ? "done" : "open"),
+                ])
+            }
+            let plan: JSONValue = .object([
+                "id": .string("plan"), "rev": .number(1), "createdAt": .string("2026-12-08T10:00:00Z"),
+                "meta": .object([
+                    "title": .string("Queue pill"), "kind": .string("steps"), "checks": .string("anyone"),
+                ]),
+                "items": .array(steps),
+            ])
+            return .object(["plans": .array([.object(["chatId": .string("composer-queue"), "plan": plan])])])
+        case .chatCreate:
+            return thread(payload.text("chatId"))?["info"]
         case .sessionList:
             return .object(["sessions": .array(ruimteSessions)])
         case .pushAttention:

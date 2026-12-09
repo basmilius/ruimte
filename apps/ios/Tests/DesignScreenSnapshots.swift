@@ -71,25 +71,42 @@ import UIKit
         router.searchQuery = ""
         router.tab = .projects
         let ruimte = try #require(projects.open.first { $0.summary.projectId == "ruimte" })
-        for (name, sheet) in [("P3", nil), ("G1", ProjectSheet.git), ("F1", ProjectSheet.files)] as [(String, ProjectSheet?)] {
+        let sheets: [(String, ProjectSheet?)] = [
+            ("P3", nil), ("G1", .git), ("F1", .files), ("P6", .settings),
+        ]
+        for (name, sheet) in sheets {
             router.path = []
             try await Task.sleep(for: .milliseconds(800))
             router.openProject(ruimte.workspace(design.runtime)).pendingSheet = sheet
             try await Task.sleep(for: .milliseconds(2500))
             try save(window, name: name)
         }
-        // A chat of it, pushed from its list. This window never showed a keyboard, so its keyboard guide is the empty
-        // rect a chat has to stand without.
+        // The settings of a chat in it, as its row's menu opens them over the list.
         router.path = []
         try await Task.sleep(for: .milliseconds(800))
-        router.openProject(ruimte.workspace(design.runtime))
+        let workspace = router.openProject(ruimte.workspace(design.runtime)).workspace
         try await Task.sleep(for: .milliseconds(2000))
-        router.show(
-            ProjectViewTarget(
-                machineID: ruimte.id.machineID, projectID: "ruimte", viewID: "release-notes", itemID: "release-notes"),
-            from: .projects)
-        try await Task.sleep(for: .milliseconds(1500))
-        try save(window, name: "C1")
+        if let item = workspace.item("composer-queue") {
+            let sheet = UIHostingController(rootView: ViewSettingsSheet(workspace: workspace, item: item))
+            sheet.sheetPresentationController?.detents = [.medium(), .large()]
+            window.rootViewController?.present(sheet, animated: false)
+            try await Task.sleep(for: .milliseconds(1500))
+            try save(window, name: "P5")
+            sheet.dismiss(animated: false)
+        }
+        // A chat of it, pushed from its list. This window never showed a keyboard, so its keyboard guide is the empty
+        // rect a chat has to stand without.
+        for (name, chat) in [("C1", "composer-queue"), ("C2", "release-notes")] {
+            router.path = []
+            try await Task.sleep(for: .milliseconds(800))
+            router.openProject(ruimte.workspace(design.runtime))
+            try await Task.sleep(for: .milliseconds(2000))
+            router.show(
+                ProjectViewTarget(machineID: ruimte.id.machineID, projectID: "ruimte", viewID: chat, itemID: chat),
+                from: .projects)
+            try await Task.sleep(for: .milliseconds(2000))
+            try save(window, name: name)
+        }
         print("design-unanswered \(design.unanswered.sorted())")
         for (type, problem) in design.invalid { print("design-invalid \(type): \(problem)") }
     }
@@ -107,4 +124,5 @@ import UIKit
         print("design-search \(name): \(fields.map { $0.convert($0.bounds, to: window) })")
     }
 
-    private static func views(in view: UIView) -> [UIView] { [view] + view.subviews.flatMap(views) }}
+    private static func views(in view: UIView) -> [UIView] { [view] + view.subviews.flatMap(views) }
+}
