@@ -1,5 +1,6 @@
 import { Icon, IconButton, ContextMenu, Input } from '@adecore/ui';
 import { MAX_TITLE_LENGTH } from '@ruimte/actions';
+import type { Task } from '@ruimte/contracts';
 import { Pencil, Trash, X } from 'lucide-react';
 import { memo, useState, type Dispatch, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,14 +9,75 @@ import { edgeLook, lineMeaning } from '@/canvas/edge-look';
 import { markerPath, type MarkerShape } from '@/canvas/marker-path';
 import { nodeInfoOf } from '@/extensions/slots';
 import { SlotMenuItems } from '@/extensions/SlotSurfaces';
-import { isAgentKind, useCanvas, useCanvasStore, type CanvasState } from '@/state/canvas';
+import { isAgentKind, useCanvas, useCanvasStore, type CanvasState, type Edge } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
 import type { EdgeLine } from '@/state/edge-lines';
 import { useEndpoints } from '@/state/endpoints';
 import { endpointOfNodeIn } from '@/state/keys';
-import { edgeTask, taskEdgeLabel, useTasks } from '@/state/tasks';
+import { taskEdgeLabel, useTasks, type TasksById } from '@/state/tasks';
 import { routeDraft, SIDE_NORMAL, type EdgeRoute, type Obstacle, type Side } from '@/surface/canvas/edge-route';
 import { lineRoutes } from '@/surface/canvas/line-routes';
+
+const edgeIdSets = new WeakMap<readonly Edge[], Set<string>>();
+const edgeTaskIndices = new WeakMap<TasksById, Map<string, Task>>();
+
+function edgeIdsOf(edges: readonly Edge[]): Set<string> {
+    let ids = edgeIdSets.get(edges);
+
+    if (ids === undefined) {
+        ids = new Set(edges.map((edge) => edge.id));
+        edgeIdSets.set(edges, ids);
+    }
+
+    return ids;
+}
+
+/* Stable key of only the selected edge ids, so selecting nodes or texts never re-renders the edge layer. */
+function selectedEdgesKey(state: CanvasState): string {
+    if (state.selection.length === 0 || state.edges.length === 0) {
+        return '';
+    }
+
+    const ids = edgeIdsOf(state.edges);
+    let key = '';
+
+    for (const id of state.selection) {
+        if (ids.has(id)) {
+            key = key === '' ? id : `${key}\n${id}`;
+        }
+    }
+
+    return key;
+}
+
+function indexEdgeTasks(tasks: TasksById): Map<string, Task> {
+    let index = edgeTaskIndices.get(tasks);
+
+    if (index === undefined) {
+        index = new Map();
+
+        for (const task of Object.values(tasks)) {
+            const key = `${task.parentId}\n${task.childId}`;
+            const current = index.get(key);
+
+            if (current === undefined || task.createdAt >= current.createdAt) {
+                index.set(key, task);
+            }
+        }
+
+        edgeTaskIndices.set(tasks, index);
+    }
+
+    return index;
+}
+
+function indexedEdgeTask(tasks: TasksById | undefined, from: string, to: string): Task | null {
+    if (tasks === undefined) {
+        return null;
+    }
+
+    return indexEdgeTasks(tasks).get(`${from}\n${to}`) ?? null;
+}
 
 /* A press on a line takes the keyboard back from the node that had it, as a press on the empty canvas
    does, so Delete and Backspace reach the selected line. */
@@ -245,7 +307,7 @@ export function EdgeLayer() {
     const nodes = useCanvas((s) => s.nodes);
     const texts = useCanvas((s) => s.texts);
     const hidden = useCanvas((s) => s.hidden);
-    const selection = useCanvas((s) => s.selection);
+    const selectedKey = useCanvas(selectedEdgesKey);
     const draft = useCanvas((s) => s.linkDraft);
     const [hovered, setHovered] = useState<string | null>(null);
     const [editing, setEditing] = useState<string | null>(null);
@@ -253,6 +315,7 @@ export function EdgeLayer() {
     const endpoints = useEndpoints((s) => s.endpoints);
     const tasks = useTasks((s) => s.byEndpoint);
 
+    const selected = selectedKey === '' ? null : new Set(selectedKey.split('\n'));
     const { lines, obstacles, routes, rectOf } = lineRoutes(edges, nodes, texts, hidden);
 
     /* Whether this node reads what a line brings it, which only an agent does; every other node is
@@ -272,34 +335,47 @@ export function EdgeLayer() {
 
     return (
         <>
-            {(['lines', 'labels'] as const).map((layer) => (
-                <svg key={layer} data-edge-layer={layer} className="pointer-events-none absolute left-0 top-0 overflow-visible" width="1" height="1">
-                    {[...lines]
-                        .sort((first, second) => (layer === 'labels' ? Number(first.edge.id === editing) - Number(second.edge.id === editing) : 0))
-                        .map((line) => {
+            {(['lines', 'labels'] as const).map((layer) => {
+                const orderedLines =
+                    layer === 'labels' && editing !== null
+                        ? [...lines].sort((first, second) => Number(first.edge.id === editing) - Number(second.edge.id === editing))
+                        : lines;
+
+                return (
+                    <svg key={layer} data-edge-layer={layer} className="pointer-events-none absolute left-0 top-0 overflow-visible" width="1" height="1">
+                        {orderedLines.map((line) => {
                             const key = line.edge.id;
                             const route = routes.get(key);
+
                             if (route === undefined) {
                                 return null;
                             }
-                            const active = hovered === key || line.ids.some((id) => selection.includes(id));
+
+                            const active = hovered === key || (selected !== null && line.ids.some((id) => selected.has(id)));
                             // A line a task went along says how the task stands, and only looks open while it is.
                             // The tasks a machine keeps are about its own nodes, so a line between nodes of another machine reads that machine's.
                             const machineTasks = tasks[endpointOfNodeIn(endpoints, nodes[line.edge.from] ?? {}, endpointId)];
                             const task =
-                                edgeTask(machineTasks, line.edge.from, line.edge.to) ??
-                                (line.back === null ? null : edgeTask(machineTasks, line.back.from, line.back.to));
+                                indexedEdgeTask(machineTasks, line.edge.from, line.edge.to) ??
+                                (line.back === null ? null : indexedEdgeTask(machineTasks, line.back.from, line.back.to));
+                            const label = task === null ? line.label : taskEdgeLabel(task.status);
+
+                            if (layer === 'labels' && !label && !active && editing !== key) {
+                                return null;
+                            }
+
                             const look = edgeLook(lineMeaning(line, readsContext, drivenByAgent), {
                                 pair: line.back !== null,
                                 openTask: task !== null && task.status === 'open'
                             });
+
                             return (
                                 <EdgeRow
                                     key={key}
                                     layer={layer}
                                     line={line}
                                     route={route}
-                                    label={task === null ? line.label : taskEdgeLabel(task.status)}
+                                    label={label}
                                     stroke={
                                         look.accent ? (active ? 'var(--accent)' : 'var(--edge-context)') : active ? 'var(--text-muted)' : 'var(--edge-line)'
                                     }
@@ -314,9 +390,10 @@ export function EdgeLayer() {
                                 />
                             );
                         })}
-                    {layer === 'lines' && draft && <DraftLine draft={draft} from={rectOf(draft.from)} obstacles={obstacles} />}
-                </svg>
-            ))}
+                        {layer === 'lines' && draft && <DraftLine draft={draft} from={rectOf(draft.from)} obstacles={obstacles} />}
+                    </svg>
+                );
+            })}
         </>
     );
 }

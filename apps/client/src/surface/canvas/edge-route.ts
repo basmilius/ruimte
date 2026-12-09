@@ -58,12 +58,29 @@ export interface EdgeRoute {
     mid: Point;
 }
 
+/* Margin around a route within which an obstacle can block or crowd it. */
+const INFLUENCE_MARGIN = OBSTACLE_MARGIN + TIGHT;
+
+/* Margin around endpoints within which an obstacle can affect their stubs or direct legs. */
+const END_INFLUENCE_MARGIN = NODE_GAP + STUB + INFLUENCE_MARGIN;
+
 /* A node as the route sees it: the box it may not enter, margin included. */
-interface Bounds {
+export interface Bounds {
     minX: number;
     minY: number;
     maxX: number;
     maxY: number;
+}
+
+/* A pre-grown obstacle cached across edges routed on the same canvas snapshot. */
+export interface GrownObstacle extends Bounds {
+    id: string;
+}
+
+/* A routed edge together with the world box of obstacles that could affect its outcome. */
+export interface RoutedEdge {
+    route: EdgeRoute;
+    influence: Bounds;
 }
 
 /* Which way a side faces, away from the node: what pushes a port out of it and what a marker there points along. */
@@ -94,6 +111,40 @@ function grow(rect: Rect, margin: number): Bounds {
     };
 }
 
+export function growObstacle(obstacle: Obstacle): GrownObstacle {
+    return {
+        id: obstacle.id,
+        minX: obstacle.x - OBSTACLE_MARGIN,
+        minY: obstacle.y - OBSTACLE_MARGIN,
+        maxX: obstacle.x + obstacle.w + OBSTACLE_MARGIN,
+        maxY: obstacle.y + obstacle.h + OBSTACLE_MARGIN
+    };
+}
+
+function expandBounds(bounds: Bounds, minX: number, minY: number, maxX: number, maxY: number, margin: number): void {
+    if (minX - margin < bounds.minX) {
+        bounds.minX = minX - margin;
+    }
+
+    if (minY - margin < bounds.minY) {
+        bounds.minY = minY - margin;
+    }
+
+    if (maxX + margin > bounds.maxX) {
+        bounds.maxX = maxX + margin;
+    }
+
+    if (maxY + margin > bounds.maxY) {
+        bounds.maxY = maxY + margin;
+    }
+}
+
+function expandPoints(bounds: Bounds, points: readonly Point[], margin: number): void {
+    for (const point of points) {
+        expandBounds(bounds, point.x, point.y, point.x, point.y, margin);
+    }
+}
+
 export function sidePoint(rect: Rect, side: Side): Point {
     return isVertical(side)
         ? { x: rect.x + rect.w / 2, y: side === 'top' ? rect.y : rect.y + rect.h }
@@ -113,6 +164,38 @@ export function portPoint(rect: Rect, side: Side): Point {
  */
 export function routeEdge(a: Rect, b: Rect, obstacles: readonly Obstacle[] = [], fixed: FixedSides & HeldHeights = {}): EdgeRoute {
     return route({ rect: a, gap: NODE_GAP, down: fixed.fromDown }, { rect: b, gap: NODE_GAP, down: fixed.toDown }, obstacles, fixed);
+}
+
+/*
+ * Routes between two nodes against pre-grown obstacles (skipping the two endpoints by id) and
+ * returns the world box of obstacles that could change the route if added, removed or moved.
+ */
+export function routePreparedEdge(
+    a: Rect,
+    b: Rect,
+    obstacles: readonly GrownObstacle[],
+    excludeFrom: string,
+    excludeTo: string,
+    fixed: FixedSides & HeldHeights = {}
+): RoutedEdge {
+    const blocked: Bounds[] = [];
+
+    for (const obstacle of obstacles) {
+        if (obstacle.id !== excludeFrom && obstacle.id !== excludeTo) {
+            blocked.push(obstacle);
+        }
+    }
+
+    const influence: Bounds = {
+        minX: Math.min(a.x, b.x) - END_INFLUENCE_MARGIN,
+        minY: Math.min(a.y, b.y) - END_INFLUENCE_MARGIN,
+        maxX: Math.max(a.x + a.w, b.x + b.w) + END_INFLUENCE_MARGIN,
+        maxY: Math.max(a.y + a.h, b.y + b.h) + END_INFLUENCE_MARGIN
+    };
+
+    const found = routeWithBlocked({ rect: a, gap: NODE_GAP, down: fixed.fromDown }, { rect: b, gap: NODE_GAP, down: fixed.toDown }, blocked, fixed, influence);
+
+    return { route: found, influence };
 }
 
 /* How far down a left or right side a line meets the box, in world units from its top; the middle when absent. */
@@ -167,6 +250,11 @@ function endPoint(end: End, side: Side): Point {
 
 function route(a: End, b: End, obstacles: readonly Obstacle[], fixed: FixedSides): EdgeRoute {
     const blocked = obstacles.map((obstacle) => grow(obstacle, OBSTACLE_MARGIN));
+
+    return routeWithBlocked(a, b, blocked, fixed, null);
+}
+
+function routeWithBlocked(a: End, b: End, blocked: readonly Bounds[], fixed: FixedSides, influence: Bounds | null): EdgeRoute {
     /* The two nodes the line belongs to are in the way as much as any other: a route that leaves one
        side and comes back over the node it just left is no route. They keep the gap as their margin,
        so a leg may still run right beside the node it starts from. */
@@ -174,41 +262,49 @@ function route(a: End, b: End, obstacles: readonly Obstacle[], fixed: FixedSides
     const candidates = sideCandidates(a.rect, b.rect, fixed);
     /* A canvas with no way through the others still gets a line that stays out from under its own
        two nodes; it tucks in behind the rest, which it is drawn under anyway. */
-    const best = search(a, b, candidates, blocked, own) ?? search(a, b, candidates, [], own);
+    const best = search(a, b, candidates, blocked, own, influence) ?? search(a, b, candidates, [], own, null);
+
     if (best !== null) {
         return pathThrough(best.points, best.sides);
     }
+
     // Nothing works, not even around the two nodes themselves: the line it would have drawn anyway.
-    return pathThrough(plainRoute(a, b, candidates[0]!, blocked), candidates[0]!);
+    return pathThrough(plainRoute(a, b, candidates[0]!, blocked, influence), candidates[0]!);
 }
 
-function search(a: End, b: End, candidates: readonly SidePair[], blocked: readonly Bounds[], own: readonly Bounds[]): Attempt | null {
+function search(a: End, b: End, candidates: readonly SidePair[], blocked: readonly Bounds[], own: readonly Bounds[], influence: Bounds | null): Attempt | null {
     const closed = [...blocked, ...own];
     const facing = candidates[0]!;
-    const direct = plainRoute(a, b, facing, closed);
+    const direct = plainRoute(a, b, facing, closed, influence);
+
     // The plain line between the sides the two nodes face, which nothing has to beat when it is clear.
     if (fits(direct, facing, closed) && !detours(direct, blocked)) {
         return { points: direct, sides: facing, cost: 0 };
     }
 
     let best: Attempt | null = null;
+
     for (const sides of candidates) {
-        const points = plainRoute(a, b, sides, closed);
+        const points = plainRoute(a, b, sides, closed, influence);
+
         if (fits(points, sides, closed)) {
             best = cheaper(best, points, sides, blocked);
         }
     }
+
     if (best === null || detours(best.points, blocked)) {
         /* The search gets a turn now: a line that has to go round reads better leaving over the top
            than coming back down to squeeze into the side it faces. Only the pairs whose ports lie
            nearest, since each one costs a search of its own. */
         for (const sides of nearestPairs(a, b, candidates)) {
-            const points = routeAround(endPoint(a, sides[0]), sides[0], endPoint(b, sides[1]), sides[1], closed);
+            const points = routeAround(endPoint(a, sides[0]), sides[0], endPoint(b, sides[1]), sides[1], closed, influence);
+
             if (points !== null) {
                 best = cheaper(best, points, sides, blocked);
             }
         }
     }
+
     return best;
 }
 
@@ -331,24 +427,33 @@ function reach(a: End, b: End, [fromSide, toSide]: SidePair): number {
     return Math.abs(to.x - from.x) + Math.abs(to.y - from.y);
 }
 
-function plainRoute(a: End, b: End, [fromSide, toSide]: SidePair, blocked: readonly Bounds[]): Point[] {
+function plainRoute(a: End, b: End, [fromSide, toSide]: SidePair, blocked: readonly Bounds[], influence: Bounds | null): Point[] {
     const from = endPoint(a, fromSide);
     const to = endPoint(b, toSide);
-    return [from, ...between(from, fromSide, to, toSide, blocked), to];
+    const points = [from, ...between(from, fromSide, to, toSide, blocked, influence), to];
+
+    if (influence !== null) {
+        expandPoints(influence, points, INFLUENCE_MARGIN);
+    }
+
+    return points;
 }
 
 /* The turns between two endpoints: a channel when they face the same axis, one corner when they do not. */
-function between(from: Point, fromSide: Side, to: Point, toSide: Side, blocked: readonly Bounds[]): Point[] {
+function between(from: Point, fromSide: Side, to: Point, toSide: Side, blocked: readonly Bounds[], influence: Bounds | null): Point[] {
     const fromStub = push(from, fromSide, STUB);
     const toStub = push(to, toSide, STUB);
     // Two ports straight across from each other: the line between them is the route, however short.
     const lined = isVertical(fromSide) ? Math.abs(from.x - to.x) < 1 : Math.abs(from.y - to.y) < 1;
+
     if (lined && toSide === OPPOSITE[fromSide] && outFrom(from, fromSide, to) > 0 && !blocked.some((box) => crosses(from, to, box))) {
         return [];
     }
+
     if (isVertical(fromSide) === isVertical(toSide)) {
-        return channel(fromStub, toStub, blocked, isVertical(fromSide), railWindow([fromStub, fromSide], [toStub, toSide]));
+        return channel(fromStub, toStub, blocked, isVertical(fromSide), railWindow([fromStub, fromSide], [toStub, toSide]), influence);
     }
+
     return [isVertical(fromSide) ? { x: fromStub.x, y: toStub.y } : { x: toStub.x, y: fromStub.y }];
 }
 
@@ -406,7 +511,7 @@ function pathThrough(raw: readonly Point[], [fromSide, toSide]: SidePair): EdgeR
  * back in. The rail slides off the middle when a node sits in the way. Ends that already line up
  * have no rail to slide, so that run only steps aside for what blocks the straight shot.
  */
-function channel(from: Point, to: Point, blocked: readonly Bounds[], vertical: boolean, window: Window): Point[] {
+function channel(from: Point, to: Point, blocked: readonly Bounds[], vertical: boolean, window: Window, influence: Bounds | null): Point[] {
     // The lane is the coordinate a leg keeps as it travels; the rail is the one the turns share.
     const laneOf = (point: Point): number => (vertical ? point.x : point.y);
     const railOf = (point: Point): number => (vertical ? point.y : point.x);
@@ -414,38 +519,80 @@ function channel(from: Point, to: Point, blocked: readonly Bounds[], vertical: b
 
     if (Math.abs(laneOf(from) - laneOf(to)) < 1) {
         const blocking = blocked.filter((box) => crosses(from, to, box));
+
         if (blocking.length === 0) {
             return [];
         }
+
         /* The stubs are turns of their own here: the way around leaves the lane the ends share, so
            without them the first leg would cut across from the port to the corner. */
         const lane = sidestep(laneOf(from), blocking, vertical);
+
         return [from, at(lane, railOf(from)), at(lane, railOf(to)), to];
     }
 
-    const rail = clearRail((railOf(from) + railOf(to)) / 2, from, to, blocked, vertical, window);
+    const rail = clearRail((railOf(from) + railOf(to)) / 2, from, to, blocked, vertical, window, influence);
+
     return [at(laneOf(from), rail), at(laneOf(to), rail)];
 }
 
 /* The rail nearest the middle that keeps all three legs clear, trying the far side of every node in the way. */
-function clearRail(middle: number, from: Point, to: Point, blocked: readonly Bounds[], vertical: boolean, window: Window): number {
+function clearRail(middle: number, from: Point, to: Point, blocked: readonly Bounds[], vertical: boolean, window: Window, influence: Bounds | null): number {
+    const minLane = vertical ? Math.min(from.x, to.x) : Math.min(from.y, to.y);
+    const maxLane = vertical ? Math.max(from.x, to.x) : Math.max(from.y, to.y);
+    const corridor = blocked.filter((box) => (vertical ? box.minX < maxLane && box.maxX > minLane : box.minY < maxLane && box.maxY > minLane));
     const clear = (rail: number): boolean => {
         const turn = vertical ? { x: from.x, y: rail } : { x: rail, y: from.y };
         const back = vertical ? { x: to.x, y: rail } : { x: rail, y: to.y };
-        return !blocked.some((box) => crosses(from, turn, box) || crosses(turn, back, box) || crosses(back, to, box));
+
+        return !corridor.some((box) => crosses(from, turn, box) || crosses(turn, back, box) || crosses(back, to, box));
     };
     // The middle of the two ends, kept out of the piece either one keeps straight.
     const preferred = window.min > window.max ? middle : Math.min(Math.max(middle, window.min), window.max);
+
     if (clear(preferred)) {
         return preferred;
     }
+
     const candidates = [
-        ...blocked.flatMap((box) => (vertical ? [box.minY, box.maxY] : [box.minX, box.maxX])),
+        ...corridor.flatMap((box) => (vertical ? [box.minY, box.maxY] : [box.minX, box.maxX])),
         ...[window.min, window.max].filter((edge) => Number.isFinite(edge))
     ]
         .filter((rail) => window.min > window.max || (rail >= window.min && rail <= window.max))
-        .sort((one, other) => Math.abs(one - preferred) - Math.abs(other - preferred));
-    return candidates.find(clear) ?? preferred;
+        .sort((one, other) => Math.abs(one - preferred) - Math.abs(other - preferred) || one - other);
+    const chosen = candidates.find(clear);
+
+    if (influence !== null) {
+        let lowRail = preferred;
+        let highRail = preferred;
+
+        if (chosen !== undefined) {
+            const spread = Math.abs(chosen - preferred);
+            lowRail = window.min > window.max ? preferred - spread : Math.max(window.min, preferred - spread);
+            highRail = window.min > window.max ? preferred + spread : Math.min(window.max, preferred + spread);
+        } else {
+            for (const rail of candidates) {
+                if (rail < lowRail) {
+                    lowRail = rail;
+                }
+
+                if (rail > highRail) {
+                    highRail = rail;
+                }
+            }
+        }
+
+        const minRail = Math.min(lowRail, vertical ? from.y : from.x, vertical ? to.y : to.x);
+        const maxRail = Math.max(highRail, vertical ? from.y : from.x, vertical ? to.y : to.x);
+
+        if (vertical) {
+            expandBounds(influence, minLane, minRail, maxLane, maxRail, INFLUENCE_MARGIN);
+        } else {
+            expandBounds(influence, minRail, minLane, maxRail, maxLane, INFLUENCE_MARGIN);
+        }
+    }
+
+    return chosen ?? preferred;
 }
 
 /* The nearer side to pass a bundle of blocking nodes on, a step clear of the lane the two ends share. */
@@ -462,7 +609,7 @@ function sidestep(lane: number, blocking: readonly Bounds[], vertical: boolean):
  * fewest bends among the short ones. `null` when there is no way through, or when the canvas is too
  * busy to look for one.
  */
-function routeAround(from: Point, fromSide: Side, to: Point, toSide: Side, blocked: readonly Bounds[]): Point[] | null {
+function routeAround(from: Point, fromSide: Side, to: Point, toSide: Side, blocked: readonly Bounds[], influence: Bounds | null): Point[] | null {
     const start = push(from, fromSide, STUB);
     const goal = push(to, toSide, STUB);
     /* The room the route gets. What lies further out than this is not worth going round, and leaving
@@ -473,6 +620,10 @@ function routeAround(from: Point, fromSide: Side, to: Point, toSide: Side, block
         maxX: Math.max(from.x, to.x) + DETOUR_ROOM,
         maxY: Math.max(from.y, to.y) + DETOUR_ROOM
     };
+
+    if (influence !== null) {
+        expandBounds(influence, area.minX, area.minY, area.maxX, area.maxY, INFLUENCE_MARGIN);
+    }
     const near = blocked.filter((box) => box.minX < area.maxX && box.maxX > area.minX && box.minY < area.maxY && box.maxY > area.minY);
     /* No turn inside a stub: the piece a line keeps straight out of a port is not a place to bend,
        or a route leaves the port and doubles back on itself a few units later. */
