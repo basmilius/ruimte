@@ -387,13 +387,11 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
     private var composerFadeTop: NSLayoutConstraint?
     private var composerFadeStart: CGFloat = 0
     private var composerAboveHome: NSLayoutConstraint?
-    /// The composer on the keyboard, while one is up.
-    private var composerOnKeyboard: [NSLayoutConstraint] = []
-    /// The composer half the home indicator's area up, while no keyboard is.
+    /// The composer half the home indicator's area up, held only while no keyboard is.
     private var composerOnBottom: NSLayoutConstraint?
-    /// The timeline and the composer hold to the keyboard guide only while a keyboard is up. Before a window showed
-    /// one, its guide can be an empty rect at the window's top, and held to it they folded up under the navigation
-    /// bar. Its frame says nothing either way, since UIKit leaves a guide no constraint uses unsolved.
+    /// The timeline and the composer always follow the keyboard guide, and while no keyboard is up they are also
+    /// pinned to the bottom, which wins. Before a window showed a keyboard, its guide can be an empty rect at the
+    /// window's top, and held to it alone they folded up under the navigation bar. Its frame says nothing either way.
     private var onKeyboard = false
     private var latestButtonHost: UIHostingController<AnyView>?
     private var statusHost: UIHostingController<AnyView>?
@@ -416,8 +414,9 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         onKeyboard = KeyboardPresence.up
         NotificationCenter.default.addObserver(
             self, selector: #selector(keyboardWillShow), name: UIResponder.keyboardWillShowNotification, object: nil)
+        // Pinned again only once the keyboard is gone, so the timeline follows it down instead of jumping.
         NotificationCenter.default.addObserver(
-            self, selector: #selector(keyboardWillHide), name: UIResponder.keyboardWillHideNotification, object: nil)
+            self, selector: #selector(keyboardDidHide), name: UIResponder.keyboardDidHideNotification, object: nil)
         var configuration = UICollectionLayoutListConfiguration(appearance: .plain)
         configuration.showsSeparators = false
         configuration.backgroundColor = MobileStyle.surfaceColor
@@ -449,12 +448,14 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         view.keyboardLayoutGuide.usesBottomSafeArea = false
         fullHeightConstraint = collection.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         keyboardHeightConstraint = collection.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
+        keyboardHeightConstraint.priority = .required - 1
         NSLayoutConstraint.activate([
             collection.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             collection.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             collection.topAnchor.constraint(equalTo: view.topAnchor),
-            fullHeightConstraint,
+            keyboardHeightConstraint,
         ])
+        applyKeyboardTracking()
         let registration = UICollectionView.CellRegistration<ChatHostingCell, String> {
             [weak self] cell, _, id in
             guard let self, let item = self.items[id] else { return }
@@ -564,7 +565,6 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
             composerFade = nil
             composerFadeTop = nil
             composerAboveHome = nil
-            composerOnKeyboard = []
             composerOnBottom = nil
             applyKeyboardTracking()
             view.keyboardLayoutGuide.keyboardDismissPadding = 0
@@ -580,15 +580,13 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
             chatPresentationLog.notice("composer host added")
             // On the keyboard while it is up, and half the home indicator's area up while it is down, which sits the
             // pills close to the edge without meeting its corners. The timeline keeps running behind the composer.
+            let belowKeyboard = host.view.bottomAnchor.constraint(
+                lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor)
+            belowKeyboard.priority = .required - 1
             let onKeyboard = host.view.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor)
             onKeyboard.priority = .defaultHigh
-            composerOnKeyboard = [
-                host.view.bottomAnchor.constraint(lessThanOrEqualTo: view.keyboardLayoutGuide.topAnchor), onKeyboard,
-            ]
-            let onBottom = host.view.bottomAnchor.constraint(
+            composerOnBottom = host.view.bottomAnchor.constraint(
                 equalTo: view.bottomAnchor, constant: -view.safeAreaInsets.bottom / 2)
-            onBottom.priority = .defaultHigh
-            composerOnBottom = onBottom
             let aboveHome = host.view.bottomAnchor.constraint(
                 lessThanOrEqualTo: view.bottomAnchor, constant: -view.safeAreaInsets.bottom / 2)
             composerAboveHome = aboveHome
@@ -600,7 +598,7 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
             NSLayoutConstraint.activate([
                 host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
                 host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                aboveHome,
+                aboveHome, belowKeyboard, onKeyboard,
                 fade.leadingAnchor.constraint(equalTo: view.leadingAnchor),
                 fade.trailingAnchor.constraint(equalTo: view.trailingAnchor),
                 fadeTop,
@@ -698,19 +696,21 @@ final class ChatTimelineController: UIViewController, UICollectionViewDelegate, 
         composerOnBottom?.constant = -view.safeAreaInsets.bottom / 2
     }
 
-    /// One UIKit layout owns the frames of the timeline and the composer, including interactive keyboard movement: on
-    /// the keyboard guide while a keyboard is up, on the view's bottom while none is.
+    /// One UIKit layout owns the frames of the timeline and the composer, including interactive keyboard movement:
+    /// the keyboard guide always moves them, and the pins to the view's bottom hold them while no keyboard is up.
     private func applyKeyboardTracking() {
-        let onGuide: [NSLayoutConstraint] = [keyboardHeightConstraint] + composerOnKeyboard
-        let onBottom: [NSLayoutConstraint] = [fullHeightConstraint] + (composerOnBottom.map { [$0] } ?? [])
-        let tracking = onKeyboard && composerHost != nil
-        NSLayoutConstraint.deactivate(tracking ? onBottom : onGuide)
-        NSLayoutConstraint.activate(tracking ? onGuide : onBottom)
+        let pins: [NSLayoutConstraint] = [fullHeightConstraint] + (composerOnBottom.map { [$0] } ?? [])
+        // Without a composer nothing here takes text, so the timeline keeps its full height under a keyboard.
+        if onKeyboard && composerHost != nil {
+            NSLayoutConstraint.deactivate(pins)
+        } else {
+            NSLayoutConstraint.activate(pins)
+        }
     }
 
     @objc private func keyboardWillShow() { keyboard(up: true) }
 
-    @objc private func keyboardWillHide() { keyboard(up: false) }
+    @objc private func keyboardDidHide() { keyboard(up: false) }
 
     private func keyboard(up: Bool) {
         guard up != onKeyboard else { return }
