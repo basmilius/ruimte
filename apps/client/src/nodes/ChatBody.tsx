@@ -1,22 +1,14 @@
 import type { ChatSendExtras } from '@adecore/agents-react/chat';
-import {
-    defaultProvider,
-    readChatPreferences,
-    selectionFor,
-    startingSelection,
-    rememberChatSelection,
-    composerWrites,
-    useSubagentTrail
-} from '@adecore/agents-react/chat';
+import { defaultProvider, readChatPreferences, selectionFor, startingSelection, composerWrites, useSubagentTrail } from '@adecore/agents-react/chat';
 import { Composer, SubagentTimeline, Timeline } from '@adecore/agents-react/chat/ui';
-import { providersOf, useChats, useChatRow } from '@adecore/agents-react/state';
+import { providersOf, useChatRow } from '@adecore/agents-react/state';
 import { ErrorBoundary, Icon, LazyBoundary, messageOf } from '@adecore/ui';
 import { deriveNodeTitle, type AgentKind, type ModelSelection } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { MessageSquare } from 'lucide-react';
 import { Activity, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { peekOpeningMode, settleOpeningMode } from '@/action-port/opening-mode';
+import { peekOpening, settleOpening } from '@/action-port/chat-opening';
 import { perform } from '@/action-port/perform';
 import { nodeInfoOf } from '@/extensions/slots';
 import { SlotRow } from '@/extensions/SlotSurfaces';
@@ -80,21 +72,23 @@ export function ChatBody({
         let cancelled = false;
         const host = readNodeHost(id);
         const preferences = readChatPreferences();
-        // A node without a provider of its own opens on the CLI whose model was picked last.
-        const provider = host?.provider ?? defaultProvider(preferences) ?? undefined;
+        const opening = peekOpening(endpointId, id);
+        // A node without a provider of its own opens on the CLI its maker gave it, else the one of the default model.
+        const provider = host?.provider ?? opening?.model?.provider ?? defaultProvider(preferences) ?? undefined;
         const catalog = providersOf(endpointId).providers.find((entry) => entry.kind === provider);
+        const given = opening?.model !== undefined && opening.model.provider === provider ? opening.model.selection : undefined;
         chats
             .open(id, {
                 provider,
                 account: host?.account,
                 cwd: host?.cwd ?? useProject.getState().current?.folder ?? undefined,
                 resume: host?.resume,
-                selection: (catalog === undefined ? selectionFor(preferences, provider) : startingSelection(preferences, catalog)) ?? undefined,
-                runtimeMode: peekOpeningMode(endpointId, id) ?? preferences.runtimeMode
+                selection: given ?? (catalog === undefined ? selectionFor(preferences, provider) : startingSelection(preferences, catalog)) ?? undefined,
+                runtimeMode: opening?.runtimeMode ?? preferences.runtimeMode
             })
             .then((opened) => {
                 if (opened && !cancelled) {
-                    settleOpeningMode(endpointId, id);
+                    settleOpening(endpointId, id);
                 }
             })
             .catch((e: unknown) => {
@@ -127,12 +121,7 @@ export function ChatBody({
         }
         return switched.current
             .then(async () => {
-                // An older chat may use a different model from the last picker choice.
-                const info = useChats.getState().byKey[endpointKey(endpointId, id)]?.info;
                 await perform('chat.send', { chatId: id, prompt: text, ...extras });
-                if (info !== undefined) {
-                    rememberChatSelection(info.provider, info.selection);
-                }
                 return true;
             })
             .catch((e: unknown) => {

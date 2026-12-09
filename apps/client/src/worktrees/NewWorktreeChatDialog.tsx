@@ -1,8 +1,9 @@
-import { rememberChatSelection } from '@adecore/agents-react/chat';
 import { Button, Dialog, ErrorBoundary, FormError, Icon, messageOf } from '@adecore/ui';
 import { GitBranch } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { openChatWith } from '@/action-port/chat-opening';
+import { useEndpointId } from '@/state/current-endpoint';
 import { useProject } from '@/state/project';
 import { newWorktreeChatDialog } from '@/worktrees/dialogs';
 import { createStartWorktree, useWorktreeStart } from '@/worktrees/use-worktree-start';
@@ -33,6 +34,7 @@ export function NewWorktreeChatDialog() {
 
 function NewWorktreeChatForm({ onDone }: { onDone(): void }) {
     const { t } = useTranslation(['shell', 'common']);
+    const endpointId = useEndpointId();
     const folder = useProject((s) => s.current?.folder ?? null);
     const start = useWorktreeStart(folder);
     const [busy, setBusy] = useState(false);
@@ -47,12 +49,13 @@ function NewWorktreeChatForm({ onDone }: { onDone(): void }) {
         setFailure(null);
         try {
             const worktree = await createStartWorktree(start);
-            if (start.selection !== null) {
-                rememberChatSelection(start.provider, start.selection);
-            }
             const chatId = await createWorktreeChat({ cwd: worktree.path, provider: start.provider });
             if (chatId === null) {
                 throw new Error(t('newWorktreeChat.noCanvas'));
+            }
+            // The model picked here is this chat's; the default of the settings stays.
+            if (start.selection !== null) {
+                openChatWith(endpointId, chatId, { model: { provider: start.provider, selection: start.selection } });
             }
             onDone();
         } catch (e) {
