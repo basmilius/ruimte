@@ -183,7 +183,9 @@ export const GitDiffPayloadSchema = z.object({
     // Leaves changes that are whitespace alone out of the diff, counts included.
     ignoreWhitespace: z.boolean().optional(),
     // Base scope starts at this ref's merge base with HEAD; omitting a path includes every file.
-    base: z.string().min(1).optional()
+    base: z.string().min(1).optional(),
+    // Lets the daemon leave `newText` out when applying `diff` to `oldText` reproduces it byte for byte.
+    omitNewText: z.boolean().optional()
 });
 
 export const GitDiffFileSchema = z.object({
@@ -230,7 +232,9 @@ export const GitDiffResultSchema = GitDiffFileSchema.extend({
     // can unfold the lines between hunks. Empty for a side the file does not exist on; both are left
     // out when a side is not text, is too large or no longer matches the patch.
     oldText: z.string().optional(),
-    newText: z.string().optional()
+    newText: z.string().optional(),
+    // Set only when the caller asked for `omitNewText` and `applyUnifiedDiff(oldText, diff)` matches `newText` exactly.
+    newTextOmitted: z.boolean().optional()
 });
 export type GitDiffResult = z.infer<typeof GitDiffResultSchema>;
 

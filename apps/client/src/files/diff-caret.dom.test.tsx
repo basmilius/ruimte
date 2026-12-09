@@ -114,4 +114,15 @@ describe('a diff opens its file at the line of the caret', () => {
 
         expect(menuItem('Open file at line 1')).not.toBeNull();
     });
+
+    test('reconstructs newText from newTextOmitted and still jumps to the exact source line', async () => {
+        machine.answer('git.diff', () => ({ path: 'src/cart.ts', diff: PATCH, added: 1, deleted: 1, binary: false, oldText: OLD, newTextOmitted: true }));
+        const input = await caretAt(3, 2);
+
+        expect(machine.requests('git.diff')[0]).toMatchObject({ path: 'src/cart.ts', omitNewText: true });
+
+        await pressKey(input, 'ArrowDown', JUMP);
+        await until(fileRead);
+        await until(() => document.body.textContent?.includes('Ln 3, Col 3') === true);
+    });
 });

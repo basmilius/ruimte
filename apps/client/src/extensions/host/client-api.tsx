@@ -1505,6 +1505,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                         cwd: inProject(options.repository ?? '.'),
                         scope: 'worktree',
                         path: options.path,
+                        omitNewText: true,
                         ...(options.staged === undefined ? {} : { staged: options.staged })
                     });
 

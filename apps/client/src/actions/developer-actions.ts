@@ -21,6 +21,7 @@ import {
     type ReadRequestMap,
     type RequestType,
     type Worktree,
+    hydrateGitDiff,
     isPathBelow,
     relativeTo
 } from '@ruimte/contracts';
@@ -307,13 +308,13 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
             const diff = await ask('git.diff', {
                 cwd: checkout.path,
                 scope,
-                ...(path == null ? {} : { path }),
+                ...(path == null ? {} : { path, omitNewText: true }),
                 ...(commit == null ? {} : { commit }),
                 ...(staged == null ? {} : { staged }),
                 ...(ignoreWhitespace == null ? {} : { ignoreWhitespace }),
                 ...(base == null ? {} : { base })
             });
-            return { output: diff };
+            return { output: hydrateGitDiff(diff) };
         },
         'git.compare': async ({ repository, from, to, mode }, call) => {
             const checkout = await checkoutOf(repository, call);

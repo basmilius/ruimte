@@ -1,6 +1,8 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { rm, symlink, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { deflateSync } from 'node:zlib';
+import { applyUnifiedDiff, hydrateGitDiff } from '@ruimte/contracts';
 import { diffFile, type DiffOptions } from './diff.ts';
 import { mergeBaseOf } from './status.ts';
 import { gitIn, initRepo, repoTemplate, type RepoTemplate } from './test-repo.ts';
@@ -168,5 +170,74 @@ describe('diffFile with the whole texts', () => {
         await symlink(join(root, 'outside.txt'), join(repo, 'link.txt'));
         const diff = await diffFile(repo, 'link.txt', worktree(), null);
         expect(diff.newText).toBeUndefined();
+    });
+
+    test('omitNewText leaves newText off the reply for edited, untracked, CRLF, and no-newline files and reconstructs identically', async () => {
+        await gitIn(repo, ['config', '--local', 'core.autocrlf', 'false']);
+        const cases: Array<{ name: string; initial?: string; next: string }> = [
+            { name: 'tracked.txt', next: ORIGINAL.replace('two', 'TWO').replace('nine', 'NINE') },
+            { name: 'untracked.txt', next: 'fresh\nlines\nwithout-eol' },
+            { name: 'crlf.txt', initial: '\uFEFFone\r\ntwo\r\nthree\r\n', next: '\uFEFFone\r\nTWO\r\nthree\r\n' },
+            { name: 'no-eol-both.txt', initial: 'old', next: 'new' },
+            { name: 'no-eol-add.txt', initial: 'old', next: 'new\n' },
+            { name: 'no-eol-drop.txt', initial: 'old\n', next: 'new' },
+            { name: 'no-eol-tail.txt', initial: '1\n2\n3\n4\n5\n6\n7\n8\n9\n10', next: 'ONE\n2\n3\n4\n5\n6\n7\n8\n9\n10' }
+        ];
+
+        for (const item of cases) {
+            if (item.initial !== undefined) {
+                await write(item.name, item.initial);
+                await gitIn(repo, ['add', item.name]);
+            }
+
+            await write(item.name, item.next);
+            const omitted = await diffFile(repo, item.name, { ...worktree(), omitNewText: true }, null);
+
+            expect(omitted.newText).toBeUndefined();
+            expect(omitted.newTextOmitted).toBe(true);
+            expect(applyUnifiedDiff(omitted.oldText!, omitted.diff)).toBe(item.next);
+            expect(hydrateGitDiff(omitted).newText).toBe(item.next);
+        }
+    });
+
+    test('omitNewText keeps newText empty for deleted files and falls back when ignoreWhitespace hides edits', async () => {
+        await unlink(join(repo, 'tracked.txt'));
+        const deleted = await diffFile(repo, 'tracked.txt', { ...worktree(), omitNewText: true }, null);
+        expect(deleted.oldText).toBe(ORIGINAL);
+        expect(deleted.newText).toBe('');
+        expect(deleted.newTextOmitted).toBeUndefined();
+
+        const whitespaceChanged = ORIGINAL.replace('two', '  two').replace('nine', 'NINE');
+        await write('tracked.txt', whitespaceChanged);
+        const ignored = await diffFile(repo, 'tracked.txt', { ...worktree(false, true), omitNewText: true }, null);
+        expect(ignored.newText).toBe(whitespaceChanged);
+        expect(ignored.newTextOmitted).toBeUndefined();
+    });
+
+    test('omitNewText cuts raw and deflated wire bytes roughly in half for files larger than the 32 KiB zlib window', async () => {
+        // Pseudo-random per-line content ensures distinct lines across > 100 KiB so deflate cannot collapse the file itself.
+        const lines = Array.from({ length: 2400 }, (_, i) => `export const entry_${i} = "${((i * 2654435761) >>> 0).toString(36)}_${i.toString(16)}";`);
+        const oldBody = `${lines.join('\n')}\n`;
+        const nextLines = [...lines];
+        nextLines[1200] = 'export const entry_1200 = "edited_value";';
+        const newBody = `${nextLines.join('\n')}\n`;
+
+        await write('large-module.ts', oldBody);
+        await gitIn(repo, ['add', 'large-module.ts']);
+        await write('large-module.ts', newBody);
+
+        const full = await diffFile(repo, 'large-module.ts', worktree(), null);
+        const compact = await diffFile(repo, 'large-module.ts', { ...worktree(), omitNewText: true }, null);
+
+        const fullRaw = Buffer.byteLength(JSON.stringify(full));
+        const compactRaw = Buffer.byteLength(JSON.stringify(compact));
+        const fullDeflated = deflateSync(JSON.stringify(full)).byteLength;
+        const compactDeflated = deflateSync(JSON.stringify(compact)).byteLength;
+
+        expect(compact.newText).toBeUndefined();
+        expect(compact.newTextOmitted).toBe(true);
+        expect(hydrateGitDiff(compact).newText).toBe(newBody);
+        expect(compactRaw).toBeLessThan(fullRaw * 0.55);
+        expect(compactDeflated).toBeLessThan(fullDeflated * 0.6);
     });
 });
