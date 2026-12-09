@@ -31,13 +31,17 @@ extension View {
     }
 }
 
-/// The sub-agents of a chat on a page of their own: the ones still at work on top and the ones that settled under
-/// Done, each with the latest thing it did. Picking one opens its conversation.
+/// The sub-agents of a chat on a page of their own: the ones still at work on top, the ones that settled under
+/// Finished, each with the latest thing it did, and the chat's background commands under them. Picking a sub-agent
+/// opens its conversation.
 struct SubagentListPage: View {
     let model: ChatModel
     let tasks: TaskStore?
     let session: SharedMachineSession?
+    /// The chat's title, under the page's.
+    var chatTitle: String?
     @State private var opened: SubagentCrumb?
+    @State private var output: ChatBackgroundRoute?
     @State private var ending: EndingAgents?
     @State private var failure: String?
     @State private var derived = SubagentListDerivation()
@@ -45,23 +49,31 @@ struct SubagentListPage: View {
     var body: some View {
         let lists = derived.lists(revision: model.subagentRevision) { model.items }
         let work = lists.work
-        List {
-            section(String(localized: "Active", comment: "Sub-agents that still run"), items: lists.active, work: work)
-            section(String(localized: "Done", comment: "Sub-agents that finished"), items: lists.done, work: work)
+        let background = model.info?.background ?? []
+        PageList {
+            section(String(localized: "Working"), items: lists.active, work: work)
+            section(String(localized: "Finished"), items: lists.done, work: work)
+            if !background.isEmpty {
+                PageGroup(String(localized: "Background commands")) {
+                    ForEach(background, id: \.id) { backgroundRow($0) }
+                }
+            }
         }
-        .modifier(MobileSidebarList(minimumRowHeight: 56))
         .overlay {
-            if lists.isEmpty {
+            if lists.isEmpty && background.isEmpty {
                 ContentUnavailableView(
                     String(localized: "No sub-agents"), lucideIcon: "bot",
                     description: Text("This chat has no sub-agents to open."))
             }
         }
-        .modifier(MobilePageSurface())
         .navigationTitle("Sub-agents")
+        .modifier(PhoneSubtitle(text: chatTitle))
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $opened) { crumb in
             SubagentConversationPage(model: model, crumb: crumb, session: session)
+        }
+        .mobileSheet(item: $output) { route in
+            ChatBackgroundOutputSheet(model: model, task: route.task)
         }
         .endingAgentsConfirmation($ending)
         .failureAlert("Could not stop sub-agent", $failure)
@@ -72,7 +84,7 @@ struct SubagentListPage: View {
         -> some View
     {
         if !items.isEmpty {
-            Section {
+            PageGroup(label) {
                 ForEach(items, id: \.id) { item in
                     let taskID = ChatSubagents.taskID(item)
                     let task = taskID.flatMap { tasks?.task($0) }
@@ -82,7 +94,6 @@ struct SubagentListPage: View {
                     ) {
                         opened = SubagentCrumb(item)
                     }
-                    .modifier(MobileSidebarRow())
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) { stopButton(item) }
                     .contextMenu {
                         Button(String(localized: "Open conversation"), lucideIcon: "messages-square") {
@@ -91,13 +102,39 @@ struct SubagentListPage: View {
                         stopButton(item)
                     }
                 }
-            } header: {
-                HStack {
-                    Text(label)
-                    Spacer()
-                    Text("\(items.count)").monospacedDigit()
-                }
-                .font(.footnote.weight(.semibold)).foregroundStyle(MobileStyle.muted)
+            }
+        }
+    }
+
+    /// A command the chat runs in the background, with its output a tap away on a machine that reads it, as the chip
+    /// over the composer opens it; elsewhere, and for a wakeup, the button stops it.
+    private func backgroundRow(_ task: ChatInfoBackgroundItem) -> some View {
+        let title = ChatBackground.name(
+            id: task.id, description: task.description, command: task.command, kind: task.kind)
+        let wakeup = ChatBackground.wakesAt(task.id) != nil
+        let opens = ChatBackgroundOutput.offered(model.client) && !wakeup
+        let time = ChatBackground.time(id: task.id, startedAt: task.startedAt, now: .now)
+        return PageRow(
+            title: title, subtitle: wakeup ? time : time.map { String(localized: "Running for \($0)") }
+        ) {
+            PageGlyph(icon: ChatBackground.icon(shell: task.kind == .shell, wakeupsOnly: wakeup))
+        } trailing: {
+            if opens {
+                Button(String(localized: "Output")) { output = ChatBackgroundRoute(task: task) }
+                    .buttonStyle(.mobileCapsule)
+            } else {
+                Button(String(localized: "Stop"), role: .destructive) { stopBackground(task) }
+                    .buttonStyle(.mobileCapsule)
+            }
+        }
+    }
+
+    private func stopBackground(_ task: ChatInfoBackgroundItem) {
+        Task {
+            do {
+                _ = try await model.client.request(.chatStopTask, payload: model.target(["taskId": .string(task.id)]))
+            } catch {
+                failure = error.localizedDescription
             }
         }
     }
@@ -192,23 +229,13 @@ private struct SubagentEntryRow: View {
         let word = ChatSubagents.statusWord(item, task: task)
         let title = ChatSubagents.title(item)
         Button(action: open) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                SubagentStatusIcon(word: word).centeredOnFirstLine(of: .body)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text(title).font(.body.weight(.medium)).foregroundStyle(MobileStyle.text).lineLimit(1)
-                        Spacer(minLength: 0)
-                        SubagentEntryTime(item: item, task: task)
-                    }
-                    if let preview = ChatSubagents.preview(item, work: work, tail: tail?.items) {
-                        previewText(preview).font(.footnote).lineLimit(2)
-                    }
-                }
+            PageRow(title: title, subtitle: subtitle) {
+                SubagentStatusIcon(word: word, size: 18).frame(width: PageMetrics.glyph)
+            } trailing: {
+                PageChevron()
             }
-            .padding(.horizontal, 10).padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title), \(word.title)")
         .task(id: needsTail) {
@@ -228,14 +255,19 @@ private struct SubagentEntryRow: View {
         }
     }
 
-    private func previewText(_ preview: SubagentPreview) -> Text {
-        switch preview {
-        case .text(let text):
-            return Text(text).foregroundStyle(MobileStyle.muted)
-        case .tool(let name, let detail):
-            let tool = Text(name).foregroundStyle(MobileStyle.text)
-            return Text("\(tool)\(detail.isEmpty ? "" : " \(detail)")").foregroundStyle(MobileStyle.muted)
-        }
+    /// One that works says what kind of agent it is and what it does; one that settled what it did last and when.
+    private var subtitle: String? {
+        let preview: String? =
+            switch ChatSubagents.preview(item, work: work, tail: tail?.items) {
+            case .text(let text): text
+            case .tool(let name, let detail): detail.isEmpty ? name : "\(name) \(detail)"
+            case nil: nil
+            }
+        let parts =
+            item.status == .running
+            ? [item.subagentType, preview] : [preview, ChatSubagents.entryTime(item, task: task, now: .now)]
+        let line = parts.compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ")
+        return line.isEmpty ? nil : line
     }
 }
 
