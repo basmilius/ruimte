@@ -201,6 +201,95 @@ import UIKit
         for (type, problem) in design.invalid { print("design-invalid \(type): \(problem)") }
     }
 
+    /// The pages behind a machine's page and Settings: a CLI and one of its accounts, devices, access, storage, adding a
+    /// machine, the account, notifications and their sound packs, About, and Files and Git.
+    @Test(.enabled(if: folder != nil)) func machineAndSettings() async throws {
+        let domain = "DesignPageSnapshots.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let design = DesignMachines(
+            order: ["MacBook Pro", "Mac mini"],
+            answers: [
+                "MacBook Pro": { request, payload in
+                    DesignPagesSample.answer(request, payload) ?? DesignSample.macBook(request, payload)
+                },
+                "Mac mini": DesignSample.macMini,
+            ],
+            offline: ["Studio"])
+        defer { design.shutdown() }
+        design.runtime.account = Account(id: "design", provider: .apple, login: nil)
+        let projects = UnifiedProjects(defaults: defaults)
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.windowLevel = .alert + 1
+        window.overrideUserInterfaceStyle = .dark
+        window.rootViewController = UIHostingController(rootView: MobileStyle.surface.ignoresSafeArea())
+        window.isHidden = false
+        defer { window.isHidden = true }
+        projects.reconcile(runtime: design.runtime)
+        let machine = try #require(design.machines.first { $0.name == "MacBook Pro" })
+        let session = design.runtime.session(for: machine)
+        let lease = MachineNavigationLease(session)
+        defer { _ = lease }
+        for _ in 0..<50 where !session.connected || projects.open.count < 4 {
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        let agents = MachineAgentsModel(client: session.rpc)
+        await agents.load()
+        let claude = try #require(agents.agents.first { $0.kind == "claude" })
+        let devices = MachineDevices(client: session.rpc)
+        let machineProjects = MachineProjectList(session: session)
+        machineProjects.follow()
+        defer { machineProjects.unfollow() }
+        let notificationDefaults = try #require(UserDefaults(suiteName: "\(domain).push"))
+        defer { notificationDefaults.removePersistentDomain(forName: "\(domain).push") }
+        notificationDefaults.set(true, forKey: "ruimte.push.enabled")
+        var preferences = NotificationPreferences()
+        preferences.quietHours = QuietHours(on: true)
+        preferences.set(.needsYou, machineID: machine.id, projectID: "adecore")
+        preferences.set(.off, machineID: machine.id, projectID: "language-server-php")
+        preferences.save(notificationDefaults)
+        let notifications = NotificationCoordinator(
+            runtime: design.runtime, defaults: notificationDefaults, store: { try SharedPushStore() },
+            api: PushAPI(baseURL: design.runtime.client.baseURL))
+        let packs = NotificationSounds.customPacks
+        defer { NotificationSounds.customPacks = packs }
+        let pack = NotificationSounds.CustomPack(
+            id: "custom-design", name: "My pack",
+            files: ["question": "ping.caf", "error": "knock-soft.caf", "finished": "done.caf"], muted: ["limit"])
+        NotificationSounds.customPacks = [pack]
+        try await Task.sleep(for: .milliseconds(1000))
+
+        let pages: [(String, AnyView)] = [
+            ("M3", AnyView(MachineAgentPage(session: session, model: agents, agent: claude))),
+            ("M4", AnyView(MachineAccountPage(session: session, model: agents, kind: "claude", accountID: "work"))),
+            ("M5", AnyView(MachineDevicesPage(session: session, devices: devices, projects: machineProjects))),
+            (
+                "M8",
+                AnyView(
+                    MachineStoragePage(session: session, machineName: "MacBook Pro", projects: machineProjects.listed))
+            ),
+            ("X2", AnyView(AccountSettingsPage(runtime: design.runtime, closeSettings: nil))),
+            ("X3", AnyView(NotificationsSettingsPage(coordinator: notifications, projects: projects))),
+            ("X4", AnyView(AboutPage())),
+            ("X5", AnyView(FilesAndGitSettingsPage())),
+            ("X6", AnyView(SoundPackPage())),
+            ("X7", AnyView(CustomSoundPackPage(pack: pack, changed: {}))),
+        ]
+        for (name, page) in pages {
+            try await show(Pushed { page }, in: window, name: name)
+        }
+        let sheets: [(String, AnyView)] = [
+            ("M6", AnyView(MachineAccessSheet(session: session, runtime: design.runtime, name: "MacBook Pro"))),
+            ("M7", AnyView(AddMachineSheet(runtime: design.runtime))),
+        ]
+        for (name, page) in sheets {
+            try await show(page, in: window, name: name, sheet: true)
+        }
+        print("design-unanswered \(design.unanswered.sorted())")
+        for (type, problem) in design.invalid { print("design-invalid \(type): \(problem)") }
+    }
+
     private func show(
         _ page: some View, in window: UIWindow, name: String, sheet: Bool = false, then act: () -> Void = {}
     ) async throws {

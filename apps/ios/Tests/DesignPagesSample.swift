@@ -166,10 +166,111 @@ import RuimtePulsar
                 ]),
                 "chatPresent": .bool(false),
             ])
+        case .deviceList:
+            return .object(["devices": .array(devices)])
+        case .deviceWatch, .deviceUnwatch, .clientWatch, .clientUnwatch:
+            return .object([:])
+        case .clientList:
+            return .object(["clients": .array(clients)])
+        case .authSessions:
+            return .object(["sessions": .array(sessions)])
+        case .artifactStorage:
+            return storage
+        case .artifactCleanup:
+            return .object(["proposals": .array([cleanup])])
         default:
             return nil
         }
     }
+
+    // MARK: - A machine's devices, access and storage
+
+    private static func device(
+        _ id: String, _ name: String, platform: String, kind: String, runtime: String, booted: Bool
+    ) -> JSONValue {
+        .object([
+            "deviceId": .string(id), "backendId": .string(platform == "ios" ? "simctl" : "adb"),
+            "platform": .string(platform), "kind": .string(kind), "name": .string(name), "runtime": .string(runtime),
+            "state": .string(booted ? "booted" : "shutdown"),
+            "capabilities": .object([
+                "boot": .bool(kind == "simulator"), "shutdown": .bool(kind == "simulator"), "stream": .bool(true),
+                "input": .bool(true), "screenshot": .bool(true),
+            ]),
+        ])
+    }
+
+    private static let devices: [JSONValue] = [
+        device("iphone-17", "iPhone 17", platform: "ios", kind: "simulator", runtime: "iOS 27", booted: true),
+        device("ipad-air", "iPad Air 11\"", platform: "ios", kind: "simulator", runtime: "iPadOS 27", booted: false),
+        device("iphone-bas", "iPhone van Bas", platform: "ios", kind: "physical", runtime: "iOS 27", booted: true),
+        device(
+            "pixel-10", "Pixel 10 emulator", platform: "android", kind: "simulator", runtime: "Android 16",
+            booted: false),
+    ]
+
+    private static let clients: [JSONValue] = [
+        .object([
+            "id": .string("this"), "access": .string("account"), "label": .string("iPhone van Bas"),
+            "client": .string("ios"), "version": .string("0.94.0"), "os": .string("ios"), "osVersion": .string("27"),
+            "device": .string("phone"), "reachability": .string("lan"), "connectedAt": .number(now * 1000 - 600_000),
+            "current": .bool(true),
+        ]),
+        .object([
+            "id": .string("mac"), "access": .string("local"), "client": .string("desktop"),
+            "version": .string("0.94.0"),
+            "os": .string("macos"), "osVersion": .string("27"), "device": .string("desktop"),
+            "reachability": .string("loopback"), "connectedAt": .number(now * 1000 - 7_200_000),
+            "current": .bool(false),
+        ]),
+        .object([
+            "id": .string("station"), "access": .string("account"), "label": .string("Safari"),
+            "client": .string("station"), "version": .string("0.94.0"), "os": .string("macos"),
+            "reachability": .string("public"), "connectedAt": .number(now * 1000 - 1_800_000),
+            "current": .bool(false),
+        ]),
+    ]
+
+    private static let sessions: [JSONValue] = [
+        .object([
+            "id": .string("laptop"), "label": .string("Work laptop"), "origin": .string("statement"),
+            "createdAt": .number(now * 1000 - 30 * 86_400_000), "lastSeenAt": .number(now * 1000 - 3_600_000),
+            "current": .bool(false),
+        ])
+    ]
+
+    private static let storage: JSONValue = {
+        let projects: [(String, String, Double, Double)] = [
+            ("ruimte", "Ruimte", 124, 12.1), ("adecore", "ADE CORE", 38, 6.3), ("observatory", "Observatory", 9, 0.12),
+        ]
+        return .object([
+            "projects": .array(
+                projects.map { id, name, artifacts, size in
+                    .object([
+                        "projectId": .string(id), "projectName": .string(name), "artifacts": .number(artifacts),
+                        "versions": .number(artifacts * 3), "bytes": .number((size * gigabyte).rounded()),
+                    ])
+                }),
+            "total": .object([
+                "artifacts": .number(171), "versions": .number(513), "bytes": .number((18.52 * gigabyte).rounded()),
+            ]),
+            "disk": .object([
+                "free": .number((18.4 * gigabyte).rounded()), "size": .number((512 * gigabyte).rounded()),
+            ]),
+        ])
+    }()
+
+    private static let cleanup: JSONValue = .object([
+        "id": .string("builds"), "artifactId": .string("ios-build"), "title": .string("iOS build"),
+        "versions": .array(
+            (1...12).map { number in
+                .object([
+                    "versionId": .string("build-\(number)"), "number": .number(Double(number)),
+                    "createdAt": .number(((now - Double(40 + number) * 86_400) * 1000).rounded()),
+                    "bytes": .number((0.76 * gigabyte).rounded()),
+                ])
+            }),
+        "bytes": .number((9.1 * gigabyte).rounded()),
+    ])
 
     // MARK: - Usage, processes and Output
 
