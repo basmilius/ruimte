@@ -185,6 +185,55 @@ import RuimtePulsar
 
     // MARK: - A machine's devices, access and storage
 
+    /// What Ruimte answers for the views of other kinds: a browser on the dev server, the simulator iPhone 17 and the
+    /// release notes as a document, each a view of the project.
+    static func views(_ request: WireRequest, _ payload: JSONValue) -> JSONValue? {
+        switch request {
+        case .projectOpen where payload.text("projectId") == "ruimte":
+            guard let opened = DesignSample.macBook(request, payload) else { return nil }
+            let extra: [JSONValue] = [
+                .object([
+                    "id": .string("preview-view"), "kind": .string("browser"), "name": .string("Preview"),
+                    "url": .string("http://localhost:5173"),
+                ]),
+                .object([
+                    "id": .string("iphone-17-view"), "kind": .string("device"), "name": .string("iPhone 17"),
+                    "device": .object([
+                        "platform": .string("ios"), "kind": .string("simulator"), "name": .string("iPhone 17"),
+                        "runtime": .string("iOS 27"),
+                    ]),
+                ]),
+                .object([
+                    "id": .string("release-doc"), "kind": .string("file"), "name": .string("RELEASE.md"),
+                    "path": .string("docs/RELEASE.md"),
+                ]),
+            ]
+            let views = (opened["document"]?.list("views") ?? []) + extra.map(ProjectWire.view)
+            return opened.setting("document", opened["document"]?.setting("views", .array(views)))
+        case .deviceOpen:
+            return devices.first { $0.text("deviceId") == payload.text("deviceId") }?
+                .setting("streamId", .string("design-stream"))
+        case .deviceDetach:
+            return .object([:])
+        case .deviceDetail:
+            return .object([
+                "deviceId": .string(payload.text("deviceId")), "backendId": .string(payload.text("backendId")),
+                "platform": .string("ios"), "settings": .object(["appearance": .string("dark")]),
+            ])
+        case .fsRead where payload.text("path").hasSuffix("RELEASE.md"):
+            return .object([
+                "kind": .string("text"), "encoding": .string("utf-8"), "size": .number(512),
+                "mtime": .number(now * 1000), "language": .string("markdown"),
+                "text": .string(
+                    "# Releasing Ruimte\n\nA release runs to the end without asking. Name a version, tag with the "
+                        + "notes, and CI publishes.\n\n## Steps\n\n1. Check that main is green.\n2. Write the notes.\n"
+                        + "3. Tag with the notes on the tag.\n"),
+            ])
+        default:
+            return nil
+        }
+    }
+
     private static func device(
         _ id: String, _ name: String, platform: String, kind: String, runtime: String, booted: Bool
     ) -> JSONValue {
@@ -194,10 +243,13 @@ import RuimtePulsar
             "state": .string(booted ? "booted" : "shutdown"),
             "capabilities": .object([
                 "boot": .bool(kind == "simulator"), "shutdown": .bool(kind == "simulator"), "stream": .bool(true),
-                "input": .bool(true), "screenshot": .bool(true),
+                "input": .bool(true), "screenshot": .bool(true), "tools": .array(simulatorTools.map { .string($0) }),
             ]),
         ])
     }
+
+    /// What a simulator announces, the screenshot and clipboard of a newer machine included.
+    static let simulatorTools = WireVocabulary.iosSimulatorTools + ["capture", "clipboard"]
 
     private static let devices: [JSONValue] = [
         device("iphone-17", "iPhone 17", platform: "ios", kind: "simulator", runtime: "iOS 27", booted: true),

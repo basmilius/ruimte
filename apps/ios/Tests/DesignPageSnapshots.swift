@@ -291,6 +291,111 @@ import UIKit
         for (type, problem) in design.invalid { print("design-invalid \(type): \(problem)") }
     }
 
+    /// The views of other kinds as Ruimte opens them: a browser, a simulator with its tools and a document.
+    @Test(.enabled(if: folder != nil)) func otherViews() async throws {
+        let domain = "DesignPageSnapshots.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let design = DesignMachines(
+            order: ["MacBook Pro", "Mac mini"],
+            answers: [
+                "MacBook Pro": { request, payload in
+                    DesignPagesSample.views(request, payload) ?? DesignPagesSample.answer(request, payload)
+                        ?? DesignSample.macBook(request, payload)
+                },
+                "Mac mini": DesignSample.macMini,
+            ],
+            offline: [])
+        defer { design.shutdown() }
+        let projects = UnifiedProjects(defaults: defaults)
+        let router = PhoneRouter()
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.windowLevel = .alert + 1
+        window.overrideUserInterfaceStyle = .dark
+        window.rootViewController = UIHostingController(
+            rootView: PhoneHome(
+                runtime: design.runtime, projects: projects, now: NowModel(), router: router, showSettings: {},
+                addMachine: {}))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        projects.reconcile(runtime: design.runtime)
+        for _ in 0..<50 where !projects.open.contains(where: { $0.summary.projectId == "ruimte" }) {
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        router.tab = .projects
+        let ruimte = try #require(projects.open.first { $0.summary.projectId == "ruimte" })
+        let workspace = router.openProject(ruimte.workspace(design.runtime)).workspace
+        try await Task.sleep(for: .milliseconds(2500))
+        let machineID = ruimte.id.machineID
+        for (name, id) in [("W5", "preview-view"), ("W6-page", "iphone-17-view"), ("W7", "release-doc")] {
+            let item = try #require(workspace.item(id))
+            try await show(
+                Pushed { ProjectItemPage(workspace: workspace, item: item, showsProject: true) }, in: window,
+                name: name
+            ) {
+                guard name == "W6-page" else { return }
+                design.push(machineID, event: "device.frame", payload: Self.deviceFrame())
+            }
+        }
+        // The simulator again, with its tools over it as the menu opens them.
+        let device = try #require(
+            try? JSONValue.object([
+                "deviceId": .string("iphone-17"), "backendId": .string("simctl"), "platform": .string("ios"),
+                "kind": .string("simulator"), "name": .string("iPhone 17"), "runtime": .string("iOS 27"),
+                "state": .string("booted"),
+                "capabilities": .object([
+                    "boot": .bool(true), "shutdown": .bool(true), "stream": .bool(true), "input": .bool(true),
+                    "screenshot": .bool(true), "tools": .array(DesignPagesSample.simulatorTools.map { .string($0) }),
+                ]),
+            ]).decoded(as: DeviceInfo.self))
+        let item = try #require(workspace.item("iphone-17-view"))
+        let host = UIHostingController(
+            rootView: Pushed { ProjectItemPage(workspace: workspace, item: item, showsProject: true) }
+                .environment(\.colorScheme, .dark))
+        host.overrideUserInterfaceStyle = .dark
+        host.modalPresentationStyle = .fullScreen
+        window.rootViewController?.present(host, animated: false)
+        try await Task.sleep(for: .milliseconds(1500))
+        design.push(machineID, event: "device.frame", payload: Self.deviceFrame())
+        let tools = UIHostingController(
+            rootView: DeviceToolsSheet(
+                client: workspace.client, device: device,
+                page: DeviceViewTools(rotate: {}, shutDown: {}, erase: {})
+            )
+            .environment(\.colorScheme, .dark))
+        tools.sheetPresentationController?.detents = [.medium()]
+        host.present(tools, animated: false)
+        try await Task.sleep(for: .milliseconds(2000))
+        try save(window, name: "W6")
+        tools.dismiss(animated: false)
+        try await Task.sleep(for: .milliseconds(500))
+        host.dismiss(animated: false)
+        print("design-unanswered \(design.unanswered.sorted())")
+        for (type, problem) in design.invalid { print("design-invalid \(type): \(problem)") }
+    }
+
+    /// A frame of the simulator's screen as the machine sends it: a JPEG of a home screen, in the frame event's fields.
+    private static func deviceFrame() -> JSONValue {
+        let size = CGSize(width: 393, height: 852)
+        let image = UIGraphicsImageRenderer(size: size).image { context in
+            UIColor(red: 0.16, green: 0.2, blue: 0.32, alpha: 1).setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            let colors: [UIColor] = [.systemBlue, .systemGreen, .systemOrange, .systemPink, .systemTeal, .systemIndigo]
+            for index in 0..<16 {
+                colors[index % colors.count].setFill()
+                let frame = CGRect(
+                    x: 30 + CGFloat(index % 4) * 88, y: 120 + CGFloat(index / 4) * 104, width: 64, height: 64)
+                UIBezierPath(roundedRect: frame, cornerRadius: 15).fill()
+            }
+        }
+        return .object([
+            "deviceId": .string("iphone-17"), "backendId": .string("simctl"), "platform": .string("ios"),
+            "sequence": .number(1), "width": .number(393), "height": .number(852), "format": .string("jpeg"),
+            "data": .string(image.jpegData(compressionQuality: 0.8)?.base64EncodedString() ?? ""),
+        ])
+    }
+
     private func show(
         _ page: some View, in window: UIWindow, name: String, sheet: Bool = false, then act: () -> Void = {}
     ) async throws {

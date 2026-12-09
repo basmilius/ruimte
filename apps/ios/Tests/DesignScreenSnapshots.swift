@@ -284,8 +284,48 @@ import UIKit
         try await Task.sleep(for: .milliseconds(2000))
         try save(window, name: "C6")
         subagents.dismiss(animated: false)
+        try await Task.sleep(for: .milliseconds(500))
+        try await canvasStates(workspace: workspace, in: window)
         print("design-unanswered \(design.unanswered.sorted())")
         for (type, problem) in design.invalid { print("design-invalid \(type): \(problem)") }
+    }
+
+    /// The canvas Main in the states a gesture puts it in: a node selected, two selected while selecting more, a line
+    /// on its way, adding, a node opened over it and the canvas as a list.
+    private func canvasStates(workspace: MobileWorkspace, in window: UIWindow) async throws {
+        let main = try #require(workspace.item("main"))
+        let states: [(String, CanvasPreset)] = [
+            ("V2", CanvasPreset(selection: ["composer-queue"])),
+            ("V3", CanvasPreset(selection: ["composer-queue", "ideas"], selectingMore: true)),
+            ("V4", CanvasPreset(line: CanvasLinePreset(from: "composer-queue", to: "release-check"))),
+            ("V5", CanvasPreset()),
+            ("V6", CanvasPreset(opened: "composer-queue")),
+            ("V7", CanvasPreset(listed: true)),
+        ]
+        for (name, preset) in states {
+            let host = UIHostingController(
+                rootView: Pushed {
+                    ProjectItemPage(workspace: workspace, item: main, showsProject: true, canvasPreset: preset)
+                }
+                .environment(\.colorScheme, .dark))
+            host.overrideUserInterfaceStyle = .dark
+            host.modalPresentationStyle = .fullScreen
+            window.rootViewController?.present(host, animated: false)
+            try await Task.sleep(for: .milliseconds(2500))
+            if name == "V5" {
+                let sheet = UIHostingController(
+                    rootView: CanvasAddSheet(workspace: workspace, viewID: "main", center: nil) { _ in }
+                        .environment(\.colorScheme, .dark))
+                sheet.sheetPresentationController?.detents = [.medium()]
+                host.present(sheet, animated: false)
+                try await Task.sleep(for: .milliseconds(1500))
+            }
+            try save(window, name: name)
+            host.presentedViewController?.dismiss(animated: false)
+            try await Task.sleep(for: .milliseconds(500))
+            host.dismiss(animated: false)
+            try await Task.sleep(for: .milliseconds(1000))
+        }
     }
 
     private func save(_ window: UIWindow, name: String) throws {

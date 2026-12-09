@@ -126,19 +126,64 @@ import RuimtePulsar
             ("main", "canvas", "Main"), ("terminals", "subheader", "Terminals"), ("dev", "terminal", "dev"),
             ("ios-build", "terminal", "ios build"),
         ]
-        let notes: [JSONValue] = (1...6).map { .object(["id": .string("node-\($0)"), "kind": .string("note")]) }
         return rows.map { row in
             var fields: [String: JSONValue] = [
                 "id": .string(row.id), "kind": .string(row.kind), "name": .string(row.name),
             ]
-            if row.kind == "canvas" { fields["nodes"] = .array(notes) }
+            if row.kind == "canvas" {
+                fields["nodes"] = .array(mainNodes)
+                fields["edges"] = .array(mainEdges)
+            }
             if row.kind == "chat" { fields["node"] = .object(["provider": .string("claude")]) }
             return ProjectWire.view(.object(fields))
         }
     }()
 
-    /// The shell of dev still runs; the one of ios build ended.
-    private static let ruimteSessions: [JSONValue] = [("dev", false), ("ios-build", true)].map { id, exited in
+    /// The canvas Main as the design draws it: Release notes and release-check in the group Release, the queue chat
+    /// beside them reading Ideas and working on Preview. The two chats are the project's own, so they answer with
+    /// their threads and states.
+    private static let mainNodes: [JSONValue] = {
+        let rows: [(id: String, kind: String, title: String, frame: [Double], extra: [String: JSONValue])] = [
+            (
+                "release", "group", "Release", [0, 0, 300, 470],
+                [
+                    "memberIds": .array([.string("release-notes"), .string("release-check")]),
+                    "membersListed": .bool(true),
+                ]
+            ),
+            ("release-notes", "chat", "Release notes", [20, 56, 260, 180], ["provider": .string("claude")]),
+            ("release-check", "terminal", "release-check", [20, 260, 260, 190], ["command": .string("bun run check")]),
+            ("composer-queue", "chat", "iOS composer queue", [340, 90, 240, 280], ["provider": .string("claude")]),
+            (
+                "ideas", "note", "Ideas", [352, 450, 216, 150],
+                ["body": .string("Queue pill stays with an empty draft. Count inside.")]
+            ),
+            ("preview", "browser", "Preview", [24, 540, 280, 230], ["url": .string("http://localhost:5173")]),
+        ]
+        return rows.map { row in
+            var fields = row.extra
+            fields["id"] = .string(row.id)
+            fields["kind"] = .string(row.kind)
+            fields["title"] = .string(row.title)
+            for (key, value) in zip(["x", "y", "w", "h"], row.frame) { fields[key] = .number(value) }
+            return .object(fields)
+        }
+    }()
+
+    private static let mainEdges: [JSONValue] = [
+        .object([
+            "id": .string("ideas-composer"), "from": .string("ideas"), "to": .string("composer-queue"),
+            "label": .string("context"),
+        ]),
+        .object([
+            "id": .string("composer-preview"), "from": .string("composer-queue"), "to": .string("preview"),
+            "role": .string("target"),
+        ]),
+    ]
+
+    /// The shells of dev and of release-check on Main still run; the one of ios build ended.
+    private static let ruimteSessions: [JSONValue] = [("dev", false), ("ios-build", true), ("release-check", false)].map {
+        id, exited in
         .object([
             "sessionId": .string(id), "cwd": .string(ruimteFolder), "pid": .number(100), "cols": .number(80),
             "rows": .number(24), "createdAt": .number(now - 90 * minute), "attached": .number(1),
