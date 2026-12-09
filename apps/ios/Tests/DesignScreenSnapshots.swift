@@ -108,7 +108,8 @@ import UIKit
             try save(window, name: name)
         }
         // What the queue chat opens over itself: its queue, plan, sub-agents, a fork and its messages.
-        let chat = ChatModel(client: workspace.client, chatID: "composer-queue", machineID: workspace.session.machine.id)
+        let chat = ChatModel(
+            client: workspace.client, chatID: "composer-queue", machineID: workspace.session.machine.id)
         chat.start()
         defer { chat.stop() }
         try await Task.sleep(for: .milliseconds(1500))
@@ -133,7 +134,8 @@ import UIKit
                 "C7",
                 AnyView(
                     ChatForkSheet(
-                        model: chat, turnID: "turn-1", originalTitle: "iOS composer queue", origin: nil, forked: { _ in }
+                        model: chat, turnID: "turn-1", originalTitle: "iOS composer queue", origin: nil,
+                        forked: { _ in }
                     ))
             ),
             (
