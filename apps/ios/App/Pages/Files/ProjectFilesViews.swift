@@ -146,6 +146,141 @@ struct FileMentionMenu<Label: View>: View {
     }
 }
 
+/// A file the filter found: its name with what was typed lit, the folder it is in under it, and its git letter.
+struct FileMatchRow: View {
+    let path: String
+    let query: String
+    var mark: String?
+    @ScaledMetric(relativeTo: .callout) private var height = PageMetrics.row
+
+    var body: some View {
+        HStack(spacing: MobileSpacing.medium) {
+            FileIcon(path: path, size: 16).frame(width: PageMetrics.glyph)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Self.lit((path as NSString).lastPathComponent, query: query)).font(.callout).lineLimit(1)
+                Text(verbatim: (path as NSString).deletingLastPathComponent).font(.footnote)
+                    .foregroundStyle(MobileStyle.muted).lineLimit(1).truncationMode(.head)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+            if let mark {
+                Text(verbatim: mark).font(.footnote.monospaced().weight(.semibold)).foregroundStyle(
+                    gitStatusColor(mark))
+            }
+        }
+        .padding(.horizontal, PageMetrics.margin)
+        .frame(minHeight: height)
+        .contentShape(Rectangle())
+    }
+
+    /// The name with the first stretch that matches what was typed on an amber ground; a fuzzy match lights nothing.
+    static func lit(_ name: String, query: String) -> AttributedString {
+        var text = AttributedString(name)
+        let needle = query.trimmingCharacters(in: .whitespaces)
+        if !needle.isEmpty, let range = text.range(of: needle, options: .caseInsensitive) {
+            text[range].backgroundColor = MobileStyle.statusNeedsYou.opacity(0.3)
+        }
+        return text
+    }
+}
+
+/// What the machine's search by name found under a folder, relative to it, best match first.
+struct FilesFound: Equatable {
+    let paths: [String]
+    let truncated: Bool
+}
+
+/// A name a person types for a file or folder: a new name for one, or a new one in a folder.
+enum FilesNaming: Identifiable, Equatable {
+    case rename(String)
+    case newFile(in: String)
+    case newFolder(in: String)
+
+    var id: String {
+        switch self {
+        case .rename(let path): "rename\u{0}\(path)"
+        case .newFile(let folder): "file\u{0}\(folder)"
+        case .newFolder(let folder): "folder\u{0}\(folder)"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .rename(let path): String(localized: "Rename \((path as NSString).lastPathComponent)")
+        case .newFile: String(localized: "New file")
+        case .newFolder: String(localized: "New folder")
+        }
+    }
+
+    var initial: String {
+        if case .rename(let path) = self { return (path as NSString).lastPathComponent }
+        return ""
+    }
+}
+
+/// The prompt behind Rename, New file and New folder, which goes to the machine once a person confirms a name.
+struct FileNamingPrompt: ViewModifier {
+    let client: any MachineRequesting
+    @Binding var naming: FilesNaming?
+    var projectID: String?
+    let onDone: () -> Void
+    @State private var name = ""
+    @State private var problem: String?
+
+    func body(content: Content) -> some View {
+        content
+            .alert(naming?.title ?? "", isPresented: $naming.isPresent(), presenting: naming) { pending in
+                TextField(String(localized: "Name"), text: $name)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Button(String(localized: "Cancel"), role: .cancel) {}
+                Button(
+                    {
+                        if case .rename = pending { return String(localized: "Rename") }
+                        return String(localized: "Create")
+                    }()
+                ) {
+                    Task { await apply(pending) }
+                }
+            }
+            .onChange(of: naming) { _, pending in name = pending?.initial ?? "" }
+            .alert(String(localized: "Could not do that"), isPresented: $problem.isPresent()) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(problem ?? "")
+            }
+    }
+
+    private func apply(_ pending: FilesNaming) async {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty, !trimmed.contains("/") else { return }
+        var payload: [String: JSONValue] = [:]
+        if let projectID { payload["projectId"] = .string(projectID) }
+        let type: WireRequest
+        switch pending {
+        case .rename(let path):
+            type = .fsRename
+            payload["path"] = .string(path)
+            payload["to"] = .string(
+                ((path as NSString).deletingLastPathComponent as NSString).appendingPathComponent(trimmed))
+        case .newFile(let folder):
+            type = .fsCreate
+            payload["path"] = .string((folder as NSString).appendingPathComponent(trimmed))
+            payload["kind"] = .string("file")
+        case .newFolder(let folder):
+            type = .fsCreate
+            payload["path"] = .string((folder as NSString).appendingPathComponent(trimmed))
+            payload["kind"] = .string("directory")
+        }
+        do {
+            _ = try await client.request(type, payload: .object(payload))
+            onDone()
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+}
+
 struct FileDeleteConfirmation: ViewModifier {
     let client: any MachineRequesting
     @Binding var path: String?

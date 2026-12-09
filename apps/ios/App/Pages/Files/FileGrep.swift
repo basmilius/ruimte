@@ -106,85 +106,56 @@ struct FileGrepPage: View {
     var project: FilesProject?
     @State private var model: FileGrepModel
     @State private var opened: FileGrepTarget?
+    @State private var folded: Set<String> = []
 
-    init(client: any MachineRequesting, cwd: String, project: FilesProject?) {
+    init(client: any MachineRequesting, cwd: String, project: FilesProject?, query: String = "") {
         self.client = client
         self.project = project
-        _model = State(initialValue: FileGrepModel(cwd: cwd))
+        let model = FileGrepModel(cwd: cwd)
+        model.query = query
+        _model = State(initialValue: model)
     }
 
     var body: some View {
-        MobileList {
+        PageList {
+            field
             if model.searching {
                 HStack(spacing: 10) {
                     Spinner(size: 14, label: String(localized: "Searching")).foregroundStyle(MobileStyle.statusRunning)
-                    Text("Searching").font(.caption).foregroundStyle(MobileStyle.muted)
+                    Text("Searching").font(.footnote).foregroundStyle(MobileStyle.muted)
                 }
+                .padding(.horizontal, PageMetrics.margin)
+                .pageListLoose()
             }
             if let problem = model.problem {
-                Label(problem, lucideIcon: "triangle-alert").foregroundStyle(MobileStyle.statusError)
+                PageNote(text: problem)
             }
             if let answered = model.answered, model.groups.isEmpty, model.problem == nil, !model.searching {
                 ContentUnavailableView(String(localized: "Nothing matches \(answered)"), lucideIcon: "file-search")
+                    .pageListLoose()
             } else if model.answered == nil && !model.searching {
                 ContentUnavailableView(
                     String(localized: "Find in files"), lucideIcon: "file-search",
                     description: Text(
-                        "Searches the text of every file under \((model.cwd as NSString).lastPathComponent)."))
+                        "Searches the text of every file under \((model.cwd as NSString).lastPathComponent).")
+                )
+                .pageListLoose()
             }
             if !model.groups.isEmpty {
-                Text(summary).font(.caption).foregroundStyle(MobileStyle.muted)
+                PageSection(summary)
             }
             ForEach(model.groups) { group in
-                Section {
+                groupRow(group)
+                if !folded.contains(group.path) {
                     ForEach(group.hits) { hit in
-                        Button {
-                            let target = FileGrepTarget(path: absolute(group.path), line: hit.line)
-                            if let openFile = project?.openFile {
-                                openFile(target.path, target.line)
-                            } else {
-                                opened = target
-                            }
-                        } label: {
-                            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                                Text("\(hit.line)").font(.caption.monospacedDigit()).foregroundStyle(MobileStyle.faint)
-                                    .frame(minWidth: 32, alignment: .trailing)
-                                Text(highlighted(hit)).font(.system(.caption, design: .monospaced)).lineLimit(2)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .padding(.vertical, 6)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
+                        hitRow(hit, in: group)
                     }
-                } header: {
-                    HStack(spacing: 8) {
-                        FileIcon(path: group.path, size: 14)
-                        Text((group.path as NSString).lastPathComponent).foregroundStyle(MobileStyle.text)
-                        Text((group.path as NSString).deletingLastPathComponent).lineLimit(1).truncationMode(.head)
-                        Spacer(minLength: 4)
-                        Text("\(group.hits.count)").monospacedDigit()
-                    }
-                    .font(.footnote).foregroundStyle(MobileStyle.muted).textCase(nil)
                 }
             }
         }
-        .searchable(text: $model.query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Find in files")
-        .autocorrectionDisabled()
-        .textInputAutocapitalization(.never)
         .navigationTitle("Find in files")
+        .modifier(PhoneSubtitle(text: project?.workspace.title))
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Toggle("Match case", isOn: $model.caseSensitive)
-                    Toggle("Whole word", isOn: $model.wholeWord)
-                    Toggle("Regular expression", isOn: $model.regex)
-                } label: {
-                    Label(String(localized: "Search options"), lucideIcon: "sliders-horizontal")
-                }
-            }
-        }
         .navigationDestination(item: $opened) { target in
             FileContentPage(client: client, path: target.path, initialLine: target.line, project: project)
         }
@@ -192,6 +163,93 @@ struct FileGrepPage: View {
             do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
             await model.search(client: client)
         }
+    }
+
+    /// The query with its switches inside it, as the design's field: match case, whole word and regular expression.
+    private var field: some View {
+        HStack(spacing: MobileSpacing.small) {
+            LucideIcon(name: "search", size: 16).foregroundStyle(MobileStyle.muted)
+            TextField(String(localized: "Find in files"), text: $model.query)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .submitLabel(.search)
+            option("Aa", label: String(localized: "Match case"), isOn: $model.caseSensitive)
+            option("ab", label: String(localized: "Whole word"), isOn: $model.wholeWord)
+            option(".*", label: String(localized: "Regular expression"), isOn: $model.regex)
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, MobileSpacing.small)
+        .frame(minHeight: 44)
+        .background(MobileStyle.fill, in: .capsule)
+        .padding(.horizontal, MobileSpacing.large)
+        .padding(.vertical, MobileSpacing.xSmall)
+        .pageListLoose()
+    }
+
+    private func option(_ glyph: String, label: String, isOn: Binding<Bool>) -> some View {
+        Button {
+            isOn.wrappedValue.toggle()
+        } label: {
+            Text(verbatim: glyph)
+                .font(.caption.monospaced().weight(.semibold))
+                .foregroundStyle(isOn.wrappedValue ? MobileStyle.surface : MobileStyle.muted)
+                .padding(.horizontal, 7)
+                .frame(minHeight: 24)
+                .background(
+                    isOn.wrappedValue ? MobileStyle.text : MobileStyle.fill, in: RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(isOn.wrappedValue ? .isSelected : [])
+    }
+
+    /// A file of the results, which folds its lines away.
+    private func groupRow(_ group: FileGrepGroup) -> some View {
+        let isFolded = folded.contains(group.path)
+        return Button {
+            if isFolded { folded.remove(group.path) } else { folded.insert(group.path) }
+        } label: {
+            PageRow(title: (group.path as NSString).lastPathComponent) {
+                HStack(spacing: MobileSpacing.small) {
+                    LucideIcon(name: isFolded ? "chevron-right" : "chevron-down", size: 14)
+                        .foregroundStyle(MobileStyle.faint)
+                    FileIcon(path: group.path, size: 16)
+                }
+            } trailing: {
+                Text(group.hits.count, format: .number).font(.footnote).foregroundStyle(MobileStyle.faint)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(Text((group.path as NSString).deletingLastPathComponent))
+        .contextMenu {
+            Button(String(localized: "Copy path"), lucideIcon: "copy") {
+                UIPasteboard.general.string = absolute(group.path)
+            }
+        }
+    }
+
+    private func hitRow(_ hit: FileGrepHit, in group: FileGrepGroup) -> some View {
+        Button {
+            let target = FileGrepTarget(path: absolute(group.path), line: hit.line)
+            if let openFile = project?.openFile {
+                openFile(target.path, target.line)
+            } else {
+                opened = target
+            }
+        } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text("\(hit.line)").font(.footnote.monospacedDigit()).foregroundStyle(MobileStyle.faint)
+                    .frame(minWidth: 32, alignment: .trailing)
+                Text(highlighted(hit)).font(.system(.footnote, design: .monospaced)).lineLimit(1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.leading, PageMetrics.margin + 16)
+            .padding(.trailing, PageMetrics.margin)
+            .frame(minHeight: 36)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .listRowSeparator(.hidden)
     }
 
     private var summary: String {
@@ -208,10 +266,10 @@ struct FileGrepPage: View {
 
     private func highlighted(_ hit: FileGrepHit) -> AttributedString {
         let parts = hit.parts
-        var result = AttributedString(parts.before)
+        // The indent says nothing in a list of lines from different depths.
+        var result = AttributedString(String(parts.before.drop(while: \.isWhitespace)))
         var match = AttributedString(parts.match)
-        match.foregroundColor = MobileStyle.accent
-        match.inlinePresentationIntent = .stronglyEmphasized
+        match.backgroundColor = MobileStyle.statusNeedsYou.opacity(0.3)
         result += match
         result += AttributedString(parts.after)
         return result
