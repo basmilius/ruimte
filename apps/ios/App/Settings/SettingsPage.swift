@@ -11,7 +11,7 @@ struct MobileSettings: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage(Settings.appearance) private var appearance
     @AppStorage(Settings.terminalFontSize) private var fontSize
-    @AppStorage(Settings.showHiddenFiles) private var hiddenFiles
+    @AppStorage(Settings.diffLayout) private var diffLayout
     @AppStorage(Settings.chatStreaming) private var streaming
     @AppStorage(UiMapSetting.key) private var mapTiles = true
     @AppStorage(ChatToolCallsSetting.key) private var hidesToolCalls = false
@@ -31,44 +31,8 @@ struct MobileSettings: View {
                 }
                 .accessibilityIdentifier("settings.account")
             }
-            MobileSection("Appearance") {
-                Picker("Theme", selection: $appearance) {
-                    Text("System").tag("system")
-                    Text("Light").tag("light")
-                    Text("Dark").tag("dark")
-                }
-                .pickerStyle(.menu)
-                Stepper(value: $fontSize, in: 10...26) {
-                    LabeledContent("Terminal font size", value: "\(Int(fontSize))").monospacedDigit()
-                }
-            }
-            MobileSection("Agents") {
-                Picker("Show replies", selection: $streaming) {
-                    ForEach(ChatStreamingMode.allCases, id: \.self) { mode in
-                        Text(mode.label).tag(mode)
-                    }
-                }
-                .pickerStyle(.menu)
-                .accessibilityIdentifier("settings.showReplies")
-                // The setting hides; the row asks whether to show, so on means more, as on the desktop.
-                Toggle(isOn: Binding(get: { !hidesToolCalls }, set: { hidesToolCalls = !$0 })) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Show what an agent reads and runs")
-                        Text("The files an agent read and the commands it ran.")
-                            .font(.caption).foregroundStyle(MobileStyle.muted)
-                    }
-                }
-                .accessibilityIdentifier("settings.showToolCalls")
-                Toggle(isOn: $mapTiles) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Map tiles")
-                        Text(
-                            "Draws maps in chats with Apple Maps, which sees the area you look at. Off, maps show only their places."
-                        )
-                        .font(.caption).foregroundStyle(MobileStyle.muted)
-                    }
-                }
-                .accessibilityIdentifier("settings.mapTiles")
+            // In the design's order: what reaches a person, then the app itself, then the agents per machine.
+            MobileSection("Notifications") {
                 NavigationLink {
                     NotificationsSettingsPage(coordinator: runtime.notifications, projects: projects)
                 } label: {
@@ -78,12 +42,6 @@ struct MobileSettings: View {
                         Label(String(localized: "Notifications and sounds"), lucideIcon: "bell")
                     }
                 }
-                NavigationLink {
-                    FilesAndGitSettingsPage()
-                } label: {
-                    Label(String(localized: "Files and Git"), lucideIcon: "git-compare")
-                }
-                .accessibilityIdentifier("settings.filesAndGit")
                 if runtime.voice.declaresMicrophone {
                     NavigationLink {
                         VoiceSettingsPage(runtime: runtime)
@@ -92,6 +50,71 @@ struct MobileSettings: View {
                     }
                     .accessibilityIdentifier("settings.voice")
                 }
+            }
+            MobileSection("App") {
+                Picker(selection: $appearance) {
+                    Text("System").tag("system")
+                    Text("Light").tag("light")
+                    Text("Dark").tag("dark")
+                } label: {
+                    Label(String(localized: "Appearance"), lucideIcon: "sun")
+                }
+                .pickerStyle(.menu)
+                NavigationLink {
+                    FilesAndGitSettingsPage()
+                } label: {
+                    LabeledContent {
+                        Text(diffLayout == "split" ? "Split" : "Stacked")
+                    } label: {
+                        Label(String(localized: "Files and Git"), lucideIcon: "git-compare")
+                    }
+                }
+                .accessibilityIdentifier("settings.filesAndGit")
+                Toggle(isOn: $mapTiles) {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Map tiles")
+                            Text(
+                                "Draws maps in chats with Apple Maps, which sees the area you look at. Off, maps show only their places."
+                            )
+                            .font(.caption).foregroundStyle(MobileStyle.muted)
+                        }
+                    } icon: {
+                        Image(lucide: "map")
+                    }
+                }
+                .accessibilityIdentifier("settings.mapTiles")
+                // The setting hides; the row asks whether to show, so on means more, as on the desktop.
+                Toggle(isOn: Binding(get: { !hidesToolCalls }, set: { hidesToolCalls = !$0 })) {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Show what an agent reads and runs")
+                            Text("The files an agent read and the commands it ran.")
+                                .font(.caption).foregroundStyle(MobileStyle.muted)
+                        }
+                    } icon: {
+                        Image(lucide: "eye")
+                    }
+                }
+                .accessibilityIdentifier("settings.showToolCalls")
+                Picker(selection: $streaming) {
+                    ForEach(ChatStreamingMode.allCases, id: \.self) { mode in
+                        Text(mode.label).tag(mode)
+                    }
+                } label: {
+                    Label(String(localized: "Show replies"), lucideIcon: "text-cursor")
+                }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("settings.showReplies")
+                Stepper(value: $fontSize, in: 10...26) {
+                    HStack(spacing: MobileSpacing.small) {
+                        Label(String(localized: "Terminal font size"), lucideIcon: "square-terminal").lineLimit(1)
+                        Spacer(minLength: 0)
+                        Text("\(Int(fontSize))").monospacedDigit().foregroundStyle(MobileStyle.muted)
+                    }
+                }
+            }
+            MobileSection("Agents") {
                 ForEach(runtime.machines, id: \.id) { machine in
                     NavigationLink {
                         MachineAgentsPage(session: runtime.session(for: machine))
@@ -101,9 +124,6 @@ struct MobileSettings: View {
                             lucideIcon: machine.icon?.value ?? "server")
                     }
                 }
-            }
-            MobileSection("Files and Git") {
-                Toggle("Show hidden files", isOn: $hiddenFiles)
             }
             Section {
                 NavigationLink {
