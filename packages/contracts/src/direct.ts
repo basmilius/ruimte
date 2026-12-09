@@ -187,7 +187,8 @@ export function splitBinaryFrame(data: Uint8Array, pieceBytes: number = DIRECT_B
  * never joins a binary frame; inflated, it is read as the text frame it was. On a channel whose
  * proof chose `DIRECT_COMPRESSION`, the daemon deflates outbound frames from after its verdict.
  * On `DIRECT_STREAM_COMPRESSION`, both sides also accept inbound deflated pieces and streaming
- * `Z_SYNC_FLUSH` frames (`0x05`/`0x06`) that share a 32 KiB sliding window across frames.
+ * `Z_SYNC_FLUSH` frames (`0x05`/`0x06`) that share a 32 KiB sliding window across frames. Which
+ * frames share one is the sender's choice; a daemon keeps a window to one terminal or one chat.
  */
 export const DIRECT_COMPRESSION = 'deflate-raw';
 export const DIRECT_STREAM_COMPRESSION = 'deflate-raw-stream';
@@ -218,86 +219,123 @@ export function splitStreamFrame(data: Uint8Array, pieceBytes: number = DIRECT_B
 
 // Every `Z_SYNC_FLUSH` block ends with this 4-byte empty stored-block trailer (RFC 7692 §7.2.1).
 const SYNC_FLUSH_TAIL = new Uint8Array([0x00, 0x00, 0xff, 0xff]);
-const MAX_STREAM_RAW_BYTES = 0x7fff_ffff;
 
 /*
- * Packs one `Z_SYNC_FLUSH`-terminated deflate chunk with its uncompressed UTF-8 byte length as an
- * unsigned LEB128 varint and strips the trailing `00 00 ff ff` sync-flush marker.
+ * The most the text frames of one stream frame inflate to. The shared window is 32 KiB, so a larger
+ * frame gains nothing from it and goes deflated on its own; a reader refuses one that declares more
+ * before it inflates a byte, so no stream frame makes it hold more than this.
  */
-export function encodeStreamPayload(flushed: Uint8Array, rawBytes: number): Uint8Array<ArrayBuffer> {
-    if (!Number.isInteger(rawBytes) || rawBytes < 0 || rawBytes > MAX_STREAM_RAW_BYTES) {
-        throw new RangeError(`Stream raw byte length out of range: ${rawBytes}`);
+export const DIRECT_STREAM_MAX_BYTES = 64 * 1024;
+
+// A stream frame on the wire: its lengths take at most a byte per byte of text, and deflate at worst a few bytes more than the text.
+export const DIRECT_STREAM_PAYLOAD_MAX_BYTES = 3 * DIRECT_STREAM_MAX_BYTES;
+
+// Above this a frame goes as text: a reader inflates no deflated frame further, so what it holds for one stays what a text frame may be.
+export const DIRECT_DEFLATE_MAX_BYTES = 16 * 1024 * 1024;
+
+// A length up to `DIRECT_STREAM_MAX_BYTES` fits three bytes of seven bits.
+const VARINT_MAX_BYTES = 3;
+
+function pushVarint(out: number[], value: number): void {
+    let rest = value;
+
+    do {
+        const byte = rest & 0x7f;
+        rest >>>= 7;
+        out.push(rest === 0 ? byte : byte | 0x80);
+    } while (rest !== 0);
+}
+
+function readVarint(payload: Uint8Array, cursor: { offset: number }): number | null {
+    let value = 0;
+
+    for (let i = 0; i < VARINT_MAX_BYTES && cursor.offset < payload.byteLength; i++) {
+        const byte = payload[cursor.offset]!;
+        cursor.offset += 1;
+        value += (byte & 0x7f) * 2 ** (7 * i);
+
+        if ((byte & 0x80) === 0) {
+            return value;
+        }
     }
 
-    if (
-        flushed.byteLength < SYNC_FLUSH_TAIL.byteLength ||
-        flushed[flushed.byteLength - 4] !== 0x00 ||
-        flushed[flushed.byteLength - 3] !== 0x00 ||
-        flushed[flushed.byteLength - 2] !== 0xff ||
-        flushed[flushed.byteLength - 1] !== 0xff
-    ) {
+    return null;
+}
+
+/*
+ * A stream frame carries one or more text frames deflated in one `Z_SYNC_FLUSH` chunk, so a burst costs
+ * one pass through the compressor: their count, the UTF-8 byte length of each (unsigned LEB128), then
+ * the chunk without its trailing `00 00 ff ff`.
+ */
+export function encodeStreamPayload(flushed: Uint8Array, frameBytes: readonly number[]): Uint8Array<ArrayBuffer> {
+    const rawBytes = frameBytes.reduce((sum, bytes) => sum + bytes, 0);
+
+    if (frameBytes.length === 0 || frameBytes.some((bytes) => !Number.isInteger(bytes) || bytes < 1) || rawBytes > DIRECT_STREAM_MAX_BYTES) {
+        throw new RangeError(`Stream frame lengths out of range: ${frameBytes.length} frames, ${rawBytes} bytes`);
+    }
+
+    const tail = flushed.byteLength - SYNC_FLUSH_TAIL.byteLength;
+
+    if (tail < 0 || SYNC_FLUSH_TAIL.some((byte, i) => flushed[tail + i] !== byte)) {
         throw new Error('Expected a Z_SYNC_FLUSH-terminated deflate chunk');
     }
 
-    const body = flushed.subarray(0, flushed.byteLength - SYNC_FLUSH_TAIL.byteLength);
     const header: number[] = [];
-    let value = rawBytes;
+    pushVarint(header, frameBytes.length);
 
-    do {
-        let byte = value & 0x7f;
-        value >>>= 7;
+    for (const bytes of frameBytes) {
+        pushVarint(header, bytes);
+    }
 
-        if (value !== 0) {
-            byte |= 0x80;
-        }
-
-        header.push(byte);
-    } while (value !== 0);
-
-    const out = new Uint8Array(header.length + body.byteLength);
+    const out = new Uint8Array(header.length + tail);
     out.set(header, 0);
-    out.set(body, header.length);
+    out.set(flushed.subarray(0, tail), header.length);
 
     return out;
 }
 
 /*
- * Unpacks a stream frame payload into its declared uncompressed byte length and the raw deflate
- * bytes with the `00 00 ff ff` sync-flush trailer restored; null when the header is malformed.
+ * Reads a stream frame back into the length of each text frame, their sum and the deflate chunk with
+ * its `00 00 ff ff` restored; null for a malformed one or one that declares more than `DIRECT_STREAM_MAX_BYTES`.
  */
-export function decodeStreamPayload(payload: Uint8Array): { rawBytes: number; deflated: Uint8Array<ArrayBuffer> } | null {
+export function decodeStreamPayload(payload: Uint8Array): { frameBytes: number[]; rawBytes: number; deflated: Uint8Array<ArrayBuffer> } | null {
+    const cursor = { offset: 0 };
+    const count = readVarint(payload, cursor);
+
+    if (count === null || count === 0) {
+        return null;
+    }
+
+    const frameBytes: number[] = [];
     let rawBytes = 0;
-    let shift = 0;
-    let offset = 0;
 
-    while (offset < payload.byteLength && offset < 5) {
-        const byte = payload[offset]!;
-        offset += 1;
+    for (let i = 0; i < count; i++) {
+        const bytes = readVarint(payload, cursor);
 
-        if (offset === 5 && (byte & 0xf8) !== 0) {
+        if (bytes === null || bytes === 0) {
             return null;
         }
 
-        rawBytes += (byte & 0x7f) * 2 ** shift;
+        rawBytes += bytes;
 
-        if ((byte & 0x80) === 0) {
-            const body = payload.subarray(offset);
-
-            if (rawBytes > MAX_STREAM_RAW_BYTES || body.byteLength === 0) {
-                return null;
-            }
-
-            const deflated = new Uint8Array(body.byteLength + SYNC_FLUSH_TAIL.byteLength);
-            deflated.set(body, 0);
-            deflated.set(SYNC_FLUSH_TAIL, body.byteLength);
-
-            return { rawBytes, deflated };
+        if (rawBytes > DIRECT_STREAM_MAX_BYTES) {
+            return null;
         }
 
-        shift += 7;
+        frameBytes.push(bytes);
     }
 
-    return null;
+    const body = payload.subarray(cursor.offset);
+
+    if (body.byteLength === 0) {
+        return null;
+    }
+
+    const deflated = new Uint8Array(body.byteLength + SYNC_FLUSH_TAIL.byteLength);
+    deflated.set(body, 0);
+    deflated.set(SYNC_FLUSH_TAIL, body.byteLength);
+
+    return { frameBytes, rawBytes, deflated };
 }
 
 function splitMarked(data: Uint8Array, pieceBytes: number, more: number, last: number): Uint8Array<ArrayBuffer>[] {

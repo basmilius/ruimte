@@ -6,6 +6,8 @@ import {
     DeflatedFrameAssembler,
     DIRECT_PIECE_CHARS,
     DIRECT_STREAM_COMPRESSION,
+    DIRECT_STREAM_MAX_BYTES,
+    DIRECT_STREAM_PAYLOAD_MAX_BYTES,
     DirectProofFrameSchema,
     encodeStreamPayload,
     FrameAssembler,
@@ -175,29 +177,49 @@ describe('stream pieces', () => {
         expect(new DeflatedFrameAssembler().push(stream!, 10).kind).toBe('invalid');
     });
 
-    test('encodeStreamPayload and decodeStreamPayload round-trip across varint sizes and strip the sync-flush tail', () => {
+    test('a stream frame carries the length of each text frame it holds and loses the sync-flush tail', () => {
         const body = Uint8Array.of(0x12, 0x34, 0x56);
         const flushed = Uint8Array.of(...body, 0x00, 0x00, 0xff, 0xff);
 
-        for (const rawBytes of [0, 1, 127, 128, 16_383, 16_384, 2_097_151, 2_097_152, 64 * 1024 * 1024]) {
-            const packed = encodeStreamPayload(flushed, rawBytes);
-            expect(packed.byteLength).toBeLessThanOrEqual(flushed.byteLength);
-            const unpacked = decodeStreamPayload(packed);
-            expect(unpacked).toEqual({ rawBytes, deflated: flushed });
+        for (const frameBytes of [
+            [1],
+            [127],
+            [128],
+            [16_383],
+            [16_384],
+            [DIRECT_STREAM_MAX_BYTES],
+            [1, 127, 128, 16_384],
+            Array.from({ length: 300 }, () => 200)
+        ]) {
+            const packed = encodeStreamPayload(flushed, frameBytes);
+            expect(packed.byteLength).toBeLessThanOrEqual(DIRECT_STREAM_PAYLOAD_MAX_BYTES);
+            expect(decodeStreamPayload(packed)).toEqual({ frameBytes, rawBytes: frameBytes.reduce((sum, bytes) => sum + bytes, 0), deflated: flushed });
         }
     });
 
-    test('encodeStreamPayload rejects missing sync-flush tails and out-of-range lengths', () => {
-        expect(() => encodeStreamPayload(Uint8Array.of(1, 2, 3, 4), 10)).toThrow();
-        expect(() => encodeStreamPayload(Uint8Array.of(0, 0, 0xff, 0xff), -1)).toThrow();
-        expect(() => encodeStreamPayload(Uint8Array.of(0, 0, 0xff, 0xff), 0x8000_0000)).toThrow();
+    test('encodeStreamPayload refuses a chunk without the sync-flush tail, no frames, an empty frame and more than a stream frame holds', () => {
+        const flushed = Uint8Array.of(0, 0, 0xff, 0xff);
+        expect(() => encodeStreamPayload(Uint8Array.of(1, 2, 3, 4), [10])).toThrow();
+        expect(() => encodeStreamPayload(flushed, [])).toThrow();
+        expect(() => encodeStreamPayload(flushed, [0])).toThrow();
+        expect(() => encodeStreamPayload(flushed, [-1])).toThrow();
+        expect(() => encodeStreamPayload(flushed, [DIRECT_STREAM_MAX_BYTES + 1])).toThrow();
+        expect(() => encodeStreamPayload(flushed, [DIRECT_STREAM_MAX_BYTES, 1])).toThrow();
     });
 
-    test('decodeStreamPayload returns null for empty, truncated, overflowing or bodyless payloads', () => {
+    test('decodeStreamPayload reads nothing from an empty, truncated, oversized or bodyless frame', () => {
         expect(decodeStreamPayload(new Uint8Array())).toBeNull();
-        expect(decodeStreamPayload(Uint8Array.of(0x80))).toBeNull();
-        expect(decodeStreamPayload(Uint8Array.of(0x80, 0x80, 0x80, 0x80, 0x08, 0x01))).toBeNull();
-        expect(decodeStreamPayload(Uint8Array.of(0x80, 0x80, 0x80, 0x80, 0x80, 0x01))).toBeNull();
-        expect(decodeStreamPayload(Uint8Array.of(0x05))).toBeNull();
+        // No frames, and a count with no lengths after it.
+        expect(decodeStreamPayload(Uint8Array.of(0x00, 0x03))).toBeNull();
+        expect(decodeStreamPayload(Uint8Array.of(0x02, 0x05))).toBeNull();
+        // A length that never ends, and one of zero.
+        expect(decodeStreamPayload(Uint8Array.of(0x01, 0x80, 0x80, 0x80, 0x01, 0x03))).toBeNull();
+        expect(decodeStreamPayload(Uint8Array.of(0x01, 0x00, 0x03))).toBeNull();
+        // 65,537 bytes in one frame, and in two that pass the bound together.
+        expect(decodeStreamPayload(Uint8Array.of(0x01, 0x81, 0x80, 0x04, 0x03))).toBeNull();
+        expect(decodeStreamPayload(Uint8Array.of(0x02, 0x80, 0x80, 0x04, 0x01, 0x03))).toBeNull();
+        // Lengths with no deflate bytes after them.
+        expect(decodeStreamPayload(Uint8Array.of(0x01, 0x05))).toBeNull();
+        expect(decodeStreamPayload(Uint8Array.of(0x01, 0x05, 0x03))).not.toBeNull();
     });
 });

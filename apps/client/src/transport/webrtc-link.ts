@@ -9,8 +9,10 @@ import {
     DIRECT_CHANNEL_LABEL,
     DIRECT_CLIENT_DEFLATE_MIN_BYTES,
     DIRECT_COMPRESSION,
+    DIRECT_DEFLATE_MAX_BYTES,
     DIRECT_PING_TICK_MS,
     DIRECT_STREAM_COMPRESSION,
+    DIRECT_STREAM_PAYLOAD_MAX_BYTES,
     directPingFrame,
     FrameAssembler,
     ICE_GATHER_TIMEOUT_MS,
@@ -124,9 +126,10 @@ export async function deflateFrame(utf8: Uint8Array<ArrayBuffer>): Promise<Uint8
 }
 
 /*
- * Persistent streaming raw-DEFLATE inflater backed by a single `DecompressionStream('deflate-raw')`.
- * Calls serialize through an internal queue so each frame's chunks stay strictly ordered, and every
- * chunk is checked against both the declared length and the frame ceiling before buffering past them.
+ * The reading end of the machine's deflate stream, one `DecompressionStream('deflate-raw')` for the life
+ * of the link, since the frames of a terminal or a chat are deflated against the ones before them. A
+ * stream frame holds one or more text frames and declares their lengths, at most `DIRECT_STREAM_MAX_BYTES`
+ * together; one that inflates to anything else ends the stream.
  */
 export class StreamInflater {
     private readonly stream = new DecompressionStream('deflate-raw');
@@ -137,8 +140,8 @@ export class StreamInflater {
     private queue: Promise<void> = Promise.resolve();
     private closed = false;
 
-    inflate(payload: Uint8Array<ArrayBuffer>, maxBytes: number = INFLATED_FRAME_BYTES, maxChars: number = FRAME_CHARS): Promise<string> {
-        const run = this.queue.then(() => this.inflateOne(payload, maxBytes, maxChars));
+    inflate(payload: Uint8Array<ArrayBuffer>): Promise<string[]> {
+        const run = this.queue.then(() => this.inflateOne(payload));
 
         this.queue = run.then(
             () => undefined,
@@ -154,6 +157,7 @@ export class StreamInflater {
         }
 
         this.closed = true;
+        // Both reject with the error that ended the stream, which `inflate` already threw.
         void this.reader.cancel().catch(() => undefined);
         void this.writer.abort().catch(() => undefined);
     }
@@ -178,7 +182,7 @@ export class StreamInflater {
         });
     }
 
-    private async inflateOne(payload: Uint8Array<ArrayBuffer>, maxBytes: number, maxChars: number): Promise<string> {
+    private async inflateOne(payload: Uint8Array<ArrayBuffer>): Promise<string[]> {
         if (this.closed) {
             throw new Error('The stream inflater is closed');
         }
@@ -190,13 +194,7 @@ export class StreamInflater {
             throw new Error('Malformed stream frame header');
         }
 
-        const { rawBytes, deflated } = unpacked;
-
-        if (rawBytes > maxBytes) {
-            this.close();
-            throw new Error('A deflated frame grew past the frame limit');
-        }
-
+        const { frameBytes, rawBytes, deflated } = unpacked;
         let writeError: unknown = null;
         const writePromise = this.writer.write(deflated).catch((error: unknown) => {
             writeError = error;
@@ -217,7 +215,7 @@ export class StreamInflater {
 
                 got += read.value.byteLength;
 
-                if (got > rawBytes || got > maxBytes) {
+                if (got > rawBytes) {
                     throw new Error('A deflated frame grew past the frame limit');
                 }
 
@@ -246,14 +244,9 @@ export class StreamInflater {
         }
 
         const combined = chunks.length === 1 ? chunks[0]! : concatBytes(chunks, got);
-        const frame = this.decoder.decode(combined);
+        let offset = 0;
 
-        if (frame.length > maxChars) {
-            this.close();
-            throw new Error('A deflated frame grew past the frame limit');
-        }
-
-        return frame;
+        return frameBytes.map((bytes) => this.decoder.decode(combined.subarray(offset, (offset += bytes))));
     }
 }
 
@@ -383,7 +376,8 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
 
             const utf8 = textEncoder.encode(data);
 
-            if (utf8.byteLength < DIRECT_CLIENT_DEFLATE_MIN_BYTES) {
+            // The machine inflates no frame past the upper bound, so a larger one goes as it is.
+            if (utf8.byteLength < DIRECT_CLIENT_DEFLATE_MIN_BYTES || utf8.byteLength > DIRECT_DEFLATE_MAX_BYTES) {
                 if (sendBacklog === 0) {
                     sendNow(data, null);
 
@@ -517,7 +511,7 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
             events.open();
         };
 
-        const deliver = (frame: string | Uint8Array | Promise<string>): void => {
+        const deliver = (frame: string | Uint8Array | Promise<string | string[]>): void => {
             if (backlog === 0 && !(frame instanceof Promise)) {
                 events.message(frame);
                 return;
@@ -526,8 +520,12 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
             delivered = delivered.then(async () => {
                 try {
                     const ready = await frame;
-                    if (!ended) {
-                        events.message(ready);
+                    // A stream frame brings every text frame the machine deflated in one pass.
+                    for (const message of Array.isArray(ready) ? ready : [ready]) {
+                        if (ended) {
+                            return;
+                        }
+                        events.message(message);
                     }
                 } catch {
                     end(i18next.t('machines:direct.badFrame'));
@@ -564,7 +562,9 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
         // Only a machine this client chose stream deflate with sends these, and only once it let the client in.
         const onStreamPiece = (piece: Uint8Array): void => {
             const result =
-                authenticated && compression === DIRECT_STREAM_COMPRESSION ? streamAssembler.push(piece, INFLATED_FRAME_BYTES) : ({ kind: 'invalid' } as const);
+                authenticated && compression === DIRECT_STREAM_COMPRESSION
+                    ? streamAssembler.push(piece, DIRECT_STREAM_PAYLOAD_MAX_BYTES)
+                    : ({ kind: 'invalid' } as const);
             if (result.kind === 'invalid') {
                 end(i18next.t('machines:direct.badFrame'));
                 return;
