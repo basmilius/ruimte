@@ -81,6 +81,22 @@ import UIKit
             try await Task.sleep(for: .milliseconds(2500))
             try save(window, name: name)
         }
+        // Settings, the sheet behind the avatar, once the project's settings left by P6 are down.
+        window.rootViewController?.dismiss(animated: false)
+        router.path = []
+        try await Task.sleep(for: .milliseconds(800))
+        let settings = UIHostingController(rootView: MobileSettings(runtime: design.runtime, projects: projects))
+        window.rootViewController?.present(settings, animated: false)
+        try await Task.sleep(for: .milliseconds(1500))
+        try save(window, name: "X1")
+        settings.dismiss(animated: false)
+        // The MacBook's own page.
+        router.path = []
+        router.tab = .machines
+        try await Task.sleep(for: .milliseconds(800))
+        router.showMachine("design-macbook-pro")
+        try await Task.sleep(for: .milliseconds(2500))
+        try save(window, name: "M2")
         // The settings of a chat in it, as its row's menu opens them over the list.
         router.path = []
         try await Task.sleep(for: .milliseconds(800))
@@ -96,7 +112,11 @@ import UIKit
         }
         // A chat of it, pushed from its list. This window never showed a keyboard, so its keyboard guide is the empty
         // rect a chat has to stand without.
-        for (name, chat) in [("C1", "composer-queue"), ("C2", "release-notes")] {
+        let views = [
+            ("C1", "composer-queue"), ("C2", "release-notes"), ("V1", "main"), ("W1", "dev"), ("W2", "sketches"),
+            ("W3", "sync-diagram"), ("W4", "mobile-design"),
+        ]
+        for (name, chat) in views {
             router.path = []
             try await Task.sleep(for: .milliseconds(800))
             router.openProject(ruimte.workspace(design.runtime))
