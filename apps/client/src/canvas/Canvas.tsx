@@ -1,5 +1,4 @@
 import { isInFloatingLayer, ContextMenu } from '@adecore/ui';
-import type { ProjectCanvasLine } from '@ruimte/contracts';
 import type { NodeSide } from '@ruimte/contracts';
 import {
     useEffect,
@@ -13,11 +12,10 @@ import {
 } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { createTextAction } from '@/action-port/person-actions';
-import { editableGaps, gapOffsets, type EditableGap } from '@/canvas-model/editable-gaps';
-import { lineBounds } from '@/canvas-model/line-geometry';
+import { gapOffsets, type EditableGap } from '@/canvas-model/editable-gaps';
 import { groundPlacement, snapToGrid, toWorld, type Camera, type Point, type Rect } from '@/canvas-model/math';
 import { resizedSelection } from '@/canvas-model/selection-resize';
-import { alignmentGuides, gapGuides, type AlignmentGuide, type GapGuide } from '@/canvas/alignment-guides';
+import { createLineDraftChannel } from '@/canvas/alignment-guides';
 import { AlignmentGuides } from '@/canvas/AlignmentGuides';
 import { boxScreenRect, boxWorldRect, startBoxSelection, type BoxSelection } from '@/canvas/box-selection';
 import { CanvasLineLayer, CanvasLineTool, CanvasLineToolbar } from '@/canvas/CanvasLines';
@@ -36,24 +34,22 @@ import { notePointer } from '@/canvas/pointer';
 import { PortHints } from '@/canvas/PortHints';
 import { resizedRect } from '@/canvas/resize';
 import { ResizeHandles } from '@/canvas/ResizeHandles';
+import { useCanvasStacking } from '@/canvas/stacking-state';
 import { resizedText } from '@/canvas/text-resize';
 import { TextElementView } from '@/canvas/TextElementView';
 import { TextToolbar } from '@/canvas/TextToolbar';
-import { CanvasLayers, NodeLayers } from '@/extensions/ContributedSlots';
+import { CanvasLayers, CanvasNodeLayers } from '@/extensions/ContributedSlots';
 import { SelectionBar } from '@/extensions/SlotSurfaces';
 import { pinScroll } from '@/layout/pin-scroll';
 import { showFileOnCanvas } from '@/project/views';
-import { carriedByGroups, isNodeActive, maximizedNodeOf, useCanvas, useCanvasCamera, useCanvasStore, type CanvasState } from '@/state/canvas';
+import { isNodeActive, maximizedNodeOf, useCanvas, useCanvasCamera, useCanvasStore, type CanvasState } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
 import { canLink } from '@/state/edge-lines';
-import { gapFrames } from '@/state/element-frames';
 import { defaultNodeSize } from '@/state/node-size';
 import { carriesFiles, carriesPaths, dropEffectFor, dropPoints, droppedPaths } from '@/surface/canvas/drop';
 import { finderPaths } from '@/surface/canvas/finder-drop';
-import { isGapModifierDown, subscribeGapModifier } from '@/surface/canvas/gap-modifier';
 import { cardHolds, derivedCardOf, derivedOwnerOf } from '@/surface/canvas/node-body';
 import { isSpaceDown, subscribeSpacePan } from '@/surface/canvas/space-pan';
-import { stackingOrder } from '@/surface/canvas/stacking';
 import { useWheelCamera } from '@/surface/canvas/use-wheel-camera';
 import { CellOverlay } from '@/surface/CellOverlay';
 import { gridTakesPath } from '@/surface/view-drag';
@@ -187,6 +183,16 @@ function selectPressed(s: CanvasState, id: string, additive: boolean): boolean {
     return false;
 }
 
+function hasOwnKey(record: Readonly<Record<string, unknown>>): boolean {
+    for (const key in record) {
+        if (Object.hasOwn(record, key)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 export function Canvas() {
     /* The editor of this cell. Everything below a render (an effect, a gesture, a menu) goes through
        it, because the cell this canvas is drawn in is not always the cell that has the focus. */
@@ -199,13 +205,9 @@ export function Canvas() {
     const pressesRef = useRef<[Press | null, Press | null]>([null, null]);
     const wheelPanning = useRef(false);
     const spaceDown = useSyncExternalStore(subscribeSpacePan, isSpaceDown, () => false);
-    const altDown = useSyncExternalStore(subscribeGapModifier, isGapModifierDown, () => false);
-    const [gapEdit, setGapEdit] = useState<EditableGap[] | null>(null);
-    const [guides, setGuides] = useState<AlignmentGuide[]>([]);
-    const [gaps, setGaps] = useState<GapGuide[]>([]);
-    const [lineDraft, setLineDraft] = useState<ProjectCanvasLine | null>(null);
+    const [lineDraft] = useState(createLineDraftChannel);
     const [box, setBox] = useState<Rect | null>(null);
-    const [activeGesture, setActiveGesture] = useState<Gesture['kind'] | null>(null);
+    const [panning, setPanning] = useState(false);
     /* A drag carrying files is hanging over the canvas, which the border says so nobody has to
        guess whether letting go here does anything. */
     const [dropping, setDropping] = useState(false);
@@ -213,101 +215,58 @@ export function Canvas() {
     // Where the last right-click landed, in world units, so the menu's "add here" knows where.
     const menuPoint = useRef<Point>({ x: 0, y: 0 });
 
-    const { order, texts, locks, aiming } = useCanvas(
+    const { order, panLocked, aiming, lineTool, maximizedId } = useCanvas(
         useShallow((s) => ({
             order: s.order,
-            texts: s.texts,
-            locks: s.locks,
-            aiming: s.linkDraft?.aiming === true
+            panLocked: s.locks.pan,
+            aiming: s.linkDraft?.aiming === true,
+            lineTool: s.lineTool,
+            maximizedId: maximizedNodeOf(s)
         }))
     );
-    const textIds = Object.keys(texts);
-    const lineTool = useCanvas((s) => s.lineTool);
-    const lines = useCanvas((s) => s.lines);
-    const nodes = useCanvas((s) => s.nodes);
-    const selection = useCanvas((s) => s.selection);
-    const hidden = useCanvas((s) => s.hidden);
-    const gesturing = useCanvas((s) => s.gesturing);
-    const frames = gapFrames({ nodes, lines, hidden });
-    const editable = gapEdit ?? (!altDown || activeGesture !== null || gesturing ? [] : editableGaps(Object.values(frames), selection));
+    const textIdsKey = useCanvas((s) => Object.keys(s.texts).join('\n'));
+    const textIds = textIdsKey === '' ? [] : textIdsKey.split('\n');
+    const hasLines = useCanvas((s) => hasOwnKey(s.lines));
     /* A fixed DOM order with a z-index, since moving an element takes the keyboard from a body a click
        just landed in. A note or a file far from sight is not drawn at all (`farNodeKey`). */
     const far = useCanvasCamera(farNodeKey);
     const farIds = new Set(far === '' ? [] : far.split('\n'));
     const drawIds = order.filter((id) => !farIds.has(id)).sort();
-    const stacking = stackingOrder(nodes, order);
-    const groupCount = order.filter((id) => nodes[id]?.kind === 'group').length;
-    const maximizedId = useCanvas(maximizedNodeOf);
+    const stacking = useCanvasStacking();
+    const overlayZ = stacking.topZ + 1;
 
-    useLayoutEffect(() => {
-        const gesture = gestureRef.current;
-        const state = canvasStore.getState();
-        const native = gesture && ((gesture.kind === 'move' && gesture.moved) || gesture.kind === 'resize' || gesture.kind === 'text-resize');
-        const lineMove = !gesture && gesturing && selection.some((id) => state.lines[id] !== undefined);
-        if (!native && !lineMove && lineDraft === null) {
-            // The same empty list when there was nothing, since a new one renders the canvas once more.
-            setGuides((before) => (before.length === 0 ? before : []));
-            setGaps((before) => (before.length === 0 ? before : []));
+    const setGestureAttribute = (kind: Gesture['kind'] | null): void => {
+        const root = rootRef.current;
+
+        if (!root) {
             return;
         }
-        const movingGroups = gesture?.kind === 'move' || lineMove;
-        const ids =
-            gesture?.kind === 'resize'
-                ? gesture.selection === null
-                    ? [gesture.nodeId]
-                    : Object.keys(gesture.selection)
-                : gesture?.kind === 'text-resize'
-                  ? [gesture.textId]
-                  : selection;
-        const active = new Set(ids);
-        const excluded = new Set([...ids, ...(movingGroups ? carriedByGroups(state.nodes, state.texts, ids, state.lines) : [])]);
-        const moving: Rect[] = [];
-        const stationary: Rect[] = [];
-        for (const [id, frame] of Object.entries(gapFrames(state))) {
-            if (active.has(id)) {
-                moving.push(frame);
-            } else if (!excluded.has(id)) {
-                stationary.push(frame);
-            }
-        }
-        if (lineDraft !== null) {
-            moving.push(lineBounds(lineDraft));
-        }
-        const root = rootRef.current!;
-        const bounds = root.getBoundingClientRect();
-        for (const element of root.querySelectorAll<HTMLElement>('[data-text-id]')) {
-            const id = element.dataset.textId!;
-            if (excluded.has(id) && !active.has(id)) {
-                continue;
-            }
-            const rect = element.getBoundingClientRect();
-            const origin = toWorld(state.camera, { x: rect.x - bounds.x, y: rect.y - bounds.y });
-            const measured = { ...origin, w: rect.width / state.camera.zoom, h: rect.height / state.camera.zoom };
-            if (active.has(id)) {
-                moving.push(measured);
-            } else {
-                stationary.push(measured);
-            }
-        }
-        setGuides(alignmentGuides(moving, stationary));
-        setGaps(gapGuides(moving, stationary));
-    }, [activeGesture, nodes, texts, lines, gesturing, selection, lineDraft, canvasStore]);
 
-    // The pages park outside this transform and may not swallow the pointer mid-gesture.
-    useEffect(() => {
-        canvasStore.getState().setGesturing(activeGesture !== null);
-    }, [activeGesture, canvasStore]);
+        if (kind === null) {
+            delete root.dataset.gesture;
+        } else {
+            root.dataset.gesture = kind;
+        }
+    };
 
     /* A pan moves the world and the grid by hand, so the canvas and its nodes do not render once per frame for it. */
     useLayoutEffect(() => {
         let lifted: { animation: Animation; effect: KeyframeEffect } | null = null;
+        let lastZoom: number | null = null;
         const follow = (camera: Camera): void => {
             const root = rootRef.current;
             const world = worldRef.current;
             if (!root || !world) {
                 return;
             }
-            Object.assign(root.style, groundPlacement(camera));
+            if (camera.zoom !== lastZoom) {
+                lastZoom = camera.zoom;
+                const { backgroundSize, backgroundImage } = groundPlacement(camera);
+                root.style.backgroundSize = backgroundSize;
+                root.style.backgroundImage = backgroundImage;
+                world.style.setProperty('--canvas-zoom', String(camera.zoom));
+            }
+            root.style.backgroundPosition = `${camera.x}px ${camera.y}px`;
             const transform = `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`;
             world.style.transform = transform;
             lifted?.effect.setKeyframes([{ transform }, { transform }]);
@@ -374,11 +333,9 @@ export function Canvas() {
             releaseCapture(captureRef);
             canvasStore.getState().setGesturing(false);
             canvasStore.getState().setPanning(false);
-            setActiveGesture(null);
+            setGestureAttribute(null);
+            setPanning(false);
             setBox(null);
-            setGuides([]);
-            setGaps([]);
-            setGapEdit(null);
         };
         const offCancel = registerGestureCancellation(canvasStore, () => {
             if (gestureRef.current?.kind === 'box' || gestureRef.current?.kind === 'gap') {
@@ -468,7 +425,10 @@ export function Canvas() {
     const startGesture = (g: Gesture, e: ReactPointerEvent): void => {
         gestureRef.current = g;
         if (g.kind !== 'move') {
-            setActiveGesture(g.kind);
+            setGestureAttribute(g.kind);
+            if (g.kind === 'pan') {
+                setPanning(true);
+            }
             canvasStore.getState().setGesturing(true);
             capturePointer(e.target, e.pointerId);
         }
@@ -504,18 +464,19 @@ export function Canvas() {
         }
     };
 
-    const startGap = (gap: EditableGap, event: ReactPointerEvent): void => {
+    const startGap = (gap: EditableGap, event: ReactPointerEvent): boolean => {
         if (event.button !== 0 || gestureRef.current !== null || maximizedNodeOf(canvasStore.getState()) !== null) {
-            return;
+            return false;
         }
         event.preventDefault();
         event.stopPropagation();
         flushWheel();
         const moving = gap.moves.map((move) => move.id);
         if (canvasStore.getState().beginGapMove(moving, gap.fixed)) {
-            setGapEdit(editable);
             startGesture({ kind: 'gap', gap, start: toWorld(canvasStore.getState().camera, screenPoint(event)), moved: false }, event);
+            return true;
         }
+        return false;
     };
 
     /*
@@ -736,7 +697,8 @@ export function Canvas() {
                     const first = !g.moved;
                     if (first) {
                         g.moved = true;
-                        setActiveGesture('move');
+                        setGestureAttribute('move');
+                        s.setGesturing(true);
                         capturePointer(e.target, e.pointerId);
                     }
                     g.applied = wanted;
@@ -813,9 +775,8 @@ export function Canvas() {
         flushWheel();
         const g = gestureRef.current;
         gestureRef.current = null;
-        setActiveGesture(null);
-        setGuides([]);
-        setGaps([]);
+        setGestureAttribute(null);
+        setPanning(false);
         if (!g) {
             return;
         }
@@ -840,7 +801,6 @@ export function Canvas() {
                 s.moveGapNodes(gapOffsets(g.gap, world[g.gap.axis] - g.start[g.gap.axis], e.shiftKey));
             }
             s.endGapMove(e.type === 'pointercancel');
-            setGapEdit(null);
         } else if (g.kind === 'resize' || g.kind === 'card-resize') {
             s.setResizing(null);
         } else if (g.kind === 'link') {
@@ -945,9 +905,8 @@ export function Canvas() {
                 data-surface="canvas"
                 className="canvas-ground relative h-full w-full touch-none overflow-hidden"
                 style={{
-                    cursor: aiming ? 'crosshair' : activeGesture === 'pan' ? 'grabbing' : locks.pan ? undefined : spaceDown ? 'grab' : undefined
+                    cursor: aiming ? 'crosshair' : panning ? 'grabbing' : panLocked ? undefined : spaceDown ? 'grab' : undefined
                 }}
-                data-gesture={activeGesture ?? undefined}
                 data-canvas-surface
                 tabIndex={-1}
                 /* A file dropped here becomes a node, so the grid keeps the strip along the edge
@@ -973,15 +932,15 @@ export function Canvas() {
             >
                 <div ref={worldRef} className="absolute left-0 top-0 origin-top-left">
                     {drawIds.map((id) => (
-                        <NodeFrame key={id} id={id} z={id === maximizedId ? order.length + 1 : (stacking[id] ?? 1)} />
+                        <NodeFrame key={id} id={id} z={id === maximizedId ? overlayZ : (stacking.z[id] ?? 1)} />
                     ))}
-                    {maximizedId === null && <DerivedCards stacking={stacking} />}
+                    {maximizedId === null && <DerivedCards stacking={stacking.z} />}
                     {/* For every node a group does not hide, also far from sight, so what an extension draws there keeps its state on a pan. */}
-                    {maximizedId === null && order.filter((id) => !hidden.has(id)).map((id) => <NodeLayers key={id} id={id} z={stacking[id] ?? 1} />)}
+                    {maximizedId === null && <CanvasNodeLayers stacking={stacking.z} />}
                     {/* Over every group and under every other node: groups take the lowest z-indexes and this comes
                         later in the DOM. A press on a line, a text or a port in a group would otherwise land on the
                         group's frame and move the group, and a port beside a node stays covered by the node standing there. */}
-                    <div className="absolute left-0 top-0" style={{ zIndex: groupCount }}>
+                    <div className="absolute left-0 top-0" style={{ zIndex: stacking.groupTopZ }}>
                         {maximizedId === null && <EdgeLayer />}
                         {maximizedId === null && <CanvasLineLayer />}
                         {textIds.map((id) => (
@@ -991,22 +950,20 @@ export function Canvas() {
                     </div>
                     {maximizedId === null && <GroupHover rootRef={rootRef} />}
                     {/* Over every node, as the handles are, and before them, so a handle near one still takes the press. */}
-                    {maximizedId === null && <CanvasLayers place="canvas" z={order.length + 1} />}
+                    {maximizedId === null && <CanvasLayers place="canvas" z={overlayZ} />}
                     {/* Over every node, or a press on the handle of a node in a group lands on the group's frame and moves the group. */}
                     {maximizedId === null && (
-                        <div className="absolute left-0 top-0" style={{ zIndex: order.length + 1 }}>
+                        <div className="absolute left-0 top-0" style={{ zIndex: overlayZ }}>
                             <ResizeHandles rootRef={rootRef} />
                         </div>
                     )}
                 </div>
-                <EmptyCanvas empty={order.length === 0 && textIds.length === 0 && Object.keys(lines).length === 0} />
-                {lineTool !== null && maximizedId === null && <CanvasLineTool key={lineTool} onDraftChange={setLineDraft} />}
+                <EmptyCanvas empty={order.length === 0 && textIds.length === 0 && !hasLines} />
+                {lineTool !== null && maximizedId === null && <CanvasLineTool key={lineTool} onDraftChange={lineDraft.set} />}
                 {/* Over the pages, which the canvas itself cannot draw over. */}
                 <CellOverlay slot="view">
-                    <AlignmentGuides guides={guides} gaps={gaps} />
-                    {maximizedId === null && !locks.move && (activeGesture === 'gap' || (!spaceDown && altDown && activeGesture === null)) && (
-                        <GapHandles gaps={editable} nodes={frames} onStart={startGap} />
-                    )}
+                    <AlignmentGuides rootRef={rootRef} gestureRef={gestureRef} lineDraft={lineDraft} />
+                    {maximizedId === null && <GapHandles onStart={startGap} />}
                     <TextToolbar />
                     {maximizedId === null && <CanvasLineToolbar />}
                     {maximizedId === null && <CanvasLayers place="screen" z={0} />}

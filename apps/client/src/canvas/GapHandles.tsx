@@ -1,26 +1,52 @@
 import { formatNumber } from '@adecore/ui/format';
 import clsx from 'clsx';
-import type { PointerEvent } from 'react';
+import { useState, useSyncExternalStore, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { EditableGap, GapNode } from '@/canvas-model/editable-gaps';
-import { useCanvasCamera } from '@/state/canvas';
+import { editableGaps, type EditableGap } from '@/canvas-model/editable-gaps';
+import { useCanvas, useCanvasCamera } from '@/state/canvas';
+import { gapFrames } from '@/state/element-frames';
+import { isGapModifierDown, subscribeGapModifier } from '@/surface/canvas/gap-modifier';
+import { isSpaceDown, subscribeSpacePan } from '@/surface/canvas/space-pan';
 
-export function GapHandles({
-    gaps,
-    nodes,
-    onStart
-}: {
-    gaps: readonly EditableGap[];
-    nodes: Record<string, GapNode>;
-    onStart(gap: EditableGap, event: PointerEvent): void;
-}) {
+/*
+ * Subscribes to gap geometry only while Alt is held or a gap drag is running, so ordinary canvas
+ * interaction never runs `gapFrames` or `editableGaps`.
+ */
+export function GapHandles({ onStart }: { onStart(gap: EditableGap, event: PointerEvent): boolean }) {
+    const altDown = useSyncExternalStore(subscribeGapModifier, isGapModifierDown, () => false);
+    const spaceDown = useSyncExternalStore(subscribeSpacePan, isSpaceDown, () => false);
+    const gapActive = useCanvas((s) => s.gapMove !== null);
+    const moveLocked = useCanvas((s) => s.locks.move);
+    const gesturing = useCanvas((s) => s.gesturing);
+
+    if (moveLocked || (!gapActive && (spaceDown || !altDown || gesturing))) {
+        return null;
+    }
+
+    return <ActiveGapHandles gapActive={gapActive} onStart={onStart} />;
+}
+
+function ActiveGapHandles({ gapActive, onStart }: { gapActive: boolean; onStart(gap: EditableGap, event: PointerEvent): boolean }) {
+    const nodes = useCanvas((s) => s.nodes);
+    const lines = useCanvas((s) => s.lines);
+    const hidden = useCanvas((s) => s.hidden);
+    const selection = useCanvas((s) => s.selection);
     const camera = useCanvasCamera((s) => s.camera);
     const { t } = useTranslation(['canvas', 'drawing']);
+    const [frozenGaps, setFrozenGaps] = useState<readonly EditableGap[] | null>(null);
+
+    if (!gapActive && frozenGaps !== null) {
+        setFrozenGaps(null);
+    }
+
+    const frames = gapFrames({ nodes, lines, hidden });
+    const gaps = gapActive && frozenGaps !== null ? frozenGaps : editableGaps(Object.values(frames), selection);
+
     return (
         <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden" data-gap-handles>
             {gaps.map((gap) => {
-                const from = nodes[gap.from];
-                const to = nodes[gap.to];
+                const from = frames[gap.from];
+                const to = frames[gap.to];
                 if (!from || !to) {
                     return null;
                 }
@@ -67,7 +93,11 @@ export function GapHandles({
                                 width: horizontal ? hitSize : 40,
                                 height: horizontal ? 40 : hitSize
                             }}
-                            onPointerDown={(event) => onStart(gap, event)}
+                            onPointerDown={(event) => {
+                                if (onStart(gap, event)) {
+                                    setFrozenGaps(gaps);
+                                }
+                            }}
                             onMouseDown={(event) => event.preventDefault()}
                             onDoubleClick={(event) => event.stopPropagation()}
                             onContextMenu={(event) => event.stopPropagation()}
