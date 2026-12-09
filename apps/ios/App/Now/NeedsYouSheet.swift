@@ -6,6 +6,8 @@ import SwiftUI
 /// elsewhere. Open goes to the chat; the sheet closes by itself once the last request is answered.
 struct NeedsYouSheet: View {
     let now: NowModel
+    /// The node a notification landed on, whose card comes first and outlined.
+    var focus: String?
     let open: (ProjectViewTarget) -> Void
     @Environment(\.dismiss) private var dismiss
 
@@ -40,11 +42,13 @@ struct NeedsYouSheet: View {
     }
 
     private func cards(_ board: NowBoard, date: Date) -> some View {
-        ForEach(board.needsYou) { entry in
+        let focused = board.needsYou.filter { $0.target.itemID == focus }
+        return ForEach(focused + board.needsYou.filter { $0.target.itemID != focus }) { entry in
             NowCard(
                 now: now, entry: entry,
                 subtitle: NowCard.subtitle(entry),
-                connected: now.connected(entry.target.machineID), task: now.task(for: entry.target)
+                connected: now.connected(entry.target.machineID), task: now.task(for: entry.target),
+                answerField: true, highlighted: entry.target.itemID == focus
             ) {
                 go(entry.target)
             }

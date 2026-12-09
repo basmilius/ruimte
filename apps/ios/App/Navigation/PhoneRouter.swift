@@ -65,7 +65,13 @@ final class PhoneRouter {
     }
     var path: [PhoneRoute] = []
     /// Needs you over whatever page shows, the place a notification about a request lands.
-    var needsYou = false
+    var needsYou = false {
+        didSet {
+            if !needsYou { needsYouFocus = nil }
+        }
+    }
+    /// The node whose request a notification landed on, first and outlined in Needs you.
+    var needsYouFocus: String?
     /// What the Search tab's field holds; the tab view carries the field, so the query lives here.
     var searchQuery = ""
     /// Whether that field is up, which it is the moment Search is the tab: focused, with the keyboard out.
@@ -104,6 +110,7 @@ final class PhoneRouter {
     func open(_ notification: NotificationDestination, waits: Bool) {
         if waits {
             needsYou = true
+            needsYouFocus = notification.nodeID
             return
         }
         if notification.opensMachine {

@@ -221,17 +221,19 @@ struct NowEntryMenu: View {
         Button(
             entry.kind == "chat" ? String(localized: "Open chat") : String(localized: "Open", comment: "Opens a view"),
             lucideIcon: entry.iconName, action: open)
-        Button(String(localized: "Open project"), lucideIcon: "folder-open", action: openProject)
-        if entry.status == .needsYou {
+        Button(String(localized: "Open project"), lucideIcon: "folder", action: openProject)
+        let request = entry.kind == "chat" ? entry.requests.first : nil
+        if entry.status == .needsYou || request?.approval != nil {
             Divider()
+        }
+        if entry.status == .needsYou {
             SnoozeMenu(until: entry.snoozedUntil) {
                 now.snoozes(for: entry.target.machineID)?.snooze(entry.target.itemID, until: $0)
             } wake: {
                 now.snoozes(for: entry.target.machineID)?.clear(entry.target.itemID)
             }
         }
-        if entry.kind == "chat", let request = entry.requests.first, let approval = request.approval {
-            Divider()
+        if let request, let approval = request.approval {
             if let rule = approval.allowAlways {
                 Button(rule.label, lucideIcon: "check-check") {
                     Task { await now.approve(entry, request, decision: .allowAlways) }

@@ -14,6 +14,8 @@ struct MobileRequestCard<Accessory: View, Content: View>: View {
     var account: MobileAccountTag?
     /// How long it waits, on the right of the title.
     var time: String?
+    /// Outlined in amber, as the request a person came for.
+    var highlighted = false
     var openHint: String?
     var open: (() -> Void)?
     @ViewBuilder var accessory: Accessory
@@ -29,6 +31,12 @@ struct MobileRequestCard<Accessory: View, Content: View>: View {
                 header(disclosure: false)
             }
             content
+        }
+        .overlay {
+            if highlighted {
+                RoundedRectangle(cornerRadius: MobileMetrics.cardRadius)
+                    .strokeBorder(MobileStyle.statusNeedsYou.opacity(0.7), lineWidth: 1)
+            }
         }
         .accessibilityElement(children: .contain)
     }

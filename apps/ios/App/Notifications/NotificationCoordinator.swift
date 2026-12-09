@@ -224,17 +224,23 @@ struct NotificationDestination: Identifiable, Hashable {
         guard !restored else { return }
         restored = true
         await NotificationAppDelegate.attach(self)
-        let action = { (decision: NotificationDecision, title: String) in
+        let action = { (decision: NotificationDecision, title: String, symbol: String, destructive: Bool) in
             UNNotificationAction(
-                identifier: decision.actionIdentifier, title: title, options: [.authenticationRequired])
+                identifier: decision.actionIdentifier, title: title,
+                options: destructive ? [.authenticationRequired, .destructive] : [.authenticationRequired],
+                icon: UNNotificationActionIcon(systemImageName: symbol))
         }
-        let allow = action(.allow, String(localized: "Allow"))
-        let deny = action(.deny, String(localized: "Deny"))
+        let allow = action(.allow, String(localized: "Allow"), "checkmark", false)
+        let deny = action(.deny, String(localized: "Deny"), "xmark", true)
+        let open = UNNotificationAction(
+            identifier: NotificationCategory.open, title: String(localized: "Open in Ruimte"), options: [.foreground],
+            icon: UNNotificationActionIcon(systemImageName: "arrow.up.right"))
+        let always = action(.allowAlways, String(localized: "Always allow"), "checkmark.circle", false)
         UNUserNotificationCenter.current().setNotificationCategories([
-            UNNotificationCategory(identifier: NotificationCategory.approval, actions: [allow, deny], intentIdentifiers: []),
             UNNotificationCategory(
-                identifier: NotificationCategory.approvalRemember,
-                actions: [allow, action(.allowAlways, String(localized: "Always allow")), deny],
+                identifier: NotificationCategory.approval, actions: [allow, deny, open], intentIdentifiers: []),
+            UNNotificationCategory(
+                identifier: NotificationCategory.approvalRemember, actions: [allow, always, deny, open],
                 intentIdentifiers: []),
         ])
         tokenObservers.append(
@@ -643,9 +649,10 @@ struct NotificationDestination: Identifiable, Hashable {
         guard let key = try? PushReplayLedger.nodeKey(machineID: machineID, nodeID: nodeID) else { return }
         _ = try? store().clearAttention(node: key)
         let delivered = await UNUserNotificationCenter.current().deliveredNotifications()
-        let identifiers = delivered.filter { $0.request.content.userInfo[NotificationKeys.seenKey] as? String == key }.map {
-            $0.request.identifier
-        }
+        let identifiers = delivered.filter { $0.request.content.userInfo[NotificationKeys.seenKey] as? String == key }
+            .map {
+                $0.request.identifier
+            }
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: identifiers)
         await updateBadge()
     }
@@ -714,7 +721,9 @@ struct NotificationDestination: Identifiable, Hashable {
                 machineID: machineID, nodeID: alert.nodeId, target: alert.target.rawValue)
             await markSeen(machineID: machineID, nodeID: alert.nodeId)
             guard let decision = NotificationDecision(actionIdentifier: action) else {
-                if action == UNNotificationDefaultActionIdentifier { destination = route }
+                if action == UNNotificationDefaultActionIdentifier || action == NotificationCategory.open {
+                    destination = route
+                }
                 return
             }
             // A decision leaves the open project where it was; only an answer that did not land opens the node.

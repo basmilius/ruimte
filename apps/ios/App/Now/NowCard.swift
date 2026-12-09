@@ -11,6 +11,11 @@ struct NowCard: View {
     let subtitle: String
     let connected: Bool
     let task: AgentTask?
+    /// A question shows Open beside its choices and a field for an answer of its own under them, in place of Other…,
+    /// as the Needs you sheet answers it.
+    var answerField = false
+    /// The card a person came for, outlined, as a notification lands on it.
+    var highlighted = false
     let open: () -> Void
     @FocusState private var replyFocused: Bool
 
@@ -36,6 +41,7 @@ struct NowCard: View {
             symbol: entry.iconName, kind: entry.kind, provider: entry.agent?.provider,
             title: entry.title, subtitle: subtitle, account: now.account(of: entry),
             time: entry.waitingSince.map { MobileTime.since(Date(timeIntervalSince1970: $0 / 1000)) },
+            highlighted: highlighted,
             openHint: entry.kind == "chat"
                 ? String(localized: "Opens the chat") : String(localized: "Opens the terminal"),
             open: open
@@ -101,7 +107,24 @@ struct NowCard: View {
     @ViewBuilder private func questionBody(_ request: NowRequest) -> some View {
         if let question = request.inlineQuestion {
             MobileRequestHeadline(text: question.text)
-            if draft.wrappedValue.replying || question.choices.isEmpty {
+            if answerField && !question.multiSelect {
+                HStack(alignment: .top, spacing: MobileSpacing.small) {
+                    MobileFlow {
+                        ForEach(question.choices, id: \.label) { choice in
+                            MobileChoiceButton(label: choice.label, hint: choice.description) {
+                                guard let answers = draft.wrappedValue.answer(question, choice: choice.label) else {
+                                    return
+                                }
+                                send { await now.answer(entry, request, with: answers) }
+                            }
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Button("Open", action: open).buttonStyle(.mobileCapsule)
+                }
+                .disabled(!enabled)
+                answerRow(question, request)
+            } else if draft.wrappedValue.replying || question.choices.isEmpty {
                 replyField(String(localized: "Your answer")) {
                     guard let answers = draft.wrappedValue.answer(question) else { return }
                     send { await now.answer(entry, request, with: answers) }
@@ -161,6 +184,38 @@ struct NowCard: View {
                 .disabled(!enabled || draft.wrappedValue.reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
+    }
+
+    /// An answer of one's own, sent from the keyboard or the arrow that shows once something is typed.
+    private func answerRow(_ question: NowRequest.Question, _ request: NowRequest) -> some View {
+        let typed = draft.wrappedValue.reply.trimmingCharacters(in: .whitespacesAndNewlines)
+        let submit = {
+            guard !typed.isEmpty else { return }
+            replyFocused = false
+            send { await now.answer(entry, request, with: [question.id: typed]) }
+        }
+        return HStack(spacing: MobileSpacing.small) {
+            TextField(String(localized: "Your answer"), text: draft.reply)
+                .focused($replyFocused)
+                .submitLabel(.send)
+                .onSubmit(submit)
+                .font(.subheadline)
+            if !typed.isEmpty {
+                Button(action: submit) {
+                    Image(lucide: "arrow-up", size: 16)
+                        .foregroundStyle(MobileStyle.onAccent)
+                        .frame(width: 28, height: 28)
+                        .background(MobileStyle.accent, in: .circle)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Send")
+            }
+        }
+        .padding(.leading, MobileSpacing.medium)
+        .padding(.trailing, 6)
+        .frame(minHeight: 40)
+        .background(MobileStyle.subtleFill, in: RoundedRectangle(cornerRadius: MobileMetrics.tileRadius))
+        .disabled(!enabled)
     }
 
     private func startReply() { draft.wrappedValue.replying = true }

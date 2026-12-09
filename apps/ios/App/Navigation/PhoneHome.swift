@@ -103,7 +103,7 @@ struct PhoneHome: View {
             NowNewChatSheet(runtime: runtime, now: now) { router.show($0, from: .inbox) }
         }
         .sheet(isPresented: $router.needsYou) {
-            NeedsYouSheet(now: now) { router.show($0, from: router.tab) }
+            NeedsYouSheet(now: now, focus: router.needsYouFocus) { router.show($0, from: router.tab) }
         }
         .mobileSheet(isPresented: $openingProject) {
             OpenProjectSheet(runtime: runtime, projects: projects) { router.openProject($0) }
