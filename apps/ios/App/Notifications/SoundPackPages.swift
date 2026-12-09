@@ -65,23 +65,18 @@ struct SoundPackPage: View {
 
     var body: some View {
         PageList {
-            PageGroup {
-                if project != nil {
+            if project != nil {
+                // A project's pack is one list under one heading, as the design has it: as this phone, then each pack.
+                PageGroup(String(localized: "Sound pack of this project")) {
                     choice(
                         nil,
                         title: String(localized: "As in Settings (\(SoundPackNames.title(NotificationSounds.pack)))"))
+                    builtIn
+                    noSound
                 }
-                choice(
-                    NotificationSounds.noSound, title: SoundPackNames.title(NotificationSounds.noSound), plays: false,
-                    icon: "volume-x")
-            }
-            PageGroup(String(localized: "Built in")) {
-                ForEach(
-                    NotificationSoundTable.packs.sorted(by: { SoundPackNames.title($0) < SoundPackNames.title($1) }),
-                    id: \.self
-                ) { pack in
-                    choice(pack, title: SoundPackNames.title(pack))
-                }
+            } else {
+                PageGroup { noSound }
+                PageGroup(String(localized: "Built in")) { builtIn }
             }
             PageGroup(String(localized: "Your packs")) {
                 ForEach(packs) { pack in
@@ -96,6 +91,9 @@ struct SoundPackPage: View {
                 }
                 newPack
             }
+            if project != nil {
+                PageNote(text: String(localized: "So you hear which project calls. Kept on this iPhone, not in the project."))
+            }
         }
         .navigationTitle(String(localized: "Sound pack"))
         .modifier(PhoneSubtitle(text: project == nil ? String(localized: "Notifications and sounds") : nil))
@@ -109,6 +107,20 @@ struct SoundPackPage: View {
                 project.map { NotificationSounds.pack(machineID: $0.machineID, projectID: $0.projectID) }
                 ?? NotificationSounds.pack
         }
+    }
+
+    private var builtIn: some View {
+        ForEach(
+            NotificationSoundTable.packs.sorted(by: { SoundPackNames.title($0) < SoundPackNames.title($1) }), id: \.self
+        ) { pack in
+            choice(pack, title: SoundPackNames.title(pack))
+        }
+    }
+
+    private var noSound: some View {
+        choice(
+            NotificationSounds.noSound, title: SoundPackNames.title(NotificationSounds.noSound), plays: false,
+            icon: "volume-x")
     }
 
     private var newPack: some View {
