@@ -169,7 +169,7 @@ private struct ProjectListCell: View {
             Button(role: .destructive) {
                 act(.delete, item)
             } label: {
-                Label(String(localized: "Delete"), lucideIcon: "trash-2")
+                Label(String(localized: "Delete"), lucideIcon: "trash")
             }
             .tint(MobileStyle.swipeDestructive)
             Button {
@@ -365,19 +365,11 @@ private struct ProjectRowMenu: View {
             canFork: AgentDirectory.shared.canFork(ProjectListLogic.provider(of: item), on: workspace.client))
         Section {
             if actions.contains(.rename) {
-                Button(String(localized: "Rename"), lucideIcon: "pencil") { act(.rename, item) }
+                Button(String(localized: "Rename"), lucideIcon: "square-pen") { act(.rename, item) }
             }
             if actions.contains(.icon) {
-                Button(String(localized: "Change icon"), lucideIcon: "palette") { act(.icon, item) }
-            }
-            if actions.contains(.settings) {
-                Button(String(localized: "View settings"), lucideIcon: "settings-2") { act(.settings, item) }
-            }
-        }
-        Section {
-            if actions.contains(.fork) {
-                Button(String(localized: "Fork", comment: "Starts a new chat from this one"), lucideIcon: "git-fork") {
-                    act(.fork, item)
+                Button(String(localized: "Icon"), lucideIcon: "face-slightly-smiling") {
+                    act(.icon, item)
                 }
             }
             if actions.contains(.snooze) {
@@ -388,13 +380,27 @@ private struct ProjectRowMenu: View {
                     snoozes.clear(item.id)
                 }
             }
+            if actions.contains(.fork) {
+                Button(String(localized: "Fork", comment: "Starts a new chat from this one"), lucideIcon: "git-fork") {
+                    act(.fork, item)
+                }
+            }
             if actions.contains(.stopTurn) {
                 Button(String(localized: "Stop turn"), lucideIcon: "square") { act(.stopTurn, item) }
             }
         }
-        if actions.contains(.delete) {
+        if actions.contains(.settings) || actions.contains(.delete) {
             Section {
-                Button(String(localized: "Delete"), lucideIcon: "trash", role: .destructive) { act(.delete, item) }
+                if actions.contains(.settings) {
+                    Button(String(localized: "View settings"), lucideIcon: "sliders-horizontal") {
+                        act(.settings, item)
+                    }
+                }
+                if actions.contains(.delete) {
+                    Button(String(localized: "Delete…"), lucideIcon: "trash", role: .destructive) {
+                        act(.delete, item)
+                    }
+                }
             }
         }
     }
