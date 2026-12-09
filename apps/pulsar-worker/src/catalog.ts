@@ -4,7 +4,7 @@ import codex from '@adecore/agents/providers/codex-models.json' with { type: 'js
 import copilot from '@adecore/agents/providers/copilot-models.json' with { type: 'json' };
 import grok from '@adecore/agents/providers/grok-models.json' with { type: 'json' };
 import { ROUTE_KINDS, ROUTE_SCHEMAS, type CatalogRoute } from './catalog-schemas.ts';
-import { json } from './http.ts';
+import { cachedJson } from './http.ts';
 
 /*
  * The manifests the Worker was deployed with, for a kind D1 holds no readable catalog of and for a D1 that does not
@@ -122,6 +122,6 @@ export async function catalogsFor(db: D1Database, route: CatalogRoute): Promise<
     return catalogs;
 }
 
-export async function readCatalogs(db: D1Database, route: CatalogRoute): Promise<Response> {
-    return json({ catalogs: await catalogsFor(db, route) }, 200, { 'cache-control': CACHE_CONTROL });
+export async function readCatalogs(request: Request, db: D1Database, route: CatalogRoute): Promise<Response> {
+    return cachedJson(request, { catalogs: await catalogsFor(db, route) }, CACHE_CONTROL);
 }

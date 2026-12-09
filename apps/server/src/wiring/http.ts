@@ -37,6 +37,7 @@ import { errorText } from '../error-text.ts';
 import type { ExtensionHost } from '../extensions/extension-host.ts';
 import { FS_FILE_PATH, handleFsFileRequest } from '../fs/file-route.ts';
 import { PAIRING_REMOVED } from '../handlers/auth.ts';
+import { compressResponse } from '../http-compress.ts';
 import { answerRoute, type Route } from '../http-routes.ts';
 import type { Tool } from '../mcp/catalog.ts';
 import { handleMcpRequest, MCP_PATH, MCP_REQUEST_TIMEOUT_S } from '../mcp/mcp-route.ts';
@@ -399,7 +400,11 @@ function daemonHandlers(input: HttpInput): DoorwayHandlers {
                 return new Response(null, { status: 204, headers: preflightHeaders(cors) });
             }
             const response = await answerRoute(routes, request, server, MAX_REQUEST_BODY_BYTES);
-            return cors === null || response === undefined ? response : withHeaders(response, cors);
+            if (response === undefined) {
+                return undefined;
+            }
+            const answered = cors === null ? response : withHeaders(response, cors);
+            return compressResponse(request, answered);
         },
         websocket: {
             open(ws) {

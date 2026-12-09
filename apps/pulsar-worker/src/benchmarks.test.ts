@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { ModelBenchmarksResultSchema } from '@ruimte/pulsar';
-import { benchmarkSources, benchmarksFrom, measurementsOf, type BenchmarkSource } from './benchmarks.ts';
+import { benchmarkSources, benchmarksFrom, measurementsOf, readBenchmarks, type BenchmarkSource } from './benchmarks.ts';
 import { seedStatementsOf } from './catalog-seed.ts';
+import type { Env } from './env.ts';
 import { d1, migratedDatabase } from './test/sqlite-d1.ts';
 
 const LOW = 'aa-haiku-low';
@@ -210,5 +211,56 @@ describe('the models of the comparison', () => {
         );
 
         await expect(insert.run()).rejects.toThrow();
+    });
+
+    test('readBenchmarks caches with a weak ETag, honors If-None-Match, and keeps errors uncached', async () => {
+        const db = databaseWith(['claude', catalogOf([['claude-a', false]])]);
+        const bareEnv = { DB: db } as unknown as Env;
+        const unconfigured = await readBenchmarks(new Request('https://pulsar.ruimte.app/v1/models/benchmarks'), bareEnv);
+
+        expect(unconfigured.status).toBe(503);
+        expect(unconfigured.headers.get('etag')).toBeNull();
+        expect(unconfigured.headers.get('cache-control')).toBe('no-store');
+
+        const env = { DB: db, ARTIFICIAL_ANALYSIS_API_KEY: 'key' } as unknown as Env;
+        const empty = await readBenchmarks(new Request('https://pulsar.ruimte.app/v1/models/benchmarks'), env);
+
+        expect(empty.status).toBe(503);
+        expect(empty.headers.get('etag')).toBeNull();
+        expect(empty.headers.get('cache-control')).toBe('no-store');
+
+        await db
+            .prepare(
+                "INSERT INTO model_catalog_benchmarks (kind, slug, effort, position, source_id, source_name) VALUES ('claude', 'claude-a', 'high', 0, 'aa-a', 'Claude A')"
+            )
+            .run();
+        await db
+            .prepare(
+                "INSERT INTO benchmark_measurements (source_id, name, measurement) VALUES ('aa-a', 'Claude A', '{\"intelligence\":50,\"costPerTask\":0.5}')"
+            )
+            .run();
+        await db.prepare('INSERT INTO benchmark_refreshes (id, fetched_at, intelligence_index_version) VALUES (1, 1700000000000, 4.3)').run();
+
+        const first = await readBenchmarks(new Request('https://pulsar.ruimte.app/v1/models/benchmarks'), env);
+        const etag = first.headers.get('etag');
+
+        expect(first.status).toBe(200);
+        expect(first.headers.get('cache-control')).toBe('public, max-age=300');
+        expect(etag).toMatch(/^W\/"[0-9a-f]{32}"$/);
+
+        const repeat = await readBenchmarks(new Request('https://pulsar.ruimte.app/v1/models/benchmarks', { headers: { 'if-none-match': etag! } }), env);
+
+        expect(repeat.status).toBe(304);
+        expect(repeat.headers.get('etag')).toBe(etag);
+        expect(repeat.headers.get('cache-control')).toBe('public, max-age=300');
+        expect((await repeat.arrayBuffer()).byteLength).toBe(0);
+
+        // Editing the catalog mapping changes the body even when fetched_at stays the same.
+        await db.prepare("UPDATE model_catalog_models SET legacy = 1 WHERE kind = 'claude' AND slug = 'claude-a'").run();
+
+        const changed = await readBenchmarks(new Request('https://pulsar.ruimte.app/v1/models/benchmarks', { headers: { 'if-none-match': etag! } }), env);
+
+        expect(changed.status).toBe(200);
+        expect(changed.headers.get('etag')).not.toBe(etag);
     });
 });

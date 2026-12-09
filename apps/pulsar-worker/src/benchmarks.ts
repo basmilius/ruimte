@@ -2,12 +2,14 @@ import type { BenchmarkMeasurement, BenchmarkModel, ModelBenchmarksResult } from
 import { z } from 'zod';
 import { BENCHMARK_LABS, LAB_OF_KIND, type BenchmarkProvider } from './benchmark-labs.ts';
 import type { Env } from './env.ts';
-import { failure, json } from './http.ts';
+import { cachedJson, failure } from './http.ts';
 
 // https://artificialanalysis.ai/data-api/docs
 const MODELS_URL = 'https://artificialanalysis.ai/api/v2/language/models/free';
 export const MAX_PAGES = 10;
 const RESPONSE_ANSWER_TOKENS = 500;
+// Matches the catalog endpoints: short enough that a refresh or mapping change reaches clients quickly.
+const CACHE_CONTROL = 'public, max-age=300';
 
 const MeasuredModelSchema = z.object({
     id: z.string(),
@@ -260,7 +262,7 @@ export async function refreshBenchmarks(env: Env): Promise<BenchmarkRefresh | nu
     return { fetchedAt, measured: snapshot.measurements.size };
 }
 
-export async function readBenchmarks(env: Env): Promise<Response> {
+export async function readBenchmarks(request: Request, env: Env): Promise<Response> {
     if (!env.ARTIFICIAL_ANALYSIS_API_KEY) {
         return failure('not-configured', 'Model benchmarks are not configured on this address book yet');
     }
@@ -278,5 +280,5 @@ export async function readBenchmarks(env: Env): Promise<Response> {
     const measurements = new Map(results.map((row) => [row.source_id, JSON.parse(row.measurement) as Measurement]));
     const result = benchmarksFrom(sources, measurements, refresh.fetched_at, refresh.intelligence_index_version ?? undefined);
     // From the code rather than the refresh, so a new lab shows with the deploy instead of the next refresh.
-    return json({ ...result, labs: [...BENCHMARK_LABS] } satisfies ModelBenchmarksResult);
+    return cachedJson(request, { ...result, labs: [...BENCHMARK_LABS] } satisfies ModelBenchmarksResult, CACHE_CONTROL);
 }

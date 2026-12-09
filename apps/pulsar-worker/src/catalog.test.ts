@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import { ModelCatalogsResultSchema } from '@ruimte/pulsar';
 import { ROUTE_SCHEMAS, routesOf } from './catalog-schemas.ts';
 import { seedRefusalOf, seedStatementsOf } from './catalog-seed.ts';
-import { BUNDLED_CATALOGS, catalogsFor } from './catalog.ts';
+import { BUNDLED_CATALOGS, catalogsFor, readCatalogs } from './catalog.ts';
 import { d1, migratedDatabase } from './test/sqlite-d1.ts';
 
 const CATALOG = {
@@ -113,6 +113,29 @@ describe('the model catalogs', () => {
                 expect(ROUTE_SCHEMAS[route].safeParse(catalog).success).toBe(true);
             }
         }
+    });
+
+    test('readCatalogs sets ETag and answers 304 until a catalog changes', async () => {
+        const first = await readCatalogs(new Request('https://pulsar.ruimte.app/v2/models/catalog'), db, 'v2');
+        const etag = first.headers.get('etag');
+
+        expect(first.status).toBe(200);
+        expect(first.headers.get('cache-control')).toBe('public, max-age=300');
+        expect(etag).toMatch(/^W\/"[0-9a-f]{32}"$/);
+
+        const repeat = await readCatalogs(new Request('https://pulsar.ruimte.app/v2/models/catalog', { headers: { 'if-none-match': etag! } }), db, 'v2');
+
+        expect(repeat.status).toBe(304);
+        expect(repeat.headers.get('etag')).toBe(etag);
+        expect(repeat.headers.get('cache-control')).toBe('public, max-age=300');
+        expect((await repeat.arrayBuffer()).byteLength).toBe(0);
+
+        seed('grok');
+
+        const updated = await readCatalogs(new Request('https://pulsar.ruimte.app/v2/models/catalog', { headers: { 'if-none-match': etag! } }), db, 'v2');
+
+        expect(updated.status).toBe(200);
+        expect(updated.headers.get('etag')).not.toBe(etag);
     });
 });
 
