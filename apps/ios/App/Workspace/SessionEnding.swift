@@ -37,8 +37,13 @@ enum SessionEnding {
     }
 
     @MainActor static func question(for item: ProjectItem, client: any MachineRequesting) async -> Question {
-        let chats = chats(in: item)
-        let terminals = terminals(in: item)
+        await question(for: [item], client: client)
+    }
+
+    /// One question for several items taken away at once, as a selection of nodes is.
+    @MainActor static func question(for items: [ProjectItem], client: any MachineRequesting) async -> Question {
+        let chats = items.flatMap(chats(in:))
+        let terminals = items.flatMap(terminals(in:))
         guard !chats.isEmpty || !terminals.isEmpty else { return Question() }
         let agents = await ChatSubagents.agentsEnded(with: chats + terminals, client: client)
         return Question(

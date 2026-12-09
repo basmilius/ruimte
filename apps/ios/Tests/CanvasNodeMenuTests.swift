@@ -14,21 +14,95 @@ import Testing
         ])
     }
 
-    @Test func theMenuOffersWhatEachKindCanDo() {
+    @Test func theMenuOffersWhatEachKindCanDoInTheDesignsSections() {
         #expect(
-            CanvasNodeAction.actions(for: node("c", "chat")) == [
-                .openAsView, .linkAsContext, .groupSelection, .rename, .color, .snooze, .delete,
+            CanvasNodeAction.sections(for: node("c", "chat")) == [
+                [.open, .openAsView, .rename, .color, .snooze], [.linkAsContext, .groupSelection], [.delete],
             ])
         #expect(
             CanvasNodeAction.actions(for: node("d", "device")) == [
-                .openAsView, .linkAsContext, .groupSelection, .rename, .color, .delete,
+                .open, .openAsView, .rename, .color, .linkAsContext, .groupSelection, .delete,
             ])
         #expect(
             CanvasNodeAction.actions(for: node("n", "note")) == [
-                .linkAsContext, .groupSelection, .rename, .color, .delete,
+                .open, .rename, .color, .linkAsContext, .groupSelection, .delete,
             ])
-        #expect(CanvasNodeAction.actions(for: node("g", "group")) == [.linkAsContext, .rename, .color, .delete])
-        #expect(CanvasNodeAction.actions(for: node("u", "hologram")) == [.delete])
+        #expect(CanvasNodeAction.actions(for: node("g", "group")) == [.open, .rename, .color, .linkAsContext, .delete])
+        #expect(CanvasNodeAction.sections(for: node("u", "hologram")) == [[.delete]])
+    }
+
+    @Test func takingANodeAwaySaysWhatItEnds() {
+        #expect(CanvasNodeAction.delete.label(kind: "chat").title == "Remove and end chat…")
+        #expect(CanvasNodeAction.delete.label(kind: "terminal").title == "Remove and end terminal…")
+        #expect(CanvasNodeAction.delete.label(kind: "note").title == "Remove node")
+    }
+
+    @Test func aCopyLandsBesideItsNodeWithoutItsSessionAndJoinsTheGroupItStandsIn() throws {
+        let group = node("g", "group", x: -100, y: -100, w: 1000, h: 1000).setting(
+            "memberIds", .array([.string("c")]))
+        let chat = node("c", "chat", x: 10, y: 20).setting("resume", .string("session")).setting(
+            "provider", .string("claude"))
+        let canvas: JSONValue = .object(["nodes": .array([group, chat, node("d", "design")])])
+        let copied = try #require(CanvasEditing.duplicating(canvas, id: "c", copyID: "copy"))
+        let copy = try #require(copied.list("nodes").last)
+        #expect(copy.stableID == "copy")
+        #expect(copy["x"] == .number(42))
+        #expect(copy["y"] == .number(52))
+        #expect(copy["resume"] == nil)
+        #expect(copy["provider"] == .string("claude"))
+        #expect(copied.list("nodes").first?.list("memberIds") == [.string("c"), .string("copy")])
+        #expect(CanvasEditing.duplicating(canvas, id: "d", copyID: "none") == nil)
+        let groupCopy = try #require(CanvasEditing.duplicating(canvas, id: "g", copyID: "frame"))
+        #expect(groupCopy.list("nodes").last?.list("memberIds") == [])
+        #expect(groupCopy.list("nodes").last?["membersListed"] == .bool(true))
+    }
+
+    @Test func aDraggedNodeSnapsToAnEdgeNearbyAndDrawsTheLineItShares() {
+        let other = CGRect(x: 0, y: 0, width: 100, height: 100)
+        let moved = CanvasEditing.aligning(
+            CGRect(x: 205, y: 300, width: 100, height: 50), to: [CGRect(x: 200, y: 0, width: 100, height: 100), other],
+            tolerance: 8)
+        #expect(moved.frame.origin == CGPoint(x: 200, y: 300))
+        #expect(moved.guides.contains(CanvasEditing.Guide(vertical: true, position: 200, start: 0, end: 350)))
+        let far = CanvasEditing.aligning(CGRect(x: 500, y: 500, width: 10, height: 10), to: [other], tolerance: 8)
+        #expect(far.frame == CGRect(x: 500, y: 500, width: 10, height: 10))
+        #expect(far.guides.isEmpty)
+    }
+
+    @Test func aLineFromAPortKeepsItsSide() {
+        let canvas: JSONValue = .object(["nodes": .array([node("a", "chat"), node("b", "note")])])
+        let linked = CanvasEditing.linking(canvas, from: "b", to: "a", fromSide: "left") { "e" }
+        #expect(linked.list("edges").first?["fromSide"] == .string("left"))
+        #expect(linked.list("edges").first?["label"] == .string("context"))
+    }
+
+    @Test func aCanvasAsAListGroupsItsNodesAndSaysWhatEachDoes() {
+        let canvas: JSONValue = .object([
+            "nodes": .array([
+                node("release", "group", x: 0, y: 0, w: 400, h: 400).setting(
+                    "memberIds", .array([.string("notes")])),
+                node("notes", "chat", x: 10, y: 40), node("queue", "chat", x: 600),
+                node("ideas", "note", x: 600, y: 300),
+                node("preview", "browser", x: 600, y: 600).setting("url", .string("http://localhost:5173")),
+            ]),
+            "edges": .array([
+                .object(["id": .string("1"), "from": .string("ideas"), "to": .string("queue")]),
+                .object([
+                    "id": .string("2"), "from": .string("queue"), "to": .string("preview"), "role": .string("target"),
+                ]),
+            ]),
+        ])
+        let sections = CanvasNodeSections.sections(canvas)
+        #expect(sections.map { $0.group?.stableID } == ["release", nil])
+        #expect(sections.map { $0.nodes.map(\.stableID) } == [["notes"], ["queue", "ideas", "preview"]])
+        let queue = canvas.list("nodes")[2]
+        #expect(
+            CanvasNodeSections.detail(queue, in: canvas, request: nil, running: false)
+                == "Chat · reads IDEAS, works on PREVIEW")
+        #expect(
+            CanvasNodeSections.detail(canvas.list("nodes")[4], in: canvas, request: nil, running: false)
+                == "Browser · localhost:5173")
+        #expect(CanvasNodeSections.detail(canvas.list("nodes")[3], in: canvas, request: nil, running: false) == "Note")
     }
 
     @Test func aColorTakesTheOldPaperOffANoteAndLeavesEveryOtherKeyAlone() throws {

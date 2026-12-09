@@ -682,13 +682,20 @@ func newCanvas() -> JSONValue {
     ])
 }
 
-func newCanvasNode(kind: String, title: String, after nodes: [JSONValue], extra: [String: JSONValue] = [:]) -> JSONValue
-{
+/// A new node beside the others, or centered on `center` on the grid, the middle of what the canvas shows.
+func newCanvasNode(
+    kind: String, title: String, after nodes: [JSONValue], extra: [String: JSONValue] = [:], center: CGPoint? = nil
+) -> JSONValue {
     let right = nodes.map { $0.number("x") + $0.number("w") }.max() ?? -40
+    let width: Double = kind == "chat" ? 480 : 400
+    let height: Double = 300
+    let origin = center.map {
+        (x: CanvasEditing.snap($0.x - width / 2), y: CanvasEditing.snap($0.y - height / 2))
+    }
     var node: [String: JSONValue] = [
         "id": .string(kind + "-" + UUID().uuidString), "kind": .string(kind), "title": .string(title),
-        "titleSource": .string("user"), "x": .number(right + 40), "y": .number(0),
-        "w": .number(kind == "chat" ? 480 : 400), "h": .number(300),
+        "titleSource": .string("user"), "x": .number(origin?.x ?? right + 40), "y": .number(origin?.y ?? 0),
+        "w": .number(width), "h": .number(height),
     ]
     node.merge(extra) { _, new in new }
     return .object(node)
@@ -729,6 +736,13 @@ struct ProjectItemPage: View {
     /// Opened outside the project's list, from Now, Search or a notification, so the title names the project.
     var showsProject = false
     var projectName: String?
+    /// The canvas a node was opened from, which its title names with the project, as "Main · Ruimte".
+    var canvasName: String?
+    /// A selection or a line set on a canvas from outside its gestures, for the design harness.
+    var canvasPreset = CanvasPreset()
+    @State private var renaming = false
+    @State private var renameText = ""
+    @State private var ending = false
     @State private var ready = false
     @State private var problem: String?
     @State private var selectedMember: String?
@@ -785,18 +799,64 @@ struct ProjectItemPage: View {
             }
         }
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-        .modifier(PhoneSubtitle(text: showsProject ? subtitle : nil))
+        .modifier(PhoneSubtitle(text: Self.ownsSubtitle.contains(current.kind) ? nil : shownSubtitle))
         .onAppear {
             workspace.session.attention.focus(item.id)
             Task { await workspace.session.markSeen(item.id) }
         }
         .onDisappear { workspace.session.attention.blur(item.id) }
         .task(id: "\(workspace.session.generation):\(workspace.ready)") { await prepare() }
+        .alert("Rename", isPresented: $renaming) {
+            TextField("Name", text: $renameText)
+            Button("Save") { Task { await rename(to: renameText) } }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("End this terminal?", isPresented: $ending) {
+            Button("End terminal", role: .destructive) {
+                Task { await SessionEnding.endTerminals([current.id], client: workspace.client) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Its shell ends on the machine, with everything running in it. The view stays, to start it again.")
+        }
+    }
+
+    /// A view takes the name itself; a node on a canvas takes it as its title.
+    private func rename(to typed: String) async {
+        let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        let id = current.id
+        if current.isView {
+            await workspace.updateView(id) {
+                $0.setting("name", .string(name)).setting("titleSource", .string("user"))
+            }
+            return
+        }
+        await workspace.updateView(canvasHolding.stableID) { view in
+            view.setting(
+                "nodes",
+                .array(
+                    view.list("nodes").map {
+                        $0.stableID == id
+                            ? $0.setting("title", .string(name)).setting("titleSource", .string("user")) : $0
+                    }))
+        }
+    }
+
+    /// An ended shell starts over as a new session under the same id, as the desktop restarts it.
+    private func restartTerminal() async {
+        _ = try? await workspace.client.request(.sessionKill, payload: .object(["sessionId": .string(current.id)]))
+        do {
+            try await workspace.ensureSession(current)
+        } catch {
+            problem = error.localizedDescription
+        }
     }
 
     @ViewBuilder private var content: some View {
         switch current.kind {
-        case "canvas": CanvasPage(workspace: workspace, viewID: current.id)
+        case "canvas":
+            CanvasPage(workspace: workspace, viewID: current.id, subtitle: shownSubtitle, preset: canvasPreset)
         case "terminal":
             TerminalScreen(
                 client: workspace.client, sessionID: current.id, title: title, isPrepared: ready,
@@ -804,7 +864,14 @@ struct ProjectItemPage: View {
                     TerminalHeldCommand(command: command, enabled: workspace.session.connected) {
                         Task { await workspace.runHeldCommand(current.id) }
                     }
-                })
+                },
+                viewActions: TerminalViewActions(
+                    rename: {
+                        renameText = title
+                        renaming = true
+                    },
+                    restart: restartTerminal,
+                    end: { ending = true }))
         case "browser":
             if current.browserOwner != nil {
                 ContentUnavailableView {
@@ -817,15 +884,17 @@ struct ProjectItemPage: View {
                     Text("Open this browser in Ruimte on the machine running the session.")
                 }
             } else {
-                BrowserPage(url: current.url ?? "")
+                BrowserPage(url: current.url ?? "", machineName: workspace.session.machine.name)
             }
         case "device":
-            DeviceViewPage(client: workspace.client, reference: workspace.storedView(current.id)?.deviceReference)
+            DeviceViewPage(
+                client: workspace.client, reference: workspace.storedView(current.id)?.deviceReference,
+                subtitle: shownSubtitle)
         case "file":
             FileContentPage(
                 client: workspace.client, path: absolutePath(current.path ?? ""),
                 project: FilesProject(workspace: workspace),
-                isView: current.isView)
+                isView: current.isView, projectName: projectTitle)
         case "note": NotePage(workspace: workspace, nodeID: current.id, bodyText: current.body ?? "")
         case "drawing":
             DrawingEditorPage(
@@ -891,9 +960,19 @@ struct ProjectItemPage: View {
 
     /// The project, and what kind of view this is unless it is a chat, as "Ruimte · Canvas".
     private var subtitle: String {
-        let project = workspace.ready ? workspace.title : projectName ?? workspace.title
-        return current.kind == "chat" ? project : "\(project) · \(ProjectKinds.label(current.kind))"
+        current.kind == "chat" ? projectTitle : "\(projectTitle) · \(ProjectKinds.label(current.kind))"
     }
+    private var projectTitle: String { workspace.ready ? workspace.title : projectName ?? workspace.title }
+
+    /// What stands under the title: the project and kind when opened from elsewhere, the canvas and project for a
+    /// node opened from its canvas.
+    private var shownSubtitle: String? {
+        showsProject ? subtitle : canvasName.map { "\($0) · \(projectTitle)" }
+    }
+
+    /// Kinds whose page says more under its title than this page knows, such as its state or address. A subtitle set
+    /// here would win over theirs, so they set it themselves.
+    private static let ownsSubtitle: Set<String> = ["canvas", "browser", "device", "file"]
     private var title: String { current.name }
     private func absolutePath(_ path: String) -> String {
         path.hasPrefix("/") || path.hasPrefix("~") ? path : workspace.folder + "/" + path
@@ -908,134 +987,6 @@ struct ProjectItemPage: View {
             ready = true
             problem = nil
         } catch { if !Task.isCancelled { problem = error.localizedDescription } }
-    }
-}
-
-struct AddProjectItem: View {
-    let workspace: MobileWorkspace
-    let canvasID: String?
-    @Environment(\.dismiss) private var dismiss
-    @State private var kind: String
-    @State private var name = ""
-    @State private var detail = ""
-    @State private var provider = "codex"
-    @State private var catalog: NewChatModel
-    @State private var saving = false
-
-    init(workspace: MobileWorkspace, canvasID: String?, kind: String = "chat") {
-        self.workspace = workspace
-        self.canvasID = canvasID
-        _catalog = State(initialValue: NewChatModel(client: workspace.client, machineID: workspace.session.machine.id))
-        _kind = State(initialValue: kind)
-    }
-
-    private var chatAgents: [(kind: String, name: String)] {
-        guard let providers = catalog.providers else { return [] }
-        return AgentCatalog.installedChats(providers).map { ($0.kind, $0.name) }
-    }
-
-    var body: some View {
-        NavigationStack {
-            MobileForm {
-                Picker("Kind", selection: $kind) {
-                    ForEach(canvasID == nil ? ProjectKinds.addView : ProjectKinds.addNode, id: \.self) {
-                        Text(ProjectKinds.label($0)).tag($0)
-                    }
-                }
-                TextField("Name", text: $name)
-                if kind == "browser" || kind == "file" {
-                    TextField(kind == "browser" ? "https://" : "Path on the machine", text: $detail)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                }
-                if kind == "note" { TextEditor(text: $detail).frame(minHeight: 140) }
-                if kind == "chat" {
-                    Picker("Agent", selection: $provider) {
-                        ForEach(chatAgents, id: \.kind) { agent in Text(agent.name).tag(agent.kind) }
-                        Text("Choose a model in the chat").tag("")
-                    }
-                }
-                if kind == "chat", !provider.isEmpty {
-                    NewChatAccountPicker(model: catalog, provider: provider, project: workspace.document)
-                }
-                if let problem = catalog.problem ?? workspace.problem {
-                    Text(problem).foregroundStyle(MobileStyle.statusError)
-                    if catalog.agents == nil { Button("Try again") { Task { await loadAgents() } } }
-                }
-            }.navigationTitle(canvasID == nil ? "Add view" : "Add node")
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Add") { Task { await add() } }.disabled(
-                            saving || !workspace.session.connected
-                                || (kind == "chat" && !provider.isEmpty && catalog.agents == nil)
-                                || ((kind == "browser" || kind == "file") && detail.isEmpty)
-                                || (kind == "chat"
-                                    && catalog.refusal(provider: provider, project: workspace.document) != nil)
-                        )
-                    }
-                }
-        }
-        .disabled(saving)
-        .task {
-            await RemotePageLifecycle.run(
-                client: workspace.client, events: [.accountsChanged],
-                load: loadAgents)
-        }
-    }
-
-    private func loadAgents() async {
-        await catalog.load()
-        if !provider.isEmpty && !chatAgents.contains(where: { $0.kind == provider }) {
-            provider = chatAgents.first?.kind ?? ""
-        }
-    }
-
-    private func add() async {
-        saving = true
-        defer { saving = false }
-        let id = kind + "-" + UUID().uuidString
-        let title = name.isEmpty ? kind.capitalized : name
-        var item: [String: JSONValue] = ["id": .string(id), "kind": .string(kind)]
-        var agent: [String: JSONValue] =
-            kind == "chat" && !provider.isEmpty
-            ? ["provider": .string(provider), "providerFixed": .bool(true)] : [:]
-        if kind == "chat", !provider.isEmpty {
-            do {
-                if let account = try await catalog.prepare(provider: provider, project: workspace.document) {
-                    agent["account"] = .string(account)
-                }
-            } catch {
-                catalog.problem = error.localizedDescription
-                return
-            }
-        }
-        if canvasID != nil {
-            item.merge(agent) { _, new in new }
-            if kind == "group" {
-                item["memberIds"] = .array([])
-                item["membersListed"] = .bool(true)
-            }
-            if kind == "note" { item["body"] = .string(detail) }
-        } else {
-            item["name"] = .string(title)
-            item["titleSource"] = .string("user")
-            if kind == "chat" || kind == "terminal" { item["node"] = .object(agent) }
-            if kind == "canvas" { for key in ["nodes", "texts", "edges", "layouts"] { item[key] = .array([]) } }
-        }
-        if kind == "browser" { item["url"] = .string(detail) }
-        if kind == "file" { item["path"] = .string(detail) }
-        let value = JSONValue.object(item)
-        if let canvasID {
-            await workspace.updateView(canvasID) { view in
-                let node = newCanvasNode(kind: kind, title: title, after: view.list("nodes"), extra: item)
-                return view.setting("nodes", .array(view.list("nodes") + [node]))
-            }
-        } else {
-            await workspace.edit { $0.setting("views", .array($0.list("views") + [value])) }
-            // A line and a heading divide the list rather than standing in it, so neither opens.
-            if !ProjectKinds.isDivider(kind) { workspace.select(id) }
-        }
-        if workspace.problem == nil { dismiss() }
     }
 }
 

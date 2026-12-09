@@ -48,21 +48,40 @@ struct CanvasStatus: Equatable {
 
 /// What a long press on a node offers, in the order of the design's node menu.
 enum CanvasNodeAction: Equatable {
-    case openAsView, linkAsContext, groupSelection, rename, color, snooze, delete
+    case open, openAsView, rename, color, snooze, linkAsContext, groupSelection, delete
 
-    static func actions(for node: JSONValue) -> [CanvasNodeAction] {
+    /// In sections: what it is, what it reaches, and taking it away.
+    static func sections(for node: JSONValue) -> [[CanvasNodeAction]] {
         let kind = node.text("kind")
         // A kind this version does not know is kept as it is, so the menu only offers to take it away.
-        guard ProjectKinds.editsOnCanvas(kind) else { return [.delete] }
-        var actions: [CanvasNodeAction] = []
-        if CanvasEditing.opensAsView(kind) { actions.append(.openAsView) }
-        actions.append(.linkAsContext)
-        if kind != "group" { actions.append(.groupSelection) }
-        actions.append(.rename)
-        actions.append(.color)
-        if CanvasEditing.isAgent(kind) { actions.append(.snooze) }
-        actions.append(.delete)
-        return actions
+        guard ProjectKinds.editsOnCanvas(kind) else { return [[.delete]] }
+        var first: [CanvasNodeAction] = [.open]
+        if CanvasEditing.opensAsView(kind) { first.append(.openAsView) }
+        first += [.rename, .color]
+        if CanvasEditing.isAgent(kind) { first.append(.snooze) }
+        let links: [CanvasNodeAction] = kind == "group" ? [.linkAsContext] : [.linkAsContext, .groupSelection]
+        return [first, links, [.delete]]
+    }
+
+    static func actions(for node: JSONValue) -> [CanvasNodeAction] { sections(for: node).flatMap { $0 } }
+
+    /// Its words and mark in a node's menu. Taking a node away says what it ends, as the confirmation's button does.
+    func label(kind: String) -> (title: String, icon: String) {
+        switch self {
+        case .open: (String(localized: "Open"), "maximize-2")
+        case .openAsView: (String(localized: "Open as view"), "app-window")
+        case .rename: (String(localized: "Rename"), "square-pen")
+        case .color: (String(localized: "Color"), "palette")
+        case .snooze: (String(localized: "Snooze"), "alarm-clock")
+        case .linkAsContext: (String(localized: "Link as context"), "spline")
+        case .groupSelection: (String(localized: "Group selection"), "group")
+        case .delete:
+            switch kind {
+            case "chat", "design": (String(localized: "Remove and end chat…"), "circle-stop")
+            case "terminal": (String(localized: "Remove and end terminal…"), "circle-stop")
+            default: (String(localized: "Remove node"), "trash")
+            }
+        }
     }
 }
 
@@ -182,6 +201,81 @@ enum CanvasEditing {
         return canvas.setting("nodes", .array(nodes + [group]))
     }
 
+    // MARK: Duplicating
+
+    /// A copy of the node beside it, as `duplicateNode` on the desktop makes one: a new node with a fresh session, a
+    /// group's copy as a frame alone, and in the group it lands in. A design's later chats and folder are its own, and
+    /// a kind this version does not know may tie what it holds to its id, so neither is copied.
+    static func duplicating(_ canvas: JSONValue, id: String, copyID: String) -> JSONValue? {
+        guard let source = canvas.list("nodes").first(where: { $0.stableID == id }) else { return nil }
+        let kind = source.text("kind")
+        guard kind != "design", ProjectKinds.editsOnCanvas(kind) else { return nil }
+        var copy = source.setting("id", .string(copyID)).setting("resume", nil)
+            .setting("x", .number(source.number("x") + 32)).setting("y", .number(source.number("y") + 32))
+        if kind == "group" { copy = withMemberIds(copy.setting("collapsed", nil), []) }
+        let box = rect(copy)
+        let around = groupUnder(
+            CGPoint(x: box.midX, y: box.midY), in: canvas, excluding: hiddenIDs(in: canvas).union([id]))
+        let nodes = canvas.list("nodes").map { node -> JSONValue in
+            guard node.stableID == around?.stableID, spellsOutMembers(node) else { return node }
+            return withMemberIds(node, node.list("memberIds").compactMap(\.stringValue) + [copyID])
+        }
+        return canvas.setting("nodes", .array(nodes + [copy]))
+    }
+
+    // MARK: Alignment
+
+    /// A line a dragged node lines up along with another, in canvas coordinates: vertical at `position` on x, or
+    /// horizontal on y, running from `start` to `end`.
+    struct Guide: Equatable {
+        var vertical: Bool
+        var position: CGFloat
+        var start: CGFloat
+        var end: CGFloat
+    }
+
+    /// Where a dragged node lands once it snaps to an edge or center of another within `tolerance`, and the lines it
+    /// then shares with them, as the desktop's `alignmentGuides` draws them.
+    static func aligning(_ frame: CGRect, to others: [CGRect], tolerance: CGFloat) -> (frame: CGRect, guides: [Guide])
+    {
+        func stops(_ box: CGRect, vertical: Bool) -> [CGFloat] {
+            vertical ? [box.minX, box.midX, box.maxX] : [box.minY, box.midY, box.maxY]
+        }
+        func nearest(vertical: Bool) -> CGFloat {
+            var best: CGFloat = 0
+            var distance = tolerance + 1
+            for other in others {
+                for mine in stops(frame, vertical: vertical) {
+                    for theirs in stops(other, vertical: vertical) where abs(theirs - mine) < distance {
+                        distance = abs(theirs - mine)
+                        best = theirs - mine
+                    }
+                }
+            }
+            return distance <= tolerance ? best : 0
+        }
+        let landed = frame.offsetBy(dx: nearest(vertical: true), dy: nearest(vertical: false))
+        var guides: [Guide] = []
+        for vertical in [true, false] {
+            for other in others {
+                for mine in stops(landed, vertical: vertical)
+                where stops(other, vertical: vertical).contains(where: { abs($0 - mine) < 0.5 }) {
+                    let start = vertical ? min(landed.minY, other.minY) : min(landed.minX, other.minX)
+                    let end = vertical ? max(landed.maxY, other.maxY) : max(landed.maxX, other.maxX)
+                    if let index = guides.firstIndex(where: {
+                        $0.vertical == vertical && abs($0.position - mine) < 0.5
+                    }) {
+                        guides[index].start = min(guides[index].start, start)
+                        guides[index].end = max(guides[index].end, end)
+                    } else {
+                        guides.append(Guide(vertical: vertical, position: mine, start: start, end: end))
+                    }
+                }
+            }
+        }
+        return (landed, guides)
+    }
+
     // MARK: Context links
 
     static func canLink(_ edges: [JSONValue], from: String, to: String) -> Bool {
@@ -204,7 +298,10 @@ enum CanvasEditing {
 
     /// Lets `target` read `source`. A line into an agent is labeled context; between two agents it runs both ways,
     /// as the desktop and the daemon's `link new` draw it, since each end reads only what runs into it.
-    static func linking(_ canvas: JSONValue, from source: String, to target: String, newID: () -> String) -> JSONValue {
+    /// A line drawn from a port keeps that port's side (`fromSide`), as the desktop writes it.
+    static func linking(
+        _ canvas: JSONValue, from source: String, to target: String, fromSide: String? = nil, newID: () -> String
+    ) -> JSONValue {
         let nodes = Dictionary(
             canvas.list("nodes").map { ($0.stableID, $0) }, uniquingKeysWith: { first, _ in first })
         guard let from = nodes[source], let to = nodes[target], !isFolded(from), !isFolded(to) else { return canvas }
@@ -218,6 +315,7 @@ enum CanvasEditing {
                 "id": .string(newID()), "from": .string(start.stableID), "to": .string(end.stableID),
             ]
             if isAgent(end.text("kind")) { edge["label"] = .string("context") }
+            if let fromSide, start.stableID == source { edge["fromSide"] = .string(fromSide) }
             edges.append(.object(edge))
         }
         return canvas.setting("edges", .array(edges))

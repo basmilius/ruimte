@@ -48,7 +48,9 @@ The iPad keeps the iPhone's pages without tabs (`PadHome`, `PadRouter`): a sideb
 ## Views
 
 - Terminal keys follow the cursor mode the program asked for (`TerminalKeys`).
-- On a canvas a tap selects a node and a double tap opens it. Dragging the selected node's head moves it, a grip outside a corner resizes it, and a glass bar above it opens, links, groups and colors it. A drag that starts anywhere else pans. The move and resize locks are this phone's, in the project's local state.
+- On a canvas a tap selects a node and a double tap opens it. Dragging the selected node's head moves it, snapping to an edge or center of another node with a guide, and a grip outside a corner resizes it. A glass bar above it opens it, draws a line from one of its ports to the node a drag ends on, starts selecting more to group, and duplicates it. While selecting more, each tap adds a node or takes it out. A long press lifts the node with its menu. A drag that starts anywhere else pans. The move and resize locks are this phone's, in the project's local state.
+- The plus of a canvas opens Add with a tile per kind; the node lands in the middle of what the canvas shows, selected. Show as a list in the canvas's menu lists its nodes per group, for VoiceOver and a full canvas.
+- A terminal's menu renames it, copies its output, clears it, restarts its command once the shell ended, hides the key bar and ends it while the view stays.
 - A drawing lets only the Pencil draw once a Pencil touched the page, or with Only Draw with Apple Pencil on. Tool options are per phone.
 - Change with an agent on a diagram sends the question to a chat with `chat.send`, naming the `view_diagram` tool and the file (`DiagramAgentPrompt`).
 - A device view reads `device.list` again on `device.changed` (`device.watch`); on a machine from before it, it polls every two seconds while it waits and every five while it shows. A booted simulator streams `device.frame` events in JPEG. A phone or Android emulator streams video, which the machine refuses for this format, so the page says it shows on the computer only.

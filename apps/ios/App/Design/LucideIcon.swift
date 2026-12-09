@@ -38,6 +38,23 @@ struct LucideIcon: View {
     }
 }
 
+extension UIImage {
+    /// A Lucide glyph for UIKit, as a template that takes the tint of where it stands, for a `UIMenu`.
+    @MainActor static func lucide(_ name: String, size: CGFloat = 20) -> UIImage? {
+        guard let icon = LucideIcon.icon(named: name) else { return nil }
+        let bounds = CGRect(x: 0, y: 0, width: size, height: size)
+        let path = UIBezierPath(cgPath: icon.shape.path(in: bounds).cgPath)
+        path.lineWidth = size / 12
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        return UIGraphicsImageRenderer(size: bounds.size).image { _ in
+            UIColor.black.setStroke()
+            path.stroke()
+        }
+        .withRenderingMode(.alwaysTemplate)
+    }
+}
+
 extension Image {
     @MainActor init(lucide name: String, size: CGFloat = 20) {
         self = LucideIcon.image(named: name, size: size)
