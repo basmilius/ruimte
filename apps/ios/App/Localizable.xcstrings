@@ -69,6 +69,23 @@
         }
       }
     },
+    "%@ · on %@" : {
+      "comment" : "A browser's address, then the machine it is on",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · on %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · op %2$@"
+          }
+        }
+      }
+    },
     "%lld changes" : {
       "localizations" : {
         "en" : {
@@ -305,6 +322,23 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "%lld selected" : {
+      "comment" : "How many nodes a canvas has selected, on the bar above them",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld selected"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld geselecteerd"
           }
         }
       }
@@ -606,6 +640,23 @@
         }
       }
     },
+    "Booted" : {
+      "comment" : "A device that runs",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Booted"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opgestart"
+          }
+        }
+      }
+    },
     "Both" : {
       "comment" : "Keep both sides of a git conflict",
       "localizations" : {
@@ -653,6 +704,55 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Input uit cache"
+          }
+        }
+      }
+    },
+    "Canvas actions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canvas actions"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canvasacties"
+          }
+        }
+      }
+    },
+    "Canvas as a list" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canvas as a list"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canvas als lijst"
+          }
+        }
+      }
+    },
+    "Capture" : {
+      "comment" : "A device tool that takes a screenshot",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capture"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schermafbeelding"
           }
         }
       }
@@ -706,6 +806,22 @@
         }
       }
     },
+    "Clipboard" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clipboard"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klembord"
+          }
+        }
+      }
+    },
     "Commit %@" : {
       "comment" : "%@ is the short hash of a git commit",
       "localizations" : {
@@ -735,6 +851,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Vergelijken"
+          }
+        }
+      }
+    },
+    "Copy all output" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy all output"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle uitvoer kopiëren"
           }
         }
       }
@@ -886,6 +1018,54 @@
         }
       }
     },
+    "End terminal" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "End terminal"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminal beëindigen"
+          }
+        }
+      }
+    },
+    "End terminal…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "End terminal…"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminal beëindigen…"
+          }
+        }
+      }
+    },
+    "End this terminal?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "End this terminal?"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze terminal beëindigen?"
+          }
+        }
+      }
+    },
     "Every kind" : {
       "localizations" : {
         "en" : {
@@ -952,6 +1132,23 @@
         }
       }
     },
+    "Free" : {
+      "comment" : "The nodes of a canvas that stand in no group",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Free"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los"
+          }
+        }
+      }
+    },
     "Frees %@, %@" : {
       "comment" : "%1$@ is a size, %2$@ a count of versions",
       "localizations" : {
@@ -965,6 +1162,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Maakt %1$@ vrij, %2$@"
+          }
+        }
+      }
+    },
+    "Go" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ga"
+          }
+        }
+      }
+    },
+    "Go to address" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go to address"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Naar adres"
+          }
+        }
+      }
+    },
+    "Hide key bar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide key bar"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toetsenbalk verbergen"
           }
         }
       }
@@ -997,6 +1242,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Open in Ruimte op de Mac Instellingen en log in onder Account."
+          }
+        }
+      }
+    },
+    "Its shell ends on the machine, with everything running in it. The view stays, to start it again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its shell ends on the machine, with everything running in it. The view stays, to start it again."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "De shell stopt op de machine, met alles wat erin draait. De view blijft, om hem opnieuw te starten."
           }
         }
       }
@@ -1648,6 +1909,70 @@
         }
       }
     },
+    "Remove and end chats" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove and end chats"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwijderen en chats beëindigen"
+          }
+        }
+      }
+    },
+    "Remove and end chat…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove and end chat…"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwijderen en chat beëindigen…"
+          }
+        }
+      }
+    },
+    "Remove and end terminals" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove and end terminals"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwijderen en terminals beëindigen"
+          }
+        }
+      }
+    },
+    "Remove and end terminal…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove and end terminal…"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwijderen en terminal beëindigen…"
+          }
+        }
+      }
+    },
     "Remove from account…" : {
       "localizations" : {
         "en" : {
@@ -1660,6 +1985,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Uit account verwijderen…"
+          }
+        }
+      }
+    },
+    "Remove nodes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove nodes"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nodes verwijderen"
+          }
+        }
+      }
+    },
+    "Remove these nodes from the canvas?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove these nodes from the canvas?"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deze nodes van het canvas verwijderen?"
           }
         }
       }
@@ -1747,6 +2104,22 @@
         }
       }
     },
+    "Restart command" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart command"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Commando opnieuw starten"
+          }
+        }
+      }
+    },
     "Reveal in Files" : {
       "localizations" : {
         "en" : {
@@ -1808,6 +2181,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Toegang intrekken…"
+          }
+        }
+      }
+    },
+    "Rotate" : {
+      "comment" : "Turns a device's screen",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rotate"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Draaien"
           }
         }
       }
@@ -1970,6 +2360,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tonen in zijn view"
+          }
+        }
+      }
+    },
+    "Show key bar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show key bar"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toetsenbalk tonen"
           }
         }
       }
@@ -3674,6 +4080,23 @@
         }
       }
     },
+    "terminal.clear" : {
+      "comment" : "Clears a terminal's scrollback",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Clear"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wissen"
+          }
+        }
+      }
+    },
     "Clear location" : {
       "localizations" : {
         "nl" : {
@@ -4909,6 +5332,23 @@
         }
       }
     },
+    "reads %@" : {
+      "comment" : "%@ names the nodes a chat reads along its lines",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "reads %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "leest %@"
+          }
+        }
+      }
+    },
     "rebasing onto %@" : {
       "comment" : "%@ is a git branch",
       "localizations" : {
@@ -6032,6 +6472,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Week %@ verbruikt"
+          }
+        }
+      }
+    },
+    "wants to run %@" : {
+      "comment" : "%@ is the command a chat waits to run",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "wants to run %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "wil %@ uitvoeren"
+          }
+        }
+      }
+    },
+    "works on %@" : {
+      "comment" : "%@ names the nodes a chat works on",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "works on %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "werkt aan %@"
           }
         }
       }

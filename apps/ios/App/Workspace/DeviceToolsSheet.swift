@@ -4,8 +4,16 @@ import RuimteTransport
 import SwiftUI
 import UIKit
 
-/// The tools of a device, with the sections of the desktop's tools panel; each shows only when the device
-/// announces its tool.
+/// What a device's own page does from its tools: turning the screen, stopping the device and erasing it. A nil leaves
+/// its tile out.
+struct DeviceViewTools {
+    var rotate: (() -> Void)?
+    var shutDown: (() -> Void)?
+    var erase: (() -> Void)?
+}
+
+/// The tools of a device: the ones a tap does as tiles, then the sections of the desktop's tools panel for the rest.
+/// Each shows only when the device announces its tool.
 struct DeviceToolsSheet: View {
     @State private var model: DeviceToolsModel
     @Environment(\.dismiss) private var dismiss
@@ -16,9 +24,15 @@ struct DeviceToolsSheet: View {
     @State private var battery = 50.0
     @State private var charging = false
     @State private var shared: DrawingShare?
+    @State private var detent = PresentationDetent.medium
+    @State private var confirmsErase = false
+    private let deviceName: String
+    private let page: DeviceViewTools
 
-    init(client: any MachineRequesting, device: DeviceInfo) {
+    init(client: any MachineRequesting, device: DeviceInfo, page: DeviceViewTools = DeviceViewTools()) {
         _model = State(initialValue: DeviceToolsModel(client: client, device: device))
+        deviceName = device.name
+        self.page = page
     }
 
     private var app: String { appID.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -26,63 +40,136 @@ struct DeviceToolsSheet: View {
         model.device.platform == .android ? String(localized: "Package name") : String(localized: "Bundle ID")
     }
     private var idle: Bool { !model.pending && model.settings != nil }
+    private var hasApps: Bool {
+        DeviceTools.apps.contains(where: model.has) || model.has("permissions") || model.has("push")
+    }
 
     var body: some View {
         NavigationStack {
-            MobileForm {
-                if let problem = model.problem {
-                    Text(problem).foregroundStyle(MobileStyle.statusError)
-                }
-                if model.canCapture || model.canClipboard { captureSection }
-                if DeviceTools.display.contains(where: model.has) { displaySection }
-                if model.has("statusBar") || model.has("battery") { statusSection }
-                if model.has("biometrics") { biometricSection }
-                if model.has("location") || model.has("clearLocation") { locationSection }
-                if DeviceTools.apps.contains(where: model.has) || model.has("permissions") || model.has("push") {
-                    appSection
+            ScrollViewReader { reader in
+                MobileForm {
+                    if let problem = model.problem {
+                        Text(problem).foregroundStyle(MobileStyle.statusError)
+                    }
+                    Section {
+                        tiles { reader.scrollTo("apps", anchor: .top) }
+                    }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    if DeviceTools.display.contains(where: { $0 != "appearance" && model.has($0) }) { displaySection }
+                    if model.has("statusBar") || model.has("battery") { statusSection }
+                    if model.has("biometrics") { biometricSection }
+                    if hasApps { appSection.id("apps") }
                 }
             }
             .disabled(model.settings == nil)
             .navigationTitle("Device tools")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
                 if model.pending { ToolbarItem(placement: .confirmationAction) { ProgressView() } }
             }
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.medium, .large], selection: $detent)
         .task { await model.load() }
         .sheet(item: $shared) { DrawingShareSheet(url: $0.url) }
+        .alert(Text("Erase \(deviceName)?"), isPresented: $confirmsErase) {
+            Button(String(localized: "Erase"), role: .destructive) {
+                page.erase?()
+                dismiss()
+            }
+            Button(String(localized: "Cancel"), role: .cancel) {}
+        } message: {
+            Text("Every app, setting and file on it goes, as on a new device. This cannot be undone.")
+        }
     }
 
-    private var captureSection: some View {
-        Section {
+    /// What a tap does, as tiles in the design's order; a choice opens from its tile as a menu.
+    private func tiles(showApps: @escaping () -> Void) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
             if model.canCapture {
-                Button(String(localized: "Share screenshot"), lucideIcon: "share") {
+                tile(String(localized: "Capture"), icon: "camera") {
                     Task { if let url = await model.capture() { shared = DrawingShare(url: url) } }
                 }
             }
             if model.canClipboard {
-                Button(String(localized: "Send my clipboard"), lucideIcon: "clipboard-paste") {
-                    Task { await model.sendClipboard() }
-                }
-                Button(String(localized: "Copy the device's clipboard"), lucideIcon: "clipboard-copy") {
-                    Task { await model.copyClipboard() }
+                Menu {
+                    Button(String(localized: "Send my clipboard"), lucideIcon: "clipboard-paste") {
+                        Task { await model.sendClipboard() }
+                    }
+                    Button(String(localized: "Copy the device's clipboard"), lucideIcon: "clipboard-copy") {
+                        Task { await model.copyClipboard() }
+                    }
+                } label: {
+                    tileLabel(String(localized: "Clipboard"), icon: "clipboard")
                 }
             }
-        } header: {
-            MobileSectionTitle("Screen and clipboard")
+            if model.has("location") || model.has("clearLocation") {
+                Menu {
+                    if model.has("location") {
+                        ForEach(DeviceTools.locations, id: \.name) { place in
+                            Button(place.name) {
+                                Task {
+                                    await model.act(
+                                        "setLocation",
+                                        ["latitude": .number(place.latitude), "longitude": .number(place.longitude)])
+                                }
+                            }
+                        }
+                    }
+                    if model.has("clearLocation") {
+                        Button("Clear location", role: .destructive) { Task { await model.act("clearLocation") } }
+                    }
+                } label: {
+                    tileLabel(String(localized: "Location"), icon: "map-pin")
+                }
+            }
+            if let rotate = page.rotate {
+                tile(String(localized: "Rotate"), icon: "rotate-ccw", action: rotate)
+            }
+            if model.has("appearance") {
+                tile(String(localized: "Appearance"), icon: "sun-moon") {
+                    let dark = model.settings?.choice("appearance") == "dark"
+                    Task { await model.act("setAppearance", ["value": .string(dark ? "light" : "dark")]) }
+                }
+            }
+            if model.has("push") {
+                tile(String(localized: "Push"), icon: "bell") {
+                    detent = .large
+                    showApps()
+                }
+            }
+            if let shutDown = page.shutDown {
+                tile(String(localized: "Shut down"), icon: "power") {
+                    shutDown()
+                    dismiss()
+                }
+            }
+            if page.erase != nil {
+                tile(String(localized: "Erase"), icon: "eraser") { confirmsErase = true }
+            }
         }
+        .buttonStyle(.plain)
+        .padding(.vertical, 4)
+    }
+
+    private func tile(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { tileLabel(title, icon: icon) }
+    }
+
+    private func tileLabel(_ title: String, icon: String) -> some View {
+        VStack(spacing: 8) {
+            LucideIcon(name: icon, size: 20)
+            Text(title).font(.footnote).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .foregroundStyle(MobileStyle.text)
+        .frame(maxWidth: .infinity, minHeight: 72)
+        .background(MobileStyle.fill, in: .rect(cornerRadius: 16))
+        .contentShape(.rect(cornerRadius: 16))
     }
 
     private var displaySection: some View {
         MobileSection("Display") {
-            if model.has("appearance") {
-                Picker("Appearance", selection: choice("appearance", fallback: "light", action: "setAppearance")) {
-                    Text("Light").tag("light")
-                    Text("Dark").tag("dark")
-                }
-            }
             if model.has("textSize") {
                 Picker("Text size", selection: choice("textSize", fallback: "default", action: "setTextSize")) {
                     ForEach(DeviceTools.textSizes, id: \.self) { Text(Self.textSizeName($0)).tag($0) }
@@ -155,25 +242,6 @@ struct DeviceToolsSheet: View {
                     }
                 }
                 .buttonStyle(.mobileCapsuleSmall)
-            }
-        }
-    }
-
-    private var locationSection: some View {
-        MobileSection("Location") {
-            if model.has("location") {
-                ForEach(DeviceTools.locations, id: \.name) { place in
-                    Button(place.name) {
-                        Task {
-                            await model.act(
-                                "setLocation",
-                                ["latitude": .number(place.latitude), "longitude": .number(place.longitude)])
-                        }
-                    }
-                }
-            }
-            if model.has("clearLocation") {
-                Button("Clear location", role: .destructive) { Task { await model.act("clearLocation") } }
             }
         }
     }

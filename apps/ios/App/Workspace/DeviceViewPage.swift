@@ -367,9 +367,26 @@ struct DeviceViewPage: View {
     @State private var model: DeviceViewModel
     @State private var showsTools = false
     @State private var confirmsErase = false
+    /// What the page that opened the device says under its title, which the device's state follows.
+    private let subtitle: String?
 
-    init(client: any MachineRequesting, reference: StoredDeviceViewDevice?) {
+    init(client: any MachineRequesting, reference: StoredDeviceViewDevice?, subtitle: String? = nil) {
         _model = State(initialValue: DeviceViewModel(client: client, reference: reference))
+        self.subtitle = subtitle
+    }
+
+    /// Whether the device runs, as the machine reports it; nothing while it is between the two.
+    private var state: String? {
+        switch model.device?.state {
+        case .booted: String(localized: "Booted", comment: "A device that runs")
+        case .shutdown: String(localized: "Stopped", comment: "A device that does not run")
+        case .transitioning, nil: nil
+        }
+    }
+
+    private var shownSubtitle: String? {
+        let parts = [subtitle, state].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     var body: some View {
@@ -440,7 +457,14 @@ struct DeviceViewPage: View {
             }
         }
         .sheet(isPresented: $showsTools) {
-            if let device = model.device { DeviceToolsSheet(client: model.client, device: device) }
+            if let device = model.device {
+                DeviceToolsSheet(
+                    client: model.client, device: device,
+                    page: DeviceViewTools(
+                        rotate: model.takesInput ? { model.rotate(left: true) } : nil,
+                        shutDown: model.canStop ? { Task { await model.shutdown() } } : nil,
+                        erase: model.canErase && !model.erasing ? { Task { await model.erase() } } : nil))
+            }
         }
         .alert(Text("Erase \(model.reference?.name ?? "")?"), isPresented: $confirmsErase) {
             Button(String(localized: "Erase"), role: .destructive) { Task { await model.erase() } }
@@ -448,6 +472,7 @@ struct DeviceViewPage: View {
         } message: {
             Text("Every app, setting and file on it goes, as on a new device. This cannot be undone.")
         }
+        .modifier(PhoneSubtitle(text: shownSubtitle))
         .onAppear { model.start() }
         .onDisappear { model.stop() }
     }

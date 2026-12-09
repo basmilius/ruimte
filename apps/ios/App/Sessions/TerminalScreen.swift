@@ -4,10 +4,19 @@ import RuimteTransport
 import SwiftUI
 import UIKit
 
+/// What a terminal's view does beyond its screen: renaming it, starting its command again once it ended, and ending
+/// it while the view stays.
+struct TerminalViewActions {
+    let rename: () -> Void
+    let restart: () async -> Void
+    let end: () -> Void
+}
+
 struct TerminalScreen: View {
     @State private var model: TerminalModel
     @AppStorage(Settings.terminalFontSize) private var fontSize
     @AppStorage(Settings.appearance) private var theme
+    @AppStorage(Settings.terminalKeyBarHidden) private var keyBarHidden
     @State private var clearing = false
     @State private var keyboardShown = false
     let title: String
@@ -16,16 +25,18 @@ struct TerminalScreen: View {
     let held: TerminalHeldCommand?
     /// Only the screen, for a page that holds a terminal's output under its own title, menu and bar: a launch's.
     let screenOnly: Bool
+    let viewActions: TerminalViewActions?
 
     init(
         client: any MachineRequesting, sessionID: String, title: String, isPrepared: Bool = true,
-        held: TerminalHeldCommand? = nil, screenOnly: Bool = false
+        held: TerminalHeldCommand? = nil, screenOnly: Bool = false, viewActions: TerminalViewActions? = nil
     ) {
         _model = State(initialValue: TerminalModel(client: client, sessionID: sessionID))
         self.title = title
         self.isPrepared = isPrepared
         self.held = held
         self.screenOnly = screenOnly
+        self.viewActions = viewActions
     }
 
     var body: some View {
@@ -57,9 +68,11 @@ struct TerminalScreen: View {
                         if let held {
                             TerminalHeldPrompt(held: held)
                         }
-                        TerminalKeyBar(model: model, keyboardShown: keyboardShown)
-                            .disabled(!model.usable)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if !keyBarHidden {
+                            TerminalKeyBar(model: model, keyboardShown: keyboardShown)
+                                .disabled(!model.usable)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
                     }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
@@ -86,21 +99,62 @@ struct TerminalScreen: View {
 
     private var actions: some View {
         Menu {
-            Section("Font size") {
-                ForEach([10.0, 12, 13, 14, 16, 18, 20], id: \.self) { size in
-                    Button("\(Int(size)) pt") { fontSize = size }
+            Section {
+                if let viewActions {
+                    Button(String(localized: "Rename"), lucideIcon: "square-pen", action: viewActions.rename)
                 }
-            }
-            Picker("Theme", selection: $theme) {
-                Text("System").tag("system")
-                Text("Light").tag("light")
-                Text("Dark").tag("dark")
-            }
-            Section("Following the machine's \(model.cols) × \(model.rows)") {
-                Button(String(localized: "Reload screen"), lucideIcon: "refresh-cw") { model.attach() }
-                Button(String(localized: "Clear scrollback"), lucideIcon: "eraser") { clearing = true }
+                Button(String(localized: "Copy all output"), lucideIcon: "copy") {
+                    UIPasteboard.general.string = model.bufferText?()
+                }
+                .disabled(model.loading)
+                Button(
+                    String(localized: "terminal.clear", defaultValue: "Clear", comment: "Clears a terminal's scrollback"),
+                    lucideIcon: "eraser"
+                ) { clearing = true }
                     .keyboardShortcut("k", modifiers: .command)
                     .disabled(!model.usable)
+                if let viewActions {
+                    // Only an ended shell starts over, as on the desktop.
+                    Button(String(localized: "Restart command"), lucideIcon: "rotate-cw") {
+                        Task {
+                            await viewActions.restart()
+                            model.attach()
+                        }
+                    }
+                    .disabled(!model.exited || !model.connected)
+                }
+            }
+            Section("Following the machine's \(model.cols) × \(model.rows)") {
+                Button(
+                    keyBarHidden ? String(localized: "Show key bar") : String(localized: "Hide key bar"),
+                    lucideIcon: "keyboard"
+                ) {
+                    keyBarHidden.toggle()
+                }
+                Menu {
+                    ForEach([10.0, 12, 13, 14, 16, 18, 20], id: \.self) { size in
+                        Button("\(Int(size)) pt") { fontSize = size }
+                    }
+                } label: {
+                    Label(String(localized: "Font size"), lucideIcon: "a-large-small")
+                }
+                Picker(selection: $theme) {
+                    Text("System").tag("system")
+                    Text("Light").tag("light")
+                    Text("Dark").tag("dark")
+                } label: {
+                    Label(String(localized: "Theme"), lucideIcon: "sun-moon")
+                }
+                .pickerStyle(.menu)
+                Button(String(localized: "Reload screen"), lucideIcon: "refresh-cw") { model.attach() }
+            }
+            if let viewActions {
+                Section {
+                    Button(String(localized: "End terminal…"), lucideIcon: "circle-stop", role: .destructive) {
+                        viewActions.end()
+                    }
+                    .disabled(model.exited)
+                }
             }
         } label: {
             Image(lucide: "ellipsis")
@@ -151,6 +205,10 @@ private struct NativeTerminal: UIViewRepresentable {
         model.resizeDisplay = { [weak container] cols, rows in container?.setDimensions(cols: cols, rows: rows) }
         model.applicationCursor = { [weak container] in container?.terminal.getTerminal().applicationCursor ?? false }
         model.toggleKeyboard = { [weak container] in container?.toggleKeyboard() }
+        model.bufferText = { [weak container] in
+            guard let data = container?.terminal.getTerminal().getBufferAsData() else { return "" }
+            return String(decoding: data, as: UTF8.self)
+        }
         model.flushOutput()
     }
 

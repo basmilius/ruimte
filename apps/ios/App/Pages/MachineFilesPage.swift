@@ -314,6 +314,8 @@ struct FileContentPage: View {
     var project: FilesProject? = nil
     /// Whether this page is the file's own view, which then does not offer to open one.
     var isView = false
+    /// The project's name, which a view of the file names ahead of its folder.
+    var projectName: String? = nil
     @State private var state = RemotePageState()
     @State private var file: FsReadResult?
     @State private var edit = FileEditModel()
@@ -558,7 +560,7 @@ struct FileContentPage: View {
             edit.editing && edit.changed
             ? String(localized: "edited", comment: "A file with changes not saved yet")
             : changes.untracked ? "A" : changes.diff != nil ? "M" : nil
-        let parts = [folder, state].compactMap { $0 }
+        let parts = [projectName, folder, state].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
@@ -577,6 +579,12 @@ struct FileContentPage: View {
                 }
                 .disabled(edit.saving || !edit.changed)
             } else {
+                // A file as a view of its own is read to talk about, so its bar starts with that.
+                if isView {
+                    FileMentionMenu(project: project, path: path, onMentioned: { note = $0 }) {
+                        Label(String(localized: "Mention in chat"), lucideIcon: "at-sign")
+                    }
+                }
                 if let target = changes.diff {
                     Button {
                         diff = target

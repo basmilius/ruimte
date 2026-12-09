@@ -19,6 +19,8 @@ final class TerminalModel {
     @ObservationIgnored var resizeDisplay: ((Int, Int) -> Void)?
     @ObservationIgnored var applicationCursor: (() -> Bool)?
     @ObservationIgnored var toggleKeyboard: (() -> Void)?
+    /// Everything the screen holds, its scrollback included, as text.
+    @ObservationIgnored var bufferText: (() -> String)?
     // Only the events and the link: the attach below hands over the screen, then output follows without a gap, which
     // no re-read of a resource does.
     @ObservationIgnored private lazy var live = LiveResource(
@@ -82,6 +84,7 @@ final class TerminalModel {
         resizeDisplay = nil
         applicationCursor = nil
         toggleKeyboard = nil
+        bufferText = nil
         let held = attachment
         attachment = nil
         Task { await held?.release() }
