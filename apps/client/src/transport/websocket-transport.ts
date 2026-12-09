@@ -20,7 +20,6 @@ export function socketLink(url: string, events: LinkEvents): Link {
     socket.onerror = () => {};
     return {
         send: (data) => socket.send(data),
-        sendBinary: (data) => socket.send(data),
         close: () => socket.close()
     };
 }

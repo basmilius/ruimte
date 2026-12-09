@@ -371,8 +371,7 @@ describe('auth handlers', () => {
             lanDoorFixed: false,
             nodeSizes: { terminal: { w: 800, h: 480 } },
             usageStats: false,
-            viewReferences: true,
-            binaryRequests: true
+            viewReferences: true
         };
         const features = dispatcher.types();
 

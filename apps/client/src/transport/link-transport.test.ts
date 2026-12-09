@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
-import { PROTOCOL_VERSION, REQUEST_SCHEMAS, decodeBundlePutRequest, encodeBytesReply, encodeLiveFrame } from '@ruimte/contracts';
+import { PROTOCOL_VERSION, REQUEST_SCHEMAS, encodeBytesReply, encodeLiveFrame } from '@ruimte/contracts';
 import i18next from 'i18next';
 import type { LinkProblem } from '@/telemetry/events';
 import { linkMetrics, type PageMetric } from '@/telemetry/metrics';
@@ -10,20 +10,12 @@ import { LinkTransport, type Link, type LinkEvents } from './link-transport';
 class FakeLink implements Link {
     // The frames of requests; the protocol check the transport sends on its own lands in `checks`.
     readonly sent: string[] = [];
-    readonly sentBinary: Uint8Array[] = [];
     readonly checks: string[] = [];
     closed = false;
     readonly events: LinkEvents;
-    sendBinary?: (data: Uint8Array) => void;
 
-    constructor(events: LinkEvents, supportsBinary = false) {
+    constructor(events: LinkEvents) {
         this.events = events;
-
-        if (supportsBinary) {
-            this.sendBinary = (data) => {
-                this.sentBinary.push(data);
-            };
-        }
     }
 
     send(data: string): void {
@@ -39,19 +31,13 @@ class FakeLink implements Link {
     }
 }
 
-function answerCheck(link: FakeLink, features: readonly string[], binaryRequests?: boolean): void {
-    link.events.message(
-        JSON.stringify({
-            id: 'protocol',
-            ok: true,
-            result: { protocol: PROTOCOL_VERSION, features, ...(binaryRequests === undefined ? {} : { binaryRequests }) }
-        })
-    );
+function answerCheck(link: FakeLink, features: readonly string[]): void {
+    link.events.message(JSON.stringify({ id: 'protocol', ok: true, result: { protocol: PROTOCOL_VERSION, features } }));
 }
 
-function open(link: FakeLink, signaled?: SignalRoute, features: readonly string[] = Object.keys(REQUEST_SCHEMAS), binaryRequests?: boolean): void {
+function open(link: FakeLink, signaled?: SignalRoute, features: readonly string[] = Object.keys(REQUEST_SCHEMAS)): void {
     link.events.open(signaled);
-    answerCheck(link, features, binaryRequests);
+    answerCheck(link, features);
 }
 
 // Fake timers leave setImmediate alone. Each step runs the timers due in that millisecond, then every promise they started.
@@ -71,11 +57,11 @@ afterEach(() => {
     jest.useRealTimers();
 });
 
-function setup(onOpen?: (events: LinkEvents) => void, supportsBinary = false) {
+function setup(onOpen?: (events: LinkEvents) => void) {
     const links: FakeLink[] = [];
     const transport = new LinkTransport('ws://machine/ws', (_url, events) => {
         onOpen?.(events);
-        const link = new FakeLink(events, supportsBinary);
+        const link = new FakeLink(events);
         links.push(link);
         return link;
     });
@@ -119,51 +105,6 @@ describe('LinkTransport', () => {
         links[0]!.events.message(encodeBytesReply(id, piece, new Uint8Array([7, 8, 9])));
         await tick();
         expect(settled).toBe(false);
-    });
-
-    test('putBundle sends binary when both link and machine support it, and falls back to base64 JSON otherwise', async () => {
-        const bytes = new Uint8Array([10, 20, 30, 40]);
-
-        const binaryCapable = setup(undefined, true);
-        await tick();
-        open(binaryCapable.links[0]!, undefined, Object.keys(REQUEST_SCHEMAS), true);
-        const binaryPut = binaryCapable.transport.putBundle({ bundleId: 'bundle-1', offset: 0, total: 4 }, bytes);
-
-        expect(binaryCapable.links[0]!.sent).toEqual([]);
-        expect(binaryCapable.links[0]!.sentBinary).toHaveLength(1);
-        const decoded = decodeBundlePutRequest(binaryCapable.links[0]!.sentBinary[0]!);
-        expect(decoded).toEqual({
-            id: expect.any(String),
-            type: 'git.bundlePut',
-            payload: { bundleId: 'bundle-1', offset: 0, total: 4 },
-            bytes
-        });
-        binaryCapable.links[0]!.events.message(JSON.stringify({ id: decoded!.id, ok: true, result: { received: 4 } }));
-        expect(await binaryPut).toEqual({ received: 4 });
-
-        // Reconnecting to an older daemon without `binaryRequests` resets the capability and uses JSON.
-        binaryCapable.transport.reconnect();
-        await tick();
-        open(binaryCapable.links[1]!, undefined, Object.keys(REQUEST_SCHEMAS), false);
-        const olderPut = binaryCapable.transport.putBundle({ bundleId: 'bundle-2', offset: 0, total: 4 }, bytes);
-
-        expect(binaryCapable.links[1]!.sentBinary).toEqual([]);
-        const olderFrame = JSON.parse(binaryCapable.links[1]!.sent[0]!) as { id: string; type: string; payload: { data: string } };
-        expect(olderFrame).toMatchObject({ type: 'git.bundlePut', payload: { data: Buffer.from(bytes).toString('base64') } });
-        binaryCapable.links[1]!.events.message(JSON.stringify({ id: olderFrame.id, ok: true, result: { received: 4 } }));
-        expect(await olderPut).toEqual({ received: 4 });
-
-        // A link without `sendBinary` (e.g. WebRTC) also uses base64 JSON even if the machine advertises `binaryRequests`.
-        const textOnly = setup(undefined, false);
-        await tick();
-        open(textOnly.links[0]!, undefined, Object.keys(REQUEST_SCHEMAS), true);
-        const fallbackPut = textOnly.transport.putBundle({ bundleId: 'bundle-3', offset: 0, total: 4 }, bytes);
-
-        expect(textOnly.links[0]!.sentBinary).toEqual([]);
-        const fallbackFrame = JSON.parse(textOnly.links[0]!.sent[0]!) as { id: string; type: string; payload: { data: string } };
-        expect(fallbackFrame).toMatchObject({ type: 'git.bundlePut', payload: { data: Buffer.from(bytes).toString('base64') } });
-        textOnly.links[0]!.events.message(JSON.stringify({ id: fallbackFrame.id, ok: true, result: { received: 4 } }));
-        expect(await fallbackPut).toEqual({ received: 4 });
     });
 
     test('a live frame reaches the handlers of its event with its header and bytes', async () => {

@@ -228,10 +228,6 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
         received: await bundles.receive(payload.bundleId, payload.offset, Buffer.from(payload.data, 'base64'), payload.total)
     }));
 
-    dispatcher.registerBinary('git.bundlePut', async (payload, bytes) => ({
-        received: await bundles.receive(payload.bundleId, payload.offset, bytes, payload.total)
-    }));
-
     dispatcher.register('git.fetchBundle', async (payload) => {
         const folder = await folderOf(payload.projectId);
         if (folder === null) {

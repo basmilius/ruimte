@@ -42333,9 +42333,6 @@
       },
       "viewReferences": {
         "type": "boolean"
-      },
-      "binaryRequests": {
-        "type": "boolean"
       }
     },
     "required": [
@@ -42962,9 +42959,6 @@
         }
       },
       "viewReferences": {
-        "type": "boolean"
-      },
-      "binaryRequests": {
         "type": "boolean"
       }
     },
@@ -44326,9 +44320,6 @@
       },
       "viewReferences": {
         "type": "boolean"
-      },
-      "binaryRequests": {
-        "type": "boolean"
       }
     },
     "required": [
@@ -44975,9 +44966,6 @@
       },
       "viewReferences": {
         "type": "boolean"
-      },
-      "binaryRequests": {
-        "type": "boolean"
       }
     },
     "required": [
@@ -45583,9 +45571,6 @@
         }
       },
       "viewReferences": {
-        "type": "boolean"
-      },
-      "binaryRequests": {
         "type": "boolean"
       }
     },
@@ -46330,9 +46315,6 @@
         }
       },
       "viewReferences": {
-        "type": "boolean"
-      },
-      "binaryRequests": {
         "type": "boolean"
       }
     },

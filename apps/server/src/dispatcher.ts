@@ -1,17 +1,5 @@
 import { CodedError } from '@adecore/agents';
-import {
-    BUNDLE_PUT_REQUEST_KIND,
-    REQUEST_SCHEMAS,
-    decodeBundlePutRequest,
-    isRequestType,
-    parseRequest,
-    type BundlePutRequestType,
-    type GitBundlePutHeader,
-    type GitBundlePutResult,
-    type ReplyError,
-    type RequestMap,
-    type RequestType
-} from '@ruimte/contracts';
+import { REQUEST_SCHEMAS, isRequestType, parseRequest, type ReplyError, type RequestMap, type RequestType } from '@ruimte/contracts';
 import type { UsageReportCounter } from '@ruimte/pulsar';
 import { isOwner } from './auth/access.ts';
 import { errorText } from './error-text.ts';
@@ -30,8 +18,6 @@ type Handler<T extends RequestType> = (
     payload: RequestMap[T]['payload'],
     client: ClientConnection
 ) => RequestMap[T]['result'] | BinaryReply | Promise<RequestMap[T]['result'] | BinaryReply>;
-
-type BinaryBundlePutHandler = (payload: GitBundlePutHeader, bytes: Uint8Array, client: ClientConnection) => GitBundlePutResult | Promise<GitBundlePutResult>;
 
 /* What an answered request adds to the usage counts; `once` counts a key once per day, like a file a person opened. */
 export type UsageCount = UsageReportCounter | { counter: UsageReportCounter; once: string };
@@ -65,7 +51,6 @@ function errorReply(id: string | null, code: string, message: string): ReplyErro
 
 export class Dispatcher {
     private readonly handlers = new Map<RequestType, Handler<RequestType>>();
-    private readonly binaryBundlePutHandlers = new Map<BundlePutRequestType, BinaryBundlePutHandler>();
     private readonly ownerOnly = new Set<RequestType>();
     private readonly peerAllowed = new Set<RequestType>();
     private readonly counts = new Map<RequestType, (payload: never) => readonly UsageCount[]>();
@@ -91,19 +76,6 @@ export class Dispatcher {
         }
     }
 
-    /* Registers the raw-byte path for a bundle upload request; access control comes from `register`. */
-    registerBinary(type: BundlePutRequestType, handler: BinaryBundlePutHandler): void {
-        if (!this.handlers.has(type)) {
-            throw new Error(`Register ${type} before registering its binary handler`);
-        }
-
-        if (this.binaryBundlePutHandlers.has(type)) {
-            throw new Error(`Binary handler for ${type} is already registered`);
-        }
-
-        this.binaryBundlePutHandlers.set(type, handler);
-    }
-
     observe(observer: RequestObserver): void {
         this.observers.push(observer);
     }
@@ -122,11 +94,6 @@ export class Dispatcher {
     }
 
     async handle(client: ClientConnection, raw: string | Uint8Array): Promise<void> {
-        if (typeof raw !== 'string' && raw.byteLength > 0 && raw[0] === BUNDLE_PUT_REQUEST_KIND) {
-            await this.handleBinaryBundlePut(client, raw);
-            return;
-        }
-
         let json: unknown;
         try {
             json = JSON.parse(typeof raw === 'string' ? raw : new TextDecoder().decode(raw));
@@ -187,60 +154,6 @@ export class Dispatcher {
                 client.send(errorReply(id, e.code, e.message));
                 return;
             }
-            console.error(`Handler for ${type} failed:`, errorText(e));
-            client.send(errorReply(id, 'internal', 'Request failed'));
-        }
-    }
-
-    private async handleBinaryBundlePut(client: ClientConnection, raw: Uint8Array): Promise<void> {
-        const decoded = decodeBundlePutRequest(raw);
-
-        if (decoded === null) {
-            client.send(errorReply(null, 'bad-request', 'Frame is not a valid binary request'));
-            return;
-        }
-
-        const { id, type, payload, bytes } = decoded;
-
-        if (client.access?.peer !== undefined && !this.peerAllowed.has(type)) {
-            client.send(errorReply(id, 'forbidden', 'Another machine may not ask this'));
-            return;
-        }
-
-        const handler = this.binaryBundlePutHandlers.get(type);
-
-        if (!handler) {
-            client.send(errorReply(id, 'unknown-request', `Unknown request type: ${type}`));
-            return;
-        }
-
-        if (this.ownerOnly.has(type) && !isOwner(client.access)) {
-            client.send(errorReply(id, 'forbidden', 'Only a person on this machine may ask this'));
-            return;
-        }
-
-        const started = performance.now();
-
-        for (const observer of this.observers) {
-            observer.started?.(type);
-        }
-
-        try {
-            const result = await handler(payload, bytes, client);
-            const elapsed = performance.now() - started;
-            const counted = this.counts.get(type)?.(payload as never) ?? [];
-
-            for (const observer of this.observers) {
-                observer.answered?.(type, elapsed, counted);
-            }
-
-            client.send({ id, ok: true, result });
-        } catch (e) {
-            if (e instanceof CodedError) {
-                client.send(errorReply(id, e.code, e.message));
-                return;
-            }
-
             console.error(`Handler for ${type} failed:`, errorText(e));
             client.send(errorReply(id, 'internal', 'Request failed'));
         }

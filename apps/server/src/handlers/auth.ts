@@ -121,7 +121,7 @@ function registerRequests(dispatcher: Dispatcher, host: AuthDeps): void {
                     features: dispatcher.peerTypes()
                 };
             }
-            return { ...(await info(client.access)), features: dispatcher.types(), viewReferences: true, binaryRequests: true };
+            return { ...(await info(client.access)), features: dispatcher.types(), viewReferences: true };
         },
         { peer: true }
     );

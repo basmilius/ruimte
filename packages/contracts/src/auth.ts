@@ -80,9 +80,7 @@ export const EndpointInfoSchema = z.object({
     // instead of catching `unknown-request`. Only `endpoint.info` carries it; a machine without it is refused as older.
     features: z.array(z.string()).optional(),
     // True on a machine that resolves `references` on `chat.send`; without it a client sends only `chats`.
-    viewReferences: z.boolean().optional(),
-    // True on a machine whose dispatcher accepts binary bundle-put requests (`encodeBundlePutRequest`); older machines take base64 JSON.
-    binaryRequests: z.boolean().optional()
+    viewReferences: z.boolean().optional()
 });
 export type EndpointInfo = z.infer<typeof EndpointInfoSchema>;
 

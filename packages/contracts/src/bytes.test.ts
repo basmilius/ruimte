@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { BYTES_CHUNK_MAX, BYTES_REPLY_KIND, BytesReadPayloadSchema, decodeBytesReply, encodeBytesReply, encodeHeadedFrame } from './bytes.ts';
-import { BUNDLE_PUT_REQUEST_KIND, decodeBundlePutRequest, encodeBundlePutRequest } from './git.ts';
+import { BYTES_REPLY_KIND, BytesReadPayloadSchema, decodeBytesReply, encodeBytesReply, encodeHeadedFrame } from './bytes.ts';
 import {
     PEER_ARTIFACT_PIECE_BYTES,
     PEER_PIECE_REPLY_KIND,
@@ -85,53 +84,5 @@ describe('binary peer piece replies', () => {
         expect(
             PeerArtifactReadPayloadSchema.parse({ projectId: 'p1', artifactId: 'a1', versionId: 'v1', file: 0, offset: 0, length: 16 }).binary
         ).toBeUndefined();
-    });
-});
-
-describe('binary bundle-put requests', () => {
-    test('round-trips a 256 KiB chunk with at least 25% smaller wire size than base64 JSON', () => {
-        const bytes = Uint8Array.from({ length: BYTES_CHUNK_MAX }, (_, i) => (i * 17) & 0xff);
-        const binary = encodeBundlePutRequest('r9', 'git.bundlePut', { bundleId: 'bundle-123', offset: 0, total: bytes.byteLength }, bytes);
-        const json = new TextEncoder().encode(
-            JSON.stringify({
-                id: 'r9',
-                type: 'git.bundlePut',
-                payload: { bundleId: 'bundle-123', offset: 0, total: bytes.byteLength, data: Buffer.from(bytes).toString('base64') }
-            })
-        );
-
-        expect(binary.byteLength).toBeLessThan(BYTES_CHUNK_MAX + 128);
-        expect(binary.byteLength / json.byteLength).toBeLessThan(0.751);
-
-        const decoded = decodeBundlePutRequest(binary);
-
-        expect(decoded).toEqual({
-            id: 'r9',
-            type: 'git.bundlePut',
-            payload: { bundleId: 'bundle-123', offset: 0, total: bytes.byteLength },
-            bytes
-        });
-    });
-
-    test('refuses unknown request types, extra payload keys, truncated or oversized frames', () => {
-        const withExtra = encodeHeadedFrame(
-            BUNDLE_PUT_REQUEST_KIND,
-            { id: 'r1', type: 'peer.bundlePut', payload: { bundleId: 'bundle-1', offset: 0, sneaky: true } },
-            new Uint8Array([9])
-        );
-        const decoded = decodeBundlePutRequest(withExtra);
-
-        expect(decoded).toEqual({ id: 'r1', type: 'peer.bundlePut', payload: { bundleId: 'bundle-1', offset: 0 }, bytes: new Uint8Array([9]) });
-        expect(Object.keys(decoded!.payload)).toEqual(['bundleId', 'offset']);
-
-        expect(
-            decodeBundlePutRequest(
-                encodeHeadedFrame(BUNDLE_PUT_REQUEST_KIND, { id: 'r2', type: 'fs.write', payload: { bundleId: 'b1', offset: 0 } }, new Uint8Array())
-            )
-        ).toBeNull();
-        expect(decodeBundlePutRequest(withExtra.subarray(0, 6))).toBeNull();
-        expect(
-            decodeBundlePutRequest(encodeBundlePutRequest('r3', 'git.bundlePut', { bundleId: 'b1', offset: 0 }, new Uint8Array(BYTES_CHUNK_MAX + 1)))
-        ).toBeNull();
     });
 });
