@@ -37,8 +37,17 @@ struct InboxPage: View {
     }
 }
 
-/// The groups of the Inbox, as rows of one list.
+/// The groups of the Inbox, as rows of one list. Beside the iPad's sidebar the cards take one column and the rows
+/// another, so each column lists its part.
 struct InboxSections: View {
+    enum Part {
+        case all
+        /// Needs you.
+        case cards
+        /// Working, Finished, Coming up and Snoozed.
+        case rows
+    }
+
     let runtime: AppRuntime
     let now: NowModel
     let board: NowBoard
@@ -48,6 +57,7 @@ struct InboxSections: View {
     let openProject: (ProjectViewTarget) -> Void
     let openRoutine: (ScheduledRoute) -> Void
     let openRoutines: () -> Void
+    var part = Part.all
 
     /// A filled card already keeps its own distance from the edge; this brings it to the design's 16 points.
     static let cardPadding = EdgeInsets(
@@ -66,6 +76,11 @@ struct InboxSections: View {
     }
 
     var body: some View {
+        if part != .rows { cards }
+        if part != .cards { rows }
+    }
+
+    @ViewBuilder private var cards: some View {
         let waiting = waiting
         PageSection(title: String(localized: "Needs you")) {
             if !waiting.isEmpty { Text(waiting.count, format: .number) }
@@ -77,6 +92,9 @@ struct InboxSections: View {
                 card(entry).padding(Self.cardPadding).pageListLoose()
             }
         }
+    }
+
+    @ViewBuilder private var rows: some View {
         group(String(localized: "Working"), board.working, finished: false)
         group(String(localized: "Finished"), board.finished, finished: true)
         if routines.answered {
