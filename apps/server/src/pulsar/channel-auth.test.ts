@@ -31,6 +31,7 @@ function fakeChannel(): { channel: DirectChannel; sent: string[]; compressionAtS
         receiveWith: (listener) => {
             reader = listener;
         },
+        receiveBinaryWith: () => undefined,
         deflate: () => {
             deflating = true;
         }

@@ -5,6 +5,7 @@ import {
     DIRECT_DEFLATE_MIN_BYTES,
     DIRECT_PIECE_CHARS,
     FrameAssembler,
+    isBinaryPiece,
     splitBinaryFrame,
     splitDeflatedFrame,
     splitFrame
@@ -70,6 +71,8 @@ export interface DirectChannel extends ClientChannel {
     readonly isOpen: boolean;
     /* Replaces whoever read frames before, with the largest frame the new reader accepts. */
     receiveWith(listener: (frame: string) => void, maxChars: number): void;
+    /* Hands the pieces of a binary frame to a reader from then on. Without one such a piece is read as text, which closes the channel. */
+    receiveBinaryWith(listener: (piece: Uint8Array) => void): void;
     /* From the next frame on, a text frame that deflate shrinks goes deflated; only once the peer chose it. */
     deflate(): void;
     readonly deflating: boolean;
@@ -125,6 +128,7 @@ export function directChannel(
     const drainListeners: Array<() => void> = [];
     const assembler = new FrameAssembler();
     let reader: ((frame: string) => void) | null = null;
+    let binaryReader: ((piece: Uint8Array) => void) | null = null;
     const waiting: string[] = [];
     let maxChars = UNAUTHENTICATED_FRAME_CHARS;
     let closed = false;
@@ -146,6 +150,7 @@ export function directChannel(
         }
         closed = true;
         reader = null;
+        binaryReader = null;
         waiting.length = 0;
         pendingText.length = 0;
         textLane.length = 0;
@@ -272,6 +277,10 @@ export function directChannel(
         if (closed) {
             return;
         }
+        if (typeof data !== 'string' && binaryReader !== null && isBinaryPiece(data)) {
+            binaryReader(data);
+            return;
+        }
         const piece = typeof data === 'string' ? data : new TextDecoder().decode(data);
         const result = assembler.push(piece, maxChars);
         if (result.kind === 'invalid') {
@@ -310,6 +319,9 @@ export function directChannel(
                 }
                 listener(frame);
             }
+        },
+        receiveBinaryWith(listener) {
+            binaryReader = listener;
         },
         send(data) {
             if (closed || raw.readyState !== 'open') {
