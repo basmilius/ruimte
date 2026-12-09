@@ -2,16 +2,22 @@ import { describe, expect, test } from 'bun:test';
 import {
     BinaryFrameAssembler,
     channelBinding,
+    decodeStreamPayload,
     DeflatedFrameAssembler,
     DIRECT_PIECE_CHARS,
+    DIRECT_STREAM_COMPRESSION,
     DirectProofFrameSchema,
+    encodeStreamPayload,
     FrameAssembler,
     isBinaryPiece,
     isDeflatedPiece,
+    isStreamPiece,
     sdpFingerprints,
     splitBinaryFrame,
     splitDeflatedFrame,
-    splitFrame
+    splitFrame,
+    splitStreamFrame,
+    StreamFrameAssembler
 } from './direct.ts';
 
 function reassemble(pieces: string[], maxChars = Number.MAX_SAFE_INTEGER): string[] {
@@ -141,6 +147,57 @@ describe('deflated pieces', () => {
     test('a proof may name the compression it reads, and one without still parses', () => {
         const proof = { type: 'direct.secret', challenge: 'c', proof: 'p' };
         expect(DirectProofFrameSchema.parse({ ...proof, compression: 'deflate-raw' }).compression).toBe('deflate-raw');
+        expect(DirectProofFrameSchema.parse({ ...proof, compression: DIRECT_STREAM_COMPRESSION }).compression).toBe(DIRECT_STREAM_COMPRESSION);
         expect(DirectProofFrameSchema.parse(proof).compression).toBeUndefined();
+    });
+});
+
+describe('stream pieces', () => {
+    test('a stream frame comes back whole, and no piece is longer than the limit', () => {
+        const data = Uint8Array.from({ length: 100 }, (_, index) => index);
+        const pieces = splitStreamFrame(data, 16);
+        expect(pieces.every((piece) => piece.byteLength <= 16)).toBe(true);
+        const assembler = new StreamFrameAssembler();
+        expect(pieces.map((piece) => assembler.push(piece, Number.MAX_SAFE_INTEGER)).at(-1)).toEqual({ kind: 'frame', frame: data });
+    });
+
+    test('a stream piece is disjoint from binary, stateless deflated and text pieces', () => {
+        const [stream] = splitStreamFrame(new Uint8Array([0x2b]));
+        const [deflated] = splitDeflatedFrame(new Uint8Array([0x2b]));
+        const [binary] = splitBinaryFrame(new Uint8Array([0x2b]));
+        expect(isStreamPiece(stream!)).toBe(true);
+        expect(isBinaryPiece(stream!)).toBe(false);
+        expect(isDeflatedPiece(stream!)).toBe(false);
+        expect(isStreamPiece(deflated!)).toBe(false);
+        expect(isStreamPiece(binary!)).toBe(false);
+        expect(isStreamPiece(new TextEncoder().encode(splitFrame('{}')[0]!))).toBe(false);
+        expect(new StreamFrameAssembler().push(deflated!, 10).kind).toBe('invalid');
+        expect(new DeflatedFrameAssembler().push(stream!, 10).kind).toBe('invalid');
+    });
+
+    test('encodeStreamPayload and decodeStreamPayload round-trip across varint sizes and strip the sync-flush tail', () => {
+        const body = Uint8Array.of(0x12, 0x34, 0x56);
+        const flushed = Uint8Array.of(...body, 0x00, 0x00, 0xff, 0xff);
+
+        for (const rawBytes of [0, 1, 127, 128, 16_383, 16_384, 2_097_151, 2_097_152, 64 * 1024 * 1024]) {
+            const packed = encodeStreamPayload(flushed, rawBytes);
+            expect(packed.byteLength).toBeLessThanOrEqual(flushed.byteLength);
+            const unpacked = decodeStreamPayload(packed);
+            expect(unpacked).toEqual({ rawBytes, deflated: flushed });
+        }
+    });
+
+    test('encodeStreamPayload rejects missing sync-flush tails and out-of-range lengths', () => {
+        expect(() => encodeStreamPayload(Uint8Array.of(1, 2, 3, 4), 10)).toThrow();
+        expect(() => encodeStreamPayload(Uint8Array.of(0, 0, 0xff, 0xff), -1)).toThrow();
+        expect(() => encodeStreamPayload(Uint8Array.of(0, 0, 0xff, 0xff), 0x8000_0000)).toThrow();
+    });
+
+    test('decodeStreamPayload returns null for empty, truncated, overflowing or bodyless payloads', () => {
+        expect(decodeStreamPayload(new Uint8Array())).toBeNull();
+        expect(decodeStreamPayload(Uint8Array.of(0x80))).toBeNull();
+        expect(decodeStreamPayload(Uint8Array.of(0x80, 0x80, 0x80, 0x80, 0x08, 0x01))).toBeNull();
+        expect(decodeStreamPayload(Uint8Array.of(0x80, 0x80, 0x80, 0x80, 0x80, 0x01))).toBeNull();
+        expect(decodeStreamPayload(Uint8Array.of(0x05))).toBeNull();
     });
 });

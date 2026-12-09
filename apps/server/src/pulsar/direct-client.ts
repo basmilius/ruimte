@@ -5,7 +5,9 @@ import {
     ChannelLiveness,
     channelBinding,
     DIRECT_ATTEMPT_TIMEOUT_MS,
+    DIRECT_COMPRESSION,
     DIRECT_PING_TICK_MS,
+    DIRECT_STREAM_COMPRESSION,
     ICE_GATHER_TIMEOUT_MS,
     directPingFrame,
     DIRECT_CHANNEL_LABEL,
@@ -14,6 +16,7 @@ import {
     parseHandshakeFrame,
     secretProofFrame,
     type DirectChallengeFrame,
+    type DirectCompression,
     type DirectProofFrame
 } from '@ruimte/contracts';
 import type { IceServer, SignalEnvelope, SignalOfferAccess } from '@ruimte/pulsar';
@@ -133,7 +136,6 @@ export class DirectClient {
         this.timings.channelOpenMs = Date.now() - started;
         const verdict = await withTimeout(handshake, timeoutMs, 'The handshake did not finish');
         this.timings.authenticatedMs = Date.now() - started;
-        channel.receiveWith((frame) => this.receive(frame), AUTHENTICATED_FRAME_CHARS);
         if (this.options.ping) {
             this.liveness = new ChannelLiveness({
                 ping: (id) => void this.send(directPingFrame(id)),
@@ -152,6 +154,10 @@ export class DirectClient {
 
     get isOpen(): boolean {
         return this.channel?.isOpen === true;
+    }
+
+    get compression(): DirectCompression | null {
+        return this.channel?.compression ?? null;
     }
 
     send(frame: string): number {
@@ -215,6 +221,7 @@ export class DirectClient {
 
     private handshake(channel: DirectChannel, binding: string): Promise<{ ticket: string | null }> {
         const { credential } = this.options;
+        let negotiated: DirectCompression | null = null;
         return new Promise((resolve, reject) => {
             channel.onClose(() => reject(new Error('The channel closed during the handshake')));
             channel.receiveWith((raw) => {
@@ -228,6 +235,13 @@ export class DirectClient {
                         channel.send(JSON.stringify({ id: 'unproven', type: 'endpoint.info', payload: {} }));
                         return;
                     }
+                    if (frame.compression?.includes(DIRECT_STREAM_COMPRESSION) === true) {
+                        negotiated = DIRECT_STREAM_COMPRESSION;
+                    } else if (frame.compression?.includes(DIRECT_COMPRESSION) === true) {
+                        negotiated = DIRECT_COMPRESSION;
+                    } else {
+                        negotiated = null;
+                    }
                     void proofFor(credential, frame, binding).then(
                         (proof) => {
                             if (proof === null) {
@@ -235,7 +249,7 @@ export class DirectClient {
                                 channel.close(1000, 'imposter');
                                 return;
                             }
-                            channel.send(JSON.stringify(proof));
+                            channel.send(JSON.stringify(negotiated !== null ? { ...proof, compression: negotiated } : proof));
                         },
                         (e: unknown) => reject(e instanceof Error ? e : new Error(String(e)))
                     );
@@ -246,6 +260,13 @@ export class DirectClient {
                     reject(new CodedError(frame.code ?? (frame.reason.includes('does not know this device') ? 'not-paired' : 'refused'), frame.reason));
                     return;
                 }
+                // Enable compression and install the application reader synchronously before the next message arrives.
+                if (negotiated === DIRECT_STREAM_COMPRESSION) {
+                    channel.deflate(DIRECT_STREAM_COMPRESSION);
+                } else if (negotiated === DIRECT_COMPRESSION) {
+                    channel.acceptDeflated();
+                }
+                channel.receiveWith((incoming) => this.receive(incoming), AUTHENTICATED_FRAME_CHARS);
                 resolve({ ticket: frame.ticket });
             }, UNAUTHENTICATED_FRAME_CHARS);
         });

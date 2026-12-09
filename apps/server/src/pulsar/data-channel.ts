@@ -1,13 +1,23 @@
 import { promisify } from 'node:util';
-import { deflateRaw } from 'node:zlib';
+import { constants as zlibConstants, createDeflateRaw, createInflateRaw, deflateRaw, inflateRaw } from 'node:zlib';
 import {
+    decodeStreamPayload,
+    DeflatedFrameAssembler,
     DIRECT_BINARY_PIECE_BYTES,
+    DIRECT_COMPRESSION,
     DIRECT_DEFLATE_MIN_BYTES,
     DIRECT_PIECE_CHARS,
+    DIRECT_STREAM_COMPRESSION,
+    encodeStreamPayload,
     FrameAssembler,
+    isDeflatedPiece,
+    isStreamPiece,
     splitBinaryFrame,
     splitDeflatedFrame,
-    splitFrame
+    splitFrame,
+    splitStreamFrame,
+    StreamFrameAssembler,
+    type DirectCompression
 } from '@ruimte/contracts';
 import type { RTCDataChannel } from 'werift';
 import { LOW_WATER_MARK, SOCKET_BACKPRESSURE_LIMIT, type OutputShare } from '../backpressure.ts';
@@ -70,9 +80,12 @@ export interface DirectChannel extends ClientChannel {
     readonly isOpen: boolean;
     /* Replaces whoever read frames before, with the largest frame the new reader accepts. */
     receiveWith(listener: (frame: string) => void, maxChars: number): void;
-    /* From the next frame on, a text frame that deflate shrinks goes deflated; only once the peer chose it. */
-    deflate(): void;
+    /* From the next frame on, outbound text frames go deflated; stream mode also accepts compressed inbound frames. */
+    deflate(mode?: DirectCompression): void;
+    /* Accepts stateless deflated inbound frames without deflating outbound frames (for older peers offering only `deflate-raw`). */
+    acceptDeflated(): void;
     readonly deflating: boolean;
+    readonly compression: DirectCompression | null;
 }
 
 /*
@@ -89,6 +102,231 @@ export const BINARY_LANE_BYTES = DIRECT_BINARY_PIECE_BYTES;
 export const TEXT_LANE_BYTES = 256 * 1024;
 
 const compress = promisify(deflateRaw);
+const textDecoder = new TextDecoder();
+
+/* Persistent raw-DEFLATE compressor using `Z_SYNC_FLUSH` so small frames share a 32 KiB sliding window. */
+class ZlibStreamDeflater {
+    private readonly stream = createDeflateRaw({ level: 6 });
+    private destroyed = false;
+
+    constructor() {
+        this.stream.on('error', () => undefined);
+    }
+
+    deflate(data: string): Promise<Uint8Array<ArrayBuffer>> {
+        if (this.destroyed) {
+            return Promise.reject(new Error('Deflate stream is closed'));
+        }
+
+        const utf8 = Buffer.from(data, 'utf8');
+
+        return new Promise((resolve, reject) => {
+            const chunks: Buffer[] = [];
+            let settled = false;
+
+            const cleanup = (): void => {
+                this.stream.off('data', onData);
+                this.stream.off('error', onError);
+                this.stream.off('close', onClose);
+            };
+
+            const fail = (error: Error): void => {
+                if (settled) {
+                    return;
+                }
+
+                settled = true;
+                cleanup();
+                reject(error);
+            };
+
+            const onData = (chunk: Buffer): void => {
+                chunks.push(chunk);
+            };
+
+            const onError = (error: Error): void => {
+                fail(error);
+            };
+
+            const onClose = (): void => {
+                fail(new Error('Deflate stream closed'));
+            };
+
+            this.stream.on('data', onData);
+            this.stream.on('error', onError);
+            this.stream.on('close', onClose);
+            this.stream.write(utf8);
+            this.stream.flush(zlibConstants.Z_SYNC_FLUSH, () => {
+                if (settled) {
+                    return;
+                }
+
+                settled = true;
+                cleanup();
+
+                if (this.destroyed) {
+                    reject(new Error('Deflate stream closed'));
+
+                    return;
+                }
+
+                try {
+                    const flushed = chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks);
+                    resolve(encodeStreamPayload(flushed, utf8.byteLength));
+                } catch (error) {
+                    reject(error instanceof Error ? error : new Error(String(error)));
+                }
+            });
+        });
+    }
+
+    destroy(): void {
+        if (this.destroyed) {
+            return;
+        }
+
+        this.destroyed = true;
+        this.stream.destroy();
+    }
+}
+
+/* Persistent raw-DEFLATE decompressor that bounds every chunk before buffering to stop decompression bombs. */
+class ZlibStreamInflater {
+    private readonly stream = createInflateRaw();
+    private destroyed = false;
+
+    constructor() {
+        this.stream.on('error', () => undefined);
+    }
+
+    inflate(deflated: Uint8Array, rawBytes: number, maxBytes: number, maxChars: number): Promise<string> {
+        if (this.destroyed) {
+            return Promise.reject(new Error('Inflate stream is closed'));
+        }
+
+        if (rawBytes > maxBytes) {
+            this.destroy();
+
+            return Promise.reject(new Error('A deflated frame grew past the frame limit'));
+        }
+
+        return new Promise((resolve, reject) => {
+            const chunks: Buffer[] = [];
+            let total = 0;
+            let settled = false;
+
+            const cleanup = (): void => {
+                this.stream.off('data', onData);
+                this.stream.off('error', onError);
+                this.stream.off('end', onEnd);
+                this.stream.off('close', onClose);
+            };
+
+            const fail = (error: Error): void => {
+                if (settled) {
+                    return;
+                }
+
+                settled = true;
+                cleanup();
+                this.destroy();
+                reject(error);
+            };
+
+            const onData = (chunk: Buffer): void => {
+                if (settled) {
+                    return;
+                }
+
+                total += chunk.byteLength;
+
+                if (total > rawBytes || total > maxBytes) {
+                    fail(new Error('A deflated frame grew past the frame limit'));
+
+                    return;
+                }
+
+                chunks.push(chunk);
+            };
+
+            const onError = (error: Error): void => {
+                fail(error);
+            };
+
+            const onEnd = (): void => {
+                fail(new Error('Inflate stream ended unexpectedly'));
+            };
+
+            const onClose = (): void => {
+                fail(new Error('Inflate stream closed'));
+            };
+
+            this.stream.on('data', onData);
+            this.stream.on('error', onError);
+            this.stream.on('end', onEnd);
+            this.stream.on('close', onClose);
+            this.stream.write(deflated);
+            this.stream.flush(zlibConstants.Z_SYNC_FLUSH, () => {
+                if (settled) {
+                    return;
+                }
+
+                settled = true;
+                cleanup();
+
+                if (this.destroyed || total !== rawBytes) {
+                    this.destroy();
+                    reject(new Error('Inflated stream frame did not match declared length'));
+
+                    return;
+                }
+
+                const combined = chunks.length === 1 ? chunks[0]! : Buffer.concat(chunks, total);
+                const text = combined.toString('utf8');
+
+                if (text.length > maxChars) {
+                    this.destroy();
+                    reject(new Error('A deflated frame grew past the frame limit'));
+
+                    return;
+                }
+
+                resolve(text);
+            });
+        });
+    }
+
+    destroy(): void {
+        if (this.destroyed) {
+            return;
+        }
+
+        this.destroyed = true;
+        this.stream.destroy();
+    }
+}
+
+function inflateStateless(deflated: Uint8Array, maxBytes: number, maxChars: number): Promise<string> {
+    return new Promise((resolve, reject) => {
+        inflateRaw(deflated, { maxOutputLength: maxBytes }, (error, output) => {
+            if (error) {
+                reject(error);
+
+                return;
+            }
+
+            const text = output.toString('utf8');
+
+            if (text.length > maxChars) {
+                reject(new Error('A deflated frame grew past the frame limit'));
+
+                return;
+            }
+
+            resolve(text);
+        });
+    });
+}
 
 /*
  * A direct channel carries less than a terminal prints (`scripts/measure-latency.ts`), so terminal output
@@ -124,14 +362,22 @@ export function directChannel(
     const closeListeners: Array<() => void> = [];
     const drainListeners: Array<() => void> = [];
     const assembler = new FrameAssembler();
+    const deflatedAssembler = new DeflatedFrameAssembler();
+    const streamAssembler = new StreamFrameAssembler();
     let reader: ((frame: string) => void) | null = null;
     const waiting: string[] = [];
     let maxChars = UNAUTHENTICATED_FRAME_CHARS;
     let closed = false;
-    let deflating = false;
+    let compression: DirectCompression | null = null;
+    let acceptsDeflated = false;
+    let acceptsStream = false;
+    let streamDeflater: ZlibStreamDeflater | null = null;
+    let streamInflater: ZlibStreamInflater | null = null;
+    let incomingBacklog = 0;
+    let incomingChain: Promise<void> = Promise.resolve();
     const textLane: Array<{ piece: string | Uint8Array; bytes: number }> = [];
     const lane: Uint8Array[] = [];
-    const pendingText: Array<{ data: string; bytes: number; compress: boolean }> = [];
+    const pendingText: Array<{ data: string; bytes: number; mode: 'plain' | 'stateless' | 'stream' }> = [];
     let preparing = false;
     let pendingBytes = 0;
     let laneBytes = 0;
@@ -152,6 +398,10 @@ export function directChannel(
         lane.length = 0;
         pendingBytes = 0;
         laneBytes = 0;
+        streamDeflater?.destroy();
+        streamDeflater = null;
+        streamInflater?.destroy();
+        streamInflater = null;
         for (const listener of closeListeners.splice(0)) {
             listener();
         }
@@ -216,6 +466,13 @@ export function directChannel(
         }
     };
 
+    const queueStream = (payload: Uint8Array): void => {
+        for (const piece of splitStreamFrame(payload)) {
+            textLane.push({ piece, bytes: piece.byteLength });
+            laneBytes += piece.byteLength;
+        }
+    };
+
     const prepareText = (): void => {
         if (closed || preparing) {
             return;
@@ -223,10 +480,39 @@ export function directChannel(
 
         while (pendingText.length > 0) {
             const frame = pendingText.shift()!;
-            if (frame.compress) {
+
+            if (frame.mode === 'stream') {
                 preparing = true;
+                const deflater = (streamDeflater ??= new ZlibStreamDeflater());
+
+                void (async () => {
+                    const payload = await deflater.deflate(frame.data);
+
+                    if (closed) {
+                        return;
+                    }
+
+                    pendingBytes -= Math.max(1, frame.bytes);
+                    queueStream(payload);
+                    preparing = false;
+                    prepareText();
+                    pump();
+                    drained();
+                })().catch((e) => {
+                    if (!closed) {
+                        refused(e);
+                    }
+                });
+
+                break;
+            }
+
+            if (frame.mode === 'stateless') {
+                preparing = true;
+
                 void (async () => {
                     let deflated: Uint8Array | null = null;
+
                     try {
                         deflated = await deflate(frame.data);
                     } catch {
@@ -255,6 +541,43 @@ export function directChannel(
         }
     };
 
+    const deliverFrame = (frame: string): void => {
+        if (closed) {
+            return;
+        }
+
+        if (reader) {
+            reader(frame);
+
+            return;
+        }
+
+        // The peer may speak first, a moment before this side has anyone reading; that frame waits rather than vanishes.
+        waiting.push(frame);
+    };
+
+    const enqueueIncoming = (task: () => Promise<string> | string): void => {
+        incomingBacklog += 1;
+
+        incomingChain = incomingChain.then(async () => {
+            try {
+                if (closed) {
+                    return;
+                }
+
+                const frame = await task();
+
+                if (!closed) {
+                    deliverFrame(frame);
+                }
+            } catch {
+                close();
+            } finally {
+                incomingBacklog -= 1;
+            }
+        });
+    };
+
     raw.onState((state) => {
         if (state === 'closed') {
             finish();
@@ -272,22 +595,89 @@ export function directChannel(
         if (closed) {
             return;
         }
-        const piece = typeof data === 'string' ? data : new TextDecoder().decode(data);
+
+        if (typeof data !== 'string') {
+            if (isDeflatedPiece(data)) {
+                if (!acceptsDeflated) {
+                    close();
+
+                    return;
+                }
+
+                const limit = maxChars;
+                const maxBytes = limit * 4;
+                const result = deflatedAssembler.push(data, maxBytes);
+
+                if (result.kind === 'invalid') {
+                    close();
+
+                    return;
+                }
+
+                if (result.kind === 'frame') {
+                    const compressed = result.frame;
+                    enqueueIncoming(() => inflateStateless(compressed, maxBytes, limit));
+                }
+
+                return;
+            }
+
+            if (isStreamPiece(data)) {
+                if (!acceptsStream) {
+                    close();
+
+                    return;
+                }
+
+                const limit = maxChars;
+                const maxBytes = limit * 4;
+                const result = streamAssembler.push(data, maxBytes);
+
+                if (result.kind === 'invalid') {
+                    close();
+
+                    return;
+                }
+
+                if (result.kind === 'frame') {
+                    const unpacked = decodeStreamPayload(result.frame);
+
+                    if (unpacked === null || unpacked.rawBytes > maxBytes) {
+                        close();
+
+                        return;
+                    }
+
+                    const inflater = (streamInflater ??= new ZlibStreamInflater());
+                    enqueueIncoming(() => inflater.inflate(unpacked.deflated, unpacked.rawBytes, maxBytes, limit));
+                }
+
+                return;
+            }
+        }
+
+        const piece = typeof data === 'string' ? data : textDecoder.decode(data);
         const result = assembler.push(piece, maxChars);
+
         if (result.kind === 'invalid') {
             // A peer that sends what no client of ours sends is not one to keep reading from.
             close();
+
             return;
         }
+
         if (result.kind !== 'frame') {
             return;
         }
-        if (reader) {
-            reader(result.frame);
+
+        if (incomingBacklog === 0) {
+            deliverFrame(result.frame);
+
             return;
         }
-        // The peer may speak first, a moment before this side has anyone reading; that frame waits rather than vanishes.
-        waiting.push(result.frame);
+
+        const frame = result.frame;
+        enqueueIncoming(() => frame);
     });
 
     return {
@@ -298,7 +688,10 @@ export function directChannel(
             return !closed && raw.readyState === 'open';
         },
         get deflating() {
-            return deflating;
+            return compression !== null;
+        },
+        get compression() {
+            return compression;
         },
         outputShare: DIRECT_OUTPUT_SHARE,
         receiveWith(listener, limit) {
@@ -330,7 +723,15 @@ export function directChannel(
                 pump();
                 return closed ? 0 : bytes;
             }
-            pendingText.push({ data, bytes, compress: deflating && bytes >= DIRECT_DEFLATE_MIN_BYTES });
+            let mode: 'plain' | 'stateless' | 'stream' = 'plain';
+
+            if (compression === DIRECT_STREAM_COMPRESSION && bytes > 0) {
+                mode = 'stream';
+            } else if (compression === DIRECT_COMPRESSION && bytes >= DIRECT_DEFLATE_MIN_BYTES) {
+                mode = 'stateless';
+            }
+
+            pendingText.push({ data, bytes, mode });
             // Even an empty frame retains a queue entry and eventually emits a framing byte.
             pendingBytes += Math.max(1, bytes);
             prepareText();
@@ -338,8 +739,16 @@ export function directChannel(
             pump();
             return closed ? 0 : bytes;
         },
-        deflate() {
-            deflating = true;
+        deflate(mode: DirectCompression = DIRECT_COMPRESSION) {
+            compression = mode;
+
+            if (mode === DIRECT_STREAM_COMPRESSION) {
+                acceptsDeflated = true;
+                acceptsStream = true;
+            }
+        },
+        acceptDeflated() {
+            acceptsDeflated = true;
         },
         bufferedAmount,
         // A DataChannel has no close code or reason on the wire; the peer only sees the channel end.

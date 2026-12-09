@@ -1,15 +1,22 @@
 import { describe, expect, test } from 'bun:test';
-import { deflateRawSync, inflateRawSync } from 'node:zlib';
+import { constants as zlibConstants, createDeflateRaw, deflateRawSync, inflateRawSync } from 'node:zlib';
 import {
     BinaryFrameAssembler,
     DeflatedFrameAssembler,
     DIRECT_BINARY_PIECE_BYTES,
+    DIRECT_COMPRESSION,
     DIRECT_DEFLATE_MIN_BYTES,
     DIRECT_PIECE_CHARS,
-    FrameAssembler
+    DIRECT_STREAM_COMPRESSION,
+    encodeStreamPayload,
+    FrameAssembler,
+    isStreamPiece,
+    splitDeflatedFrame,
+    splitFrame,
+    splitStreamFrame
 } from '@ruimte/contracts';
 import { HIGH_WATER_MARK, LOW_WATER_MARK, OutputGate, SOCKET_BACKPRESSURE_LIMIT } from '../backpressure.ts';
-import { AUTHENTICATED_FRAME_CHARS, BINARY_LANE_BYTES, directChannel, TEXT_LANE_BYTES, type RawDataChannel } from './data-channel.ts';
+import { AUTHENTICATED_FRAME_CHARS, BINARY_LANE_BYTES, directChannel, TEXT_LANE_BYTES, type DirectChannel, type RawDataChannel } from './data-channel.ts';
 
 class FakeRawChannel implements RawDataChannel {
     readonly label = 'ruimte';
@@ -614,5 +621,254 @@ describe('directChannel', () => {
                 .join('')
                 .replace(/[+=]/g, '')
         ).toBe('x'.repeat(TEXT_LANE_BYTES * 2));
+    });
+});
+
+function createStreamEncoder(): { encode(text: string): Promise<Uint8Array<ArrayBuffer>>; destroy(): void } {
+    const stream = createDeflateRaw({ level: 6 });
+
+    return {
+        encode(text: string): Promise<Uint8Array<ArrayBuffer>> {
+            const utf8 = Buffer.from(text, 'utf8');
+
+            return new Promise((resolve, reject) => {
+                const chunks: Buffer[] = [];
+                const onData = (chunk: Buffer): void => {
+                    chunks.push(chunk);
+                };
+                const onError = (error: Error): void => {
+                    stream.off('data', onData);
+                    stream.off('error', onError);
+                    reject(error);
+                };
+                stream.on('data', onData);
+                stream.on('error', onError);
+                stream.write(utf8);
+                stream.flush(zlibConstants.Z_SYNC_FLUSH, () => {
+                    stream.off('data', onData);
+                    stream.off('error', onError);
+                    resolve(encodeStreamPayload(Buffer.concat(chunks), utf8.byteLength));
+                });
+            });
+        },
+        destroy(): void {
+            stream.destroy();
+        }
+    };
+}
+
+function wirePair(): { a: DirectChannel; b: DirectChannel; rawA: FakeRawChannel; rawB: FakeRawChannel } {
+    const rawA = new FakeRawChannel();
+    const rawB = new FakeRawChannel();
+    const sendA = rawA.send.bind(rawA);
+    const sendB = rawB.send.bind(rawB);
+    rawA.send = (data) => {
+        sendA(data);
+        rawB.deliver(data);
+        rawA.drainTo(0);
+    };
+    rawB.send = (data) => {
+        sendB(data);
+        rawA.deliver(data);
+        rawB.drainTo(0);
+    };
+
+    return { a: directChannel(rawA), b: directChannel(rawB), rawA, rawB };
+}
+
+function collectFrames(channel: DirectChannel, expected: number, maxChars: number = AUTHENTICATED_FRAME_CHARS): Promise<string[]> {
+    const frames: string[] = [];
+    const done = Promise.withResolvers<string[]>();
+    channel.receiveWith((frame) => {
+        frames.push(frame);
+
+        if (frames.length === expected) {
+            done.resolve(frames);
+        }
+    }, maxChars);
+
+    return done.promise;
+}
+
+function waitForClose(channel: DirectChannel): Promise<void> {
+    const done = Promise.withResolvers<void>();
+    channel.onClose(() => done.resolve());
+
+    return done.promise;
+}
+
+describe('directChannel streaming and bidirectional deflate', () => {
+    test('stream mode compresses small consecutive frames with a shared window and round-trips bidirectionally', async () => {
+        const { a, b, rawA, rawB } = wirePair();
+        const deltas = Array.from({ length: 12 }, (_, index) =>
+            JSON.stringify({ type: 'event', event: 'chat.event', payload: { chatId: 'chat-streaming-window', seq: index + 1, delta: `token-${index} ` } })
+        );
+        const requests = [
+            JSON.stringify({ id: '1', type: 'project.save', payload: { doc: 'repeated-node-structure '.repeat(30) } }),
+            '',
+            JSON.stringify({ id: '2', type: 'chat.send', payload: { chatId: 'chat-streaming-window', text: 'hello' } })
+        ];
+        const receivedAtA = collectFrames(a, requests.length);
+        const receivedAtB = collectFrames(b, deltas.length);
+        a.deflate(DIRECT_STREAM_COMPRESSION);
+        b.deflate(DIRECT_STREAM_COMPRESSION);
+
+        for (const frame of deltas) {
+            a.send(frame);
+        }
+
+        for (const frame of requests) {
+            b.send(frame);
+        }
+
+        expect(await receivedAtB).toEqual(deltas);
+        expect(await receivedAtA).toEqual(requests);
+        // Every non-empty delta went as a stream piece (`0x05`/`0x06`), and the shared window shrunk total bytes heavily.
+        expect(rawA.sent.every((piece) => piece instanceof Uint8Array && isStreamPiece(piece))).toBe(true);
+        const rawDeltaBytes = deltas.reduce((sum, frame) => sum + Buffer.byteLength(frame), 0);
+        const wireDeltaBytes = rawA.sent.reduce((sum, piece) => sum + (typeof piece === 'string' ? Buffer.byteLength(piece) : piece.byteLength), 0);
+        expect(wireDeltaBytes).toBeLessThan(rawDeltaBytes * 0.45);
+        // The empty string went as plain text `=` without desyncing the following stream frame.
+        expect(rawB.sent[1]).toBe('=');
+        a.close(1000, 'done');
+        b.close(1000, 'done');
+    });
+
+    test('compressed inbound pieces are rejected before negotiation and in legacy unidirectional deflate mode', () => {
+        for (const mode of ['none', 'legacy'] as const) {
+            for (const kind of ['stateless', 'stream'] as const) {
+                const raw = new FakeRawChannel();
+                const channel = directChannel(raw);
+                const frames: string[] = [];
+                channel.receiveWith((frame) => frames.push(frame), AUTHENTICATED_FRAME_CHARS);
+
+                if (mode === 'legacy') {
+                    channel.deflate(DIRECT_COMPRESSION);
+                }
+
+                const [piece] = kind === 'stateless' ? splitDeflatedFrame(deflateRawSync('{"id":"1"}')) : splitStreamFrame(Uint8Array.of(0x02, 0x01, 0x02));
+                raw.deliver(piece!);
+                expect(raw.readyState).toBe('closed');
+                expect(frames).toEqual([]);
+            }
+        }
+    });
+
+    test('acceptDeflated accepts stateless deflated inbound frames, rejects stream pieces, and keeps outbound plain', async () => {
+        const raw = new FakeRawChannel();
+        const channel = directChannel(raw);
+        const frames = collectFrames(channel, 1);
+        channel.acceptDeflated();
+
+        const large = `{"id":"1","data":"${'a'.repeat(2_000)}"}`;
+        channel.send(large);
+        expect(raw.sent).toEqual([`=${large}`]);
+
+        for (const piece of splitDeflatedFrame(deflateRawSync(large))) {
+            raw.deliver(piece);
+        }
+
+        expect(await frames).toEqual([large]);
+
+        const [streamPiece] = splitStreamFrame(Uint8Array.of(0x02, 0x01));
+        raw.deliver(streamPiece!);
+        expect(raw.readyState).toBe('closed');
+    });
+
+    test('stream mode preserves strict FIFO order across interleaved stateless deflated, stream deflated, and plain text frames', async () => {
+        const raw = new FakeRawChannel();
+        const channel = directChannel(raw);
+        const frames = collectFrames(channel, 4);
+        channel.deflate(DIRECT_STREAM_COMPRESSION);
+
+        const encoder = createStreamEncoder();
+        const first = `{"id":"1","body":"${'alpha '.repeat(200)}"}`;
+        const second = '{"id":"2","body":"plain"}';
+        const third = `{"id":"3","body":"${'beta '.repeat(200)}"}`;
+        const fourth = '{"id":"4","body":"plain-after-stream"}';
+
+        const streamPayload = await encoder.encode(third);
+        encoder.destroy();
+
+        for (const piece of splitDeflatedFrame(deflateRawSync(first))) {
+            raw.deliver(piece);
+        }
+
+        for (const piece of splitFrame(second)) {
+            raw.deliver(piece);
+        }
+
+        for (const piece of splitStreamFrame(streamPayload)) {
+            raw.deliver(piece);
+        }
+
+        for (const piece of splitFrame(fourth)) {
+            raw.deliver(piece);
+        }
+
+        expect(await frames).toEqual([first, second, third, fourth]);
+        channel.close(1000, 'done');
+    });
+
+    test('inbound stateless and stream decompression bombs and corrupt payloads close the channel', async () => {
+        // 1. Stateless decompression bomb past maxBytes (`maxChars * 4`)
+        const rawStateless = new FakeRawChannel();
+        const statelessChannel = directChannel(rawStateless);
+        const statelessClosed = waitForClose(statelessChannel);
+        statelessChannel.receiveWith(() => undefined, 256);
+        statelessChannel.deflate(DIRECT_STREAM_COMPRESSION);
+
+        for (const piece of splitDeflatedFrame(deflateRawSync('x'.repeat(20_000)))) {
+            rawStateless.deliver(piece);
+        }
+
+        await statelessClosed;
+        expect(rawStateless.readyState).toBe('closed');
+
+        // 2. Stream bomb with lying declared length (claims 10 bytes, inflates to 50,000 bytes)
+        const rawBomb = new FakeRawChannel();
+        const bombChannel = directChannel(rawBomb);
+        const bombClosed = waitForClose(bombChannel);
+        bombChannel.receiveWith(() => undefined, AUTHENTICATED_FRAME_CHARS);
+        bombChannel.deflate(DIRECT_STREAM_COMPRESSION);
+
+        const encoder = createStreamEncoder();
+        const legitPayload = await encoder.encode('x'.repeat(50_000));
+        encoder.destroy();
+        // Rebuild payload with declared length = 10 while keeping the 50,000-byte compressed stream.
+        const rawDeflated = new Uint8Array([...legitPayload.subarray(3), 0x00, 0x00, 0xff, 0xff]);
+        const lyingPayload = encodeStreamPayload(rawDeflated, 10);
+
+        for (const piece of splitStreamFrame(lyingPayload)) {
+            rawBomb.deliver(piece);
+        }
+
+        await bombClosed;
+        expect(rawBomb.readyState).toBe('closed');
+
+        // 3. Stream frame with declared length exceeding limit is rejected synchronously before inflating
+        const rawHuge = new FakeRawChannel();
+        const hugeChannel = directChannel(rawHuge);
+        hugeChannel.receiveWith(() => undefined, 100);
+        hugeChannel.deflate(DIRECT_STREAM_COMPRESSION);
+        const hugeHeader = encodeStreamPayload(Uint8Array.of(0x03, 0x00, 0x00, 0x00, 0xff, 0xff), 10_000);
+        rawHuge.deliver(splitStreamFrame(hugeHeader)[0]!);
+        expect(rawHuge.readyState).toBe('closed');
+
+        // 4. Stream frame with BFINAL=1 (premature stream end) closes cleanly instead of hanging
+        const rawFinal = new FakeRawChannel();
+        const finalChannel = directChannel(rawFinal);
+        const finalClosed = waitForClose(finalChannel);
+        finalChannel.receiveWith(() => undefined, AUTHENTICATED_FRAME_CHARS);
+        finalChannel.deflate(DIRECT_STREAM_COMPRESSION);
+        const finalDeflated = deflateRawSync('hello');
+        const finalPayload = encodeStreamPayload(Uint8Array.of(...finalDeflated, 0x00, 0x00, 0xff, 0xff), 5);
+
+        for (const piece of splitStreamFrame(finalPayload)) {
+            rawFinal.deliver(piece);
+        }
+
+        await finalClosed;
+        expect(rawFinal.readyState).toBe('closed');
     });
 });
