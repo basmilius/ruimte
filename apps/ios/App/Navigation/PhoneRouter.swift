@@ -40,6 +40,10 @@ enum PhoneRoute: Hashable {
     case routines(RoutineFilter)
     /// A routine or one of its runs.
     case scheduled(ScheduledRoute)
+
+    var isProject: Bool {
+        if case .project = self { true } else { false }
+    }
 }
 
 /// A file of a project, by where it is on its machine.
@@ -63,7 +67,14 @@ final class PhoneRouter {
             if tab != .search { searching = false }
         }
     }
-    var path: [PhoneRoute] = []
+    var path: [PhoneRoute] = [] {
+        // A page pushed over a tab hides the tab bar as it slides in; a project keeps it under its views' list.
+        willSet {
+            if newValue.count >= path.count, let top = newValue.last, top != path.last, !top.isProject {
+                TabBarPushes.pushingPageWithoutTabBar()
+            }
+        }
+    }
     /// Needs you over whatever page shows, the place a notification about a request lands.
     var needsYou = false {
         didSet {

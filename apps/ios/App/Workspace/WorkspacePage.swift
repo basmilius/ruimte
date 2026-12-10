@@ -428,6 +428,7 @@ struct WorkspacePage: View {
         if let item = workspace.item(id) {
             ProjectItemPage(workspace: workspace, item: item).id(id)
                 .toolbar { NeedsYouToolbarItem(nodeID: id) }
+                .toolbar(.hidden, for: .tabBar)
         } else {
             ContentUnavailableView(String(localized: "This view was removed"), lucideIcon: "square-x")
         }

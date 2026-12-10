@@ -132,9 +132,10 @@ struct PhoneHome: View {
                 .navigationBarTitleDisplayMode(.large)
                 .toolbar { tabToolbar(tab) }
                 .navigationDestination(for: PhoneRoute.self) { route in
+                    // A project keeps the tab bar under its list of views; `TabBarPushes` slides it out with the push.
                     self.page(for: route)
                         .toolbar { NeedsYouToolbarItem(nodeID: shownNode(route)) }
-                        .toolbar(.hidden, for: .tabBar)
+                        .toolbar(route.isProject ? .automatic : .hidden, for: .tabBar)
                 }
         }
         .containerBackground(MobileStyle.surface, for: .navigation)
