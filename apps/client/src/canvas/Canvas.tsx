@@ -32,6 +32,7 @@ import { registerGestureCancellation } from '@/canvas/gesture-cancel';
 import { GroupHover } from '@/canvas/GroupHover';
 import { Minimap } from '@/canvas/Minimap';
 import { NodeFrame } from '@/canvas/NodeFrame';
+import { useZoomVariable } from '@/canvas/on-screen';
 import { notePointer } from '@/canvas/pointer';
 import { PortHints } from '@/canvas/PortHints';
 import { resizedRect } from '@/canvas/resize';
@@ -193,6 +194,7 @@ export function Canvas() {
     const canvasStore = useCanvasStore();
     const rootRef = useRef<HTMLDivElement>(null);
     const worldRef = useRef<HTMLDivElement>(null);
+    useZoomVariable(worldRef, canvasStore);
     const gestureRef = useRef<Gesture | null>(null);
     const captureRef = useRef<PointerCapture | null>(null);
     // The last two presses, so a double-click knows where its first one began.

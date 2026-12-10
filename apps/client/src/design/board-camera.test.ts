@@ -45,6 +45,7 @@ describe('the camera of a design board', () => {
 
     test('zooms a pinch around the point under the fingers, and settles on a whole percent', () => {
         board.wheel({ ...WHEEL, deltaY: -10, ctrlKey: true }, { x: 248, y: 148 });
+        nextFrame();
 
         const pinched = board.store.getState().camera;
 

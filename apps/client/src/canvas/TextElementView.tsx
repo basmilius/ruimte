@@ -5,10 +5,11 @@ import { memo, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { deleteNodesAction } from '@/action-port/person-actions';
 import { accentColor } from '@/canvas-model/accents';
+import { onScreen } from '@/canvas/on-screen';
 import { FONT_STACK } from '@/canvas/text-font';
 import { loadDrawingFont } from '@/drawing/fonts';
 import { SlotMenuItems } from '@/extensions/SlotSurfaces';
-import { useCanvas, useCanvasCamera, useCanvasStore } from '@/state/canvas';
+import { useCanvas, useCanvasStore } from '@/state/canvas';
 import { CANVAS_SHORTCUTS } from '@/surface/canvas/shortcuts';
 
 // Kept by hand: a row of a long list.
@@ -19,7 +20,6 @@ export const TextElementView = memo(function TextElementView({ id }: { id: strin
     const selected = useCanvas((s) => s.selection.includes(id));
     const editing = useCanvas((s) => s.editingTextId === id);
     const resizeLocked = useCanvas((s) => s.locks.resize);
-    const zoom = useCanvasCamera((s) => s.camera.zoom);
     const hidden = useCanvas((s) => s.hidden.has(id));
     const ref = useRef<HTMLDivElement>(null);
     const hand = text?.font === 'hand';
@@ -114,7 +114,7 @@ export const TextElementView = memo(function TextElementView({ id }: { id: strin
                             data-text-resize={side}
                             contentEditable={false}
                             className="absolute inset-y-0 cursor-ew-resize"
-                            style={{ [side]: -4 / zoom, width: 8 / zoom }}
+                            style={{ [side]: onScreen(-4), width: onScreen(8) }}
                             onDoubleClick={(e) => {
                                 e.stopPropagation();
                                 canvasStore.getState().styleText(id, { maxWidth: undefined });
