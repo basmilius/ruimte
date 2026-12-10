@@ -1,30 +1,37 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
+import { constants as zlibConstants, createDeflateRaw, inflateRawSync } from 'node:zlib';
 import {
     channelBinding,
+    DeflatedFrameAssembler,
     DIRECT_COMPRESSION,
+    DIRECT_DEFLATE_MAX_BYTES,
+    DIRECT_STREAM_COMPRESSION,
     encodeBytesReply,
+    encodeStreamPayload,
+    isDeflatedPiece,
     PROTOCOL_VERSION,
     splitBinaryFrame,
     splitDeflatedFrame,
     splitFrame,
+    splitStreamFrame,
     type DirectChallengeFrame
 } from '@ruimte/contracts';
 import { FakeSocket } from '../../testing/fake-socket';
 import type { LinkEvents } from './link-transport';
 import type { SignalingEvents } from './signaling';
-import { inflateFrame, webRtcLink, type WebRtcLinkOptions } from './webrtc-link';
+import { deflateFrame, inflateFrame, StreamInflater, webRtcLink, type WebRtcLinkOptions } from './webrtc-link';
 
 const OFFER = 'v=0\r\na=fingerprint:sha-256 AA:AA\r\n';
 const ANSWER = 'v=0\r\na=fingerprint:sha-256 BB:BB\r\n';
 
 class FakeChannel {
-    readonly sent: string[] = [];
+    readonly sent: Array<string | Uint8Array> = [];
     readyState = 'open';
     closed = false;
     onmessage: ((message: { data: string | ArrayBuffer }) => void) | null = null;
     onclose: (() => void) | null = null;
 
-    send(data: string): void {
+    send(data: string | Uint8Array): void {
         this.sent.push(data);
     }
 
@@ -54,6 +61,12 @@ class FakeChannel {
 
     deliverDeflated(frame: string): void {
         for (const piece of splitDeflatedFrame(Bun.deflateSync(frame))) {
+            this.onmessage?.({ data: piece.buffer });
+        }
+    }
+
+    deliverStream(payload: Uint8Array): void {
+        for (const piece of splitStreamFrame(payload)) {
             this.onmessage?.({ data: piece.buffer });
         }
     }
@@ -390,7 +403,7 @@ describe('webRtcLink', () => {
         peer.channel.deliver({ type: 'direct.accepted', ticket: null, expiresIn: null });
         await tick();
         await sleep(30);
-        expect(peer.channel.sent.some((piece) => piece.includes('"server.ping"'))).toBe(true);
+        expect(peer.channel.sent.some((piece) => typeof piece === 'string' && piece.includes('"server.ping"'))).toBe(true);
         expect(log.closes).toEqual([]);
         await sleep(80);
         expect(log.closes).toEqual(['The machine stopped answering over the direct connection']);
@@ -406,7 +419,7 @@ describe('webRtcLink', () => {
         await sleep(100);
         clearInterval(chatter);
         expect(log.closes).toEqual([]);
-        expect(peer.channel.sent.some((piece) => piece.includes('"server.ping"'))).toBe(false);
+        expect(peer.channel.sent.some((piece) => typeof piece === 'string' && piece.includes('"server.ping"'))).toBe(false);
     });
 
     test('a machine whose frames are stuck behind a burst is not taken for gone while its packets still arrive', async () => {
@@ -535,5 +548,231 @@ describe('webRtcLink and deflate', () => {
         const deflated = new Uint8Array(Bun.deflateSync('x'.repeat(10_000)));
         expect(await inflateFrame(deflated)).toBe('x'.repeat(10_000));
         await expect(inflateFrame(deflated, 1_000)).rejects.toThrow('grew past the frame limit');
+    });
+});
+
+/* The machine's end of the stream: `flush` is the raw `Z_SYNC_FLUSH` chunk of some text, `encode` the stream frame of one or more text frames. */
+function createStreamEncoder(): { flush(text: string): Promise<Buffer>; encode(...frames: string[]): Promise<Uint8Array<ArrayBuffer>>; destroy(): void } {
+    const stream = createDeflateRaw({ level: 6 });
+
+    const flush = (text: string): Promise<Buffer> =>
+        new Promise((resolve, reject) => {
+            const chunks: Buffer[] = [];
+            const onData = (chunk: Buffer): void => {
+                chunks.push(chunk);
+            };
+            const onError = (error: Error): void => {
+                stream.off('data', onData);
+                stream.off('error', onError);
+                reject(error);
+            };
+            stream.on('data', onData);
+            stream.on('error', onError);
+            stream.write(Buffer.from(text, 'utf8'));
+            stream.flush(zlibConstants.Z_SYNC_FLUSH, () => {
+                stream.off('data', onData);
+                stream.off('error', onError);
+                resolve(Buffer.concat(chunks));
+            });
+        });
+
+    return {
+        flush,
+        async encode(...frames: string[]): Promise<Uint8Array<ArrayBuffer>> {
+            return encodeStreamPayload(
+                await flush(frames.join('')),
+                frames.map((frame) => Buffer.byteLength(frame))
+            );
+        },
+        destroy(): void {
+            stream.destroy();
+        }
+    };
+}
+
+describe('webRtcLink and streaming bidirectional deflate', () => {
+    const settled = async (): Promise<void> => {
+        for (let i = 0; i < 30; i++) {
+            await new Promise((resolve) => queueMicrotask(() => resolve(undefined)));
+            await tick();
+        }
+    };
+
+    test('prefers deflate-raw-stream when offered, inflates single and batched stream frames in order, and closes cleanly', async () => {
+        const { peer, link, log } = await negotiated();
+        peer.channel.deliver({ ...CHALLENGE, compression: [DIRECT_STREAM_COMPRESSION, DIRECT_COMPRESSION] });
+        await tick();
+        expect(JSON.parse((peer.channel.sent[0] as string).slice(1))).toEqual({
+            type: 'direct.secret',
+            challenge: 'nonce',
+            proof: 'proof',
+            compression: DIRECT_STREAM_COMPRESSION
+        });
+        peer.channel.deliver({ type: 'direct.accepted', ticket: null, expiresIn: 1000 });
+        await tick();
+
+        const encoder = createStreamEncoder();
+        const delta1 = JSON.stringify({ type: 'event', event: 'chat.event', payload: { chatId: 'c1', seq: 1, delta: 'Hello ' } });
+        const delta2 = JSON.stringify({ type: 'event', event: 'chat.event', payload: { chatId: 'c1', seq: 2, delta: 'world!' } });
+        const delta3 = JSON.stringify({ type: 'event', event: 'chat.event', payload: { chatId: 'c1', seq: 3, delta: ' Ünïcode ' } });
+        const delta4 = JSON.stringify({ type: 'event', event: 'chat.event', payload: { chatId: 'c1', seq: 4, delta: 'and more' } });
+        const plain = '{"type":"event","event":"chat.status","payload":{}}';
+
+        const p1 = await encoder.encode(delta1);
+        const p2 = await encoder.encode(delta2);
+        // What the machine deflated in one pass comes as one stream frame.
+        const p3 = await encoder.encode(delta3, delta4);
+        encoder.destroy();
+
+        // The second small delta shrinks heavily thanks to the shared 32 KiB window.
+        expect(p2.byteLength).toBeLessThan(p1.byteLength);
+
+        peer.channel.deliverStream(p1);
+        peer.channel.deliverStream(p2);
+        peer.channel.deliverStream(p3);
+        peer.channel.deliver(plain);
+        await settled();
+
+        expect(log.messages).toEqual([delta1, delta2, delta3, delta4, plain]);
+        link.close();
+        expect(log.closes).toEqual([null]);
+    });
+
+    test('rejects stream frames when only legacy deflate-raw or no compression was negotiated', async () => {
+        for (const offered of [undefined, [DIRECT_COMPRESSION]]) {
+            const { peer, log } = await negotiated();
+            peer.channel.deliver(offered ? { ...CHALLENGE, compression: offered } : CHALLENGE);
+            await tick();
+            peer.channel.deliver({ type: 'direct.accepted', ticket: null, expiresIn: 1000 });
+            await tick();
+
+            const encoder = createStreamEncoder();
+            const payload = await encoder.encode('{"type":"event","event":"chat.status","payload":{}}');
+            encoder.destroy();
+
+            peer.channel.deliverStream(payload);
+            expect(log.closes).toHaveLength(1);
+        }
+    });
+
+    test('compresses outgoing C->S frames >= 256 bytes when smaller, leaves small and incompressible frames plain, and preserves FIFO order', async () => {
+        const { peer, link } = await negotiated();
+        peer.channel.deliver({ ...CHALLENGE, compression: [DIRECT_STREAM_COMPRESSION, DIRECT_COMPRESSION] });
+        await tick();
+        peer.channel.deliver({ type: 'direct.accepted', ticket: null, expiresIn: 1000 });
+        await tick();
+        peer.channel.sent.length = 0;
+
+        const compressible = JSON.stringify({ id: '1', type: 'project.save', payload: { text: 'repeated-content '.repeat(80) } });
+        const small = JSON.stringify({ id: '2', type: 'server.ping', payload: {} });
+        // Deterministic high-entropy mix of printable ASCII and 2-byte UTF-8 whose deflate output is >= raw UTF-8.
+        let seed = 42;
+        const highEntropyChars: string[] = [];
+
+        for (let i = 0; i < 200; i++) {
+            seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+            const pick = seed % 190;
+            highEntropyChars.push(pick < 95 ? String.fromCharCode(0x20 + pick) : String.fromCodePoint(0x00a0 + (seed % 0x075f)));
+        }
+
+        const incompressible = JSON.stringify({ id: '3', d: highEntropyChars.join('') });
+        const secondCompressible = JSON.stringify({ id: '4', type: 'chat.send', payload: { text: 'hello world '.repeat(40) } });
+
+        link.send(compressible);
+        link.send(small);
+        link.send(incompressible);
+        link.send(secondCompressible);
+        await settled();
+
+        // Reassemble every sent piece in exact wire order and verify both framing kind and content.
+        const deflatedAssembler = new DeflatedFrameAssembler();
+        const decoded: Array<{ kind: 'deflated' | 'plain'; frame: string }> = [];
+
+        for (const piece of peer.channel.sent) {
+            if (piece instanceof Uint8Array && isDeflatedPiece(piece)) {
+                const res = deflatedAssembler.push(piece, Number.MAX_SAFE_INTEGER);
+
+                if (res.kind === 'frame') {
+                    decoded.push({ kind: 'deflated', frame: inflateRawSync(res.frame).toString('utf8') });
+                }
+            } else {
+                decoded.push({ kind: 'plain', frame: (piece as string).slice(1) });
+            }
+        }
+
+        expect(decoded).toEqual([
+            { kind: 'deflated', frame: compressible },
+            { kind: 'plain', frame: small },
+            { kind: 'plain', frame: incompressible },
+            { kind: 'deflated', frame: secondCompressible }
+        ]);
+        link.close();
+    });
+
+    test('a frame larger than the machine inflates goes as text', async () => {
+        const { peer, link } = await negotiated();
+        peer.channel.deliver({ ...CHALLENGE, compression: [DIRECT_STREAM_COMPRESSION, DIRECT_COMPRESSION] });
+        await tick();
+        peer.channel.deliver({ type: 'direct.accepted', ticket: null, expiresIn: 1000 });
+        await tick();
+        peer.channel.sent.length = 0;
+
+        link.send('x'.repeat(DIRECT_DEFLATE_MAX_BYTES + 1));
+        await settled();
+
+        expect(peer.channel.sent.length).toBeGreaterThan(1);
+        expect(peer.channel.sent.every((piece) => typeof piece === 'string')).toBe(true);
+        link.close();
+    });
+
+    test('never compresses outgoing C->S frames when talking to a legacy deflate-raw daemon', async () => {
+        const { peer, link } = await negotiated();
+        peer.channel.deliver({ ...CHALLENGE, compression: [DIRECT_COMPRESSION] });
+        await tick();
+        peer.channel.deliver({ type: 'direct.accepted', ticket: null, expiresIn: 1000 });
+        await tick();
+        peer.channel.sent.length = 0;
+
+        const large = JSON.stringify({ id: '1', type: 'project.save', payload: { text: 'repeated-content '.repeat(80) } });
+        link.send(large);
+        expect(peer.channel.sent).toEqual(splitFrame(large));
+        link.close();
+    });
+
+    test('StreamInflater rejects oversized headers, lying lengths, chunk-boundary bombs, and corrupt streams', async () => {
+        const encoder = createStreamEncoder();
+        const bigFlushed = await encoder.flush('x'.repeat(200_000));
+        encoder.destroy();
+
+        // 1. A frame that declares more than a stream frame may hold (65,537 bytes) is refused before inflating
+        const inf1 = new StreamInflater();
+        await expect(inf1.inflate(Uint8Array.of(0x01, 0x81, 0x80, 0x04, 0x03, 0x00))).rejects.toThrow('Malformed stream frame header');
+        inf1.close();
+
+        // 2. Lying length smaller than first output chunk
+        const inf2 = new StreamInflater();
+        await expect(inf2.inflate(encodeStreamPayload(bigFlushed, [10]))).rejects.toThrow('grew past the frame limit');
+        inf2.close();
+
+        // 3. Lying length matching exact 64 KiB chunk boundary while more chunks remain
+        const inf3 = new StreamInflater();
+        await expect(inf3.inflate(encodeStreamPayload(bigFlushed, [65_536]))).rejects.toThrow('grew past the frame limit');
+        inf3.close();
+
+        // 4. Malformed header (empty / truncated varint)
+        const inf4 = new StreamInflater();
+        await expect(inf4.inflate(new Uint8Array())).rejects.toThrow('Malformed stream frame header');
+        inf4.close();
+
+        // 5. Corrupt deflate bytes
+        const inf5 = new StreamInflater();
+        await expect(inf5.inflate(encodeStreamPayload(Uint8Array.of(0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0xff, 0xff), [10]))).rejects.toThrow();
+        inf5.close();
+
+        // 6. deflateFrame round-trips with inflateRawSync
+        const sample = new TextEncoder().encode('hello world '.repeat(50));
+        const deflated = await deflateFrame(sample);
+        expect(deflated.byteLength).toBeLessThan(sample.byteLength);
+        expect(new Uint8Array(inflateRawSync(deflated))).toEqual(sample);
     });
 });

@@ -1,4 +1,4 @@
-import { channelBinding, DIRECT_ATTEMPT_TIMEOUT_MS, DIRECT_CHANNEL_LABEL, ICE_GATHER_TIMEOUT_MS } from '@ruimte/contracts';
+import { channelBinding, DIRECT_ATTEMPT_TIMEOUT_MS, DIRECT_CHANNEL_LABEL, DIRECT_STREAM_COMPRESSION, ICE_GATHER_TIMEOUT_MS } from '@ruimte/contracts';
 import type { IceServer, SignalEnvelope } from '@ruimte/pulsar';
 import type { RTCPeerConnection } from 'werift';
 import { bestEffort } from '../best-effort.ts';
@@ -189,9 +189,8 @@ export class DirectPeers {
             clearTimeout(attempt.timer);
             attempt.timer = null;
         }
-        this.log.log(
-            `Direct connection ${tagOf(connectionId)} opened (${access.reachability}${channel.deflating ? ', deflate' : ''}, ${this.attempts.size} alive)`
-        );
+        const compressionLabel = channel.compression === DIRECT_STREAM_COMPRESSION ? ', deflate-stream' : channel.deflating ? ', deflate' : '';
+        this.log.log(`Direct connection ${tagOf(connectionId)} opened (${access.reachability}${compressionLabel}, ${this.attempts.size} alive)`);
         this.options.open(channel, access);
     }
 

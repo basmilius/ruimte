@@ -4,20 +4,29 @@ import {
     BYTES_REPLY_MAX_BYTES,
     ChannelLiveness,
     channelBinding,
+    decodeStreamPayload,
     DeflatedFrameAssembler,
-    DIRECT_COMPRESSION,
-    DIRECT_PING_TICK_MS,
-    directPingFrame,
     DIRECT_CHANNEL_LABEL,
+    DIRECT_CLIENT_DEFLATE_MIN_BYTES,
+    DIRECT_COMPRESSION,
+    DIRECT_DEFLATE_MAX_BYTES,
+    DIRECT_PING_TICK_MS,
+    DIRECT_STREAM_COMPRESSION,
+    DIRECT_STREAM_PAYLOAD_MAX_BYTES,
+    directPingFrame,
     FrameAssembler,
-    isBinaryPiece,
     ICE_GATHER_TIMEOUT_MS,
+    isBinaryPiece,
     isDeflatedPiece,
+    isStreamPiece,
     LIVE_FRAME_MAX_BYTES,
     parseHandshakeFrame,
     protocolMismatch,
+    splitDeflatedFrame,
     splitFrame,
+    StreamFrameAssembler,
     type DirectChallengeFrame,
+    type DirectCompression,
     type DirectProofFrame
 } from '@ruimte/contracts';
 import { randomToken } from '@ruimte/pulsar';
@@ -69,6 +78,21 @@ function closeReason(reason: string): string {
     return i18next.t(`machines:direct.closed.${reason}`, { defaultValue: i18next.t('machines:direct.closed.other') });
 }
 
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
+
+function concatBytes(chunks: Uint8Array[], totalLength: number): Uint8Array<ArrayBuffer> {
+    const combined = new Uint8Array(totalLength);
+    let offset = 0;
+
+    for (const chunk of chunks) {
+        combined.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+
+    return combined;
+}
+
 export async function inflateFrame(deflated: Uint8Array<ArrayBuffer>, maxBytes: number = INFLATED_FRAME_BYTES): Promise<string> {
     const reader = new Blob([deflated]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
     const chunks: Uint8Array[] = [];
@@ -88,6 +112,144 @@ export async function inflateFrame(deflated: Uint8Array<ArrayBuffer>, maxBytes: 
     return frame;
 }
 
+export async function deflateFrame(utf8: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
+    const reader = new Blob([utf8]).stream().pipeThrough(new CompressionStream('deflate-raw')).getReader();
+    const chunks: Uint8Array[] = [];
+    let length = 0;
+
+    for (let read = await reader.read(); !read.done; read = await reader.read()) {
+        length += read.value.byteLength;
+        chunks.push(read.value);
+    }
+
+    return concatBytes(chunks, length);
+}
+
+/*
+ * The reading end of the machine's deflate stream, one `DecompressionStream('deflate-raw')` for the life
+ * of the link, since the frames of a terminal or a chat are deflated against the ones before them. A
+ * stream frame holds one or more text frames and declares their lengths, at most `DIRECT_STREAM_MAX_BYTES`
+ * together; one that inflates to anything else ends the stream.
+ */
+export class StreamInflater {
+    private readonly stream = new DecompressionStream('deflate-raw');
+    private readonly writer = this.stream.writable.getWriter();
+    private readonly reader = this.stream.readable.getReader();
+    private readonly decoder = new TextDecoder();
+    private pendingRead: ReturnType<ReadableStreamDefaultReader<Uint8Array<ArrayBuffer>>['read']> | null = null;
+    private queue: Promise<void> = Promise.resolve();
+    private closed = false;
+
+    inflate(payload: Uint8Array<ArrayBuffer>): Promise<string[]> {
+        const run = this.queue.then(() => this.inflateOne(payload));
+
+        this.queue = run.then(
+            () => undefined,
+            () => undefined
+        );
+
+        return run;
+    }
+
+    close(): void {
+        if (this.closed) {
+            return;
+        }
+
+        this.closed = true;
+        // Both reject with the error that ended the stream, which `inflate` already threw.
+        void this.reader.cancel().catch(() => undefined);
+        void this.writer.abort().catch(() => undefined);
+    }
+
+    private ensureRead(): ReturnType<ReadableStreamDefaultReader<Uint8Array<ArrayBuffer>>['read']> {
+        if (this.pendingRead === null) {
+            const read = this.reader.read();
+            void read.catch(() => undefined);
+            this.pendingRead = read;
+        }
+
+        return this.pendingRead;
+    }
+
+    private readChunk(): ReturnType<ReadableStreamDefaultReader<Uint8Array<ArrayBuffer>>['read']> {
+        const current = this.ensureRead();
+
+        return current.then((result) => {
+            this.pendingRead = null;
+
+            return result;
+        });
+    }
+
+    private async inflateOne(payload: Uint8Array<ArrayBuffer>): Promise<string[]> {
+        if (this.closed) {
+            throw new Error('The stream inflater is closed');
+        }
+
+        const unpacked = decodeStreamPayload(payload);
+
+        if (unpacked === null) {
+            this.close();
+            throw new Error('Malformed stream frame header');
+        }
+
+        const { frameBytes, rawBytes, deflated } = unpacked;
+        let writeError: unknown = null;
+        const writePromise = this.writer.write(deflated).catch((error: unknown) => {
+            writeError = error;
+            throw error;
+        });
+        void writePromise.catch(() => undefined);
+
+        const chunks: Uint8Array[] = [];
+        let got = 0;
+
+        try {
+            while (got < rawBytes) {
+                const read = await this.readChunk();
+
+                if (read.done) {
+                    throw new Error('The deflate stream ended unexpectedly');
+                }
+
+                got += read.value.byteLength;
+
+                if (got > rawBytes) {
+                    throw new Error('A deflated frame grew past the frame limit');
+                }
+
+                chunks.push(read.value);
+            }
+
+            const trailing = this.ensureRead();
+            const settled = await Promise.race([
+                trailing.then(
+                    () => 'extra' as const,
+                    () => 'extra' as const
+                ),
+                writePromise.then(() => 'written' as const)
+            ]);
+
+            if (settled !== 'written') {
+                throw new Error('A deflated frame grew past the frame limit');
+            }
+
+            if (writeError !== null) {
+                throw writeError;
+            }
+        } catch (error) {
+            this.close();
+            throw error;
+        }
+
+        const combined = chunks.length === 1 ? chunks[0]! : concatBytes(chunks, got);
+        let offset = 0;
+
+        return frameBytes.map((bytes) => this.decoder.decode(combined.subarray(offset, (offset += bytes))));
+    }
+}
+
 /*
  * Close signaling once the DataChannel opens, then authenticate against its DTLS fingerprints
  * before reporting the link ready. Direct failures stay visible instead of falling back silently.
@@ -98,12 +260,17 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
         const assembler = new FrameAssembler();
         const binaryAssembler = new BinaryFrameAssembler();
         const deflatedAssembler = new DeflatedFrameAssembler();
+        const streamAssembler = new StreamFrameAssembler();
+        let streamInflater: StreamInflater | null = null;
         let ended = false;
         let authenticated = false;
-        let deflating = false;
+        let compression: DirectCompression | null = null;
         // Frames that wait for a deflated one before them to inflate, so every frame arrives in the order it was sent.
         let backlog = 0;
         let delivered: Promise<void> = Promise.resolve();
+        // Outgoing frames waiting behind an async C->S deflate so sends stay strictly FIFO.
+        let sendBacklog = 0;
+        let sent: Promise<void> = Promise.resolve();
         let offerSdp: string | null = null;
         let binding: string | null = null;
         let peer: RTCPeerConnection | null = null;
@@ -122,6 +289,8 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
                 return;
             }
             ended = true;
+            streamInflater?.close();
+            streamInflater = null;
             clearTimeout(timer);
             if (livenessTimer !== null) {
                 clearInterval(livenessTimer);
@@ -155,17 +324,89 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
         const timeoutMs = options.timeoutMs ?? CONNECT_TIMEOUT_MS;
         const timer = setTimeout(() => end(i18next.t('machines:direct.timedOut', { seconds: Math.round(timeoutMs / 1000) })), timeoutMs);
 
-        const sendFrame = (data: string): void => {
-            if (!channel || channel.readyState !== 'open') {
+        const sendNow = (data: string, deflated: Uint8Array<ArrayBuffer> | null): void => {
+            if (ended || !channel || channel.readyState !== 'open') {
                 return;
             }
+
             try {
-                for (const piece of splitFrame(data)) {
-                    channel.send(piece);
+                if (deflated !== null) {
+                    for (const piece of splitDeflatedFrame(deflated)) {
+                        channel.send(piece);
+                    }
+                } else {
+                    for (const piece of splitFrame(data)) {
+                        channel.send(piece);
+                    }
                 }
             } catch (e) {
                 end(i18next.t('machines:direct.frameRefused', { reason: messageOf(e) }));
             }
+        };
+
+        const sendFrame = (data: string): void => {
+            if (ended || !channel || channel.readyState !== 'open') {
+                return;
+            }
+
+            const shouldCheckCompress =
+                authenticated &&
+                compression === DIRECT_STREAM_COMPRESSION &&
+                typeof CompressionStream === 'function' &&
+                data.length * 3 >= DIRECT_CLIENT_DEFLATE_MIN_BYTES;
+
+            if (!shouldCheckCompress) {
+                if (sendBacklog === 0) {
+                    sendNow(data, null);
+
+                    return;
+                }
+
+                sendBacklog += 1;
+                sent = sent.then(() => {
+                    try {
+                        sendNow(data, null);
+                    } finally {
+                        sendBacklog -= 1;
+                    }
+                });
+
+                return;
+            }
+
+            const utf8 = textEncoder.encode(data);
+
+            // The machine inflates no frame past the upper bound, so a larger one goes as it is.
+            if (utf8.byteLength < DIRECT_CLIENT_DEFLATE_MIN_BYTES || utf8.byteLength > DIRECT_DEFLATE_MAX_BYTES) {
+                if (sendBacklog === 0) {
+                    sendNow(data, null);
+
+                    return;
+                }
+
+                sendBacklog += 1;
+                sent = sent.then(() => {
+                    try {
+                        sendNow(data, null);
+                    } finally {
+                        sendBacklog -= 1;
+                    }
+                });
+
+                return;
+            }
+
+            const compressed = deflateFrame(utf8).catch(() => null);
+            sendBacklog += 1;
+            sent = sent.then(async () => {
+                try {
+                    const deflated = await compressed;
+                    const chosen = deflated !== null && deflated.byteLength < utf8.byteLength ? deflated : null;
+                    sendNow(data, chosen);
+                } finally {
+                    sendBacklog -= 1;
+                }
+            });
         };
 
         const onSignal = (incoming: Signal): void => {
@@ -210,8 +451,17 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
                     return;
                 }
                 const proof = await options.prove(frame, binding);
-                deflating = frame.compression?.includes(DIRECT_COMPRESSION) === true && typeof DecompressionStream === 'function';
-                sendFrame(JSON.stringify(deflating ? { ...proof, compression: DIRECT_COMPRESSION } : proof));
+                const canDecompress = typeof DecompressionStream === 'function';
+
+                if (canDecompress && frame.compression?.includes(DIRECT_STREAM_COMPRESSION) === true) {
+                    compression = DIRECT_STREAM_COMPRESSION;
+                } else if (canDecompress && frame.compression?.includes(DIRECT_COMPRESSION) === true) {
+                    compression = DIRECT_COMPRESSION;
+                } else {
+                    compression = null;
+                }
+
+                sendFrame(JSON.stringify(compression !== null ? { ...proof, compression } : proof));
                 return;
             }
             if (frame.type === 'direct.refused') {
@@ -261,7 +511,7 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
             events.open();
         };
 
-        const deliver = (frame: string | Uint8Array | Promise<string>): void => {
+        const deliver = (frame: string | Uint8Array | Promise<string | string[]>): void => {
             if (backlog === 0 && !(frame instanceof Promise)) {
                 events.message(frame);
                 return;
@@ -270,8 +520,12 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
             delivered = delivered.then(async () => {
                 try {
                     const ready = await frame;
-                    if (!ended) {
-                        events.message(ready);
+                    // A stream frame brings every text frame the machine deflated in one pass.
+                    for (const message of Array.isArray(ready) ? ready : [ready]) {
+                        if (ended) {
+                            return;
+                        }
+                        events.message(message);
                     }
                 } catch {
                     end(i18next.t('machines:direct.badFrame'));
@@ -295,13 +549,29 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
 
         // Only a machine this client chose deflate with sends these, and only once it let the client in.
         const onDeflatedPiece = (piece: Uint8Array): void => {
-            const result = authenticated && deflating ? deflatedAssembler.push(piece, INFLATED_FRAME_BYTES) : ({ kind: 'invalid' } as const);
+            const result = authenticated && compression !== null ? deflatedAssembler.push(piece, INFLATED_FRAME_BYTES) : ({ kind: 'invalid' } as const);
             if (result.kind === 'invalid') {
                 end(i18next.t('machines:direct.badFrame'));
                 return;
             }
             if (result.kind === 'frame') {
                 deliver(inflateFrame(result.frame));
+            }
+        };
+
+        // Only a machine this client chose stream deflate with sends these, and only once it let the client in.
+        const onStreamPiece = (piece: Uint8Array): void => {
+            const result =
+                authenticated && compression === DIRECT_STREAM_COMPRESSION
+                    ? streamAssembler.push(piece, DIRECT_STREAM_PAYLOAD_MAX_BYTES)
+                    : ({ kind: 'invalid' } as const);
+            if (result.kind === 'invalid') {
+                end(i18next.t('machines:direct.badFrame'));
+                return;
+            }
+            if (result.kind === 'frame') {
+                streamInflater ??= new StreamInflater();
+                deliver(streamInflater.inflate(result.frame));
             }
         };
 
@@ -321,8 +591,12 @@ export function webRtcLink(options: WebRtcLinkOptions): LinkOpener {
                     onDeflatedPiece(bytes);
                     return;
                 }
+                if (isStreamPiece(bytes)) {
+                    onStreamPiece(bytes);
+                    return;
+                }
             }
-            const piece = typeof data === 'string' ? data : new TextDecoder().decode(data as ArrayBuffer);
+            const piece = typeof data === 'string' ? data : textDecoder.decode(data as ArrayBuffer);
             const result = assembler.push(piece, authenticated ? FRAME_CHARS : HANDSHAKE_FRAME_CHARS);
             if (result.kind === 'invalid') {
                 end(i18next.t('machines:direct.badFrame'));

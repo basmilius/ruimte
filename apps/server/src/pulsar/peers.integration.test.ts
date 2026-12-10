@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DIRECT_STREAM_COMPRESSION } from '@ruimte/contracts';
 import {
     lanDoorMessage,
     lanDoorUrl,
@@ -150,9 +151,15 @@ describe('a direct connection', () => {
         });
         const verdict = await client.open();
         expect(verdict.ticket).not.toBeNull();
+        expect(client.compression).toBe(DIRECT_STREAM_COMPRESSION);
+        expect(opened.at(-1)?.channel.compression).toBe(DIRECT_STREAM_COMPRESSION);
         expect(opened.at(-1)?.access).toEqual({ reachability: 'lan', sessionId: key.sessionId });
         const info = await client.request<{ authenticated: boolean }>('endpoint.info', {});
         expect(info.authenticated).toBe(true);
+        for (let i = 0; i < 5; i++) {
+            const pong = await client.request<{ serverTime: number }>('server.ping', {});
+            expect(typeof pong.serverTime).toBe('number');
+        }
     }, 20_000);
 
     test('the local secret passes without ever crossing the channel', async () => {

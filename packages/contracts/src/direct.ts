@@ -171,6 +171,8 @@ const BINARY_MORE = 0x01;
 const BINARY_LAST = 0x02;
 const DEFLATED_MORE = 0x03;
 const DEFLATED_LAST = 0x04;
+const STREAM_MORE = 0x05;
+const STREAM_LAST = 0x06;
 
 export function isBinaryPiece(piece: Uint8Array): boolean {
     return piece[0] === BINARY_MORE || piece[0] === BINARY_LAST;
@@ -181,14 +183,23 @@ export function splitBinaryFrame(data: Uint8Array, pieceBytes: number = DIRECT_B
 }
 
 /*
- * A text frame the daemon deflated (raw DEFLATE, RFC 1951) goes in binary pieces with marks of its own,
- * so it never joins a binary frame; inflated, it is read as the text frame it was. The daemon deflates
- * only on a channel whose proof chose `DIRECT_COMPRESSION`, and only from the frame after its verdict.
+ * A text frame deflated (raw DEFLATE, RFC 1951) goes in binary pieces with marks of its own, so it
+ * never joins a binary frame; inflated, it is read as the text frame it was. On a channel whose
+ * proof chose `DIRECT_COMPRESSION`, the daemon deflates outbound frames from after its verdict.
+ * On `DIRECT_STREAM_COMPRESSION`, both sides also accept inbound deflated pieces and streaming
+ * `Z_SYNC_FLUSH` frames (`0x05`/`0x06`) that share a 32 KiB sliding window across frames. Which
+ * frames share one is the sender's choice; a daemon keeps a window to one terminal or one chat.
  */
 export const DIRECT_COMPRESSION = 'deflate-raw';
+export const DIRECT_STREAM_COMPRESSION = 'deflate-raw-stream';
+export const DIRECT_COMPRESSION_OFFERED = [DIRECT_STREAM_COMPRESSION, DIRECT_COMPRESSION] as const;
+export type DirectCompression = (typeof DIRECT_COMPRESSION_OFFERED)[number];
 
-// Below this a frame goes as text: deflate barely shrinks it and the pieces cost more than they save.
+// Below this a stateless frame goes as text: deflate barely shrinks it and the pieces cost more than they save.
 export const DIRECT_DEFLATE_MIN_BYTES = 1024;
+
+// Below this a client -> daemon stateless frame goes as text; lower than the daemon threshold so saves and writes shrink.
+export const DIRECT_CLIENT_DEFLATE_MIN_BYTES = 256;
 
 export function isDeflatedPiece(piece: Uint8Array): boolean {
     return piece[0] === DEFLATED_MORE || piece[0] === DEFLATED_LAST;
@@ -196,6 +207,135 @@ export function isDeflatedPiece(piece: Uint8Array): boolean {
 
 export function splitDeflatedFrame(data: Uint8Array, pieceBytes: number = DIRECT_BINARY_PIECE_BYTES): Uint8Array<ArrayBuffer>[] {
     return splitMarked(data, pieceBytes, DEFLATED_MORE, DEFLATED_LAST);
+}
+
+export function isStreamPiece(piece: Uint8Array): boolean {
+    return piece[0] === STREAM_MORE || piece[0] === STREAM_LAST;
+}
+
+export function splitStreamFrame(data: Uint8Array, pieceBytes: number = DIRECT_BINARY_PIECE_BYTES): Uint8Array<ArrayBuffer>[] {
+    return splitMarked(data, pieceBytes, STREAM_MORE, STREAM_LAST);
+}
+
+// Every `Z_SYNC_FLUSH` block ends with this 4-byte empty stored-block trailer (RFC 7692 §7.2.1).
+const SYNC_FLUSH_TAIL = new Uint8Array([0x00, 0x00, 0xff, 0xff]);
+
+/*
+ * The most the text frames of one stream frame inflate to. The shared window is 32 KiB, so a larger
+ * frame gains nothing from it and goes deflated on its own; a reader refuses one that declares more
+ * before it inflates a byte, so no stream frame makes it hold more than this.
+ */
+export const DIRECT_STREAM_MAX_BYTES = 64 * 1024;
+
+// A stream frame on the wire: its lengths take at most a byte per byte of text, and deflate at worst a few bytes more than the text.
+export const DIRECT_STREAM_PAYLOAD_MAX_BYTES = 3 * DIRECT_STREAM_MAX_BYTES;
+
+// Above this a frame goes as text: a reader inflates no deflated frame further, so what it holds for one stays what a text frame may be.
+export const DIRECT_DEFLATE_MAX_BYTES = 16 * 1024 * 1024;
+
+// A length up to `DIRECT_STREAM_MAX_BYTES` fits three bytes of seven bits.
+const VARINT_MAX_BYTES = 3;
+
+function pushVarint(out: number[], value: number): void {
+    let rest = value;
+
+    do {
+        const byte = rest & 0x7f;
+        rest >>>= 7;
+        out.push(rest === 0 ? byte : byte | 0x80);
+    } while (rest !== 0);
+}
+
+function readVarint(payload: Uint8Array, cursor: { offset: number }): number | null {
+    let value = 0;
+
+    for (let i = 0; i < VARINT_MAX_BYTES && cursor.offset < payload.byteLength; i++) {
+        const byte = payload[cursor.offset]!;
+        cursor.offset += 1;
+        value += (byte & 0x7f) * 2 ** (7 * i);
+
+        if ((byte & 0x80) === 0) {
+            return value;
+        }
+    }
+
+    return null;
+}
+
+/*
+ * A stream frame carries one or more text frames deflated in one `Z_SYNC_FLUSH` chunk, so a burst costs
+ * one pass through the compressor: their count, the UTF-8 byte length of each (unsigned LEB128), then
+ * the chunk without its trailing `00 00 ff ff`.
+ */
+export function encodeStreamPayload(flushed: Uint8Array, frameBytes: readonly number[]): Uint8Array<ArrayBuffer> {
+    const rawBytes = frameBytes.reduce((sum, bytes) => sum + bytes, 0);
+
+    if (frameBytes.length === 0 || frameBytes.some((bytes) => !Number.isInteger(bytes) || bytes < 1) || rawBytes > DIRECT_STREAM_MAX_BYTES) {
+        throw new RangeError(`Stream frame lengths out of range: ${frameBytes.length} frames, ${rawBytes} bytes`);
+    }
+
+    const tail = flushed.byteLength - SYNC_FLUSH_TAIL.byteLength;
+
+    if (tail < 0 || SYNC_FLUSH_TAIL.some((byte, i) => flushed[tail + i] !== byte)) {
+        throw new Error('Expected a Z_SYNC_FLUSH-terminated deflate chunk');
+    }
+
+    const header: number[] = [];
+    pushVarint(header, frameBytes.length);
+
+    for (const bytes of frameBytes) {
+        pushVarint(header, bytes);
+    }
+
+    const out = new Uint8Array(header.length + tail);
+    out.set(header, 0);
+    out.set(flushed.subarray(0, tail), header.length);
+
+    return out;
+}
+
+/*
+ * Reads a stream frame back into the length of each text frame, their sum and the deflate chunk with
+ * its `00 00 ff ff` restored; null for a malformed one or one that declares more than `DIRECT_STREAM_MAX_BYTES`.
+ */
+export function decodeStreamPayload(payload: Uint8Array): { frameBytes: number[]; rawBytes: number; deflated: Uint8Array<ArrayBuffer> } | null {
+    const cursor = { offset: 0 };
+    const count = readVarint(payload, cursor);
+
+    if (count === null || count === 0) {
+        return null;
+    }
+
+    const frameBytes: number[] = [];
+    let rawBytes = 0;
+
+    for (let i = 0; i < count; i++) {
+        const bytes = readVarint(payload, cursor);
+
+        if (bytes === null || bytes === 0) {
+            return null;
+        }
+
+        rawBytes += bytes;
+
+        if (rawBytes > DIRECT_STREAM_MAX_BYTES) {
+            return null;
+        }
+
+        frameBytes.push(bytes);
+    }
+
+    const body = payload.subarray(cursor.offset);
+
+    if (body.byteLength === 0) {
+        return null;
+    }
+
+    const deflated = new Uint8Array(body.byteLength + SYNC_FLUSH_TAIL.byteLength);
+    deflated.set(body, 0);
+    deflated.set(SYNC_FLUSH_TAIL, body.byteLength);
+
+    return { frameBytes, rawBytes, deflated };
 }
 
 function splitMarked(data: Uint8Array, pieceBytes: number, more: number, last: number): Uint8Array<ArrayBuffer>[] {
@@ -264,6 +404,13 @@ export class BinaryFrameAssembler extends MarkedFrameAssembler {
 export class DeflatedFrameAssembler extends MarkedFrameAssembler {
     constructor() {
         super(DEFLATED_MORE, DEFLATED_LAST);
+    }
+}
+
+/* Joins a stream-deflated frame's pieces; the frame it hands back still carries its length prefix and compressed bytes. */
+export class StreamFrameAssembler extends MarkedFrameAssembler {
+    constructor() {
+        super(STREAM_MORE, STREAM_LAST);
     }
 }
 
