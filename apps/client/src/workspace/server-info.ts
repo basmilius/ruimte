@@ -6,21 +6,24 @@ import { pool, transportFor } from '@/transport/index';
 import { setMachineProviders } from '@/transport/machine-providers';
 import { noteDaemonIdentity } from '@/workspace/identity';
 import { moveBrowseStartFolder } from '@/workspace/start-folder-migration';
-import { watchOpenMachines } from '../transport/open-machines';
+import { watchOpenMachines, type OpenMachineReason } from '../transport/open-machines';
 
 /*
  * Who the daemon is comes first and the rest waits for it. A row that was keyed on an address moves
  * onto the daemon's own id here, and every store keyed on the endpoint would otherwise fill under
  * the id that row is about to leave.
  */
-function load(endpointId: string): void {
+function load(endpointId: string, reason: OpenMachineReason = 'open'): void {
     const link = transportFor(endpointId);
     if (!link) {
         return;
     }
+    // The protocol check already asked `endpoint.info` on open; reuse it instead of asking again.
+    const initial = reason === 'open' ? link.connection?.endpointInfo : undefined;
+    const request = initial !== undefined ? Promise.resolve(initial) : link.request('endpoint.info', {});
     void fireAndForget(
         'endpoint.info',
-        link.request('endpoint.info', {}).then(async (info) => {
+        request.then(async (info) => {
             const settled = noteDaemonIdentity(endpointId, info);
             adoptEndpointInfo(settled, info);
             void moveBrowseStartFolder(settled, info, async (folder) => adoptEndpointInfo(settled, await link.request('endpoint.setStartFolder', { folder })));

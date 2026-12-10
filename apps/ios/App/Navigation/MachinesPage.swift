@@ -363,7 +363,7 @@ struct PadMachinesPage: View {
                 )
                 .toolbar {
                     if !router.sidebarShown {
-                        ToolbarItem(placement: .topBarLeading) { SidebarToggle(router: router) }
+                        ToolbarItem(placement: .topBarLeading) { SidebarToggle(router: router, hides: false) }
                     }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button(action: addMachine) {

@@ -123,7 +123,8 @@ function registerRequests(dispatcher: Dispatcher, { manager, providers, beforeKi
         if (payload.subagents === true && manager.get(payload.chatId)) {
             await beforeKill(payload.chatId);
         }
-        manager.cancel(payload.chatId, payload.subagents === true);
+        // A client's Stop is a person's, which is what lets an agent that ignores it lose its process.
+        manager.cancel(payload.chatId, payload.subagents === true, true);
         return {};
     });
 

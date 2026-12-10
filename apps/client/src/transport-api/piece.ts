@@ -19,6 +19,8 @@ export async function readPiece(transport: Pick<Transport, 'request' | 'readByte
     if (transport.readBytes) {
         return transport.readBytes(payload);
     }
+
     const { data, ...header } = await transport.request('bytes.read', payload);
+
     return { ...header, bytes: decodeBase64(data) };
 }

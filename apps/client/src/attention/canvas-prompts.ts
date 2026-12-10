@@ -197,7 +197,7 @@ export function canvasPrompts({
  * client on each change; the thread only one attached to it, so a chat whose node went out of view (a
  * collapsed group, a closed cell) keeps whatever waited when it detached, answered or not.
  */
-export function standingRequestsOf(chat: ChatState | undefined): Array<ChatApprovalItem | ChatQuestionItem> {
+export function standingRequestsOf(chat: ChatState | undefined): ReadonlyArray<ChatApprovalItem | ChatQuestionItem> {
     const requests = waitingRequestsOf(chat);
     if (chat === undefined || requests.length === 0) {
         return requests;

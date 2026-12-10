@@ -21,6 +21,7 @@ import {
     type ReadRequestMap,
     type RequestType,
     type Worktree,
+    hydrateGitDiff,
     isPathBelow,
     relativeTo
 } from '@ruimte/contracts';
@@ -304,7 +305,7 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
         },
         'git.diff': async ({ repository, path, scope, commit, staged, ignoreWhitespace, base }, call) => {
             const checkout = await checkoutOf(repository, call);
-            const diff = await ask('git.diff', {
+            const payload = {
                 cwd: checkout.path,
                 scope,
                 ...(path == null ? {} : { path }),
@@ -312,8 +313,14 @@ export function developerActions(document: StoreApi<DocumentState>, overrides: P
                 ...(staged == null ? {} : { staged }),
                 ...(ignoreWhitespace == null ? {} : { ignoreWhitespace }),
                 ...(base == null ? {} : { base })
-            });
-            return { output: diff };
+            };
+            if (path == null) {
+                return { output: await ask('git.diff', payload) };
+            }
+            // A daemon of another release checked the patch with its own reader, so a text this build cannot
+            // rebuild is asked for whole instead of leaving the diff without the lines between its hunks.
+            const whole = hydrateGitDiff(await ask('git.diff', { ...payload, omitNewText: true }));
+            return { output: whole ?? (await ask('git.diff', payload)) };
         },
         'git.compare': async ({ repository, from, to, mode }, call) => {
             const checkout = await checkoutOf(repository, call);

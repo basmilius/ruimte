@@ -270,7 +270,11 @@ function daemonRoutes(input: HttpInput): Route<SocketData>[] {
         { exact: [FS_FILE_PATH], handle: ({ request, url, remote }) => handleFsFileRequest(request, url, remote, access, machineHome) },
         {
             below: LIVE_STREAM_PATH,
-            handle: ({ request, url, remote }) => handleLiveStreamRequest(request, url, remote, access, devices.liveStreams, () => identity.streamingAllowed)
+            handle: ({ request, url, remote, server }) => {
+                // Static streams send no bytes while unchanged, so Bun's idle timeout must not drop them.
+                server.timeout(request, 0);
+                return handleLiveStreamRequest(request, url, remote, access, devices.liveStreams, () => identity.streamingAllowed);
+            }
         },
         {
             below: HOOKS_PATH,

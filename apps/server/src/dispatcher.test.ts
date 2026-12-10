@@ -100,6 +100,28 @@ describe('Dispatcher', () => {
         expect(socket.last()).toEqual({ id: 'r8', ok: false, error: { code: 'internal', message: 'Request failed' } });
     });
 
+    test('runs what a request registered for after its answer only once that answer went, and never after a refusal', async () => {
+        const socket = new FakeSocket();
+        const dispatcher = new Dispatcher();
+        const after: number[] = [];
+        dispatcher.register('server.hello', () => ({ version: '1.2.3', platform: 'test', home: '/tmp/home' }), {
+            replied: () => void after.push(socket.frames.length)
+        });
+        dispatcher.register('session.kill', () => Promise.reject(new TypeError('boom')), { replied: () => void after.push(-1) });
+        dispatcher.register('session.detach', () => ({}), {
+            replied: () => {
+                throw new TypeError('late');
+            }
+        });
+
+        await dispatcher.handle(socket, JSON.stringify({ id: 'r1', type: 'server.hello', payload: {} }));
+        await dispatcher.handle(socket, JSON.stringify({ id: 'r2', type: 'session.kill', payload: { sessionId: 'n1' } }));
+        await dispatcher.handle(socket, JSON.stringify({ id: 'r3', type: 'session.detach', payload: { sessionId: 'n1' } }));
+
+        expect(after).toEqual([1]);
+        expect(socket.frames.slice(2)).toEqual([{ id: 'r3', ok: true, result: {} }]);
+    });
+
     test('refuses an owner-only request from a client that did not present the local secret, before its handler runs', async () => {
         let runs = 0;
         const dispatcher = new Dispatcher();

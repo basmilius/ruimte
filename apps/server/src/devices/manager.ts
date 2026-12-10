@@ -385,6 +385,11 @@ export class DeviceManager {
         }
     }
 
+    /* For a client that lost the picture of a screen that stands still, or was not yet reading when it came. */
+    resendFrame(backendId: string, deviceId: string, clientId: string): void {
+        this.frames.resend(sessionKey(backendId, deviceId), clientId);
+    }
+
     async input(backendId: string, deviceId: string, clientId: string, input: DeviceInput): Promise<void> {
         const { source } = this.openFor(backendId, deviceId, clientId);
         await this.guarded(async () => source.input(input));

@@ -365,6 +365,7 @@ describe('forkChat', () => {
                 asked.codex.push(input.at);
                 return 'thread-2';
             },
+            forkSession: async () => null,
             branchesOf: async () => null,
             addWorktree: async () => Promise.reject(new Error('no worktrees here')),
             treeExists: async () => false,
@@ -407,6 +408,55 @@ describe('forkChat', () => {
         expect(asked.claude).toEqual([]);
         expect(asked.written[0]?.preambles[0]).toContain('user-1');
         await expect(forkChat(deps, { chatId: 'chat-lead', turnId: 'turn-1' })).rejects.toMatchObject({ code: 'chat-unsupported' });
+    });
+
+    test('a chat on an agent that copies its session forks into that copy after its last turn', async () => {
+        const items = [turn('turn-1'), user('user-1', 'turn-1'), turn('turn-2'), user('user-2', 'turn-2')];
+        const { deps, asked } = stub({ info: info('grok'), items });
+        const copied: string[] = [];
+        const forking: ChatForkDeps = {
+            ...deps,
+            installed: async () => ['grok'],
+            forkSession: async ({ source, cwd }) => {
+                copied.push(`${source.agentSessionId} in ${cwd}`);
+                return 'session-copy';
+            }
+        };
+
+        const fork = await forkChat(forking, { chatId: 'chat-lead', turnId: 'turn-2' });
+
+        expect(copied).toEqual(['session-1 in /work']);
+        expect(fork.info).toMatchObject({ provider: 'grok', agentSessionId: 'session-copy' });
+        // The agent has the conversation itself, so nothing of it goes along as text.
+        expect(asked.written[0]?.preambles[0]).not.toContain('user-1');
+    });
+
+    test('a chat on such an agent forks as text from an earlier turn, and where the agent copies no session', async () => {
+        const items = [turn('turn-1'), user('user-1', 'turn-1'), turn('turn-2'), user('user-2', 'turn-2')];
+        const { deps, asked } = stub({ info: info('grok'), items });
+        let copies = 0;
+        const forking: ChatForkDeps = {
+            ...deps,
+            installed: async () => ['grok'],
+            forkSession: async () => {
+                copies++;
+                return null;
+            }
+        };
+
+        const earlier = await forkChat(forking, { chatId: 'chat-lead', turnId: 'turn-1' });
+
+        // A session copies whole or not at all, so an earlier cut never asks for one.
+        expect(copies).toBe(0);
+        expect(earlier.info).toMatchObject({ provider: 'grok', agentSessionId: null });
+        expect(asked.written[0]?.preambles[0]).toContain('user-1');
+        expect(asked.written[0]?.items.at(-1)).toMatchObject({ kind: 'note', text: expect.stringContaining('continued with Grok. ') });
+
+        const last = await forkChat(forking, { chatId: 'chat-lead', turnId: 'turn-2' });
+
+        expect(copies).toBe(1);
+        expect(last.info.agentSessionId).toBeNull();
+        expect(asked.written[1]?.preambles[0]).toContain('user-2');
     });
 
     test('the sidecars are copied once, from the original to the fork, with the bookmarks up to the cut and no further', async () => {

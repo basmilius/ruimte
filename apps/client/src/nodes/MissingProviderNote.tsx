@@ -14,24 +14,39 @@ interface MissingProviderNoteProps {
     chatId?: string;
 }
 
-export function MissingProviderNote({ endpointId, kind, chatId = '' }: MissingProviderNoteProps) {
+function MissingProviderNotice({
+    kind,
+    chatId,
+    missing
+}: {
+    kind: AgentKind | undefined;
+    chatId: string;
+    missing: NonNullable<ReturnType<typeof missingProvider>>;
+}) {
     const { t } = useTranslation('canvas');
     // The fork dialog is the chat feature's, which the host hands to whatever shows a chat.
     const fork = useChatHost().fork;
-    const row = useProvidersStore((s) => s.byScope[endpointId]);
     const turnId = useChatRow(chatId, (chat) => (chat ? lastSettledTurn(chat.structure, chat.order) : null));
-    const missing = missingProvider(row, kind);
-    if (missing === null) {
-        return null;
-    }
     const install = {
         label: t('missingProvider.install'),
         onClick: () => useUi.getState().setSettings({ open: true, section: 'providers', target: `providers.install.${kind}` })
     };
     const goOn = turnId === null || fork === null ? undefined : { label: t('missingProvider.continueElsewhere'), onClick: () => fork(chatId, turnId) };
+
     return (
         <NodeNotice action={missing.installable ? install : goOn}>
             {missing.installable ? t('missingProvider.notInstalled', { name: missing.name }) : t('missingProvider.notOffered', { name: missing.name })}
         </NodeNotice>
     );
+}
+
+export function MissingProviderNote({ endpointId, kind, chatId = '' }: MissingProviderNoteProps) {
+    const row = useProvidersStore((s) => s.byScope[endpointId]);
+    const missing = missingProvider(row, kind);
+
+    if (missing === null) {
+        return null;
+    }
+
+    return <MissingProviderNotice kind={kind} chatId={chatId} missing={missing} />;
 }

@@ -35,6 +35,7 @@ function fakeLink(): PeerLink {
             requests.push({ type, payload });
             return (await answer(type, payload)) as T;
         },
+        readPiece: async () => ({ size: 0, offset: 0, bytes: new Uint8Array() }),
         onFrame: () => () => undefined,
         onLost: () => undefined,
         close: () => undefined

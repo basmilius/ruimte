@@ -576,6 +576,7 @@
 		F57AA854DB471B03DE066B63 /* ProjectLaunches.swift in Sources */ = {isa = PBXBuildFile; fileRef = B54E0CEF22E8C588624D00B0 /* ProjectLaunches.swift */; };
 		F58101B56DE225C9A0B01161 /* UiTile.swift in Sources */ = {isa = PBXBuildFile; fileRef = A6C00D47BD35A90BD757FF70 /* UiTile.swift */; };
 		F6559A2EF1AE52B8885568D7 /* RenderDocumentPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 089B611A941366002AA1307E /* RenderDocumentPage.swift */; };
+		F69FDC1CCC9AE35072C79AB6 /* TabBarPushes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E765D554CCCB063C814831BB /* TabBarPushes.swift */; };
 		F738896288E2FA173ED71E91 /* ChatPromptCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59965D01855765D4A850A9AD /* ChatPromptCard.swift */; };
 		F874D15FCB67EC40A7D42242 /* ChatScrollTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CDF5772B5F82C25BC5C9B54 /* ChatScrollTests.swift */; };
 		F8DF06B3D77D638D9AA86D70 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 345DA2EA11227AD01702D1DF /* Localizable.xcstrings */; };
@@ -1161,6 +1162,7 @@
 		E6D19F75A43457090EB0DC6E /* DrawingExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DrawingExport.swift; sourceTree = "<group>"; };
 		E6E7EBB114B0372241BDD9E1 /* ruimte-music-box-trio.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "ruimte-music-box-trio.wav"; sourceTree = "<group>"; };
 		E7048C07530D092F2A09A973 /* MachineLostCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MachineLostCard.swift; sourceTree = "<group>"; };
+		E765D554CCCB063C814831BB /* TabBarPushes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TabBarPushes.swift; sourceTree = "<group>"; };
 		E8658D05270F5D27871DF224 /* NotificationSessionPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationSessionPage.swift; sourceTree = "<group>"; };
 		E8B857DADDF760B5989FC34A /* ChatResumeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatResumeTests.swift; sourceTree = "<group>"; };
 		E91C458AA6D785C7D176DE9D /* MachineStoragePage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MachineStoragePage.swift; sourceTree = "<group>"; };
@@ -1935,6 +1937,7 @@
 				FB111D36F725470CFC9DB6F1 /* ProjectNavigator.swift */,
 				9A5221AF91DEE568E2DF38A4 /* ProjectViewPage.swift */,
 				8E3C280A49506D171C893DB2 /* SearchPage.swift */,
+				E765D554CCCB063C814831BB /* TabBarPushes.swift */,
 			);
 			path = Navigation;
 			sourceTree = "<group>";
@@ -2897,6 +2900,7 @@
 				5AAD42D63D48CA237DFF1ACF /* Spinner.swift in Sources */,
 				5024CDE5DD25A966A6FAC0DA /* StoredProject.swift in Sources */,
 				F9423B6A7EA1879C4A9987D4 /* SubagentPages.swift in Sources */,
+				F69FDC1CCC9AE35072C79AB6 /* TabBarPushes.swift in Sources */,
 				1AF6F6A85AF5D021863DCA66 /* TaskStore.swift in Sources */,
 				3475B2B46C734E84F6DA50FA /* TerminalKeyBar.swift in Sources */,
 				DCDA9FE7463803051C29BB51 /* TerminalModel.swift in Sources */,

@@ -65,7 +65,8 @@ describe('device handlers', () => {
 
                     return Promise.resolve({ streamId: 'device:stream-1' });
                 },
-                detachAll: (clientId: string) => void detached.push(clientId)
+                detachAll: (clientId: string) => void detached.push(clientId),
+                resendFrame: () => undefined
             } as unknown as DeviceManager,
             () => true
         );
@@ -73,6 +74,26 @@ describe('device handlers', () => {
         await dispatcher.handle(gone, request('device.open', { backendId: 'simctl', platform: 'ios', deviceId: 'phone-1', stream: 'events' }));
 
         expect(detached).toEqual(['client-1']);
+    });
+
+    test('a device that opened has its picture sent again once the answer went, since a still screen sends no second one', async () => {
+        const sent: string[] = [];
+        const client: ClientConnection = { id: 'client-1', send: (frame) => void sent.push('ok' in frame ? 'reply' : 'event') };
+        const { dispatcher } = setup(
+            {
+                open: () => {
+                    sent.push('picture');
+
+                    return Promise.resolve({ streamId: 'device:stream-1' });
+                },
+                resendFrame: (backendId: string, deviceId: string, clientId: string) => void sent.push(`picture again for ${backendId}/${deviceId}/${clientId}`)
+            } as unknown as DeviceManager,
+            () => true
+        );
+
+        await dispatcher.handle(client, request('device.open', { backendId: 'simctl', platform: 'ios', deviceId: 'phone-1', stream: 'events' }));
+
+        expect(sent).toEqual(['picture', 'reply', 'picture again for simctl/phone-1/client-1']);
     });
 
     test("writes a person's capture under the machine's captures and answers its path and size", async () => {

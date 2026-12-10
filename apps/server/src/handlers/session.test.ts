@@ -71,7 +71,8 @@ describe('following a shared terminal', () => {
         const phone = new Recorder();
         harness.manager.subscribe('phone', phone.sink());
         await request('desktop', 'session.resize', { sessionId: 'terminal', cols: 100, rows: 30 });
-        expect(phone.events).toContainEqual({ event: 'session.list-changed', payload: {} });
+        expect(phone.events).toContainEqual({ event: 'session.size', payload: { sessionId: 'terminal', cols: 100, rows: 30 } });
+        expect(phone.events.some((event) => event.event === 'session.list-changed')).toBe(false);
         expect(harness.manager.list()[0]).toMatchObject({ cols: 100, rows: 30 });
         expect(pty.resizes).toEqual([{ cols: 100, rows: 30 }]);
         const reattached = await request('phone', 'session.attach', { sessionId: 'terminal', follow: true });

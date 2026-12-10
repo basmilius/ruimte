@@ -7,8 +7,20 @@ import { useDocument } from '@/state/document';
 import { memoByIdentity } from '@/state/identity-memo';
 import { nodesOfView, type NodesOfView } from '@/state/view-nodes';
 
-/* What a reader of the project's rows takes of a node: its chrome and who it talks to. A drag or a resize changes none of it. */
-const ROW_FIELDS = ['id', 'kind', 'title', 'titleSource', 'provider', 'status', 'machine', 'chats'] as const satisfies readonly (keyof CanvasNode)[];
+/* What a reader of the project's rows takes of a node: its chrome, who it talks to and what it shows. A drag or a resize changes none of it. */
+const ROW_FIELDS = [
+    'id',
+    'kind',
+    'title',
+    'titleSource',
+    'provider',
+    'status',
+    'machine',
+    'chats',
+    'viewId',
+    'path',
+    'device'
+] as const satisfies readonly (keyof CanvasNode)[];
 
 export type ProjectSourceNode = Pick<CanvasNode, (typeof ROW_FIELDS)[number]>;
 
@@ -50,7 +62,8 @@ export function sameProjectSource(before: ProjectSource, next: ProjectSource): b
     );
 }
 
-function build(): ProjectSource {
+/* The source as it stands, the same object until a row changes; for a reader that derives its own snapshot from it. */
+export function readProjectSource(): ProjectSource {
     const document = useDocument.getState();
     const nodes = Object.fromEntries(document.views.flatMap((view) => (isCanvasView(view) ? [[view.id, rowNodes(nodesOfView(view))]] : [])));
     const next: ProjectSource = {
@@ -82,6 +95,16 @@ export function subscribeProjectSource(listener: () => void): () => void {
     };
 }
 
-export function useProjectSource(): ProjectSource {
-    return useSyncExternalStore(subscribeProjectSource, build);
+function noopSubscribe(): () => void {
+    return () => {};
+}
+
+function emptySource(): null {
+    return null;
+}
+
+export function useProjectSource(): ProjectSource;
+export function useProjectSource(enabled: boolean): ProjectSource | null;
+export function useProjectSource(enabled = true): ProjectSource | null {
+    return useSyncExternalStore(enabled ? subscribeProjectSource : noopSubscribe, enabled ? readProjectSource : emptySource);
 }

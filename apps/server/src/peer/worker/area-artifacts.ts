@@ -1,7 +1,8 @@
 import { CodedError } from '@adecore/agents';
+import { encodePeerPieceReply } from '@ruimte/contracts';
 import type { Area } from '../../area.ts';
 import type { Artifacts } from '../../artifacts/artifacts.ts';
-import { type Dispatcher } from '../../dispatcher.ts';
+import { BinaryReply, type Dispatcher } from '../../dispatcher.ts';
 import type { PeerLinks } from '../../projects/peer-links.ts';
 import type { ClientConnection } from '../../wire.ts';
 import { requirePeerLinks } from './peer-access.ts';
@@ -38,7 +39,17 @@ function registerRequests(dispatcher: Dispatcher, { links, artifacts }: PeerArti
         peer: true
     });
 
-    dispatcher.register('peer.artifactRead', ({ projectId, ...query }, client) => artifacts.readPiece(linkedProject(client, projectId), query), {
-        peer: true
-    });
+    dispatcher.register(
+        'peer.artifactRead',
+        async ({ projectId, binary, ...query }, client) => {
+            const { bytes, ...header } = await artifacts.readPiece(linkedProject(client, projectId), query);
+
+            if (binary === true && client.sendBinary) {
+                return new BinaryReply((id) => encodePeerPieceReply(id, header, bytes));
+            }
+
+            return { ...header, data: Buffer.from(bytes).toString('base64') };
+        },
+        { peer: true }
+    );
 }

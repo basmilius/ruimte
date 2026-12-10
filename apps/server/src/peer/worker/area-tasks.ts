@@ -1,5 +1,6 @@
+import { encodePeerPieceReply } from '@ruimte/contracts';
 import type { Area } from '../../area.ts';
-import type { Dispatcher } from '../../dispatcher.ts';
+import { BinaryReply, type Dispatcher } from '../../dispatcher.ts';
 import type { PeerLinks } from '../../projects/peer-links.ts';
 import type { ClientConnection } from '../../wire.ts';
 import { requirePeerLinks } from './peer-access.ts';
@@ -49,7 +50,19 @@ function registerRequests(dispatcher: Dispatcher, { links, tasks }: PeerTasksDep
         peer: true
     });
 
-    dispatcher.register('peer.bundleRead', (payload, client) => tasks.bundleRead(machineOf(client), payload), { peer: true });
+    dispatcher.register(
+        'peer.bundleRead',
+        async (payload, client) => {
+            const { bytes, ...header } = await tasks.bundleRead(machineOf(client), payload);
+
+            if (payload.binary === true && client.sendBinary) {
+                return new BinaryReply((id) => encodePeerPieceReply(id, header, bytes));
+            }
+
+            return { ...header, data: Buffer.from(bytes).toString('base64') };
+        },
+        { peer: true }
+    );
 
     dispatcher.register(
         'peer.close',

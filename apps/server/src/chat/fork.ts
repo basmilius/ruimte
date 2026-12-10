@@ -100,6 +100,8 @@ export interface ChatForkDeps {
     hideFork?(agent: HiddenAgent): Promise<void>;
     forkClaude(input: { source: ChatInfo; at: TranscriptCutPoint; newSessionId: string; cwd: string }): Promise<{ undo(): Promise<void> }>;
     forkCodex(input: { source: ChatInfo; at: ThreadCutPoint; cwd: string }): Promise<string>;
+    /* An ACP agent's own copy of the whole session of a chat, or null where the agent copies none. */
+    forkSession(input: { source: ChatInfo; cwd: string }): Promise<string | null>;
     branchesOf(folder: string): Promise<string[] | null>;
     /* A worktree on a new branch for the fork, with the folder in it that matches the original's, and how to take it back. */
     addWorktree(input: {
@@ -347,8 +349,22 @@ async function forkFolder(
     return { files: { kind: 'worktree', path: made.cwd, branch: made.worktree.branch, afterTurn: tree !== null }, cwd: made.cwd, worktree: made.worktree };
 }
 
-/* The CLI's own copy of the conversation up to the cut, and the session id the fork resumes it under. */
-async function copyConversation(deps: ChatForkDeps, info: ChatInfo, cut: Cut, native: string | undefined, cwd: string, undo: UndoSteps): Promise<string> {
+/*
+ * The CLI's own copy of the conversation up to the cut, and the session id the fork resumes it under. Null for an
+ * agent that keeps the chat as a session it can only copy whole, when the cut is earlier, the chat has no session
+ * yet or the agent copies none: the fork then reads the conversation as text.
+ */
+async function copyConversation(
+    deps: ChatForkDeps,
+    info: ChatInfo,
+    cut: Cut,
+    native: string | undefined,
+    cwd: string,
+    undo: UndoSteps
+): Promise<string | null> {
+    if (deps.provider(info.provider).sessions !== undefined) {
+        return cut.last && info.agentSessionId !== null ? deps.forkSession({ source: info, cwd }) : null;
+    }
     if (deps.provider(info.provider).threads !== undefined) {
         return deps.forkCodex({ source: info, at: native !== undefined ? { turnId: native } : cut.last ? null : { turns: cut.number }, cwd });
     }
@@ -365,7 +381,7 @@ async function copyConversation(deps: ChatForkDeps, info: ChatInfo, cut: Cut, na
 
 /*
  * Snapshot the CLI conversation before creating its node or view, so mounting always finds a stable
- * thread. Failed setup rolls back everything except Codex threads, which its API cannot delete.
+ * thread. Failed setup rolls back everything except a Codex thread or an ACP session, which the fork has no request to delete.
  * `takesOver` makes a fork that goes on with the original's work (Continue on after a limit): it stands in
  * the original's group, growing it when it has no room, and gets the lines that point into the original.
  */
@@ -386,21 +402,23 @@ export async function forkChat(deps: ChatForkDeps, payload: ChatForkPayload, ope
     const account = storedAccount(provider, named);
     const sameAccount = !switching && account === info.account;
     // Another CLI, or an account that cannot read the original's transcripts, reads the conversation as text instead.
-    const handoff = switching || (!sameAccount && deps.accounts?.canContinue(provider, info.account, account) !== true);
+    const asText = switching || (!sameAccount && deps.accounts?.canContinue(provider, info.account, account) !== true);
+    // An ACP agent copies a whole session or none, which only the copy itself tells, so a chat without a session still forks.
+    const copiesSessions = !asText && deps.provider(info.provider).sessions !== undefined;
     // A transcript that grows while it is copied is no copy of anything. Codex forks natively up to a named turn,
     // so a turn that ended before the running one is a stable cut.
-    const nativeCut = !handoff && deps.provider(info.provider).threads !== undefined && turns.slice(index + 1).some((later) => later.id === info.activeTurnId);
+    const nativeCut = !asText && deps.provider(info.provider).threads !== undefined && turns.slice(index + 1).some((later) => later.id === info.activeTurnId);
     if (info.activeTurnId !== null && !nativeCut) {
         throw new ChatError('chat-busy', 'The chat is working on a turn; fork it once that turn ends');
     }
     // A handoff copies only the thread, so a chat on a provider this machine lost can go on elsewhere.
-    if (!forkable(deps, provider) || (!handoff && !forkable(deps, info.provider))) {
+    if (!forkable(deps, provider) || (!asText && !forkable(deps, info.provider))) {
         throw new ChatError('chat-unsupported', `${nameOf(deps, forkable(deps, provider) ? info.provider : provider)} has no chat that can be forked`);
     }
     if (!(await deps.installed()).includes(provider)) {
         throw new ChatError('provider-not-installed', `${nameOf(deps, provider)} is not installed on this machine`);
     }
-    if (info.agentSessionId === null && !handoff) {
+    if (info.agentSessionId === null && !asText && !copiesSessions) {
         throw new ChatError('transcript-missing', `${nameOf(deps, info.provider)} never started a conversation in this chat, so there is nothing to fork`);
     }
     const place = deps.locate(payload.chatId);
@@ -417,7 +435,9 @@ export async function forkChat(deps: ChatForkDeps, payload: ChatForkPayload, ope
     const undo = new UndoSteps();
     const folder = await forkFolder(deps, payload, source, { id: forkId, title, projectId: place.projectId }, undo);
     const { files, cwd } = folder;
-    const agentSessionId = handoff ? null : await undo.guard(() => copyConversation(deps, info, cut, native, cwd, undo), cliRefusal);
+    const agentSessionId = asText ? null : await undo.guard(() => copyConversation(deps, info, cut, native, cwd, undo), cliRefusal);
+    // Without a copy of the CLI's own, the fork's agent reads the conversation as text in front of its first prompt.
+    const handoff = agentSessionId === null;
 
     const now = deps.now();
     const original = { id: payload.chatId, title: originalTitle, view: place.canvasId === null };
@@ -440,7 +460,10 @@ export async function forkChat(deps: ChatForkDeps, payload: ChatForkPayload, ope
             },
             handoffBudget(start.contextWindow)
         );
-        const to = switching ? nameOf(deps, provider) : `${nameOf(deps, provider)} under the account '${deps.accounts?.label(provider, account) ?? account}'`;
+        const to =
+            switching || sameAccount
+                ? nameOf(deps, provider)
+                : `${nameOf(deps, provider)} under the account '${deps.accounts?.label(provider, account) ?? account}'`;
         notes = { note: switchNote(cut, original, files, { to, turns: text.turns, all: text.all }), preamble: text.text };
     }
     const forkInfo = forkInfoOf(info, {
@@ -853,6 +876,10 @@ export function chatForkDeps(wiring: {
                     ...codexThreadOptions(source.runtimeMode)
                 }
             });
+        },
+        forkSession: async ({ source, cwd }) => {
+            const sessions = wiring.host.starts.provider(source.provider).sessions;
+            return sessions === undefined ? null : sessions.fork(wiring.chats.core.threadProcess(source), { sessionId: source.agentSessionId ?? '', cwd });
         },
         branchesOf: async (folder) => (wiring.worktrees ? wiring.worktrees.branches(folder).catch(() => null) : null),
         addWorktree: async ({ cwd, want, projectId, nodeId }) => {

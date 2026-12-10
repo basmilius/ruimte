@@ -257,6 +257,20 @@ describe('SessionManager', () => {
         expect(recorder.events.some((event) => event.event === 'session.list-changed')).toBe(true);
     });
 
+    test('attach, resize and detach do not broadcast session.list-changed', async () => {
+        const recorder = new Recorder();
+        await harness.create('quiet');
+        harness.manager.subscribe('bystander', recorder.sink());
+
+        await harness.manager.attach('quiet', 'c1', 100, 30);
+        harness.manager.resize('quiet', 120, 40, 'c1');
+        harness.manager.detach('quiet', 'c1');
+        await harness.manager.attach('quiet', 'c2', 80, 24);
+        harness.manager.detachAll('c2');
+
+        expect(recorder.events.filter((event) => event.event === 'session.list-changed')).toEqual([]);
+    });
+
     test('a shell that exits on its own stays listed as exited until it is killed or recreated', async () => {
         const recorder = new Recorder();
         harness.manager.subscribe('c1', recorder.sink());

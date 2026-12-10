@@ -3,7 +3,15 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { missingSides, patchFits } from '@adecore/merge';
 import { climbsOut, isWithin } from '@adecore/utils/path';
-import type { ChatCheckpointDiff, ChatCheckpointFile, GitDiffFile, GitDiffResult, GitDiffScope } from '@ruimte/contracts';
+import {
+    applyUnifiedDiff,
+    textCheck,
+    type ChatCheckpointDiff,
+    type ChatCheckpointFile,
+    type GitDiffFile,
+    type GitDiffResult,
+    type GitDiffScope
+} from '@ruimte/contracts';
 import { bestEffort } from '../best-effort.ts';
 import { readCommit } from './log.ts';
 import { nativePath } from './native-path.ts';
@@ -221,6 +229,8 @@ export interface DiffOptions {
     /* Worktree scope only: the index against HEAD instead of the working tree against the index. */
     staged: boolean;
     ignoreWhitespace: boolean;
+    /* The client rebuilds `newText` from the patch, so it is left out wherever the patch gives it back whole. */
+    omitNewText?: boolean;
 }
 
 async function isTracked(top: string, path: string): Promise<boolean> {
@@ -390,7 +400,12 @@ export async function diffFile(cwd: string, path: string, options: DiffOptions, 
     const texts = sides === null ? null : await readSides(top, patch.stdout, sides, options.ignoreWhitespace);
     if (texts !== null) {
         result.oldText = texts.oldText;
-        result.newText = texts.newText;
+        if (options.omitNewText === true && texts.newText !== '' && applyUnifiedDiff(texts.oldText, patch.stdout) === texts.newText) {
+            result.newTextOmitted = true;
+            result.newTextCheck = textCheck(texts.newText);
+        } else {
+            result.newText = texts.newText;
+        }
     }
     return result;
 }

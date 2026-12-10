@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { FsReadResult } from '@ruimte/contracts';
+import type { FsReadContent } from '@ruimte/contracts';
 import { copyCandidates, copyIgnoredFiles, protocolOf, remoteUrlAs, repositoryName, type CopyCandidate } from './add-to-machine';
 
 describe('the remote of a project on another machine', () => {
@@ -51,7 +51,7 @@ describe('the ignored files that go with it', () => {
 
     test('copies text from one checkout into the other, and says what it did not copy and why', async () => {
         const written: Array<[string, string, number]> = [];
-        const files: Record<string, FsReadResult> = {
+        const files: Record<string, FsReadContent> = {
             '/work/app/.env': { kind: 'text', text: 'KEY=1\n', encoding: 'utf-8', size: 6, mtime: 1 },
             '/work/app/key.p12': { kind: 'binary', mime: 'application/octet-stream', size: 6, mtime: 1 }
         };

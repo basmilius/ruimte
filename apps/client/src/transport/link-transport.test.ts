@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
-import { PROTOCOL_VERSION, REQUEST_SCHEMAS, encodeBytesReply, encodeLiveFrame } from '@ruimte/contracts';
+import { deflateRawSync } from 'node:zlib';
+import { BYTES_CHUNK_MAX, PROTOCOL_VERSION, REQUEST_SCHEMAS, encodeBytesReply, encodeLiveFrame } from '@ruimte/contracts';
 import i18next from 'i18next';
 import type { LinkProblem } from '@/telemetry/events';
 import { linkMetrics, type PageMetric } from '@/telemetry/metrics';
@@ -77,10 +78,77 @@ describe('LinkTransport', () => {
         await tick();
         open(links[0]!);
         const read = transport.readBytes({ resource, offset: 0, length: 3 });
-        const frame = JSON.parse(links[0]!.sent[0]!) as { id: string; type: string; payload: { binary?: boolean } };
-        expect(frame).toMatchObject({ type: 'bytes.read', payload: { binary: true } });
+        const frame = JSON.parse(links[0]!.sent[0]!) as { id: string; type: string; payload: { binary?: boolean; acceptEncoding?: string } };
+        expect(frame).toMatchObject({ type: 'bytes.read', payload: { binary: true, acceptEncoding: 'deflate-raw' } });
         links[0]!.events.message(encodeBytesReply(frame.id, piece, new Uint8Array([7, 8, 9])));
         expect(await read).toEqual({ ...piece, bytes: new Uint8Array([7, 8, 9]) });
+    });
+
+    test('readBytes omits acceptEncoding when DecompressionStream is unavailable', async () => {
+        const original = globalThis.DecompressionStream;
+        // @ts-expect-error simulating an environment without DecompressionStream
+        globalThis.DecompressionStream = undefined;
+
+        try {
+            const { transport, links } = setup();
+            await tick();
+            open(links[0]!);
+            const read = transport.readBytes({ resource, offset: 0, length: 3, acceptEncoding: 'deflate-raw' });
+            const frame = JSON.parse(links[0]!.sent[0]!) as { id: string; payload: { binary?: boolean; acceptEncoding?: string } };
+            expect(frame.payload.binary).toBe(true);
+            expect(frame.payload.acceptEncoding).toBeUndefined();
+            links[0]!.events.message(encodeBytesReply(frame.id, piece, new Uint8Array([7, 8, 9])));
+            expect(await read).toEqual({ ...piece, bytes: new Uint8Array([7, 8, 9]) });
+        } finally {
+            globalThis.DecompressionStream = original;
+        }
+    });
+
+    test('readBytes inflates a deflate-raw binary reply up to BYTES_CHUNK_MAX and strips encoding', async () => {
+        const { transport, links } = setup();
+        await tick();
+        open(links[0]!);
+        const raw = new Uint8Array(BYTES_CHUNK_MAX);
+        raw.set(new TextEncoder().encode('<!doctype html><html><body>hello</body></html>'));
+        const deflated = new Uint8Array(deflateRawSync(raw));
+        const htmlPiece = { mime: 'text/html; charset=utf-8', size: raw.byteLength, version: 'page-1', offset: 0 };
+
+        const read = transport.readBytes({ resource: { kind: 'designPage', pageId: 'page-1' }, offset: 0, length: BYTES_CHUNK_MAX });
+        const { id } = JSON.parse(links[0]!.sent[0]!) as { id: string };
+        links[0]!.events.message(encodeBytesReply(id, { ...htmlPiece, encoding: 'deflate-raw' }, deflated));
+
+        const resolved = await read;
+        expect(resolved).toEqual({ ...htmlPiece, bytes: raw });
+        expect('encoding' in resolved).toBe(false);
+    });
+
+    test('readBytes rejects a deflate-raw reply that is corrupt or inflates past the length it asked for with bad-reply', async () => {
+        const problems: LinkProblem[] = [];
+        const links: FakeLink[] = [];
+        const transport = new LinkTransport(
+            'ws://machine/ws',
+            (_url, events) => {
+                const link = new FakeLink(events);
+                links.push(link);
+                return link;
+            },
+            { report: (problem) => problems.push(problem), log: { info: () => undefined, warn: () => undefined } }
+        );
+        await tick();
+        open(links[0]!);
+
+        const bomb = new Uint8Array(deflateRawSync(new Uint8Array(1025)));
+        const malformedCases = [new Uint8Array([0xff, 0xff, 0xff, 0xff]), new Uint8Array(0), bomb];
+
+        for (const badBytes of malformedCases) {
+            const read = transport.readBytes({ resource, offset: 0, length: 1024 });
+            const { id } = JSON.parse(links[0]!.sent.at(-1)!) as { id: string };
+            links[0]!.events.message(encodeBytesReply(id, { ...piece, encoding: 'deflate-raw' }, badBytes));
+            await expect(read).rejects.toMatchObject({ code: 'bad-reply' });
+        }
+
+        expect(problems).toEqual([{ kind: 'unread', frame: { kind: 'bad-reply', request: 'bytes.read' } }]);
+        transport.dispose();
     });
 
     test('readBytes rejects a JSON answer, since a machine answers a binary request in binary', async () => {
@@ -163,6 +231,33 @@ describe('LinkTransport', () => {
         expect(transport.connection.features).toEqual(['chat.list']);
         open(links[1]!, undefined, ['chat.list', 'session.attach']);
         expect(transport.connection.features).toEqual(['chat.list', 'session.attach']);
+        transport.dispose();
+    });
+
+    test('keeps the parsed EndpointInfo from the protocol check while open and clears it on close', async () => {
+        const { transport, links } = setup();
+        await tick();
+        links[0]!.events.open();
+        links[0]!.events.message(
+            JSON.stringify({
+                id: 'protocol',
+                ok: true,
+                result: {
+                    protocol: PROTOCOL_VERSION,
+                    id: 'daemon-1',
+                    label: 'Studio',
+                    platform: 'darwin',
+                    version: '1.0.0',
+                    reachability: 'loopback',
+                    authenticated: false,
+                    features: ['endpoint.info']
+                }
+            })
+        );
+        expect(transport.connection.endpointInfo).toMatchObject({ id: 'daemon-1', label: 'Studio' });
+
+        links[0]!.events.close(null);
+        expect(transport.connection.endpointInfo).toBeUndefined();
         transport.dispose();
     });
 

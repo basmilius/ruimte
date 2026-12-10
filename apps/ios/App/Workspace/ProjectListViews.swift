@@ -28,15 +28,16 @@ struct PhoneProjectList: View {
                     if page {
                         if section.id != sections.first?.id || section.title != nil {
                             VStack(spacing: 0) {
-                                // Sections part across the full width, clearer than the lines between views.
+                                // Sections part across the full width; the views in one stand without lines.
                                 if section.id != sections.first?.id {
-                                    MobileStyle.sectionSeparator.frame(height: 1).padding(.top, MobileSpacing.small)
+                                    MobileStyle.separator.frame(height: 1).padding(.top, MobileSpacing.small)
                                 }
                                 PageSection(
                                     title: section.title ?? "", topSpace: section.id == sections.first?.id ? 18 : 14
                                 ) { EmptyView() }
                             }
                             .pageListRows()
+                            .listRowSeparator(.hidden)
                             .moveDisabled(true)
                             .allowsHitTesting(false)
                             .accessibilityHidden(section.title == nil)
@@ -298,7 +299,8 @@ private struct ProjectRowSurface: ViewModifier {
 
     func body(content: Content) -> some View {
         if page {
-            content.pageListRows()
+            // The lines between sections part the list; its views stand without one between them.
+            content.pageListRows().listRowSeparator(.hidden)
         } else {
             content.modifier(MobileSidebarRow())
         }

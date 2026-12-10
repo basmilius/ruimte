@@ -64,6 +64,17 @@ export class PushAttentionSync {
         return [...this.entries.values()].filter((entry) => entry.readThrough < entry.issuedAt && entry.issuedAt >= from).map((entry) => entry.nodeId);
     }
 
+    /* Whether any entry on this machine still waits to be acknowledged when its node comes into view. */
+    hasUnread(): boolean {
+        for (const entry of this.entries.values()) {
+            if (entry.readThrough < entry.issuedAt) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     dispose(): void {
         this.disposed = true;
         this.generation++;
@@ -126,6 +137,17 @@ export function seePushNotifications(visibleOn: ReadonlyMap<string, ReadonlySet<
 /* What a machine still holds unread, which the marks start from after a client was away. */
 export function unreadOnMachine(endpointId: string): string[] {
     return machines.get(endpointId)?.unread() ?? [];
+}
+
+/* Whether any watched machine holds an unacknowledged push notification that panning into view would clear. */
+export function hasUnreadPushNotifications(): boolean {
+    for (const sync of machines.values()) {
+        if (sync.hasUnread()) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 export function subscribePushAttention(listener: () => void): () => void {

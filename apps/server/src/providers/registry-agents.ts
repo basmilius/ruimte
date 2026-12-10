@@ -360,6 +360,7 @@ export class RegistryAgents {
             model: agentModel,
             loginHint: `Sign in to ${agent.name} the way its own documentation says, then start the chat again.`,
             client: RUIMTE_ACP_CLIENT,
+            forks: true,
             launch: withRuimteMcp,
             catalogStore: acpCatalogStore(this.home, agent.kind),
             // The record says what is installed; starting the agent to ask would run code a person never asked to run.

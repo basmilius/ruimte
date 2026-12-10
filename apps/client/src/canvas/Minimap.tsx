@@ -2,10 +2,11 @@ import { useChats } from '@adecore/agents-react/state';
 import { Surface } from '@adecore/ui';
 import { nodeColorOf } from '@ruimte/contracts';
 import clsx from 'clsx';
-import { useEffect, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
+import type { StoreApi } from 'zustand';
 import { accentColor } from '@/canvas-model/accents';
-import { unionOf, visibleRect, type Point } from '@/canvas-model/math';
+import { unionOf, visibleRect, type Point, type Rect } from '@/canvas-model/math';
 import {
     cameraLookingAt,
     mappedCards,
@@ -39,26 +40,122 @@ function mapColor(node: CanvasNode): string {
     return accentColor(nodeColorOf(node)) ?? 'var(--text-faint)';
 }
 
-/* A dot on every node that waits on a person, in its own render so a status change leaves the rects alone. */
-function NeedsYouDots({ nodes, hidden }: { readonly nodes: Readonly<Record<string, CanvasNode>>; readonly hidden: ReadonlySet<string> }) {
-    const endpointId = useEndpointId();
-    const sessions = useSessions((s) => s.byKey);
-    const chats = useChats((s) => s.statusByKey);
-    const snoozes = useSnoozes((s) => s.byKey);
-    return waitingShown(nodes, hidden, sessions, chats, endpointId, snoozes).map((node) => (
+interface WaitingScope {
+    readonly nodes: Readonly<Record<string, CanvasNode>>;
+    readonly hidden: ReadonlySet<string>;
+}
+
+const waitingScopes = new WeakMap<StoreApi<CanvasState>, { key: string; scope: WaitingScope }>();
+
+/* Geometry never changes whether a node waits on a person; only status-bearing fields and group hiding do. */
+function waitingTopologyKey(nodes: Readonly<Record<string, CanvasNode>>, hidden: ReadonlySet<string>): string {
+    let key = '';
+
+    for (const id in nodes) {
+        if (!Object.hasOwn(nodes, id)) {
+            continue;
+        }
+
+        const node = nodes[id]!;
+        const group = node.kind === 'group' ? `${node.collapsed ? 'c' : 'o'}:${node.memberIds?.join(',') ?? ''}` : '';
+        key += `${id}\0${node.kind}\0${node.status ?? ''}\0${node.machine ?? ''}\0${hidden.has(id) ? '1' : '0'}\0${group}\n`;
+    }
+
+    return key;
+}
+
+function selectWaitingScope(store: StoreApi<CanvasState>, state: CanvasState): WaitingScope {
+    const key = waitingTopologyKey(state.nodes, state.hidden);
+    const cached = waitingScopes.get(store);
+
+    if (cached !== undefined && cached.key === key) {
+        return cached.scope;
+    }
+
+    const scope: WaitingScope = { nodes: state.nodes, hidden: state.hidden };
+    waitingScopes.set(store, { key, scope });
+
+    return scope;
+}
+
+function paintMap(state: CanvasState, bounds: Rect | null, drag: MapDrag | null, layer: SVGGElement | null, frameEl: SVGRectElement | null): MinimapScale {
+    const visible = visibleRect(state.camera, state.viewport);
+    const scale = drag?.scale ?? minimapScale(minimapWorld(bounds, visible));
+    layer?.setAttribute('transform', `translate(${scale.x} ${scale.y}) scale(${scale.scale})`);
+    const frame = rectOnMap(scale, visible);
+    frameEl?.setAttribute('x', String(frame.x));
+    frameEl?.setAttribute('y', String(frame.y));
+    frameEl?.setAttribute('width', String(frame.w));
+    frameEl?.setAttribute('height', String(frame.h));
+
+    return scale;
+}
+
+// Kept by hand: a row of a long list; unchanged nodes keep their reference during a drag.
+const MinimapNodeRect = memo(function MinimapNodeRect({ node }: { readonly node: CanvasNode }) {
+    const color = mapColor(node);
+    const isGroup = node.kind === 'group';
+
+    return (
+        <rect
+            data-minimap-node={node.id}
+            x={node.x}
+            y={node.y}
+            width={node.w}
+            height={node.h}
+            rx={16}
+            fill={isGroup ? 'none' : color}
+            fillOpacity={isGroup ? undefined : 0.5}
+            stroke={isGroup ? color : undefined}
+            strokeWidth={isGroup ? 1 : undefined}
+            vectorEffect={isGroup ? 'non-scaling-stroke' : undefined}
+        />
+    );
+});
+
+// Kept by hand: tracks one waiting node's center so dragging it moves only its dot without re-running attention.
+const NeedsYouDot = memo(function NeedsYouDot({ id }: { readonly id: string }) {
+    const cx = useCanvas((s) => {
+        const node = s.nodes[id];
+
+        return node === undefined ? null : node.x + node.w / 2;
+    });
+    const cy = useCanvas((s) => {
+        const node = s.nodes[id];
+
+        return node === undefined ? null : node.y + node.h / 2;
+    });
+
+    if (cx === null || cy === null) {
+        return null;
+    }
+
+    return (
         /* A path of no length with a round cap draws a dot the size of its stroke, which keeps its
            screen size under the layer's scale where a circle's radius would not. */
         <path
-            key={node.id}
-            data-minimap-waiting={node.id}
-            d={`M${node.x + node.w / 2} ${node.y + node.h / 2}h0`}
+            data-minimap-waiting={id}
+            d={`M${cx} ${cy}h0`}
             stroke="var(--status-needs-you)"
             strokeWidth={6}
             strokeLinecap="round"
             vectorEffect="non-scaling-stroke"
         />
-    ));
-}
+    );
+});
+
+// Kept by hand: decoupled from `Minimap` so dragging a node does not re-run `groupAttention` on every frame.
+const NeedsYouDots = memo(function NeedsYouDots() {
+    const canvasStore = useCanvasStore();
+    const scope = useCanvas((s) => selectWaitingScope(canvasStore, s));
+    const endpointId = useEndpointId();
+    const sessions = useSessions((s) => s.byKey);
+    const chats = useChats((s) => s.statusByKey);
+    const snoozes = useSnoozes((s) => s.byKey);
+    const waiting = waitingShown(scope.nodes, scope.hidden, sessions, chats, endpointId, snoozes);
+
+    return waiting.map((node) => <NeedsYouDot key={node.id} id={node.id} />);
+});
 
 /*
  * A map of the whole canvas in the bottom right corner of its cell, which a person turns on in
@@ -79,36 +176,41 @@ export function Minimap() {
     const frameRef = useRef<SVGRectElement>(null);
     const scaleRef = useRef<MinimapScale | null>(null);
     const dragRef = useRef<MapDrag | null>(null);
+    const boundsRef = useRef<Rect | null>(null);
 
     const derivedCards = useCanvas((s) => s.derivedCards);
     const mapped = mappedNodes(nodes, hidden);
     const cards = mappedCards(derivedCards, nodes, hidden);
     const bounds = unionOf([...mapped, ...cards]);
     const shown = on && fits && !maximized && bounds !== null;
+    const boundsX = bounds?.x ?? null;
+    const boundsY = bounds?.y ?? null;
+    const boundsW = bounds?.w ?? null;
+    const boundsH = bounds?.h ?? null;
 
-    const paint = (state: CanvasState): void => {
-        const visible = visibleRect(state.camera, state.viewport);
-        const scale = dragRef.current?.scale ?? minimapScale(minimapWorld(bounds, visible));
-        scaleRef.current = scale;
-        layerRef.current?.setAttribute('transform', `translate(${scale.x} ${scale.y}) scale(${scale.scale})`);
-        const frame = rectOnMap(scale, visible);
-        frameRef.current?.setAttribute('x', String(frame.x));
-        frameRef.current?.setAttribute('y', String(frame.y));
-        frameRef.current?.setAttribute('width', String(frame.w));
-        frameRef.current?.setAttribute('height', String(frame.h));
-    };
+    useLayoutEffect(() => {
+        const nextBounds =
+            boundsX !== null && boundsY !== null && boundsW !== null && boundsH !== null ? { x: boundsX, y: boundsY, w: boundsW, h: boundsH } : null;
+        boundsRef.current = nextBounds;
+
+        if (!shown) {
+            return;
+        }
+
+        scaleRef.current = paintMap(canvasStore.getState(), nextBounds, dragRef.current, layerRef.current, frameRef.current);
+    }, [shown, boundsX, boundsY, boundsW, boundsH, canvasStore]);
 
     useLayoutEffect(() => {
         if (!shown) {
             return;
         }
-        paint(canvasStore.getState());
+
         return canvasStore.subscribe((state, previous) => {
             if (state.camera !== previous.camera || state.viewport !== previous.viewport) {
-                paint(state);
+                scaleRef.current = paintMap(state, boundsRef.current, dragRef.current, layerRef.current, frameRef.current);
             }
         });
-    });
+    }, [shown, canvasStore]);
 
     // The map can go mid-drag (the cell narrows, a node is maximized, the setting goes off), and no pointer up reaches it then.
     useEffect(() => {
@@ -150,7 +252,7 @@ export function Minimap() {
             event.currentTarget.releasePointerCapture(event.pointerId);
         }
         canvasStore.getState().setPanning(false);
-        paint(canvasStore.getState());
+        scaleRef.current = paintMap(canvasStore.getState(), boundsRef.current, dragRef.current, layerRef.current, frameRef.current);
     };
 
     const onPointerDown = (event: ReactPointerEvent<SVGSVGElement>): void => {
@@ -208,18 +310,7 @@ export function Minimap() {
             >
                 <g ref={layerRef}>
                     {mapped.map((node) => (
-                        <rect
-                            key={node.id}
-                            data-minimap-node={node.id}
-                            x={node.x}
-                            y={node.y}
-                            width={node.w}
-                            height={node.h}
-                            rx={16}
-                            {...(node.kind === 'group'
-                                ? { fill: 'none', stroke: mapColor(node), strokeWidth: 1, vectorEffect: 'non-scaling-stroke' }
-                                : { fill: mapColor(node), fillOpacity: 0.5 })}
-                        />
+                        <MinimapNodeRect key={node.id} node={node} />
                     ))}
                     {/* A card beside a node is drawn as its node is, and the map only pans. */}
                     {cards.map((card) => (
@@ -235,7 +326,7 @@ export function Minimap() {
                             fillOpacity={0.5}
                         />
                     ))}
-                    <NeedsYouDots nodes={nodes} hidden={hidden} />
+                    <NeedsYouDots />
                 </g>
                 <rect ref={frameRef} data-minimap-frame rx={2} fill="var(--text)" fillOpacity={0.06} stroke="var(--text-muted)" strokeWidth={1} />
             </svg>

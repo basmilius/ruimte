@@ -22,8 +22,18 @@ export interface SignalLine {
     close(): void;
 }
 
+export interface PeerPiece {
+    size: number;
+    offset: number;
+    bytes: Uint8Array;
+}
+
+export type PeerPieceRequestType = 'peer.bundleRead' | 'peer.artifactRead';
+
 export interface PeerLink {
     request<T>(type: string, payload: unknown): Promise<T>;
+    /* A piece of a bundle or an Output file, asked for as a binary reply; a machine that answers in base64 JSON is read too. */
+    readPiece(type: PeerPieceRequestType, payload: Record<string, unknown>): Promise<PeerPiece>;
     /* Every frame that is not the reply to a request, as the machine wrote it. */
     onFrame(listener: (raw: string) => void): () => void;
     /* Once, when nothing answers any more or the channel closed. */
@@ -173,6 +183,17 @@ export async function openPeerLink(options: PeerLinkOptions): Promise<PeerLink> 
     line.close();
     return {
         request: async <T>(type: string, payload: unknown): Promise<T> => checkedReply<T>(type, await client.request(type, payload)),
+        readPiece: async (type, payload): Promise<PeerPiece> => {
+            const answer = await client.requestPiece(type, payload);
+
+            if (answer.kind === 'binary') {
+                return { size: answer.size, offset: answer.offset, bytes: answer.bytes };
+            }
+
+            const checked = checkedReply<{ size: number; offset: number; data: string }>(type, answer.result);
+
+            return { size: checked.size, offset: checked.offset, bytes: Buffer.from(checked.data, 'base64') };
+        },
         onFrame: (listener) => client.onFrame(listener),
         onLost: (listener) => {
             client.onLost(listener);

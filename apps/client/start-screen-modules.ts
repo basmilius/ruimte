@@ -446,6 +446,7 @@ export const START_SCREEN_MODULES: readonly string[] = [
     'transport/handler-table.ts',
     'transport/ice.ts',
     'transport/index.ts',
+    'transport/inflate.ts',
     'transport/lan-signaling.ts',
     'transport/large-text.ts',
     'transport/link-transport.ts',
