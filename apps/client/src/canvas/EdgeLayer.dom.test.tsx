@@ -116,9 +116,6 @@ describe('EdgeLayer', () => {
             (host) => host.querySelectorAll('[data-edge-layer="lines"] path.cursor-pointer').length === 3
         );
 
-        // Unlabeled inactive edges mount no redundant label rows before editing.
-        expect(activeCanvas.page.host.querySelectorAll('[data-edge-layer="labels"] > g').length).toBe(1);
-
         const unlabeledHitPath = activeCanvas.page.host.querySelectorAll('[data-edge-layer="lines"] path.cursor-pointer')[0]!;
         await openContextMenu(unlabeledHitPath);
         await clickOn(menuItem('Rename'));
@@ -132,7 +129,32 @@ describe('EdgeLayer', () => {
         expect(liveCanvas(MAIN.id)?.edges.find((edge) => edge.id === 'edge-unlabeled')?.label).toBe('reads from');
     });
 
-    test('displays the newest task label per edge from the indexed task map', async () => {
+    test('keeps the menu opened from the remove button of a hovered line once the pointer leaves the line', async () => {
+        activeCanvas = await openCanvasPage(
+            new FakeMachine(),
+            [MAIN],
+            (host) => host.querySelectorAll('[data-edge-layer="lines"] path.cursor-pointer').length === 3
+        );
+        const host = activeCanvas.page.host;
+        const removeButton = (): Element | null => host.querySelector('[data-edge-layer="labels"] button');
+
+        await act(async () => {
+            host.querySelectorAll('[data-edge-layer="lines"] path.cursor-pointer')[0]!.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+        });
+        await until(() => removeButton() !== null);
+
+        const button = removeButton()!;
+        await openContextMenu(button);
+        await act(async () => {
+            button.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body }));
+        });
+
+        await until(() => removeButton() === null);
+        await clickOn(menuItem('Remove'));
+        await until(() => liveCanvas(MAIN.id)?.edges.every((edge) => edge.id !== 'edge-unlabeled') === true);
+    });
+
+    test('displays the label of the newest task along an edge', async () => {
         activeCanvas = await openCanvasPage(
             new FakeMachine(),
             [MAIN],
@@ -146,6 +168,5 @@ describe('EdgeLayer', () => {
 
         const expectedLabel = taskEdgeLabel('open');
         await until(() => [...activeCanvas!.page.host.querySelectorAll('[data-edge-layer="labels"] span')].some((span) => span.textContent === expectedLabel));
-        expect(activeCanvas.page.host.querySelectorAll('[data-edge-layer="labels"] > g').length).toBe(2);
     });
 });

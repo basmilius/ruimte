@@ -1,6 +1,5 @@
 import { Icon, IconButton, ContextMenu, Input } from '@adecore/ui';
 import { MAX_TITLE_LENGTH } from '@ruimte/actions';
-import type { Task } from '@ruimte/contracts';
 import { Pencil, Trash, X } from 'lucide-react';
 import { memo, useState, type Dispatch, type SetStateAction } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,12 +13,11 @@ import { useEndpointId } from '@/state/current-endpoint';
 import type { EdgeLine } from '@/state/edge-lines';
 import { useEndpoints } from '@/state/endpoints';
 import { endpointOfNodeIn } from '@/state/keys';
-import { taskEdgeLabel, useTasks, type TasksById } from '@/state/tasks';
+import { edgeTask, taskEdgeLabel, useTasks } from '@/state/tasks';
 import { routeDraft, SIDE_NORMAL, type EdgeRoute, type Obstacle, type Side } from '@/surface/canvas/edge-route';
 import { lineRoutes } from '@/surface/canvas/line-routes';
 
 const edgeIdSets = new WeakMap<readonly Edge[], Set<string>>();
-const edgeTaskIndices = new WeakMap<TasksById, Map<string, Task>>();
 
 function edgeIdsOf(edges: readonly Edge[]): Set<string> {
     let ids = edgeIdSets.get(edges);
@@ -48,35 +46,6 @@ function selectedEdgesKey(state: CanvasState): string {
     }
 
     return key;
-}
-
-function indexEdgeTasks(tasks: TasksById): Map<string, Task> {
-    let index = edgeTaskIndices.get(tasks);
-
-    if (index === undefined) {
-        index = new Map();
-
-        for (const task of Object.values(tasks)) {
-            const key = `${task.parentId}\n${task.childId}`;
-            const current = index.get(key);
-
-            if (current === undefined || task.createdAt >= current.createdAt) {
-                index.set(key, task);
-            }
-        }
-
-        edgeTaskIndices.set(tasks, index);
-    }
-
-    return index;
-}
-
-function indexedEdgeTask(tasks: TasksById | undefined, from: string, to: string): Task | null {
-    if (tasks === undefined) {
-        return null;
-    }
-
-    return indexEdgeTasks(tasks).get(`${from}\n${to}`) ?? null;
 }
 
 /* A press on a line takes the keyboard back from the node that had it, as a press on the empty canvas
@@ -228,10 +197,27 @@ interface EdgeRowProps {
     editing: boolean;
     onHover: Dispatch<SetStateAction<string | null>>;
     onEdit: Dispatch<SetStateAction<string | null>>;
+    /* The line whose row in the labels layer has its menu open. */
+    onMenu: Dispatch<SetStateAction<string | null>>;
 }
 
 /* One line in one of the two layers. Memoized, since a canvas holds a line per agent it ran and a hover or a click changes one of them. */
-const EdgeRow = memo(function EdgeRow({ layer, line, route, label, stroke, width, dashed, tail, head, active, editing, onHover, onEdit }: EdgeRowProps) {
+const EdgeRow = memo(function EdgeRow({
+    layer,
+    line,
+    route,
+    label,
+    stroke,
+    width,
+    dashed,
+    tail,
+    head,
+    active,
+    editing,
+    onHover,
+    onEdit,
+    onMenu
+}: EdgeRowProps) {
     const { t } = useTranslation('canvas');
     const canvasStore = useCanvasStore();
     const key = line.edge.id;
@@ -240,8 +226,14 @@ const EdgeRow = memo(function EdgeRow({ layer, line, route, label, stroke, width
             canvasStore.getState().removeEdge(id);
         }
     };
+    const menuChanged = (open: boolean): void => {
+        if (layer === 'labels') {
+            onMenu((current) => (open ? key : current === key ? null : current));
+        }
+    };
+
     return (
-        <ContextMenu.Root>
+        <ContextMenu.Root onOpenChange={menuChanged}>
             <ContextMenu.Trigger render={<g />} onPointerEnter={() => onHover(key)} onPointerLeave={() => onHover((h) => (h === key ? null : h))}>
                 {layer === 'lines' && (
                     <>
@@ -311,6 +303,7 @@ export function EdgeLayer() {
     const draft = useCanvas((s) => s.linkDraft);
     const [hovered, setHovered] = useState<string | null>(null);
     const [editing, setEditing] = useState<string | null>(null);
+    const [menu, setMenu] = useState<string | null>(null);
     const endpointId = useEndpointId();
     const endpoints = useEndpoints((s) => s.endpoints);
     const tasks = useTasks((s) => s.byEndpoint);
@@ -356,11 +349,12 @@ export function EdgeLayer() {
                             // The tasks a machine keeps are about its own nodes, so a line between nodes of another machine reads that machine's.
                             const machineTasks = tasks[endpointOfNodeIn(endpoints, nodes[line.edge.from] ?? {}, endpointId)];
                             const task =
-                                indexedEdgeTask(machineTasks, line.edge.from, line.edge.to) ??
-                                (line.back === null ? null : indexedEdgeTask(machineTasks, line.back.from, line.back.to));
+                                edgeTask(machineTasks, line.edge.from, line.edge.to) ??
+                                (line.back === null ? null : edgeTask(machineTasks, line.back.from, line.back.to));
                             const label = task === null ? line.label : taskEdgeLabel(task.status);
 
-                            if (layer === 'labels' && !label && !active && editing !== key) {
+                            // A row with nothing to show is left out, except while its menu is open: the menu lives in the row.
+                            if (layer === 'labels' && !label && !active && editing !== key && menu !== key) {
                                 return null;
                             }
 
@@ -387,6 +381,7 @@ export function EdgeLayer() {
                                     editing={editing === key}
                                     onHover={setHovered}
                                     onEdit={setEditing}
+                                    onMenu={setMenu}
                                 />
                             );
                         })}

@@ -263,11 +263,9 @@ function routeWithBlocked(a: End, b: End, blocked: readonly Bounds[], fixed: Fix
     /* A canvas with no way through the others still gets a line that stays out from under its own
        two nodes; it tucks in behind the rest, which it is drawn under anyway. */
     const best = search(a, b, candidates, blocked, own, influence) ?? search(a, b, candidates, [], own, null);
-
     if (best !== null) {
         return pathThrough(best.points, best.sides);
     }
-
     // Nothing works, not even around the two nodes themselves: the line it would have drawn anyway.
     return pathThrough(plainRoute(a, b, candidates[0]!, blocked, influence), candidates[0]!);
 }
@@ -276,35 +274,29 @@ function search(a: End, b: End, candidates: readonly SidePair[], blocked: readon
     const closed = [...blocked, ...own];
     const facing = candidates[0]!;
     const direct = plainRoute(a, b, facing, closed, influence);
-
     // The plain line between the sides the two nodes face, which nothing has to beat when it is clear.
     if (fits(direct, facing, closed) && !detours(direct, blocked)) {
         return { points: direct, sides: facing, cost: 0 };
     }
 
     let best: Attempt | null = null;
-
     for (const sides of candidates) {
         const points = plainRoute(a, b, sides, closed, influence);
-
         if (fits(points, sides, closed)) {
             best = cheaper(best, points, sides, blocked);
         }
     }
-
     if (best === null || detours(best.points, blocked)) {
         /* The search gets a turn now: a line that has to go round reads better leaving over the top
            than coming back down to squeeze into the side it faces. Only the pairs whose ports lie
            nearest, since each one costs a search of its own. */
         for (const sides of nearestPairs(a, b, candidates)) {
             const points = routeAround(endPoint(a, sides[0]), sides[0], endPoint(b, sides[1]), sides[1], closed, influence);
-
             if (points !== null) {
                 best = cheaper(best, points, sides, blocked);
             }
         }
     }
-
     return best;
 }
 
@@ -445,15 +437,12 @@ function between(from: Point, fromSide: Side, to: Point, toSide: Side, blocked: 
     const toStub = push(to, toSide, STUB);
     // Two ports straight across from each other: the line between them is the route, however short.
     const lined = isVertical(fromSide) ? Math.abs(from.x - to.x) < 1 : Math.abs(from.y - to.y) < 1;
-
     if (lined && toSide === OPPOSITE[fromSide] && outFrom(from, fromSide, to) > 0 && !blocked.some((box) => crosses(from, to, box))) {
         return [];
     }
-
     if (isVertical(fromSide) === isVertical(toSide)) {
         return channel(fromStub, toStub, blocked, isVertical(fromSide), railWindow([fromStub, fromSide], [toStub, toSide]), influence);
     }
-
     return [isVertical(fromSide) ? { x: fromStub.x, y: toStub.y } : { x: toStub.x, y: fromStub.y }];
 }
 
@@ -519,20 +508,16 @@ function channel(from: Point, to: Point, blocked: readonly Bounds[], vertical: b
 
     if (Math.abs(laneOf(from) - laneOf(to)) < 1) {
         const blocking = blocked.filter((box) => crosses(from, to, box));
-
         if (blocking.length === 0) {
             return [];
         }
-
         /* The stubs are turns of their own here: the way around leaves the lane the ends share, so
            without them the first leg would cut across from the port to the corner. */
         const lane = sidestep(laneOf(from), blocking, vertical);
-
         return [from, at(lane, railOf(from)), at(lane, railOf(to)), to];
     }
 
     const rail = clearRail((railOf(from) + railOf(to)) / 2, from, to, blocked, vertical, window, influence);
-
     return [at(laneOf(from), rail), at(laneOf(to), rail)];
 }
 
@@ -544,16 +529,14 @@ function clearRail(middle: number, from: Point, to: Point, blocked: readonly Bou
     const clear = (rail: number): boolean => {
         const turn = vertical ? { x: from.x, y: rail } : { x: rail, y: from.y };
         const back = vertical ? { x: to.x, y: rail } : { x: rail, y: to.y };
-
         return !corridor.some((box) => crosses(from, turn, box) || crosses(turn, back, box) || crosses(back, to, box));
     };
     // The middle of the two ends, kept out of the piece either one keeps straight.
     const preferred = window.min > window.max ? middle : Math.min(Math.max(middle, window.min), window.max);
-
     if (clear(preferred)) {
         return preferred;
     }
-
+    // Two rails as far from the middle go to the lower one, so the order of the nodes never picks the route.
     const candidates = [
         ...corridor.flatMap((box) => (vertical ? [box.minY, box.maxY] : [box.minX, box.maxX])),
         ...[window.min, window.max].filter((edge) => Number.isFinite(edge))

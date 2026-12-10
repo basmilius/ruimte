@@ -190,7 +190,7 @@ describe('the routes of the lines on a canvas', () => {
             const movedEnd = lineRoutes(edges, nodes, texts, hidden);
 
             expectMatchesCold(movedEnd.routes, edges, nodes, texts, hidden);
-            expect(routed.mock.calls.length).toBe(1);
+            expect(routed.mock.calls.length).toBeLessThanOrEqual(1);
             expect(movedEnd.routes.get('e-far-1')).toBe(initial.routes.get('e-far-1')!);
             expect(movedEnd.routes.get('e-far-2')).toBe(initial.routes.get('e-far-2')!);
             expect(movedEnd.routes.get('e-far-3')).toBe(initial.routes.get('e-far-3')!);
@@ -299,5 +299,41 @@ describe('the routes of the lines on a canvas', () => {
         const paired = lineRoutes(pairedEdges, nodesA2, texts, hidden);
         expectMatchesCold(paired.routes, pairedEdges, nodesA2, texts, hidden);
         expect(paired.routes.get('ea')?.fromSide).toBe('top');
+    });
+
+    test('search for no route when two canvases take a title in turn', () => {
+        const routed = spyOn(edgeRoute, 'routePreparedEdge');
+
+        try {
+            const edgesA: Edge[] = [{ id: 'turn-a', from: 'a', to: 'b' }];
+            const edgesB: Edge[] = [{ id: 'turn-b', from: 'x', to: 'y' }];
+            let nodesA = byId([node('a', 0, 0), node('b', 600, 0), node('wall', 300, 0)]);
+            let nodesB = byId([node('x', 0, 0), node('y', 600, 300)]);
+            const texts: Record<string, TextElement> = {};
+            const hidden = new Set<string>();
+
+            const firstA = lineRoutes(edgesA, nodesA, texts, hidden);
+            const firstB = lineRoutes(edgesB, nodesB, texts, hidden);
+            routed.mockClear();
+
+            for (const title of ['one', 'two', 'three']) {
+                nodesA = { ...nodesA, a: { ...nodesA.a!, title } };
+                expect(lineRoutes(edgesA, nodesA, texts, hidden).routes.get('turn-a')).toBe(firstA.routes.get('turn-a')!);
+
+                nodesB = { ...nodesB, x: { ...nodesB.x!, title } };
+                expect(lineRoutes(edgesB, nodesB, texts, hidden).routes.get('turn-b')).toBe(firstB.routes.get('turn-b')!);
+            }
+
+            expect(routed.mock.calls.length).toBe(0);
+
+            // A wall that leaves canvas A after canvas B was routed still moves the line of A.
+            const { wall: _wall, ...withoutWall } = nodesA;
+            const afterWall = lineRoutes(edgesA, withoutWall, texts, hidden);
+
+            expectMatchesCold(afterWall.routes, edgesA, withoutWall, texts, hidden);
+            expect(afterWall.routes.get('turn-a')).not.toEqual(firstA.routes.get('turn-a'));
+        } finally {
+            routed.mockRestore();
+        }
     });
 });

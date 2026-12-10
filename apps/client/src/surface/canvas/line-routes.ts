@@ -20,30 +20,38 @@ interface Kept {
     ends: string;
     /* World box of obstacles that could change this route; null for a self-loop, which ignores obstacles. */
     influence: Bounds | null;
-    /* Obstacle snapshot id this route was last validated against. */
-    snapshotId: number;
+    /* The obstacles this route still holds against. */
+    field: Field;
+}
+
+/*
+ * The obstacles of one canvas as its lines were last routed. Only the lines of that canvas hold it,
+ * so two canvases side by side never measure against each other's nodes, and it goes with the lines
+ * of a canvas that is gone.
+ */
+interface Field {
+    /* Counts up, so the newest one is known among lines that were last routed at different moments. */
+    serial: number;
+    boxes: Map<string, Box>;
+}
+
+interface Box {
+    obstacle: Obstacle;
+    grown: GrownObstacle;
 }
 
 interface ObstacleDiff {
     obstacles: Obstacle[];
     grown: GrownObstacle[];
+    /* Where an obstacle stood before and stands now, for each one that was added, removed, moved or resized. */
     changed: readonly Rect[];
-    prevSnapshotId: number;
-    snapshotId: number;
+    field: Field;
 }
-
-const EMPTY_RECTS: readonly Rect[] = [];
 
 /* By the edge a line is drawn from, and gone with it. A canvas that takes a node's title or body in keeps every line as it was. */
 const kept = new WeakMap<Edge, Kept>();
 
-let prevNodes: Record<string, CanvasNode> | null = null;
-let prevHidden: Set<string> | null = null;
-let prevObstacles: Obstacle[] = [];
-let prevGrown: GrownObstacle[] = [];
-let prevObstacleMap = new Map<string, Obstacle>();
-let prevGrownMap = new Map<string, GrownObstacle>();
-let currentSnapshotId = 0;
+let fields = 0;
 
 function rectKey({ x, y, w, h }: Rect): string {
     return `${x},${y},${w},${h}`;
@@ -59,22 +67,11 @@ function intersectsAny(rects: readonly Rect[], bounds: Bounds): boolean {
     return false;
 }
 
-/* Diffs obstacle geometry against the previous call so untouched edges skip routing in O(1). */
-function syncObstacles(nodes: Record<string, CanvasNode>, hidden: Set<string>): ObstacleDiff {
-    if (nodes === prevNodes && hidden === prevHidden) {
-        return {
-            obstacles: prevObstacles,
-            grown: prevGrown,
-            changed: EMPTY_RECTS,
-            prevSnapshotId: currentSnapshotId,
-            snapshotId: currentSnapshotId
-        };
-    }
-
+/* What moved since `before`, so a line far from all of it keeps its route without a search. */
+function diffObstacles(nodes: Record<string, CanvasNode>, hidden: Set<string>, before: Field | null): ObstacleDiff {
     const obstacles: Obstacle[] = [];
     const grown: GrownObstacle[] = [];
-    const nextObstacleMap = new Map<string, Obstacle>();
-    const nextGrownMap = new Map<string, GrownObstacle>();
+    const boxes = new Map<string, Box>();
     const changed: Rect[] = [];
 
     for (const node of Object.values(nodes)) {
@@ -82,50 +79,37 @@ function syncObstacles(nodes: Record<string, CanvasNode>, hidden: Set<string>): 
             continue;
         }
 
-        const prev = prevObstacleMap.get(node.id);
+        const earlier = before?.boxes.get(node.id);
+        let box = earlier;
 
-        if (prev !== undefined && prev.x === node.x && prev.y === node.y && prev.w === node.w && prev.h === node.h) {
-            const prevBox = prevGrownMap.get(node.id)!;
-            obstacles.push(prev);
-            grown.push(prevBox);
-            nextObstacleMap.set(node.id, prev);
-            nextGrownMap.set(node.id, prevBox);
-        } else {
+        if (box === undefined || box.obstacle.x !== node.x || box.obstacle.y !== node.y || box.obstacle.w !== node.w || box.obstacle.h !== node.h) {
             const obstacle: Obstacle = { id: node.id, x: node.x, y: node.y, w: node.w, h: node.h };
-            const box = growObstacle(obstacle);
-            obstacles.push(obstacle);
-            grown.push(box);
-            nextObstacleMap.set(node.id, obstacle);
-            nextGrownMap.set(node.id, box);
+            box = { obstacle, grown: growObstacle(obstacle) };
 
-            if (prev !== undefined) {
-                changed.push(prev);
+            if (earlier !== undefined) {
+                changed.push(earlier.obstacle);
             }
 
             changed.push(obstacle);
         }
+
+        obstacles.push(box.obstacle);
+        grown.push(box.grown);
+        boxes.set(node.id, box);
     }
 
-    for (const [id, prev] of prevObstacleMap) {
-        if (!nextObstacleMap.has(id)) {
-            changed.push(prev);
+    if (before !== null) {
+        for (const [id, earlier] of before.boxes) {
+            if (!boxes.has(id)) {
+                changed.push(earlier.obstacle);
+            }
         }
     }
 
-    const prevSnapshotId = currentSnapshotId;
+    // The same field while nothing moved, so every line that holds it still does.
+    const field = before !== null && changed.length === 0 ? before : { serial: ++fields, boxes };
 
-    if (changed.length > 0) {
-        currentSnapshotId++;
-    }
-
-    prevNodes = nodes;
-    prevHidden = hidden;
-    prevObstacles = obstacles;
-    prevGrown = grown;
-    prevObstacleMap = nextObstacleMap;
-    prevGrownMap = nextGrownMap;
-
-    return { obstacles, grown, changed, prevSnapshotId, snapshotId: currentSnapshotId };
+    return { obstacles, grown, changed, field };
 }
 
 /* The same line as last time when nothing it says changed, so a row that draws it is handed what it had. */
@@ -142,11 +126,23 @@ function keptLine(line: EdgeLine, before: EdgeLine | undefined): EdgeLine {
 export const lineRoutes = memoByIdentity(
     (edges: Edge[], nodes: Record<string, CanvasNode>, texts: Record<string, TextElement>, hidden: Set<string>): LineRoutes => {
         const rectOf = (id: string): Rect | null => (hidden.has(id) ? null : nodes[id] ? nodes[id] : texts[id] ? textRect(texts[id]) : null);
-        const { obstacles, grown, changed, prevSnapshotId, snapshotId } = syncObstacles(nodes, hidden);
+        const freshLines = edgeLines(edges);
+        let previous: Field | null = null;
+
+        // A line with a hidden end is not routed and falls behind, so the newest field is the one to measure from.
+        for (const fresh of freshLines) {
+            const field = kept.get(fresh.edge)?.field;
+
+            if (field !== undefined && (previous === null || field.serial > previous.serial)) {
+                previous = field;
+            }
+        }
+
+        const { obstacles, grown, changed, field } = diffObstacles(nodes, hidden, previous);
         const lines: EdgeLine[] = [];
         const routes = new Map<string, EdgeRoute>();
 
-        for (const fresh of edgeLines(edges)) {
+        for (const fresh of freshLines) {
             const before = kept.get(fresh.edge);
             const line = keptLine(fresh, before?.line);
             lines.push(line);
@@ -165,12 +161,10 @@ export const lineRoutes = memoByIdentity(
             if (
                 before !== undefined &&
                 before.ends === ends &&
-                (self ||
-                    (before.snapshotId === prevSnapshotId &&
-                        (changed.length === 0 || (before.influence !== null && !intersectsAny(changed, before.influence)))))
+                (self || (before.field === previous && before.influence !== null && !intersectsAny(changed, before.influence)))
             ) {
                 before.line = line;
-                before.snapshotId = snapshotId;
+                before.field = field;
                 routes.set(line.edge.id, before.route);
                 continue;
             }
@@ -189,7 +183,7 @@ export const lineRoutes = memoByIdentity(
 
             const route = before !== undefined && sameRoute(before.route, foundRoute) ? before.route : foundRoute;
             routes.set(line.edge.id, route);
-            kept.set(line.edge, { line, route, ends, influence, snapshotId });
+            kept.set(line.edge, { line, route, ends, influence, field });
         }
 
         return { lines, obstacles, routes, rectOf };
