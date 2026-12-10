@@ -329,7 +329,9 @@ final class ChatSubagentsTests: XCTestCase {
     }
 
     /// Only a row without a tool use opens in place, so that is the one whose own steps follow the setting.
-    @MainActor func testAnOpenRowLeavesOutItsToolLinesWhileTheyAreHiddenAndKeepsItsTextAndImages() async {
+    @MainActor func testAnOpenRowLeavesOutItsToolLinesWhileTheyAreHiddenAndKeepsItsTextAndImages() async throws {
+        // Without UIKit's accessibility bridge the hosted row exposes no labels, whichever test ran before.
+        try NativePresentationProbe.enableAccessibility()
         let row = ChatItemState(agentValue("one", status: "done", extra: ["toolUseId": .string("")]).chatItem)
         let steps = [
             toolValue("read", parent: "", created: 1, input: .object(["file_path": .string("notes.md")])),
