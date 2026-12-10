@@ -12,6 +12,7 @@ import type { NanoGptService } from '../providers/nanogpt-service.ts';
 import { ProviderFeed } from '../providers/provider-feed.ts';
 import { RegistryAgents } from '../providers/registry-agents.ts';
 import { ProviderRegistry } from '../providers/registry.ts';
+import { refreshOnSignIn } from '../providers/sign-in-watch.ts';
 import { modelFeedKinds } from '../providers/table.ts';
 import type { DaemonSeams } from './seams.ts';
 
@@ -131,6 +132,7 @@ export async function wireProviders(
         providers.invalidate('anthropic-claude-api');
         void accounts.refresh();
     });
+    refreshOnSignIn(providers, () => void bestEffort('accounts.refresh', accounts.refresh()));
     return {
         nanogpt,
         claudeApi,

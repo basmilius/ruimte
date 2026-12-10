@@ -89,7 +89,8 @@ export function sessionDeps({ agents, providers, stores, projects }: AreaInput):
         manager: agents.sessions,
         beforeKill: (sessionId) => stores.lifecycle.emit('closed', sessionId),
         logins: {
-            commandOf: (kind) => providers.providers.get(kind).home?.loginCommand,
+            // A CLI's own login command, or the sign-in an agent from the registry named for itself once it ran.
+            commandOf: (kind) => providers.providers.get(kind).home?.loginCommand ?? providers.providers.get(kind).signInCommand?.(),
             nameOf: providers.nameOfCli
         },
         machineOf: (nodeId) => projects.store.machineOfNode(nodeId)
