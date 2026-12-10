@@ -40,11 +40,12 @@ final class PadRouter {
     /// A sub-agent of a chat opened as a view of its own, which lives on this iPad only, as on the desktop.
     private(set) var subagent: PadSubagent?
     var sidebar = NavigationSplitViewVisibility.automatic
-    /// Whether the sidebar stands on screen, which an iPad held upright decides by itself; the content offers to show
-    /// it while it does not. Counted, since a sidebar built again appears before the old one disappears.
-    var sidebarAppearances = 0
-    var sidebarOnScreen = true
-    var sidebarShown: Bool { sidebar != .detailOnly && sidebarAppearances > 0 && sidebarOnScreen }
+    /// Whether the content starts at the window's leading edge, so no sidebar stands beside it: hidden by a person, or
+    /// by an iPad held upright. Read from the content's own frame, which says it without doubt while the sidebar's own
+    /// appearances overlap as it is built again.
+    var contentAtEdge = false
+    /// Whether the sidebar stands beside the content; the content offers to show it while it does not.
+    var sidebarShown: Bool { sidebar != .detailOnly && !contentAtEdge }
     /// A project whose close a person asked for from its row's menu, until they confirm.
     var closingProject: UnifiedProjectRow?
     var palette = false

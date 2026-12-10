@@ -80,18 +80,12 @@ struct PadSidebar: View {
             .navigationDestination(isPresented: browsing) {
                 if let project = router.project {
                     WorkspacePage(navigation: project, navigator: router).id(project.id)
+                        // Pushed in the sidebar, it would bring the system's toggle back for the length of the pop.
+                        .toolbar(removing: .sidebarToggle)
                 }
             }
         }
         .containerBackground(MobileStyle.surface, for: .navigation)
-        .onGeometryChange(for: Bool.self) { proxy in
-            let frame = proxy.frame(in: .global)
-            return frame.width > 1 && frame.maxX > frame.width / 2
-        } action: { onScreen in
-            router.sidebarOnScreen = onScreen
-        }
-        .onAppear { router.sidebarAppearances += 1 }
-        .onDisappear { router.sidebarAppearances -= 1 }
     }
 
     private func row<Trailing: View>(
