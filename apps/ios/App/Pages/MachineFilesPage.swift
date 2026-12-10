@@ -769,6 +769,7 @@ extension FsReadResult {
         case .text(let read): read.size
         case .binary(let read): read.size
         case .tooLarge(let read): read.size
+        case .unchanged(let read): read.size
         }
     }
 
@@ -777,6 +778,7 @@ extension FsReadResult {
         case .text(let read): read.mtime
         case .binary(let read): read.mtime
         case .tooLarge(let read): read.mtime
+        case .unchanged(let read): read.mtime
         }
     }
 }

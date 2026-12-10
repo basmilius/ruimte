@@ -85,7 +85,6 @@ class FakeTransport implements Transport {
     layout: ProjectLocal['layout'] = undefined;
     /* Set to keep a save on the wire, so a test can let something else reach the daemon first. */
     holdSave: Promise<void> | null = null;
-    holdList: Promise<void> | null = null;
     saveError: TransportError | null = null;
     holdSaves(): () => void {
         let resolve!: () => void;
@@ -105,7 +104,7 @@ class FakeTransport implements Transport {
         this.calls.push({ type, payload });
         switch (type) {
             case 'project.list':
-                return (this.holdList ?? Promise.resolve()).then(() => ({ projects: this.projects }) as RequestMap[T]['result']);
+                return Promise.resolve({ projects: this.projects } as RequestMap[T]['result']);
             case 'project.open': {
                 const wanted = (payload as { projectId?: string }).projectId;
                 const target = this.projects.find((project) => project.projectId === wanted) ?? summary((payload as { name?: string }).name ?? 'new');
@@ -190,7 +189,10 @@ function makeSink() {
             state.projects = projects;
         },
         patchProject: (summary) => {
-            state.projects = state.projects.map((project) => (project.projectId === summary.projectId ? summary : project));
+            const known = state.projects.some((project) => project.projectId === summary.projectId);
+            state.projects = known
+                ? state.projects.map((project) => (project.projectId === summary.projectId ? summary : project))
+                : [...state.projects, summary];
         },
         setCurrent: (current, rev) => {
             state.current = current;
@@ -324,29 +326,17 @@ function setup(
 }
 
 describe('ProjectClient', () => {
-    test('an opened project becomes usable while its refreshed list is still loading', async () => {
+    test('opening a project updates its list entry from the open reply without asking for project.list', async () => {
         const { transport, state, client, dispose } = setup({ open: null });
-        let release!: () => void;
-        transport.holdList = new Promise<void>((resolve) => {
-            release = resolve;
-        });
-        let opened = false;
-        const opening = client.openProject(transport.projects[0]!.projectId).then(() => {
-            opened = true;
-        });
         try {
-            await tick();
+            await client.openProject(transport.projects[0]!.projectId);
             expect(state.current?.projectId).toBe(transport.projects[0]!.projectId);
             expect(state.switching).toBe(false);
-            expect(opened).toBe(true);
-            expect(transport.of('project.list')).toHaveLength(1);
+            expect(transport.of('project.list')).toHaveLength(0);
+            expect(state.projects).toEqual([transport.projects[0]!]);
         } finally {
-            release();
-            await opening;
-            await tick();
             dispose();
         }
-        expect(state.projects).toEqual(transport.projects);
     });
 
     test('closing every view persists the empty screen across reopening the project', async () => {
@@ -970,6 +960,7 @@ describe('the link to the machine', () => {
 
         // Asked again, since a restarted daemon holds nothing open, but nothing on screen was loaded again.
         expect(transport.of('project.open')).toHaveLength(2);
+        expect(transport.of('project.list')).toHaveLength(0);
         expect(stores.canvases.peek('main')).toBe(editor);
         expect(stores.document.getState().layout).toBe(layout);
         expect(switched).toBe(false);

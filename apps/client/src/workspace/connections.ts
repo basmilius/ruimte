@@ -6,7 +6,7 @@ import { BrowserClient } from '@/clients/browser/browser-client';
 import { DeviceClient } from '@/clients/devices/device-client';
 import { DiagramClient } from '@/clients/diagram/diagram-client';
 import { DrawingClient } from '@/clients/drawing/drawing-client';
-import { foldList } from '@/clients/project/list';
+import { foldList, foldSummary } from '@/clients/project/list';
 import { panelsPort } from '@/clients/project/panels-port';
 import { linkToPeer, takeLinkFailure } from '@/clients/project/peer-linker';
 import { PeerRenewal } from '@/clients/project/peer-renewal';
@@ -19,7 +19,6 @@ import { chatSinkFor } from '@/state/chats';
 import { activeEndpoint, endpointById, endpointIdOfMachine, useEndpoints, type Endpoint } from '@/state/endpoints';
 import { isOfEndpoint } from '@/state/keys';
 import { isRealMachine } from '@/state/local-machine';
-import { useProjectList } from '@/state/project-list';
 import { sessionSinkFor, useSessions } from '@/state/sessions';
 import { nodesOfView, subscribeViewNodes } from '@/state/view-nodes';
 import { defaultWorkspaceStores } from '@/state/workspace';
@@ -87,7 +86,7 @@ function projectSink(endpointId: () => string): ProjectSink {
     const actions = stores.project.getState();
     return {
         setProjects: (projects) => foldList(endpointId(), projects),
-        patchProject: (summary) => useProjectList.getState().patchProject(endpointId(), summary),
+        patchProject: (summary) => foldSummary(endpointId(), summary),
         setCurrent: (current, rev) => actions.setCurrent(current, rev, endpointId()),
         setRev: actions.setRev,
         setChosenIcon: actions.setChosenIcon,

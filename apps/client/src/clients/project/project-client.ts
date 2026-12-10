@@ -522,8 +522,8 @@ export class ProjectClient {
             }
             this.remember(result.summary.projectId);
             this.finishDeletions(result.summary.projectId, result.document);
-            // The project is open whatever the list says; a list that did not come is asked again when the link opens.
-            void fireAndForget('refreshList', this.refreshList());
+            // The open reply carries the fresh summary, and the full list already loads when the link opens.
+            this.sink.patchProject(result.summary);
         } finally {
             this.sink.setSwitching(false);
         }
@@ -887,7 +887,7 @@ export class ProjectClient {
             await this.flush();
             this.saveLocal();
             await this.afterResume();
-            await this.refreshList();
+            this.sink.patchProject(result.summary);
         } catch (e) {
             if (!isConnectionError(e)) {
                 this.sink.setError(messageOf(e, i18next.t('project:error.reopenFailed')));

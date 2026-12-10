@@ -6,7 +6,7 @@ import {
     isPdfMime,
     isVideoMime,
     type FsReadBinary,
-    type FsReadResult,
+    type FsReadContent,
     type FsReadText
 } from '@ruimte/contracts';
 import { ArchivePreview } from '@/files/ArchivePreview';
@@ -28,7 +28,7 @@ interface FileRendererProps {
     /* Absolute on the daemon's machine. */
     path: string;
     name: string;
-    read: FsReadResult;
+    read: FsReadContent;
 }
 
 type TextProps = { path: string; name: string; read: FsReadText };

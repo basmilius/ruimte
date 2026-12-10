@@ -65,12 +65,10 @@ export async function openFakeWorkspace(
         dropMachine(endpointId);
         disconnect();
         useEndpoints.getState().setActive(LOCAL_ENDPOINT_ID);
+        useProjectList.getState().forgetProjects(endpointId);
+        forgetCachedList(endpointId);
         if (endpointId === ENDPOINT.id) {
             useEndpoints.getState().remove(ENDPOINT.id);
-        } else {
-            // The row of this machine stays for the next test, so what it listed goes instead.
-            useProjectList.getState().setProjects(endpointId, []);
-            forgetCachedList(endpointId);
         }
     });
     await enterWorkspace(endpointId, { projectId: FAKE_PROJECT.projectId });

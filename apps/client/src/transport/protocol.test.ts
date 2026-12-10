@@ -43,6 +43,38 @@ describe('protocolGate', () => {
         expect(log).toEqual(['{"id":"protocol","type":"endpoint.info","payload":{"client":"station","clientOs":"ios","clientDevice":"phone"}}']);
     });
 
+    test('passes the parsed EndpointInfo to open when the machine returns a full answer', () => {
+        const opened: Array<{ features: readonly string[]; info: unknown }> = [];
+        const gate = protocolGate(
+            {
+                send: () => undefined,
+                open: (features, info) => opened.push({ features, info }),
+                message: () => undefined,
+                refuse: () => undefined
+            },
+            2,
+            {}
+        );
+        gate.received(
+            answer({
+                protocol: 2,
+                id: 'daemon-1',
+                label: 'Studio',
+                platform: 'darwin',
+                version: '1.0.0',
+                reachability: 'loopback',
+                authenticated: false,
+                features: ['endpoint.info', 'chat.list']
+            })
+        );
+        expect(opened).toEqual([
+            {
+                features: ['endpoint.info', 'chat.list'],
+                info: expect.objectContaining({ id: 'daemon-1', label: 'Studio', platform: 'darwin', version: '1.0.0' })
+            }
+        ]);
+    });
+
     test('refuses a machine on this version that names no features as older', () => {
         const { gate, log } = gateWith();
         gate.received(answer({ protocol: 2 }));

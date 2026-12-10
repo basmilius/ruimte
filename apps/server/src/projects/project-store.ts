@@ -662,7 +662,10 @@ export class ProjectStore {
         };
         entry = opened;
         await this.registry.update((entries) => [...entries.filter((candidate) => candidate.projectId !== opened.projectId), opened]);
-        // Every other client lists it too: a project new to this machine, or one moving to the top.
+        // Opening a project is the moment to look at the folder again, whatever the cache holds.
+        this.summaries.invalidate(entry.folder);
+        // Every other client lists it too: a project new to this machine, or one moving to the top. Told here,
+        // so a step below that fails leaves no client with a list the registry has moved on from.
         this.publish(entry);
 
         if (found.closedAt != null) {
@@ -690,8 +693,6 @@ export class ProjectStore {
         this.open.set(entry.projectId, state);
         this.startWatching(state, path);
 
-        // Opening a project is the moment to look at the folder again, whatever the cache holds.
-        this.summaries.invalidate(entry.folder);
         return {
             summary: await this.summaries.summarize(entry),
             document: this.onTheWire(entry.projectId, daemonSide),

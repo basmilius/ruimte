@@ -1,21 +1,23 @@
-import type { FsReadResult, FsReadText } from '@ruimte/contracts';
+import type { FsReadContent, FsReadText } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { useEffect, useRef, useState } from 'react';
 import { folderWatches } from '@/controllers/fs-watch';
 import { dirnameOf } from '@/paths/file-path';
 import { pathAffected } from '@/state/changed-paths';
 import { useEndpointId } from '@/state/current-endpoint';
+import { readFileContent } from '@/transport/file-content';
 import { TransportError } from '@/transport/index';
 import { readLargeText } from '@/transport/large-text';
 import { useTransport } from '@/workspace/context';
 
-type FileRead = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; read: FsReadResult };
+type FileRead = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; read: FsReadContent };
 
 /*
  * One file's contents for as long as anything draws it. A change the daemon reports under the
  * file's own folder re-reads it in place: the state stays `ready` while the new read is on its way,
  * so nothing unmounts and the scroll position lives through a save. Text past `fs.read`'s cap is
- * fetched as bytes behind it.
+ * fetched as bytes behind it. A re-read names the version it holds, so a file that did not change
+ * is not sent again.
  */
 export function useFileRead(path: string): { state: FileRead; retry(): void } {
     const [state, setState] = useState<FileRead>({ status: 'loading' });
@@ -23,6 +25,7 @@ export function useFileRead(path: string): { state: FileRead; retry(): void } {
     const transport = useTransport();
     const endpointId = useEndpointId();
     const folder = dirnameOf(path);
+    const cached = useRef<{ endpointId: string; path: string; read: FsReadContent } | null>(null);
     const large = useRef<{ path: string; read: FsReadText } | null>(null);
     const watched = useRef<{ ready: Promise<void> } | null>(null);
 
@@ -41,7 +44,19 @@ export function useFileRead(path: string): { state: FileRead; retry(): void } {
 
     useEffect(() => {
         let cancelled = false;
-        const readWhenReady = async (): Promise<FsReadResult | undefined> => {
+        const known = cached.current?.endpointId === endpointId && cached.current.path === path ? cached.current.read : null;
+
+        const ask = async (): Promise<FsReadContent> => {
+            if (known?.version === undefined) {
+                return readFileContent(transport, path);
+            }
+
+            const read = await transport.request('fs.read', { path, knownVersion: known.version });
+
+            return read.kind === 'unchanged' ? known : read;
+        };
+
+        const readWhenReady = async (): Promise<FsReadContent | undefined> => {
             while (!cancelled) {
                 const watch = watched.current;
                 if (watch === null) {
@@ -54,7 +69,7 @@ export function useFileRead(path: string): { state: FileRead; retry(): void } {
                 }
                 // Closing an ancestor or reconnecting can replace the barrier while this read waits.
                 if (watched.current === watch && watch.ready === ready) {
-                    const read = await transport.request('fs.read', { path });
+                    const read = await ask();
                     if (!cancelled && watched.current === watch && watch.ready === ready) {
                         return read;
                     }
@@ -63,7 +78,7 @@ export function useFileRead(path: string): { state: FileRead; retry(): void } {
             return undefined;
         };
         void readWhenReady()
-            .then(async (read) => {
+            .then(async (read): Promise<FsReadContent | undefined> => {
                 if (cancelled || read === undefined) {
                     return undefined;
                 }
@@ -78,11 +93,15 @@ export function useFileRead(path: string): { state: FileRead; retry(): void } {
             })
             .then((read) => {
                 if (!cancelled && read !== undefined) {
-                    setState({ status: 'ready', read });
+                    cached.current = { endpointId, path, read };
+                    setState((current) => (current.status === 'ready' && current.read === read ? current : { status: 'ready', read }));
                 }
             })
             .catch((error: unknown) => {
                 if (!cancelled) {
+                    if (cached.current?.endpointId === endpointId && cached.current.path === path) {
+                        cached.current = null;
+                    }
                     setState({ status: 'error', message: error instanceof TransportError ? error.message : i18next.t('panels:file.readFailed') });
                 }
             });
@@ -100,6 +119,7 @@ export function useFileRead(path: string): { state: FileRead; retry(): void } {
     }, [transport, path]);
 
     const retry = () => {
+        cached.current = null;
         setState({ status: 'loading' });
         setAttempt((count) => count + 1);
     };

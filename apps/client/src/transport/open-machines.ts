@@ -8,12 +8,14 @@ export interface OpenMachineSource {
     onChanged(endpointId: string, handler: () => void): (() => void) | null;
 }
 
+export type OpenMachineReason = 'open' | 'changed';
+
 /*
  * Calls `load` for every machine whose link opens, and again whenever that machine says it changed.
  * Every open machine rather than the active one, since what a machine says about itself feeds lists of
  * every machine (its icon, its broker, the key its account record is compared on).
  */
-export function watchOpenMachines(source: OpenMachineSource, load: (endpointId: string) => void): () => void {
+export function watchOpenMachines(source: OpenMachineSource, load: (endpointId: string, reason: OpenMachineReason) => void): () => void {
     const open = new Set<string>();
     const changed = new Map<string, () => void>();
 
@@ -32,7 +34,7 @@ export function watchOpenMachines(source: OpenMachineSource, load: (endpointId: 
         }
         for (const endpointId of ids) {
             if (!changed.has(endpointId)) {
-                const off = source.onChanged(endpointId, () => load(endpointId));
+                const off = source.onChanged(endpointId, () => load(endpointId, 'changed'));
                 if (off) {
                     changed.set(endpointId, off);
                 }
@@ -41,7 +43,7 @@ export function watchOpenMachines(source: OpenMachineSource, load: (endpointId: 
                 open.delete(endpointId);
             } else if (!open.has(endpointId)) {
                 open.add(endpointId);
-                load(endpointId);
+                load(endpointId, 'open');
             }
         }
     };

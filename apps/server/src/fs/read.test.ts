@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { symlink, writeFile } from 'node:fs/promises';
+import { rename, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { FS_READ_MAX_TEXT_BYTES } from '@ruimte/contracts';
 import { looksLikeSvg, sniffMime } from '../disk/sniff.ts';
@@ -274,5 +274,46 @@ describe('fs.read', () => {
         await expect(readFile(join(root, 'nothing.txt'))).rejects.toThrow(ReadError);
         await expect(readFile('relative.txt')).rejects.toThrow(ReadError);
         await expect(readFile(`${join(root, 'real.txt')}\0.png`)).rejects.toThrow(ReadError);
+    });
+
+    test('answers unchanged to the version the file still has, and reads again for any other', async () => {
+        const path = await write('cached.ts', 'export const n = 1;\n');
+        const onDisk = await stat(path);
+        const now = onDisk.ctimeMs + 60_000;
+        const first = await readFile(path, { now });
+
+        expect(first.kind).toBe('text');
+        expect(first.version).toBeString();
+        expect(await readFile(path, { known: first.version, now })).toEqual({ kind: 'unchanged', mtime: Math.round(onDisk.mtimeMs), size: onDisk.size });
+        expect(await readFile(path, { known: `${first.version}0`, now })).toEqual(first);
+        expect(await readFile(path)).not.toHaveProperty('version');
+        await expect(readFile(join(root, 'missing.ts'), { known: first.version, now })).rejects.toThrow(ReadError);
+    });
+
+    test('names no version for a file changed moments ago, whose next change could carry the same times', async () => {
+        const path = await write('fresh.ts', 'export const n = 1;\n');
+        const written = (await stat(path)).ctimeMs;
+
+        expect(await readFile(path, { now: written + 1999 })).not.toHaveProperty('version');
+        expect(await readFile(path, { now: written - 5000 })).not.toHaveProperty('version');
+        expect(await readFile(path, { now: written + 2000 })).toHaveProperty('version');
+    });
+
+    test('reads again a file swapped for one of the same size and modified time', async () => {
+        const modified = new Date(1_700_000_000_000);
+        const path = await write('kept.ts', 'export const n = 1;\n');
+        await utimes(path, modified, modified);
+        const now = (await stat(path)).ctimeMs + 60_000;
+        const first = await readFile(path, { now });
+        await rename(path, join(root, 'aside.ts'));
+        await write('kept.ts', 'export const n = 2;\n');
+        await utimes(path, modified, modified);
+
+        expect(await readFile(path, { known: first.version, now })).toMatchObject({
+            kind: 'text',
+            text: 'export const n = 2;\n',
+            mtime: first.mtime,
+            size: first.size
+        });
     });
 });

@@ -47652,6 +47652,10 @@
       "within": {
         "type": "string",
         "minLength": 1
+      },
+      "knownVersion": {
+        "type": "string",
+        "minLength": 1
       }
     },
     "required": [
@@ -47683,6 +47687,10 @@
           },
           "language": {
             "type": "string"
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -47708,6 +47716,10 @@
           },
           "mtime": {
             "type": "number"
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -47729,11 +47741,35 @@
           },
           "mtime": {
             "type": "number"
+          },
+          "version": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
           "kind",
           "size"
+        ]
+      },
+      {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "const": "unchanged"
+          },
+          "size": {
+            "type": "number"
+          },
+          "mtime": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "size",
+          "mtime"
         ]
       }
     ]

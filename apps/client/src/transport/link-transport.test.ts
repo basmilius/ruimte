@@ -234,6 +234,33 @@ describe('LinkTransport', () => {
         transport.dispose();
     });
 
+    test('keeps the parsed EndpointInfo from the protocol check while open and clears it on close', async () => {
+        const { transport, links } = setup();
+        await tick();
+        links[0]!.events.open();
+        links[0]!.events.message(
+            JSON.stringify({
+                id: 'protocol',
+                ok: true,
+                result: {
+                    protocol: PROTOCOL_VERSION,
+                    id: 'daemon-1',
+                    label: 'Studio',
+                    platform: 'darwin',
+                    version: '1.0.0',
+                    reachability: 'loopback',
+                    authenticated: false,
+                    features: ['endpoint.info']
+                }
+            })
+        );
+        expect(transport.connection.endpointInfo).toMatchObject({ id: 'daemon-1', label: 'Studio' });
+
+        links[0]!.events.close(null);
+        expect(transport.connection.endpointInfo).toBeUndefined();
+        transport.dispose();
+    });
+
     test('a machine that names no features is refused as older, on whatever link it comes over', async () => {
         const { transport, links } = setup();
         await tick();
