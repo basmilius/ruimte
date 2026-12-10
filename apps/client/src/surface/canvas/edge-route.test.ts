@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { NODE_GAP, portPoint, routeDraft, routeEdge, selfRoute, type Obstacle } from './edge-route';
+import { growObstacle, NODE_GAP, portPoint, routeDraft, routeEdge, routePreparedEdge, selfRoute, type Obstacle } from './edge-route';
 
 const box = { x: 0, y: 0, w: 100, h: 100 };
 function at(x: number, y: number): Obstacle {
@@ -240,5 +240,35 @@ describe('a line held to a height on its sides', () => {
         });
         expect(route.from).toEqual({ x: 100 + NODE_GAP, y: 20 });
         expect(route.to).toEqual({ x: 300 - NODE_GAP, y: 68 });
+    });
+});
+
+describe('pre-grown obstacles and rail determinism', () => {
+    test('routePreparedEdge matches routeEdge while skipping endpoint ids and reporting an influence box', () => {
+        const a: Obstacle = { id: 'a', x: 0, y: 0, w: 100, h: 100 };
+        const b: Obstacle = { id: 'b', x: 600, y: 0, w: 100, h: 100 };
+        const between = at(300, 0);
+        const above: Obstacle = { id: 'above', x: 200, y: -100, w: 300, h: 100 };
+        const grown = [a, b, between, above].map(growObstacle);
+
+        const prepared = routePreparedEdge(a, b, grown, a.id, b.id);
+        const cold = routeEdge(a, b, [between, above]);
+
+        expect(prepared.route).toEqual(cold);
+        expect(prepared.influence.minX).toBeLessThan(a.x);
+        expect(prepared.influence.maxX).toBeGreaterThan(b.x + b.w);
+        expect(prepared.influence.minY).toBeLessThan(above.y);
+    });
+
+    test('a far-away obstacle outside the corridor never flips an equidistant rail tie', () => {
+        const target = { x: 400, y: 200, w: 100, h: 100 };
+        // Centered at x = 250 (the preferred rail), so minX = 200 and maxX = 300 are equidistant.
+        const blocker: Obstacle = { id: 'blocker', x: 212, y: 100, w: 76, h: 100 };
+        const far: Obstacle = { id: 'far', x: 312, y: 5000, w: 100, h: 100 };
+
+        const withoutFar = routeEdge(box, target, [blocker]);
+        const withFarFirst = routeEdge(box, target, [far, blocker]);
+
+        expect(withFarFirst).toEqual(withoutFar);
     });
 });
