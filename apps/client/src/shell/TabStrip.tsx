@@ -80,6 +80,8 @@ function TabShell({ id, label, hint, glyph, detail, unsavedLabel, pinned = false
                     <DocumentTab
                         item={{ id, label, hint, icon: glyph, detail, attention, unsaved: unsavedLabel, pinned }}
                         data-tab-id={id}
+                        // Lit while a selection dragged off a canvas would land on this tab (`surface/node-drag.ts`).
+                        className="data-[node-drop]:bg-accent/10 data-[node-drop]:text-text"
                         onClose={onClose}
                         closeShortcut={closeKey}
                         onDoubleClick={onDoubleClick}

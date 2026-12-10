@@ -30,6 +30,7 @@ import { askViewSettings, revealNode, showView } from '@/project/views';
 import type { AgentWork } from '@/state/agent-work';
 import { useCanvas } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
+import { useProject } from '@/state/project';
 import { useServers } from '@/state/server';
 import { CellViewContext } from '@/state/workspace-stores';
 import { NODE_KIND_ICONS } from '@/surface/canvas/node-icons';
@@ -53,6 +54,8 @@ const ROW_PLAIN = 'text-text-muted hover:bg-surface-hover hover:text-text';
 /* A row with `selected` gets its background from `ListRow`, so only the text is left to set. */
 const ROW_IDLE = 'text-text-muted hover:text-text';
 const SEPARATOR = 'focus-ring flex w-full cursor-default';
+/* A row a selection dragged off a canvas would land on (`surface/node-drag.ts`). */
+const NODE_DROP_LOOK = 'data-[node-drop]:bg-accent/10 data-[node-drop]:text-text';
 
 /* Where every project has a heading, its rows sit one step in under it, as a node sits under its view. */
 const ProjectRowsInset = createContext(false);
@@ -444,6 +447,9 @@ export function ViewRow({ row, tabbable, onToggle, onDrag }: ViewRowProps) {
     const endpointId = useEndpointId();
     const title = useBrowserDisplayTitle(view.id, view.name, view.titleSource);
     const unsaved = useUnsavedStoredPath(view.kind === 'file' ? view.path : null, row.target);
+    const ofThisProject = useProject(
+        (state) => row.target === undefined || (row.target.endpointId === state.currentEndpointId && row.target.projectId === state.current?.projectId)
+    );
     const { active } = row;
     const [renaming, setRenaming] = useState(false);
     // An open canvas lists its nodes under it, each with its own; a folded one speaks for them.
@@ -477,11 +483,13 @@ export function ViewRow({ row, tabbable, onToggle, onDrag }: ViewRowProps) {
                 draggable
                 data-sidebar-row={row.rowId}
                 data-view-index={row.index}
+                // Names its view for a selection dragged off a canvas (`surface/node-drag.ts`); a row of another project names none.
+                data-view-id={ofThisProject ? view.id : undefined}
                 aria-expanded={row.expandable ? row.expanded : undefined}
                 tabIndex={tabbable ? 0 : -1}
                 // Standing in a cell beside the focused one, the name is at full strength without the background,
                 // so it reads as open without claiming to be the row the keyboard is on.
-                className={clsx(ROW, inset, 'group', active && 'font-medium', active || row.beside ? 'text-text' : ROW_IDLE)}
+                className={clsx(ROW, inset, 'group', NODE_DROP_LOOK, active && 'font-medium', active || row.beside ? 'text-text' : ROW_IDLE)}
                 onClick={(event) => (row.target ? void openSidebarTarget(row.target) : showView(view.id, { newTab: wantsNewTab(event, isApplePlatform()) }))}
                 onDoubleClick={() => setRenaming(true)}
                 onDragStart={(event) => onDrag(view.id, event.dataTransfer)}

@@ -31,6 +31,7 @@ import { GapHandles } from '@/canvas/GapHandles';
 import { registerGestureCancellation } from '@/canvas/gesture-cancel';
 import { GroupHover } from '@/canvas/GroupHover';
 import { Minimap } from '@/canvas/Minimap';
+import { carrySelection } from '@/canvas/move-drop';
 import { NodeFrame } from '@/canvas/NodeFrame';
 import { notePointer } from '@/canvas/pointer';
 import { PortHints } from '@/canvas/PortHints';
@@ -61,7 +62,8 @@ import { gridTakesPath } from '@/surface/view-drag';
 type Gesture =
     | { kind: 'pan'; last: Point }
     | ({ kind: 'box' } & BoxSelection)
-    | { kind: 'move'; start: Point; applied: Point; moved: boolean }
+    /* `future` is the redo history as the first move found it, which that move emptied and a drag that leaves the canvas puts back. */
+    | { kind: 'move'; start: Point; applied: Point; moved: boolean; future: CanvasState['future'] }
     | { kind: 'gap'; gap: EditableGap; start: Point; moved: boolean }
     | { kind: 'text-resize'; textId: string; start: Point; x: number; width: number; side: 'left' | 'right'; moved: boolean }
     | { kind: 'link'; from: string; fromSide?: NodeSide }
@@ -475,7 +477,27 @@ export function Canvas() {
     };
 
     const startMove = (point: Point, e: ReactPointerEvent): void => {
-        startGesture({ kind: 'move', start: point, applied: { x: 0, y: 0 }, moved: false }, e);
+        startGesture({ kind: 'move', start: point, applied: { x: 0, y: 0 }, moved: false, future: [] }, e);
+    };
+
+    /*
+     * The pointer left the canvas with a move under way, so from here the drag is about another canvas
+     * and `surface/node-drag.ts` owns it. The selection goes back where the drag started and the step the
+     * move made is dropped, as if the move never began; a release back over this canvas is a move again.
+     */
+    const carryOff = (g: Extract<Gesture, { kind: 'move' }>, e: ReactPointerEvent): void => {
+        const s = canvasStore.getState();
+        const before = s.past.at(-1);
+        gestureRef.current = null;
+        setActiveGesture(null);
+        setGuides([]);
+        setGaps([]);
+        releaseCapture(captureRef);
+        s.setGesturing(false);
+        if (before !== undefined) {
+            canvasStore.setState({ nodes: before.nodes, texts: before.texts, lines: before.lines ?? {}, past: s.past.slice(0, -1), future: g.future });
+        }
+        carrySelection(canvasStore, toWorld(s.camera, g.start), { pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY });
     };
 
     const onPointerDownCapture = (e: ReactPointerEvent): void => {
@@ -725,6 +747,12 @@ export function Canvas() {
                 if (s.locks.move) {
                     break;
                 }
+                // The pointer is captured once the move began, so the canvas still hears it past its own edge.
+                const root = rootRef.current!;
+                if (g.moved && (point.x < 0 || point.y < 0 || point.x > root.clientWidth || point.y > root.clientHeight)) {
+                    carryOff(g, e);
+                    break;
+                }
                 /* Snap the total offset, not each delta: positions stay on the grid throughout the drag. */
                 const wanted = {
                     x: snapToGrid((point.x - g.start.x) / s.camera.zoom),
@@ -736,6 +764,7 @@ export function Canvas() {
                     const first = !g.moved;
                     if (first) {
                         g.moved = true;
+                        g.future = s.future;
                         setActiveGesture('move');
                         capturePointer(e.target, e.pointerId);
                     }

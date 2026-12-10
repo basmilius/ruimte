@@ -228,6 +228,10 @@
     "rail": {
         "label": "Gereedschappen"
     },
+    "nodeDrag": {
+        "items_one": "{{count}} item",
+        "items_other": "{{count}} items"
+    },
     "viewWindows": {
         "toNewWindow": "Naar nieuw venster verplaatsen",
         "openInNewWindow": "Openen in nieuw venster",
