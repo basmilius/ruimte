@@ -319,9 +319,19 @@ struct ChatVisualFrame: UIViewRepresentable {
             let first = measured == nil
             let size = CGSize(width: width, height: height)
             let frame = CGSize(width: frameWidth, height: frameHeight)
+            // A pinch makes the page report again; the same board in the same frame keeps where it stands.
+            if let measured, measured.board == size, measured.frame == frame { return }
             measured = (size, frame)
             markShown()
             followPinch(view.scrollView)
+            // A pinch that began before the web view had its pinch to follow still moved the board.
+            let scrollView = view.scrollView
+            if scrollView.isZooming || scrollView.isDragging
+                || scrollView.zoomScale > scrollView.minimumZoomScale + 0.001
+            {
+                board.touched = true
+                tracking = true
+            }
             guard board.touched, let kept = board.world else {
                 place(DesignBoard.fit(board: size, frame: frame), in: view)
                 return
