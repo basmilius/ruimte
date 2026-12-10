@@ -28,14 +28,6 @@ struct PadDetailColumn: View {
             NavigationStack {
                 PadNowPage(
                     runtime: runtime, now: now, scheduled: scheduled, open: open, openProject: openProject,
-                    openRoutine: { route in
-                        router.detail = .scheduled
-                        scheduledPath = [route]
-                    },
-                    openRoutines: {
-                        router.detail = .scheduled
-                        scheduledPath = []
-                    },
                     addMachine: addMachine
                 )
                 .modifier(MobilePageSurface())
@@ -72,7 +64,7 @@ struct PadDetailColumn: View {
                 }
             }
         case .machines:
-            PadMachinesPage(runtime: runtime, addMachine: addMachine, selectedID: $router.machineID)
+            PadMachinesPage(runtime: runtime, router: router, addMachine: addMachine)
         case .recentlyClosed:
             NavigationStack {
                 RecentProjectsPage(runtime: runtime, projects: projects)
@@ -91,6 +83,9 @@ struct PadDetailColumn: View {
     /// project folder is open, each lit while it stands in the inspector. New chat and Search are the sidebar's; the
     /// project's launches and Output are in its menu.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        if !router.sidebarShown {
+            ToolbarItem(placement: .topBarLeading) { SidebarToggle(router: router) }
+        }
         if router.detail != .now {
             NeedsYouToolbarItem(nodeID: router.shownID)
         }

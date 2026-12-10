@@ -65,7 +65,8 @@ struct MachinesPage: View {
                 client: target.session.rpc, machineName: target.session.machine.name, account: target.account)
         }
         .navigationTitle("Machines")
-        .navigationBarTitleDisplayMode(MobileDevice.isPad ? .inline : .automatic)
+        // On an iPad the list and the machine share one bar, so the title stands at its start, over the list it names.
+        .toolbarTitleDisplayMode(MobileDevice.isPad ? .inlineLarge : .automatic)
         .onAppear { AppUsage.screen(.screenMachines) }
     }
 
@@ -351,20 +352,25 @@ struct MachineRoutePage: View {
 /// project's.
 struct PadMachinesPage: View {
     let runtime: AppRuntime
+    @Bindable var router: PadRouter
     let addMachine: () -> Void
-    @Binding var selectedID: String?
 
     var body: some View {
         HStack(spacing: 0) {
             NavigationStack {
-                MachinesPage(runtime: runtime, addMachine: addMachine, open: { selectedID = $0 }, selectedID: shownID)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button(action: addMachine) {
-                                Image(lucide: "plus").accessibilityLabel("Add machine")
-                            }
+                MachinesPage(
+                    runtime: runtime, addMachine: addMachine, open: { router.machineID = $0 }, selectedID: shownID
+                )
+                .toolbar {
+                    if !router.sidebarShown {
+                        ToolbarItem(placement: .topBarLeading) { SidebarToggle(router: router) }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(action: addMachine) {
+                            Image(lucide: "plus").accessibilityLabel("Add machine")
                         }
                     }
+                }
             }
             .frame(width: 340)
             MobileStyle.border.frame(width: 1).ignoresSafeArea()
@@ -382,7 +388,7 @@ struct PadMachinesPage: View {
     }
 
     private var shownID: String? {
-        if let selectedID, runtime.machines.contains(where: { $0.id == selectedID }) { return selectedID }
+        if let selected = router.machineID, runtime.machines.contains(where: { $0.id == selected }) { return selected }
         return runtime.machines.first?.id
     }
 }

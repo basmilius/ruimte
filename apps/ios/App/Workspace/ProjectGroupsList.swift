@@ -12,6 +12,8 @@ struct ProjectGroupsList: View {
     var board: NowBoard?
     var shown: SidebarShownView?
     @Environment(\.openMobileWorkspace) private var openWorkspace
+    /// The iPad's router, which the sidebar's long-press menu opens a project's parts with.
+    @Environment(PadRouter.self) private var padRouter: PadRouter?
 
     var body: some View {
         if cards {
@@ -23,17 +25,19 @@ struct ProjectGroupsList: View {
         }
     }
 
+    /// Each machine's projects under its name, as the iPhone's Projects tab lists them, a machine that does not answer
+    /// greyed at the bottom.
     private var sidebarRows: some View {
         Section {
-            // A row and not the section's header: a plain list pins its headers, and they piled up under the bar.
-            Text("Projects")
-                .font(.footnote.weight(.semibold)).foregroundStyle(MobileStyle.muted)
-                .padding(.top, MobileSpacing.large)
-                .listRowInsets(EdgeInsets(top: 0, leading: 32, bottom: 2, trailing: 22))
+            ForEach(groups) { group in
+                // A row and not the section's header: a plain list pins its headers, and they piled up under the bar.
+                ProjectMachineHeading(
+                    machine: group.machine, session: runtime.session(for: group.machine), reach: group.reach
+                )
+                .padding(.top, MobileSpacing.small)
+                .listRowInsets(EdgeInsets(top: 0, leading: 32, bottom: 2, trailing: 32))
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
-                .accessibilityAddTraits(.isHeader)
-            ForEach(groups) { group in
                 ForEach(group.rows) { overview in
                     projectRows(overview, offline: group.reach == .offline)
                 }
@@ -63,6 +67,11 @@ struct ProjectGroupsList: View {
             .modifier(MobileSidebarLabel())
         }
         .modifier(MobileSidebarRow())
+        .contextMenu {
+            if let padRouter, !offline {
+                PadProjectMenu(runtime: runtime, overview: overview, router: padRouter)
+            }
+        }
         .accessibilityIdentifier(overview.accessibilityID)
         ForEach(offline ? [] : views(of: overview.row.id)) { view in
             Button {

@@ -94,6 +94,14 @@ import UIKit
         try save(window, name: "D4")
         router.palette = false
         try await Task.sleep(for: .milliseconds(800))
+        // Machines: the list and the machine beside it under one bar, then with the sidebar hidden.
+        router.detail = .machines
+        try await Task.sleep(for: .milliseconds(2000))
+        try save(window, name: "D-machines")
+        router.sidebar = .detailOnly
+        try await Task.sleep(for: .milliseconds(1500))
+        try save(window, name: "D-machines-hidden")
+        router.sidebar = .all
         print("design-unanswered \(design.unanswered.sorted())")
         for (type, problem) in design.invalid { print("design-invalid \(type): \(problem)") }
     }

@@ -78,6 +78,7 @@ struct PadHome: View {
             if !shown { router.paletteQuery = "" }
         }
         .environment(\.openMobileWorkspace, router.openAction { router.palette = false })
+        .environment(router)
         .environment(
             \.needsYou,
             NeedsYouPresenter(

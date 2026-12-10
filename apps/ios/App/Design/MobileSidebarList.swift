@@ -1,13 +1,21 @@
 import SwiftUI
 
+/// How tall a row of a sidebar list stands: a finger's height on an iPhone, tighter on an iPad, whose sidebar holds
+/// many more rows and is read more than tapped. By the device, since a split view's sidebar is compact on either.
+enum MobileSidebarMetrics {
+    static var rowHeight: CGFloat { MobileDevice.isPad ? 38 : 48 }
+    static var rowPadding: CGFloat { MobileDevice.isPad ? 6 : 10 }
+    static var font: Font { MobileDevice.isPad ? .subheadline : .callout }
+}
+
 struct MobileSidebarList: ViewModifier {
-    var minimumRowHeight: CGFloat = 48
+    var minimumRowHeight: CGFloat?
 
     func body(content: Content) -> some View {
         content
             .listStyle(.plain)
             .listSectionSpacing(0)
-            .environment(\.defaultMinListRowHeight, minimumRowHeight)
+            .environment(\.defaultMinListRowHeight, minimumRowHeight ?? MobileSidebarMetrics.rowHeight)
             .scrollContentBackground(.hidden)
             .background(MobileStyle.surface)
     }
@@ -37,10 +45,10 @@ struct MobileSidebarLabel: ViewModifier {
                     .foregroundStyle(MobileStyle.faint).accessibilityHidden(true)
             }
         }
-        .font(.callout)
+        .font(MobileSidebarMetrics.font)
         .padding(.horizontal, 10)
-        .padding(.vertical, 10)
-        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+        .padding(.vertical, MobileSidebarMetrics.rowPadding)
+        .frame(maxWidth: .infinity, minHeight: MobileSidebarMetrics.rowHeight, alignment: .leading)
         .contentShape(RoundedRectangle(cornerRadius: 8))
     }
 }
@@ -79,7 +87,10 @@ private struct MobileSidebarButtonSurface<Label: View>: View {
 
     var body: some View {
         label
-            .foregroundStyle(destructive ? MobileStyle.statusError : selected || hovered || pressed ? MobileStyle.text : MobileStyle.muted)
+            .foregroundStyle(
+                destructive
+                    ? MobileStyle.statusError : selected || hovered || pressed ? MobileStyle.text : MobileStyle.muted
+            )
             .background(
                 pressed ? MobileStyle.pressed : selected ? MobileStyle.active : hovered ? MobileStyle.hover : .clear,
                 in: RoundedRectangle(cornerRadius: cornerRadius)

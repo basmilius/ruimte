@@ -45,7 +45,12 @@ struct PadSidebar: View {
             }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
+            // The sidebar's own toggle stands first in its bar, where the system's would stand last.
+            .toolbar(removing: .sidebarToggle)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    SidebarToggle(router: router)
+                }
                 if !runtime.machines.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button {
@@ -63,6 +68,15 @@ struct PadSidebar: View {
                 }
                 SettingsToolbarItem(link: settingsLink)
             }
+            .alert(
+                String(localized: "Close this project?"), isPresented: $router.closingProject.isPresent(),
+                presenting: router.closingProject
+            ) { row in
+                Button(String(localized: "Close project"), role: .destructive) { close(row) }
+                Button(String(localized: "Cancel"), role: .cancel) {}
+            } message: { _ in
+                Text("Its terminals and chats stop on the machine, unless another window has it open.")
+            }
             .navigationDestination(isPresented: browsing) {
                 if let project = router.project {
                     WorkspacePage(navigation: project, navigator: router).id(project.id)
@@ -70,6 +84,14 @@ struct PadSidebar: View {
             }
         }
         .containerBackground(MobileStyle.surface, for: .navigation)
+        .onGeometryChange(for: Bool.self) { proxy in
+            let frame = proxy.frame(in: .global)
+            return frame.width > 1 && frame.maxX > frame.width / 2
+        } action: { shown in
+            router.sidebarShown = shown
+        }
+        .onDisappear { router.sidebarShown = false }
+        .onAppear { router.sidebarShown = true }
     }
 
     private func row<Trailing: View>(
@@ -107,8 +129,74 @@ struct PadSidebar: View {
             machineID: workspace.session.machine.id, projectID: workspace.projectID, name: workspace.title)
     }
 
+    private func close(_ row: UnifiedProjectRow) {
+        if let open = router.project?.workspace, open.session.machine.id == row.id.machineID,
+            open.projectID == row.id.projectID
+        {
+            router.closeProject()
+        }
+        Task {
+            _ = try? await runtime.session(for: row.machine).rpc.request(
+                .projectClose, payload: .object(["projectId": .string(row.id.projectID)]))
+            await projects.refresh()
+        }
+    }
+
     private var browsing: Binding<Bool> {
         Binding(get: { router.browsing && router.project != nil }, set: { router.browsing = $0 })
+    }
+}
+
+/// A project row's long-press menu in the sidebar, the iPhone's Projects menu opening where the iPad does: Files and
+/// Git in the inspector, the rest on the project.
+struct PadProjectMenu: View {
+    let runtime: AppRuntime
+    let overview: ProjectOverviewRow
+    let router: PadRouter
+
+    var body: some View {
+        let workspace = overview.row.workspace(runtime)
+        if overview.isChats {
+            Button(String(localized: "New chat"), lucideIcon: "message-square-plus") { router.newChat = true }
+        } else {
+            Button(String(localized: "New view"), lucideIcon: "plus") { open(workspace, sheet: .newView) }
+            Divider()
+            Button(String(localized: "Files"), lucideIcon: "folder") { inspect(workspace, .files) }
+            Button(String(localized: "Git"), lucideIcon: "git-branch") { inspect(workspace, .git) }
+            Button(String(localized: "Launches"), lucideIcon: "rocket") { open(workspace, sheet: .launches) }
+            Divider()
+            Button(String(localized: "Project settings"), lucideIcon: "settings-2") {
+                open(workspace, sheet: .settings)
+            }
+            Button(String(localized: "Close project…"), lucideIcon: "x", role: .destructive) {
+                router.closingProject = overview.row
+            }
+        }
+    }
+
+    private func open(_ workspace: MobileWorkspace, sheet: ProjectSheet) {
+        router.openProject(workspace).pendingSheet = sheet
+    }
+
+    private func inspect(_ workspace: MobileWorkspace, _ panel: PadInspector) {
+        router.openProject(workspace)
+        router.inspector = panel
+    }
+}
+
+/// Hides the sidebar from its own bar, and shows it again from the content's bar while it is hidden.
+struct SidebarToggle: View {
+    @Bindable var router: PadRouter
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let hidden = !router.sidebarShown
+        Button {
+            withAnimation(reduceMotion ? nil : .smooth) { router.sidebar = hidden ? .all : .detailOnly }
+        } label: {
+            Image(lucide: "panel-left").accessibilityLabel(hidden ? "Show sidebar" : "Hide sidebar")
+        }
+        .accessibilityIdentifier("pad.sidebarToggle")
     }
 }
 

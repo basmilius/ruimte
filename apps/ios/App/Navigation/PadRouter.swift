@@ -40,6 +40,11 @@ final class PadRouter {
     /// A sub-agent of a chat opened as a view of its own, which lives on this iPad only, as on the desktop.
     private(set) var subagent: PadSubagent?
     var sidebar = NavigationSplitViewVisibility.automatic
+    /// Whether the sidebar stands on screen, which an iPad held upright decides by itself; the content offers to show
+    /// it while it does not.
+    var sidebarShown = true
+    /// A project whose close a person asked for from its row's menu, until they confirm.
+    var closingProject: UnifiedProjectRow?
     var palette = false
     var paletteQuery = ""
     /// New chat under its button at the top of the sidebar.
