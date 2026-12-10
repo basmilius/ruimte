@@ -383,7 +383,7 @@ export const CANVAS_ACTIONS = {
             'Moves nodes, texts and lines of a canvas, with everything the groups among them hold, to another canvas or to a new one made in the same change, keeping every id and session. Lines between what moves and what stays are removed, after confirmation.',
         effect: 'shared',
         domain: 'canvas',
-        actors: PERSON,
+        actors: PERSON_AND_AGENT,
         input: z
             .object({
                 viewId,
@@ -391,7 +391,9 @@ export const CANVAS_ACTIONS = {
                 // Exactly one of the two: a canvas the project has, or the name of one made for the move.
                 targetViewId: viewId.nullable(),
                 newViewName: givenName.nullable(),
-                at: worldPoint.nullish().describe('Where the top left corner of what moves lands on the target; without it, to the right of what is there')
+                at: worldPoint.nullish().describe('Where the top left corner of what moves lands on the target; without it, to the right of what is there'),
+                // A person confirms the lines that go; an agent, which cannot, says so up front.
+                dropLines: agentField(z.boolean()).describe('Removes the lines between what moves and what stays; without it a move that cuts one is refused')
             })
             .refine((input) => (input.targetViewId === null) !== (input.newViewName === null), 'Name either a canvas or a new canvas'),
         output: z.object({

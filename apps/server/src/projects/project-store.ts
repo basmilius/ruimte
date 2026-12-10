@@ -183,6 +183,8 @@ export interface ProjectMutation<T> {
 
 interface MutationContext {
     overlayFields: readonly string[];
+    // The views in the shared file, which a change of content alone never alters.
+    shared: readonly string[];
 }
 
 export type MutationApply<T> = (content: ProjectContent, context: MutationContext) => ProjectMutation<T> | Promise<ProjectMutation<T>>;
@@ -919,7 +921,7 @@ export class ProjectStore {
         const bound = this.remote.nodesOf(projectId);
         const content = withMachines(current.content, bound);
         const before = [...content.views];
-        const mutation = await apply(content, { overlayFields: held });
+        const mutation = await apply(content, { overlayFields: held, shared });
         if (mutation.content === null) {
             return mutation.result;
         }

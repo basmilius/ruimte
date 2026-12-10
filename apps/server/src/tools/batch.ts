@@ -57,7 +57,7 @@ export async function oneWrite<Call extends AgentCall, T>(call: Call, run: (writ
 
     return projects.mutate(
         projectId,
-        async (content) => {
+        async (content, context) => {
             let current = content;
             let changed = false;
             const staged: ProjectHost = {
@@ -71,7 +71,7 @@ export async function oneWrite<Call extends AgentCall, T>(call: Call, run: (writ
                         return projects.mutate(id, apply, expectedRev);
                     }
 
-                    const mutation = await apply(current);
+                    const mutation = await apply(current, context);
 
                     if (mutation.overlayFields !== undefined || mutation.bindMachines !== undefined || mutation.landed !== undefined) {
                         throw new Error('A write of several actions carries only content');

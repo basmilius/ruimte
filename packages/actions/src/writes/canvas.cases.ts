@@ -179,7 +179,7 @@ export const cases: WriteCases = {
         confirms: true
     },
     'canvas.moveToView': {
-        actors: ['person'],
+        actors: ['person', 'agent'],
         input: { viewId: 'board', ids: ['chat-1', 'note-1', 'text-1'], targetViewId: 'archive', newViewName: null },
         refused: {
             'nothing to move': { viewId: 'board', ids: [], targetViewId: 'archive', newViewName: null },
@@ -197,6 +197,7 @@ export const cases: WriteCases = {
             'a blank new name': { viewId: 'board', ids: ['chat-1'], targetViewId: null, newViewName: ' ' },
             'a new name past the title limit': { viewId: 'board', ids: ['chat-1'], targetViewId: null, newViewName: 'x'.repeat(MAX_TITLE_LENGTH + 1) }
         },
+        restricted: { dropLines: { value: true, actors: ['agent'] } },
         confirms: true
     },
     'canvas.setLocks': {

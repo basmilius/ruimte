@@ -5,7 +5,7 @@ import { describeWrites } from './harness.ts';
 describeWrites('canvas');
 
 describe('moving to another canvas', () => {
-    test('a move to a new canvas takes its name, and the selection moves for a person alone', async () => {
+    test('a move to a new canvas takes its name, and a person or an agent moves items; only an agent says to drop lines', async () => {
         const registry = new ActionRegistry<void>({
             'canvas.moveToView': (input) => ({
                 output: {
@@ -25,7 +25,13 @@ describe('moving to another canvas', () => {
             status: 'completed',
             output: { target: 'Split off', created: true, movedIds: ['chat-1'] }
         });
-        for (const kind of ['voice', 'agent', 'automation', 'extension'] as const) {
+        expect(await registry.execute('canvas.moveToView', input, { actor: { kind: 'agent', id: 'agent-1' }, context: undefined })).toMatchObject({
+            status: 'completed'
+        });
+        expect(
+            await registry.execute('canvas.moveToView', { ...input, dropLines: true }, { actor: { kind: 'person', id: 'person-1' }, context: undefined })
+        ).toMatchObject({ status: 'failed', error: { code: 'forbidden-field' } });
+        for (const kind of ['voice', 'automation', 'extension'] as const) {
             expect(await registry.execute('canvas.moveToView', input, { actor: { kind, id: `${kind}-1` }, context: undefined })).toMatchObject({
                 status: 'failed',
                 error: { code: 'forbidden-action' }

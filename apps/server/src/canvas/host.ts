@@ -70,7 +70,11 @@ export interface CanvasHost {
  * besides is the store's own.
  */
 export type ProjectHost = Pick<ProjectStore, 'locate' | 'read' | 'revision' | 'showView' | 'machineOfNode'> & {
-    mutate<T>(projectId: string, apply: (content: ProjectContent) => ProjectMutation<T> | Promise<ProjectMutation<T>>, expectedRev?: number): Promise<T>;
+    mutate<T>(
+        projectId: string,
+        apply: (content: ProjectContent, context: { readonly shared: readonly string[] }) => ProjectMutation<T> | Promise<ProjectMutation<T>>,
+        expectedRev?: number
+    ): Promise<T>;
 };
 
 /* Who made a node and how deep it sits, kept under `$RUIMTE_HOME` and across a restart, never in the project an agent can rewrite. */

@@ -95,7 +95,7 @@ function mayWrite(canvas: ProjectCanvasView, node: ProjectNode, call: AgentCall,
 }
 
 /* Its own node too: how a session's node looks is that session's to say. A node pointed at with `#` counts as along a line. */
-function mayColor(canvas: ProjectCanvasView, node: ProjectNode, call: AgentCall, chatView: boolean): boolean {
+export function mayColor(canvas: ProjectCanvasView, node: ProjectNode, call: AgentCall, chatView: boolean): boolean {
     return node.id === lineEndOf(canvas.nodes, call.caller) || mayWrite(canvas, node, call, chatView);
 }
 

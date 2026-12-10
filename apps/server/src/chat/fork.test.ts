@@ -35,7 +35,7 @@ const forkProviders = new ProviderRegistry();
 function inMemoryCanvas(initial: ProjectContent) {
     let document = initial;
     const mutate: ChatForkDeps['mutate'] = async (_projectId, apply) => {
-        const mutation = await apply(document);
+        const mutation = await apply(document, { shared: [] });
         document = mutation.content ?? document;
         await mutation.landed?.();
         return mutation.result;
