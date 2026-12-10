@@ -1,12 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import {
-    BYTES_REPLY_KIND,
-    BytesReadPayloadSchema,
-    decodeBytesReply,
-    encodeBytesReply,
-    encodeHeadedFrame,
-    isCompressibleMime
-} from './bytes.ts';
+import { BYTES_REPLY_KIND, BytesReadPayloadSchema, decodeBytesReply, encodeBytesReply, encodeHeadedFrame, isCompressibleMime } from './bytes.ts';
 import {
     PEER_ARTIFACT_PIECE_BYTES,
     PEER_PIECE_REPLY_KIND,
