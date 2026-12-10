@@ -54849,6 +54849,9 @@
         "type": "integer",
         "exclusiveMinimum": 0,
         "maximum": 262144
+      },
+      "binary": {
+        "type": "boolean"
       }
     },
     "required": [
@@ -55039,6 +55042,9 @@
         "type": "integer",
         "exclusiveMinimum": 0,
         "maximum": 262144
+      },
+      "binary": {
+        "type": "boolean"
       }
     },
     "required": [

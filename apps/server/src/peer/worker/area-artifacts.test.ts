@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { PEER_ARTIFACT_PIECE_BYTES, type PeerLink, type ServerFrame } from '@ruimte/contracts';
+import { PEER_ARTIFACT_PIECE_BYTES, decodePeerPieceReply, type PeerLink, type ServerFrame } from '@ruimte/contracts';
 import { ArtifactStore } from '../../artifacts/artifact-store.ts';
 import { Artifacts } from '../../artifacts/artifacts.ts';
 import { MemoryArtifactFs } from '../../artifacts/memory-artifact-fs.ts';
@@ -11,6 +11,16 @@ class PeerSocket implements ClientConnection {
     readonly id = 'peer-client';
     readonly access = { reachability: 'lan', sessionId: 'peer-session', peer: { machineId: 'machine-a' } } as const;
     readonly frames: ServerFrame[] = [];
+    readonly binary: Uint8Array[] = [];
+    sendBinary?: (frame: Uint8Array) => void;
+
+    constructor(binary = false) {
+        if (binary) {
+            this.sendBinary = (frame) => {
+                this.binary.push(frame);
+            };
+        }
+    }
 
     send(frame: ServerFrame): void {
         this.frames.push(frame);
@@ -69,7 +79,7 @@ async function setup(linked: readonly string[]) {
         await dispatcher.handle(socket, JSON.stringify({ id: `r${socket.frames.length}`, type, payload }));
         return socket.frames.at(-1) as unknown as Reply;
     };
-    return { save, ask };
+    return { save, ask, dispatcher };
 }
 
 describe('what another machine reads of Output', () => {
@@ -113,5 +123,27 @@ describe('what another machine reads of Output', () => {
         const rest = await ask('peer.artifactRead', { ...read, offset: PEER_ARTIFACT_PIECE_BYTES, length: PEER_ARTIFACT_PIECE_BYTES });
         expect(rest.ok && Buffer.from(rest.result.data as string, 'base64').byteLength).toBe(10);
         expect(await ask('peer.artifactRead', { ...read, offset: 0, length: PEER_ARTIFACT_PIECE_BYTES + 1 })).toMatchObject({ ok: false });
+    });
+
+    test('answers binary when asked and the channel carries binary, falling back to base64 JSON otherwise', async () => {
+        const { save, dispatcher } = await setup(['project-1']);
+        const content = Uint8Array.from({ length: PEER_ARTIFACT_PIECE_BYTES }, (_, i) => (i * 13) & 0xff);
+        const saved = await save('project-1', 'chunk.bin', content);
+        const read = { projectId: 'project-1', artifactId: saved.artifactId, versionId: saved.versionId, file: 0, offset: 0, length: content.byteLength };
+
+        const binarySocket = new PeerSocket(true);
+        await dispatcher.handle(binarySocket, JSON.stringify({ id: 'b1', type: 'peer.artifactRead', payload: { ...read, binary: true } }));
+
+        expect(binarySocket.frames).toEqual([]);
+        expect(binarySocket.binary).toHaveLength(1);
+        const decoded = decodePeerPieceReply(binarySocket.binary[0]!);
+        expect(decoded).toEqual({ id: 'b1', result: { size: content.byteLength, offset: 0 }, bytes: content });
+
+        const jsonSocket = new PeerSocket(false);
+        await dispatcher.handle(jsonSocket, JSON.stringify({ id: 'j1', type: 'peer.artifactRead', payload: { ...read, binary: true } }));
+        const jsonBytes = new TextEncoder().encode(JSON.stringify(jsonSocket.frames[0])).byteLength;
+
+        expect(jsonSocket.binary).toEqual([]);
+        expect(binarySocket.binary[0]!.byteLength / jsonBytes).toBeLessThan(0.751);
     });
 });

@@ -12,7 +12,6 @@ import {
     type AgentKind,
     type PeerBundlePutPayload,
     type PeerBundleReadPayload,
-    type PeerBundleReadResult,
     type PeerNode,
     type PeerResultPayload,
     type PeerResultResult,
@@ -450,7 +449,7 @@ export class PeerTasks {
     }
 
     /* A piece of a bundle offered to that machine, and only to it. */
-    async bundleRead(machineId: string, payload: PeerBundleReadPayload): Promise<PeerBundleReadResult> {
+    async bundleRead(machineId: string, payload: PeerBundleReadPayload): Promise<{ size: number; offset: number; bytes: Uint8Array }> {
         const who = this.offered.get(payload.bundleId);
         const path = who?.machineId === machineId ? await this.deps.peerBundles(machineId).made(payload.bundleId) : null;
         if (path === null) {
@@ -465,12 +464,12 @@ export class PeerTasks {
             throw new CodedError('bad-offset', `Offset ${payload.offset} is past the end of a file of ${size} bytes`);
         }
         const end = Math.min(payload.offset + payload.length, size);
-        const data = Buffer.from(await file.slice(payload.offset, end).arrayBuffer()).toString('base64');
+        const bytes = new Uint8Array(await file.slice(payload.offset, end).arrayBuffer());
         if (end === size) {
             this.offered.delete(payload.bundleId);
             await this.deps.peerBundles(machineId).discard(payload.bundleId);
         }
-        return { size, offset: payload.offset, data };
+        return { size, offset: payload.offset, bytes };
     }
 
     close(clientId: string, projectId: string): void {

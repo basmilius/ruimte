@@ -290,6 +290,26 @@ describe('directChannel', () => {
         expect(frames).toEqual(['{"id":"1"}']);
     });
 
+    test('a binary piece goes to the binary reader, and closes a channel that has none', () => {
+        const piece = Uint8Array.of(0x02, 7, 8, 9);
+        const raw = new FakeRawChannel();
+        const channel = directChannel(raw);
+        const frames: string[] = [];
+        const pieces: Uint8Array[] = [];
+        channel.receiveWith((frame) => frames.push(frame), AUTHENTICATED_FRAME_CHARS);
+        channel.receiveBinaryWith((received) => pieces.push(received));
+        raw.deliver(piece);
+        raw.deliver(new TextEncoder().encode('={"id":"1"}'));
+        expect(pieces).toEqual([piece]);
+        expect(frames).toEqual(['{"id":"1"}']);
+        expect(raw.readyState).toBe('open');
+
+        const unread = new FakeRawChannel();
+        directChannel(unread).receiveWith(() => undefined, AUTHENTICATED_FRAME_CHARS);
+        unread.deliver(piece);
+        expect(unread.readyState).toBe('closed');
+    });
+
     test('before a reader raises the limit, a large frame from the peer closes the channel', () => {
         const raw = new FakeRawChannel();
         const channel = directChannel(raw);

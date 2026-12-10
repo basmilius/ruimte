@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import { CodedError } from '@adecore/agents';
 import type { PeerStatement } from '@ruimte/pulsar';
 import type { SessionEvent } from '../../wire.ts';
-import type { PeerLink } from './peer-connection.ts';
+import type { PeerLink, PeerPiece } from './peer-connection.ts';
 import type { PeerMachine } from './peer-machines.ts';
 import { PendingAdmissions } from './pending-admissions.ts';
 import { RemoteConnections, type PeerDialer } from './remote-connections.ts';
@@ -16,6 +16,10 @@ class FakeLink implements PeerLink {
 
     async request<T>(): Promise<T> {
         return undefined as T;
+    }
+
+    async readPiece(): Promise<PeerPiece> {
+        return { size: 0, offset: 0, bytes: new Uint8Array() };
     }
 
     onFrame(): () => void {

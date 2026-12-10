@@ -3,12 +3,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { BYTES_CHUNK_MAX, encodePeerPieceReply } from '@ruimte/contracts';
 import { peerStatementMessage, type PeerStatement } from '@ruimte/pulsar';
 import { AuthStore } from '../../auth/auth-store.ts';
 import { Handshake } from '../../auth/handshake.ts';
 import { generateKeyPair, signMessage } from '../../auth/keys.ts';
 import { connectionOpener } from '../../connection.ts';
-import { Dispatcher } from '../../dispatcher.ts';
+import { BinaryReply, Dispatcher } from '../../dispatcher.ts';
 import { BrokerRelay } from '../../pulsar/broker-relay.ts';
 import { authenticateChannel } from '../../pulsar/channel-auth.ts';
 import { AUTHENTICATED_FRAME_CHARS, type DirectChannel } from '../../pulsar/data-channel.ts';
@@ -35,6 +36,9 @@ import { startBroker } from './test-helpers.ts';
 const MACHINE_ID = 'machine-b';
 const addressBook = generateKeyPair();
 const machineKey = generateKeyPair();
+
+const BINARY_CHUNK = Uint8Array.from({ length: BYTES_CHUNK_MAX }, (_, i) => (i * 29) & 0xff);
+const LEGACY_CHUNK = Uint8Array.from({ length: 1024 }, (_, i) => (i * 7) & 0xff);
 
 let brokerUrl: string;
 let broker: Subprocess;
@@ -64,6 +68,36 @@ beforeAll(async () => {
     dispatcher.register('server.ping', () => ({ time: Date.now() }), { peer: true });
     dispatcher.register('fs.read', () => ({}) as never);
     dispatcher.register('peer.result', () => ({ status: 'done', result: 'not a result', bundle: null }) as never, { peer: true });
+    dispatcher.register(
+        'peer.bundleRead',
+        (payload, client) => {
+            if (payload.bundleId === 'corrupt') {
+                return new BinaryReply(() => new Uint8Array([3, 0, 0, 0, 99, 123]));
+            }
+
+            if (payload.bundleId === 'legacy') {
+                return { size: LEGACY_CHUNK.byteLength, offset: 0, data: Buffer.from(LEGACY_CHUNK).toString('base64') };
+            }
+
+            if (payload.binary === true && client.sendBinary) {
+                return new BinaryReply((id) => encodePeerPieceReply(id, { size: BINARY_CHUNK.byteLength, offset: payload.offset }, BINARY_CHUNK));
+            }
+
+            return { size: BINARY_CHUNK.byteLength, offset: payload.offset, data: Buffer.from(BINARY_CHUNK).toString('base64') };
+        },
+        { peer: true }
+    );
+    dispatcher.register(
+        'peer.artifactRead',
+        (payload, client) => {
+            if (payload.binary === true && client.sendBinary) {
+                return new BinaryReply((id) => encodePeerPieceReply(id, { size: BINARY_CHUNK.byteLength, offset: payload.offset }, BINARY_CHUNK));
+            }
+
+            return { size: BINARY_CHUNK.byteLength, offset: payload.offset, data: Buffer.from(BINARY_CHUNK).toString('base64') };
+        },
+        { peer: true }
+    );
     const openConnection = connectionOpener(hostWith(dispatcher));
     peers = new DirectPeers({
         iceServers: () => [],
@@ -178,6 +212,32 @@ describe('the link of one machine to another, over a real broker', () => {
         await expect(link.request('server.ping', {})).resolves.toMatchObject({ time: expect.any(Number) });
         // A machine that lies about what it answers is not believed.
         await expect(link.request('peer.result', { nodeId: 'chat-one' })).rejects.toThrow(/not an answer to it/);
+
+        // 256 KiB bundle and artifact pieces travel in binary over WebRTC, while older peers answering base64 JSON still work.
+        const bundlePiece = await link.readPiece('peer.bundleRead', { bundleId: 'bin-bundle', offset: 0, length: BYTES_CHUNK_MAX });
+        expect(bundlePiece.size).toBe(BINARY_CHUNK.byteLength);
+        expect(bundlePiece.offset).toBe(0);
+        expect(bundlePiece.bytes).toEqual(BINARY_CHUNK);
+
+        const artifactPiece = await link.readPiece('peer.artifactRead', {
+            projectId: 'p1',
+            artifactId: 'art123456',
+            versionId: 'ver123456',
+            file: 0,
+            offset: 0,
+            length: BYTES_CHUNK_MAX
+        });
+        expect(artifactPiece.size).toBe(BINARY_CHUNK.byteLength);
+        expect(artifactPiece.offset).toBe(0);
+        expect(artifactPiece.bytes).toEqual(BINARY_CHUNK);
+
+        const legacyPiece = await link.readPiece('peer.bundleRead', { bundleId: 'legacy', offset: 0, length: LEGACY_CHUNK.byteLength });
+        expect(legacyPiece.size).toBe(LEGACY_CHUNK.byteLength);
+        expect(legacyPiece.offset).toBe(0);
+        expect(new Uint8Array(legacyPiece.bytes)).toEqual(LEGACY_CHUNK);
+
+        // A corrupted binary reply closes the channel instead of hanging the pending read.
+        await expect(link.readPiece('peer.bundleRead', { bundleId: 'corrupt', offset: 0, length: 16 })).rejects.toThrow(/disconnected/);
     }, 60_000);
 
     test('opens again on the peer key alone once the machine let it in, notices when the other machine closes the channel, and is refused once its key was revoked', async () => {

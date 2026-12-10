@@ -2,8 +2,10 @@ import { randomBytes } from 'node:crypto';
 import { CodedError } from '@adecore/agents';
 import { wait, withTimeout } from '@adecore/utils/async';
 import {
+    BinaryFrameAssembler,
     ChannelLiveness,
     channelBinding,
+    decodePeerPieceReply,
     DIRECT_ATTEMPT_TIMEOUT_MS,
     DIRECT_PING_TICK_MS,
     ICE_GATHER_TIMEOUT_MS,
@@ -11,6 +13,7 @@ import {
     DIRECT_CHANNEL_LABEL,
     daemonProvedItself,
     keyProofFrame,
+    PEER_PIECE_REPLY_MAX_BYTES,
     parseHandshakeFrame,
     secretProofFrame,
     type DirectChallengeFrame,
@@ -25,6 +28,8 @@ import { AUTHENTICATED_FRAME_CHARS, directChannel, fromWerift, UNAUTHENTICATED_F
 
 // How long a close waits for the channel's stream reset to be answered before the peer goes anyway.
 const CLOSE_GRACE_MS = 2_000;
+
+export type PeerPieceAnswer = { kind: 'binary'; size: number; offset: number; bytes: Uint8Array<ArrayBuffer> } | { kind: 'json'; result: unknown };
 
 export type DirectCredential =
     | { kind: 'key'; publicKey: string; privateKey: string; daemonId: string; daemonPublicKey: string }
@@ -51,6 +56,7 @@ interface DirectClientOptions {
 interface Pending {
     resolve(value: unknown): void;
     reject(reason: Error): void;
+    peerPiece?: true;
 }
 
 /*
@@ -65,6 +71,7 @@ export class DirectClient {
     private readonly peer: RTCPeerConnection;
     private readonly pending = new Map<string, Pending>();
     private readonly frameListeners = new Set<(frame: string) => void>();
+    private readonly binaryAssembler = new BinaryFrameAssembler();
     private channel: DirectChannel | null = null;
     private raw: RTCDataChannel | null = null;
     private closing = false;
@@ -134,6 +141,8 @@ export class DirectClient {
         const verdict = await withTimeout(handshake, timeoutMs, 'The handshake did not finish');
         this.timings.authenticatedMs = Date.now() - started;
         channel.receiveWith((frame) => this.receive(frame), AUTHENTICATED_FRAME_CHARS);
+        // Only from here on: a binary piece before the handshake ends is read as text and closes the channel.
+        channel.receiveBinaryWith((piece) => this.receiveBinaryPiece(piece));
         if (this.options.ping) {
             this.liveness = new ChannelLiveness({
                 ping: (id) => void this.send(directPingFrame(id)),
@@ -188,6 +197,21 @@ export class DirectClient {
             this.pending.delete(id);
             return Promise.reject(new Error('The channel is not open'));
         }
+        return reply;
+    }
+
+    /* Asks for a peer piece in binary; resolves with the binary frame or the JSON fallback from an older peer. */
+    requestPiece(type: 'peer.bundleRead' | 'peer.artifactRead', payload: Record<string, unknown>): Promise<PeerPieceAnswer> {
+        const id = `d${this.nextId++}`;
+        const reply = new Promise<PeerPieceAnswer>((resolve, reject) => {
+            this.pending.set(id, { resolve: (value) => resolve(value as PeerPieceAnswer), reject, peerPiece: true });
+        });
+
+        if (this.send(JSON.stringify({ id, type, payload: { ...payload, binary: true } })) === 0) {
+            this.pending.delete(id);
+            return Promise.reject(new Error('The channel is not open'));
+        }
+
         return reply;
     }
 
@@ -266,10 +290,42 @@ export class DirectClient {
         }
         this.pending.delete(frame.id);
         if (frame.ok) {
-            entry.resolve(frame.result);
+            entry.resolve(entry.peerPiece ? ({ kind: 'json', result: frame.result } satisfies PeerPieceAnswer) : frame.result);
         } else {
             entry.reject(new CodedError(frame.error?.code ?? 'internal', frame.error?.message ?? 'The machine gave no reason'));
         }
+    }
+
+    private receiveBinaryPiece(piece: Uint8Array): void {
+        this.liveness?.heard();
+        const result = this.binaryAssembler.push(piece, PEER_PIECE_REPLY_MAX_BYTES);
+
+        if (result.kind === 'invalid') {
+            this.close();
+            return;
+        }
+
+        if (result.kind === 'frame') {
+            this.receiveBinary(result.frame);
+        }
+    }
+
+    private receiveBinary(frame: Uint8Array): void {
+        const reply = decodePeerPieceReply(frame);
+
+        if (reply === null) {
+            this.close();
+            return;
+        }
+
+        const entry = this.pending.get(reply.id);
+
+        if (!entry?.peerPiece) {
+            return;
+        }
+
+        this.pending.delete(reply.id);
+        entry.resolve({ kind: 'binary', size: reply.result.size, offset: reply.result.offset, bytes: reply.bytes } satisfies PeerPieceAnswer);
     }
 }
 
