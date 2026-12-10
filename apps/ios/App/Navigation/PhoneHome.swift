@@ -34,8 +34,6 @@ struct PhoneHome: View {
                             guard let workspace = workspace(for: target) else { return }
                             router.openProject(workspace, view: target.viewID)
                         },
-                        openRoutine: { router.show($0) },
-                        openRoutines: { router.showRoutines() },
                         addMachine: addMachine
                     )
                 }

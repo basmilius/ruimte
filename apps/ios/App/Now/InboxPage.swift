@@ -2,16 +2,14 @@ import RuimtePulsar
 import RuimteShared
 import SwiftUI
 
-/// The iPhone's first tab: everything that waits on you as a card, what works and what ended as rows, the routines that
-/// come up next, and what you put aside at the bottom.
+/// The iPhone's first tab: everything that waits on you as a card, what works and what ended as rows, and what you put
+/// aside at the bottom. The routines have a tab of their own.
 struct InboxPage: View {
     let runtime: AppRuntime
     let now: NowModel
     let scheduled: ScheduledModel
     let open: (ProjectViewTarget) -> Void
     let openProject: (ProjectViewTarget) -> Void
-    let openRoutine: (ScheduledRoute) -> Void
-    let openRoutines: () -> Void
     let addMachine: () -> Void
 
     var body: some View {
@@ -27,8 +25,7 @@ struct InboxPage: View {
                 } else {
                     InboxSections(
                         runtime: runtime, now: now, board: board, routines: scheduled.board(now: timeline.date),
-                        date: timeline.date, open: open, openProject: openProject, openRoutine: openRoutine,
-                        openRoutines: openRoutines)
+                        date: timeline.date, open: open, openProject: openProject)
                 }
             }
         }
@@ -44,7 +41,7 @@ struct InboxSections: View {
         case all
         /// Needs you.
         case cards
-        /// Working, Finished, Coming up and Snoozed.
+        /// Working, Finished and Snoozed.
         case rows
     }
 
@@ -55,8 +52,6 @@ struct InboxSections: View {
     let date: Date
     let open: (ProjectViewTarget) -> Void
     let openProject: (ProjectViewTarget) -> Void
-    let openRoutine: (ScheduledRoute) -> Void
-    let openRoutines: () -> Void
     var part = Part.all
 
     /// A filled card already keeps its own distance from the edge; this brings it to the design's 16 points.
@@ -71,10 +66,6 @@ struct InboxSections: View {
         return board.needsYou + runs
     }
 
-    private var comingUp: [ScheduledItem] {
-        Array((routines.today + routines.overnight).prefix(3))
-    }
-
     var body: some View {
         if part != .rows { cards }
         if part != .cards { rows }
@@ -86,7 +77,7 @@ struct InboxSections: View {
             if !waiting.isEmpty { Text(waiting.count, format: .number) }
         }
         if waiting.isEmpty {
-            InboxNothingWaits(notifies: runtime.notifications.enabled).pageListLoose()
+            InboxNothingWaits().pageListLoose()
         } else {
             ForEach(waiting) { entry in
                 card(entry).padding(Self.cardPadding).pageListLoose()
@@ -97,37 +88,7 @@ struct InboxSections: View {
     @ViewBuilder private var rows: some View {
         group(String(localized: "Working"), board.working, finished: false)
         group(String(localized: "Finished"), board.finished, finished: true)
-        if routines.answered {
-            PageGroup(String(localized: "Coming up")) {
-                ForEach(comingUp) { item in
-                    Button {
-                        openRoutine(.routine(item.target))
-                    } label: {
-                        PageRow(title: item.entry.title, subtitle: routineLine(item)) {
-                            PageGlyph(icon: "clock")
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("inbox.routine.\(item.entry.id)")
-                }
-                Button(action: openRoutines) {
-                    PageRow(title: String(localized: "All routines"), muted: true) {
-                        PageGlyph(icon: "calendar-clock", color: MobileStyle.faint)
-                    } trailing: {
-                        PageChevron()
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("inbox.routines")
-            }
-        }
         snoozed
-    }
-
-    private func routineLine(_ item: ScheduledItem) -> String {
-        let place = item.place(namesMachine: board.namesMachines)
-        guard let next = item.entry.nextDate else { return place }
-        return "\(place) · \(Format.moment(next, now: date))"
     }
 
     private func card(_ entry: ProjectViewEntry) -> some View {
@@ -262,15 +223,11 @@ struct InboxSections: View {
     }
 }
 
-/// The row the Inbox shows in place of the cards while nothing waits, with whether a request would reach you.
+/// The row the Inbox shows in place of the cards while nothing waits.
 struct InboxNothingWaits: View {
-    let notifies: Bool
-
     var body: some View {
         PageRow(title: String(localized: "Nothing needs you")) {
             PageGlyph(icon: "circle-check", color: MobileStyle.statusIdle)
-        } trailing: {
-            Text(notifies ? String(localized: "Notifications on") : String(localized: "Notifications off"))
         }
     }
 }

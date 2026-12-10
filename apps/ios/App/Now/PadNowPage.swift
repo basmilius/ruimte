@@ -1,16 +1,14 @@
 import RuimtePulsar
 import SwiftUI
 
-/// The Inbox on an iPad, beside the sidebar: the cards that wait on you on the left, and what works, finished and
-/// comes up as rows in a column on the right. The same groups and rows as the iPhone's, answered in place the same way.
+/// The Inbox on an iPad, beside the sidebar: the cards that wait on you on the left, and what works and finished as
+/// rows in a column on the right. The same groups and rows as the iPhone's, answered in place the same way.
 struct PadNowPage: View {
     let runtime: AppRuntime
     let now: NowModel
     let scheduled: ScheduledModel
     let open: (ProjectViewTarget) -> Void
     let openProject: (ProjectViewTarget) -> Void
-    let openRoutine: (ScheduledRoute) -> Void
-    let openRoutines: () -> Void
     let addMachine: () -> Void
 
     private static let rowsColumn: CGFloat = 360
@@ -45,6 +43,6 @@ struct PadNowPage: View {
     private func sections(_ board: NowBoard, date: Date, part: InboxSections.Part) -> some View {
         InboxSections(
             runtime: runtime, now: now, board: board, routines: scheduled.board(now: date), date: date, open: open,
-            openProject: openProject, openRoutine: openRoutine, openRoutines: openRoutines, part: part)
+            openProject: openProject, part: part)
     }
 }
