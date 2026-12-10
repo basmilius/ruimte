@@ -7,6 +7,9 @@ updates:
       - /.github/actions/*
     schedule:
       interval: weekly
+    labels:
+      - Deps
+      - DevOps
     groups:
       actions:
         patterns:
