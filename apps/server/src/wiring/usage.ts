@@ -3,6 +3,7 @@ import { limitAccountsOf, limitsFileIn, usageAccountsOf, usageRootsOf, UsageMoni
 import type { ServerConfig } from '../config.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import { claudeApiUsageRoots } from '../providers/anthropic-claude-api-provider.ts';
+import { ANTIGRAVITY_USAGE_COMMAND, readAntigravityPlan } from '../usage/antigravity-plan.ts';
 import { readGrokPlan } from '../usage/grok-plan.ts';
 import { followPlan } from '../usage/nanogpt-live.ts';
 import { sessionAccountsOf } from '../usage/session-accounts.ts';
@@ -46,6 +47,8 @@ export function wireUsage(
         limitAccountsOf(providers.accounts, providers.nameOfCli, process.env),
         () => providers.nanogpt.apiKey !== ''
     );
+    const installed = async (kind: 'grok' | 'antigravity'): Promise<boolean> =>
+        (await providers.providers.list()).some((provider) => provider.kind === kind && provider.installed);
     const limits = new UsageMonitor({
         providers: providers.providers,
         accounts: limitAccounts,
@@ -54,9 +57,17 @@ export function wireUsage(
         file: limitsFileIn(config.home),
         plans: {
             nanogpt: () => providers.nanogpt.readPlan(),
-            grok: async (account) => {
-                const installed = (await providers.providers.list()).some((provider) => provider.kind === 'grok' && provider.installed);
-                return installed ? readGrokPlan(limitAccounts.envFor('grok', account.id)) : { unavailable: { reason: 'not-installed', message: null } };
+            grok: async (account) =>
+                (await installed('grok'))
+                    ? readGrokPlan(limitAccounts.envFor('grok', account.id))
+                    : { unavailable: { reason: 'not-installed', message: null } },
+            antigravity: async (account) => {
+                if (!(await installed('antigravity'))) {
+                    return { unavailable: { reason: 'not-installed', message: null } };
+                }
+                const env = limitAccounts.envFor('antigravity', account.id);
+                // This read starts `agy`, so whatever stands in for a CLI's own probe stands in for it too.
+                return seams.usage.probe?.('antigravity', ANTIGRAVITY_USAGE_COMMAND, env) ?? readAntigravityPlan(env);
             }
         }
     });
