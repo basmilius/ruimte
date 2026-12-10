@@ -299,9 +299,15 @@ struct PageCrumbs: View {
     }
 }
 
-/// Floats a page's tools at its bottom in glass, over a fade that keeps the last rows readable under them.
+/// Floats a page's tools at its bottom in glass, over a fade that keeps the last rows readable under them. They keep
+/// the tab bar's distance to the screen's edges, so a tool stands where the search button stands on a tab.
 struct PageBottomBar<Bar: View>: ViewModifier {
     @ViewBuilder var bar: Bar
+    @State private var homeArea: CGFloat = 0
+
+    /// How far the tab bar's buttons stand from the screen's side and bottom edges.
+    private static var edge: CGFloat { 21 }
+    private static var bottomEdge: CGFloat { 22 }
 
     func body(content: Content) -> some View {
         content.safeAreaInset(edge: .bottom, spacing: 0) {
@@ -309,8 +315,10 @@ struct PageBottomBar<Bar: View>: ViewModifier {
                 HStack(spacing: 10) { bar }
                     .buttonStyle(PageGlassButtonStyle())
             }
-            .padding(.horizontal, MobileSpacing.large)
-            .padding(.bottom, MobileSpacing.small)
+            .padding(.horizontal, Self.edge)
+            // Into the home indicator's area as far as the tab bar goes; without one, the same distance from the edge.
+            .padding(.bottom, max(0, Self.bottomEdge - homeArea))
+            .offset(y: max(0, homeArea - Self.bottomEdge))
             .background(alignment: .bottom) {
                 LinearGradient(
                     colors: [MobileStyle.surface.opacity(0), MobileStyle.surface.opacity(0.75)],
@@ -320,6 +328,11 @@ struct PageBottomBar<Bar: View>: ViewModifier {
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
             }
+        }
+        .onGeometryChange(for: CGFloat.self) {
+            $0.safeAreaInsets.bottom
+        } action: {
+            homeArea = $0
         }
     }
 }
