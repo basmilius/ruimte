@@ -394,6 +394,34 @@ describe('items moved to another canvas', () => {
         expect(focusedCanvas().getState().order).toEqual(['n1', 'n2', 'n3', 'g1', 'stay']);
     });
 
+    test('an undo puts a text back under the one that overlaps it, and a line and an edge where they stood', () => {
+        const overlapping = document([
+            {
+                ...view('a', [node('n1', 0, 0), node('n2', 200, 0), node('n3', 400, 0)]),
+                texts: [
+                    { id: 'under', x: 10, y: 300, text: 'under', size: 16 },
+                    { id: 'over', x: 14, y: 304, text: 'over', size: 16 }
+                ],
+                lines: [
+                    { id: 'l1', x: 0, y: 500, endX: 100, endY: 500, stroke: 'red', strokeWidth: 2, strokeStyle: 'solid', arrowEnd: false },
+                    { id: 'l2', x: 0, y: 520, endX: 100, endY: 520, stroke: 'red', strokeWidth: 2, strokeStyle: 'solid', arrowEnd: false }
+                ],
+                edges: [
+                    { id: 'e1', from: 'n1', to: 'n2' },
+                    { id: 'e2', from: 'n2', to: 'n3' }
+                ]
+            },
+            view('b', [])
+        ]);
+        useDocument.getState().load(overlapping, { activeViewId: 'a', views: {} });
+        const source = (): ProjectView => useDocument.getState().exportViews()[0]!;
+        const before = source();
+        const moved = useDocument.getState().moveItemsToView('a', ['under', 'l1', 'n1', 'n2'], { viewId: 'b' })!;
+
+        expect(useDocument.getState().restoreMovedItems(moved)).toEqual({ restored: true });
+        expect(source()).toEqual(before);
+    });
+
     test('an undo puts both canvases back exactly with both on screen', () => {
         useDocument.getState().splitFocused('right', 'b');
         const before = settledViews();

@@ -1,5 +1,5 @@
 import { messageOf, UNDO_MS } from '@adecore/ui';
-import { edgeKindCounts, isCanvasView, withItemsOnView, type ProjectView } from '@ruimte/contracts';
+import { designFolderOf, edgeKindCounts, isCanvasView, isDesignNode, withItemsOnView, type ProjectView } from '@ruimte/contracts';
 import i18next from 'i18next';
 import type { StoreApi } from 'zustand';
 import { moveSelectionToViewAction, type MoveSelectionOutcome, type MoveSelectionTarget } from '@/action-port/person-actions';
@@ -7,7 +7,7 @@ import { deletedViewOfToast, undoLatestDeletion } from '@/project/view-trash';
 import { showView } from '@/project/views';
 import { createDialogState } from '@/registry/dialog-state';
 import { canvasSettled, defaultCanvases, type CanvasState } from '@/state/canvas';
-import { useDocument } from '@/state/document';
+import { canStandInCell, useDocument } from '@/state/document';
 import { useToasts } from '@/state/toasts';
 import { keyOf } from '@/surface/shortcut-overrides';
 import { nameOf } from '@/views/active-view';
@@ -55,8 +55,9 @@ const PROBE_ID = '\u0000move-probe';
 
 /*
  * What a person should know before the move, in their own words: the lines that cannot cross and what
- * each kind took from an agent, and whether what moves changes who sees it. Worked out on the document
- * as the editors hold it now; the action works it out again when it saves.
+ * each kind took from an agent, whether what moves changes who sees it, and the folder of a design that
+ * changes sides with it. The one list a dialog shows, worked out on the document as the editors hold it
+ * now; the action works it out again when it saves.
  */
 export function moveConsequencesOf(pick: MovePick, target: MoveSelectionTarget): string[] {
     const sourceViewId = pick.store.getState().viewId;
@@ -81,7 +82,17 @@ export function moveConsequencesOf(pick: MovePick, target: MoveSelectionTarget):
     // A new canvas is private.
     const toShared = 'viewId' in target && state.shared.includes(target.viewId);
     const sharing = fromShared === toShared ? [] : [i18next.t(toShared ? 'canvas:move.toShared' : 'canvas:move.toPrivate')];
-    return [...lines, ...sharing];
+    const held = pick.store.getState().nodes;
+    const designs = move.nodeIds.flatMap((id) => {
+        const node = held[id];
+        if (node === undefined || !isDesignNode(node) || node.path === undefined) {
+            return [];
+        }
+        const from = designFolderOf({ path: node.path }, fromShared);
+        const to = designFolderOf({ path: node.path }, toShared);
+        return from === to ? [] : [i18next.t('canvas:move.designFolder', { design: node.title, from, to })];
+    });
+    return [...lines, ...sharing, ...designs];
 }
 
 /* An answer the action wants before it saves, held while the dialog shows it. */
@@ -125,6 +136,14 @@ export async function moveToCanvas(pick: MovePick, target: MoveTarget): Promise<
  * a second question (the project changed meanwhile) goes back to the dialog.
  */
 export async function runConfirmedMove(question: MoveQuestion, target: MoveSelectionTarget, targetName: string): Promise<void> {
+    if (question.pending === null) {
+        // The list was worked out when the dialog opened. A person confirms only what they read, so a list that changed since is shown first.
+        const consequences = moveConsequencesOf(question.pick, target);
+        if (consequences.length !== question.consequences.length || consequences.some((line, i) => line !== question.consequences[i])) {
+            moveToDialog.set({ ...question, consequences });
+            return;
+        }
+    }
     const outcome =
         question.pending !== null
             ? await question.pending.confirm()
@@ -138,9 +157,7 @@ function settle(pick: MovePick, target: MoveSelectionTarget, targetName: string,
         return;
     }
     if (outcome.status === 'confirm') {
-        // Our own words where they can be worked out, the action's where it says something we cannot.
-        const ours = moveConsequencesOf(pick, target);
-        ask({ pick, target, targetName, consequences: ours.length > 0 ? ours : outcome.consequences, pending: outcome });
+        ask({ pick, target, targetName, consequences: moveConsequencesOf(pick, target), pending: outcome });
         return;
     }
     if (!toastRefusal) {
@@ -161,6 +178,10 @@ const undos = new Map<string, () => void>();
  */
 function openCanvas(viewId: string, ids: readonly string[]): void {
     showView(viewId);
+    // Another window has this canvas and came to the front with it. Its editor is not in this one, so nothing here selects or waits.
+    if (!canStandInCell(useDocument.getState(), viewId)) {
+        return;
+    }
     const offs: (() => void)[] = [];
     const stop = (): void => {
         for (const off of offs.splice(0)) {

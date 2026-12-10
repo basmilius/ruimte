@@ -36,8 +36,7 @@ import {
     routineId,
     ARRANGE_LAYOUTS,
     flagColor,
-    canvasLine,
-    type ActionActorKind
+    canvasLine
 } from './fields.ts';
 
 export const CANVAS_ACTIONS = {
@@ -371,7 +370,7 @@ export const CANVAS_ACTIONS = {
     'node.moveToView': {
         title: 'Move canvas node to view',
         description:
-            'Moves one node from the active canvas to another canvas view, keeping its id and session. Lines drawn to it are removed, after confirmation. Only a person moves a group, with everything in it; by voice, move the nodes in a group one by one.',
+            'Moves one node from the active canvas to another canvas view, keeping its id and session. Lines drawn to it are removed, after confirmation.',
         effect: 'shared',
         domain: 'canvas',
         actors: PERSON_AND_VOICE,
@@ -391,7 +390,8 @@ export const CANVAS_ACTIONS = {
                 ids: z.array(z.string().min(1)).min(1).max(MAX_PER_CALL),
                 // Exactly one of the two: a canvas the project has, or the name of one made for the move.
                 targetViewId: viewId.nullable(),
-                newViewName: givenName.nullable()
+                newViewName: givenName.nullable(),
+                at: worldPoint.nullish().describe('Where the top left corner of what moves lands on the target; without it, to the right of what is there')
             })
             .refine((input) => (input.targetViewId === null) !== (input.newViewName === null), 'Name either a canvas or a new canvas'),
         output: z.object({
@@ -573,11 +573,3 @@ export const CANVAS_ACTIONS = {
         output: z.object({ viewId, edges: z.array(canvasLine) })
     }
 } as const;
-
-/*
- * Who moves a group to another canvas, with everything in it, members, lines and nested groups. Voice
- * moves one node a time: one spoken request should not carry off a whole group and cut its lines.
- */
-export function mayMoveGroup(actor: ActionActorKind): boolean {
-    return PERSON.includes(actor);
-}

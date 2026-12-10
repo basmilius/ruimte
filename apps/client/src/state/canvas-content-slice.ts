@@ -16,6 +16,14 @@ function mergedIn<T extends { id: string }>(held: Record<string, T>, removed: re
     return next;
 }
 
+/* `held` in the order given; what the order does not name follows, as it stood. */
+function inOrder<T>(held: Record<string, T>, order: readonly string[] | undefined): Record<string, T> {
+    if (order === undefined) {
+        return held;
+    }
+    return { ...Object.fromEntries(order.flatMap((id) => (held[id] === undefined ? [] : [[id, held[id]]]))), ...held };
+}
+
 export function createCanvasContentSlice(set: CanvasSet, get: CanvasGet): Pick<CanvasState, 'loadView' | 'applyExternal' | 'exportContent' | 'undo' | 'redo'> {
     return {
         loadView(view, local) {
@@ -66,15 +74,20 @@ export function createCanvasContentSlice(set: CanvasSet, get: CanvasGet): Pick<C
                     arrived.nodes.length + arrived.texts.length + arrived.edges.length + (arrived.lines?.length ?? 0) > 0 ||
                     patch.removed.nodes.length + patch.removed.texts.length + patch.removed.edges.length + (patch.removed.lines?.length ?? 0) > 0;
                 const gone = new Set([...patch.removed.nodes, ...patch.removed.texts, ...patch.removed.edges, ...(patch.removed.lines ?? [])]);
-                const lines = mergedIn(s.lines, patch.removed.lines ?? [], patch.lines ?? []);
+                const lines = inOrder(mergedIn(s.lines, patch.removed.lines ?? [], patch.lines ?? []), patch.orderOf?.lines);
                 const nodes: Record<string, CanvasNode> = mergedIn(s.nodes, patch.removed.nodes, patch.nodes);
-                const texts = mergedIn(s.texts, patch.removed.texts, patch.texts);
+                const texts = inOrder(mergedIn(s.texts, patch.removed.texts, patch.texts), patch.orderOf?.texts);
                 const arriving = new Map(patch.edges.map((edge) => [edge.id, edge]));
                 const edges = s.edges
                     .filter((edge) => !gone.has(edge.id))
                     .map((edge) => (arriving.has(edge.id) ? { ...edge, ...arriving.get(edge.id)! } : edge));
                 const present = new Set(edges.map((edge) => edge.id));
                 edges.push(...patch.edges.filter((edge) => !present.has(edge.id)));
+                if (patch.orderOf !== undefined) {
+                    const rank = new Map(patch.orderOf.edges.map((id, i) => [id, i]));
+                    const last = rank.size;
+                    edges.sort((left, right) => (rank.get(left.id) ?? last) - (rank.get(right.id) ?? last));
+                }
                 const hidden = hiddenIn(nodes, texts, lines);
                 const lost = (id: string | null | undefined): boolean => id !== null && id !== undefined && gone.has(id);
                 return {

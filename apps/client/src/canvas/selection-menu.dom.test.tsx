@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { isApplePlatform } from '@adecore/ui';
 import type { ProjectCanvasView, ProjectEdge, ProjectNode, ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
@@ -7,6 +7,7 @@ import { moveToDialog } from '@/canvas/move-to';
 import { defaultCanvases } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 import { useToasts } from '@/state/toasts';
+import { provideViewHomes } from '@/state/view-homes';
 import { windowWorkspace } from '@/workspace/window';
 import { menuItem, openCanvasPage, openContextMenu, type CanvasPage } from '../../testing/canvas-page';
 import { chatInfoOf } from '../../testing/chat-info';
@@ -185,6 +186,41 @@ describe('a new canvas for a move', () => {
         await flush();
         expect(savedIdsOn(made!.id)).toEqual(['a', 'b']);
     });
+
+    test('Enter shows a line drawn while the name was typed, and moves only once that was read', async () => {
+        await open();
+        await select(['a']);
+        await openContextMenu(frameOf('a'));
+        await openSubmenu('Move to');
+        await clickOn(menuItem('New canvas…'));
+        await until(() => dialog() !== null);
+        expect(dialog()!.textContent).not.toContain('no longer reads');
+        await act(async () => mainCanvas().addEdge('a', 'chat'));
+
+        await pressKey(dialog()!.querySelector('input')!, 'Enter');
+        await until(() => dialog()?.textContent?.includes('the agent no longer reads the node at the other end') === true);
+        expect(idsOn('main')).toContain('a');
+        expect(machine.requests('project.save').every((save) => save.content.views.length === 3)).toBe(true);
+
+        await pressKey(dialog()!.querySelector('input')!, 'Enter');
+        await until(() => dialog() === null);
+        expect(idsOn('main')).not.toContain('a');
+    });
+});
+
+describe('a design that moves between a private and a shared canvas', () => {
+    test('the question names the folder it leaves and the one it goes to', async () => {
+        const design = { id: 'd', kind: 'design', title: 'Pricing', x: 0, y: 800, w: 480, h: 640, provider: 'claude', path: 'pricing' } as ProjectNode;
+        await open([{ ...MAIN, nodes: [...MAIN.nodes, design] }, OTHER]);
+        await act(async () => useDocument.getState().setShared('other', true));
+        await select(['d']);
+        await openContextMenu(frameOf('d'));
+        await openSubmenu('Move to');
+        await clickOn(menuItem('Other'));
+        await until(() => dialog() !== null);
+        expect(dialog()!.textContent).toContain('The canvas is shared');
+        expect(dialog()!.textContent).toContain('The folder of the design "Pricing" moves from .ruimte/private/designs/pricing to .ruimte/designs/pricing.');
+    });
 });
 
 // Everything below waits on the canvas.moveToView handler (TC-3, TC-4).
@@ -252,6 +288,27 @@ describe('moving to a canvas the project has', () => {
         await until(() => useDocument.getState().activeViewId === 'other');
         await until(() => defaultCanvases.peek('other')?.getState().selection.length === 2);
         expect(defaultCanvases.peek('other')!.getState().selection).toEqual(['a', 'b']);
+    });
+
+    test('Open canvas for a canvas another window has only brings that window to the front', async () => {
+        await open();
+        await select(['a']);
+        await openContextMenu(frameOf('a'));
+        await openSubmenu('Move to');
+        await clickOn(menuItem('Other'));
+        await until(() => toast('Moved 1 item to "Other"') !== undefined);
+        const reached: string[] = [];
+        provideViewHomes({ elsewhere: (viewId) => viewId === 'other', reach: (viewId) => reached.push(viewId) });
+        const waits = spyOn(defaultCanvases, 'subscribeShape');
+        try {
+            await clickOn(button('Open canvas'));
+            expect(reached).toEqual(['other']);
+            expect(waits).not.toHaveBeenCalled();
+            expect(useDocument.getState().activeViewId).toBe('main');
+        } finally {
+            waits.mockRestore();
+            provideViewHomes(null);
+        }
     });
 
     test('a refused save says why in a toast and leaves both canvases as they were', async () => {

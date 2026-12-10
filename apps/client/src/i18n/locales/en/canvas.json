@@ -397,6 +397,7 @@
         },
         "toPrivate": "The canvas is private: your teammates no longer see what moves.",
         "toShared": "The canvas is shared: what moves goes into the part of .ruimte your team commits.",
+        "designFolder": "The folder of the design \"{{design}}\" moves from {{from}} to {{to}}.",
         "moved_one": "Moved {{count}} item to \"{{view}}\"",
         "moved_other": "Moved {{count}} items to \"{{view}}\"",
         "openCanvas": "Open canvas",

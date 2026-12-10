@@ -229,7 +229,7 @@ export function withMovedItemsBack(views: readonly ProjectView[], moved: MovedIt
 
 /*
  * What an editor has to take in to go from one version of its canvas to another, as another writer's
- * change: whole entries for what is new or changed, the ids of what went, and the new stacking. Unchanged
+ * change: whole entries for what is new or changed, the ids of what went, and the new order of each kind. Unchanged
  * entries are the same objects in both, which is what the pure operations in contracts hand back.
  */
 export function canvasPatchBetween(before: ProjectCanvasView, after: ProjectCanvasView): CanvasPatch {
@@ -249,6 +249,7 @@ export function canvasPatchBetween(before: ProjectCanvasView, after: ProjectCanv
         edges: edges.put,
         removed: { nodes: nodes.removed, texts: texts.removed, edges: edges.removed, lines: lines.removed },
         order: after.nodes.map((node) => node.id),
+        orderOf: { texts: after.texts.map((text) => text.id), lines: (after.lines ?? []).map((line) => line.id), edges: after.edges.map((edge) => edge.id) },
         layouts: null
     };
 }

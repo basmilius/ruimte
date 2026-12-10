@@ -1,9 +1,8 @@
 import { ActionRefusal, type ActionHandlers, type ActionInput, type ActionOutput } from '@ruimte/actions';
 import {
-    designFolderOf,
+    contentRect,
     edgeKindCounts,
     isCanvasView,
-    isDesignNode,
     withItemsOnView,
     type EdgeKindCounts,
     type ItemsMoveTarget,
@@ -36,6 +35,10 @@ interface WeighedMove {
     droppedEdges: EdgeKindCounts;
     title: string;
     consequences: string[];
+    /* The translation that puts the top left corner of what moves on the point asked for, when one was. */
+    offset: { x: number; y: number } | undefined;
+    /* Whether each canvas was in the shared file, which an undo holds the project to. */
+    shared: { source: boolean; target: boolean };
 }
 
 function plural(count: number, one: string, many: string): string {
@@ -113,15 +116,14 @@ function weighMove(document: StoreApi<DocumentState>, input: MoveInput, newId: s
         );
     }
     const droppedEdges = edgeKindCounts(move.droppedEdges);
-    const designs = movedNodes.filter(isDesignNode).flatMap((node) => {
-        const path = node.path;
-        if (path === undefined) {
-            return [];
-        }
-        const from = designFolderOf({ path }, sharedSource);
-        const to = designFolderOf({ path }, sharedTarget);
-        return from === to ? [] : [`The folder of the design “${node.title}” moves from ${from} to ${to}.`];
+    // Every moved item stands on the target shifted by the move's own offset, so its frame there says where it stood.
+    const going = new Set([...move.textIds, ...move.lineIds]);
+    const frame = contentRect({
+        nodes: movedNodes,
+        texts: landed.texts.filter((text) => going.has(text.id)),
+        lines: (landed.lines ?? []).filter((line) => going.has(line.id))
     });
+    const at = input.at ?? null;
     const count = move.nodeIds.length + move.textIds.length + move.lineIds.length;
     const only = count === 1 && move.nodeIds.length === 1 ? movedNodes[0] : undefined;
     const what = only !== undefined ? `“${only.title}”` : plural(count, 'item', 'items');
@@ -136,9 +138,10 @@ function weighMove(document: StoreApi<DocumentState>, input: MoveInput, newId: s
         consequences: [
             ...edgeConsequences(droppedEdges),
             ...(sharedSource && !sharedTarget ? ['The moved items leave the shared project file, so your teammates no longer see them.'] : []),
-            ...(!sharedSource && sharedTarget ? ['The moved items go into the shared project file, which your team commits.'] : []),
-            ...designs
-        ]
+            ...(!sharedSource && sharedTarget ? ['The moved items go into the shared project file, which your team commits.'] : [])
+        ],
+        offset: at === null || frame === null ? undefined : { x: at.x - frame.x + move.offset.x, y: at.y - frame.y + move.offset.y },
+        shared: { source: sharedSource, target: sharedTarget }
     };
 }
 
@@ -227,7 +230,7 @@ export function moveItemsActions(document: StoreApi<DocumentState>, saving: Whol
             if (!sameList(told, weighed.consequences)) {
                 throw new ActionRefusal('consequences-changed', 'The project changed while you decided, so what this move changes is different now.');
             }
-            const moved = document.getState().moveItemsToView(weighed.source.id, input.ids, weighed.target);
+            const moved = document.getState().moveItemsToView(weighed.source.id, input.ids, weighed.target, weighed.offset);
             if (moved === null) {
                 throw new ActionRefusal('move-failed', `Ruimte could not move these items to “${weighed.targetName}”.`);
             }
@@ -247,7 +250,7 @@ export function moveItemsActions(document: StoreApi<DocumentState>, saving: Whol
                 movedIds: weighed.movedIds,
                 droppedEdges: weighed.droppedEdges
             };
-            return { output, undo: () => undoMove(document, saving, moved, weighed.targetName) };
+            return { output, undo: () => undoMove(document, saving, moved, weighed) };
         }
     };
 }
@@ -256,8 +259,18 @@ export function moveItemsActions(document: StoreApi<DocumentState>, saving: Whol
  * Puts back what a move took, saved whole like the move itself. A save that does not land moves the
  * items again, the way they went, so the screen never holds an undo the file does not.
  */
-async function undoMove(document: StoreApi<DocumentState>, saving: WholeSaving, moved: MovedItems, targetName: string): Promise<void> {
+async function undoMove(
+    document: StoreApi<DocumentState>,
+    saving: WholeSaving,
+    moved: MovedItems,
+    { targetName, shared }: Pick<WeighedMove, 'targetName' | 'shared'>
+): Promise<void> {
     await readyForWhole(saving);
+    // Putting items back on a canvas shared since would hand them to the team, which nobody confirmed.
+    const sharedNow = document.getState().shared;
+    if (sharedNow.includes(moved.sourceViewId) !== shared.source || sharedNow.includes(moved.targetViewId) !== shared.target) {
+        throw new ActionRefusal('stale-undo', 'One of the two canvases was shared or made private after the move. The move stays as it is.');
+    }
     const back = document.getState().restoreMovedItems(moved);
     if (!back.restored) {
         throw new ActionRefusal('stale-undo', `${back.reason} The move stays as it is.`);

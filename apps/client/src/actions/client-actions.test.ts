@@ -1415,19 +1415,54 @@ describe('moving a selection to another canvas', () => {
         expect(idsOn('main')).toContain(second);
     });
 
-    test('a group goes whole for a person through the single node move, never for Voice', async () => {
+    test('lands with the top left corner of the pick on the point given, each item as far from it as it was', async () => {
+        const { first, second, notes } = board();
+        const before = { ...canvas().nodes };
+        const registry = createClientActionRegistry(useDocument, { saving: fakeSaving() });
+        // Something on the target already, so the place beside it is not where the pick stood.
+        expect(await move(registry, [first], { targetViewId: 'release' })).toMatchObject({ status: 'completed' });
+
+        const result = await registry.execute(
+            'canvas.moveToView',
+            { viewId: 'main', ids: [second, notes], targetViewId: 'release', newViewName: null, at: { x: 320, y: 160 } },
+            PERSON_ACTION_CALL
+        );
+        expect(result).toMatchObject({ status: 'completed' });
+        const corner = { x: Math.min(before[second]!.x, before[notes]!.x), y: Math.min(before[second]!.y, before[notes]!.y) };
+        const release = useDocument
+            .getState()
+            .exportViews()
+            .find((view) => view.id === 'release');
+        expect(release?.kind === 'canvas' && release.nodes.slice(1).map((node) => ({ id: node.id, x: node.x, y: node.y }))).toEqual(
+            [second, notes].map((id) => ({ id, x: 320 + before[id]!.x - corner.x, y: 160 + before[id]!.y - corner.y }))
+        );
+    });
+
+    test('an undo is stale once a canvas of the move was shared, so nothing private goes into the shared file unasked', async () => {
+        const { first } = board();
+        const saving = fakeSaving();
+        const registry = createClientActionRegistry(useDocument, { saving });
+        const result = await move(registry, [first], { targetViewId: 'release' });
+        expectUndoable(result);
+        useDocument.getState().setShared('main', true);
+
+        expect(await registry.undo(result.undoToken, PERSON_ACTION_CALL)).toMatchObject({ status: 'failed', error: { code: 'stale-undo' } });
+        expect(idsOn('release')).toEqual([first]);
+        expect(saving.saves).toBe(1);
+    });
+
+    test('the single node move refuses a group for a person as for Voice, so a group only goes with its question', async () => {
         const { first } = board();
         canvas().select([first]);
         const group = canvas().groupSelection()!;
         const registry = createClientActionRegistry(useDocument, { saving: fakeSaving() });
 
-        expect(await registry.execute('node.moveToView', { viewId: 'main', nodeId: group, targetViewId: 'release' }, VOICE_ACTION_CALL)).toMatchObject({
-            error: { code: 'node-not-movable' }
-        });
-        expect(await registry.execute('node.moveToView', { viewId: 'main', nodeId: group, targetViewId: 'release' }, PERSON_ACTION_CALL)).toMatchObject({
-            status: 'completed'
-        });
-        expect(idsOn('release').sort()).toEqual([first, group].sort());
+        for (const call of [VOICE_ACTION_CALL, PERSON_ACTION_CALL]) {
+            expect(await registry.execute('node.moveToView', { viewId: 'main', nodeId: group, targetViewId: 'release' }, call)).toMatchObject({
+                error: { code: 'node-not-movable' }
+            });
+        }
+        expect(idsOn('release')).toEqual([]);
     });
 });
 

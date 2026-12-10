@@ -9,7 +9,6 @@ import {
     withDuplicatedView,
     withMovedView,
     withNodeAsView,
-    withNodeOnView,
     withRenamedView,
     withView,
     withViewAsNode,
@@ -338,26 +337,6 @@ describe('a node and a view of its own', () => {
     });
 });
 
-describe('moving a node to another canvas', () => {
-    test('it keeps its id and leaves its lines behind', () => {
-        const source: ProjectCanvasView = {
-            ...canvas('a', [node('n1')]),
-            texts: [{ id: 't1', x: 0, y: 0, text: 'hi', size: 16 }],
-            edges: [{ id: 'e1', from: 'n1', to: 't1' }]
-        };
-        const result = withNodeOnView([source, canvas('b')], 'n1', 'b', { x: 5, y: 6 })!;
-        expect((result.views[0] as ProjectCanvasView).nodes).toEqual([]);
-        expect((result.views[0] as ProjectCanvasView).edges).toEqual([]);
-        expect((result.views[1] as ProjectCanvasView).nodes[0]).toMatchObject({ id: 'n1', x: 5, y: 6 });
-    });
-
-    test('a canvas is never moved into itself, and a view that is not one takes nothing', () => {
-        const views = [canvas('a', [node('n1')]), canvas('b')];
-        expect(withNodeOnView(views, 'n1', 'a')).toBeNull();
-        expect(withNodeOnView(views, 'n1', 'gone')).toBeNull();
-    });
-});
-
 describe('moving items to another canvas', () => {
     type Node = ProjectCanvasView['nodes'][number];
     const placed = (item: Node, x: number, y: number, extra: Partial<Node> = {}): Node => ({ ...item, x, y, ...extra });
@@ -603,21 +582,6 @@ describe('moving items to another canvas', () => {
         expect(result.droppedEdges).toHaveLength(24);
         expect(canvasOf(result.views, 'a').nodes).toHaveLength(20 * 14);
         expect(duplicateIdIn(result.views)).toBeNull();
-    });
-});
-
-describe('moving one node to another canvas', () => {
-    test('a group takes what it holds and lands where it is asked to', () => {
-        const group = { ...node('g', 'group'), x: 100, y: 100, w: 400, h: 400, memberIds: ['n1'] };
-        const member = { ...node('n1'), x: 200, y: 200 };
-        const result = withNodeOnView([canvas('a', [group, member]), canvas('b')], 'g', 'b', { x: 0, y: 0 })!;
-        expect(result.node).toMatchObject({ id: 'g', x: 0, y: 0, memberIds: ['n1'] });
-        expect((result.views[1] as ProjectCanvasView).nodes.find((each) => each.id === 'n1')).toMatchObject({ x: 100, y: 100 });
-    });
-
-    test('without a place it keeps its own', () => {
-        const result = withNodeOnView([canvas('a', [{ ...node('n1'), x: 64, y: 32 }]), canvas('b')], 'n1', 'b')!;
-        expect(result.node).toMatchObject({ x: 64, y: 32 });
     });
 });
 

@@ -360,28 +360,6 @@ export function withViewAsNode(
     return { views: next, node };
 }
 
-/* A node moved to another canvas, its id and its session intact; `at` is where its top left corner lands, else it keeps its place. */
-export function withNodeOnView(
-    views: readonly ProjectView[],
-    nodeId: string,
-    canvasViewId: string,
-    at?: { x: number; y: number }
-): { views: ProjectView[]; node: ProjectNode } | null {
-    const source = views.find((view) => isCanvasView(view) && view.nodes.some((node) => node.id === nodeId));
-    if (!source || !isCanvasView(source)) {
-        return null;
-    }
-    const before = source.nodes.find((candidate) => candidate.id === nodeId)!;
-    const offset = at === undefined ? { x: 0, y: 0 } : { x: at.x - before.x, y: at.y - before.y };
-    const moved = withItemsOnView(views, source.id, [nodeId], { viewId: canvasViewId }, offset);
-    if (moved === null) {
-        return null;
-    }
-    const target = moved.views.find((view) => view.id === canvasViewId);
-    const node = target && isCanvasView(target) ? target.nodes.find((candidate) => candidate.id === nodeId) : undefined;
-    return node ? { views: moved.views, node } : null;
-}
-
 /* Where a move puts its items: a canvas there already is, or one made in the same write under the source in the sidebar. */
 export type ItemsMoveTarget = { viewId: string } | { newCanvas: { id: string; name: string } };
 

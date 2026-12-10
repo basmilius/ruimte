@@ -1,15 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { ACTION_ACTOR_KINDS, ACTION_DEFINITIONS, ActionRegistry, mayMoveGroup } from '../index.ts';
+import { ActionRegistry } from '../index.ts';
 import { describeWrites } from './harness.ts';
 
 describeWrites('canvas');
 
 describe('moving to another canvas', () => {
-    test('only a person moves a group with everything in it; Voice keeps moving one node at a time', () => {
-        expect(ACTION_ACTOR_KINDS.filter(mayMoveGroup)).toEqual(['person']);
-        expect(ACTION_DEFINITIONS['node.moveToView'].actors).toEqual(['person', 'voice']);
-    });
-
     test('a move to a new canvas takes its name, and the selection moves for a person alone', async () => {
         const registry = new ActionRegistry<void>({
             'canvas.moveToView': (input) => ({

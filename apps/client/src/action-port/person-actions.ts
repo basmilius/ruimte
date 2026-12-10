@@ -183,13 +183,6 @@ export function promoteNodeAction(nodeId: string): void {
     }
 }
 
-export function moveNodeToViewAction(nodeId: string, targetViewId: string): void {
-    const viewId = activeViewId();
-    if (viewId !== null) {
-        void perform('node.moveToView', { viewId, nodeId, targetViewId }, { confirmed: true }).catch(ignoreRefusal);
-    }
-}
-
 /* Where a selection goes: a canvas the project has, or a new one made in the same change under this name. */
 export type MoveSelectionTarget = { viewId: string } | { newViewName: string };
 
@@ -255,13 +248,14 @@ async function moveOutcomeOf(actions: ActionRegistry<void>, input: MoveInput, re
  * canvas is the store the pick was made in, so with two canvases on screen it is the one clicked. The
  * machine's answer decides: the move counts once its save is confirmed, and is taken back whole otherwise.
  * `confirmed` is for a surface that asked its own question first; it is asked again only when the
- * consequences changed by the time the move is saved.
+ * consequences changed by the time the move is saved. `at` is the point on the target where the top left
+ * corner of the pick lands; without it the pick goes to the right of what the target has.
  */
 export async function moveSelectionToViewAction(
     store: StoreApi<CanvasState>,
     ids: readonly string[],
     target: MoveSelectionTarget,
-    options: { confirmed?: boolean } = {}
+    options: { at?: Point | null; confirmed?: boolean } = {}
 ): Promise<MoveSelectionOutcome> {
     const viewId = store.getState().viewId;
     if (viewId === null) {
@@ -272,7 +266,8 @@ export async function moveSelectionToViewAction(
         viewId,
         ids: [...ids],
         targetViewId: 'viewId' in target ? target.viewId : null,
-        newViewName: 'newViewName' in target ? target.newViewName : null
+        newViewName: 'newViewName' in target ? target.newViewName : null,
+        at: options.at ?? null
     };
     let result = (await actions.execute('canvas.moveToView', input, PERSON_ACTION_CALL)) as ActionResult<'canvas.moveToView'>;
     if (options.confirmed === true && result.status === 'needs_confirmation') {

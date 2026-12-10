@@ -34,6 +34,8 @@ export interface CanvasPatch {
     removed: { nodes: string[]; texts: string[]; edges: string[]; lines?: string[] };
     /* The stacking order of the merged canvas, which is this client's unless only the other side moved it. */
     order: string[];
+    /* The order of the other kinds, from a writer that knows it: an undone move puts each back where it stood. */
+    orderOf?: { texts: string[]; lines: string[]; edges: string[] };
     /* The arrangements, when only the other side changed them; null keeps this client's. */
     layouts: ProjectLayout[] | null;
 }

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { isCanvasView, type ProjectCanvasView, type ProjectNode, type ProjectSavePayload, type ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
-import { moveNodeToViewAction } from '@/action-port/person-actions';
 import { setViewShared } from '@/project/views';
+import { useDocument } from '@/state/document';
 import { useToasts } from '@/state/toasts';
 import { TransportError } from '@/transport-api/transport';
 import { windowWorkspace } from '@/workspace/window';
@@ -93,7 +93,7 @@ describe('a save refused because a design folder is taken', () => {
     });
 
     test('moves a design node back to the canvas it came from', async () => {
-        await act(async () => moveNodeToViewAction('board', 'team'));
+        await act(async () => useDocument.getState().moveNodeToView('board', 'team'));
         const refused = await saved();
         expect(nodesOn(refused, 'team')).toContain('board');
 

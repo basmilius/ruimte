@@ -397,6 +397,7 @@
         },
         "toPrivate": "Het canvas is privé: je teamleden zien wat verplaatst niet meer.",
         "toShared": "Het canvas is gedeeld: wat verplaatst komt in het deel van .ruimte dat je team commit.",
+        "designFolder": "De map van het design \"{{design}}\" verhuist van {{from}} naar {{to}}.",
         "moved_one": "{{count}} item verplaatst naar \"{{view}}\"",
         "moved_other": "{{count}} items verplaatst naar \"{{view}}\"",
         "openCanvas": "Canvas openen",
