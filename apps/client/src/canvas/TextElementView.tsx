@@ -5,6 +5,7 @@ import { memo, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { deleteNodesAction } from '@/action-port/person-actions';
 import { accentColor } from '@/canvas-model/accents';
+import { MoveToSubmenu } from '@/canvas/MoveToSubmenu';
 import { FONT_STACK } from '@/canvas/text-font';
 import { loadDrawingFont } from '@/drawing/fonts';
 import { SlotMenuItems } from '@/extensions/SlotSurfaces';
@@ -129,6 +130,7 @@ export const TextElementView = memo(function TextElementView({ id }: { id: strin
                 <ContextMenu.Item disabled={text.text === ''} onClick={() => copyText(text.text)}>
                     <Icon icon={Copy} size={14} /> {t('text.copy')}
                 </ContextMenu.Item>
+                <MoveToSubmenu clickedId={id} />
                 <ContextMenu.Separator />
                 <ContextMenu.Item className="text-status-error" onClick={() => deleteNodesAction(canvasStore, [id])}>
                     <Icon icon={Trash} size={14} /> {t('common:action.delete')} <Kbd shortcut={CANVAS_SHORTCUTS.deleteSelection} />

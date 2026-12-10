@@ -66,6 +66,7 @@ function context(patch: Partial<MenuContext> = {}): MenuContext {
         somethingWaits: false,
         editorAvailable: false,
         languageAvailable: false,
+        moveCount: 0,
         moveTargets: [],
         layouts: ['Review'],
         agents: [{ kind: 'claude', name: 'Claude Code', chat: true, terminal: true }],
@@ -155,6 +156,7 @@ const EVERY_CONTEXT: MenuContext[] = [
                         moveToProject: true
                     },
                     moveProjects: [{ id: 'p1', name: 'Vinyl' }],
+                    moveCount: 1,
                     moveTargets: [{ id: 'v2', name: 'Other' }],
                     cells: 2,
                     launches: [{ id: 'dev', name: 'Dev', live: true }],

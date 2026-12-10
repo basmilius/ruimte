@@ -6,8 +6,15 @@ import { keyOf } from '@/surface/shortcut-overrides';
 
 type DocumentStore = Pick<StoreApi<DocumentState>, 'getState' | 'subscribe'>;
 
+const DELETED_VIEW_TOAST = 'deleted-view-';
+
 function toastOf(viewId: string): string {
-    return `deleted-view-${viewId}`;
+    return `${DELETED_VIEW_TOAST}${viewId}`;
+}
+
+/* The view a toast offers to bring back, for an undo key that weighs it against other toasts on screen. */
+export function deletedViewOfToast(toastId: string): string | null {
+    return toastId.startsWith(DELETED_VIEW_TOAST) ? toastId.slice(DELETED_VIEW_TOAST.length) : null;
 }
 
 const watched = new WeakSet<DocumentStore>();

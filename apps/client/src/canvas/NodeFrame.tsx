@@ -583,6 +583,7 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
                 id={id}
                 onRename={() => setRenaming(true)}
                 snooze={<SnoozeMenuItems endpointId={endpointId} nodeId={id} needsYou={status === 'needs-you'} />}
+                movable
                 {...(isGroup ? { createAt: () => menuPoint.current } : {})}
             />
         </ContextMenu.Root>

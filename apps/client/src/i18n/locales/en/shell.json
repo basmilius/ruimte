@@ -685,7 +685,8 @@
             "chat": "New {{name}} chat view",
             "terminal": "New {{name}} terminal view"
         },
-        "moveNodeTo": "Move node to {{view}}",
+        "moveTo": "Move to {{view}}",
+        "moveToNewCanvas": "Move to new canvas…",
         "applyLayout": "Apply layout: {{name}}",
         "deleteLayout": "Delete layout: {{name}}",
         "hints": {
@@ -696,7 +697,9 @@
             "usage": "Cost, tokens and plan limits",
             "remote": "Machines and account",
             "toggleFlag": "Selected nodes, or this view",
-            "nothingWaits": "Nothing needs you"
+            "nothingWaits": "Nothing needs you",
+            "items_one": "{{count}} item",
+            "items_other": "{{count}} items"
         },
         "commands": {
             "openFolder": "Open folder as project",
@@ -1070,7 +1073,9 @@
         "newAgent": "Add Agent",
         "groupSelection": "Group Selection",
         "openAsView": "Open as View",
-        "moveTo": "Move Node To",
+        "moveTo_one": "Move to",
+        "moveTo_other": "Move {{count}} items to",
+        "moveToNewCanvas": "New canvas…",
         "lockAll": "Lock Everything",
         "unlockAll": "Unlock Everything",
         "layouts": "Layouts",

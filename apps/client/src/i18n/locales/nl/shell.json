@@ -685,7 +685,8 @@
             "chat": "Nieuwe {{name}}-chatweergave",
             "terminal": "Nieuwe {{name}}-terminalweergave"
         },
-        "moveNodeTo": "Node verplaatsen naar {{view}}",
+        "moveTo": "Verplaatsen naar {{view}}",
+        "moveToNewCanvas": "Verplaatsen naar nieuw canvas…",
         "applyLayout": "Indeling toepassen: {{name}}",
         "deleteLayout": "Indeling verwijderen: {{name}}",
         "hints": {
@@ -696,7 +697,9 @@
             "usage": "Kosten, tokens en limieten van je abonnement",
             "remote": "Machines en account",
             "toggleFlag": "Geselecteerde nodes, of deze weergave",
-            "nothingWaits": "Niets wacht op je"
+            "nothingWaits": "Niets wacht op je",
+            "items_one": "{{count}} item",
+            "items_other": "{{count}} items"
         },
         "commands": {
             "openFolder": "Map als project openen",
@@ -1070,7 +1073,9 @@
         "newAgent": "Agent toevoegen",
         "groupSelection": "Selectie groeperen",
         "openAsView": "Openen als weergave",
-        "moveTo": "Node verplaatsen naar",
+        "moveTo_one": "Verplaatsen naar",
+        "moveTo_other": "{{count}} items verplaatsen naar",
+        "moveToNewCanvas": "Nieuw canvas…",
         "lockAll": "Alles vergrendelen",
         "unlockAll": "Alles ontgrendelen",
         "layouts": "Indelingen",

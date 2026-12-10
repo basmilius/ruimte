@@ -1,5 +1,5 @@
 import { isInFloatingLayer } from '@adecore/ui';
-import { isCanvasView, isDiagramView, isDrawingView } from '@ruimte/contracts';
+import { isDiagramView, isDrawingView } from '@ruimte/contracts';
 import i18next from 'i18next';
 import {
     arrangeGroupAction,
@@ -10,18 +10,17 @@ import {
     applyLayoutAction,
     deleteLayoutAction,
     historyAction,
-    moveNodeToViewAction,
     setLocksAction
 } from '@/action-port/person-actions';
 import { toWorld } from '@/canvas-model/math';
 import { layoutDialog } from '@/canvas/dialogs';
+import { askMoveToNewCanvas, moveTargetsOf, moveToCanvas, pickOf, undoLatestNotice } from '@/canvas/move-to';
 import { isNotePreviewLocked, setNotePreviewLocked } from '@/canvas/note-previews';
 import { focusedChatTextSize, resetChatTextSize } from '@/chat/text-size';
 import { defineBehaviors, type Command, type CommandBehavior, type KeyPress } from '@/commands/behavior';
 import { keyboardOnCanvas, keyFree, onStandaloneView } from '@/commands/key-context';
 import type { CommandMoment } from '@/commands/moment';
 import type { SplitDirection } from '@/layout/split';
-import { undoLatestDeletion } from '@/project/view-trash';
 import { askOpenAsView, canOpenAsView } from '@/project/views';
 import { groupArrangeable } from '@/state/arrange-group';
 import { focusedCanvas, maximizedNodeOf, maximizeTargetOf, zoomNodeTargetOf } from '@/state/canvas';
@@ -121,7 +120,7 @@ export const CANVAS_BEHAVIORS = defineBehaviors({
     'edit-undo': {
         keyTier: 'canvas',
         run: () => {
-            if (!undoLatestDeletion(useDocument)) {
+            if (!undoLatestNotice()) {
                 historyAction('undo');
             }
         },
@@ -129,9 +128,8 @@ export const CANVAS_BEHAVIORS = defineBehaviors({
             () => historyAction('undo'),
             () => historyAction('undo')
         ),
-        // A deleted view comes back before any history hears the key: the deletion is the newest step there is.
-        captureKey: (press) =>
-            !press.event.isComposing && !isTypingTarget(press.event.target) && !isInFloatingLayer(press.event.target) && undoLatestDeletion(useDocument)
+        // A deleted view or a move between canvases is taken back before any history hears the key, the newest toast first: it is the newest step there is.
+        captureKey: (press) => !press.event.isComposing && !isTypingTarget(press.event.target) && !isInFloatingLayer(press.event.target) && undoLatestNotice()
     },
     'edit-redo': {
         keyTier: 'canvas',
@@ -270,24 +268,36 @@ export const CANVAS_BEHAVIORS = defineBehaviors({
 });
 
 /*
- * Moving a node to another view is one command per target: the palette has no second step, and a project
- * rarely has enough views for that to grow long.
+ * Moving the selection to another canvas is one command per target, after one for a new canvas: the
+ * palette has no second step, and a project rarely has enough canvases for that to grow long. The pick
+ * is the one at the palette's or the menu's opening.
  */
 export function nodeMovePaletteRows(moment: CommandMoment): Command[] {
-    const { selected } = moment;
-    if (!moment.onCanvas || selected === undefined || selected.kind === 'group') {
+    if (!moment.onCanvas) {
         return [];
     }
-    const { views, activeViewId } = moment.document;
+    const pick = pickOf(focusedCanvas());
+    if (pick.ids.length === 0) {
+        return [];
+    }
+    const hint = pick.ids.length === 1 ? moment.canvas.nodes[pick.ids[0]!]?.title : i18next.t('shell:palette.hints.items', { count: pick.ids.length });
+    const rows: Command[] = [
+        {
+            id: 'view-move-new',
+            label: i18next.t('shell:palette.moveToNewCanvas'),
+            ...(hint === undefined ? {} : { hint }),
+            run: () => askMoveToNewCanvas(pick)
+        }
+    ];
 
-    return views
-        .filter((view) => isCanvasView(view) && view.id !== activeViewId)
-        .map((view) => ({
-            id: `view-move-${view.id}`,
-            label: i18next.t('shell:palette.moveNodeTo', { view: view.name }),
-            hint: selected.title,
-            run: () => moveNodeToViewAction(selected.id, view.id)
-        }));
+    return rows.concat(
+        moveTargetsOf(moment.document.views, pick.store.getState().viewId).map((target) => ({
+            id: `view-move-${target.id}`,
+            label: i18next.t('shell:palette.moveTo', { view: target.name }),
+            ...(hint === undefined ? {} : { hint }),
+            run: () => void moveToCanvas(pick, target)
+        }))
+    );
 }
 
 /* The saved layouts, each applied or deleted by a row of its own. */

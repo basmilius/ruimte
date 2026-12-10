@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { accentColor, accentLabel, NODE_ACCENTS } from '@/canvas-model/accents';
 import { constrainedLineEnd, LINE_GRID, lineArrow, lineBounds, lineDash } from '@/canvas-model/line-geometry';
 import { snapPoint, toWorld, type Point } from '@/canvas-model/math';
+import { MoveToSubmenu } from '@/canvas/MoveToSubmenu';
 import { useCanvas, useCanvasCamera, useCanvasStore } from '@/state/canvas';
 import { DEFAULT_LINE_STYLE } from '@/state/canvas-lines-slice';
 import { isSpaceDown } from '@/surface/canvas/space-pan';
@@ -192,7 +193,10 @@ function CanvasLine({ id }: { id: string }) {
                 onDoubleClick={(event) => event.stopPropagation()}
                 onContextMenu={(event) => {
                     event.stopPropagation();
-                    store.getState().select([id]);
+                    // A line in a larger pick keeps the pick, so Move to takes all of it.
+                    if (!store.getState().selection.includes(id)) {
+                        store.getState().select([id]);
+                    }
                 }}
             >
                 <LinePaint line={line} selected={selected} zoom={zoom} />
@@ -228,6 +232,7 @@ function CanvasLine({ id }: { id: string }) {
                     <Icon icon={Copy} size={14} />
                     {t('canvas:menu.duplicate')}
                 </ContextMenu.Item>
+                <MoveToSubmenu clickedId={id} />
                 <ContextMenu.Item
                     className="text-status-error"
                     onClick={() => {
