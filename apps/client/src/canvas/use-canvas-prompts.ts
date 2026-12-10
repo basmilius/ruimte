@@ -4,11 +4,10 @@ import { useChats } from '@adecore/agents-react/state';
 import { nodeChats } from '@ruimte/contracts';
 import { useEffect, useState } from 'react';
 import { canvasPrompts, samePrompts, type CanvasPrompt } from '@/attention/canvas-prompts';
-import { onlyCameraMoved } from '@/canvas-model/camera-slice';
 import { computerApprovalsOf, useComputer } from '@/computer/computer';
 import { proposalsOf, useProposals } from '@/proposals/proposals';
 import { secretRequestsOf, useSecrets } from '@/secrets/secrets';
-import { useCanvasStore } from '@/state/canvas';
+import { useCanvasStore, type CanvasNode } from '@/state/canvas';
 import { subscribeChatThreads } from '@/state/chats';
 import { useEndpointId } from '@/state/current-endpoint';
 import { endpointKey, endpointOfNode } from '@/state/keys';
@@ -26,6 +25,52 @@ interface StackPrompts {
 }
 
 const NONE: StackPrompts = { prompts: [], snoozed: [] };
+
+function isPromptNode(node: CanvasNode): boolean {
+    return node.kind === 'chat' || node.kind === 'terminal' || node.kind === 'design';
+}
+
+function samePromptNode(before: CanvasNode, next: CanvasNode): boolean {
+    return (
+        before === next ||
+        (before.kind === next.kind &&
+            before.title === next.title &&
+            before.provider === next.provider &&
+            before.machine === next.machine &&
+            before.chats === next.chats)
+    );
+}
+
+/* Whether any node a prompt can belong to appeared, left, or changed a field that feeds the stack or its feeds. */
+function promptNodesChanged(before: Readonly<Record<string, CanvasNode>>, next: Readonly<Record<string, CanvasNode>>): boolean {
+    if (before === next) {
+        return false;
+    }
+
+    for (const [id, after] of Object.entries(next)) {
+        const prev = before[id];
+
+        if (after === prev) {
+            continue;
+        }
+
+        if (isPromptNode(after)) {
+            if (prev === undefined || !samePromptNode(prev, after)) {
+                return true;
+            }
+        } else if (prev !== undefined && isPromptNode(prev)) {
+            return true;
+        }
+    }
+
+    for (const [id, prev] of Object.entries(before)) {
+        if (!Object.hasOwn(next, id) && isPromptNode(prev)) {
+            return true;
+        }
+    }
+
+    return false;
+}
 
 /*
  * The prompts of the canvas in this cell. It subscribes rather than selecting: every streamed word
@@ -92,9 +137,9 @@ export function useCanvasPrompts(): StackPrompts {
         };
         reconcile();
         const unsubscribe = [
-            // A camera that moved changes no prompt, and a canvas moves it every frame of a pan or a zoom.
+            // Moving the camera, changing selection, or dragging a node changes no prompt.
             canvasStore.subscribe((state, previous) => {
-                if (onlyCameraMoved(state, previous)) {
+                if (!promptNodesChanged(previous.nodes, state.nodes)) {
                     return;
                 }
 

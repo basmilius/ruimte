@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ChatState } from '@adecore/agents-react/state';
-import { projectSidebarViews, type AgentInfo, type AgentStatus } from '@ruimte/contracts';
+import { projectSidebarViews, type AgentInfo, type AgentStatus, type ProjectCanvasView, type PushAttentionEntry } from '@ruimte/contracts';
 import {
     groupAttention,
     nextUnseen,
@@ -9,11 +9,19 @@ import {
     settledSince,
     sidebarWaitingCount,
     sidebarWaitingNodes,
+    startAttentionWatch,
+    useAttention,
     visibleNodes,
     type AttentionPass
 } from '@/state/attention';
+import { defaultCanvases } from '@/state/canvas';
+import { currentEndpointId } from '@/state/current-endpoint';
+import { useDocument } from '@/state/document';
+import { endpointKey } from '@/state/keys';
+import { watchPushAttention } from '@/state/push-attention';
 import type { SessionState, StatusOf } from '@/state/sessions';
 import { useSettings } from '@/state/settings';
+import type { Transport } from '@/transport-api/transport';
 import { chatInfoOf } from '../../testing/chat-info';
 
 function pass(input: Partial<AttentionPass>): AttentionPass {
@@ -219,4 +227,113 @@ test('a background design counts later chats under their own status and snooze i
         { id: 'copy', kind: 'chat', title: 'Onboarding' }
     ]);
     expect(sidebarWaitingCount(views, { 'chat:design': 'needs-you' }, 'local', {})).toBe(1);
+});
+
+describe('startAttentionWatch camera fast-path', () => {
+    function stubBrowserGlobals() {
+        const originals = new Map(['window', 'document', 'requestAnimationFrame'].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+        const queued: FrameRequestCallback[] = [];
+
+        Object.defineProperty(globalThis, 'window', {
+            configurable: true,
+            value: { addEventListener() {}, removeEventListener() {} }
+        });
+        Object.defineProperty(globalThis, 'document', {
+            configurable: true,
+            value: { hasFocus: () => true }
+        });
+        Object.defineProperty(globalThis, 'requestAnimationFrame', {
+            configurable: true,
+            value: (cb: FrameRequestCallback) => {
+                queued.push(cb);
+
+                return queued.length;
+            }
+        });
+
+        const flushFrames = (): void => {
+            while (queued.length > 0) {
+                queued.shift()?.(0);
+            }
+        };
+
+        const restore = (): void => {
+            for (const [key, descriptor] of originals) {
+                if (descriptor) {
+                    Object.defineProperty(globalThis, key, descriptor);
+                } else {
+                    Reflect.deleteProperty(globalThis, key);
+                }
+            }
+        };
+
+        return { queued, flushFrames, restore };
+    }
+
+    function fakePushTransport(entries: PushAttentionEntry[]): Transport {
+        return {
+            status: 'open',
+            on: () => () => undefined,
+            subscribeStatus: () => () => undefined,
+            request: async (type: string) => (type === 'push.attention' ? { entries } : {})
+        } as unknown as Transport;
+    }
+
+    test('skips camera-only canvas passes when no unseen marks or unread push notifications exist, and runs them once either exists', async () => {
+        const { queued, flushFrames, restore } = stubBrowserGlobals();
+        const endpointId = currentEndpointId();
+        const view: ProjectCanvasView = {
+            kind: 'canvas',
+            id: 'main',
+            name: 'Main',
+            nodes: [{ id: 'n1', kind: 'chat', title: 'One', x: 0, y: 0, w: 300, h: 200 }],
+            texts: [],
+            edges: [],
+            layouts: []
+        };
+        const editor = defaultCanvases.of('main');
+        let stopAttention = () => {};
+        let stopPush = () => {};
+
+        try {
+            useAttention.setState({ unseen: {} });
+            useDocument.setState({ views: [view] } as never);
+            editor.getState().loadView(view, null);
+            stopAttention = startAttentionWatch();
+
+            expect(queued).toHaveLength(0);
+
+            editor.getState().panBy(40, 20);
+            expect(queued).toHaveLength(0);
+
+            editor.getState().renameNode('n1', 'Renamed');
+            expect(queued).toHaveLength(1);
+            flushFrames();
+
+            useAttention.getState().setUnseen(new Set([endpointKey(endpointId, 'n1')]));
+            editor.getState().panBy(10, 0);
+            expect(queued).toHaveLength(1);
+            flushFrames();
+
+            useAttention.setState({ unseen: {} });
+            editor.getState().panBy(10, 0);
+            expect(queued).toHaveLength(0);
+
+            stopPush = watchPushAttention(endpointId, fakePushTransport([{ nodeId: 'n1', issuedAt: 100, readThrough: 0 }]));
+            for (let i = 0; i < 6; i++) {
+                await Promise.resolve();
+            }
+            queued.length = 0;
+
+            editor.getState().panBy(15, 0);
+            expect(queued).toHaveLength(1);
+        } finally {
+            stopPush();
+            stopAttention();
+            useAttention.setState({ unseen: {} });
+            useDocument.setState({ views: [] } as never);
+            defaultCanvases.keep([]);
+            restore();
+        }
+    });
 });

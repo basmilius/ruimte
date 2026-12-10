@@ -357,7 +357,7 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
                 data-node-active={active || maximized ? '' : undefined}
                 className={clsx(
                     // isolate: xterm's layers carry z-indexes; without a stacking context they would paint over a node added later.
-                    'absolute isolate flex flex-col overflow-hidden focus-visible:outline-none',
+                    'absolute isolate flex flex-col overflow-hidden contain-[layout_style] focus-visible:outline-none',
                     maximized ? 'origin-top-left' : 'rounded-xl border',
                     isGroup
                         ? hovered
@@ -505,7 +505,7 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
                     {kind?.controls === 'row' && <span ref={setFileControls} className="flex shrink-0 items-center gap-1.5" />}
                     {kind?.toolbar && <kind.toolbar {...headerProps} />}
                     <NodeHeaderSlot nodeId={id} />
-                    {isNote && <SlotRow place="noteToolbar" context={{ node: nodeInfoOf(id) }} />}
+                    {isNote && <SlotRow place="noteToolbar" context={() => ({ node: nodeInfoOf(id) })} />}
                     <ButtonGroup className="shrink-0">
                         {isNote && <NotePreviewLock id={id} />}
                         {maximized ? (
@@ -530,7 +530,7 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
                         data-node-body
                         className={clsx(
                             // isolate: a body's own z-indexes, like a chat's composer at z-10, stay under the size readout.
-                            'relative isolate min-h-0',
+                            'relative isolate min-h-0 contain-[layout_style_paint]',
                             folded ? 'shrink-0' : 'grow',
                             // A thread reads at the node's own 14px, over the 22px a chat gives its prose.
                             kind?.bodyClass

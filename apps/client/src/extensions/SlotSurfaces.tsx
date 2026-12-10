@@ -144,10 +144,26 @@ function SlotLabel({ place, context }: { place: SlotName; context: object }) {
     );
 }
 
-/* What extensions put in a bar: icons only in a tight one, words where there is room. */
-export function SlotRow({ place, context, words = false, wrap }: { place: SlotName; context: object; words?: boolean; wrap?: (row: ReactNode) => ReactNode }) {
-    const { resolved, full } = useSlot(place, context);
-    const outlined = useSlotOutlines((state) => state.on);
+type SlotContext = object | (() => object);
+
+function resolveContext(context: SlotContext): object {
+    return typeof context === 'function' ? context() : context;
+}
+
+function SlotRowActive({
+    place,
+    context,
+    words,
+    wrap,
+    outlined
+}: {
+    place: SlotName;
+    context: SlotContext;
+    words: boolean;
+    wrap?: (row: ReactNode) => ReactNode;
+    outlined: boolean;
+}) {
+    const { resolved, full } = useSlot(place, resolveContext(context));
 
     if (resolved.length === 0 && !outlined) {
         return null;
@@ -165,11 +181,31 @@ export function SlotRow({ place, context, words = false, wrap }: { place: SlotNa
     return wrap === undefined ? row : wrap(row);
 }
 
-/* What extensions put in a menu, under a line of its own and so always below what Ruimte offers there. */
-export function SlotMenuItems({ place, context, kit: Kit = ContextMenu }: { place: SlotName; context: object; kit?: MenuKit }) {
-    const { resolved: all, full } = useSlot(place, context);
-    const resolved = all.filter(({ entry }) => entry.addsNode !== true);
+/* What extensions put in a bar: icons only in a tight one, words where there is room. */
+export function SlotRow({
+    place,
+    context,
+    words = false,
+    wrap
+}: {
+    place: SlotName;
+    context: SlotContext;
+    words?: boolean;
+    wrap?: (row: ReactNode) => ReactNode;
+}) {
+    const hasEntries = useContributions((state) => state.slotEntries.some((entry) => entry.slots[place] !== undefined));
     const outlined = useSlotOutlines((state) => state.on);
+
+    if (!hasEntries && !outlined) {
+        return null;
+    }
+
+    return <SlotRowActive place={place} context={context} words={words} wrap={wrap} outlined={outlined} />;
+}
+
+function SlotMenuItemsActive({ place, context, kit: Kit, outlined }: { place: SlotName; context: SlotContext; kit: MenuKit; outlined: boolean }) {
+    const { resolved: all, full } = useSlot(place, resolveContext(context));
+    const resolved = all.filter(({ entry }) => entry.addsNode !== true);
 
     if (resolved.length === 0 && !outlined) {
         return null;
@@ -216,6 +252,18 @@ export function SlotMenuItems({ place, context, kit: Kit = ContextMenu }: { plac
     );
 }
 
+/* What extensions put in a menu, under a line of its own and so always below what Ruimte offers there. */
+export function SlotMenuItems({ place, context, kit: Kit = ContextMenu }: { place: SlotName; context: SlotContext; kit?: MenuKit }) {
+    const hasEntries = useContributions((state) => state.slotEntries.some((entry) => entry.slots[place] !== undefined && entry.addsNode !== true));
+    const outlined = useSlotOutlines((state) => state.on);
+
+    if (!hasEntries && !outlined) {
+        return null;
+    }
+
+    return <SlotMenuItemsActive place={place} context={context} kit={Kit} outlined={outlined} />;
+}
+
 /* Every node an extension adds, together under one submenu, so they never mix with what Ruimte makes itself. */
 export function ExtensionNodesSubmenu({ at }: { at: { x: number; y: number } }) {
     const { t } = useTranslation('canvas');
@@ -250,7 +298,7 @@ export function SelectionBar() {
         <SlotRow
             place="selectionBar"
             words
-            context={{ nodes: selection.map(nodeInfoOf) }}
+            context={() => ({ nodes: selection.map(nodeInfoOf) })}
             wrap={(row) =>
                 selection.length === 0 ? null : (
                     <div
@@ -293,7 +341,7 @@ export function NodeHeaderSlot({ nodeId }: { nodeId: string }) {
     return (
         <>
             <RunSign nodeId={nodeId} />
-            <SlotRow place="nodeHeader" context={{ node: nodeInfoOf(nodeId) }} />
+            <SlotRow place="nodeHeader" context={() => ({ node: nodeInfoOf(nodeId) })} />
         </>
     );
 }
@@ -303,5 +351,5 @@ export function NodeMenuSlot({ nodeId }: { nodeId: string }) {
     const selection = useCanvas((state) => state.selection);
     const ids = selection.includes(nodeId) ? selection : [nodeId];
 
-    return <SlotMenuItems place="nodeMenu" context={{ node: nodeInfoOf(nodeId), nodes: ids.map(nodeInfoOf) }} />;
+    return <SlotMenuItems place="nodeMenu" context={() => ({ node: nodeInfoOf(nodeId), nodes: ids.map(nodeInfoOf) })} />;
 }

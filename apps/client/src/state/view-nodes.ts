@@ -10,7 +10,6 @@ import {
     type ProjectView
 } from '@ruimte/contracts';
 import { useRef, useSyncExternalStore } from 'react';
-import { shallow } from 'zustand/shallow';
 import { defaultCanvases, liveCanvas, subscribeCanvases, type CanvasNode } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 import type { StatusOf } from '@/state/sessions';
@@ -90,9 +89,20 @@ function projectNodesIn(views: readonly ProjectView[]): ProjectNodeRef[] {
     return views.filter((view) => !isHiddenCanvasView(view)).flatMap(nodeRefsOfView);
 }
 
-// A standalone view's ref is a new object on every read, so the list is the same when every ref holds the same fields.
+function sameNodeRef(before: ProjectNodeRef, next: ProjectNodeRef | undefined): boolean {
+    return (
+        next !== undefined &&
+        before.id === next.id &&
+        before.kind === next.kind &&
+        before.title === next.title &&
+        before.status === next.status &&
+        before.machine === next.machine
+    );
+}
+
+// A standalone view's ref is a new object on every read, and a canvas node also carries its place; only the ref's fields matter.
 function sameNodeRefs(before: readonly ProjectNodeRef[], next: readonly ProjectNodeRef[]): boolean {
-    return before.length === next.length && before.every((ref, i) => shallow(ref, next[i]));
+    return before.length === next.length && before.every((ref, i) => sameNodeRef(ref, next[i]));
 }
 
 export function subscribeViewNodes(listener: () => void): () => void {

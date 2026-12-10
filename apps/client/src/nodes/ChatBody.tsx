@@ -163,7 +163,7 @@ export function ChatBody({
                 )}
                 <SlotRow
                     place="threadHeader"
-                    context={{ chat: { id }, node: nodeInfoOf(id) }}
+                    context={() => ({ chat: { id }, node: nodeInfoOf(id) })}
                     words
                     wrap={(row) => <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border px-2 py-1">{row}</div>}
                 />
@@ -179,7 +179,7 @@ export function ChatBody({
                                             <SlotRow
                                                 place="composer"
                                                 words
-                                                context={{ chat: { id }, node: nodeInfoOf(id) }}
+                                                context={() => ({ chat: { id }, node: nodeInfoOf(id) })}
                                                 wrap={(row) => <div className="flex flex-wrap items-center gap-1 px-2 pb-1">{row}</div>}
                                             />
                                             <ChatOnCanvasContext value={onCanvas}>{composer}</ChatOnCanvasContext>

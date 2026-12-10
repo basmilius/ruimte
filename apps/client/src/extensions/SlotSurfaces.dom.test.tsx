@@ -178,6 +178,36 @@ describe('every slot', () => {
 
         useSlotOutlines.setState({ on: false });
     });
+
+    test('does not evaluate a lazy context factory while no entry registers the slot', async () => {
+        let calls = 0;
+        const context = () => {
+            calls += 1;
+
+            return { node: { id: 'one' } };
+        };
+
+        mounted = mount();
+        await mounted.render(<SlotRow place="nodeHeader" context={context} />);
+
+        expect(calls).toBe(0);
+
+        await act(async () => useSlotOutlines.setState({ on: true }));
+
+        expect(calls).toBeGreaterThan(0);
+        expect(mounted.host.querySelector('[data-slot-outline="nodeHeader"]')).not.toBeNull();
+
+        await act(async () => useSlotOutlines.setState({ on: false }));
+        calls = 0;
+        await mounted.render(<SlotRow place="nodeHeader" context={context} />);
+
+        expect(calls).toBe(0);
+
+        await act(async () => add({ slots: { nodeHeader: true } }));
+
+        expect(calls).toBeGreaterThan(0);
+        expect(mounted.host.querySelector('button[aria-label="Summarize"]')).not.toBeNull();
+    });
 });
 
 describe('while an action runs', () => {

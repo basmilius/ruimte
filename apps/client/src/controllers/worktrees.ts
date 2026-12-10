@@ -2,7 +2,7 @@ import { type CanvasNodeKind, type Worktree } from '@ruimte/contracts';
 import { useEffect } from 'react';
 import { create } from 'zustand';
 import { shallow } from 'zustand/shallow';
-import { carriedByGroups, useCanvas } from '@/state/canvas';
+import { carriedByGroups, useCanvas, type CanvasNode } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
@@ -183,6 +183,33 @@ export function useProjectNodes(): readonly WorktreeNode[] {
     return useViewNodes((views, nodesOf) => views.flatMap(nodesOf), shallow);
 }
 
+const NO_TEXTS = {};
+
+function groupWorktreeKey(nodes: Record<string, CanvasNode>, groupId: string | null): string | null {
+    if (groupId === null) {
+        return null;
+    }
+
+    const group = nodes[groupId];
+
+    if (group?.kind !== 'group') {
+        return null;
+    }
+
+    const own = group.worktree?.path ?? '';
+    const cwds: string[] = [];
+
+    for (const id of carriedByGroups(nodes, NO_TEXTS, [group.id])) {
+        const member = nodes[id];
+
+        if ((member?.kind === 'terminal' || member?.kind === 'chat') && member.cwd && !cwds.includes(member.cwd)) {
+            cwds.push(member.cwd);
+        }
+    }
+
+    return cwds.length === 0 ? own : `${own}\0${cwds.join('\0')}`;
+}
+
 /*
  * The worktrees a group carries: the one it is bound to, and every worktree one of its members works
  * in, in the order of its members. A team's group has no worktree of its own but a member in each.
@@ -191,27 +218,28 @@ export function useGroupWorktrees(groupId: string | null): readonly Worktree[] {
     const connection = useOptionalConnection();
     const endpointId = useEndpointId();
     const folder = useProject((s) => s.current?.folder ?? null);
-    // Every node's frame asks, and only a group reads the canvas: the rest would render again on any change of any node.
-    const nodes = useCanvas((s) => (groupId === null ? null : s.nodes));
-    const texts = useCanvas((s) => (groupId === null ? null : s.texts));
-    const group = groupId === null || nodes === null ? undefined : nodes[groupId];
-    const wanted = group?.kind === 'group' && folder !== null;
+    // Select only the group's bound path and member cwds as a string so geometry drags leave the header alone.
+    const key = useCanvas((s) => groupWorktreeKey(s.nodes, groupId));
+    const wanted = key !== null && folder !== null;
     const worktrees = useWorktrees(wanted ? (connection?.transport ?? null) : null, endpointId, wanted ? folder : null);
-    if (!wanted || group === undefined || nodes === null || texts === null || worktrees.length === 0) {
+
+    if (!wanted || key === null || worktrees.length === 0) {
         return NONE;
     }
+
+    const [own, ...cwds] = key.split('\0');
     const found: Worktree[] = [];
     const add = (worktree: Worktree | null | undefined): void => {
         if (worktree && !found.includes(worktree)) {
             found.push(worktree);
         }
     };
-    add(group.worktree ? worktrees.find((entry) => entry.path === group.worktree?.path) : null);
-    for (const id of carriedByGroups(nodes, texts, [group.id])) {
-        const member = nodes[id];
-        if (member?.kind === 'terminal' || member?.kind === 'chat') {
-            add(worktreeOfPath(worktrees, member.cwd));
-        }
+
+    add(own ? worktrees.find((entry) => entry.path === own) : null);
+
+    for (const cwd of cwds) {
+        add(worktreeOfPath(worktrees, cwd));
     }
+
     return found.length === 0 ? NONE : found;
 }
