@@ -1,8 +1,8 @@
 import RuimtePulsar
 import SwiftUI
 
-/// The Inbox on an iPad, beside the sidebar: the cards that wait on you on the left, and what works and finished as
-/// rows in a column on the right. The same groups and rows as the iPhone's, answered in place the same way.
+/// The Inbox on an iPad, beside the sidebar: the iPhone's one list of groups, answered in place the same way, in a
+/// column as wide as a chat's.
 struct PadNowPage: View {
     let runtime: AppRuntime
     let now: NowModel
@@ -11,7 +11,7 @@ struct PadNowPage: View {
     let openProject: (ProjectViewTarget) -> Void
     let addMachine: () -> Void
 
-    private static let rowsColumn: CGFloat = 360
+    @State private var width: CGFloat = 0
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { timeline in
@@ -27,22 +27,22 @@ struct PadNowPage: View {
                         .frame(maxWidth: .infinity, minHeight: 160)
                 }
             } else {
-                HStack(alignment: .top, spacing: MobileSpacing.large) {
-                    PageList { sections(board, date: timeline.date, part: .cards) }
-                    PageList { sections(board, date: timeline.date, part: .rows) }
-                        .frame(width: Self.rowsColumn)
+                PageList {
+                    InboxSections(
+                        runtime: runtime, now: now, board: board, routines: scheduled.board(now: timeline.date),
+                        date: timeline.date, open: open, openProject: openProject)
                 }
+                .contentMargins(.horizontal, max(0, (width - MobileMetrics.chatColumn) / 2), for: .scrollContent)
             }
+        }
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.width
+        } action: {
+            width = $0
         }
         .navigationTitle(String(localized: "Inbox"))
         .navigationBarTitleDisplayMode(.inline)
         .modifier(NowWatch(now: now))
         .onAppear { AppUsage.screen(.screenNow) }
-    }
-
-    private func sections(_ board: NowBoard, date: Date, part: InboxSections.Part) -> some View {
-        InboxSections(
-            runtime: runtime, now: now, board: board, routines: scheduled.board(now: date), date: date, open: open,
-            openProject: openProject, part: part)
     }
 }
