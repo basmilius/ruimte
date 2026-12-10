@@ -35,7 +35,9 @@ export function createDocumentContentSlice({
                 shared: document?.shared ?? [],
                 flags: document?.flags ?? {},
                 accounts: document?.accounts ?? {},
-                trashed: kept.trashed
+                trashed: kept.trashed,
+                // Every editor is let go of below, and with it the history that named these moves.
+                crossMoves: []
             });
             // The project that was here goes first, editors and all, so nothing of it may show through.
             peers.canvases.keep([]);

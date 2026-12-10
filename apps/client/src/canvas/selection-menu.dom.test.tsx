@@ -90,6 +90,11 @@ async function undoKey(): Promise<void> {
     await pressKey(document.body, 'z', { metaKey: apple, ctrlKey: !apple });
 }
 
+async function redoKey(): Promise<void> {
+    const apple = isApplePlatform();
+    await pressKey(document.body, 'z', { metaKey: apple, ctrlKey: !apple, shiftKey: true });
+}
+
 async function flush(): Promise<void> {
     await act(async () => windowWorkspace()!.connection.projects.flush());
 }
@@ -326,8 +331,8 @@ describe('moving to a canvas the project has', () => {
     });
 });
 
-describe('the undo key while a move shows its toast', () => {
-    test('takes the move back', async () => {
+describe('the undo key after a move', () => {
+    test('takes the move back as one step of the canvas, and its toast goes with it', async () => {
         await open();
         await select(['a']);
         await openContextMenu(frameOf('a'));
@@ -338,9 +343,59 @@ describe('the undo key while a move shows its toast', () => {
         await undoKey();
         await until(() => idsOn('main').includes('a'));
         expect(idsOn('other')).toEqual(['o']);
+        // The way back is taken, so the toast no longer offers it a second time.
+        await until(() => toast('Moved 1 item to "Other"') === undefined);
+        await until(() => savedIdsOn('main').includes('a'));
+        expect(savedIdsOn('other')).toEqual(['o']);
     });
 
-    test('takes back the newest of a move and a deleted view first', async () => {
+    test('still takes the move back once its toast is gone, and the redo key makes it again', async () => {
+        await open();
+        await select(['a']);
+        await openContextMenu(frameOf('a'));
+        await openSubmenu('Move to');
+        await clickOn(menuItem('Other'));
+        await until(() => toast('Moved 1 item to "Other"') !== undefined);
+        await act(async () => useToasts.setState({ toasts: [] }));
+
+        await undoKey();
+        await until(() => idsOn('main').includes('a'));
+        expect(idsOn('other')).toEqual(['o']);
+
+        await redoKey();
+        await until(() => idsOn('other').includes('a'));
+        expect(idsOn('main')).not.toContain('a');
+        await until(() => savedIdsOn('other').includes('a'));
+        expect(savedIdsOn('main')).not.toContain('a');
+        expect(machine.requests('session.kill')).toEqual([]);
+        expect(machine.requests('chat.kill')).toEqual([]);
+    });
+
+    test('says why when the move can no longer be taken back, and leaves it', async () => {
+        await open([MAIN, OTHER]);
+        await select(['a']);
+        await openContextMenu(frameOf('a'));
+        await openSubmenu('Move to');
+        await clickOn(menuItem('Other'));
+        await until(() => toast('Moved 1 item to "Other"') !== undefined);
+        // The moved note is deleted on its new canvas, which is in no cell.
+        await act(async () => {
+            const state = useDocument.getState();
+            useDocument.setState({
+                views: state.views.map((view) =>
+                    view.id === 'other' && view.kind === 'canvas' ? { ...view, nodes: view.nodes.filter((node) => node.id !== 'a') } : view
+                ),
+                edits: state.edits + 1
+            });
+        });
+
+        await undoKey();
+        await until(() => toast('Could not undo the move') !== undefined);
+        expect(idsOn('main')).not.toContain('a');
+        expect(mainCanvas().past.some((step) => step.crossMove !== undefined)).toBe(false);
+    });
+
+    test('brings a deleted view back first, as before, and the move after it', async () => {
         await open([MAIN, OTHER, { ...OTHER, id: 'spare', name: 'Spare', nodes: [] }]);
         await select(['a']);
         await openContextMenu(frameOf('a'));

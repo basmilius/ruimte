@@ -402,6 +402,7 @@
         "moved_other": "{{count}} items verplaatst naar \"{{view}}\"",
         "openCanvas": "Canvas openen",
         "failed": "Verplaatsen naar \"{{view}}\" is niet gelukt",
-        "undoFailed": "Verplaatsing ongedaan maken is niet gelukt"
+        "undoFailed": "Verplaatsing ongedaan maken is niet gelukt",
+        "redoFailed": "Verplaatsing opnieuw uitvoeren is niet gelukt"
     }
 }

@@ -1,13 +1,15 @@
 import { messageOf, UNDO_MS } from '@adecore/ui';
+import { ActionRefusal } from '@ruimte/actions';
 import { designFolderOf, edgeKindCounts, isCanvasView, isDesignNode, withItemsOnView, type ProjectView } from '@ruimte/contracts';
 import i18next from 'i18next';
 import type { StoreApi } from 'zustand';
+import { perform } from '@/action-port/perform';
 import { moveSelectionToViewAction, type MoveSelectionOutcome, type MoveSelectionTarget } from '@/action-port/person-actions';
-import { deletedViewOfToast, undoLatestDeletion } from '@/project/view-trash';
 import { showView } from '@/project/views';
 import { createDialogState } from '@/registry/dialog-state';
 import { canvasSettled, defaultCanvases, type CanvasState } from '@/state/canvas';
 import { canStandInCell, useDocument } from '@/state/document';
+import { isCrossMoveRefusal } from '@/state/moved-items';
 import { useToasts } from '@/state/toasts';
 import { keyOf } from '@/surface/shortcut-overrides';
 import { nameOf } from '@/views/active-view';
@@ -169,9 +171,6 @@ function settle(pick: MovePick, target: MoveSelectionTarget, targetName: string,
 const MOVE_TOAST = 'moved-items-';
 let toastCounter = 0;
 
-/* The way back of every move whose toast still stands, by toast id, so the undo key reaches the newest. */
-const undos = new Map<string, () => void>();
-
 /*
  * Shows the target with what moved selected, once its editor holds it, and in view once it has a size.
  * The person stays where they were until they ask.
@@ -218,17 +217,20 @@ function openCanvas(viewId: string, ids: readonly string[]): void {
     check();
 }
 
-/* Says where the items went, with the way there and the way back; the undo key takes the way back while it shows. */
+/*
+ * Says where the items went, with the way there and the way back. Undo here is the step the undo key
+ * takes on either canvas, so the toast goes once the key took the move back and nothing is undone twice.
+ */
 function offerMoveUndo(viewId: string, name: string, movedIds: readonly string[], undo: () => Promise<void>): void {
     toastCounter += 1;
     const id = `${MOVE_TOAST}${toastCounter}`;
-    const takeBack = (): void => {
-        useToasts.getState().dismiss(id);
-        undo().catch((error: unknown) =>
-            useToasts.getState().show({ kind: 'error', title: i18next.t('canvas:move.undoFailed'), description: messageOf(error) })
-        );
-    };
-    undos.set(id, takeBack);
+    // The move this toast speaks of, as the document remembers it: the newest one to that canvas.
+    const moveId = useDocument.getState().crossMoves.findLast((move) => !move.undone && move.moved.targetViewId === viewId)?.id;
+    const off = useDocument.subscribe((state, before) => {
+        if (state.crossMoves !== before.crossMoves && !state.crossMoves.some((move) => move.id === moveId && !move.undone)) {
+            useToasts.getState().dismiss(id);
+        }
+    });
     useToasts.getState().show({
         id,
         kind: 'success',
@@ -242,29 +244,38 @@ function offerMoveUndo(viewId: string, name: string, movedIds: readonly string[]
                     openCanvas(viewId, movedIds);
                 }
             },
-            { label: i18next.t('common:action.undo'), shortcut: keyOf('undo'), run: takeBack }
+            {
+                label: i18next.t('common:action.undo'),
+                shortcut: keyOf('undo'),
+                run: () => {
+                    useToasts.getState().dismiss(id);
+                    undo().catch((error: unknown) =>
+                        useToasts.getState().show({ kind: 'error', title: i18next.t('canvas:move.undoFailed'), description: messageOf(error) })
+                    );
+                }
+            }
         ],
-        onClose: () => undos.delete(id)
+        onClose: off
     });
 }
 
 /*
- * The undo key while a toast offers a way back: the newest toast on screen wins, a move or a deleted
- * view. False when neither shows, so the canvas's own history hears the key.
+ * The undo or redo key on the view in front. A step that is a move between canvases is saved the way
+ * the move was and may be refused (stale, the machine away); that is said here, since nothing on screen
+ * shows it. Any other refusal is one the person sees on screen already.
  */
-export function undoLatestNotice(): boolean {
-    const toasts = useToasts.getState().toasts;
-    for (let index = toasts.length - 1; index >= 0; index -= 1) {
-        const toast = toasts[index]!;
-        const move = undos.get(toast.id);
-        if (move !== undefined) {
-            move();
-            return true;
-        }
-        const viewId = deletedViewOfToast(toast.id);
-        if (viewId !== null && useDocument.getState().restoreView(viewId)) {
-            return true;
-        }
+export function stepHistory(step: 'undo' | 'redo'): void {
+    const viewId = useDocument.getState().activeViewId;
+    if (viewId === null) {
+        return;
     }
-    return undoLatestDeletion(useDocument);
+    perform(step === 'undo' ? 'history.undo' : 'history.redo', { viewId }).catch((error: unknown) => {
+        if (error instanceof ActionRefusal && isCrossMoveRefusal(error.details)) {
+            useToasts.getState().show({
+                kind: 'error',
+                title: i18next.t(step === 'undo' ? 'canvas:move.undoFailed' : 'canvas:move.redoFailed'),
+                description: error.message
+            });
+        }
+    });
 }

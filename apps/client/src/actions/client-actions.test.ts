@@ -1464,6 +1464,196 @@ describe('moving a selection to another canvas', () => {
         }
         expect(idsOn('release')).toEqual([]);
     });
+
+    describe('as one step of the history of both canvases', () => {
+        function step(registry: ActionRegistry<void>, which: 'undo' | 'redo', viewId = 'main') {
+            return registry.execute(`history.${which}`, { viewId }, PERSON_ACTION_CALL);
+        }
+
+        /* The moves the history of a canvas names, in the order of its steps. */
+        function marks(viewId: string, side: 'past' | 'future'): string[] {
+            return (defaultCanvases.peek(viewId)?.getState()[side] ?? []).flatMap((entry) => entry.crossMove ?? []);
+        }
+
+        function release() {
+            return defaultCanvases.peek('release')!.getState();
+        }
+
+        /* A node stands on one canvas, whatever was undone or made again. */
+        function expectOnOne(id: string, viewId: 'main' | 'release'): void {
+            expect(idsOn(viewId)).toContain(id);
+            expect(idsOn(viewId === 'main' ? 'release' : 'main')).not.toContain(id);
+        }
+
+        test('one undo on the source takes the move back and one redo makes it again, each in a save of its own', async () => {
+            const { first, second, notes } = board();
+            const saving = fakeSaving();
+            const registry = createClientActionRegistry(useDocument, { saving });
+            expect(await move(registry, [first], { targetViewId: 'release' })).toMatchObject({ status: 'completed' });
+            const [id] = marks('main', 'past');
+            expect(id).toBeDefined();
+
+            expect(await step(registry, 'undo')).toMatchObject({ status: 'completed', output: { changed: true } });
+            expectOnOne(first, 'main');
+            expect(idsOn('main')).toEqual([first, second, notes]);
+            expect(saving.saves).toBe(2);
+            expect(marks('main', 'past')).toEqual([]);
+            expect(marks('main', 'future')).toEqual([id!]);
+
+            expect(await step(registry, 'redo')).toMatchObject({ status: 'completed', output: { changed: true } });
+            expectOnOne(first, 'release');
+            expect(saving.saves).toBe(3);
+            expect(marks('main', 'past')).toEqual([id!]);
+            expect(marks('main', 'future')).toEqual([]);
+
+            // Under the move lies what the canvas did before it: the line that was drawn last.
+            expect(await step(registry, 'undo')).toMatchObject({ status: 'completed', output: { changed: true } });
+            expectOnOne(first, 'main');
+            expect(canvas().edges).toHaveLength(1);
+            expect(await step(registry, 'undo')).toMatchObject({ status: 'completed', output: { changed: true } });
+            expect(canvas().edges).toEqual([]);
+            expect(saving.saves).toBe(4);
+        });
+
+        test('one undo on the target takes the move back too, once the steps the target made since are undone', async () => {
+            const { first } = board();
+            useDocument.getState().splitFocused('right', 'release');
+            const registry = createClientActionRegistry(useDocument, { saving: fakeSaving() });
+            expect(await move(registry, [first], { targetViewId: 'release' })).toMatchObject({ status: 'completed' });
+            const added = release().addNode('note', { x: 4000, y: 0 }, { title: 'Later' })!;
+
+            expect(await step(registry, 'undo', 'release')).toMatchObject({ status: 'completed', output: { changed: true } });
+            expect(release().nodes[added]).toBeUndefined();
+            expectOnOne(first, 'release');
+
+            expect(await step(registry, 'undo', 'release')).toMatchObject({ status: 'completed', output: { changed: true } });
+            expectOnOne(first, 'main');
+            expect(marks('main', 'past')).toEqual([]);
+            expect(marks('main', 'future')).toHaveLength(1);
+
+            // Either canvas makes it again, and the other follows.
+            expect(await step(registry, 'redo')).toMatchObject({ status: 'completed', output: { changed: true } });
+            expectOnOne(first, 'release');
+            expect(marks('release', 'past')).toHaveLength(1);
+            expect(marks('release', 'future')).toEqual([]);
+        });
+
+        test('a target that stood in no cell takes the move back once it has nothing of its own left to undo', async () => {
+            const { first } = board();
+            const registry = createClientActionRegistry(useDocument, { saving: fakeSaving() });
+            expect(await move(registry, [first], { targetViewId: 'release' })).toMatchObject({ status: 'completed' });
+            useDocument.getState().setActiveView('release');
+            expect(release().past).toEqual([]);
+            const added = release().addNode('note', { x: 4000, y: 0 }, { title: 'Later' })!;
+
+            expect(await step(registry, 'undo', 'release')).toMatchObject({ status: 'completed', output: { changed: true } });
+            expect(release().nodes[added]).toBeUndefined();
+            expectOnOne(first, 'release');
+
+            expect(await step(registry, 'undo', 'release')).toMatchObject({ status: 'completed', output: { changed: true } });
+            expectOnOne(first, 'main');
+            expect(marks('release', 'future')).toHaveLength(1);
+
+            // Nothing is left to take back, so the key changes nothing more.
+            expect(await step(registry, 'undo', 'release')).toMatchObject({ status: 'completed', output: { changed: false } });
+            expectOnOne(first, 'main');
+        });
+
+        test('a move that went stale leaves both histories with its refusal, and the key goes on to the step under it', async () => {
+            const { first } = board();
+            useDocument.getState().splitFocused('right', 'release');
+            const registry = createClientActionRegistry(useDocument, { saving: fakeSaving() });
+            expect(await move(registry, [first], { targetViewId: 'release' })).toMatchObject({ status: 'completed' });
+            release().select([first]);
+            release().moveSelected(40, 0, true);
+            release().settleMove();
+
+            expect(await step(registry, 'undo')).toMatchObject({ status: 'failed', error: { code: 'stale-undo', details: { crossMove: true } } });
+            expectOnOne(first, 'release');
+            expect(marks('main', 'past')).toEqual([]);
+            expect(marks('release', 'past')).toEqual([]);
+            expect(useDocument.getState().crossMoves).toEqual([]);
+
+            expect(await step(registry, 'undo')).toMatchObject({ status: 'completed', output: { changed: true } });
+            expect(canvas().edges).toEqual([]);
+            expectOnOne(first, 'release');
+        });
+
+        test('the undo of the action is that same step, so nothing is taken back twice', async () => {
+            const { first } = board();
+            const saving = fakeSaving();
+            const registry = createClientActionRegistry(useDocument, { saving });
+            const byToast = await move(registry, [first], { targetViewId: 'release' });
+            expectUndoable(byToast);
+            expect(await registry.undo(byToast.undoToken, PERSON_ACTION_CALL)).toMatchObject({ status: 'completed' });
+            expect(marks('main', 'past')).toEqual([]);
+            expect(marks('main', 'future')).toHaveLength(1);
+
+            // The key now finds the canvas's own step, and the redo key makes the move again.
+            expect(await step(registry, 'redo')).toMatchObject({ status: 'completed', output: { changed: true } });
+            expectOnOne(first, 'release');
+
+            expect(await step(registry, 'undo')).toMatchObject({ status: 'completed', output: { changed: true } });
+            const byKey = await move(registry, [first], { targetViewId: 'release' });
+            expectUndoable(byKey);
+            expect(await step(registry, 'undo')).toMatchObject({ status: 'completed', output: { changed: true } });
+            const saves = saving.saves;
+            expect(await registry.undo(byKey.undoToken, PERSON_ACTION_CALL)).toMatchObject({ status: 'failed', error: { code: 'stale-undo' } });
+            expect(saving.saves).toBe(saves);
+            expectOnOne(first, 'main');
+        });
+
+        test('a redo is refused once the move would cut a line nobody was asked about', async () => {
+            const { first, notes } = board();
+            const registry = createClientActionRegistry(useDocument, { saving: fakeSaving() });
+            expect(await move(registry, [first], { targetViewId: 'release' })).toMatchObject({ status: 'completed' });
+            expect(await step(registry, 'undo')).toMatchObject({ status: 'completed' });
+            // Another writer drew the line, which leaves the redo where a change of this person's own would clear it.
+            canvas().applyExternal({
+                nodes: [],
+                texts: [],
+                edges: [{ id: 'drawn-since', from: notes, to: first }],
+                removed: { nodes: [], texts: [], edges: [] },
+                order: canvas().order,
+                layouts: null
+            });
+
+            expect(await step(registry, 'redo')).toMatchObject({ status: 'failed', error: { code: 'stale-redo', details: { crossMove: true } } });
+            expectOnOne(first, 'main');
+            expect(marks('main', 'future')).toEqual([]);
+            expect(useDocument.getState().crossMoves).toEqual([]);
+        });
+
+        test('a way back the machine could not save keeps the step, so the key takes it again', async () => {
+            const { first } = board();
+            let away = false;
+            const registry = createClientActionRegistry(useDocument, { saving: fakeSaving(() => (away ? { status: 'offline' } : { status: 'saved' })) });
+            expect(await move(registry, [first], { targetViewId: 'release' })).toMatchObject({ status: 'completed' });
+
+            away = true;
+            expect(await step(registry, 'undo')).toMatchObject({ status: 'failed', error: { code: 'offline' } });
+            expectOnOne(first, 'release');
+            expect(marks('main', 'past')).toHaveLength(1);
+
+            away = false;
+            expect(await step(registry, 'undo')).toMatchObject({ status: 'completed', output: { changed: true } });
+            expectOnOne(first, 'main');
+        });
+
+        test('a second press while the way back is still being saved does not run it twice', async () => {
+            const { first } = board();
+            const saving = fakeSaving();
+            const registry = createClientActionRegistry(useDocument, { saving });
+            expect(await move(registry, [first], { targetViewId: 'release' })).toMatchObject({ status: 'completed' });
+
+            const presses = await Promise.all([step(registry, 'undo'), step(registry, 'undo')]);
+
+            expect(presses).toMatchObject([{ status: 'completed' }, { status: 'completed' }]);
+            expect(saving.saves).toBe(2);
+            expectOnOne(first, 'main');
+            expect(canvas().edges).toHaveLength(1);
+        });
+    });
 });
 
 describe('perform', () => {

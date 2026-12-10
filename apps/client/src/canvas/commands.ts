@@ -9,18 +9,18 @@ import {
     groupSelectionAction,
     applyLayoutAction,
     deleteLayoutAction,
-    historyAction,
     setLocksAction
 } from '@/action-port/person-actions';
 import { toWorld } from '@/canvas-model/math';
 import { layoutDialog } from '@/canvas/dialogs';
-import { askMoveToNewCanvas, moveTargetsOf, moveToCanvas, pickOf, undoLatestNotice } from '@/canvas/move-to';
+import { askMoveToNewCanvas, moveTargetsOf, moveToCanvas, pickOf, stepHistory } from '@/canvas/move-to';
 import { isNotePreviewLocked, setNotePreviewLocked } from '@/canvas/note-previews';
 import { focusedChatTextSize, resetChatTextSize } from '@/chat/text-size';
 import { defineBehaviors, type Command, type CommandBehavior, type KeyPress } from '@/commands/behavior';
 import { keyboardOnCanvas, keyFree, onStandaloneView } from '@/commands/key-context';
 import type { CommandMoment } from '@/commands/moment';
 import type { SplitDirection } from '@/layout/split';
+import { undoLatestDeletion } from '@/project/view-trash';
 import { askOpenAsView, canOpenAsView } from '@/project/views';
 import { groupArrangeable } from '@/state/arrange-group';
 import { focusedCanvas, maximizedNodeOf, maximizeTargetOf, zoomNodeTargetOf } from '@/state/canvas';
@@ -120,23 +120,25 @@ export const CANVAS_BEHAVIORS = defineBehaviors({
     'edit-undo': {
         keyTier: 'canvas',
         run: () => {
-            if (!undoLatestNotice()) {
-                historyAction('undo');
+            if (!undoLatestDeletion(useDocument)) {
+                stepHistory('undo');
             }
         },
         key: onCanvasKey(
-            () => historyAction('undo'),
-            () => historyAction('undo')
+            () => stepHistory('undo'),
+            () => stepHistory('undo')
         ),
-        // A deleted view or a move between canvases is taken back before any history hears the key, the newest toast first: it is the newest step there is.
-        captureKey: (press) => !press.event.isComposing && !isTypingTarget(press.event.target) && !isInFloatingLayer(press.event.target) && undoLatestNotice()
+        // A deleted view comes back before any history hears the key: the deletion is the newest step there is.
+        // A move between canvases is a step of the history itself, on both of its canvases.
+        captureKey: (press) =>
+            !press.event.isComposing && !isTypingTarget(press.event.target) && !isInFloatingLayer(press.event.target) && undoLatestDeletion(useDocument)
     },
     'edit-redo': {
         keyTier: 'canvas',
-        run: () => historyAction('redo'),
+        run: () => stepHistory('redo'),
         key: onCanvasKey(
-            () => historyAction('redo'),
-            () => historyAction('redo')
+            () => stepHistory('redo'),
+            () => stepHistory('redo')
         )
     },
     'node-maximize': {

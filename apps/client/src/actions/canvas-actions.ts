@@ -35,7 +35,7 @@ import {
     storedFilePath,
     unknownCanvas
 } from '@/actions/action-reach';
-import { moveItemsActions, type WholeSaving } from '@/actions/move-items-actions';
+import { crossMoveSteps, moveItemsActions, type WholeSaving } from '@/actions/move-items-actions';
 import { agentNodeOptions } from '@/agents/nodes';
 import { isMeasured, visibleRect } from '@/canvas-model/math';
 import { LOCK_KEYS } from '@/canvas/locks';
@@ -110,8 +110,9 @@ function goingWith(canvas: CanvasState, nodeIds: readonly string[]): ProjectNode
 
 export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasReach): ActionHandlers<void> {
     const { providers, viewDeletion, saving } = reach;
+    const moves = crossMoveSteps(document, saving);
     return {
-        ...moveItemsActions(document, saving),
+        ...moveItemsActions(document, saving, moves),
         'node.focus': ({ viewId, nodeId }) => {
             // A later chat of a design is no node: the design that holds it goes in front, on that chat.
             const holderId = lineEndOf(Object.values(canvasOnScreen(document, viewId).canvas.nodes), nodeId);
@@ -417,14 +418,21 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
             editor().fitAll();
             return { output: { viewId, view: view.name } };
         },
-        'history.undo': ({ viewId }) => {
+        // A move between canvases is one step on both of them: its own way back or again runs in place of the canvas's.
+        'history.undo': async ({ viewId }) => {
             const { view, editor } = editorOnScreen(document, viewId, 'undoing or redoing a change in it');
+            if (isCanvasView(view) && (await moves.undoOn(viewId))) {
+                return { output: { viewId, view: view.name, changed: true } };
+            }
             const before = editor().past.length;
             editor().undo();
             return { output: { viewId, view: view.name, changed: editor().past.length !== before } };
         },
-        'history.redo': ({ viewId }) => {
+        'history.redo': async ({ viewId }) => {
             const { view, editor } = editorOnScreen(document, viewId, 'undoing or redoing a change in it');
+            if (isCanvasView(view) && (await moves.redoOn(viewId))) {
+                return { output: { viewId, view: view.name, changed: true } };
+            }
             const before = editor().future.length;
             editor().redo();
             return { output: { viewId, view: view.name, changed: editor().future.length !== before } };

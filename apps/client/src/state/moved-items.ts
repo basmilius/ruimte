@@ -26,6 +26,35 @@ export interface MovedItems extends Omit<ItemsMove, 'views'> {
     groups: { before: ProjectNode; after: ProjectNode }[];
 }
 
+/*
+ * A move between canvases as this client remembers it, so the undo key takes it back from either canvas
+ * and the redo key makes it again. Only in memory: a project that is loaded again starts without any.
+ */
+export interface CrossMove {
+    /* The id the step of this move carries in the history of both canvases. */
+    id: string;
+    /* What the move did as it was last made; making it again replaces this. */
+    moved: MovedItems;
+    /* The name of the target, for making a canvas again that the way back took away. */
+    targetName: string;
+    /* Whether each canvas was in the shared file when a person agreed to the move, which both ways hold the project to. */
+    shared: { source: boolean; target: boolean };
+    /* True while the move is taken back. */
+    undone: boolean;
+    /* The canvases of the move that stood in no cell when it was made, so no history holds its step for them. */
+    unheld: string[];
+}
+
+/*
+ * What a refused step of a move between canvases carries in its details. A canvas's own undo never
+ * refuses, so the key that asked reads this to say why nothing came back.
+ */
+export const CROSS_MOVE_REFUSED = { crossMove: true } as const;
+
+export function isCrossMoveRefusal(details: unknown): boolean {
+    return typeof details === 'object' && details !== null && (details as { crossMove?: unknown }).crossMove === true;
+}
+
 function canvasIn(views: readonly ProjectView[], id: string): ProjectCanvasView | null {
     const view = views.find((candidate) => candidate.id === id);
     return view && isCanvasView(view) ? view : null;

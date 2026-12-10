@@ -476,6 +476,117 @@ describe('items moved to another canvas', () => {
         expect(focusedCanvas().getState().past.length).toBeGreaterThan(0);
         expect(nodeIdsOf('b')).toEqual(['far', 'n1']);
     });
+
+    describe('remembered as one step of both canvases', () => {
+        const NOTE = { targetName: 'b', shared: { source: false, target: false } };
+
+        function marks(store: StoreApi<CanvasState>, side: 'past' | 'future'): (string | undefined)[] {
+            return store.getState()[side].map((step) => step.crossMove);
+        }
+
+        test('both canvases on screen keep their past and get the step on top, as the canvas the move left', () => {
+            useDocument.getState().splitFocused('right', 'b');
+            const source = defaultCanvases.peek('a')!;
+            const target = defaultCanvases.peek('b')!;
+            nudge(source, 'stay', 10, 0);
+            nudge(target, 'far', 10, 0);
+            const moved = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+            const id = useDocument.getState().noteCrossMove({ ...NOTE, moved });
+
+            expect(marks(source, 'past')).toEqual([undefined, id]);
+            expect(marks(target, 'past')).toEqual([undefined, id]);
+            expect(useDocument.getState().crossMoves).toMatchObject([{ id, undone: false, unheld: [] }]);
+            // An older step of the source no longer holds what moved, and the step of the move is what stands there now.
+            expect(source.getState().past[0]!.nodes.n1).toBeUndefined();
+            expect(source.getState().past[1]!.nodes).toBe(source.getState().nodes);
+            expect(target.getState().past[1]!.nodes.n1).toBeDefined();
+        });
+
+        test('a step put back by the canvas alone changes nothing and leaves no mark on the canvas', () => {
+            const moved = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+            useDocument.getState().noteCrossMove({ ...NOTE, moved });
+            const source = focusedCanvas();
+            const before = source.getState().nodes;
+
+            source.getState().undo();
+
+            expect(source.getState().nodes).toBe(before);
+            expect('crossMove' in source.getState()).toBe(false);
+        });
+
+        test('a change by another writer leaves the mark on its step', () => {
+            const moved = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+            const id = useDocument.getState().noteCrossMove({ ...NOTE, moved });
+            const source = focusedCanvas();
+            source.getState().applyExternal({
+                nodes: [node('new', 2000, 0)],
+                texts: [],
+                edges: [],
+                removed: { nodes: [], texts: [], edges: [] },
+                order: [...source.getState().order, 'new'],
+                layouts: null
+            });
+
+            expect(marks(source, 'past')).toEqual([id]);
+            expect(source.getState().past[0]!.nodes.new).toBeDefined();
+        });
+
+        test('a target in no cell is noted instead, since it has no history', () => {
+            const moved = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+            const id = useDocument.getState().noteCrossMove({ ...NOTE, moved });
+
+            expect(marks(focusedCanvas(), 'past')).toEqual([id]);
+            expect(useDocument.getState().crossMoves).toMatchObject([{ id, unheld: ['b'] }]);
+        });
+
+        test('taken back, the step goes to the future of both, and made again it returns to their past', () => {
+            useDocument.getState().splitFocused('right', 'b');
+            const source = defaultCanvases.peek('a')!;
+            const target = defaultCanvases.peek('b')!;
+            const moved = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+            const id = useDocument.getState().noteCrossMove({ ...NOTE, moved });
+            nudge(target, 'far', 10, 0);
+
+            expect(useDocument.getState().restoreMovedItems(moved)).toEqual({ restored: true });
+            useDocument.getState().noteCrossMoveUndone(id);
+            expect(marks(source, 'past')).toEqual([]);
+            expect(marks(source, 'future')).toEqual([id]);
+            // The step under a newer one of the target leaves its past all the same.
+            expect(marks(target, 'past')).toEqual([undefined]);
+            expect(marks(target, 'future')).toEqual([id]);
+            expect(useDocument.getState().crossMoves).toMatchObject([{ id, undone: true }]);
+
+            const again = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' }, moved.offset)!;
+            expect(useDocument.getState().noteCrossMove({ ...NOTE, moved: again }, id)).toBe(id);
+            expect(marks(source, 'past')).toEqual([id]);
+            expect(marks(source, 'future')).toEqual([]);
+            expect(marks(target, 'past')).toEqual([undefined, id]);
+            expect(marks(target, 'future')).toEqual([]);
+            expect(useDocument.getState().crossMoves).toMatchObject([{ id, undone: false, moved: again }]);
+        });
+
+        test('a forgotten move leaves every history and the list', () => {
+            useDocument.getState().splitFocused('right', 'b');
+            const moved = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+            const id = useDocument.getState().noteCrossMove({ ...NOTE, moved });
+            nudge(defaultCanvases.peek('b')!, 'far', 10, 0);
+
+            useDocument.getState().forgetCrossMove(id);
+
+            expect(marks(defaultCanvases.peek('a')!, 'past')).toEqual([]);
+            expect(marks(defaultCanvases.peek('b')!, 'past')).toEqual([undefined]);
+            expect(useDocument.getState().crossMoves).toEqual([]);
+        });
+
+        test('a project that is loaded again remembers no move', () => {
+            const moved = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+            useDocument.getState().noteCrossMove({ ...NOTE, moved });
+
+            useDocument.getState().load(rich(), { activeViewId: 'a', views: {} });
+
+            expect(useDocument.getState().crossMoves).toEqual([]);
+        });
+    });
 });
 
 describe('a node and a view of its own', () => {

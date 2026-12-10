@@ -124,6 +124,12 @@ export interface Snapshot {
     lines?: Record<string, ProjectCanvasLine>;
     edges: Edge[];
     layouts: ProjectLayout[];
+    /*
+     * Set on the step of a move between canvases, which both canvases hold under the same id. The step
+     * is the canvas as the move left it, so putting it back alone changes nothing: the undo and redo keys
+     * run the move's own way back or again on both canvases instead.
+     */
+    crossMove?: string;
 }
 
 export const HISTORY_LIMIT = 100;
@@ -396,6 +402,32 @@ export function patchSnapshot(snapshot: Snapshot, patch: CanvasPatch, groups: re
 
 export function remember(s: CanvasState): Pick<CanvasState, 'past' | 'future'> {
     return { past: [...s.past.slice(-(HISTORY_LIMIT - 1)), snapshotOf(s)], future: [] };
+}
+
+/*
+ * The history of a canvas once a move between canvases was made, taken back, made again or let go of.
+ * A canvas holds the step of a move once: in `past` while the move stands, in `future` while it is
+ * taken back. Called after the canvas took the move in, so the step is the canvas as it stands now.
+ */
+export function crossMoveHistory(
+    s: Pick<CanvasState, 'nodes' | 'order' | 'texts' | 'edges' | 'layouts' | 'lines' | 'past' | 'future'>,
+    id: string,
+    step: 'made' | 'undone' | 'redone' | 'dropped'
+): Pick<CanvasState, 'past' | 'future'> {
+    const past = s.past.filter((snapshot) => snapshot.crossMove !== id);
+    const future = s.future.filter((snapshot) => snapshot.crossMove !== id);
+    const held: Snapshot = { ...snapshotOf(s), crossMove: id };
+    switch (step) {
+        case 'made':
+            // A new change, so nothing is left to redo.
+            return { past: [...past.slice(-(HISTORY_LIMIT - 1)), held], future: [] };
+        case 'redone':
+            return { past: [...past.slice(-(HISTORY_LIMIT - 1)), held], future };
+        case 'undone':
+            return { past, future: [held, ...future] };
+        case 'dropped':
+            return { past, future };
+    }
 }
 
 export function maximizedNodeOf(s: Pick<CanvasState, 'maximizedId' | 'nodes' | 'hidden'>): string | null {

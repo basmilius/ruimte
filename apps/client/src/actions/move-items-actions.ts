@@ -13,9 +13,10 @@ import {
 import type { StoreApi } from 'zustand';
 import { unknownCanvas } from '@/actions/action-reach';
 import type { WholeChange, WholeSaveBlock, WholeSaveOutcome } from '@/clients/project/project-client';
+import { liveCanvas } from '@/state/canvas';
 import { nextId } from '@/state/canvas-model';
 import type { DocumentState } from '@/state/document';
-import type { MovedItems } from '@/state/moved-items';
+import { CROSS_MOVE_REFUSED, type CrossMove, type MovedItems } from '@/state/moved-items';
 
 /* The project client as a move of items needs it: every edit on the file first, then this change alone, whole or not at all. */
 export interface WholeSaving {
@@ -205,13 +206,113 @@ function sameList(left: readonly string[], right: readonly string[]): boolean {
     return left.length === right.length && left.every((entry, i) => entry === right[i]);
 }
 
+/* The moves between canvases as the undo and redo keys reach them, and the way back the toast of a move takes. */
+export interface CrossMoveSteps {
+    /* Takes back the move this canvas has on top of its history. False when its next step is no move, which is then the canvas's own. */
+    undoOn(viewId: string): Promise<boolean>;
+    /* Makes again the move this canvas has next in its future. False when its next step is no move. */
+    redoOn(viewId: string): Promise<boolean>;
+    /* Takes back one move by its id, as its step on top of a history would. */
+    takeBack(id: string): Promise<void>;
+}
+
+/* A way back or again that can never work any more: what it touched changed, or nobody knows whether it was saved. */
+function isLost(error: unknown): boolean {
+    return error instanceof ActionRefusal && (error.code === 'stale-undo' || error.code === 'stale-redo' || error.code === 'move-unconfirmed');
+}
+
+/*
+ * One step of history for a move, shared by both its canvases. The undo key on either runs the move's
+ * aimed way back and the redo key makes the move again, each saved whole like the move itself. A canvas
+ * that stood in no cell holds no step; once its history is empty its undo key takes the newest move
+ * noted for it, which is the right order since every step it has is newer than that move. A move that
+ * went stale leaves both histories with its refusal, so the key does not stop on it twice.
+ */
+export function crossMoveSteps(document: StoreApi<DocumentState>, saving: WholeSaving): CrossMoveSteps {
+    /* The moves on their way to the file, so a second press of the key does not run one twice. */
+    const running = new Set<string>();
+    const known = (id: string): CrossMove | undefined => document.getState().crossMoves.find((move) => move.id === id);
+
+    const run = async (move: CrossMove, way: (move: CrossMove) => Promise<void>): Promise<void> => {
+        if (running.has(move.id)) {
+            return;
+        }
+        running.add(move.id);
+        try {
+            await way(move);
+        } catch (error) {
+            if (isLost(error)) {
+                document.getState().forgetCrossMove(move.id);
+            }
+            throw error instanceof ActionRefusal ? new ActionRefusal(error.code, error.message, CROSS_MOVE_REFUSED) : error;
+        } finally {
+            running.delete(move.id);
+        }
+    };
+    const back = async (move: CrossMove): Promise<void> => {
+        await undoMove(document, saving, move.moved, move);
+        document.getState().noteCrossMoveUndone(move.id);
+    };
+    const again = async (move: CrossMove): Promise<void> => {
+        const moved = await redoMove(document, saving, move);
+        document.getState().noteCrossMove({ moved, targetName: move.targetName, shared: move.shared }, move.id);
+    };
+
+    /* The move a canvas has next in `past` or `future`; a step whose move is not known any more is let go of on the way. */
+    const nextOn = (viewId: string, side: 'past' | 'future'): CrossMove | null => {
+        for (let canvas = liveCanvas(viewId); canvas !== null && canvas.gapMove === null; canvas = liveCanvas(viewId)) {
+            const step = side === 'past' ? canvas.past.at(-1) : canvas.future[0];
+            if (step === undefined) {
+                // Nothing left of its own to undo: the newest move made while it stood in no cell is next.
+                return side === 'past' ? (document.getState().crossMoves.findLast((move) => !move.undone && move.unheld.includes(viewId)) ?? null) : null;
+            }
+            if (step.crossMove === undefined) {
+                return null;
+            }
+            const move = known(step.crossMove);
+            if (move !== undefined && move.undone === (side === 'future')) {
+                return move;
+            }
+            document.getState().forgetCrossMove(step.crossMove);
+        }
+        return null;
+    };
+
+    return {
+        async undoOn(viewId) {
+            const move = nextOn(viewId, 'past');
+            if (move === null) {
+                return false;
+            }
+            await run(move, back);
+            return true;
+        },
+        async redoOn(viewId) {
+            const move = nextOn(viewId, 'future');
+            if (move === null) {
+                return false;
+            }
+            await run(move, again);
+            return true;
+        },
+        async takeBack(id) {
+            const move = known(id);
+            if (move === undefined || move.undone) {
+                throw new ActionRefusal('stale-undo', 'This move was taken back already, or can no longer be.');
+            }
+            await run(move, back);
+        }
+    };
+}
+
 /*
  * A person's move of what they picked on one canvas to another, or to a new one made in the same write.
  * Every edit reaches the file first, the consequences are weighed again on what it holds, and the move
  * counts only once the machine confirmed its save; otherwise the whole of it goes back off the screen.
  * The undo is aimed: it puts back only what the move touched, while that is still as the move left it.
+ * It is the same step the undo key takes on either canvas, so a move is never taken back twice.
  */
-export function moveItemsActions(document: StoreApi<DocumentState>, saving: WholeSaving): ActionHandlers<void> {
+export function moveItemsActions(document: StoreApi<DocumentState>, saving: WholeSaving, steps: CrossMoveSteps): ActionHandlers<void> {
     /* What a person was asked about each move, so a confirm made on a project that moved on is asked again. */
     const asked = new Map<string, string[]>();
     return {
@@ -250,7 +351,8 @@ export function moveItemsActions(document: StoreApi<DocumentState>, saving: Whol
                 movedIds: weighed.movedIds,
                 droppedEdges: weighed.droppedEdges
             };
-            return { output, undo: () => undoMove(document, saving, moved, weighed) };
+            const id = document.getState().noteCrossMove({ moved, targetName: weighed.targetName, shared: weighed.shared });
+            return { output, undo: () => steps.takeBack(id) };
         }
     };
 }
@@ -287,4 +389,51 @@ async function undoMove(
     if (outcome.status !== 'saved') {
         throw outcomeRefusal(outcome, 'the undo');
     }
+}
+
+function sameIds(left: readonly string[], right: readonly string[]): boolean {
+    const held = new Set(right);
+    return left.length === right.length && left.every((id) => held.has(id));
+}
+
+/*
+ * Makes a move again that was taken back, saved whole like the move itself. A person agreed to what the
+ * move took along and cut then; a project in which it would now take or cut anything else is a new
+ * move to ask about, never one a key makes.
+ */
+async function redoMove(document: StoreApi<DocumentState>, saving: WholeSaving, { moved, targetName, shared }: CrossMove): Promise<MovedItems> {
+    await readyForWhole(saving);
+    const state = document.getState();
+    const stale = (reason: string): ActionRefusal => new ActionRefusal('stale-redo', `${reason} The move is not made again.`);
+    if (state.shared.includes(moved.sourceViewId) !== shared.source || state.shared.includes(moved.targetViewId) !== shared.target) {
+        throw stale('One of the two canvases was shared or made private after the move.');
+    }
+    const views = state.exportViews();
+    const stands = views.some((view) => view.id === moved.targetViewId);
+    // The way back took away a canvas the move had made; any other target that is gone was deleted since.
+    if (!stands && !moved.created) {
+        throw stale('The canvas the items went to is gone.');
+    }
+    const target: ItemsMoveTarget = stands ? { viewId: moved.targetViewId } : { newCanvas: { id: moved.targetViewId, name: targetName } };
+    const ids = [...moved.nodeIds, ...moved.textIds, ...moved.lineIds];
+    const weighed = withItemsOnView(views, moved.sourceViewId, ids, target, moved.offset);
+    if (weighed === null) {
+        throw stale('Some of the items are no longer on the canvas they came from.');
+    }
+    const cut = (edges: readonly { id: string }[]): string[] => edges.map((edge) => edge.id);
+    if (!sameIds([...weighed.nodeIds, ...weighed.textIds, ...weighed.lineIds], ids) || !sameIds(cut(weighed.droppedEdges), cut(moved.droppedEdges))) {
+        throw stale('What the move takes along or cuts changed since.');
+    }
+    const again = state.moveItemsToView(moved.sourceViewId, ids, target, moved.offset);
+    if (again === null) {
+        throw new ActionRefusal('move-failed', `Ruimte could not move these items to “${targetName}” again.`);
+    }
+    const outcome = await saving.saveWhole({
+        landed: (file) => holdsMove(file, again.sourceViewId, again.targetViewId, again),
+        undo: () => document.getState().restoreMovedItems(again).restored
+    });
+    if (outcome.status !== 'saved') {
+        throw outcomeRefusal(outcome, 'the redo');
+    }
+    return again;
 }

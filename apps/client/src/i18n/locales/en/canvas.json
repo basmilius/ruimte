@@ -402,6 +402,7 @@
         "moved_other": "Moved {{count}} items to \"{{view}}\"",
         "openCanvas": "Open canvas",
         "failed": "Could not move to \"{{view}}\"",
-        "undoFailed": "Could not undo the move"
+        "undoFailed": "Could not undo the move",
+        "redoFailed": "Could not redo the move"
     }
 }

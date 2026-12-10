@@ -13,9 +13,10 @@ import {
     type SplitLayout
 } from '@ruimte/contracts';
 import { activateTab, closeTab, locateView, replaceViewId } from '@/layout/split';
+import { crossMoveHistory, nextId } from '@/state/canvas-model';
 import type { DocumentState } from '@/state/document';
 import { centerOfView, withRenamedNode, type DocumentKit } from '@/state/document-model';
-import { canvasPatchBetween, movedItemsOf, withMovedItemsBack, type MovedItems } from '@/state/moved-items';
+import { canvasPatchBetween, movedItemsOf, withMovedItemsBack, type CrossMove, type MovedItems } from '@/state/moved-items';
 import { defaultNodeSize, machineNodeSizes } from '@/state/node-size';
 
 /*
@@ -68,6 +69,20 @@ function takeIntoEditors(peers: DocumentKit['peers'], before: readonly ProjectVi
     }
 }
 
+/* The history of a canvas on screen takes a step of a move between canvases; false for a canvas in no cell, which has no history. */
+function stepInHistory(peers: DocumentKit['peers'], viewId: string, id: string, step: Parameters<typeof crossMoveHistory>[2]): boolean {
+    const editor = peers.canvases.peek(viewId);
+    if (!editor || editor.getState().viewId !== viewId) {
+        return false;
+    }
+    editor.setState(crossMoveHistory(editor.getState(), id, step));
+    return true;
+}
+
+function canvasesOf(move: CrossMove): string[] {
+    return [move.moved.sourceViewId, move.moved.targetViewId];
+}
+
 export function createDocumentNodesSlice({
     set,
     get,
@@ -76,7 +91,16 @@ export function createDocumentNodesSlice({
     write
 }: DocumentKit): Pick<
     DocumentState,
-    'moveNodeToView' | 'moveItemsToView' | 'restoreMovedItems' | 'renameNodeOnView' | 'updateStandalone' | 'openAsView' | 'putOnCanvas'
+    | 'moveNodeToView'
+    | 'moveItemsToView'
+    | 'restoreMovedItems'
+    | 'noteCrossMove'
+    | 'noteCrossMoveUndone'
+    | 'forgetCrossMove'
+    | 'renameNodeOnView'
+    | 'updateStandalone'
+    | 'openAsView'
+    | 'putOnCanvas'
 > {
     /*
      * One write of the whole list, then the editors: the target takes the items before the source lets
@@ -123,6 +147,40 @@ export function createDocumentNodesSlice({
                 get().deleteView(moved.targetViewId);
             }
             return { restored: true };
+        },
+
+        noteCrossMove(made, id) {
+            const again = id === undefined ? undefined : get().crossMoves.find((move) => move.id === id);
+            const move: CrossMove = { ...made, id: again?.id ?? nextId('move'), undone: false, unheld: [] };
+            move.unheld = canvasesOf(move).filter((viewId) => !stepInHistory(peers, viewId, move.id, again === undefined ? 'made' : 'redone'));
+            // A move taken back that no future names any more (a newer change cleared it) can never be made again.
+            const redoable = new Set(peers.canvases.live().flatMap(([, editor]) => editor.getState().future.flatMap((step) => step.crossMove ?? [])));
+            // The newest move is last, also one made again: it is the first its canvases take back.
+            set((state) => ({
+                crossMoves: [...state.crossMoves.filter((known) => known.id !== move.id && (!known.undone || redoable.has(known.id))), move]
+            }));
+            return move.id;
+        },
+
+        noteCrossMoveUndone(id) {
+            const move = get().crossMoves.find((known) => known.id === id);
+            if (move === undefined) {
+                return;
+            }
+            for (const viewId of canvasesOf(move)) {
+                stepInHistory(peers, viewId, id, 'undone');
+            }
+            set((state) => ({ crossMoves: state.crossMoves.map((known) => (known.id === id ? { ...known, undone: true, unheld: [] } : known)) }));
+        },
+
+        forgetCrossMove(id) {
+            // Every canvas on screen, since a step may outlive the note of its move.
+            for (const [viewId] of peers.canvases.live()) {
+                stepInHistory(peers, viewId, id, 'dropped');
+            }
+            if (get().crossMoves.some((known) => known.id === id)) {
+                set((state) => ({ crossMoves: state.crossMoves.filter((known) => known.id !== id) }));
+            }
         },
 
         renameNodeOnView(viewId, nodeId, title, source = 'user') {
