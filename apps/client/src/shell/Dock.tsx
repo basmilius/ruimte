@@ -88,14 +88,10 @@ export function Dock({ onHiddenChange }: { onHiddenChange?: (hidden: boolean) =>
 
     // Temporary: DockShell is ADE CORE's and draws its bar as its first child, with no hook of its own to mark it a floor by.
     useEffect(() => {
-        if (!onCanvas || maximized) {
-            return;
-        }
-
         const bar = document.querySelector(`[data-dock="${CSS.escape(dockId)}"]`)?.firstElementChild;
 
         bar?.setAttribute(CANVAS_FLOOR_ATTRIBUTE, 'ledge');
-    }, [dockId, onCanvas, maximized]);
+    });
 
     if (!onCanvas || maximized) {
         return null;

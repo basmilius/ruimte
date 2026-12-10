@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { accentColor, accentLabel, NODE_ACCENTS } from '@/canvas-model/accents';
 import { constrainedLineEnd, LINE_GRID, lineArrow, lineBounds, lineDash } from '@/canvas-model/line-geometry';
 import { snapPoint, toWorld, type Point } from '@/canvas-model/math';
+import { onScreen } from '@/canvas/on-screen';
 import { useCanvas, useCanvasCamera, useCanvasStore } from '@/state/canvas';
 import { DEFAULT_LINE_STYLE } from '@/state/canvas-lines-slice';
 import { isSpaceDown } from '@/surface/canvas/space-pan';
@@ -235,10 +236,8 @@ const CanvasLine = memo(function CanvasLine({ id }: { id: string }) {
                     d={`M${line.x},${line.y} L${line.endX},${line.endY}`}
                     fill="none"
                     stroke="transparent"
-                    strokeWidth={12}
-                    vectorEffect="non-scaling-stroke"
                     className="cursor-move"
-                    style={{ pointerEvents: 'stroke' }}
+                    style={{ pointerEvents: 'stroke', strokeWidth: `max(${onScreen(12)}, ${line.strokeWidth}px)` }}
                 />
                 {selected && !locks.resize && <SelectedLineHandles line={line} />}
             </ContextMenu.Trigger>

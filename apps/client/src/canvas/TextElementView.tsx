@@ -5,6 +5,7 @@ import { memo, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { deleteNodesAction } from '@/action-port/person-actions';
 import { accentColor } from '@/canvas-model/accents';
+import { onScreen } from '@/canvas/on-screen';
 import { FONT_STACK } from '@/canvas/text-font';
 import { loadDrawingFont } from '@/drawing/fonts';
 import { SlotMenuItems } from '@/extensions/SlotSurfaces';
@@ -113,7 +114,7 @@ export const TextElementView = memo(function TextElementView({ id }: { id: strin
                             data-text-resize={side}
                             contentEditable={false}
                             className="absolute inset-y-0 cursor-ew-resize"
-                            style={{ [side]: 'calc(-4px / var(--canvas-zoom, 1))', width: 'calc(8px / var(--canvas-zoom, 1))' }}
+                            style={{ [side]: onScreen(-4), width: onScreen(8) }}
                             onDoubleClick={(e) => {
                                 e.stopPropagation();
                                 canvasStore.getState().styleText(id, { maxWidth: undefined });

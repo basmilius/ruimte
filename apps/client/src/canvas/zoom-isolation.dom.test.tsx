@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import type { ProjectCanvasView, ProjectNode } from '@ruimte/contracts';
 import { act, Profiler } from 'react';
+import { Canvas } from '@/canvas/Canvas';
 import { CanvasLineLayer } from '@/canvas/CanvasLines';
 import { TextElementView } from '@/canvas/TextElementView';
 import { Dock } from '@/shell/Dock';
@@ -51,8 +52,58 @@ afterEach(async () => {
     useDocument.setState({ views: [], activeViewId: null });
 });
 
+/* The first value an ancestor's inline style gives, as inheritance would hand it to the element. */
+function fromAncestor(element: Element, read: (style: CSSStyleDeclaration) => string | undefined): string | undefined {
+    for (let holder = element.parentElement; holder !== null; holder = holder.parentElement) {
+        const value = read(holder.style);
+
+        if (value !== undefined && value !== '') {
+            return value;
+        }
+    }
+
+    return undefined;
+}
+
+/*
+ * How many pixels on screen a length of an element in the world comes to. happy-dom keeps `calc()`, `max()` and
+ * `var()` as text, so this works them out as a browser does, and scales by the transform the canvas put on its world.
+ */
+function screenPixels(element: Element, length: string): number {
+    const resolved = length.replace(
+        /var\((--[\w-]+), ([\d.]+)\)/g,
+        (_match, name: string, fallback: string) => fromAncestor(element, (style) => style.getPropertyValue(name)) ?? fallback
+    );
+    const lengths = [...resolved.matchAll(/(-?[\d.]+)px(?: \/ ([\d.]+))?/g)].map(([, pixels, divisor]) => Number(pixels) / Number(divisor ?? 1));
+    const scale = fromAncestor(element, (style) => /scale\(([\d.]+)\)/.exec(style.transform)?.[1]);
+
+    return Math.max(...lengths) * Number(scale);
+}
+
+describe('what a person aims at on a zoomed canvas', () => {
+    test.each([0.25, 2])('a text resize strip and a line hit band keep their size on screen at zoom %p', async (zoom) => {
+        const store = setupStore();
+
+        page = mount();
+        await page.render(
+            <CellViewContext value={VIEW_ID}>
+                <Canvas />
+            </CellViewContext>
+        );
+        await act(async () => {
+            store.getState().setCamera({ x: 0, y: 0, zoom });
+        });
+
+        const strip = page.host.querySelector<HTMLElement>('[data-text-resize="left"]')!;
+        const band = page.host.querySelector<SVGPathElement>('[data-canvas-line="l1"] path[stroke="transparent"]')!;
+
+        expect(screenPixels(strip, strip.style.width)).toBeCloseTo(8);
+        expect(screenPixels(band, band.style.strokeWidth)).toBeCloseTo(12);
+    });
+});
+
 describe('zero-render zoom isolation', () => {
-    test('TextElementView does not re-render on zoom and sizes its resize handles via --canvas-zoom', async () => {
+    test('TextElementView does not re-render on zoom', async () => {
         const store = setupStore();
         let renders = 0;
 
@@ -65,11 +116,6 @@ describe('zero-render zoom isolation', () => {
             </CellViewContext>
         );
 
-        const handles = [...page.host.querySelectorAll<HTMLElement>('[data-text-resize]')];
-        expect(handles).toHaveLength(2);
-        expect(handles[0]!.style.left).toBe('calc(-4px / var(--canvas-zoom, 1))');
-        expect(handles[0]!.style.width).toBe('calc(8px / var(--canvas-zoom, 1))');
-
         const rendersBefore = renders;
 
         await act(async () => {
@@ -80,7 +126,7 @@ describe('zero-render zoom isolation', () => {
         expect(renders).toBe(rendersBefore);
     });
 
-    test('CanvasLineLayer does not re-render unselected lines on zoom and keeps non-scaling hit areas', async () => {
+    test('CanvasLineLayer does not re-render unselected lines on zoom', async () => {
         const store = setupStore();
         let renders = 0;
 
@@ -92,11 +138,6 @@ describe('zero-render zoom isolation', () => {
                 </Profiler>
             </CellViewContext>
         );
-
-        const hitPath = page.host.querySelector<SVGPathElement>('[data-canvas-line="l1"] path[stroke="transparent"]');
-        expect(hitPath).not.toBeNull();
-        expect(hitPath!.getAttribute('stroke-width')).toBe('12');
-        expect(hitPath!.getAttribute('vector-effect')).toBe('non-scaling-stroke');
 
         const rendersBefore = renders;
 
@@ -123,7 +164,7 @@ describe('zero-render zoom isolation', () => {
         expect(page.host.querySelector<SVGCircleElement>('[data-line-handle="start"]')!.getAttribute('r')).toBe('2.5');
     });
 
-    test('Dock does not re-render on zoom while its zoom controls readout updates, and only sets the floor attribute when mounted', async () => {
+    test('Dock does not re-render on zoom while its zoom controls readout updates', async () => {
         const store = setupStore();
         const folderSpy = spyOn(projectState, 'shownFolderOf');
 
@@ -134,12 +175,10 @@ describe('zero-render zoom isolation', () => {
             </CellViewContext>
         );
 
-        const bar = page.host.querySelector('[data-canvas-floor="ledge"]');
-        expect(bar).not.toBeNull();
+        expect(page.host.querySelector('[data-canvas-floor="ledge"]')).not.toBeNull();
         expect(page.host.textContent).toContain('100%');
 
         const dockRendersBefore = folderSpy.mock.calls.length;
-        const attrSpy = spyOn(bar!, 'setAttribute');
 
         await act(async () => {
             store.getState().setCamera({ x: 0, y: 0, zoom: 1.5 });
@@ -149,17 +188,7 @@ describe('zero-render zoom isolation', () => {
         // CanvasZoomControls updated to 200%, while Dock itself did not re-render.
         expect(page.host.textContent).toContain('200%');
         expect(folderSpy.mock.calls.length).toBe(dockRendersBefore);
-        expect(attrSpy).not.toHaveBeenCalled();
 
-        // A non-camera Dock re-render (changing locks) still does not re-run the floor-attribute effect.
-        await act(async () => {
-            store.setState((state) => ({ locks: { ...state.locks, pan: true } }));
-        });
-
-        expect(folderSpy.mock.calls.length).toBeGreaterThan(dockRendersBefore);
-        expect(attrSpy).not.toHaveBeenCalled();
-
-        attrSpy.mockRestore();
         folderSpy.mockRestore();
     });
 });

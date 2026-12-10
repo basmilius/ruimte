@@ -3,10 +3,6 @@ import type { Point } from '@/canvas-model/math';
 import { subscribeWorldPointer, worldPointerSnapshot } from '@/canvas/pointer';
 import { useCanvasStore } from '@/state/canvas';
 
-function noSubscription(): () => void {
-    return () => undefined;
-}
-
 function noSnapshot(): Point | null {
     return null;
 }
@@ -31,5 +27,7 @@ export function useWorldPointer(rootRef: RefObject<HTMLDivElement | null>, enabl
 
     const getSnapshot = useCallback(() => worldPointerSnapshot(canvasStore), [canvasStore]);
 
-    return useSyncExternalStore(enabled ? subscribe : noSubscription, enabled ? getSnapshot : noSnapshot, noSnapshot);
+    /* A consumer that is off still listens, and only reads nothing: the store hears the pointer leave during a
+       gesture and has where it is once the gesture ends, with no render in between. */
+    return useSyncExternalStore(subscribe, enabled ? getSnapshot : noSnapshot, noSnapshot);
 }

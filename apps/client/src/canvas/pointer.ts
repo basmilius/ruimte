@@ -120,7 +120,7 @@ function channelFor(store: StoreApi<CanvasState>): WorldPointerChannel {
 
 /*
  * Shares one rAF-coalesced `pointermove` / `pointerleave` listener and one rect lookup per frame across
- * every consumer on the same canvas, attaching while at least one subscriber is active.
+ * every consumer on the same canvas, attached while one of them is mounted.
  */
 export function subscribeWorldPointer(store: StoreApi<CanvasState>, element: HTMLElement, listener: () => void): () => void {
     const channel = channelFor(store);

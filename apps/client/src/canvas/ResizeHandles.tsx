@@ -167,11 +167,13 @@ export function ResizeHandles({ rootRef }: { rootRef: RefObject<HTMLDivElement |
     );
 }
 
-/* The whole rail, of which only the handle's stretch is drawn: a change of shape slides along it. */
+/* The whole rail, of which only the handle's stretch is drawn: a change of shape slides along it.
+   Keyed on the zoom, or a zoom step would glide where it should jump. */
 function HandleStroke({ shown, morphing }: { shown: Shown; morphing: boolean }) {
     const { handle, rail, zoom } = shown;
     return (
         <path
+            key={zoom}
             d={rail.path}
             fill="none"
             stroke={handle.hot ? 'var(--accent)' : 'var(--edge-line)'}

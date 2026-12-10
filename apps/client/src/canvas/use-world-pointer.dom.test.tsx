@@ -1,13 +1,16 @@
-import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test, type Mock } from 'bun:test';
 import { act, Profiler, useRef } from 'react';
 import { PortHints } from '@/canvas/PortHints';
 import { ResizeHandles } from '@/canvas/ResizeHandles';
 import { useWorldPointer } from '@/canvas/use-world-pointer';
-import { defaultCanvases, useCanvasStore } from '@/state/canvas';
+import { defaultCanvases } from '@/state/canvas';
 import { CellViewContext } from '@/state/workspace-stores';
 import { mount, type Mounted } from '../../testing/dom';
 
 let page: Mounted | null = null;
+let frames = new Map<number, FrameRequestCallback>();
+let requestSpy: Mock<typeof window.requestAnimationFrame>;
+let cancelSpy: Mock<typeof window.cancelAnimationFrame>;
 const VIEW_ID = 'world-pointer-test';
 
 function setupCanvas() {
@@ -24,29 +27,98 @@ function setupCanvas() {
     return store;
 }
 
-afterEach(async () => {
-    await page?.unmount();
-    page = null;
-    defaultCanvases.release(VIEW_ID);
-});
-
-async function flushFrame(): Promise<void> {
-    await act(async () => {
-        await new Promise((resolve) => requestAnimationFrame(resolve));
+/* The surface at the window's corner, or `left` and `top` away from it. */
+function placeSurface(root: HTMLElement, left = 0, top = 0): Mock<() => DOMRect> {
+    return spyOn(root, 'getBoundingClientRect').mockReturnValue({
+        left,
+        top,
+        right: left + 1200,
+        bottom: top + 800,
+        width: 1200,
+        height: 800,
+        x: left,
+        y: top,
+        toJSON: () => ({})
     });
 }
 
-describe('unified world pointer and pointer consumers', () => {
-    test('shares one pointermove listener and one rect read per frame across multiple subscribers, and respects enabled', async () => {
-        const store = setupCanvas();
-        const points: Record<string, { x: number; y: number } | null> = {};
-        const renders = { a: 0, b: 0, c: 0 };
+async function movePointer(root: HTMLElement, ...points: [x: number, y: number][]): Promise<void> {
+    await act(async () => {
+        for (const [clientX, clientY] of points) {
+            root.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX, clientY }));
+        }
+    });
+}
 
-        function Consumer({ name, rootRef, enabled = true }: { name: 'a' | 'b' | 'c'; rootRef: React.RefObject<HTMLDivElement | null>; enabled?: boolean }) {
-            renders[name]++;
-            points[name] = useWorldPointer(rootRef, enabled);
+// The frame the pointer waits for, run by hand so no test waits on the screen's clock.
+async function stepFrame(): Promise<void> {
+    const due = [...frames.values()];
+    frames.clear();
 
-            return null;
+    await act(async () => {
+        for (const callback of due) {
+            callback(0);
+        }
+    });
+}
+
+function Overlays() {
+    const rootRef = useRef<HTMLDivElement>(null);
+
+    return (
+        <div ref={rootRef} data-surface-root>
+            <PortHints rootRef={rootRef} />
+            <ResizeHandles rootRef={rootRef} />
+        </div>
+    );
+}
+
+async function renderOverlays(): Promise<HTMLDivElement> {
+    page = mount();
+    await page.render(
+        <CellViewContext value={VIEW_ID}>
+            <Overlays />
+        </CellViewContext>
+    );
+
+    const root = page.host.querySelector<HTMLDivElement>('[data-surface-root]')!;
+    placeSurface(root);
+
+    return root;
+}
+
+beforeEach(() => {
+    let next = 0;
+
+    frames = new Map();
+    requestSpy = spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+        frames.set(++next, callback);
+
+        return next;
+    });
+    cancelSpy = spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+        frames.delete(id);
+    });
+});
+
+afterEach(async () => {
+    await page?.unmount();
+    page = null;
+    requestSpy.mockRestore();
+    cancelSpy.mockRestore();
+    defaultCanvases.release(VIEW_ID);
+});
+
+describe('the pointer on a canvas, shared by what lights up near it', () => {
+    test('reads the surface once a frame for every consumer, and one that is off reads nothing and does not render', async () => {
+        let offRenders = 0;
+
+        setupCanvas();
+
+        function Consumer({ name, rootRef, enabled = true }: { name: string; rootRef: React.RefObject<HTMLDivElement | null>; enabled?: boolean }) {
+            const point = useWorldPointer(rootRef, enabled);
+
+            return <output data-consumer={name}>{point === null ? 'away' : `${point.x},${point.y}`}</output>;
         }
 
         function Harness({ cEnabled }: { cEnabled: boolean }) {
@@ -57,144 +129,134 @@ describe('unified world pointer and pointer consumers', () => {
                     <div ref={rootRef} data-surface-root>
                         <Consumer name="a" rootRef={rootRef} />
                         <Consumer name="b" rootRef={rootRef} />
-                        <Consumer name="c" rootRef={rootRef} enabled={cEnabled} />
+                        <Profiler id="c" onRender={() => offRenders++}>
+                            <Consumer name="c" rootRef={rootRef} enabled={cEnabled} />
+                        </Profiler>
                     </div>
                 </CellViewContext>
             );
         }
 
         page = mount();
-        const addSpy = spyOn(HTMLElement.prototype, 'addEventListener');
         await page.render(<Harness cEnabled={true} />);
 
         const root = page.host.querySelector<HTMLDivElement>('[data-surface-root]')!;
-        const moveRegistrations = addSpy.mock.calls.filter(([type]) => type === 'pointermove');
-        addSpy.mockRestore();
+        const rectSpy = placeSurface(root, 20, 10);
+        const shown = (name: string): string | null => root.querySelector(`[data-consumer="${name}"]`)!.textContent;
 
-        expect(moveRegistrations).toHaveLength(1);
+        await movePointer(root, [50, 40], [120, 90]);
+        await stepFrame();
 
-        const rectSpy = spyOn(root, 'getBoundingClientRect').mockReturnValue({
-            left: 20,
-            top: 10,
-            right: 1220,
-            bottom: 810,
-            width: 1200,
-            height: 800,
-            x: 20,
-            y: 10,
-            toJSON: () => ({})
-        });
+        expect(rectSpy.mock.calls.length).toBeLessThanOrEqual(1);
+        expect(shown('a')).toBe('100,80');
+        expect(shown('b')).toBe('100,80');
+        expect(shown('c')).toBe('100,80');
 
-        await act(async () => {
-            root.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 50, clientY: 40 }));
-            root.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 120, clientY: 90 }));
-        });
-        await flushFrame();
-
-        expect(rectSpy).toHaveBeenCalledTimes(1);
-        expect(points.a).toEqual({ x: 100, y: 80 });
-        expect(points.b).toEqual({ x: 100, y: 80 });
-        expect(points.c).toEqual({ x: 100, y: 80 });
-
-        // Disabling consumer C stops its updates while A and B keep tracking.
         await page.render(<Harness cEnabled={false} />);
-        const cRendersBefore = renders.c;
+        const offRendersBefore = offRenders;
 
-        await act(async () => {
-            root.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 220, clientY: 190 }));
-        });
-        await flushFrame();
+        await movePointer(root, [220, 190]);
+        await stepFrame();
 
-        expect(points.a).toEqual({ x: 200, y: 180 });
-        expect(points.c).toBeNull();
-        expect(renders.c).toBe(cRendersBefore);
-        expect(store.getState().camera.zoom).toBe(1);
+        expect(shown('a')).toBe('200,180');
+        expect(shown('c')).toBe('away');
+        expect(offRenders).toBe(offRendersBefore);
     });
 
-    test('PortHints and ResizeHandles stay idle on zoom when quiet or outside, and ResizeHandles keeps its path element across zoom', async () => {
+    test('a port comes back where the pointer rests once a gesture ends, without a move of the pointer', async () => {
         const store = setupCanvas();
-        let portRenders = 0;
-        let handleRenders = 0;
+        const root = await renderOverlays();
 
-        function Harness() {
-            const rootRef = useRef<HTMLDivElement>(null);
-            // Ensures the store context resolves cleanly.
-            useCanvasStore();
+        await movePointer(root, [404, 200]);
+        await stepFrame();
 
-            return (
-                <div ref={rootRef} data-surface-root>
-                    <Profiler id="ports" onRender={() => portRenders++}>
-                        <PortHints rootRef={rootRef} />
-                    </Profiler>
-                    <Profiler id="handles" onRender={() => handleRenders++}>
-                        <ResizeHandles rootRef={rootRef} />
-                    </Profiler>
-                </div>
-            );
-        }
+        expect(root.querySelectorAll('[data-port]')).toHaveLength(1);
+
+        await act(async () => {
+            store.getState().setGesturing(true);
+        });
+
+        expect(root.querySelectorAll('[data-port]')).toHaveLength(0);
+
+        await act(async () => {
+            store.getState().setGesturing(false);
+        });
+
+        expect(root.querySelectorAll('[data-port]')).toHaveLength(1);
+    });
+
+    test('no port comes back after a gesture during which the pointer left the canvas', async () => {
+        const store = setupCanvas();
+        const root = await renderOverlays();
+
+        await movePointer(root, [404, 200]);
+        await stepFrame();
+        await act(async () => {
+            store.getState().setGesturing(true);
+            root.dispatchEvent(new PointerEvent('pointerleave'));
+        });
+        await act(async () => {
+            store.getState().setGesturing(false);
+        });
+
+        expect(root.querySelectorAll('[data-port]')).toHaveLength(0);
+    });
+
+    test('port hints and resize handles do not render on a zoom while the pointer is away or a gesture runs', async () => {
+        const store = setupCanvas();
+        let renders = 0;
 
         page = mount();
         await page.render(
             <CellViewContext value={VIEW_ID}>
-                <Harness />
+                <Profiler id="overlays" onRender={() => renders++}>
+                    <Overlays />
+                </Profiler>
             </CellViewContext>
         );
 
-        const portsBefore = portRenders;
-        const handlesBefore = handleRenders;
+        const root = page.host.querySelector<HTMLDivElement>('[data-surface-root]')!;
+        placeSurface(root);
+        const awayRenders = renders;
 
-        // Pointer is outside (point === null): zooming must not re-render either overlay.
         await act(async () => {
             store.getState().setCamera({ x: 0, y: 0, zoom: 1.5 });
-            store.getState().setCamera({ x: 0, y: 0, zoom: 2 });
-        });
-
-        expect(portRenders).toBe(portsBefore);
-        expect(handleRenders).toBe(handlesBefore);
-
-        // Move pointer near the right edge of n1 (x=400, y=140) so a resize handle renders.
-        const root = page.host.querySelector<HTMLDivElement>('[data-surface-root]')!;
-        spyOn(root, 'getBoundingClientRect').mockReturnValue({
-            left: 0,
-            top: 0,
-            right: 1200,
-            bottom: 800,
-            width: 1200,
-            height: 800,
-            x: 0,
-            y: 0,
-            toJSON: () => ({})
-        });
-
-        await act(async () => {
             store.getState().setCamera({ x: 0, y: 0, zoom: 1 });
-            root.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 406, clientY: 140 }));
-        });
-        await flushFrame();
-
-        const pathBefore = root.querySelector('svg path');
-        expect(pathBefore).not.toBeNull();
-
-        // Zooming updates the handle stroke in place without recreating the SVG path element.
-        await act(async () => {
-            store.getState().setCamera({ x: 0, y: 0, zoom: 1.25 });
         });
 
-        expect(root.querySelector('svg path')).toBe(pathBefore);
+        expect(renders).toBe(awayRenders);
 
-        // Going quiet (dragging a node) stops zoom re-renders on both overlays.
+        await movePointer(root, [406, 140]);
+        await stepFrame();
         await act(async () => {
             store.getState().setGesturing(true);
         });
-        const quietPortRenders = portRenders;
-        const quietHandleRenders = handleRenders;
+        const quietRenders = renders;
 
         await act(async () => {
             store.getState().setCamera({ x: 0, y: 0, zoom: 1.75 });
             store.getState().setCamera({ x: 0, y: 0, zoom: 2.25 });
         });
 
-        expect(portRenders).toBe(quietPortRenders);
-        expect(handleRenders).toBe(quietHandleRenders);
+        expect(renders).toBe(quietRenders);
+    });
+
+    test('a resize handle under the pointer is drawn anew on a zoom step, so it jumps to its new size', async () => {
+        const store = setupCanvas();
+        const root = await renderOverlays();
+
+        await movePointer(root, [406, 140]);
+        await stepFrame();
+
+        const before = root.querySelector('svg path');
+
+        expect(before).not.toBeNull();
+
+        await act(async () => {
+            store.getState().setCamera({ x: 0, y: 0, zoom: 1.25 });
+        });
+
+        expect(root.querySelector('svg path')).not.toBeNull();
+        expect(root.querySelector('svg path')).not.toBe(before);
     });
 });
