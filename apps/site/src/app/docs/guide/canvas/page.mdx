@@ -95,6 +95,34 @@ The camera only moves when you move it.
 | <Shortcut keys="Mod+Z" />, <Shortcut keys="Mod+Shift+Z" /> | Undo, redo |
 | Hold <Shortcut keys="Alt" /> | Show handles in the gaps between nodes; dragging one moves every equal gap |
 
+## Move nodes to another canvas
+
+Split a full canvas into smaller ones without starting anything over. Terminals, chats and browsers keep running while they move, a chat in the middle of a turn included.
+
+1. Select the nodes, texts and lines to move, for example by dragging across the background.
+2. Right-click one of them, or the background, and choose **Move to**. With more than one item selected it says how many, as in **Move 12 items to**.
+3. Choose **New canvas…** and give it a name, or pick one of the project's canvases.
+
+Right-clicking a node you did not select moves only that node. You stay on the canvas you started from, so you can go on splitting it.
+
+What moves along:
+
+- **Groups.** A selected group takes everything in it, collapsed and nested groups included. A node you select on its own leaves its group, and a group left empty stays where it is.
+- **Lines.** A line between two moved items moves with them. A line to an item that stays behind cannot cross to the other canvas. Ruimte first asks before it drops one, and says what each line did:
+
+| Line | After the move |
+| --- | --- |
+| Into an agent | The agent no longer reads the node at the other end |
+| Between an agent and a browser or device | The agent no longer drives the page or operates the device |
+| Into an agent it opened, with a task | Only the line goes. The task keeps running and its result still arrives |
+
+- **Arrangement.** The items keep their places relative to each other. On a canvas that already holds nodes, they land to the right of what is there.
+- **Sharing.** A new canvas is private. Moving from a shared canvas to a private one, or the other way, asks first: on a private canvas your teammates no longer see the items, and on a shared one they go into the part of `.ruimte` you commit. A node that runs on another machine cannot move to a shared canvas.
+
+When the move is done, a message shows where the items went. **Open canvas** shows that canvas with the items selected, and **Undo** puts everything back as it was, the dropped lines and a new canvas included. If one of the moved items changed in the meantime, **Undo** says so and changes nothing. While the message shows, <Shortcut keys="Mod+Z" /> does the same. Once it is gone, undo on either canvas leaves the moved items where they are.
+
+<Note>A `#` that points at a node still reaches it on its new canvas. A `#` that points at a whole canvas reads what is on that canvas now.</Note>
+
 ## The dock
 
 The dock under the canvas shows what waits and works, and holds zoom and locks. A lock stops panning, zooming, moving or resizing. Buttons and shortcuts still work while something is locked.
