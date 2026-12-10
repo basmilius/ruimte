@@ -48807,6 +48807,12 @@
           },
           "newText": {
             "type": "string"
+          },
+          "newTextOmitted": {
+            "type": "boolean"
+          },
+          "newTextCheck": {
+            "type": "string"
           }
         },
         "required": [
@@ -49277,6 +49283,9 @@
       "base": {
         "type": "string",
         "minLength": 1
+      },
+      "omitNewText": {
+        "type": "boolean"
       }
     },
     "required": [
@@ -49428,6 +49437,12 @@
         "type": "string"
       },
       "newText": {
+        "type": "string"
+      },
+      "newTextOmitted": {
+        "type": "boolean"
+      },
+      "newTextCheck": {
         "type": "string"
       }
     },

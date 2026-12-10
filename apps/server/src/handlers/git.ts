@@ -179,6 +179,7 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
             scope: payload.scope,
             staged: payload.staged ?? false,
             ignoreWhitespace: payload.ignoreWhitespace ?? false,
+            ...(payload.omitNewText === true ? { omitNewText: true } : {}),
             ...(payload.commit ? { commit: payload.commit } : {})
         };
         // Only a diff against the base reads the merge base, and finding it costs git runs.

@@ -13563,8 +13563,10 @@ public struct GitDiffResult: Codable, Sendable, Equatable {
     public let `commit`: GitCommit?
     public let `oldText`: String?
     public let `newText`: String?
+    public let `newTextOmitted`: Bool?
+    public let `newTextCheck`: String?
 
-    public init(`path`: String, `diff`: String, `added`: Int64, `deleted`: Int64, `binary`: Bool, `omitted`: GitDiffOmitted? = nil, `kind`: GitDiffKind? = nil, `files`: [GitDiffFile]? = nil, `truncated`: Bool? = nil, `commit`: GitCommit? = nil, `oldText`: String? = nil, `newText`: String? = nil) {
+    public init(`path`: String, `diff`: String, `added`: Int64, `deleted`: Int64, `binary`: Bool, `omitted`: GitDiffOmitted? = nil, `kind`: GitDiffKind? = nil, `files`: [GitDiffFile]? = nil, `truncated`: Bool? = nil, `commit`: GitCommit? = nil, `oldText`: String? = nil, `newText`: String? = nil, `newTextOmitted`: Bool? = nil, `newTextCheck`: String? = nil) {
         self.`path` = `path`
         self.`diff` = `diff`
         self.`added` = `added`
@@ -13577,6 +13579,8 @@ public struct GitDiffResult: Codable, Sendable, Equatable {
         self.`commit` = `commit`
         self.`oldText` = `oldText`
         self.`newText` = `newText`
+        self.`newTextOmitted` = `newTextOmitted`
+        self.`newTextCheck` = `newTextCheck`
     }
 
     public init(from decoder: Decoder) throws {
@@ -13593,6 +13597,8 @@ public struct GitDiffResult: Codable, Sendable, Equatable {
         `commit` = try container.decodeIfPresent(GitCommit.self, forKey: .`commit`)
         `oldText` = try container.decodeIfPresent(String.self, forKey: .`oldText`)
         `newText` = try container.decodeIfPresent(String.self, forKey: .`newText`)
+        `newTextOmitted` = try container.decodeIfPresent(Bool.self, forKey: .`newTextOmitted`)
+        `newTextCheck` = try container.decodeIfPresent(String.self, forKey: .`newTextCheck`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -13609,6 +13615,8 @@ public struct GitDiffResult: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`commit`, forKey: .`commit`)
         try container.encodeIfPresent(`oldText`, forKey: .`oldText`)
         try container.encodeIfPresent(`newText`, forKey: .`newText`)
+        try container.encodeIfPresent(`newTextOmitted`, forKey: .`newTextOmitted`)
+        try container.encodeIfPresent(`newTextCheck`, forKey: .`newTextCheck`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -13624,6 +13632,8 @@ public struct GitDiffResult: Codable, Sendable, Equatable {
         case `commit` = "commit"
         case `oldText` = "oldText"
         case `newText` = "newText"
+        case `newTextOmitted` = "newTextOmitted"
+        case `newTextCheck` = "newTextCheck"
     }
 }
 
