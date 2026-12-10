@@ -99,6 +99,8 @@ export function createCanvasContentSlice(set: CanvasSet, get: CanvasGet): Pick<C
                         : {
                               selection: s.selection.filter((id) => !gone.has(id) && !hidden.has(id)),
                               bodyFocusId: lost(s.bodyFocusId) ? null : s.bodyFocusId,
+                              // A node that went to another canvas takes the full screen it had along with it.
+                              maximizedId: lost(s.maximizedId) ? null : s.maximizedId,
                               editingTextId: lost(s.editingTextId) ? null : s.editingTextId,
                               resizing: lost(s.resizing) ? null : s.resizing,
                               resizeHomes: lost(s.resizing) ? null : s.resizeHomes,

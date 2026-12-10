@@ -32,7 +32,7 @@ function refuse(reason: string): { ok: false; reason: string } {
  * holds went through the stores, what the daemon sent went through JSON, and only one of the two
  * can carry an `undefined`.
  */
-function same(a: unknown, b: unknown): boolean {
+export function same(a: unknown, b: unknown): boolean {
     if (a === b) {
         return true;
     }

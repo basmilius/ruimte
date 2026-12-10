@@ -87,6 +87,8 @@ class FakeTransport implements Transport {
     holdSave: Promise<void> | null = null;
     holdList: Promise<void> | null = null;
     saveError: TransportError | null = null;
+    /* The save lands on disk and the link drops before its answer comes back. */
+    loseAnswer = false;
     holdSaves(): () => void {
         let resolve!: () => void;
         this.holdSave = new Promise<void>((done) => {
@@ -126,6 +128,11 @@ class FakeTransport implements Transport {
                     }
                     if (baseRev !== this.rev) {
                         return Promise.reject(new TransportError('rev-conflict', 'stale'));
+                    }
+                    if (this.loseAnswer) {
+                        this.rev += 1;
+                        this.views = (payload as { content: ProjectContent }).content.views;
+                        return Promise.reject(new TransportError('disconnected', 'Connection lost'));
                     }
                     this.rev += 1;
                     return Promise.resolve({ rev: this.rev } as RequestMap[T]['result']);
@@ -1037,6 +1044,126 @@ describe('the link to the machine', () => {
         await tick(20);
         const saved = lastSave(transport);
         expect(saved.content.views.at(-1)).toMatchObject({ kind: 'drawing', id: 'view-1', name: 'Plan' });
+        dispose();
+    });
+});
+
+describe('a change saved whole', () => {
+    function holds(file: ProjectDocument, viewId: string, nodeId: string): boolean {
+        const view = file.views.find((candidate) => candidate.id === viewId);
+        return view?.kind === 'canvas' && view.nodes.some((node) => node.id === nodeId);
+    }
+
+    function idsOn(viewId: string): string[] {
+        const view = useDocument
+            .getState()
+            .exportViews()
+            .find((candidate) => candidate.id === viewId);
+        return view?.kind === 'canvas' ? view.nodes.map((node) => node.id) : [];
+    }
+
+    /* A note moved from the main canvas to the side one, saved whole. */
+    async function moveNote(client: ProjectClient) {
+        const moved = useDocument.getState().moveItemsToView('main', ['n1'], { viewId: 'side' })!;
+        return client.saveWhole({
+            landed: (file) => holds(file, 'side', 'n1'),
+            undo: () => useDocument.getState().restoreMovedItems(moved).restored
+        });
+    }
+
+    async function opened() {
+        const project = setup({ open: null });
+        project.transport.views = [canvasView('main', [noteNode('n1'), noteNode('n2', { x: 100 })]), canvasView('side')];
+        void project.client.openProject('p1');
+        await tick();
+        return project;
+    }
+
+    test('goes out at once against the rev it was made on', async () => {
+        const { client, transport, state, dispose } = await opened();
+        expect(client.wholeSaveBlock()).toBeNull();
+
+        expect(await moveNote(client)).toEqual({ status: 'saved' });
+        expect(baseRevs(transport)).toEqual([3]);
+        expect(state).toMatchObject({ rev: 4, dirty: false });
+        await tick(10);
+        expect(transport.of('project.save')).toHaveLength(1);
+        dispose();
+    });
+
+    test('waits for nothing else: an edit still on its way blocks it', async () => {
+        const { client, dispose } = await opened();
+        focusedCanvas().getState().addNode('note', { x: 500, y: 0 });
+        expect(client.wholeSaveBlock()).toBe('unsaved');
+        await client.flush();
+        expect(client.wholeSaveBlock()).toBeNull();
+        dispose();
+    });
+
+    test('a lost answer for a save that landed makes exactly one move, kept once the file shows it', async () => {
+        const { client, transport, state, dispose } = await opened();
+        transport.loseAnswer = true;
+
+        expect(await moveNote(client)).toEqual({ status: 'unknown' });
+        transport.loseAnswer = false;
+        expect(client.wholeSaveBlock()).toBe('unsaved');
+        transport.setStatus('closed');
+        transport.setStatus('open');
+        await tick(10);
+
+        expect(transport.of('project.save')).toHaveLength(1);
+        expect(idsOn('side')).toEqual(['n1']);
+        expect(idsOn('main')).toEqual(['n2']);
+        expect(state).toMatchObject({ rev: 4, dirty: false });
+        dispose();
+    });
+
+    test('a lost answer for a save that never landed takes the move back and writes nothing again', async () => {
+        const { client, transport, state, dispose } = await opened();
+        transport.saveError = new TransportError('disconnected', 'Connection lost');
+
+        expect(await moveNote(client)).toEqual({ status: 'unknown' });
+        expect(idsOn('side')).toEqual(['n1']);
+        transport.saveError = null;
+        transport.setStatus('closed');
+        transport.setStatus('open');
+        await tick(10);
+
+        expect(transport.of('project.save')).toHaveLength(1);
+        expect(idsOn('main')).toEqual(['n1', 'n2']);
+        expect(idsOn('side')).toEqual([]);
+        expect(state).toMatchObject({ rev: 3, dirty: false });
+        dispose();
+    });
+
+    test('a rev-conflict takes the move back and the other writer in, and never saves the move again on its own', async () => {
+        const { client, transport, state, dispose } = await opened();
+        // Another writer moved the same note elsewhere first.
+        transport.rev = 5;
+        transport.views = [canvasView('main', [noteNode('n2', { x: 100 })]), canvasView('side'), canvasView('third', [noteNode('n1')])];
+
+        expect(await moveNote(client)).toEqual({ status: 'conflict' });
+        await tick(10);
+
+        expect(transport.of('project.save')).toHaveLength(1);
+        expect(state.rev).toBe(5);
+        expect(idsOn('third')).toEqual(['n1']);
+        expect(idsOn('side')).toEqual([]);
+        expect(state.conflict).toBeNull();
+        dispose();
+    });
+
+    test('a refused save takes the move back, says why, and writes nothing again', async () => {
+        const { client, transport, state, dispose } = await opened();
+        transport.saveError = new TransportError('remote-node-shared', 'A remote node cannot go onto a shared canvas.');
+
+        expect(await moveNote(client)).toEqual({ status: 'refused', code: 'remote-node-shared', message: 'A remote node cannot go onto a shared canvas.' });
+        await tick(10);
+
+        expect(transport.of('project.save')).toHaveLength(1);
+        expect(idsOn('main')).toEqual(['n1', 'n2']);
+        expect(state.dirty).toBe(false);
+        expect(state.error).toBeNull();
         dispose();
     });
 });

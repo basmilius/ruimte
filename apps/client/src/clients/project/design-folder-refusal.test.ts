@@ -53,6 +53,34 @@ describe('restoring design folders after a refused save', () => {
         expect(useDocument.getState().shared).toEqual(['team']);
     });
 
+    test('a design moved off its shared canvas with other items goes back alone, and they stay where they went', () => {
+        useDocument.getState().load(
+            {
+                version: 3,
+                rev: 1,
+                name: 'p',
+                color: '#000',
+                views: [
+                    canvas('team', [design('board', 'pricing'), { id: 'n1', kind: 'note', title: 'n1', x: 600, y: 0, w: 100, h: 80 }]),
+                    canvas('notes', [])
+                ],
+                shared: SHARED
+            },
+            { activeViewId: 'team', views: {} }
+        );
+        const base = useDocument.getState().exportViews();
+        expect(useDocument.getState().moveItemsToView('team', ['board', 'n1'], { viewId: 'notes' })).not.toBeNull();
+        expect(placeOf('board')).toBe('notes');
+
+        expect(restoreDesignFolders({ views: base, shared: SHARED }, useDocument)).toBe(true);
+        expect(placeOf('board')).toBe('team');
+        const notes = useDocument
+            .getState()
+            .exportViews()
+            .find((view) => view.id === 'notes');
+        expect(notes?.kind === 'canvas' && notes.nodes.map((node) => node.id)).toEqual(['n1']);
+    });
+
     test('answers false when no design moved, so the refusal stays on screen', () => {
         expect(restoreDesignFolders({ views: VIEWS, shared: SHARED }, useDocument)).toBe(false);
     });

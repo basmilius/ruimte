@@ -1,5 +1,5 @@
 import { centerOf } from '@adecore/utils/geometry';
-import { ActionRefusal, type ActionHandlers } from '@ruimte/actions';
+import { ActionRefusal, mayMoveGroup, type ActionHandlers } from '@ruimte/actions';
 import {
     clipText,
     isCanvasView,
@@ -12,7 +12,8 @@ import {
     nodeColorPatch,
     type ProjectNode,
     type ProviderInfo,
-    nodeChats
+    nodeChats,
+    withItemsOnView
 } from '@ruimte/contracts';
 import i18next from 'i18next';
 import type { StoreApi } from 'zustand';
@@ -35,6 +36,7 @@ import {
     storedFilePath,
     unknownCanvas
 } from '@/actions/action-reach';
+import { moveItemsActions, type WholeSaving } from '@/actions/move-items-actions';
 import { agentNodeOptions } from '@/agents/nodes';
 import { isMeasured, visibleRect } from '@/canvas-model/math';
 import { LOCK_KEYS } from '@/canvas/locks';
@@ -55,6 +57,8 @@ interface CanvasReach {
     /* The agent CLIs of the machine the project runs on. */
     providers(): readonly ProviderInfo[];
     viewDeletion: ViewDeletionMachine;
+    /* The project file, for a move that is saved whole or not at all. */
+    saving: WholeSaving;
 }
 
 /* A name needs no editor, so a rename also reaches a canvas on no cell, through the view the document keeps. */
@@ -106,8 +110,9 @@ function goingWith(canvas: CanvasState, nodeIds: readonly string[]): ProjectNode
 }
 
 export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasReach): ActionHandlers<void> {
-    const { providers, viewDeletion } = reach;
+    const { providers, viewDeletion, saving } = reach;
     return {
+        ...moveItemsActions(document, saving),
         'node.focus': ({ viewId, nodeId }) => {
             // A later chat of a design is no node: the design that holds it goes in front, on that chat.
             const holderId = lineEndOf(Object.values(canvasOnScreen(document, viewId).canvas.nodes), nodeId);
@@ -466,9 +471,10 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
                 }
             };
         },
-        'node.moveToView': ({ viewId, nodeId, targetViewId }, { confirmed }) => {
-            const { view, canvas, node } = nodeOnScreen(document, viewId, nodeId);
-            if (node.kind === 'group') {
+        'node.moveToView': ({ viewId, nodeId, targetViewId }, { confirmed, actor }) => {
+            const { view, node } = nodeOnScreen(document, viewId, nodeId);
+            // One spoken request should not carry off a whole group with its members and cut their lines.
+            if (node.kind === 'group' && !mayMoveGroup(actor.kind)) {
                 throw new ActionRefusal('node-not-movable', `The group “${node.title}” stays on its canvas; move the nodes in it one by one.`);
             }
             const target = document.getState().views.find((candidate) => candidate.id === targetViewId);
@@ -478,7 +484,8 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
             if (targetViewId === viewId) {
                 throw new ActionRefusal('same-view', `“${node.title}” is already on “${view.name}”.`);
             }
-            const lines = linesOf(canvas, nodeId);
+            // A group cuts the lines of everything it holds too.
+            const lines = withItemsOnView(document.getState().exportViews(), viewId, [nodeId], { viewId: targetViewId })?.droppedEdges.length ?? 0;
             if (lines > 0 && !confirmed) {
                 return { confirmation: { title: `Move “${node.title}” to “${target.name}”?`, consequences: [linesRemoved(lines)] } };
             }

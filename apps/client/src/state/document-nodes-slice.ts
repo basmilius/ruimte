@@ -6,7 +6,7 @@ import {
     mapDesignChats,
     sessionKindOfView,
     withNodeAsView,
-    withNodeOnView,
+    withItemsOnView,
     withViewAsNode,
     type ProjectCanvasView,
     type ProjectView,
@@ -15,6 +15,7 @@ import {
 import { activateTab, closeTab, locateView, replaceViewId } from '@/layout/split';
 import type { DocumentState } from '@/state/document';
 import { centerOfView, withRenamedNode, type DocumentKit } from '@/state/document-model';
+import { canvasPatchBetween, movedItemsOf, withMovedItemsBack, type MovedItems } from '@/state/moved-items';
 import { defaultNodeSize, machineNodeSizes } from '@/state/node-size';
 
 /*
@@ -46,27 +47,82 @@ function canvasHolding(views: readonly ProjectView[], nodeId: string): ProjectCa
     return views.filter(isCanvasView).find((view) => view.nodes.some((node) => node.id === nodeId));
 }
 
+function canvasIn(views: readonly ProjectView[], viewId: string): ProjectCanvasView | null {
+    const view = views.find((candidate) => candidate.id === viewId);
+    return view && isCanvasView(view) ? view : null;
+}
+
+/*
+ * The canvases on screen among `viewIds` take in what changed on them as another writer's change,
+ * in the order given. Their history stays, without what left, and their cameras stay where they are.
+ * Never a load: that would empty the history and, for a moment, drop every node of the canvas.
+ */
+function takeIntoEditors(peers: DocumentKit['peers'], before: readonly ProjectView[], after: readonly ProjectView[], viewIds: readonly string[]): void {
+    for (const viewId of viewIds) {
+        const editor = peers.canvases.peek(viewId);
+        const was = canvasIn(before, viewId);
+        const now = canvasIn(after, viewId);
+        if (editor && editor.getState().viewId === viewId && was !== null && now !== null) {
+            editor.getState().applyExternal(canvasPatchBetween(was, now));
+        }
+    }
+}
+
 export function createDocumentNodesSlice({
     set,
     get,
     peers,
     commit,
     write
-}: DocumentKit): Pick<DocumentState, 'moveNodeToView' | 'renameNodeOnView' | 'updateStandalone' | 'openAsView' | 'putOnCanvas'> {
+}: DocumentKit): Pick<
+    DocumentState,
+    'moveNodeToView' | 'moveItemsToView' | 'restoreMovedItems' | 'renameNodeOnView' | 'updateStandalone' | 'openAsView' | 'putOnCanvas'
+> {
+    /*
+     * One write of the whole list, then the editors: the target takes the items before the source lets
+     * them go. The project reads a canvas on screen from its editor, so an id is never missing from both
+     * and nothing that watches the nodes reads a moved session as closed.
+     */
+    const moveItemsToView: DocumentState['moveItemsToView'] = (sourceViewId, ids, target, offset) => {
+        const views = get().exportViews();
+        const move = withItemsOnView(views, sourceViewId, ids, target, offset);
+        const moved = move === null ? null : movedItemsOf(views, move);
+        if (move === null || moved === null) {
+            return null;
+        }
+        write(move.views);
+        takeIntoEditors(peers, views, move.views, [move.targetViewId, sourceViewId]);
+        return moved;
+    };
+
     return {
         moveNodeToView(nodeId, viewId) {
             const state = get();
-            const views = state.exportViews();
-            const source = canvasHolding(views, nodeId);
-            const size = source?.nodes.find((candidate) => candidate.id === nodeId);
-            const moved = withNodeOnView(views, nodeId, viewId, centerOfView(viewId, state.viewLocal[viewId], size ?? { w: 0, h: 0 }, peers) ?? undefined);
-            if (moved === null || !source) {
+            const source = canvasHolding(state.exportViews(), nodeId);
+            const node = source?.nodes.find((candidate) => candidate.id === nodeId);
+            if (!source || !node) {
                 return;
             }
-            write(moved.views);
-            reloadShownCanvas(peers, moved.views, source.id);
-            // A target on screen holds its nodes in its editor, which would write the canvas back without this one.
-            reloadShownCanvas(peers, moved.views, viewId);
+            const at = centerOfView(viewId, state.viewLocal[viewId], node, peers);
+            moveItemsToView(source.id, [nodeId], { viewId }, at === null ? { x: 0, y: 0 } : { x: at.x - node.x, y: at.y - node.y });
+        },
+
+        moveItemsToView,
+
+        restoreMovedItems(moved: MovedItems) {
+            const views = get().exportViews();
+            const back = withMovedItemsBack(views, moved);
+            if ('stale' in back) {
+                return { restored: false, reason: back.stale };
+            }
+            write(back.views);
+            // The way there, reversed: the source takes the items back before the target lets them go.
+            takeIntoEditors(peers, views, back.views, [moved.sourceViewId, moved.targetViewId]);
+            // A canvas made for the move goes with it, unless something else was put on it since.
+            if (moved.created && back.empty) {
+                get().deleteView(moved.targetViewId);
+            }
+            return { restored: true };
         },
 
         renameNodeOnView(viewId, nodeId, title, source = 'user') {

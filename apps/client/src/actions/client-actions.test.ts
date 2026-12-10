@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { ActionRefusal, ActionRegistry, MAX_TITLE_LENGTH, type ActionInput } from '@ruimte/actions';
+import { ActionRefusal, ActionRegistry, MAX_TITLE_LENGTH, type ActionInput, type ActionOutput } from '@ruimte/actions';
 import type { ProjectCanvasView, ProjectDocument, ProjectSummary } from '@ruimte/contracts';
 import { ignoreRefusal, performIn, PERSON_ACTION_CALL, VOICE_ACTION_CALL } from '@/action-port/perform';
 import { createNodeAction, selectAllAction, toggleFlagAction } from '@/action-port/person-actions';
 import { visibleRect } from '@/canvas-model/math';
 import { liesWithin } from '@/canvas/place-node';
+import type { WholeChange, WholeSaveBlock, WholeSaveOutcome } from '@/clients/project/project-client';
 import { viewIdsIn } from '@/layout/split';
 import { defaultCanvases } from '@/state/canvas';
 import { defaultDiagrams } from '@/state/diagram';
@@ -1187,6 +1188,246 @@ describe('client actions', () => {
             expect(saved).toEqual(['/repo/docs/notes.md']);
             expect(hasBoard()).toBe(true);
         });
+    });
+});
+
+describe('moving a selection to another canvas', () => {
+    /* The project file as the move sees it: every save lands unless the test says what the machine answers. */
+    function fakeSaving(answer: (change: WholeChange) => WholeSaveOutcome = () => ({ status: 'saved' })) {
+        const saving = {
+            flushes: 0,
+            saves: 0,
+            block: null as WholeSaveBlock | null,
+            flush: async () => {
+                saving.flushes += 1;
+            },
+            wholeSaveBlock: () => saving.block,
+            saveWhole: async (change: WholeChange): Promise<WholeSaveOutcome> => {
+                saving.saves += 1;
+                const outcome = answer(change);
+                // The client takes a change back itself whenever it did not land.
+                if (outcome.status === 'conflict' || outcome.status === 'refused' || outcome.status === 'offline') {
+                    change.undo();
+                }
+                return outcome;
+            }
+        };
+        return saving;
+    }
+
+    function move(registry: ActionRegistry<void>, ids: string[], target: { targetViewId?: string; newViewName?: string }, call = PERSON_ACTION_CALL) {
+        return registry.execute(
+            'canvas.moveToView',
+            { viewId: 'main', ids, targetViewId: target.targetViewId ?? null, newViewName: target.newViewName ?? null },
+            call
+        );
+    }
+
+    function idsOn(viewId: string): string[] {
+        const view = useDocument
+            .getState()
+            .exportViews()
+            .find((candidate) => candidate.id === viewId);
+        return view?.kind === 'canvas' ? view.nodes.map((node) => node.id) : [];
+    }
+
+    /* Two terminals and a note, with a context line from the note into the second terminal. */
+    function board(): { first: string; second: string; notes: string } {
+        const first = canvas().addNode('terminal', { x: 0, y: 0 }, { title: 'First' })!;
+        const second = canvas().addNode('terminal', { x: 600, y: 0 }, { title: 'Second' })!;
+        const notes = canvas().addNode('note', { x: 1200, y: 0 }, { title: 'Notes' })!;
+        canvas().addEdge(notes, second);
+        return { first, second, notes };
+    }
+
+    test('moves without a question when nothing is lost, in one save, and the undo puts it back in another', async () => {
+        const { first, notes, second } = board();
+        const saving = fakeSaving();
+        const registry = createClientActionRegistry(useDocument, { saving });
+        const result = await move(registry, [first], { targetViewId: 'release' });
+
+        expectUndoable(result);
+        expect(result.output).toMatchObject({ viewId: 'main', view: 'Main', targetViewId: 'release', target: 'Release', created: false, movedIds: [first] });
+        expect(result.output.droppedEdges).toEqual({ context: 0, target: 0, origin: 0, other: 0 });
+        expect(saving).toMatchObject({ flushes: 1, saves: 1 });
+        expect(idsOn('main')).toEqual([second, notes]);
+        expect(idsOn('release')).toEqual([first]);
+
+        expect(await registry.undo(result.undoToken, PERSON_ACTION_CALL)).toMatchObject({ status: 'completed' });
+        expect(saving.saves).toBe(2);
+        expect(idsOn('main')).toEqual([first, second, notes]);
+        expect(idsOn('release')).toEqual([]);
+    });
+
+    test('asks about a cut line by its kind, and a declined question changes nothing', async () => {
+        const { second } = board();
+        const saving = fakeSaving();
+        const registry = createClientActionRegistry(useDocument, { saving });
+        const before = structuredClone(useDocument.getState().exportViews());
+        const asked = await move(registry, [second], { targetViewId: 'release' });
+
+        expectQuestion(asked);
+        expect(asked.confirmation.title).toBe('Move “Second” to “Release”?');
+        expect(asked.confirmation.consequences).toEqual(['1 context line to what stays will be removed: an agent no longer reads the other end.']);
+        expect(await registry.confirm(asked.confirmationToken, false, PERSON_ACTION_CALL)).toMatchObject({ status: 'failed' });
+        expect(useDocument.getState().exportViews()).toEqual(before);
+        expect(saving.saves).toBe(0);
+
+        const again = await move(registry, [second], { targetViewId: 'release' });
+        expectQuestion(again);
+        const result = await registry.confirm(again.confirmationToken, true, PERSON_ACTION_CALL);
+        expect(result).toMatchObject({ status: 'completed', output: { droppedEdges: { context: 1 } } });
+        expect(canvas().edges).toEqual([]);
+    });
+
+    test('asks again when what the move changes is different by the time it is confirmed', async () => {
+        const { first, notes, second } = board();
+        const registry = createClientActionRegistry(useDocument, { saving: fakeSaving() });
+        const asked = await move(registry, [second], { targetViewId: 'release' });
+        expectQuestion(asked);
+        canvas().addEdge(first, second);
+
+        expect(await registry.confirm(asked.confirmationToken, true, PERSON_ACTION_CALL)).toMatchObject({
+            status: 'failed',
+            error: { code: 'consequences-changed' }
+        });
+        expect(idsOn('main')).toEqual([first, second, notes]);
+    });
+
+    test('a new canvas is made in the move, private, and an undo takes it away again', async () => {
+        const { first } = board();
+        useDocument.getState().setShared('main', true);
+        const registry = createClientActionRegistry(useDocument, { saving: fakeSaving() });
+        const asked = await move(registry, [first], { newViewName: 'Split off' });
+
+        expectQuestion(asked);
+        expect(asked.confirmation.title).toBe('Move “First” to a new canvas “Split off”?');
+        expect(asked.confirmation.consequences).toEqual(['The moved items leave the shared project file, so your teammates no longer see them.']);
+        const result = await registry.confirm(asked.confirmationToken, true, PERSON_ACTION_CALL);
+        expectUndoable(result);
+        expect(result.output).toMatchObject({ created: true, target: 'Split off' });
+        // A confirm answers any action, so its output is read back as the move's own.
+        const made = (result.output as ActionOutput<'canvas.moveToView'>).targetViewId;
+        expect(useDocument.getState().views.map((view) => view.id)).toEqual(['main', made, 'release']);
+        expect(useDocument.getState().shared).toEqual(['main']);
+        expect(useDocument.getState().activeViewId).toBe('main');
+
+        expect(await registry.undo(result.undoToken, PERSON_ACTION_CALL)).toMatchObject({ status: 'completed' });
+        expect(useDocument.getState().views.map((view) => view.id)).toEqual(['main', 'release']);
+    });
+
+    test('says what going into the shared file means, and refuses a node of another machine there', async () => {
+        const { first } = board();
+        const remote = canvas().addNode('terminal', { x: 0, y: 800 }, { title: 'Remote', machine: 'other-daemon' })!;
+        useDocument.getState().setShared('release', true);
+        const registry = createClientActionRegistry(useDocument, { saving: fakeSaving() });
+
+        const asked = await move(registry, [first], { targetViewId: 'release' });
+        expectQuestion(asked);
+        expect(asked.confirmation.consequences).toEqual(['The moved items go into the shared project file, which your team commits.']);
+        expect(await move(registry, [first, remote], { targetViewId: 'release' })).toMatchObject({ status: 'failed', error: { code: 'remote-node-shared' } });
+    });
+
+    test('refuses the same canvas, one the project has not got, a hidden one, an id that is not there, and anyone but a person', async () => {
+        const { first } = board();
+        const registry = createClientActionRegistry(useDocument, { saving: fakeSaving() });
+        useDocument.getState().addCanvasView('Peer');
+        const peer = useDocument.getState().views.at(-1)!.id;
+        useDocument.setState({ views: useDocument.getState().views.map((view) => (view.id === peer ? { ...view, hidden: true } : view)) as never });
+        useDocument.getState().setActiveView('main');
+
+        expect(await move(registry, [first], { targetViewId: 'main' })).toMatchObject({ error: { code: 'same-view' } });
+        expect(await move(registry, [first], { targetViewId: 'gone' })).toMatchObject({ error: { code: 'unknown-view' } });
+        expect(await move(registry, [first], { targetViewId: peer })).toMatchObject({ error: { code: 'hidden-view' } });
+        expect(await move(registry, ['ghost'], { targetViewId: 'release' })).toMatchObject({ error: { code: 'unknown-item' } });
+        expect(await move(registry, [first], { targetViewId: 'release' }, VOICE_ACTION_CALL)).toMatchObject({ error: { code: 'forbidden-action' } });
+        expect(idsOn('release')).toEqual([]);
+    });
+
+    test('moves nothing while other edits are on their way, the link is down or a conflict waits', async () => {
+        const { first } = board();
+        const saving = fakeSaving();
+        const registry = createClientActionRegistry(useDocument, { saving });
+        for (const [block, code] of [
+            ['unsaved', 'project-unsaved'],
+            ['offline', 'offline'],
+            ['conflict', 'project-conflict']
+        ] as const) {
+            saving.block = block;
+            expect(await move(registry, [first], { targetViewId: 'release' })).toMatchObject({ error: { code } });
+        }
+        expect(saving.saves).toBe(0);
+        expect(idsOn('release')).toEqual([]);
+    });
+
+    test('a refused save takes the whole move back, other work kept', async () => {
+        const { first, second, notes } = board();
+        const registry = createClientActionRegistry(useDocument, {
+            saving: fakeSaving(() => ({ status: 'refused', code: 'design-folder-taken', message: 'The folder is taken.' }))
+        });
+        const before = structuredClone(useDocument.getState().exportViews());
+
+        expect(await move(registry, [first], { newViewName: 'Split off' })).toMatchObject({
+            status: 'failed',
+            error: { code: 'design-folder-taken', message: 'The folder is taken.' }
+        });
+        // The canvas made for it goes too: a refused move leaves no empty canvas behind.
+        expect(useDocument.getState().exportViews()).toEqual(before);
+        expect(idsOn('main')).toEqual([first, second, notes]);
+    });
+
+    test('a file another writer moved first is weighed again, never written over', async () => {
+        const { first } = board();
+        const saving = fakeSaving(() => ({ status: 'conflict' }));
+        const registry = createClientActionRegistry(useDocument, { saving });
+
+        expect(await move(registry, [first], { targetViewId: 'release' })).toMatchObject({ error: { code: 'consequences-changed' } });
+        expect(saving.saves).toBe(1);
+        expect(idsOn('release')).toEqual([]);
+    });
+
+    test('a lost answer says the move is unconfirmed and leaves it to the check once the link is back', async () => {
+        const { first } = board();
+        const registry = createClientActionRegistry(useDocument, { saving: fakeSaving(() => ({ status: 'unknown' })) });
+
+        expect(await move(registry, [first], { targetViewId: 'release' })).toMatchObject({ error: { code: 'move-unconfirmed' } });
+        expect(idsOn('release')).toEqual([first]);
+    });
+
+    test('an undo still holds after an unrelated change, and is stale once what it puts back moved', async () => {
+        const { first, second } = board();
+        const registry = createClientActionRegistry(useDocument, { saving: fakeSaving() });
+        const kept = await move(registry, [first], { targetViewId: 'release' });
+        expectUndoable(kept);
+        useDocument.getState().renameNodeOnView('release', first, 'Renamed', 'auto');
+        expect(await registry.undo(kept.undoToken, PERSON_ACTION_CALL)).toMatchObject({ status: 'completed' });
+        expect(canvas().nodes[first]?.title).toBe('Renamed');
+
+        const stale = await move(registry, [first], { targetViewId: 'release' });
+        expectUndoable(stale);
+        useDocument.getState().setActiveView('release');
+        const release = defaultCanvases.peek('release')!.getState();
+        release.select([first]);
+        release.moveSelected(40, 0, true);
+        release.settleMove();
+        expect(await registry.undo(stale.undoToken, PERSON_ACTION_CALL)).toMatchObject({ status: 'failed', error: { code: 'stale-undo' } });
+        expect(idsOn('release')).toEqual([first]);
+        expect(idsOn('main')).toContain(second);
+    });
+
+    test('a group goes whole for a person through the single node move, never for Voice', async () => {
+        const { first } = board();
+        canvas().select([first]);
+        const group = canvas().groupSelection()!;
+        const registry = createClientActionRegistry(useDocument, { saving: fakeSaving() });
+
+        expect(await registry.execute('node.moveToView', { viewId: 'main', nodeId: group, targetViewId: 'release' }, VOICE_ACTION_CALL)).toMatchObject({
+            error: { code: 'node-not-movable' }
+        });
+        expect(await registry.execute('node.moveToView', { viewId: 'main', nodeId: group, targetViewId: 'release' }, PERSON_ACTION_CALL)).toMatchObject({
+            status: 'completed'
+        });
+        expect(idsOn('release').sort()).toEqual([first, group].sort());
     });
 });
 

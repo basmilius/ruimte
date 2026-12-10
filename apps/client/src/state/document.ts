@@ -17,7 +17,8 @@ import {
     type ProjectViewLocal,
     type SplitLayout,
     type StandaloneNode,
-    type DesignChat
+    type DesignChat,
+    type ItemsMoveTarget
 } from '@ruimte/contracts';
 import { useContext } from 'react';
 import { createStore, type StoreApi } from 'zustand';
@@ -32,6 +33,7 @@ import { createDocumentNodesSlice } from '@/state/document-nodes-slice';
 import { createDocumentTabsSlice } from '@/state/document-tabs-slice';
 import { createDocumentViewsSlice } from '@/state/document-views-slice';
 import { defaultDrawings } from '@/state/drawing';
+import type { MovedItems } from '@/state/moved-items';
 import { CellViewContext, storeHook } from '@/state/workspace-stores';
 import type { CanvasPatch } from './canvas-model';
 
@@ -179,6 +181,14 @@ export interface DocumentState {
     moveView(id: string, toIndex: number): void;
     /* Moves a node from the canvas it sits on to another canvas view, keeping its id and its session. */
     moveNodeToView(nodeId: string, viewId: string): void;
+    /*
+     * Moves nodes, texts and lines of one canvas, with what their groups hold, to another canvas or to a new
+     * one in one write, every id and session intact, beside what the target has unless `offset` says where.
+     * Answers what the move did, for an undo; null when there is nothing to move or no such target.
+     */
+    moveItemsToView(sourceViewId: string, ids: readonly string[], target: ItemsMoveTarget, offset?: { x: number; y: number }): MovedItems | null;
+    /* Puts back what a move took, while what it touched is still as it left it; a canvas made for it goes when it is empty. */
+    restoreMovedItems(moved: MovedItems): { restored: true } | { restored: false; reason: string };
     /* A rename needs no editor: a canvas on no cell has the name written into the view kept here. */
     renameNodeOnView(viewId: string, nodeId: string, title: string, source?: NodeTitleSource | null): void;
     /* Changes what a standalone view carries (its folder, its page) without touching the list. */
