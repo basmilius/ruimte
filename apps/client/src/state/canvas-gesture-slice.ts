@@ -24,17 +24,49 @@ function movedSelection(
     line: (line: ProjectCanvasLine) => ProjectCanvasLine
 ): Pick<CanvasState, 'nodes' | 'texts' | 'lines'> {
     const { nodes, texts, lines, selection } = state;
-    const next = { nodes: { ...nodes }, texts: { ...texts }, lines: { ...lines } };
+    let nextNodes = nodes;
+    let nextTexts = texts;
+    let nextLines = lines;
+
     for (const id of [...selection, ...carriedByGroups(nodes, texts, selection, lines)]) {
-        if (next.nodes[id]) {
-            next.nodes[id] = { ...next.nodes[id], ...place(next.nodes[id]) };
-        } else if (next.texts[id]) {
-            next.texts[id] = { ...next.texts[id], ...place(next.texts[id]) };
-        } else if (next.lines[id]) {
-            next.lines[id] = line(next.lines[id]);
+        const node = nextNodes[id];
+
+        if (node) {
+            const moved = place(node);
+
+            if (moved.x !== node.x || moved.y !== node.y) {
+                if (nextNodes === nodes) {
+                    nextNodes = { ...nodes };
+                }
+
+                nextNodes[id] = { ...node, ...moved };
+            }
+        } else if (nextTexts[id]) {
+            const text = nextTexts[id];
+            const moved = place(text);
+
+            if (moved.x !== text.x || moved.y !== text.y) {
+                if (nextTexts === texts) {
+                    nextTexts = { ...texts };
+                }
+
+                nextTexts[id] = { ...text, ...moved };
+            }
+        } else if (nextLines[id]) {
+            const current = nextLines[id];
+            const moved = line(current);
+
+            if (moved.x !== current.x || moved.y !== current.y || moved.endX !== current.endX || moved.endY !== current.endY) {
+                if (nextLines === lines) {
+                    nextLines = { ...lines };
+                }
+
+                nextLines[id] = moved;
+            }
         }
     }
-    return next;
+
+    return { nodes: nextNodes, texts: nextTexts, lines: nextLines };
 }
 
 /* The nodes with every group around `ids` grown until it holds them; the same record when no frame had to grow. */
@@ -72,7 +104,8 @@ export function createCanvasGestureSlice(
                 return;
             }
             // A drag may end in any group, so before anything moves every group writes out what it holds where things stand now.
-            const start = first ? { ...s, nodes: withMembersWritten(s) } : s;
+            const needsMembersWritten = first && Object.values(s.nodes).some((node) => node.kind === 'group' && !spellsOutMembers(node));
+            const start = needsMembersWritten ? { ...s, nodes: withMembersWritten(s) } : s;
             const moved = movedSelection(
                 start,
                 (at) => ({ x: at.x + dx, y: at.y + dy }),
@@ -154,7 +187,9 @@ export function createCanvasGestureSlice(
             });
         },
         setGesturing(gesturing) {
-            set({ gesturing });
+            if (get().gesturing !== gesturing) {
+                set({ gesturing });
+            }
         },
         setPanning(panning) {
             if (get().panning !== panning) {
@@ -208,9 +243,9 @@ export function createCanvasGestureSlice(
             if (move === null || state.locks.move) {
                 return;
             }
-            const nodes = { ...state.nodes };
-            const texts = { ...state.texts };
-            const lines = { ...state.lines };
+            let nodes = state.nodes;
+            let texts = state.texts;
+            let lines = state.lines;
             let changed = false;
             for (const [id, origin] of Object.entries(move.origins)) {
                 const offset = offsets[move.carried[id] ?? id];
@@ -224,10 +259,19 @@ export function createCanvasGestureSlice(
                 }
                 changed = true;
                 if (nodes[id]) {
+                    if (nodes === state.nodes) {
+                        nodes = { ...state.nodes };
+                    }
                     nodes[id] = { ...nodes[id]!, ...point };
                 } else if (texts[id]) {
+                    if (texts === state.texts) {
+                        texts = { ...state.texts };
+                    }
                     texts[id] = { ...texts[id]!, ...point };
                 } else if (lines[id]) {
+                    if (lines === state.lines) {
+                        lines = { ...state.lines };
+                    }
                     const original = move.snapshot.lines?.[id] ?? lines[id];
                     lines[id] = snapLine({ ...lines[id], ...point, endX: original.endX + offset.x, endY: original.endY + offset.y });
                 }
@@ -242,9 +286,9 @@ export function createCanvasGestureSlice(
             if (move === null) {
                 return;
             }
-            const nodes = { ...state.nodes };
-            const texts = { ...state.texts };
-            const lines = { ...state.lines };
+            let nodes = state.nodes;
+            let texts = state.texts;
+            let lines = state.lines;
             const changed = Object.entries(move.origins).some(([id, point]) => {
                 const element = nodes[id] ?? texts[id] ?? lines[id];
                 return element !== undefined && (element.x !== point.x || element.y !== point.y);
@@ -252,10 +296,19 @@ export function createCanvasGestureSlice(
             if (cancel) {
                 for (const [id, point] of Object.entries(move.origins)) {
                     if (nodes[id]) {
+                        if (nodes === state.nodes) {
+                            nodes = { ...state.nodes };
+                        }
                         nodes[id] = { ...nodes[id]!, ...point };
                     } else if (texts[id]) {
+                        if (texts === state.texts) {
+                            texts = { ...state.texts };
+                        }
                         texts[id] = { ...texts[id]!, ...point };
                     } else if (lines[id] && move.snapshot.lines?.[id]) {
+                        if (lines === state.lines) {
+                            lines = { ...state.lines };
+                        }
                         const original = move.snapshot.lines[id];
                         lines[id] = { ...lines[id], x: original.x, y: original.y, endX: original.endX, endY: original.endY };
                     }
@@ -269,6 +322,9 @@ export function createCanvasGestureSlice(
                     const frame = groupFrame(parent.members.flatMap((id) => boundsOfElement(id, nodes, texts, lines)));
                     const rect = frame === null ? null : unionOf([group, frame]);
                     if (rect !== null) {
+                        if (nodes === state.nodes) {
+                            nodes = { ...state.nodes };
+                        }
                         nodes[parent.id] = { ...group, ...rect };
                     }
                 }

@@ -1,6 +1,7 @@
 import { ErrorBoundary } from '@adecore/ui';
-import { createElement, Suspense } from 'react';
+import { createElement, memo, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useCanvas } from '@/state/canvas';
 import { useContributions, type CanvasLayerContribution } from '@/state/extension-registry';
 
 /* What extensions draw over the canvas, each behind a boundary of its own so one failure never takes the canvas along. */
@@ -20,8 +21,9 @@ export function CanvasLayers({ place, z }: { place: CanvasLayerContribution['pla
 /*
  * What extensions draw for one node, in one wrapper at that node's z-index: over its frame, since it comes
  * later in the DOM, and under every node in front of it. No wrapper at all while no extension draws per node.
+ * Kept in `memo` by hand: a row of a long list.
  */
-export function NodeLayers({ id, z }: { id: string; z: number }) {
+export const NodeLayers = memo(function NodeLayers({ id, z }: { id: string; z: number }) {
     const { t } = useTranslation('shell');
     const layers = useContributions((state) => state.canvasLayers);
     const node = { id };
@@ -40,4 +42,25 @@ export function NodeLayers({ id, z }: { id: string; z: number }) {
             ))}
         </div>
     );
+});
+
+/*
+ * Mounts per-node extension wrappers only while at least one extension contributes a `node` layer,
+ * so a canvas without node layers pays zero wrappers and zero hidden/order subscriptions.
+ */
+export function CanvasNodeLayers({ stacking }: { stacking: Readonly<Record<string, number>> }) {
+    const hasNodeLayers = useContributions((state) => state.canvasLayers.some((layer) => layer.place === 'node'));
+
+    if (!hasNodeLayers) {
+        return null;
+    }
+
+    return <ActiveCanvasNodeLayers stacking={stacking} />;
+}
+
+function ActiveCanvasNodeLayers({ stacking }: { stacking: Readonly<Record<string, number>> }) {
+    const order = useCanvas((state) => state.order);
+    const hidden = useCanvas((state) => state.hidden);
+
+    return order.filter((id) => !hidden.has(id)).map((id) => <NodeLayers key={id} id={id} z={stacking[id] ?? 1} />);
 }
