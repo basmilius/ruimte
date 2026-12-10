@@ -93,7 +93,11 @@ final class ProjectArtworkLoader {
         let task = Task {
             let resource = try await client.readResource(request.resource, maxBytes: Self.maximumBytes)
             let mime = resource.mime.split(separator: ";", maxSplits: 1).first?.lowercased() ?? ""
-            if mime == "image/svg+xml" { return try await svg.render(resource.data) }
+            if mime == "image/svg+xml" {
+                let image = try await svg.render(resource.data)
+                // A black logo vanishes on a dark surface, so it turns white there, as on the desktop.
+                return request.dark && Self.isBlack(image) ? Self.white(image) : image
+            }
             guard mime.hasPrefix("image/"), let image = Self.thumbnail(resource.data) else {
                 throw ProjectArtworkError.invalidImage
             }
@@ -107,6 +111,46 @@ final class ProjectArtworkLoader {
         recency.append(request)
         while recency.count > 96 { images.removeValue(forKey: recency.removeFirst()) }
         return image
+    }
+
+    /// Whether every visible pixel is black or nearly so, read from a 64 by 64 copy as the desktop's
+    /// `iconAppearanceFromPixels` reads it.
+    static func isBlack(_ image: UIImage) -> Bool {
+        guard let cgImage = image.cgImage else { return false }
+        let side = 64
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard
+                let context = CGContext(
+                    data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            let scale = CGFloat(side) / CGFloat(max(cgImage.width, cgImage.height, 1))
+            context.draw(
+                cgImage,
+                in: CGRect(x: 0, y: 0, width: CGFloat(cgImage.width) * scale, height: CGFloat(cgImage.height) * scale))
+            return true
+        }
+        guard drawn else { return false }
+        var visible = false
+        for index in stride(from: 0, to: pixels.count, by: 4) where pixels[index + 3] >= 26 {
+            visible = true
+            // Premultiplied, so a channel is compared against the pixel's own alpha.
+            let alpha = CGFloat(pixels[index + 3]) / 255
+            let high = CGFloat(max(pixels[index], pixels[index + 1], pixels[index + 2])) / alpha
+            if high > 12 { return false }
+        }
+        return visible
+    }
+
+    static func white(_ image: UIImage) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        return UIGraphicsImageRenderer(size: image.size, format: format).image { context in
+            image.draw(at: .zero)
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: image.size), blendMode: .sourceIn)
+        }
     }
 
     static func thumbnail(_ data: Data) -> UIImage? {

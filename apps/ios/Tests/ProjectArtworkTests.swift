@@ -90,6 +90,27 @@ final class ProjectArtworkTests: XCTestCase {
         XCTAssertTrue(document.contains(hostile.base64EncodedString()))
     }
 
+    @MainActor func testOnlyALogoThatIsBlackThroughoutCountsAsBlack() {
+        XCTAssertTrue(ProjectArtworkLoader.isBlack(square(.black)))
+        XCTAssertFalse(ProjectArtworkLoader.isBlack(square(.systemOrange)))
+        XCTAssertFalse(ProjectArtworkLoader.isBlack(square(.clear)))
+    }
+
+    @MainActor func testABlackLogoTurnsWhiteAndKeepsItsShape() {
+        let white = ProjectArtworkLoader.white(square(.black))
+        XCTAssertFalse(ProjectArtworkLoader.isBlack(white))
+        XCTAssertEqual(white.size, CGSize(width: 32, height: 32))
+    }
+
+    private func square(_ color: UIColor) -> UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32), format: format).image { context in
+            color.setFill()
+            context.fill(CGRect(x: 8, y: 8, width: 16, height: 16))
+        }
+    }
+
     private func request(dark: Bool = false, version: String = "v1", key: String = "key") throws
         -> ProjectArtworkRequest
     {
