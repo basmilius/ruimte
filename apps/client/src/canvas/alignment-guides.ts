@@ -1,44 +1,4 @@
-import type { ProjectCanvasLine } from '@ruimte/contracts';
 import { overlapSpan, unionOf, type Rect } from '@/canvas-model/math';
-
-export type GuideGesture =
-    | { kind: 'move'; moved: boolean }
-    | { kind: 'resize'; nodeId: string; selection: Readonly<Record<string, Rect>> | null }
-    | { kind: 'text-resize'; textId: string }
-    | { kind: 'pan' | 'box' | 'gap' | 'link' | 'card-resize' };
-
-export interface LineDraftChannel {
-    get(): ProjectCanvasLine | null;
-    set(line: ProjectCanvasLine | null): void;
-    subscribe(listener: () => void): () => void;
-}
-
-export function createLineDraftChannel(): LineDraftChannel {
-    let current: ProjectCanvasLine | null = null;
-    const listeners = new Set<() => void>();
-
-    return {
-        get: () => current,
-        set(line) {
-            if (line === current) {
-                return;
-            }
-
-            current = line;
-
-            for (const listener of listeners) {
-                listener();
-            }
-        },
-        subscribe(listener) {
-            listeners.add(listener);
-
-            return () => {
-                listeners.delete(listener);
-            };
-        }
-    };
-}
 
 const EPSILON = 0.001;
 
@@ -61,8 +21,8 @@ function recordGuide(guides: Map<string, AlignmentGuide>, axis: 'x' | 'y', posit
     });
 }
 
-function matchesAny(position: number, a: number, b: number, c: number): boolean {
-    return Math.abs(position - a) < EPSILON || Math.abs(position - b) < EPSILON || Math.abs(position - c) < EPSILON;
+function matchesAny(position: number, low: number, middle: number, high: number): boolean {
+    return Math.abs(position - low) < EPSILON || Math.abs(position - middle) < EPSILON || Math.abs(position - high) < EPSILON;
 }
 
 export function alignmentGuides(moving: readonly Rect[], stationary: readonly Rect[]): AlignmentGuide[] {
@@ -149,32 +109,25 @@ function nearestGap(rect: Rect, others: readonly Rect[], axis: 'x' | 'y', direct
     const cross = axis === 'x' ? 'y' : 'x';
     const crossSize = axis === 'x' ? 'h' : 'w';
     let best: Gap | null = null;
-
     for (const other of others) {
         if (other === rect) {
             continue;
         }
-
         const overlap = overlapSpan(rect[cross], rect[crossSize], other[cross], other[crossSize]);
-
         if (!overlap) {
             continue;
         }
-
         const start = direction > 0 ? rect[axis] + rect[size] : other[axis] + other[size];
         const end = direction > 0 ? other[axis] : rect[axis];
-
         if (end - start < -EPSILON || (best && end - start >= best.end - best.start)) {
             continue;
         }
-
         best = { axis, start, end, position: (overlap.low + overlap.high) / 2 };
     }
-
     return best && measure(best) > 0 ? best : null;
 }
 
-/** Precomputes stationary-to-stationary gap intervals indexed by axis and rounded distance. */
+/* The gaps between what stands still, by axis and by what they read, so a drag looks its own gaps up and measures these once. */
 export function stationaryGaps(stationary: readonly Rect[]): StationaryGaps {
     const x = new Map<number, IndexedGap[]>();
     const y = new Map<number, IndexedGap[]>();
@@ -210,23 +163,18 @@ export function stationaryGaps(stationary: readonly Rect[]): StationaryGaps {
  */
 export function gapGuides(moving: readonly Rect[], stationary: readonly Rect[], cached?: StationaryGaps): GapGuide[] {
     const block = unionOf(moving);
-
     if (!block) {
         return [];
     }
-
     const own: Gap[] = [];
-
     for (const axis of ['x', 'y'] as const) {
         for (const direction of [-1, 1] as const) {
             const gap = nearestGap(block, stationary, axis, direction);
-
             if (gap) {
                 own.push(gap);
             }
         }
     }
-
     if (own.length === 0) {
         return [];
     }

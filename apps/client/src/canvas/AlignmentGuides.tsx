@@ -1,22 +1,25 @@
 import { formatNumber } from '@adecore/ui/format';
 import type { ProjectCanvasLine } from '@ruimte/contracts';
 import clsx from 'clsx';
-import { useLayoutEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { lineBounds } from '@/canvas-model/line-geometry';
 import { toWorld, type Rect } from '@/canvas-model/math';
-import {
-    alignmentGuides,
-    gapGuides,
-    stationaryGaps,
-    type AlignmentGuide,
-    type GapGuide,
-    type GuideGesture,
-    type LineDraftChannel,
-    type StationaryGaps
-} from '@/canvas/alignment-guides';
+import { alignmentGuides, gapGuides, stationaryGaps, type AlignmentGuide, type GapGuide, type StationaryGaps } from '@/canvas/alignment-guides';
 import { carriedByGroups, useCanvas, useCanvasCamera, useCanvasStore, type CanvasNode, type CanvasState, type TextElement } from '@/state/canvas';
 
 const TICK = 4;
+
+/* What the guides need of the gesture the canvas runs, so they know none of its kinds. */
+export interface GuidedGesture {
+    /* Whether this gesture draws guides at all: a pan or a press that has not moved yet does not. */
+    readonly guides: boolean;
+
+    /* What it moves or resizes; null for the selection. */
+    readonly ids: string[] | null;
+
+    /* Whether what the groups among them hold goes along. */
+    readonly carries: boolean;
+}
 
 interface StationaryCache {
     readonly excludedKey: string;
@@ -122,14 +125,16 @@ function cacheValid(cache: StationaryCache, state: Pick<CanvasState, 'nodes' | '
  * Subscribes to geometry only while a gesture is running, so idle renders, clicks and pans never
  * compute guides or measure text elements.
  */
-export function AlignmentGuides({
+export function AlignmentGuides<TGesture>({
     rootRef,
     gestureRef,
+    guidedBy,
     lineDraft
 }: {
     rootRef: RefObject<HTMLDivElement | null>;
-    gestureRef: RefObject<GuideGesture | null>;
-    lineDraft: LineDraftChannel;
+    gestureRef: RefObject<TGesture | null>;
+    guidedBy(gesture: TGesture): GuidedGesture;
+    lineDraft: ProjectCanvasLine | null;
 }) {
     const gesturing = useCanvas((s) => s.gesturing && s.gapMove === null);
 
@@ -137,17 +142,19 @@ export function AlignmentGuides({
         return null;
     }
 
-    return <ActiveAlignmentGuides rootRef={rootRef} gestureRef={gestureRef} lineDraft={lineDraft} />;
+    return <ActiveAlignmentGuides rootRef={rootRef} gestureRef={gestureRef} guidedBy={guidedBy} lineDraft={lineDraft} />;
 }
 
-function ActiveAlignmentGuides({
+function ActiveAlignmentGuides<TGesture>({
     rootRef,
     gestureRef,
-    lineDraft
+    guidedBy,
+    lineDraft: draft
 }: {
     rootRef: RefObject<HTMLDivElement | null>;
-    gestureRef: RefObject<GuideGesture | null>;
-    lineDraft: LineDraftChannel;
+    gestureRef: RefObject<TGesture | null>;
+    guidedBy(gesture: TGesture): GuidedGesture;
+    lineDraft: ProjectCanvasLine | null;
 }) {
     const canvasStore = useCanvasStore();
     const nodes = useCanvas((s) => s.nodes);
@@ -155,15 +162,14 @@ function ActiveAlignmentGuides({
     const lines = useCanvas((s) => s.lines);
     const selection = useCanvas((s) => s.selection);
     const hidden = useCanvas((s) => s.hidden);
-    const draft = useSyncExternalStore(lineDraft.subscribe, lineDraft.get, () => null);
     const cacheRef = useRef<StationaryCache | null>(null);
     const [guides, setGuides] = useState<AlignmentGuide[]>([]);
     const [gaps, setGaps] = useState<GapGuide[]>([]);
 
     useLayoutEffect(() => {
-        const gesture = gestureRef.current;
+        const gesture = gestureRef.current === null ? null : guidedBy(gestureRef.current);
         const state = canvasStore.getState();
-        const native = gesture !== null && ((gesture.kind === 'move' && gesture.moved) || gesture.kind === 'resize' || gesture.kind === 'text-resize');
+        const native = gesture?.guides === true;
         const lineMove = gesture === null && state.gesturing && selection.some((id) => state.lines[id] !== undefined);
 
         if (!native && !lineMove && draft === null) {
@@ -180,15 +186,8 @@ function ActiveAlignmentGuides({
             return;
         }
 
-        const movingGroups = gesture?.kind === 'move' || lineMove;
-        const ids =
-            gesture?.kind === 'resize'
-                ? gesture.selection === null
-                    ? [gesture.nodeId]
-                    : Object.keys(gesture.selection)
-                : gesture?.kind === 'text-resize'
-                  ? [gesture.textId]
-                  : selection;
+        const movingGroups = gesture?.carries === true || lineMove;
+        const ids = gesture?.ids ?? selection;
         const active = new Set(ids);
         const excluded = new Set([...ids, ...(movingGroups ? carriedByGroups(nodes, texts, ids, lines) : [])]);
         const excludedKey = [...excluded].sort().join('\n');
@@ -324,7 +323,7 @@ function ActiveAlignmentGuides({
         const nextGaps = gapGuides(moving, cache.rects, cache.gaps);
         setGuides((before) => (sameGuides(before, nextGuides) ? before : nextGuides));
         setGaps((before) => (sameGaps(before, nextGaps) ? before : nextGaps));
-    }, [canvasStore, draft, gestureRef, hidden, lines, nodes, rootRef, selection, texts]);
+    }, [canvasStore, draft, gestureRef, guidedBy, hidden, lines, nodes, rootRef, selection, texts]);
 
     return <AlignmentGuidesOverlay guides={guides} gaps={gaps} />;
 }

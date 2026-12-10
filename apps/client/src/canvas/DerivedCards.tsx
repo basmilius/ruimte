@@ -72,20 +72,16 @@ export function DerivedCards({ stacking }: { stacking: Readonly<Record<string, n
     const nodeIdsKey = useCanvas((s) => nodeIdsKeyOf(s.nodes));
     const viewId = useCanvas((s) => s.viewId);
     const owners = parseDerivedOwners(ownersKey);
-
     // What a window chose beside a chat node goes with the node; a hidden one keeps it for when its group opens.
     useEffect(() => {
         const present = new Set(nodeIdsKey === '' ? [] : nodeIdsKey.split('\n'));
         const gone = (key: string): boolean => {
             const [, view, node] = key.split('\n');
-
             return view === viewId && !present.has(node ?? '');
         };
-
         forgetWorkflowBeside(gone);
         forgetBackgroundBeside(gone);
     }, [nodeIdsKey, viewId]);
-
     return owners.map((owner) => (
         <ErrorBoundary key={owner.id} label={t('node.failed')} compact>
             <LazyBoundary>
@@ -118,15 +114,12 @@ function ChatBeside({ id, machine, z }: { id: string; machine: string | undefine
     // Asked here, before the cards' chunks, so a canvas whose chats run no workflow and show no command never loads them.
     const runsWorkflow = useChatRow(id, (row) => row !== undefined && workflowCandidates(row).length > 0);
     const showsCommands = useBackgroundBeside(besideKey(useEndpointId(), viewId ?? '', id)).length > 0;
-
     if (!runsWorkflow && !showsCommands) {
         return null;
     }
-
     if (machine !== undefined && (!known || remote === 'unlinked' || remote === 'too-old' || unstarted !== null)) {
         return null;
     }
-
     return (
         <>
             {runsWorkflow && <WorkflowBeside id={id} z={z} />}

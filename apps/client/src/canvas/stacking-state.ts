@@ -44,7 +44,7 @@ function uniqueLast(ids: readonly string[]): string[] {
     return out;
 }
 
-/** Group ids in their paint order (outer before inner), using `stackingOrder` only when two or more groups exist. */
+/* The groups in the order they paint, each after every group that holds it; one group alone needs no ranking. */
 export function orderedGroupIds(nodes: Record<string, StackedNode>, order: readonly string[]): string[] {
     const groupIds: string[] = [];
 

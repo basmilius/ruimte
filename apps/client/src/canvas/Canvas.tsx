@@ -1,4 +1,5 @@
 import { isInFloatingLayer, ContextMenu } from '@adecore/ui';
+import type { ProjectCanvasLine } from '@ruimte/contracts';
 import type { NodeSide } from '@ruimte/contracts';
 import {
     useEffect,
@@ -15,8 +16,7 @@ import { createTextAction } from '@/action-port/person-actions';
 import { gapOffsets, type EditableGap } from '@/canvas-model/editable-gaps';
 import { groundPlacement, snapToGrid, toWorld, type Camera, type Point, type Rect } from '@/canvas-model/math';
 import { resizedSelection } from '@/canvas-model/selection-resize';
-import { createLineDraftChannel } from '@/canvas/alignment-guides';
-import { AlignmentGuides } from '@/canvas/AlignmentGuides';
+import { AlignmentGuides, type GuidedGesture } from '@/canvas/AlignmentGuides';
 import { boxScreenRect, boxWorldRect, startBoxSelection, type BoxSelection } from '@/canvas/box-selection';
 import { CanvasLineLayer, CanvasLineTool, CanvasLineToolbar } from '@/canvas/CanvasLines';
 import { CanvasMenuPopup } from '@/canvas/CanvasMenu';
@@ -72,6 +72,22 @@ type Gesture =
       }
     /* A card beside a node (`derivedCards`): its size goes back to the card, never into the nodes. */
     | { kind: 'card-resize'; cardId: string; edge: string; start: Point; rect: Rect };
+
+function guidedBy(gesture: Gesture): GuidedGesture {
+    if (gesture.kind === 'move') {
+        return { guides: gesture.moved, ids: null, carries: true };
+    }
+
+    if (gesture.kind === 'resize') {
+        return { guides: true, ids: gesture.selection === null ? [gesture.nodeId] : Object.keys(gesture.selection), carries: false };
+    }
+
+    if (gesture.kind === 'text-resize') {
+        return { guides: true, ids: [gesture.textId], carries: false };
+    }
+
+    return { guides: false, ids: null, carries: false };
+}
 
 /*
  * The nodes one handle resizes together, as they stand now: every selected node when the handle is on
@@ -205,7 +221,7 @@ export function Canvas() {
     const pressesRef = useRef<[Press | null, Press | null]>([null, null]);
     const wheelPanning = useRef(false);
     const spaceDown = useSyncExternalStore(subscribeSpacePan, isSpaceDown, () => false);
-    const [lineDraft] = useState(createLineDraftChannel);
+    const [lineDraft, setLineDraft] = useState<ProjectCanvasLine | null>(null);
     const [box, setBox] = useState<Rect | null>(null);
     const [panning, setPanning] = useState(false);
     /* A drag carrying files is hanging over the canvas, which the border says so nobody has to
@@ -264,7 +280,6 @@ export function Canvas() {
                 const { backgroundSize, backgroundImage } = groundPlacement(camera);
                 root.style.backgroundSize = backgroundSize;
                 root.style.backgroundImage = backgroundImage;
-                world.style.setProperty('--canvas-zoom', String(camera.zoom));
             }
             root.style.backgroundPosition = `${camera.x}px ${camera.y}px`;
             const transform = `translate(${camera.x}px, ${camera.y}px) scale(${camera.zoom})`;
@@ -959,10 +974,10 @@ export function Canvas() {
                     )}
                 </div>
                 <EmptyCanvas empty={order.length === 0 && textIds.length === 0 && !hasLines} />
-                {lineTool !== null && maximizedId === null && <CanvasLineTool key={lineTool} onDraftChange={lineDraft.set} />}
+                {lineTool !== null && maximizedId === null && <CanvasLineTool key={lineTool} onDraftChange={setLineDraft} />}
                 {/* Over the pages, which the canvas itself cannot draw over. */}
                 <CellOverlay slot="view">
-                    <AlignmentGuides rootRef={rootRef} gestureRef={gestureRef} lineDraft={lineDraft} />
+                    <AlignmentGuides rootRef={rootRef} gestureRef={gestureRef} guidedBy={guidedBy} lineDraft={lineDraft} />
                     {maximizedId === null && <GapHandles onStart={startGap} />}
                     <TextToolbar />
                     {maximizedId === null && <CanvasLineToolbar />}

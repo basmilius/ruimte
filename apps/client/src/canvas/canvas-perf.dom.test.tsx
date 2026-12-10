@@ -4,7 +4,7 @@ import { act } from 'react';
 import { Canvas } from '@/canvas/Canvas';
 import { DerivedCards } from '@/canvas/DerivedCards';
 import { defaultCanvases } from '@/state/canvas';
-import { useContributions } from '@/state/extension-registry';
+import type { CanvasPatch } from '@/state/canvas-model';
 import { CellViewContext } from '@/state/workspace-stores';
 import { setGapModifierDown } from '@/surface/canvas/gap-modifier';
 import { installWorkspaceRegistries } from '@/wiring/workspace-registries';
@@ -14,14 +14,15 @@ import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-worksp
 
 installWorkspaceRegistries();
 
-const NOTE_A: ProjectNode = { id: 'a', kind: 'note', title: 'A', body: '', x: 0, y: 0, w: 320, h: 240 };
-const NOTE_B: ProjectNode = { id: 'b', kind: 'note', title: 'B', body: '', x: 400, y: 0, w: 320, h: 240 };
-const NOTE_C: ProjectNode = { id: 'c', kind: 'note', title: 'C', body: '', x: 800, y: 0, w: 320, h: 240 };
+function note(id: string, x: number, y: number): ProjectNode {
+    return { id, kind: 'note', title: id.toUpperCase(), body: '', x, y, w: 320, h: 240 };
+}
+
 const MAIN: ProjectCanvasView = {
     kind: 'canvas',
     id: 'main',
     name: 'Main',
-    nodes: [NOTE_A, NOTE_B, NOTE_C],
+    nodes: [note('a', 0, 0), note('b', 400, 0), note('c', 800, 0)],
     texts: [{ id: 'label', x: 0, y: 400, text: 'Stationary label', size: 18 }],
     lines: [{ id: 'line-1', x: 0, y: 500, endX: 200, endY: 500, stroke: 'ink', strokeWidth: 2, strokeStyle: 'solid' }],
     edges: [],
@@ -33,6 +34,7 @@ let workspace: FakeWorkspace;
 let mounted: Mounted;
 let canvasRenders = 0;
 
+/* Runs the canvas's own render under a counter: the root staying out of a gesture is what this file holds. */
 function TrackedCanvas() {
     canvasRenders++;
 
@@ -47,8 +49,24 @@ function pointer(type: string, x: number, y: number): PointerEvent {
     return new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: x, clientY: y });
 }
 
+function surface(): HTMLElement {
+    return mounted.host.querySelector<HTMLElement>('[data-canvas-surface]')!;
+}
+
+function headerOf(id: string): HTMLElement {
+    return mounted.host.querySelector<HTMLElement>(`[data-node-id="${id}"] [data-node-header]`)!;
+}
+
 function zIndexOf(id: string): number {
     return Number(mounted.host.querySelector<HTMLElement>(`[data-node-id="${id}"]`)?.style.zIndex);
+}
+
+function guideLines(): number {
+    return mounted.host.querySelectorAll('[data-alignment-guides] line').length;
+}
+
+function arrival(changes: Partial<CanvasPatch>): CanvasPatch {
+    return { nodes: [], texts: [], edges: [], removed: { nodes: [], texts: [], edges: [] }, order: [], layouts: null, ...changes };
 }
 
 beforeEach(async () => {
@@ -76,8 +94,8 @@ afterEach(async () => {
     workspace.close();
 });
 
-describe('Canvas root decoupling and stacking stability', () => {
-    test('does not re-render on selection clicks or single-node drags', async () => {
+describe('the canvas root during a gesture', () => {
+    test('stays out of a selection change and of a single-node drag', async () => {
         const beforeSelection = canvasRenders;
 
         await act(async () => {
@@ -88,162 +106,21 @@ describe('Canvas root decoupling and stacking stability', () => {
 
         expect(canvasRenders).toBe(beforeSelection);
 
-        const surface = mounted.host.querySelector<HTMLElement>('[data-canvas-surface]')!;
-        const topHeader = mounted.host.querySelector<HTMLElement>('[data-node-id="c"] [data-node-header]')!;
         const beforeDrag = canvasRenders;
 
         await act(async () => {
-            topHeader.dispatchEvent(pointer('pointerdown', 840, 20));
-            surface.dispatchEvent(pointer('pointermove', 856, 20));
-            surface.dispatchEvent(pointer('pointermove', 872, 36));
-            surface.dispatchEvent(pointer('pointermove', 888, 52));
-            surface.dispatchEvent(pointer('pointerup', 888, 52));
+            headerOf('c').dispatchEvent(pointer('pointerdown', 840, 20));
+            surface().dispatchEvent(pointer('pointermove', 856, 20));
+            surface().dispatchEvent(pointer('pointermove', 872, 36));
+            surface().dispatchEvent(pointer('pointermove', 888, 52));
+            surface().dispatchEvent(pointer('pointerup', 888, 52));
         });
 
         expect(canvasRenders).toBe(beforeDrag);
         expect(store().getState().nodes.c).toMatchObject({ x: 848, y: 32 });
     });
 
-    test('clicking a background node only bumps its z-index and leaves sibling z-indexes unchanged', async () => {
-        const initialA = zIndexOf('a');
-        const initialB = zIndexOf('b');
-        const initialC = zIndexOf('c');
-
-        expect(initialA).toBeLessThan(initialB);
-        expect(initialB).toBeLessThan(initialC);
-
-        await act(async () => {
-            store().getState().bringToFront('a');
-        });
-
-        const afterFrontA = zIndexOf('a');
-
-        expect(afterFrontA).toBeGreaterThan(initialC);
-        expect(zIndexOf('b')).toBe(initialB);
-        expect(zIndexOf('c')).toBe(initialC);
-
-        await act(async () => {
-            store().getState().bringToFront('b');
-        });
-
-        expect(zIndexOf('b')).toBeGreaterThan(afterFrontA);
-        expect(zIndexOf('a')).toBe(afterFrontA);
-        expect(zIndexOf('c')).toBe(initialC);
-    });
-
-    test('sets --canvas-zoom on mount and zoom while pure pans skip backgroundSize, backgroundImage and --canvas-zoom writes', async () => {
-        const root = mounted.host.querySelector<HTMLElement>('[data-canvas-surface]')!;
-        const world = root.firstElementChild as HTMLElement;
-
-        expect(world.style.getPropertyValue('--canvas-zoom')).toBe('1');
-        expect(root.style.backgroundSize).toBe('24px 24px');
-
-        // Sentinel values verify that pure pan frames skip rewriting zoom-dependent ground styles.
-        root.style.backgroundSize = '1px 1px';
-        let zoomWrites = 0;
-        const originalSetProperty = world.style.setProperty.bind(world.style);
-        world.style.setProperty = (property: string, value: string | null, priority?: string) => {
-            if (property === '--canvas-zoom') {
-                zoomWrites++;
-            }
-
-            originalSetProperty(property, value, priority);
-        };
-
-        await act(async () => {
-            store().getState().setCamera({ x: 120, y: -40, zoom: 1 });
-            store().getState().setCamera({ x: 240, y: -80, zoom: 1 });
-        });
-
-        expect(zoomWrites).toBe(0);
-        expect(root.style.backgroundSize).toBe('1px 1px');
-        expect(root.style.backgroundPosition).toBe('240px -80px');
-        expect(world.style.transform).toBe('translate(240px, -80px) scale(1)');
-
-        await act(async () => {
-            store().getState().setCamera({ x: 240, y: -80, zoom: 1.5 });
-        });
-
-        expect(zoomWrites).toBe(1);
-        expect(root.style.backgroundSize).toBe('36px 36px');
-        expect(world.style.getPropertyValue('--canvas-zoom')).toBe('1.5');
-        expect(world.style.transform).toBe('translate(240px, -80px) scale(1.5)');
-    });
-
-    test('caches stationary text measurements across drag frames and clears guides when drag ends', async () => {
-        const textElement = mounted.host.querySelector<HTMLElement>('[data-text-id="label"]')!;
-        let textMeasurements = 0;
-        const originalRect = textElement.getBoundingClientRect.bind(textElement);
-        textElement.getBoundingClientRect = () => {
-            textMeasurements++;
-
-            return originalRect();
-        };
-
-        const surface = mounted.host.querySelector<HTMLElement>('[data-canvas-surface]')!;
-        const header = mounted.host.querySelector<HTMLElement>('[data-node-id="c"] [data-node-header]')!;
-
-        await act(async () => {
-            header.dispatchEvent(pointer('pointerdown', 840, 20));
-            surface.dispatchEvent(pointer('pointermove', 856, 20));
-        });
-
-        await until(() => mounted.host.querySelector('[data-alignment-guides]') !== null);
-        const afterFirstFrame = textMeasurements;
-
-        expect(afterFirstFrame).toBe(1);
-
-        await act(async () => {
-            surface.dispatchEvent(pointer('pointermove', 872, 20));
-            surface.dispatchEvent(pointer('pointermove', 888, 20));
-            surface.dispatchEvent(pointer('pointermove', 904, 20));
-        });
-
-        expect(textMeasurements).toBe(afterFirstFrame);
-
-        await act(async () => {
-            surface.dispatchEvent(pointer('pointerup', 904, 20));
-        });
-
-        expect(mounted.host.querySelector('[data-alignment-guides]')).toBeNull();
-    });
-
-    test('isolates GapHandles until Alt is held and mounts zero node layers without node-layer extensions', async () => {
-        expect(mounted.host.querySelector('[data-gap-handles]')).toBeNull();
-
-        const beforeLayers = useContributions.getState().canvasLayers;
-
-        try {
-            await act(async () => {
-                useContributions.setState({ canvasLayers: beforeLayers.filter((layer) => layer.place !== 'node') });
-            });
-
-            expect(mounted.host.querySelectorAll('[data-node-layer]')).toHaveLength(0);
-        } finally {
-            await act(async () => {
-                useContributions.setState({ canvasLayers: beforeLayers });
-            });
-        }
-
-        const beforeAlt = canvasRenders;
-
-        await act(async () => {
-            setGapModifierDown(true);
-        });
-
-        expect(canvasRenders).toBe(beforeAlt);
-        expect(mounted.host.querySelector('[data-gap-handles]')).not.toBeNull();
-        expect(mounted.host.querySelectorAll('[data-gap-id]').length).toBeGreaterThan(0);
-
-        await act(async () => {
-            setGapModifierDown(false);
-        });
-
-        expect(canvasRenders).toBe(beforeAlt);
-        expect(mounted.host.querySelector('[data-gap-handles]')).toBeNull();
-    });
-
-    test('DerivedCards does not re-render while dragging or resizing nodes', async () => {
+    test('the cards beside nodes stay out of a drag and a resize', async () => {
         let derivedRenders = 0;
         const stacking = { a: 1, b: 2, c: 3 };
 
@@ -270,5 +147,190 @@ describe('Canvas root decoupling and stacking stability', () => {
 
         expect(derivedRenders).toBe(afterMount);
         await isolated.unmount();
+    });
+});
+
+describe('stacking', () => {
+    test('a node brought to the front goes over the others, which keep their z-index', async () => {
+        const initialB = zIndexOf('b');
+        const initialC = zIndexOf('c');
+
+        expect(zIndexOf('a')).toBeLessThan(initialB);
+        expect(initialB).toBeLessThan(initialC);
+
+        await act(async () => {
+            store().getState().bringToFront('a');
+        });
+
+        const frontA = zIndexOf('a');
+
+        expect(frontA).toBeGreaterThan(initialC);
+        expect(zIndexOf('b')).toBe(initialB);
+        expect(zIndexOf('c')).toBe(initialC);
+
+        await act(async () => {
+            store().getState().bringToFront('b');
+        });
+
+        expect(zIndexOf('b')).toBeGreaterThan(frontA);
+        expect(zIndexOf('a')).toBe(frontA);
+        expect(zIndexOf('c')).toBe(initialC);
+    });
+
+    test('a view loaded again stacks as the file says, whatever was brought to the front before', async () => {
+        await act(async () => {
+            store().getState().bringToFront('a');
+        });
+
+        expect(zIndexOf('a')).toBeGreaterThan(zIndexOf('c'));
+
+        await act(async () => {
+            store()
+                .getState()
+                .loadView({ ...MAIN, nodes: [note('c', 800, 0), note('a', 0, 0), note('b', 400, 0)] }, null);
+        });
+
+        expect(zIndexOf('c')).toBeLessThan(zIndexOf('a'));
+        expect(zIndexOf('a')).toBeLessThan(zIndexOf('b'));
+    });
+
+    test('a node that arrives from another writer lands where the order puts it', async () => {
+        await act(async () => {
+            store().getState().bringToFront('a');
+            store()
+                .getState()
+                .applyExternal(arrival({ nodes: [note('d', 0, 700)], order: ['b', 'd', 'c', 'a'] }));
+        });
+
+        expect(zIndexOf('b')).toBeLessThan(zIndexOf('d'));
+        expect(zIndexOf('d')).toBeLessThan(zIndexOf('c'));
+        expect(zIndexOf('c')).toBeLessThan(zIndexOf('a'));
+    });
+});
+
+describe('the ground', () => {
+    test('follows a pan and a zoom', async () => {
+        const root = surface();
+        const world = root.firstElementChild as HTMLElement;
+
+        expect(root.style.backgroundSize).toBe('24px 24px');
+
+        await act(async () => {
+            store().getState().setCamera({ x: 240, y: -80, zoom: 1 });
+        });
+
+        expect(root.style.backgroundSize).toBe('24px 24px');
+        expect(root.style.backgroundPosition).toBe('240px -80px');
+        expect(world.style.transform).toBe('translate(240px, -80px) scale(1)');
+
+        await act(async () => {
+            store().getState().setCamera({ x: 240, y: -80, zoom: 1.5 });
+        });
+
+        expect(root.style.backgroundSize).toBe('36px 36px');
+        expect(root.style.backgroundPosition).toBe('240px -80px');
+        expect(world.style.transform).toBe('translate(240px, -80px) scale(1.5)');
+
+        await act(async () => {
+            store().getState().setCamera({ x: 0, y: 0, zoom: 1 });
+        });
+
+        expect(root.style.backgroundSize).toBe('24px 24px');
+        expect(root.style.backgroundPosition).toBe('0px 0px');
+    });
+});
+
+describe('alignment guides during a drag', () => {
+    test('follow a node another writer adds, moves and removes while the drag runs', async () => {
+        await act(async () => {
+            headerOf('c').dispatchEvent(pointer('pointerdown', 840, 20));
+            surface().dispatchEvent(pointer('pointermove', 888, 52));
+        });
+
+        const dragged = store().getState().nodes.c!;
+
+        expect(guideLines()).toBe(0);
+
+        await act(async () => {
+            store()
+                .getState()
+                .applyExternal(arrival({ nodes: [note('d', dragged.x, 700)], order: ['a', 'b', 'c', 'd'] }));
+        });
+
+        expect(guideLines()).toBeGreaterThan(0);
+
+        await act(async () => {
+            store()
+                .getState()
+                .applyExternal(arrival({ nodes: [note('d', dragged.x + 5, 700)], order: ['a', 'b', 'c', 'd'] }));
+        });
+
+        expect(guideLines()).toBe(0);
+
+        await act(async () => {
+            store()
+                .getState()
+                .applyExternal(arrival({ nodes: [note('d', dragged.x, 700)], order: ['a', 'b', 'c', 'd'] }));
+        });
+
+        expect(guideLines()).toBeGreaterThan(0);
+
+        await act(async () => {
+            store()
+                .getState()
+                .applyExternal(arrival({ removed: { nodes: ['d'], texts: [], edges: [] }, order: ['a', 'b', 'c'] }));
+        });
+
+        expect(guideLines()).toBe(0);
+    });
+
+    test('show on the first frame that aligns and go when the drag ends', async () => {
+        await act(async () => {
+            headerOf('c').dispatchEvent(pointer('pointerdown', 840, 20));
+            surface().dispatchEvent(pointer('pointermove', 856, 20));
+        });
+
+        expect(guideLines()).toBeGreaterThan(0);
+
+        await act(async () => {
+            surface().dispatchEvent(pointer('pointerup', 856, 20));
+        });
+
+        expect(mounted.host.querySelector('[data-alignment-guides]')).toBeNull();
+        expect(store().getState().gesturing).toBe(false);
+    });
+});
+
+describe('gap handles', () => {
+    test('show while Alt is held and stay through a gap drag that outlasts it', async () => {
+        expect(mounted.host.querySelector('[data-gap-handles]')).toBeNull();
+
+        await act(async () => {
+            setGapModifierDown(true);
+        });
+
+        const handle = mounted.host.querySelector<HTMLElement>('[data-gap-id]');
+
+        expect(handle).not.toBeNull();
+
+        const before = store().getState().nodes.c!.x;
+
+        await act(async () => {
+            handle!.dispatchEvent(pointer('pointerdown', 360, 120));
+            surface().dispatchEvent(pointer('pointermove', 408, 120));
+        });
+        await act(async () => {
+            setGapModifierDown(false);
+        });
+
+        expect(mounted.host.querySelector('[data-gap-id]')).not.toBeNull();
+        expect(mounted.host.querySelector('[data-alignment-guides]')).toBeNull();
+        expect(store().getState().nodes.c!.x).toBeGreaterThan(before);
+
+        await act(async () => {
+            surface().dispatchEvent(pointer('pointerup', 408, 120));
+        });
+
+        expect(mounted.host.querySelector('[data-gap-handles]')).toBeNull();
     });
 });

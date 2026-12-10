@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ProjectCanvasView } from '@ruimte/contracts';
-import { createCanvasStore } from '@/state/canvas';
+import { createCanvasStore, type CanvasState } from '@/state/canvas';
 
 function viewWithAllKinds(): ProjectCanvasView {
     return {
@@ -18,102 +18,95 @@ function viewWithAllKinds(): ProjectCanvasView {
     };
 }
 
-describe('lazy cloning in canvas gesture slice', () => {
-    test('moving a node only clones nodes and preserves texts and lines references', () => {
-        const store = createCanvasStore();
-        store.getState().loadView(viewWithAllKinds(), null);
-        store.getState().select(['n1']);
+function loaded() {
+    const store = createCanvasStore();
+    store.getState().loadView(viewWithAllKinds(), null);
 
-        const before = store.getState();
+    return store;
+}
+
+/* A state as a subscriber held it, beside a copy of what it said then: a gesture may never write into one it handed out. */
+function held(state: CanvasState) {
+    const content = { nodes: state.nodes, texts: state.texts, lines: state.lines };
+
+    return { content, copy: structuredClone(content) };
+}
+
+describe('a gesture leaves every state it handed out as it was', () => {
+    test('a move of a node, a text and a line together', () => {
+        const store = loaded();
+        store.getState().select(['n1', 't1', 'l1']);
+        const before = held(store.getState());
+
         store.getState().moveSelected(16, 32, true);
-        const afterFirst = store.getState();
+        const during = held(store.getState());
 
-        expect(afterFirst.nodes).not.toBe(before.nodes);
-        expect(afterFirst.nodes.n1).toMatchObject({ x: 16, y: 32 });
-        expect(afterFirst.nodes.n2).toBe(before.nodes.n2);
-        expect(afterFirst.texts).toBe(before.texts);
-        expect(afterFirst.lines).toBe(before.lines);
+        expect(store.getState().nodes.n1).toMatchObject({ x: 16, y: 32 });
+        expect(store.getState().nodes.n2).toMatchObject({ x: 400, y: 0 });
+        expect(store.getState().texts.t1).toMatchObject({ x: 16, y: 432 });
+        expect(store.getState().lines.l1).toMatchObject({ x: 16, y: 632, endX: 216, endY: 632 });
+        expect(before.content).toEqual(before.copy);
 
         store.getState().moveSelected(16, 0, false);
-        const afterSecond = store.getState();
-
-        expect(afterSecond.nodes.n1).toMatchObject({ x: 32, y: 32 });
-        expect(afterSecond.texts).toBe(before.texts);
-        expect(afterSecond.lines).toBe(before.lines);
-
         store.getState().settleMove();
-        const afterSettle = store.getState();
 
-        expect(afterSettle.texts).toBe(before.texts);
-        expect(afterSettle.lines).toBe(before.lines);
+        expect(store.getState().nodes.n1).toMatchObject({ x: 32, y: 32 });
+        expect(before.content).toEqual(before.copy);
+        expect(during.content).toEqual(during.copy);
+
+        store.getState().undo();
+
+        expect(held(store.getState()).copy).toEqual(before.copy);
     });
 
-    test('moving a text only clones texts and preserves nodes and lines references', () => {
-        const store = createCanvasStore();
-        store.getState().loadView(viewWithAllKinds(), null);
-        store.getState().select(['t1']);
+    test('a move of a node alone leaves the texts and the lines where they stand', () => {
+        const store = loaded();
+        store.getState().select(['n1']);
+        const before = held(store.getState());
 
-        const before = store.getState();
-        store.getState().moveSelected(16, 16, true);
-        const after = store.getState();
+        store.getState().moveSelected(16, 32, true);
+        store.getState().settleMove();
 
-        expect(after.texts).not.toBe(before.texts);
-        expect(after.texts.t1).toMatchObject({ x: 16, y: 416 });
-        expect(after.nodes).toBe(before.nodes);
-        expect(after.lines).toBe(before.lines);
+        expect(store.getState().nodes.n1).toMatchObject({ x: 16, y: 32 });
+        expect(store.getState().texts).toEqual(before.copy.texts);
+        expect(store.getState().lines).toEqual(before.copy.lines);
+        expect(before.content).toEqual(before.copy);
     });
 
-    test('moving a line only clones lines and preserves nodes and texts references', () => {
-        const store = createCanvasStore();
-        store.getState().loadView(viewWithAllKinds(), null);
-        store.getState().select(['l1']);
-
-        const before = store.getState();
-        store.getState().moveSelected(16, 16, true);
-        const after = store.getState();
-
-        expect(after.lines).not.toBe(before.lines);
-        expect(after.lines.l1).toMatchObject({ x: 16, y: 616, endX: 216, endY: 616 });
-        expect(after.nodes).toBe(before.nodes);
-        expect(after.texts).toBe(before.texts);
-    });
-
-    test('gap move on nodes preserves texts and lines references', () => {
-        const store = createCanvasStore();
-        store.getState().loadView(viewWithAllKinds(), null);
+    test('a gap move, and one taken back', () => {
+        const store = loaded();
 
         expect(store.getState().beginGapMove(['n2'], ['n1'])).toBe(true);
-        const before = store.getState();
+
+        const before = held(store.getState());
         store.getState().moveGapNodes({ n2: { x: 32, y: 0 } });
-        const during = store.getState();
+        const during = held(store.getState());
 
-        expect(during.nodes.n2).toMatchObject({ x: 432, y: 0 });
-        expect(during.texts).toBe(before.texts);
-        expect(during.lines).toBe(before.lines);
+        expect(store.getState().nodes.n2).toMatchObject({ x: 432, y: 0 });
+        expect(before.content).toEqual(before.copy);
 
-        store.getState().endGapMove(false);
-        const after = store.getState();
+        store.getState().endGapMove(true);
 
-        expect(after.texts).toBe(before.texts);
-        expect(after.lines).toBe(before.lines);
+        expect(held(store.getState()).copy).toEqual(before.copy);
+        expect(during.content).toEqual(during.copy);
+    });
+});
+
+test('setGesturing tells no subscriber what it already knows', () => {
+    const store = createCanvasStore();
+    let notifications = 0;
+    const unsubscribe = store.subscribe(() => {
+        notifications++;
     });
 
-    test('setGesturing is a no-op when the flag is unchanged', () => {
-        const store = createCanvasStore();
-        let notifications = 0;
-        const unsubscribe = store.subscribe(() => {
-            notifications++;
-        });
+    store.getState().setGesturing(false);
+    expect(notifications).toBe(0);
 
-        store.getState().setGesturing(false);
-        expect(notifications).toBe(0);
+    store.getState().setGesturing(true);
+    expect(notifications).toBe(1);
 
-        store.getState().setGesturing(true);
-        expect(notifications).toBe(1);
+    store.getState().setGesturing(true);
+    expect(notifications).toBe(1);
 
-        store.getState().setGesturing(true);
-        expect(notifications).toBe(1);
-
-        unsubscribe();
-    });
+    unsubscribe();
 });
