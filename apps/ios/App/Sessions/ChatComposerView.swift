@@ -13,7 +13,6 @@ struct ChatComposerView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var photos: [PhotosPickerItem] = []
     @State private var preview: URL?
-    @State private var expandedFocus = false
     @State private var pastedText: String?
     @AccessibilityFocusState private var editorAccessible: Bool
 
@@ -95,23 +94,6 @@ struct ChatComposerView: View {
                 model.chooseSuggestion(suggestion)
                 sheets.picker = nil
                 focused = true
-            }
-        }
-        .mobileSheet(isPresented: $sheets.expanded) {
-            NavigationStack {
-                editor(maximumHeight: 10_000, focus: $expandedFocus)
-                    .padding(20).frame(maxHeight: .infinity, alignment: .top)
-                    .navigationTitle("Message")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button(role: .confirm) {
-                                sheets.expanded = false
-                                focused = true
-                            }
-                        }
-                    }
-                    .onAppear { expandedFocus = true }
             }
         }
         .alert(
@@ -383,7 +365,8 @@ struct ChatContextPicker: View {
         NavigationStack {
             ChatPickerList(model: model, choose: choose)
                 .searchable(
-                    text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(prompt))
+                    text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(prompt)
+                )
                 .task(id: query) { await model.search(kind, query: query) }
                 .navigationTitle(kind == "@" ? String(localized: "Mention") : ChatSuggestion.heading(kind))
                 .navigationBarTitleDisplayMode(.inline)
@@ -483,7 +466,7 @@ struct ChatSuggestionRows: View {
                         }
                         Spacer(minLength: 0)
                     }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-                    .padding(.leading, suggestion.referable?.trail.last?.kind == "canvas" ? 20 : 0)
+                        .padding(.leading, suggestion.referable?.trail.last?.kind == "canvas" ? 20 : 0)
                 }.buttonStyle(.plain)
             }
             if let error = model.searchProblem {

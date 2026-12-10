@@ -10,7 +10,6 @@ import UIKit
     var files = false
     /// The trigger of the context picker: `@`, `$` or `/`.
     var picker: String?
-    var expanded = false
     var settings = false
     var queue = false
 }
@@ -64,13 +63,12 @@ struct ChatComposerPills: View {
                 Button(String(localized: "Command"), lucideIcon: "square-slash") { open { sheets.picker = "/" } }
             }
             .disabled(!model.connected)
-            Button(String(localized: "Expand editor"), lucideIcon: "maximize-2") { open { sheets.expanded = true } }
         } label: {
             Image(lucide: "plus", size: 18).foregroundStyle(MobileStyle.text)
                 .frame(width: 38, height: 38)
         }
         .buttonStyle(MobileGlassButtonStyle(shape: .circle))
-        .accessibilityLabel("Add context or expand editor")
+        .accessibilityLabel("Add context")
     }
 
     private var queuePill: some View {
