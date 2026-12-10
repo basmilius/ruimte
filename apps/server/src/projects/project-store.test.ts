@@ -816,6 +816,8 @@ describe('ProjectStore', () => {
         expect(summaries).toEqual([]);
 
         await store.openProject({ projectId: summary.projectId });
+        // Opening tells every client, after its answer: waited for, or it would count as the release's.
+        await summarySent();
         summaries.length = 0;
         store.release(summary.projectId);
         expect(store.openProjectIds()).toEqual([]);
