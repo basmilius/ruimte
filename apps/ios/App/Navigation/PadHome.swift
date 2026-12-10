@@ -28,6 +28,8 @@ struct PadHome: View {
                 addMachine: addMachine)
         }
         .navigationSplitViewStyle(.balanced)
+        // The sidebar and the content carry a toggle of their own (`SidebarToggle`), never the system's beside it.
+        .toolbar(removing: .sidebarToggle)
         .inspector(isPresented: inspectorShown) {
             // The content's bar already holds Needs you, so the inspector's pages leave it out.
             PadInspectorPane(router: router)

@@ -84,7 +84,7 @@ struct PadDetailColumn: View {
     /// project's launches and Output are in its menu.
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         if !router.sidebarShown {
-            ToolbarItem(placement: .topBarLeading) { SidebarToggle(router: router) }
+            ToolbarItem(placement: .topBarLeading) { SidebarToggle(router: router, hides: false) }
         }
         if router.detail != .now {
             NeedsYouToolbarItem(nodeID: router.shownID)

@@ -49,7 +49,7 @@ struct PadSidebar: View {
             .toolbar(removing: .sidebarToggle)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    SidebarToggle(router: router)
+                    SidebarToggle(router: router, hides: true)
                 }
                 if !runtime.machines.isEmpty {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -87,11 +87,11 @@ struct PadSidebar: View {
         .onGeometryChange(for: Bool.self) { proxy in
             let frame = proxy.frame(in: .global)
             return frame.width > 1 && frame.maxX > frame.width / 2
-        } action: { shown in
-            router.sidebarShown = shown
+        } action: { onScreen in
+            router.sidebarOnScreen = onScreen
         }
-        .onDisappear { router.sidebarShown = false }
-        .onAppear { router.sidebarShown = true }
+        .onAppear { router.sidebarAppearances += 1 }
+        .onDisappear { router.sidebarAppearances -= 1 }
     }
 
     private func row<Trailing: View>(
@@ -184,19 +184,21 @@ struct PadProjectMenu: View {
     }
 }
 
-/// Hides the sidebar from its own bar, and shows it again from the content's bar while it is hidden.
+/// Hides the sidebar from its own bar, and shows it again from the content's bar while it is hidden. Which one it is
+/// follows from where it stands, so it never asks for the state the sidebar already has.
 struct SidebarToggle: View {
     @Bindable var router: PadRouter
+    /// In the sidebar's own bar it hides the sidebar; in the content's bar it shows it.
+    let hides: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let hidden = !router.sidebarShown
         Button {
-            withAnimation(reduceMotion ? nil : .smooth) { router.sidebar = hidden ? .all : .detailOnly }
+            withAnimation(reduceMotion ? nil : .smooth) { router.sidebar = hides ? .detailOnly : .all }
         } label: {
-            Image(lucide: "panel-left").accessibilityLabel(hidden ? "Show sidebar" : "Hide sidebar")
+            Image(lucide: "panel-left").accessibilityLabel(hides ? "Hide sidebar" : "Show sidebar")
         }
-        .accessibilityIdentifier("pad.sidebarToggle")
+        .accessibilityIdentifier(hides ? "pad.hideSidebar" : "pad.showSidebar")
     }
 }
 
