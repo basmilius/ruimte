@@ -309,7 +309,7 @@ The value is never in a project file, chat log, event, agent reply or log line, 
 - The shell is `$SHELL` (fallback `/bin/zsh` on macOS, `/bin/bash` elsewhere) as a login shell, with `TERM=xterm-256color`, `COLORTERM=truecolor` and `RUIMTE_SESSION_ID`.
 - Each session runs a headless xterm with 10000 lines of scrollback. A screen over 4 MB as JSON loses its oldest scrollback until it fits (`src/sessions/fit-screen.ts`), since a frame past 16 MB closes the socket.
 - Several clients may attach; the last attacher's size wins.
-- Past 1 MB buffered on a socket (`src/backpressure.ts`) a client's output stops, and on drain each session that lost bytes sends `session.resync`.
+- Past 1 MB buffered on a socket (`src/backpressure.ts`) a client's output stops, and on drain each session that lost bytes sends `session.resync`. A device or page that lost its last picture sends that picture again, since a still screen sends no other.
 - An exited shell stays in `session.list` as `exited` with its `exitCode` until `session.kill`.
 - `session.create` takes `command` or `agent`, never both. With `agent` the daemon builds the launch line (`src/providers/launch.ts`). A line over 1000 bytes goes into `RUIMTE_START_LINE` and `eval "$RUIMTE_START_LINE"` is typed instead, since macOS cuts the tty's input queue at 1024 bytes.
 - `session.login` types a CLI's login command for an account, ends with the asking client's socket and writes no snapshot.

@@ -300,7 +300,14 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
                 session.snapshotFor(clientId, deliver);
                 return true;
             },
-            requestKeyFrame: (backendId, deviceId) => devices.devices.requestKeyFrame(backendId, deviceId)
+            requestKeyFrame: (backendId, deviceId) => devices.devices.requestKeyFrame(backendId, deviceId),
+            resendPicture: (clientId, stream) => {
+                if ('browserId' in stream) {
+                    devices.browsers.resendFrame(stream.browserId, clientId);
+                } else {
+                    devices.devices.resendFrame(stream.backendId, stream.deviceId, clientId);
+                }
+            }
         })
     );
 

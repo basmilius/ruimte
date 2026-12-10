@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer';
 import type { LiveStreamFormat, LiveStreamFrame } from '@ruimte/contracts';
 import { bestEffort } from '../best-effort.ts';
 
@@ -12,8 +13,32 @@ export interface LiveFrameSource {
 interface Entry {
     source: LiveFrameSource;
     viewers: Set<(frame: LiveStreamFrame) => void>;
+    lastFrame: LiveStreamFrame | null;
     transition: Promise<void>;
     started: boolean;
+}
+
+function frameFormatOf(source: LiveFrameSource, frame: LiveStreamFrame): LiveStreamFormat {
+    return frame.format ?? source.format ?? 'jpeg';
+}
+
+function isVideoFrame(source: LiveFrameSource, frame: LiveStreamFrame): boolean {
+    if (frame.keyFrame !== undefined) {
+        return true;
+    }
+
+    const format = frameFormatOf(source, frame);
+
+    return format === 'hevc' || format === 'h264';
+}
+
+function samePictureFrame(source: LiveFrameSource, previous: LiveStreamFrame, next: LiveStreamFrame): boolean {
+    return (
+        frameFormatOf(source, previous) === frameFormatOf(source, next) &&
+        previous.width === next.width &&
+        previous.height === next.height &&
+        Buffer.compare(previous.data, next.data) === 0
+    );
 }
 
 export class LiveStreamHub {
@@ -23,14 +48,18 @@ export class LiveStreamHub {
         if (this.entries.has(id)) {
             throw new Error(`Live stream ${id} already exists`);
         }
-        const entry: Entry = { source, viewers: new Set(), transition: Promise.resolve(), started: false };
+
+        const entry: Entry = { source, viewers: new Set(), lastFrame: null, transition: Promise.resolve(), started: false };
         this.entries.set(id, entry);
+
         return () => {
             if (this.entries.get(id) !== entry) {
                 return;
             }
+
             this.entries.delete(id);
             entry.viewers.clear();
+            entry.lastFrame = null;
             void bestEffort('reconcile', this.reconcile(entry));
         };
     }
@@ -48,31 +77,54 @@ export class LiveStreamHub {
         return entry ? (entry.source.format ?? 'jpeg') : null;
     }
 
+    /* The picture a viewer of this stream has on screen; null for a video, which has no frame that stands alone. */
+    latest(id: string): LiveStreamFrame | null {
+        return this.entries.get(id)?.lastFrame ?? null;
+    }
+
     async subscribe(id: string, viewer: (frame: LiveStreamFrame) => void): Promise<() => void> {
         const entry = this.entries.get(id);
+
         if (!entry) {
             throw new Error('Live stream does not exist');
         }
+
         const running = entry.started;
-        entry.viewers.add(viewer);
+        let received = false;
+
+        const sink = (frame: LiveStreamFrame): void => {
+            received = true;
+            viewer(frame);
+        };
+
+        entry.viewers.add(sink);
+
         try {
             await this.reconcile(entry);
         } catch (error) {
-            entry.viewers.delete(viewer);
+            entry.viewers.delete(sink);
             throw error;
         }
+
         // A viewer joining a running video would otherwise wait for the encoder's next key frame.
         if (running) {
             entry.source.requestKeyFrame?.();
         }
 
+        // A viewer joining a static picture stream would otherwise wait on an unchanged screen.
+        if (!received && entry.lastFrame !== null) {
+            viewer(entry.lastFrame);
+        }
+
         let subscribed = true;
+
         return () => {
             if (!subscribed) {
                 return;
             }
+
             subscribed = false;
-            entry.viewers.delete(viewer);
+            entry.viewers.delete(sink);
             void bestEffort('reconcile', this.reconcile(entry));
         };
     }
@@ -82,18 +134,31 @@ export class LiveStreamHub {
             .catch(() => undefined)
             .then(async () => {
                 if (entry.viewers.size > 0 && !entry.started) {
+                    entry.lastFrame = null;
+
                     await entry.source.start((frame) => {
+                        if (!isVideoFrame(entry.source, frame)) {
+                            if (entry.lastFrame !== null && samePictureFrame(entry.source, entry.lastFrame, frame)) {
+                                return;
+                            }
+
+                            entry.lastFrame = frame;
+                        }
+
                         for (const sink of entry.viewers) {
                             sink(frame);
                         }
                     });
+
                     entry.started = true;
                 } else if (entry.viewers.size === 0 && entry.started) {
                     entry.started = false;
+                    entry.lastFrame = null;
                     await entry.source.stop();
                 }
             });
         entry.transition = transition;
+
         return transition;
     }
 }

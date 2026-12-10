@@ -98,4 +98,52 @@ describe('the live stream route', () => {
         expect(response.status).toBe(403);
         expect(await response.text()).toContain('streaming is disabled');
     });
+
+    test('delivers the latest cached picture frame immediately to a new HTTP reader while suppressing unchanged duplicates', async () => {
+        const hub = new LiveStreamHub();
+        let publish: ((frame: { sequence: number; width: number; height: number; data: Uint8Array }) => void) | null = null;
+        hub.register('device:static', {
+            async start(next) {
+                publish = next;
+            },
+            async stop() {}
+        });
+
+        const url = new URL(`http://127.0.0.1:4210${LIVE_STREAM_PATH}/device%3Astatic`);
+        const open = () =>
+            handleLiveStreamRequest(new Request(url, { headers: { authorization: `Bearer ${LOCAL_SECRET}` } }), url, '127.0.0.1', OPTIONS, hub, () => true);
+
+        const firstResponse = await open();
+        const firstReader = firstResponse.body!.getReader();
+        const firstDecoder = new LiveStreamDecoder();
+
+        expect(firstDecoder.push((await firstReader.read()).value!)).toEqual([]);
+        publish!({ sequence: 1, width: 320, height: 180, data: new Uint8Array([0xff, 0xd8, 0x01]) });
+        expect(firstDecoder.push((await firstReader.read()).value!)).toEqual([
+            { sequence: 1, width: 320, height: 180, data: new Uint8Array([0xff, 0xd8, 0x01]) }
+        ]);
+
+        // Identical duplicate is suppressed; a second HTTP reader still gets the cached frame right after magic.
+        publish!({ sequence: 2, width: 320, height: 180, data: new Uint8Array([0xff, 0xd8, 0x01]) });
+
+        const secondResponse = await open();
+        const secondReader = secondResponse.body!.getReader();
+        const secondDecoder = new LiveStreamDecoder();
+
+        expect(secondDecoder.push((await secondReader.read()).value!)).toEqual([]);
+        expect(secondDecoder.push((await secondReader.read()).value!)).toEqual([
+            { sequence: 1, width: 320, height: 180, data: new Uint8Array([0xff, 0xd8, 0x01]) }
+        ]);
+
+        publish!({ sequence: 3, width: 320, height: 180, data: new Uint8Array([0xff, 0xd8, 0x02]) });
+        expect(firstDecoder.push((await firstReader.read()).value!)).toEqual([
+            { sequence: 3, width: 320, height: 180, data: new Uint8Array([0xff, 0xd8, 0x02]) }
+        ]);
+        expect(secondDecoder.push((await secondReader.read()).value!)).toEqual([
+            { sequence: 3, width: 320, height: 180, data: new Uint8Array([0xff, 0xd8, 0x02]) }
+        ]);
+
+        await firstReader.cancel();
+        await secondReader.cancel();
+    });
 });

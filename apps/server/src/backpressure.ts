@@ -20,6 +20,9 @@ export interface BackpressuredSocket {
 
 export type DeviceStream = Pick<DeviceFrame, 'backendId' | 'deviceId'>;
 
+/* A stream of whole pictures: a device that sends no video, or a page. */
+export type PictureStream = DeviceStream | { browserId: string };
+
 /*
  * How a channel that carries less than a terminal prints shares itself between sessions: once it holds
  * `budget` bytes, output waits in the gate per session and goes round-robin, one slice per turn.
@@ -48,6 +51,8 @@ interface OutputGateOptions {
     screenOf(sessionId: string, deliver: (screen: string) => void): boolean;
     /* A video stream this client lost frames of decodes again only from a key frame. */
     requestKeyFrame?(stream: DeviceStream): void;
+    /* A picture stream sends only what changed, so the picture this client lost is asked for again. */
+    resendPicture?(stream: PictureStream): void;
     highWaterMark?: number;
     lowWaterMark?: number;
     /* Without one, every frame goes to the socket in the order it was sent. */
@@ -62,12 +67,16 @@ function deviceFrameOf(frame: ServerFrame): DeviceFrame | null {
     return 'event' in frame && frame.event === 'device.frame' ? (frame.payload as DeviceFrame) : null;
 }
 
-function replaceableFrame(frame: ServerFrame): boolean {
-    return 'event' in frame && frame.event === 'browser.frame';
+function browserFrameOf(frame: ServerFrame): { browserId: string } | null {
+    return 'event' in frame && frame.event === 'browser.frame' ? (frame.payload as { browserId: string }) : null;
 }
 
 function deviceStreamKey(stream: DeviceStream): string {
     return JSON.stringify([stream.backendId, stream.deviceId]);
+}
+
+function pictureStreamKey(stream: PictureStream): string {
+    return 'browserId' in stream ? JSON.stringify([stream.browserId]) : deviceStreamKey(stream);
 }
 
 /* The session an event other than output is about, so it never overtakes that session's waiting output. */
@@ -92,8 +101,8 @@ function outputFrame(sessionId: string, data: string): string {
 
 /*
  * Drops terminal output and live frames above the socket's high-water mark to bound memory. Once
- * drained, each affected session receives a fresh screen before streaming resumes, and each video
- * stream that lost a frame asks for a key frame.
+ * drained, each affected session receives a fresh screen before streaming resumes, each video
+ * stream that lost a frame asks for a key frame and each picture stream for its picture.
  *
  * With a share, a busy terminal cannot hold back another: its output waits here, in a queue of its
  * own, while replies and every other frame still go at once. An event about a session waits behind
@@ -103,6 +112,7 @@ export class OutputGate {
     private readonly socket: BackpressuredSocket;
     private readonly screenOf: OutputGateOptions['screenOf'];
     private readonly requestKeyFrame: OutputGateOptions['requestKeyFrame'] | null;
+    private readonly resendPicture: OutputGateOptions['resendPicture'] | null;
     private readonly highWaterMark: number;
     private readonly lowWaterMark: number;
     private paused = false;
@@ -111,6 +121,8 @@ export class OutputGate {
     private readonly stale = new Set<string>();
     // Video streams that lost a frame; nothing but a key frame gets through until one does.
     private readonly awaitingKeyFrame = new Map<string, DeviceStream>();
+    // Picture streams whose last frame never left; an unchanged screen sends no other.
+    private readonly lostPictures = new Map<string, PictureStream>();
     private readonly share: OutputShare | null;
     // In the order they get their next turn.
     private readonly queues = new Map<string, SessionQueue>();
@@ -119,6 +131,7 @@ export class OutputGate {
         this.socket = options.socket;
         this.screenOf = options.screenOf;
         this.requestKeyFrame = options.requestKeyFrame ?? null;
+        this.resendPicture = options.resendPicture ?? null;
         this.highWaterMark = options.highWaterMark ?? HIGH_WATER_MARK;
         this.lowWaterMark = options.lowWaterMark ?? LOW_WATER_MARK;
         this.share = options.share ?? null;
@@ -140,8 +153,9 @@ export class OutputGate {
             this.sendDeviceFrame(device, () => frame);
             return;
         }
-        if (replaceableFrame(frame) && this.behind()) {
-            this.paused = true;
+        const browser = browserFrameOf(frame);
+        if (browser !== null) {
+            this.sendPicture({ browserId: browser.browserId }, () => frame);
             return;
         }
         const output = outputOf(frame);
@@ -175,11 +189,7 @@ export class OutputGate {
             this.sendDeviceFrame(live.payload, () => encodeLiveFrame(live));
             return;
         }
-        if (this.behind()) {
-            this.paused = true;
-            return;
-        }
-        this.write(encodeLiveFrame(live), null);
+        this.sendPicture({ browserId: live.payload.browserId }, () => encodeLiveFrame(live));
     }
 
     /* A binary reply is never dropped, as no reply is. */
@@ -199,6 +209,7 @@ export class OutputGate {
             }
         }
         this.pump();
+        this.resendPictures();
         if (this.stale.size > 0) {
             void this.resync();
         }
@@ -214,17 +225,43 @@ export class OutputGate {
         if (this.awaitingKeyFrame.has(key) && device.keyFrame !== true) {
             return;
         }
-        const video = device.keyFrame !== undefined;
+        if (device.keyFrame === undefined) {
+            this.sendPicture({ backendId: device.backendId, deviceId: device.deviceId }, frame);
+            return;
+        }
         if (this.behind()) {
             this.paused = true;
-            if (video) {
-                this.awaitingKeyFrame.set(key, { backendId: device.backendId, deviceId: device.deviceId });
-            }
+            this.awaitingKeyFrame.set(key, { backendId: device.backendId, deviceId: device.deviceId });
             return;
         }
         this.awaitingKeyFrame.delete(key);
-        if (this.write(frame(), null) === 0 && video) {
+        if (this.write(frame(), null) === 0) {
             this.awaitingKeyFrame.set(key, { backendId: device.backendId, deviceId: device.deviceId });
+        }
+    }
+
+    private sendPicture(stream: PictureStream, frame: () => ServerFrame | Uint8Array): void {
+        const key = pictureStreamKey(stream);
+        if (this.behind()) {
+            this.paused = true;
+            this.lostPictures.set(key, stream);
+            return;
+        }
+        this.lostPictures.delete(key);
+        if (this.write(frame(), null) === 0) {
+            this.lostPictures.set(key, stream);
+        }
+    }
+
+    /* A picture that is dropped again on its way out is marked again, for the next drain. */
+    private resendPictures(): void {
+        if (this.paused || this.lostPictures.size === 0) {
+            return;
+        }
+        const lost = [...this.lostPictures.values()];
+        this.lostPictures.clear();
+        for (const stream of lost) {
+            this.resendPicture?.(stream);
         }
     }
 

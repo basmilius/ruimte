@@ -539,6 +539,11 @@ export class BrowserManager {
         return [...this.sessions.values()].find((candidate) => candidate.id === browserId);
     }
 
+    /* For a client that lost the picture of a page that stands still. */
+    resendFrame(browserId: string, clientId: string): void {
+        this.frames.resend(browserId, clientId);
+    }
+
     detach(browserId: string, clientId: string): void {
         this.sessions.get(sessionKey(browserId, clientId))?.clients.delete(clientId);
         this.frames.stop(browserId, clientId);
