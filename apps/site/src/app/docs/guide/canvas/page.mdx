@@ -119,7 +119,19 @@ What moves along:
 - **Arrangement.** The items keep their places relative to each other. On a canvas that already holds nodes, they land to the right of what is there.
 - **Sharing.** A new canvas is private. Moving from a shared canvas to a private one, or the other way, asks first: on a private canvas your teammates no longer see the items, and on a shared one they go into the part of `.ruimte` you commit. A node that runs on another machine cannot move to a shared canvas.
 
-When the move is done, a message shows where the items went. **Open canvas** shows that canvas with the items selected, and **Undo** puts everything back as it was, the dropped lines and a new canvas included. If one of the moved items changed in the meantime, **Undo** says so and changes nothing. While the message shows, <Shortcut keys="Mod+Z" /> does the same. Once it is gone, undo on either canvas leaves the moved items where they are.
+When the move is done, a message shows where the items went. **Open canvas** shows that canvas with the items selected, and **Undo** puts everything back as it was, the dropped lines and a new canvas included. <Shortcut keys="Mod+Z" /> on either canvas does the same, also after the message is gone, and redo moves the items again. If one of the moved items changed in the meantime, undo says so and changes nothing.
+
+### Drag to another canvas
+
+You can also drag the selection there. Drag a node out of the canvas and a chip under the pointer shows what you carry. Drop it on:
+
+| Target | Where the items land |
+| --- | --- |
+| A tab | To the right of what is on that canvas |
+| A canvas in the sidebar | To the right of what is on that canvas |
+| A canvas open next to this one | Under the pointer, and in a group if you drop inside one |
+
+Hold the pointer still over a tab or a canvas in the sidebar to open it, then drop the items where you want them. <Shortcut keys="Escape" /> stops the drag and moves nothing. A drag asks the same questions as **Move to** and shows the same message.
 
 <Note>A `#` that points at a node still reaches it on its new canvas. A `#` that points at a whole canvas reads what is on that canvas now.</Note>
 
