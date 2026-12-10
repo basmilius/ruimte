@@ -36,7 +36,8 @@ import {
     routineId,
     ARRANGE_LAYOUTS,
     flagColor,
-    canvasLine
+    canvasLine,
+    type ActionActorKind
 } from './fields.ts';
 
 export const CANVAS_ACTIONS = {
@@ -370,12 +371,46 @@ export const CANVAS_ACTIONS = {
     'node.moveToView': {
         title: 'Move canvas node to view',
         description:
-            'Moves one node from the active canvas to another canvas view, keeping its id and session. Lines drawn to it are removed, after confirmation.',
+            'Moves one node from the active canvas to another canvas view, keeping its id and session. Lines drawn to it are removed, after confirmation. Only a person moves a group, with everything in it; by voice, move the nodes in a group one by one.',
         effect: 'shared',
         domain: 'canvas',
         actors: PERSON_AND_VOICE,
         input: z.object({ viewId, nodeId: z.string().min(1), targetViewId: viewId }),
         output: z.object({ viewId, nodeId: z.string().min(1), node: z.string(), targetViewId: viewId, target: viewName })
+    },
+    'canvas.moveToView': {
+        title: 'Move canvas items to view',
+        description:
+            'Moves nodes, texts and lines of a canvas, with everything the groups among them hold, to another canvas or to a new one made in the same change, keeping every id and session. Lines between what moves and what stays are removed, after confirmation.',
+        effect: 'shared',
+        domain: 'canvas',
+        actors: PERSON,
+        input: z
+            .object({
+                viewId,
+                ids: z.array(z.string().min(1)).min(1).max(MAX_PER_CALL),
+                // Exactly one of the two: a canvas the project has, or the name of one made for the move.
+                targetViewId: viewId.nullable(),
+                newViewName: givenName.nullable()
+            })
+            .refine((input) => (input.targetViewId === null) !== (input.newViewName === null), 'Name either a canvas or a new canvas'),
+        output: z.object({
+            viewId,
+            view: viewName,
+            targetViewId: viewId,
+            target: viewName,
+            // The target was made by this move.
+            created: z.boolean(),
+            // Every node, text and line that moved, what the groups among the ids hold included.
+            movedIds: z.array(z.string().min(1)),
+            // Lines between what moved and what stayed, by kind, since each kind takes something else from an agent.
+            droppedEdges: z.object({
+                context: z.number().int().min(0),
+                target: z.number().int().min(0),
+                origin: z.number().int().min(0),
+                other: z.number().int().min(0)
+            })
+        })
     },
     'canvas.setLocks': {
         title: 'Lock canvas gestures',
@@ -538,3 +573,11 @@ export const CANVAS_ACTIONS = {
         output: z.object({ viewId, edges: z.array(canvasLine) })
     }
 } as const;
+
+/*
+ * Who moves a group to another canvas, with everything in it, members, lines and nested groups. Voice
+ * moves one node a time: one spoken request should not carry off a whole group and cut its lines.
+ */
+export function mayMoveGroup(actor: ActionActorKind): boolean {
+    return PERSON.includes(actor);
+}

@@ -34,6 +34,7 @@ export {
     DATABASE_QUERY_MAX_ROWS,
     type ActionActorKind
 } from './catalog/fields.ts';
+export { mayMoveGroup } from './catalog/canvas.ts';
 
 // One file per domain, in the order of ACTION_DOMAINS, which ACTION_NAMES and every tool list built from it follow.
 export const ACTION_DEFINITIONS = {

@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { duplicateIdIn } from './project-migrate.ts';
 import {
+    contentRect,
+    edgeKindCounts,
     idsInViews,
+    offsetBesideContent,
     sessionNodesOfView,
     withDuplicatedView,
     withMovedView,
@@ -10,6 +13,7 @@ import {
     withRenamedView,
     withView,
     withViewAsNode,
+    withItemsOnView,
     withViewIcon,
     withoutView
 } from './project-views.ts';
@@ -351,6 +355,269 @@ describe('moving a node to another canvas', () => {
         const views = [canvas('a', [node('n1')]), canvas('b')];
         expect(withNodeOnView(views, 'n1', 'a')).toBeNull();
         expect(withNodeOnView(views, 'n1', 'gone')).toBeNull();
+    });
+});
+
+describe('moving items to another canvas', () => {
+    type Node = ProjectCanvasView['nodes'][number];
+    const placed = (item: Node, x: number, y: number, extra: Partial<Node> = {}): Node => ({ ...item, x, y, ...extra });
+    const line = (id: string, x: number, y: number, endX: number, endY: number) =>
+        ({ id, x, y, endX, endY, stroke: 'ink', strokeWidth: 2, strokeStyle: 'solid' }) as const;
+    const canvasOf = (views: readonly ProjectView[], id: string): ProjectCanvasView => views.find((view) => view.id === id) as ProjectCanvasView;
+    const idsOf = (items: readonly { id: string }[]): string[] => items.map((item) => item.id);
+
+    test('nodes, texts and lines keep their ids, their fields and how they stand to each other', () => {
+        const source: ProjectCanvasView = {
+            ...canvas('a', [
+                placed(node('n1'), 0, 0, { resume: 'session-1' } as Partial<Node>),
+                placed(node('n2', 'chat'), 200, 40),
+                placed(node('stays'), 900, 900)
+            ]),
+            texts: [{ id: 't1', x: 10, y: 300, text: 'hi', size: 16 }],
+            lines: [line('l1', 0, 400, 200, 400)]
+        };
+        const result = withItemsOnView([source, canvas('b')], 'a', ['n1', 'n2', 't1', 'l1'], { viewId: 'b' })!;
+        const target = canvasOf(result.views, 'b');
+
+        expect(result.offset).toEqual({ x: 0, y: 0 });
+        expect(target.nodes).toEqual([source.nodes[0], source.nodes[1]]);
+        expect(target.texts).toEqual(source.texts);
+        expect(target.lines).toEqual(source.lines);
+        expect(idsOf(canvasOf(result.views, 'a').nodes)).toEqual(['stays']);
+        expect(canvasOf(result.views, 'a').texts).toEqual([]);
+        expect(canvasOf(result.views, 'a').lines).toEqual([]);
+        expect(result).toMatchObject({ sourceViewId: 'a', targetViewId: 'b', created: false, nodeIds: ['n1', 'n2'], textIds: ['t1'], lineIds: ['l1'] });
+        expect(duplicateIdIn(result.views)).toBeNull();
+    });
+
+    test('an edge inside the set goes along whole, one across the border is dropped and reported by its kind', () => {
+        const source: ProjectCanvasView = {
+            ...canvas('a', [node('n1'), node('n2'), node('n3')]),
+            edges: [
+                {
+                    id: 'inside',
+                    from: 'n1',
+                    to: 'n2',
+                    role: 'target',
+                    fromSide: 'right',
+                    toSide: 'left',
+                    label: 'drives',
+                    futureEnd: 'kept'
+                } as ProjectCanvasView['edges'][number],
+                { id: 'context', from: 'n2', to: 'n3' },
+                { id: 'origin', from: 'n3', to: 'n1', role: 'origin' },
+                { id: 'newer', from: 'n1', to: 'n3', role: 'hologram' },
+                { id: 'behind', from: 'n3', to: 'n3' }
+            ]
+        };
+        const result = withItemsOnView([source, canvas('b')], 'a', ['n1', 'n2'], { viewId: 'b' })!;
+
+        expect(canvasOf(result.views, 'b').edges).toEqual([source.edges[0]!]);
+        expect(idsOf(canvasOf(result.views, 'a').edges)).toEqual(['behind']);
+        expect(result.edgeIds).toEqual(['inside']);
+        expect(idsOf(result.droppedEdges)).toEqual(['context', 'origin', 'newer']);
+        expect(edgeKindCounts(result.droppedEdges)).toEqual({ context: 1, target: 0, origin: 1, other: 1 });
+    });
+
+    test('a later chat of a design counts as its design, for what is named and for the ends of an edge', () => {
+        const board = { ...node('board', 'design'), path: 'pricing', chats: [{ id: 'board-2', name: 'Dense', node: {} }] } as Node;
+        const source: ProjectCanvasView = {
+            ...canvas('a', [board, node('n1'), node('n2')]),
+            edges: [
+                { id: 'along', from: 'board-2', to: 'n1' },
+                { id: 'dropped', from: 'n2', to: 'board-2' }
+            ]
+        };
+        const result = withItemsOnView([source, canvas('b')], 'a', ['board-2', 'n1'], { viewId: 'b' })!;
+
+        expect(canvasOf(result.views, 'b').nodes).toEqual([board, source.nodes[1]]);
+        expect(idsOf(canvasOf(result.views, 'b').edges)).toEqual(['along']);
+        expect(idsOf(result.droppedEdges)).toEqual(['dropped']);
+        expect(duplicateIdIn(result.views)).toBeNull();
+    });
+
+    test('a group takes all it holds, nested, collapsed and read off positions alike, and spells out its members on the target', () => {
+        const inner = placed(node('inner', 'group'), 100, 100, { w: 400, h: 300 });
+        const folded = placed(node('folded', 'group'), 2000, 0, { w: 400, h: 40, collapsed: true, expandedHeight: 300, memberIds: ['far'] });
+        const outer = placed(node('outer', 'group'), 0, 0, { w: 1000, h: 800, memberIds: ['inner', 'folded', 'l1'] });
+        const source: ProjectCanvasView = {
+            ...canvas('a', [outer, inner, folded, placed(node('deep'), 200, 200), placed(node('far'), 2100, 100), placed(node('away'), 5000, 5000)]),
+            texts: [{ id: 'label', x: 300, y: 250, text: 'in inner', size: 16 }],
+            lines: [line('l1', 3000, 0, 3100, 0)]
+        };
+        const result = withItemsOnView([source, canvas('b')], 'a', ['outer'], { viewId: 'b' })!;
+        const target = canvasOf(result.views, 'b');
+
+        expect(result.nodeIds).toEqual(['outer', 'inner', 'folded', 'deep', 'far']);
+        expect(result.textIds).toEqual(['label']);
+        expect(result.lineIds).toEqual(['l1']);
+        expect(target.nodes.find((each) => each.id === 'inner')).toMatchObject({ memberIds: ['deep', 'label'] });
+        expect(target.nodes.find((each) => each.id === 'outer')).toMatchObject({ memberIds: ['inner', 'folded', 'l1'] });
+        expect(target.nodes.find((each) => each.id === 'folded')).toMatchObject({ collapsed: true, memberIds: ['far'] });
+        expect(idsOf(canvasOf(result.views, 'a').nodes)).toEqual(['away']);
+    });
+
+    test('a group that goes along never catches what already stands on the target', () => {
+        const frame = placed(node('frame', 'group'), 0, 0, { w: 600, h: 600 });
+        const source = canvas('a', [frame, placed(node('member'), 100, 100)]);
+        const there = canvas('b', [placed(node('resident'), 200, 200)]);
+        // Laid straight over the resident on purpose: the frame holds only what it brought.
+        const result = withItemsOnView([source, there], 'a', ['frame'], { viewId: 'b' }, { x: 0, y: 0 })!;
+
+        expect(canvasOf(result.views, 'b').nodes.find((each) => each.id === 'frame')).toMatchObject({ memberIds: ['member'] });
+    });
+
+    test('a member named on its own leaves its group, and the group stays even with nothing left in it', () => {
+        const listed = placed(node('listed', 'group'), 0, 0, { w: 400, h: 400, memberIds: ['n1'] });
+        const geometric = placed(node('geometric', 'group'), 1000, 0, { w: 400, h: 400 });
+        const source = canvas('a', [listed, geometric, placed(node('n1'), 100, 100), placed(node('n2'), 1100, 100), placed(node('n3'), 1200, 200)]);
+        const result = withItemsOnView([source, canvas('b')], 'a', ['n1', 'n2'], { viewId: 'b' })!;
+        const left = canvasOf(result.views, 'a');
+
+        expect(left.nodes.find((each) => each.id === 'listed')).toMatchObject({ memberIds: [], membersListed: true });
+        // A group that reads members off positions is left as it was, and holds only what stayed.
+        expect(left.nodes.find((each) => each.id === 'geometric')).toEqual(geometric);
+        expect(result.nodeIds).toEqual(['n1', 'n2']);
+    });
+
+    test('a group the move does not touch is the same object afterwards', () => {
+        const other = placed(node('other', 'group'), 5000, 0, { w: 400, h: 400, memberIds: ['n3'] });
+        const source = canvas('a', [other, node('n1'), placed(node('n3'), 5100, 100)]);
+        const result = withItemsOnView([source, canvas('b')], 'a', ['n1'], { viewId: 'b' })!;
+        expect(canvasOf(result.views, 'a').nodes[0]).toBe(other);
+    });
+
+    test('what moves keeps its stacking order and goes on top of the target', () => {
+        const source = canvas('a', [node('n3'), node('n1'), node('n2')]);
+        const result = withItemsOnView([source, canvas('b', [placed(node('old'), 0, 0)])], 'a', ['n2', 'n3'], { viewId: 'b' })!;
+        expect(idsOf(canvasOf(result.views, 'b').nodes)).toEqual(['old', 'n3', 'n2']);
+    });
+
+    test('on a canvas with content the set lands to the right of all of it, one translation, frames and both ends of lines included', () => {
+        const there: ProjectCanvasView = {
+            ...canvas('b', [placed(node('old'), 0, 0), placed(node('frame', 'group'), -400, 200, { w: 1000, h: 40, collapsed: true, expandedHeight: 600 })]),
+            lines: [line('far', 0, -96, 1600, 40)]
+        };
+        const source: ProjectCanvasView = {
+            ...canvas('a', [placed(node('n1'), 3000, 3000), placed(node('n2'), 3200, 3100)]),
+            lines: [line('l1', 2900, 3050, 3000, 3050)]
+        };
+        const result = withItemsOnView([source, there], 'a', ['n1', 'n2', 'l1'], { viewId: 'b' })!;
+        const target = canvasOf(result.views, 'b');
+
+        // The far end of the line on the target sets its right edge, its other end its top; 1600 + 40 - 2900 is no whole grid step, so it rounds out.
+        expect(result.offset).toEqual({ x: -1256, y: -96 - 3000 });
+        expect(target.nodes.find((each) => each.id === 'n1')).toMatchObject({ x: 3000 + result.offset.x, y: 3000 + result.offset.y });
+        expect(target.nodes.find((each) => each.id === 'n2')).toMatchObject({ x: 3200 + result.offset.x, y: 3100 + result.offset.y });
+        expect(target.lines!.find((each) => each.id === 'l1')).toMatchObject({ x: 1644, endX: 1744, y: 3050 + result.offset.y, endY: 3050 + result.offset.y });
+        const landed = contentRect({ nodes: target.nodes.filter((each) => result.nodeIds.includes(each.id)), texts: [], lines: [] })!;
+        const before = contentRect(there)!;
+        expect(landed.x).toBeGreaterThanOrEqual(before.x + before.w + 40);
+    });
+
+    test('a collapsed frame counts at the size it opens to, and a step off the grid is rounded out to a whole one', () => {
+        const there = canvas('b', [placed(node('frame', 'group'), 0, 0, { w: 333, h: 40, collapsed: true, expandedHeight: 900 })]);
+        const moving = { nodes: [placed(node('n1'), 7, 2)], texts: [], lines: [] };
+        expect(contentRect(there)).toEqual({ x: 0, y: 0, w: 333, h: 900 });
+        expect(offsetBesideContent(there, moving)).toEqual({ x: 368, y: 0 });
+        expect(offsetBesideContent(canvas('empty'), moving)).toEqual({ x: 0, y: 0 });
+    });
+
+    test('a new canvas is made in the same change, under the source, and the set keeps its places there', () => {
+        const source = canvas('a', [placed(node('n1'), 300, 300)]);
+        const result = withItemsOnView([source, canvas('z')], 'a', ['n1'], { newCanvas: { id: 'fresh', name: 'Split off' } })!;
+
+        expect(result.views.map((view) => view.id)).toEqual(['a', 'fresh', 'z']);
+        expect(result.created).toBe(true);
+        expect(result.targetViewId).toBe('fresh');
+        expect(canvasOf(result.views, 'fresh')).toEqual({ ...canvas('fresh', [placed(node('n1'), 300, 300)]), name: 'Split off' });
+    });
+
+    test('named layouts are left as they are on both canvases', () => {
+        const frame = { x: 0, y: 0, w: 100, h: 80 };
+        const source: ProjectCanvasView = { ...canvas('a', [node('n1')]), layouts: [{ name: 'Wide', nodes: { n1: frame }, texts: {} }] };
+        const result = withItemsOnView([source, canvas('b')], 'a', ['n1'], { viewId: 'b' })!;
+        expect(canvasOf(result.views, 'a').layouts).toEqual(source.layouts);
+        expect(canvasOf(result.views, 'b').layouts).toEqual([]);
+    });
+
+    test('a node mirroring a view keeps the view it names', () => {
+        const mirror = { ...node('sketch', 'drawing'), source: 'd1' } as Node;
+        const result = withItemsOnView([canvas('a', [mirror]), canvas('b'), { kind: 'drawing', id: 'd1', name: 'Sketch' }], 'a', ['sketch'], { viewId: 'b' })!;
+        expect(canvasOf(result.views, 'b').nodes[0]).toEqual(mirror);
+    });
+
+    test('nothing moves to the same canvas, to what is no canvas, to a hidden canvas, with an id the source lacks, or onto a taken id', () => {
+        const views: ProjectView[] = [
+            canvas('a', [node('n1')]),
+            canvas('b'),
+            { ...canvas('hidden'), hidden: true },
+            { kind: 'drawing', id: 'd', name: 'Sketch' }
+        ];
+        expect(withItemsOnView(views, 'a', ['n1'], { viewId: 'a' })).toBeNull();
+        expect(withItemsOnView(views, 'a', ['n1'], { viewId: 'd' })).toBeNull();
+        expect(withItemsOnView(views, 'a', ['n1'], { viewId: 'hidden' })).toBeNull();
+        expect(withItemsOnView(views, 'a', ['n1'], { viewId: 'gone' })).toBeNull();
+        expect(withItemsOnView(views, 'a', ['n1', 'ghost'], { viewId: 'b' })).toBeNull();
+        expect(withItemsOnView(views, 'a', [], { viewId: 'b' })).toBeNull();
+        expect(withItemsOnView(views, 'd', ['n1'], { viewId: 'b' })).toBeNull();
+        expect(withItemsOnView(views, 'hidden', ['n1'], { viewId: 'b' })).toBeNull();
+        expect(withItemsOnView(views, 'a', ['n1'], { newCanvas: { id: 'b', name: 'Taken' } })).toBeNull();
+        expect(withItemsOnView(views, 'a', ['n1'], { newCanvas: { id: 'n1', name: 'Taken' } })).toBeNull();
+    });
+
+    test('both canvases read back the same after the file is written and read again', () => {
+        const group = placed(node('g', 'group'), 0, 0, { w: 600, h: 600 });
+        const source: ProjectCanvasView = {
+            ...canvas('a', [group, placed(node('n1'), 100, 100), placed(node('n2', 'chat'), 300, 300), placed(node('stays'), 2000, 0)]),
+            texts: [{ id: 't1', x: 200, y: 450, text: 'hi', size: 16 }],
+            edges: [
+                { id: 'e1', from: 'n1', to: 'n2' },
+                { id: 'e2', from: 'n2', to: 'stays' }
+            ],
+            lines: [line('l1', 100, 500, 300, 500)]
+        };
+        const result = withItemsOnView([source, canvas('b', [placed(node('old'), 0, 0)])], 'a', ['g'], { viewId: 'b' })!;
+        const reread = ProjectDocumentSchema.shape.views.parse(JSON.parse(JSON.stringify(result.views)));
+
+        expect(reread).toEqual(result.views);
+        expect(duplicateIdIn(reread)).toBeNull();
+    });
+
+    test('hundreds of nodes in nested groups with many edges move in one pass', () => {
+        const nodes: Node[] = [];
+        const edges: ProjectCanvasView['edges'] = [];
+        for (let group = 0; group < 40; group++) {
+            const members = Array.from({ length: 12 }, (_, i) => `n${group}-${i}`);
+            const inner = `inner${group}`;
+            nodes.push(placed(node(`g${group}`, 'group'), group * 2000, 0, { w: 1800, h: 1800, memberIds: [inner, ...members.slice(6)] }));
+            nodes.push(placed(node(inner, 'group'), group * 2000 + 40, 40, { w: 900, h: 900, memberIds: members.slice(0, 6) }));
+            members.forEach((id, i) => nodes.push(placed(node(id), group * 2000 + 100 + i * 120, 100)));
+            members.forEach((id, i) => edges.push({ id: `e-${id}`, from: id, to: `n${(group + 1) % 40}-${i}` }));
+        }
+        const source: ProjectCanvasView = { ...canvas('a', nodes), edges };
+        const named = Array.from({ length: 20 }, (_, group) => `g${group}`);
+        const result = withItemsOnView([source, canvas('b', [placed(node('old'), 0, 0)])], 'a', named, { viewId: 'b' })!;
+
+        expect(result.nodeIds).toHaveLength(20 * 14);
+        expect(result.droppedEdges).toHaveLength(24);
+        expect(canvasOf(result.views, 'a').nodes).toHaveLength(20 * 14);
+        expect(duplicateIdIn(result.views)).toBeNull();
+    });
+});
+
+describe('moving one node to another canvas', () => {
+    test('a group takes what it holds and lands where it is asked to', () => {
+        const group = { ...node('g', 'group'), x: 100, y: 100, w: 400, h: 400, memberIds: ['n1'] };
+        const member = { ...node('n1'), x: 200, y: 200 };
+        const result = withNodeOnView([canvas('a', [group, member]), canvas('b')], 'g', 'b', { x: 0, y: 0 })!;
+        expect(result.node).toMatchObject({ id: 'g', x: 0, y: 0, memberIds: ['n1'] });
+        expect((result.views[1] as ProjectCanvasView).nodes.find((each) => each.id === 'n1')).toMatchObject({ x: 100, y: 100 });
+    });
+
+    test('without a place it keeps its own', () => {
+        const result = withNodeOnView([canvas('a', [{ ...node('n1'), x: 64, y: 32 }]), canvas('b')], 'n1', 'b')!;
+        expect(result.node).toMatchObject({ x: 64, y: 32 });
     });
 });
 

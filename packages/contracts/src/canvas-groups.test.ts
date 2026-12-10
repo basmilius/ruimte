@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { emptyCanvasGroupIds, groupsGrownAround, joinGroup, joinGroupUnder } from './canvas-groups.ts';
+import { canvasGroupItems, emptyCanvasGroupIds, groupsGrownAround, joinGroup, joinGroupUnder, withHeldIds } from './canvas-groups.ts';
 import { GROUP_HEADER, GROUP_PADDING } from './node-defaults.ts';
 import type { ProjectCanvasView, ProjectNode } from './project.ts';
 
@@ -37,6 +37,33 @@ describe('empty canvas groups', () => {
 
         expect(emptyCanvasGroupIds(view, new Set())).toEqual([]);
         expect(emptyCanvasGroupIds(view, new Set(['member']))).toEqual(['frame']);
+    });
+});
+
+describe('what goes along with a group', () => {
+    const line = { id: 'line', x: 300, y: 300, endX: 500, endY: 300, stroke: 'ink', strokeWidth: 2, strokeStyle: 'solid' } as const;
+
+    test('a line counts by its midpoint, as it does for a frame that reads its members off positions', () => {
+        expect(canvasGroupItems(canvas([frame], { lines: [line] }))).toEqual([frame, { id: 'line', x: 400, y: 300 }]);
+    });
+
+    test('a named group brings its nested and collapsed groups and all they hold, texts and lines included', () => {
+        const inner: ProjectNode = { ...frame, id: 'inner', x: 100, y: 100, w: 600, h: 600 };
+        const folded: ProjectNode = { ...frame, id: 'folded', x: 3000, y: 0, w: 400, h: 40, collapsed: true, expandedHeight: 400, memberIds: ['far'] };
+        const outer: ProjectNode = { ...frame, id: 'outer', w: 5000, h: 5000, memberIds: ['inner', 'folded'] };
+        const view = canvas([outer, inner, folded, member, { ...member, id: 'far', x: 9000 }, { ...member, id: 'loose', x: 20000 }], {
+            texts: [{ id: 'text', x: 200, y: 200, text: 'Held', size: 16 }],
+            lines: [line]
+        });
+
+        expect([...withHeldIds(view, ['outer'])].sort()).toEqual(['far', 'folded', 'inner', 'line', 'member', 'outer', 'text']);
+        expect([...withHeldIds(view, ['member', 'loose'])]).toEqual(['member', 'loose']);
+    });
+
+    test('a cycle a hand-edited file holds ends at the first repeat', () => {
+        const first: ProjectNode = { ...frame, id: 'first', memberIds: ['second'] };
+        const second: ProjectNode = { ...frame, id: 'second', memberIds: ['first', 'member'] };
+        expect([...withHeldIds(canvas([first, second, member]), ['first'])].sort()).toEqual(['first', 'member', 'second']);
     });
 });
 

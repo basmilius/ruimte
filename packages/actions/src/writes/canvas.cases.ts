@@ -178,6 +178,27 @@ export const cases: WriteCases = {
         refused: { 'no target': { viewId: 'board', nodeId: 'chat-1' }, 'an empty target': { viewId: 'board', nodeId: 'chat-1', targetViewId: '' } },
         confirms: true
     },
+    'canvas.moveToView': {
+        actors: ['person'],
+        input: { viewId: 'board', ids: ['chat-1', 'note-1', 'text-1'], targetViewId: 'archive', newViewName: null },
+        refused: {
+            'nothing to move': { viewId: 'board', ids: [], targetViewId: 'archive', newViewName: null },
+            'an empty id': { viewId: 'board', ids: ['chat-1', ''], targetViewId: 'archive', newViewName: null },
+            'more items than one call moves': {
+                viewId: 'board',
+                ids: Array.from({ length: MAX_PER_CALL + 1 }, (_, i) => `note-${i}`),
+                targetViewId: 'archive',
+                newViewName: null
+            },
+            'both a canvas and a new one': { viewId: 'board', ids: ['chat-1'], targetViewId: 'archive', newViewName: 'Split off' },
+            'neither a canvas nor a new one': { viewId: 'board', ids: ['chat-1'], targetViewId: null, newViewName: null },
+            'no target fields at all': { viewId: 'board', ids: ['chat-1'] },
+            'an empty target': { viewId: 'board', ids: ['chat-1'], targetViewId: '', newViewName: null },
+            'a blank new name': { viewId: 'board', ids: ['chat-1'], targetViewId: null, newViewName: ' ' },
+            'a new name past the title limit': { viewId: 'board', ids: ['chat-1'], targetViewId: null, newViewName: 'x'.repeat(MAX_TITLE_LENGTH + 1) }
+        },
+        confirms: true
+    },
     'canvas.setLocks': {
         actors: ['person', 'voice'],
         input: { viewId: 'board', locked: true, gestures: ['pan', 'zoom'] },
