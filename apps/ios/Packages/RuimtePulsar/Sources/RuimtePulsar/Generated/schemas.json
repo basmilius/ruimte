@@ -10493,6 +10493,10 @@
       },
       "binary": {
         "type": "boolean"
+      },
+      "acceptEncoding": {
+        "type": "string",
+        "const": "deflate-raw"
       }
     },
     "required": [
