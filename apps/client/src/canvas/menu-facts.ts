@@ -1,4 +1,4 @@
-import { moveTargetsOf, pickOf } from '@/canvas/move-to';
+import { moveTargetsOf, pickOf } from '@/canvas/move-pick';
 import type { MenuFacts, MenuHost } from '@/commands/menu-context';
 import type { SplitDirection } from '@/layout/split';
 import { canOpenAsView } from '@/project/views';

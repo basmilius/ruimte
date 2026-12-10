@@ -1,50 +1,17 @@
 import { messageOf, UNDO_MS } from '@adecore/ui';
 import { ActionRefusal } from '@ruimte/actions';
-import { designFolderOf, edgeKindCounts, isCanvasView, isDesignNode, withItemsOnView, type ProjectView } from '@ruimte/contracts';
+import { designFolderOf, edgeKindCounts, isDesignNode, withItemsOnView } from '@ruimte/contracts';
 import i18next from 'i18next';
-import type { StoreApi } from 'zustand';
 import { perform } from '@/action-port/perform';
 import { moveSelectionToViewAction, type MoveSelectionOutcome, type MoveSelectionTarget } from '@/action-port/person-actions';
+import type { MovePick, MoveTarget } from '@/canvas/move-pick';
 import { showView } from '@/project/views';
 import { createDialogState } from '@/registry/dialog-state';
-import { canvasSettled, defaultCanvases, type CanvasState } from '@/state/canvas';
+import { canvasSettled, defaultCanvases } from '@/state/canvas';
 import { canStandInCell, useDocument } from '@/state/document';
 import { isCrossMoveRefusal } from '@/state/moved-items';
 import { useToasts } from '@/state/toasts';
 import { keyOf } from '@/surface/shortcut-overrides';
-import { nameOf } from '@/views/active-view';
-
-/* What a person picked to move, read when the menu opened: the canvas it was on and the ids on it. */
-export interface MovePick {
-    store: StoreApi<CanvasState>;
-    ids: string[];
-}
-
-export interface MoveTarget {
-    id: string;
-    name: string;
-}
-
-/*
- * What a move takes: the selection when the item clicked is in it (or nothing was clicked), else the
- * item alone. A connector between nodes is no item of its own; it goes along with both its ends.
- */
-export function moveIdsOf(canvas: Pick<CanvasState, 'selection' | 'nodes' | 'texts' | 'lines'>, clickedId?: string): string[] {
-    const movable = (id: string): boolean => canvas.nodes[id] !== undefined || canvas.texts[id] !== undefined || canvas.lines[id] !== undefined;
-    if (clickedId !== undefined && !canvas.selection.includes(clickedId)) {
-        return movable(clickedId) ? [clickedId] : [];
-    }
-    return canvas.selection.filter(movable);
-}
-
-export function pickOf(store: StoreApi<CanvasState>, clickedId?: string): MovePick {
-    return { store, ids: moveIdsOf(store.getState(), clickedId) };
-}
-
-/* The canvases of the project in the sidebar's order, without the one moved from and without hidden ones. */
-export function moveTargetsOf(views: readonly ProjectView[], sourceViewId: string | null): MoveTarget[] {
-    return views.filter((view) => isCanvasView(view) && view.id !== sourceViewId && view.hidden !== true).map((view) => ({ id: view.id, name: nameOf(view) }));
-}
 
 /* The name a new canvas starts with: the group's when the pick is one group, else a canvas's own. */
 export function newCanvasNameOf(pick: MovePick): string {

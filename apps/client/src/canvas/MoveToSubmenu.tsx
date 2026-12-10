@@ -2,7 +2,8 @@ import { ContextMenu, Icon, ScrollArea } from '@adecore/ui';
 import { ArrowRight, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { askMoveToNewCanvas, moveTargetsOf, moveToCanvas, pickOf } from '@/canvas/move-to';
+import { moveTargetsOf, pickOf } from '@/canvas/move-pick';
+import { askMoveToNewCanvas, moveToCanvas } from '@/canvas/move-to';
 import { useCanvasStore } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 

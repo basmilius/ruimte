@@ -13,7 +13,8 @@ import {
 } from '@/action-port/person-actions';
 import { toWorld } from '@/canvas-model/math';
 import { layoutDialog } from '@/canvas/dialogs';
-import { askMoveToNewCanvas, moveTargetsOf, moveToCanvas, pickOf, stepHistory } from '@/canvas/move-to';
+import { moveTargetsOf, pickOf } from '@/canvas/move-pick';
+import { askMoveToNewCanvas, moveToCanvas, stepHistory } from '@/canvas/move-to';
 import { isNotePreviewLocked, setNotePreviewLocked } from '@/canvas/note-previews';
 import { focusedChatTextSize, resetChatTextSize } from '@/chat/text-size';
 import { defineBehaviors, type Command, type CommandBehavior, type KeyPress } from '@/commands/behavior';
