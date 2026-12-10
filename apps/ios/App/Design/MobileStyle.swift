@@ -41,6 +41,8 @@ enum MobileStyle {
     static let hairline = Color(uiColor: translucent(dark: 0.06, light: 0.08))
     /// The line between two rows of one list.
     static let separator = Color(uiColor: translucent(dark: 0.07, light: 0.08))
+    /// The line between two sections of one list, across its full width and clearer than the line between rows.
+    static let sectionSeparator = Color(uiColor: translucent(dark: 0.14, light: 0.13))
     /// The one quiet ground: a quiet capsule, an icon button, a chip. Translucent, so it reads the same on a surface, a
     /// panel or a card, where the opaque `hover` would vanish on a panel of the same gray.
     static let fill = Color(uiColor: translucent(dark: 0.08, light: 0.05))

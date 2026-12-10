@@ -27,11 +27,19 @@ struct PhoneProjectList: View {
                 Section {
                     if page {
                         if section.id != sections.first?.id || section.title != nil {
-                            PageSection(section.title ?? "")
-                                .pageListRows()
-                                .moveDisabled(true)
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(section.title == nil)
+                            VStack(spacing: 0) {
+                                // Sections part across the full width, clearer than the lines between views.
+                                if section.id != sections.first?.id {
+                                    MobileStyle.sectionSeparator.frame(height: 1).padding(.top, MobileSpacing.small)
+                                }
+                                PageSection(
+                                    title: section.title ?? "", topSpace: section.id == sections.first?.id ? 18 : 14
+                                ) { EmptyView() }
+                            }
+                            .pageListRows()
+                            .moveDisabled(true)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(section.title == nil)
                         }
                     } else if section.id != sections.first?.id || section.title != nil {
                         VStack(alignment: .leading, spacing: 8) {
