@@ -5,7 +5,8 @@ import { folderWatches } from '@/controllers/fs-watch';
 import { dirnameOf } from '@/paths/file-path';
 import { pathAffected } from '@/state/changed-paths';
 import { useEndpointId } from '@/state/current-endpoint';
-import { readFileContent } from '@/transport/file-content';
+import { isConnectionError } from '@/transport-api/transport';
+import { readFile, readFileContent } from '@/transport/file-content';
 import { TransportError } from '@/transport/index';
 import { readLargeText } from '@/transport/large-text';
 import { useTransport } from '@/workspace/context';
@@ -44,14 +45,15 @@ export function useFileRead(path: string): { state: FileRead; retry(): void } {
 
     useEffect(() => {
         let cancelled = false;
+        const released = new AbortController();
         const known = cached.current?.endpointId === endpointId && cached.current.path === path ? cached.current.read : null;
 
         const ask = async (): Promise<FsReadContent> => {
             if (known?.version === undefined) {
-                return readFileContent(transport, path);
+                return readFileContent(transport, path, released.signal);
             }
 
-            const read = await transport.request('fs.read', { path, knownVersion: known.version });
+            const read = await readFile(transport, { path, knownVersion: known.version }, released.signal);
 
             return read.kind === 'unchanged' ? known : read;
         };
@@ -98,15 +100,26 @@ export function useFileRead(path: string): { state: FileRead; retry(): void } {
                 }
             })
             .catch((error: unknown) => {
-                if (!cancelled) {
-                    if (cached.current?.endpointId === endpointId && cached.current.path === path) {
-                        cached.current = null;
-                    }
-                    setState({ status: 'error', message: error instanceof TransportError ? error.message : i18next.t('panels:file.readFailed') });
+                if (cancelled) {
+                    return;
                 }
+
+                const held = cached.current?.endpointId === endpointId && cached.current.path === path;
+
+                // The watch reads again once the link is back, and asks with the version held here.
+                if (held && isConnectionError(error)) {
+                    return;
+                }
+
+                if (held) {
+                    cached.current = null;
+                }
+
+                setState({ status: 'error', message: error instanceof TransportError ? error.message : i18next.t('panels:file.readFailed') });
             });
         return () => {
             cancelled = true;
+            released.abort();
         };
     }, [transport, endpointId, path, attempt]);
 
