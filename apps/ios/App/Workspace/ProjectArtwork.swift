@@ -46,13 +46,20 @@ struct ViewArtwork<Fallback: View>: View {
     var body: some View {
         MachineArtwork(
             session: session,
-            request: ProjectArtworkRequest(
-                machineID: session.machine.id, publicKey: session.machine.publicKey, projectID: projectID,
-                viewID: viewID, image: image, dark: colorScheme == .dark),
+            request: served
+                ? ProjectArtworkRequest(
+                    machineID: session.machine.id, publicKey: session.machine.publicKey, projectID: projectID,
+                    viewID: viewID, image: image, dark: colorScheme == .dark) : nil,
             inset: 0, fallback: fallback
         )
         .frame(width: size, height: size)
         .accessibilityHidden(true)
+    }
+
+    /// A machine from before view images serves none, so a shared view that wears one there keeps its mark. Features
+    /// are known only on a link, and a cached image may still show while there is none.
+    private var served: Bool {
+        !session.connected || session.rpc.answers(.projectSetViewImage)
     }
 }
 

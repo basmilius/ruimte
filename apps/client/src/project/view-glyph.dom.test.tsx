@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { ViewImage } from '@ruimte/contracts';
+import { REQUEST_SCHEMAS, type RequestType, type ViewImage } from '@ruimte/contracts';
 import { act } from 'react';
 import { useEndpoints, type Endpoint } from '@/state/endpoints';
 import { useTheme } from '@/state/theme';
 import { viewImageResource } from '@/surface/view-image-resource';
 import { mount, until, type Mounted } from '../../testing/dom';
+import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { ViewGlyph } from './ViewGlyph';
 
 const LIGHT = 'a'.repeat(64);
@@ -25,14 +26,19 @@ const both: ViewImage = { light: { digest: LIGHT, ext: 'png' }, dark: { digest: 
 const previousTheme = useTheme.getState().resolved;
 
 let page: Mounted;
+let machine: FakeMachine;
+let release: () => void;
 
 beforeEach(() => {
     useEndpoints.getState().add(studio);
+    machine = new FakeMachine();
+    release = connectFakeMachine(machine, studio.id);
     page = mount();
 });
 
 afterEach(async () => {
     await page.unmount();
+    release();
     useEndpoints.getState().remove(studio.id);
     useTheme.setState({ resolved: previousTheme });
 });
@@ -85,6 +91,17 @@ describe('the glyph of a view with an image', () => {
         });
 
         await until(() => shownImage() === null);
+        expect(page.host.querySelector('svg.lucide-rocket')).not.toBeNull();
+    });
+
+    test('on a machine from before view images wears the symbol it kept and asks for no bytes', async () => {
+        machine.answersOnly((Object.keys(REQUEST_SCHEMAS) as RequestType[]).filter((type) => type !== 'project.setViewImage'));
+        await page.render(
+            <ViewGlyph id="canvas" kind="canvas" icon={{ kind: 'lucide', value: 'rocket' }} image={image} projectId="atlas" endpointId={studio.id} />
+        );
+
+        expect(page.host.querySelector('img')).toBeNull();
+        expect(page.host.querySelector('[data-view-image-pending]')).toBeNull();
         expect(page.host.querySelector('svg.lucide-rocket')).not.toBeNull();
     });
 

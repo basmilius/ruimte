@@ -302,8 +302,12 @@ describe('the image of a view', () => {
         expect(rowImage('far')!.getAttribute('src')).toContain(`/projects/background/views/far/icon?v=${KEPT.light.digest}`);
     });
 
-    test('a machine from before view images gets no buttons', async () => {
+    test('a machine from before view images gets no buttons and is asked for no image', async () => {
         await open(Object.keys(REQUEST_SCHEMAS).filter((type) => type !== 'project.setViewImage') as RequestType[]);
+        await until(() => sidebarRow('board') !== undefined);
+        expect(rowImage('board')).toBeNull();
+        expect(page.host.querySelector('[data-view-image-pending]')).toBeNull();
+        expect(sidebarRow('board')!.querySelector('svg.lucide-star')).not.toBeNull();
         await openSettings('sketch');
 
         expect(button('Choose image…', dialog()!)).toBeNull();

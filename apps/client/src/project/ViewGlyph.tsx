@@ -33,6 +33,7 @@ import { Favicon } from '@/surface/Favicon';
 import { projectIconGlyphOf } from '@/surface/project-icons';
 import { viewImageResource } from '@/surface/view-image-resource';
 import { transportFor } from '@/transport';
+import { useMachineAnswers } from '@/transport/features';
 import { useMachineUrl } from '@/transport/machine-url';
 
 const VIEW_KIND_GLYPHS: Record<ProjectViewKind, LucideIcon> = {
@@ -114,7 +115,9 @@ function ViewImageGlyph(props: ViewGlyphProps & { image: ViewImage }) {
     const currentProjectId = useProject((s) => s.current?.projectId ?? null);
     const endpointId = props.endpointId ?? workspaceEndpointId;
     const projectId = props.projectId ?? currentProjectId;
-    const resource = projectId === null ? null : viewImageResource(image, { projectId, viewId: id }, theme);
+    // A machine from before view images serves none, so a shared view that wears one there keeps its mark.
+    const served = useMachineAnswers(endpointId, 'project.setViewImage');
+    const resource = projectId === null || !served ? null : viewImageResource(image, { projectId, viewId: id }, theme);
     const shown = useMachineUrl(resource, endpointId);
     const key = resource === null ? null : JSON.stringify([endpointId, resource.projectId, resource.viewId, resource.theme, resource.version]);
     const [broken, setBroken] = useState<string | null>(null);
