@@ -70,6 +70,7 @@ struct PhoneProjectList: View {
             }
         }
         .modifier(ProjectListSurface(page: page))
+        .environment(\.viewArtworkSource, workspace.artworkSource)
         .contentMargins(.top, header == nil ? 0 : nil, for: .scrollContent)
         .contentMargins(.bottom, 24, for: .scrollContent)
         .accessibilityIdentifier("workspace.views")
@@ -257,24 +258,41 @@ private struct ProjectListCell: View {
     }
 }
 
-/// What a row of a project's list wears at its left edge, in the desktop's `ViewGlyph` order: the icon a person
-/// picked, a file's own mark, an agent the mark of its CLI in the muted color of the other views, then the glyph of
-/// its kind.
+/// What a row of a project's list wears at its left edge, in the desktop's `ViewGlyph` order: the image or the icon a
+/// person picked, a file's own mark, an agent the mark of its CLI in the muted color of the other views, then the glyph
+/// of its kind.
 struct ProjectRowIcon: View {
     let item: ProjectItem
     /// The CLI the machine says the chat runs, for a view that stores none.
     var provider: String?
     var size: CGFloat = 15
+    @Environment(\.viewArtworkSource) private var source
 
     var body: some View {
-        let agent = item.provider ?? provider
-        if item.icon == nil, item.kind == "file", let path = item.path {
-            FileIcon(path: path, size: size)
-        } else if item.icon == nil, let agent, item.kind == "chat" || item.kind == "terminal" {
-            ProviderMark(provider: agent, size: size, tint: MobileStyle.muted)
-        } else {
-            WorkspaceViewIcon(item: item, size: size).foregroundStyle(MobileStyle.muted)
+        // While the image loads, and when it cannot, the row wears what it would wear without one.
+        ViewMark(artwork: item.artwork(in: source?.place), size: size) { ownMark }
+    }
+
+    @ViewBuilder private var ownMark: some View {
+        switch Self.ownMark(item, provider: provider) {
+        case .file(let path): FileIcon(path: path, size: size)
+        case .provider(let agent): ProviderMark(provider: agent, size: size, tint: MobileStyle.muted)
+        case .symbol(let name): LucideIcon(name: name, size: size).foregroundStyle(MobileStyle.muted)
         }
+    }
+
+    enum OwnMark: Equatable {
+        case file(String)
+        case provider(String)
+        case symbol(String)
+    }
+
+    /// The chain under the image: the symbol a person picked, a file's own mark, an agent's CLI, the glyph of its kind.
+    static func ownMark(_ item: ProjectItem, provider: String?) -> OwnMark {
+        let agent = item.provider ?? provider
+        if item.icon == nil, item.kind == "file", let path = item.path { return .file(path) }
+        if item.icon == nil, let agent, item.kind == "chat" || item.kind == "terminal" { return .provider(agent) }
+        return .symbol(WorkspaceViewIcon.name(kind: item.kind, chosen: item.icon))
     }
 }
 

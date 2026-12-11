@@ -36,10 +36,12 @@ final class MobileWorkspace {
                 guard let self, event.projectId == projectID else { return }
                 notice = event
             },
-            .apply(.sessionListChanged, raw: { [weak self] _ in
-                guard let self, !heldCommands.isEmpty else { return }
-                Task { await self.refreshHeldCommands() }
-            }),
+            .apply(
+                .sessionListChanged,
+                raw: { [weak self] _ in
+                    guard let self, !heldCommands.isEmpty else { return }
+                    Task { await self.refreshHeldCommands() }
+                }),
         ],
         read: { [weak self] in await self?.open() })
     private var revision = 0
@@ -287,6 +289,45 @@ final class MobileWorkspace {
             guard let self, !stopped else { return }
             _ = try? await client.request(
                 .projectSaveLocal, payload: .object(["projectId": .string(projectID), "local": local]))
+        }
+    }
+
+    /// Where the rows of this project read a view's image from.
+    var artworkSource: ViewArtworkSource { ViewArtworkSource(session: session, projectID: projectID) }
+
+    /// Whether the machine takes an image for a view; one from before view images keeps only the symbol.
+    var takesViewImages: Bool { (client as? MachineFeatures)?.answers(.projectSetViewImage) == true }
+
+    /// Gives a view an image (`{ mime, base64 }`) or takes it away (`.null`), against the rev this copy last saved.
+    /// The machine writes the document itself, so what this copy still holds goes out first, and the change comes
+    /// back as the next revision. False when it did not go through, with the reason in `problem`.
+    @discardableResult func setViewImage(_ id: String, image: JSONValue) async -> Bool {
+        if pendingSave { await save() }
+        guard !saving, !pendingSave, conflict == nil else {
+            problem = String(localized: "Your last change is not saved yet. Try again in a moment.")
+            return false
+        }
+        var rev = RevSave()
+        let outcome = await rev.send(
+            { [self] in
+                let result = try await client.request(
+                    .projectSetViewImage,
+                    payload: .object([
+                        "projectId": .string(projectID), "viewId": .string(id), "rev": .number(Double(revision)),
+                        "variant": .string("light"), "image": image,
+                    ]))
+                return Int(result.number("rev"))
+            },
+            reload: { [self] in await mergeNewerRevision() })
+        switch outcome {
+        case .saved(let written):
+            problem = nil
+            // The machine announces the new revision to every holder; this copy reads it now rather than wait for it.
+            if written > revision { _ = await mergeNewerRevision() }
+            return true
+        case .conflict(let error), .failed(let error):
+            problem = error.localizedDescription
+            return false
         }
     }
 

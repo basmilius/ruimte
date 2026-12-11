@@ -24,7 +24,7 @@ import { resolveTarget } from '@/actions/resolve-target';
 import { checkClientRevision } from '@/actions/revision';
 import { sessionActions, sessionTitle, type SessionMachine } from '@/actions/session-actions';
 import { terminalPrepareActions } from '@/actions/terminal-prepare-actions';
-import { viewActions } from '@/actions/view-actions';
+import { viewActions, type ViewImages } from '@/actions/view-actions';
 import { designFoldersOnDisk } from '@/design/design-read';
 import { liveViewDeletion, type ViewDeletionMachine } from '@/project/view-deletion';
 import { currentEndpointId } from '@/state/current-endpoint';
@@ -49,6 +49,7 @@ interface ClientActionMachine {
     viewDeletion: ViewDeletionMachine;
     /* The project file, for a change saved whole or not at all. */
     saving: WholeSaving;
+    viewImages: ViewImages;
     developer: Partial<DeveloperMachine>;
     sessions: Partial<SessionMachine>;
     content: Partial<ContentMachine>;
@@ -71,6 +72,7 @@ const LIVE_MACHINE: ClientActionMachine = {
     designFolders: () => designFoldersOnDisk(currentEndpointId(), shownFolderOf(useProject.getState().current)),
     viewDeletion: liveViewDeletion,
     saving: projectClient,
+    viewImages: projectClient,
     developer: {},
     sessions: {},
     content: {},
@@ -94,6 +96,7 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
         designFolders,
         viewDeletion,
         saving,
+        viewImages,
         developer,
         sessions,
         content,
@@ -123,7 +126,7 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
         ...machineActions(machineReach),
         ...launchActions(launches),
         ...canvasActions(document, { providers, viewDeletion, saving }),
-        ...viewActions(document, { providers, viewDeletion, copyViewContent, designFolders }),
+        ...viewActions(document, { providers, viewDeletion, copyViewContent, designFolders, viewImages }),
         ...layoutActions(document),
         'target.resolve': (input) => ({ output: resolveTarget(document, input) }),
         'terminal.clear': ({ terminalId }, { confirmed }) => {

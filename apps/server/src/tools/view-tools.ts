@@ -5,6 +5,7 @@ import { DIAGRAM_LIMITS, DRAWING_COLORS, DiagramEdgeSchema, DiagramGroupSchema, 
 import { z } from 'zod';
 import { field, titleField } from '../canvas/host.ts';
 import { VIEW_KINDS } from '../canvas/views.ts';
+import { ICON_MAX_BYTES } from '../projects/project-identity.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
 import { oneWrite } from './batch.ts';
 import { fieldLines, typeOf } from './schema-lines.ts';
@@ -39,7 +40,7 @@ const viewList = defineActionTool('view', {
                     field(view.name),
                     view.deletable ? 'yes' : 'no',
                     view.why,
-                    view.icon === null ? '-' : field(view.icon),
+                    view.image ? 'image' : view.icon === null ? '-' : field(view.icon),
                     view.flag ?? '-'
                 ].join('\t')
             ),
@@ -132,6 +133,45 @@ const viewEdit = defineTool('view', {
 
             return lines;
         });
+    }
+});
+
+const NEEDS_IMAGE = `view_image needs image, the path of an image file of your own, or ${NO_ICON} to take the image away`;
+
+/*
+ * A tool of its own rather than a field of `view_edit`, since it reads a file on this machine by its path and
+ * `view_edit` is in a tier a client elsewhere reaches (`mcp/external-tiers.ts`), which names no path here.
+ */
+const viewImage = defineActionTool('view', {
+    name: 'view_image',
+    action: 'view.setImage',
+    description: 'Gives a view an image file as its logo, or takes it away.',
+    input: z.object({
+        view_id: viewIdInput('view_image'),
+        image: z.string({ error: NEEDS_IMAGE }).min(1, NEEDS_IMAGE).describe(`A path, or ${NO_ICON}`)
+    }),
+    async run(input, call) {
+        let image: { mime: string; base64: string } | null = null;
+
+        if (input.image !== NO_ICON) {
+            const buffer = Buffer.alloc(ICON_MAX_BYTES + 1);
+            const length = await (await call.files()).read(input.image, buffer);
+
+            if (length > ICON_MAX_BYTES) {
+                throw new ToolRefusal('image-too-large', `${input.image} is more than the 256 KB a view image may be`);
+            }
+
+            // The machine reads what the bytes are; the type named here is never what decides.
+            image = { mime: 'application/octet-stream', base64: buffer.subarray(0, length).toString('base64') };
+        }
+
+        const set = await runAction(call, 'view.setImage', { viewId: input.view_id, image });
+
+        return [
+            set.image === null
+                ? `${set.viewId}\t${set.kind}\t${NO_ICON}`
+                : `${set.viewId}\t${set.kind}\timage\t${set.image.light.digest}.${set.image.light.ext}`
+        ];
     }
 });
 
@@ -330,7 +370,7 @@ const DRAWING_GUIDE = [
 
 export const viewToolkit = defineToolkit(
     'view',
-    [viewList, viewNew, viewEdit, viewDelete, viewOpen, viewDiagram, viewDrawing],
+    [viewList, viewNew, viewEdit, viewImage, viewDelete, viewOpen, viewDiagram, viewDrawing],
     [
         { name: 'diagram', lines: DIAGRAM_GUIDE },
         { name: 'drawing', lines: DRAWING_GUIDE }

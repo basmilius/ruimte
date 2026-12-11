@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
     DIAGRAM_SHAPES,
@@ -13,10 +13,13 @@ import {
     PROJECT_ICON_NAMES,
     type ProjectCanvasView
 } from '@ruimte/contracts';
+import { AgentFiles } from '../agent-files/files.ts';
 import { MAX_PROJECT_VIEWS, VIEW_KINDS } from '../canvas/views.ts';
+import { TIER_TOOLS } from '../mcp/external-tiers.ts';
 import { peerCanvasId } from '../projects/peer-links.ts';
 import { rawPrivateViews, setPrivateViews } from '../projects/project-file-test-helpers.ts';
-import { canvasFixture, type CanvasFixture, content, madeId } from './canvas-fixture-test-helpers.ts';
+import { canvasFixture, type CanvasFixture, content, madeId, TOKENS } from './canvas-fixture-test-helpers.ts';
+import { toolAnswer, toolCall } from './tool-test-helpers.ts';
 import { DIAGRAM_EXAMPLE, viewToolkit } from './view-tools.ts';
 
 let fx: CanvasFixture;
@@ -702,5 +705,61 @@ describe('a drawing an agent writes in', () => {
         expect((await fx.invoke('node_update', { node_id: 'note-1', color: 'teal' }, 'chat')).lines[0]).toStartWith('refused\tview-required\t');
         await fx.pointAt('chat-1', ['note-1']);
         expect((await fx.invoke('node_update', { node_id: 'note-1', color: 'teal' }, 'chat')).lines).toEqual(['colored\tnote-1\tnote\tteal']);
+    });
+});
+
+describe('view image', () => {
+    const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('a logo')]);
+
+    /* `view_image` through a call that may hand the tool files of the project folder, as an agent of this machine can. */
+    async function image(input: Record<string, unknown>): Promise<{ refused: boolean; lines: string[] }> {
+        const files = new AgentFiles(fx.folder, [await realpath(fx.folder)]);
+        return toolAnswer('view_image', input, { ...toolCall(TOKENS.term!, fx.host()), files: async () => files });
+    }
+
+    beforeEach(async () => {
+        await writeFile(join(fx.folder, 'logo.png'), PNG);
+    });
+
+    test('gives a view the image at a path, shows it in the list, and takes it away with null', async () => {
+        const set = await image({ view_id: 'board', image: 'logo.png' });
+        expect(set.refused).toBe(false);
+        expect(set.lines[0]).toMatch(/^board\tcanvas\timage\t[0-9a-f]{64}\.png$/);
+        expect(await fx.viewOnDisk('board')).toMatchObject({ iconImage: { light: { ext: 'png' } } });
+        expect((await fx.invoke('view_list', {})).lines.find((line) => line.startsWith('board\t'))).toBe(
+            'board\tcanvas\tBoard\tno\ta person made it\timage\t-'
+        );
+
+        expect((await image({ view_id: 'board', image: 'null' })).lines).toEqual(['board\tcanvas\tnull']);
+        expect(await fx.viewOnDisk('board')).not.toHaveProperty('iconImage');
+    });
+
+    test('a mark set over the image takes the image away, and a mark alone works as before', async () => {
+        await image({ view_id: 'board', image: 'logo.png' });
+        expect((await fx.invoke('view_edit', { view_id: 'board', icon: 'rocket' })).lines).toEqual(['board\tcanvas\tlucide\trocket']);
+        const board = await fx.viewOnDisk('board');
+        expect(board).toMatchObject({ icon: { kind: 'lucide', value: 'rocket' } });
+        expect(board).not.toHaveProperty('iconImage');
+    });
+
+    test('a path outside the folders an agent may hand a tool is refused', async () => {
+        const { refused, lines } = await image({ view_id: 'board', image: '/etc/hosts' });
+        expect(refused).toBe(true);
+        expect(lines[0]).toStartWith('refused\t');
+        expect(await fx.viewOnDisk('board')).not.toHaveProperty('iconImage');
+    });
+
+    test('a file that is no image, a divider and a stale revision change nothing', async () => {
+        await writeFile(join(fx.folder, 'notes.txt'), 'not an image');
+        expect((await image({ view_id: 'board', image: 'notes.txt' })).lines[0]).toStartWith('refused\tbad-icon\t');
+        expect((await image({ view_id: 'sep-1', image: 'logo.png' })).lines[0]).toStartWith('refused\tnot-markable\t');
+        const stale = await image({ view_id: 'board', image: 'logo.png', revision: 0 });
+        expect(stale.refused).toBe(true);
+        expect(stale.lines[0]).toContain('revision');
+        expect(await fx.viewOnDisk('board')).not.toHaveProperty('iconImage');
+    });
+
+    test('the tool is not one a client elsewhere reaches', () => {
+        expect(Object.values(TIER_TOOLS).flat()).not.toContain('view_image');
     });
 });

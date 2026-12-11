@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { ActionRefusal, ActionRegistry, MAX_TITLE_LENGTH, type ActionInput, type ActionOutput } from '@ruimte/actions';
-import type { ProjectCanvasView, ProjectDocument, ProjectSummary } from '@ruimte/contracts';
+import type { ProjectCanvasView, ProjectDocument, ProjectSummary, ProjectView } from '@ruimte/contracts';
 import { ignoreRefusal, performIn, PERSON_ACTION_CALL, VOICE_ACTION_CALL } from '@/action-port/perform';
 import { createNodeAction, selectAllAction, toggleFlagAction } from '@/action-port/person-actions';
 import { visibleRect } from '@/canvas-model/math';
@@ -940,6 +940,69 @@ describe('client actions', () => {
             expect(useDocument.getState().views[1]).toMatchObject({ icon: undefined });
             expect(await clientActions.undo(cleared.undoToken, PERSON_ACTION_CALL)).toMatchObject({ status: 'completed' });
             expect(useDocument.getState().views[1]).toMatchObject({ icon: { kind: 'lucide', value: 'rocket' } });
+        });
+
+        test('a symbol takes an image away, and undo asks the machine for both back in one write', async () => {
+            const image = { light: { digest: 'a'.repeat(64), ext: 'png' } };
+            const sent: unknown[] = [];
+            const marks = createClientActionRegistry(useDocument, {
+                viewImages: {
+                    setViewImage: async (viewId, payload) => {
+                        sent.push({ viewId, payload });
+                        return { rev: 3, image };
+                    }
+                }
+            });
+            useDocument.setState({
+                views: useDocument
+                    .getState()
+                    .views.map((view) =>
+                        view.id === 'release' ? { ...view, icon: { kind: 'lucide', value: 'star' }, iconImage: image } : view
+                    ) as ProjectView[]
+            });
+
+            const marked = await marks.execute('view.setIcon', { viewId: 'release', icon: 'rocket' }, VOICE_ACTION_CALL);
+            expectUndoable(marked);
+            expect(useDocument.getState().views[1]).toMatchObject({ icon: { kind: 'lucide', value: 'rocket' }, iconImage: undefined });
+            expect(await marks.undo(marked.undoToken, VOICE_ACTION_CALL)).toMatchObject({ status: 'completed' });
+            // Never a save of its own: the machine holds the undo to what the view wears and finds the image's file.
+            expect(sent).toEqual([
+                {
+                    viewId: 'release',
+                    payload: { restore: image, icon: { kind: 'lucide', value: 'star' }, expect: { image: null, icon: { kind: 'lucide', value: 'rocket' } } }
+                }
+            ]);
+        });
+
+        test('gives a view an image through the machine, and undo puts back what the machine says it replaced', async () => {
+            const image = { light: { digest: 'c'.repeat(64), ext: 'png' } };
+            const theirs = { light: { digest: 'b'.repeat(64), ext: 'png' } };
+            const sent: unknown[] = [];
+            let previous: { image: typeof theirs | null; icon: null } | undefined;
+            const images = createClientActionRegistry(useDocument, {
+                viewImages: {
+                    setViewImage: async (viewId, payload) => {
+                        sent.push({ viewId, payload });
+                        return { rev: 2, image: payload !== null && 'mime' in payload ? image : null, ...(previous === undefined ? {} : { previous }) };
+                    }
+                }
+            });
+            const upload = { viewId: 'release', image: { mime: 'image/png', base64: 'iVBORw0KGgo=' } };
+
+            // A machine from before `previous` leaves the undo to what this screen showed.
+            const given = await images.execute('view.setImage', upload, PERSON_ACTION_CALL);
+            expectUndoable(given);
+            expect(given.output).toEqual({ viewId: 'release', kind: 'canvas', image });
+            expect(await images.undo(given.undoToken, PERSON_ACTION_CALL)).toMatchObject({ status: 'completed' });
+            expect(sent[1]).toEqual({ viewId: 'release', payload: { restore: null, expect: { image, icon: null } } });
+
+            // Another client's image went in between, which the machine replaced and the undo gives back.
+            previous = { image: theirs, icon: null };
+            const over = await images.execute('view.setImage', upload, PERSON_ACTION_CALL);
+            expectUndoable(over);
+            await images.undo(over.undoToken, PERSON_ACTION_CALL);
+            expect(sent[3]).toEqual({ viewId: 'release', payload: { restore: theirs, expect: { image, icon: null } } });
+            expect(await images.execute('view.setImage', { viewId: 'nowhere', image: null }, PERSON_ACTION_CALL)).toMatchObject({ status: 'failed' });
         });
 
         test('flags a view and a node on the canvas on screen, takes them off with null, and undo puts them back', async () => {

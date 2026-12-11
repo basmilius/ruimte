@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { SYSTEM_WATCH } from '@adecore/agents';
 import { nodeSessionFs } from '@adecore/agents/chat';
 import type { Clock } from '@adecore/agents/coordination';
 import { ProviderAccountsService } from '@adecore/agents/providers';
@@ -10,6 +11,7 @@ import { Checkpoints } from '../git/checkpoints.ts';
 import { Worktrees } from '../git/worktrees.ts';
 import type { OutboxWork } from '../outbox/outbox.ts';
 import { ProjectStore } from '../projects/project-store.ts';
+import { PROJECT_WRITE_IO } from '../projects/project-write.ts';
 import { FakePtyAdapter } from '../pty/fake-pty.ts';
 import type { PtyAdapter } from '../pty/pty.ts';
 import { MemorySkillDisk } from '../skills/skill-disk-test-helpers.ts';
@@ -187,7 +189,7 @@ export function testSeams(choices: TestSeamChoices, overrides: Partial<DaemonSea
             checkpoints: (gitHome: string, machineHome: MachineHome) => new NoCheckpoints(gitHome, machineHome),
             repositoryOf: async () => null
         },
-        projectStore: ({ home: storeHome, links, overlays }) => new ProjectStore(storeHome, links, overlays),
+        projectStore: ({ home: storeHome, links, overlays, now }) => new ProjectStore(storeHome, links, overlays, SYSTEM_WATCH, PROJECT_WRITE_IO, now),
         nameChat: async () => null,
         usage: { probe: async () => ({ unavailable: { reason: 'not-installed', message: null } }) },
         language: { run: () => Promise.reject(new Error('no toolchain in this test')), findProgram: () => [] },

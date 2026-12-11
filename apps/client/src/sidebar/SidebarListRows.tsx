@@ -460,7 +460,17 @@ export function ViewRow({ row, tabbable, onToggle, onDrag }: ViewRowProps) {
         return (
             <ListRow variant="inset" className={clsx(ROW, inset)}>
                 <span className={ICON_SLOT}>
-                    <ViewGlyph id={view.id} kind={view.kind} icon={view.icon} provider={view.provider} path={view.path} className="text-text-muted" />
+                    <ViewGlyph
+                        id={view.id}
+                        kind={view.kind}
+                        icon={view.icon}
+                        image={view.image}
+                        projectId={row.target?.projectId}
+                        endpointId={row.target?.endpointId}
+                        provider={view.provider}
+                        path={view.path}
+                        className="text-text-muted"
+                    />
                 </span>
                 <RenameField
                     value={view.name}
@@ -524,6 +534,9 @@ export function ViewRow({ row, tabbable, onToggle, onDrag }: ViewRowProps) {
                         id={view.id}
                         kind={view.kind}
                         icon={view.icon}
+                        image={view.image}
+                        projectId={row.target?.projectId}
+                        endpointId={row.target?.endpointId}
                         provider={view.provider}
                         path={view.path}
                         className={clsx('col-start-1 row-start-1', row.expandable && 'group-hover:hidden group-focus-visible:hidden')}
@@ -839,6 +852,7 @@ export function BackgroundRow({
     const viewId = view?.id;
     const viewKind = view?.kind;
     const icon = view?.icon ?? null;
+    const image = view?.image ?? null;
     const provider = view?.provider ?? null;
     const path = view?.path ?? null;
     const itemId = item?.id;
@@ -924,10 +938,19 @@ export function BackgroundRow({
                     {expandable ? (
                         <Icon icon={ChevronRight} size={14} className={clsx(expanded && 'rotate-90')} />
                     ) : viewId !== undefined && viewKind !== undefined ? (
-                        viewKind === 'browser' && !icon ? (
+                        viewKind === 'browser' && !icon && !image ? (
                             <Icon icon={Globe} size={14} />
                         ) : (
-                            <ViewGlyph id={viewId} kind={viewKind} icon={icon} provider={provider} path={path} />
+                            <ViewGlyph
+                                id={viewId}
+                                kind={viewKind}
+                                icon={icon}
+                                image={image}
+                                projectId={targetProject}
+                                endpointId={targetEndpoint ?? endpointId}
+                                provider={provider}
+                                path={path}
+                            />
                         )
                     ) : itemKind === 'browser' ? (
                         <Icon icon={Globe} size={14} />

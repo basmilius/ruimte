@@ -91,13 +91,16 @@ extension PageRow where Trailing == EmptyView {
 struct PageGlyph: View {
     let icon: String
     var color: Color = MobileStyle.muted
+    /// A view's image, which shows over `icon` once it reads.
+    var artwork: ViewArtworkReference?
     @ScaledMetric(relativeTo: .callout) private var column = PageMetrics.glyph
 
     var body: some View {
-        LucideIcon(name: icon, size: column * 0.9)
-            .foregroundStyle(color)
-            .frame(width: column)
-            .accessibilityHidden(true)
+        ViewMark(artwork: artwork, size: column * 0.9) {
+            LucideIcon(name: icon, size: column * 0.9).foregroundStyle(color)
+        }
+        .frame(width: column)
+        .accessibilityHidden(true)
     }
 }
 

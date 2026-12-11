@@ -136,7 +136,7 @@ struct InboxSections: View {
 
     private func workingRow(_ entry: ProjectViewEntry) -> some View {
         PageRow(title: entry.title, subtitle: entry.workingLine) {
-            ViewGlyph(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider)
+            ViewGlyph(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider, artwork: entry.artwork)
         } trailing: {
             HStack(spacing: MobileSpacing.small) {
                 if let task = now.task(for: entry.target) { TaskMark(task: task) }
@@ -150,7 +150,7 @@ struct InboxSections: View {
 
     private func finishedRow(_ entry: ProjectViewEntry) -> some View {
         PageRow(title: entry.title, subtitle: entry.place) {
-            ViewGlyph(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider)
+            ViewGlyph(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider, artwork: entry.artwork)
         } trailing: {
             HStack(spacing: MobileSpacing.small) {
                 if let finishedAt = entry.finishedAt {
@@ -170,7 +170,7 @@ struct InboxSections: View {
                         open(entry.target)
                     } label: {
                         PageRow(title: entry.title, subtitle: entry.place) {
-                            ViewGlyph(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider)
+                            ViewGlyph(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider, artwork: entry.artwork)
                         } trailing: {
                             if let until = entry.snoozedUntil {
                                 Text(verbatim: SnoozeChoice.moment(until, from: date))

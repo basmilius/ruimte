@@ -24,6 +24,61 @@ final class ProjectArtworkTests: XCTestCase {
                 ).projectSummary, dark: false))
     }
 
+    func testViewImageRequestNamesTheViewTheThemeAndTheDigestItShows() throws {
+        let light = String(repeating: "a", count: 64)
+        let dark = String(repeating: "b", count: 64)
+        let plain = ViewImage(light: .init(digest: light, ext: "png"))
+        let both = ViewImage(light: .init(digest: light, ext: "png"), dark: .init(digest: dark, ext: "svg"))
+        let shown = try viewRequest(plain)
+        XCTAssertEqual(
+            shown.resource,
+            .object([
+                "kind": .string("viewIcon"), "projectId": .string("project"), "viewId": .string("view"),
+                "theme": .string("light"), "version": .string(light),
+            ]))
+        XCTAssertFalse(shown.whitensBlack)
+        // Without a dark variant the dark theme reads the light bytes and turns a black logo white, as a project's.
+        let fallback = try viewRequest(plain, dark: true)
+        XCTAssertEqual(fallback.resource["theme"], .string("light"))
+        XCTAssertEqual(fallback.resource["version"], .string(light))
+        XCTAssertTrue(fallback.whitensBlack)
+        XCTAssertNotEqual(shown, fallback)
+        let own = try viewRequest(both, dark: true)
+        XCTAssertEqual(own.resource["theme"], .string("dark"))
+        XCTAssertEqual(own.resource["version"], .string(dark))
+        XCTAssertFalse(own.whitensBlack, "A dark variant is drawn for the dark as it is")
+        XCTAssertEqual(try viewRequest(both), shown)
+        XCTAssertNotEqual(shown, try viewRequest(plain, view: "other"))
+        XCTAssertNotEqual(shown, try viewRequest(plain, project: "other"))
+        XCTAssertNotEqual(shown, try viewRequest(plain, machine: "other"))
+        XCTAssertNotEqual(shown, try viewRequest(ViewImage(light: .init(digest: dark, ext: "png"))))
+        XCTAssertNil(
+            ProjectArtworkRequest(
+                machineID: "machine", publicKey: "key", projectID: "project", viewID: "", image: plain, dark: false))
+        XCTAssertTrue(try request(dark: true).whitensBlack)
+    }
+
+    @MainActor func testViewImageLoadsThroughTheSameBoundedLoaderApartFromTheProjectLogo() async throws {
+        let data = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).pngData { context in
+            UIColor.blue.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+        }
+        let client = ScriptedMachine([
+            .bytesRead: { _ in
+                .object([
+                    "mime": .string("image/png"), "size": .number(Double(data.count)), "version": .string("v1"),
+                    "offset": .number(0), "data": .string(data.base64EncodedString()),
+                ])
+            }
+        ])
+        let loader = ProjectArtworkLoader()
+        let view = try viewRequest(ViewImage(light: .init(digest: String(repeating: "c", count: 64), ext: "png")))
+        _ = try await loader.load(view, client: client)
+        XCTAssertNotNil(loader.cached(view))
+        XCTAssertNil(loader.cached(try request()))
+        XCTAssertEqual(client.sent.first?.payload["resource"], view.resource)
+    }
+
     @MainActor func testRasterLoadingUsesBoundedMachineResourceAndCachesImage() async throws {
         let data = UIGraphicsImageRenderer(size: CGSize(width: 512, height: 256)).pngData { context in
             UIColor.red.setFill()
@@ -124,6 +179,15 @@ final class ProjectArtworkTests: XCTestCase {
                         "version": .string(version),
                     ])
                 ).projectSummary, dark: dark))
+    }
+
+    private func viewRequest(
+        _ image: ViewImage, dark: Bool = false, view: String = "view", project: String = "project",
+        machine: String = "machine"
+    ) throws -> ProjectArtworkRequest {
+        try XCTUnwrap(
+            ProjectArtworkRequest(
+                machineID: machine, publicKey: "key", projectID: project, viewID: view, image: image, dark: dark))
     }
 
     private func pixel(_ image: CGImage, x: Int, y: Int) throws -> [UInt8] {

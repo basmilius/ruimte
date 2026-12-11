@@ -509,7 +509,7 @@ const PARTS: readonly HostSource<CanvasFixture>[] = [
             }
         })
     },
-    { name: 'view', host: (fixture) => ({ diagrams: fixture.diagrams, drawings: fixture.drawings }) },
+    { name: 'view', host: (fixture) => ({ diagrams: fixture.diagrams, drawings: fixture.drawings, viewImages: fixture.store }) },
     { name: 'database', host: (fixture) => ({ databases: fixture.databases }) },
     {
         name: 'agent',

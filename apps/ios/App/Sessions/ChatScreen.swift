@@ -395,7 +395,8 @@ struct ChatScreen: View {
                 items: { [weak workspace, weak chat] in
                     guard let workspace else { return [] }
                     return ChatReferables.withReached(
-                        ChatReferables.project(views: workspace.storedViews, chatID: chatID),
+                        ChatReferables.project(
+                            views: workspace.storedViews, chatID: chatID, place: workspace.artworkSource.place),
                         ownID: workspace.projectID, ownName: workspace.summary?.name ?? "",
                         reached: chat?.reachedProjects ?? [])
                 },

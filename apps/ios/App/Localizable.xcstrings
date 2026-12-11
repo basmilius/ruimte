@@ -2248,6 +2248,16 @@
         }
       }
     },
+    "Remove image" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verwijder afbeelding"
+          }
+        }
+      }
+    },
     "Remove nodes" : {
       "localizations" : {
         "en" : {
@@ -7110,6 +7120,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "werkt aan %@"
+          }
+        }
+      }
+    },
+    "Your last change is not saved yet. Try again in a moment." : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je laatste wijziging is nog niet bewaard. Probeer het zo opnieuw."
           }
         }
       }

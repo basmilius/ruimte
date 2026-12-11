@@ -181,7 +181,8 @@ struct ChatLinkRouting: ViewModifier {
     private var lookup: ChatReferenceLookup {
         guard let workspace = context.workspace else { return ChatReferenceLookup(referenced: context.referenced) }
         return ChatReferenceLookup(
-            items: ChatReferables.project(views: workspace.storedViews, chatID: context.chatID),
+            items: ChatReferables.project(
+                views: workspace.storedViews, chatID: context.chatID, place: workspace.artworkSource.place),
             referenced: context.referenced, known: true)
     }
 

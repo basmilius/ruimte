@@ -291,6 +291,7 @@ export function bytesDeps({ agents, projects, git, artifacts, machine }: AreaInp
         sources: {
             attachment: (chatId, id) => agents.chatManager.findAttachment(chatId, id),
             projectIcon: (projectId, theme) => projects.store.iconFile(projectId, theme),
+            viewIcon: (projectId, viewId, theme, version) => projects.store.viewIconBytes(projectId, viewId, theme, version),
             file: readServedFile,
             archiveEntry: readArchiveEntry,
             bundle: (id) => git.bundles.made(id),

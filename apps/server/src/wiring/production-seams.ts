@@ -1,3 +1,4 @@
+import { SYSTEM_WATCH } from '@adecore/agents';
 import { nodeSessionFs, spawnChatProcess, suggestChatTitle } from '@adecore/agents/chat';
 import { systemClock } from '@adecore/agents/coordination';
 import { ProviderAccountsService } from '@adecore/agents/providers';
@@ -9,6 +10,7 @@ import { toolchainCandidates } from '../language/toolchain.ts';
 import { readMachineModel } from '../machine-model.ts';
 import { macClosedLidSystem } from '../power/closed-lid-system.ts';
 import { ProjectStore } from '../projects/project-store.ts';
+import { PROJECT_WRITE_IO } from '../projects/project-write.ts';
 import { repositoryOf } from '../provenance/file-versions.ts';
 import { RUIMTE_ACCOUNTS_HOST } from '../providers/accounts-host.ts';
 import { refreshAgentModels } from '../providers/model-refresh.ts';
@@ -38,7 +40,7 @@ export function productionSeams(runtime: DaemonRuntime): DaemonSeams {
             checkpoints: (home, machineHome) => new Checkpoints(home, machineHome),
             repositoryOf
         },
-        projectStore: ({ home, links, overlays }) => new ProjectStore(home, links, overlays),
+        projectStore: ({ home, links, overlays, now }) => new ProjectStore(home, links, overlays, SYSTEM_WATCH, PROJECT_WRITE_IO, now),
         nameChat: suggestChatTitle,
         usage: { probe: null },
         language: { run: runCommand, findProgram: toolchainCandidates },

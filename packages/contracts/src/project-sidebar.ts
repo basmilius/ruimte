@@ -17,6 +17,8 @@ import {
     ProjectSummarySchema,
     UNKNOWN_KIND,
     viewIconOf,
+    viewImageOf,
+    ViewImageSchema,
     type ProjectFlags,
     type ProjectView
 } from './project.ts';
@@ -38,6 +40,8 @@ export const ProjectSidebarViewSchema = z.object({
     titleSource: NodeTitleSourceSchema.optional(),
     kind: z.enum(['canvas', 'terminal', 'chat', 'browser', 'device', 'drawing', 'diagram', 'file', 'database', 'separator', 'subheader', 'unknown']),
     icon: ProjectIconChoiceSchema.nullable(),
+    // The image the view wears over `icon`; absent without one, and from a daemon from before view images.
+    image: ViewImageSchema.optional(),
     provider: AgentKindSchema.nullable(),
     path: z.string().nullable(),
     shared: z.boolean(),
@@ -88,14 +92,16 @@ export function projectSidebarRowHead(
     view: ProjectView,
     shared: readonly string[],
     flags?: ProjectFlags
-): Pick<ProjectSidebarView, 'id' | 'name' | 'titleSource' | 'icon' | 'provider' | 'path' | 'shared' | 'flag'> {
+): Pick<ProjectSidebarView, 'id' | 'name' | 'titleSource' | 'icon' | 'image' | 'provider' | 'path' | 'shared' | 'flag'> {
     const flag = flagOf(flags, view.id);
+    const image = viewImageOf(view);
 
     return {
         id: view.id,
         name: view.name ?? '',
         titleSource: 'titleSource' in view ? view.titleSource : undefined,
         icon: viewIconOf(view),
+        ...(image === null ? {} : { image }),
         provider: providerOfView(view),
         path: view.kind === 'file' ? view.path : null,
         shared: shared.includes(view.id),

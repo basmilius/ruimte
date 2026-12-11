@@ -75,6 +75,8 @@ struct ProjectViewEntry: Identifiable, Hashable {
     var finishedAt: Double?
     /// The CLI and account a chat runs on.
     var agent: ChatAgentIdentity?
+    /// The image a view wears over `iconName`; nil for a node and a view without one.
+    var artwork: ViewArtworkReference?
     var id: String { target.id }
 
     /// Where it stands: its project.
@@ -222,7 +224,9 @@ struct NowBoard: Equatable {
                             } ?? false,
                             activity: machine.attention.activity[itemID] ?? ChatActivity(),
                             finishedAt: machine.attention.finishedAt[itemID],
-                            agent: machine.attention.agents[itemID]))
+                            agent: machine.attention.agents[itemID],
+                            artwork: ViewArtworkPlace(machineID: machine.machineID, projectID: projectID)
+                                .reference(viewID: itemID, image: row.image)))
                 }
             }
         }
@@ -275,13 +279,15 @@ struct ProjectSidebarRow {
     let title: String
     /// The symbol a person picked for a view; a node has none.
     let icon: String?
+    /// The image a person gave a view; a node has none.
+    var image: ViewImage?
 }
 
 extension ProjectSidebarView {
     var isDivider: Bool { ProjectKinds.isDivider(kind.rawValue) }
 
     var row: ProjectSidebarRow {
-        ProjectSidebarRow(id: id, kind: kind.rawValue, title: name, icon: icon?.value)
+        ProjectSidebarRow(id: id, kind: kind.rawValue, title: name, icon: icon?.value, image: image.map(ViewImage.init))
     }
 }
 

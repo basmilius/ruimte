@@ -152,7 +152,7 @@ struct SearchPage: View {
             show(entry)
         } label: {
             PageRow(title: entry.title, subtitle: detail) {
-                ViewGlyph(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider)
+                ViewGlyph(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider, artwork: entry.artwork)
             } trailing: {
                 HStack(spacing: MobileSpacing.small) {
                     if let tone { MobileStateMark(tone: tone) }

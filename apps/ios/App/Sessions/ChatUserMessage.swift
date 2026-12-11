@@ -362,6 +362,8 @@ struct ChatReferenceChip: View {
         let opens: Bool
         let gone: Bool
         var trail: [ChatReferenceStep] = []
+        /// The image the view wears, which shows over `icon` once it reads.
+        var artwork: ViewArtworkReference?
     }
 
     let look: Look
@@ -377,7 +379,7 @@ struct ChatReferenceChip: View {
                     Text(step.name).lineLimit(1).fontWeight(.regular).foregroundStyle(MobileStyle.muted)
                     Image(lucide: "chevron-right", size: 12).foregroundStyle(MobileStyle.muted)
                 }
-                Image(lucide: look.icon, size: 12)
+                ViewMark(artwork: look.artwork, size: 12) { Image(lucide: look.icon, size: 12) }
                 // The name it leads to stays whole; the places on the way shorten first.
                 Text(look.title).lineLimit(1).layoutPriority(1)
             }
@@ -411,7 +413,7 @@ struct ChatReferenceChip: View {
         return Look(
             id: id, icon: item.mark,
             title: item.name.isEmpty ? String(localized: "Untitled") : item.name, opens: true, gone: false,
-            trail: item.trail)
+            trail: item.trail, artwork: item.artwork)
     }
 }
 

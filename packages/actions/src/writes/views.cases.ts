@@ -69,6 +69,11 @@ export const cases: WriteCases = {
         input: { viewId: 'board', icon: 'rocket' },
         refused: { 'an empty icon': { viewId: 'board', icon: '' }, 'no icon at all': { viewId: 'board' } }
     },
+    'view.setImage': {
+        actors: ['person', 'agent'],
+        input: { viewId: 'board', image: { mime: 'image/png', base64: 'iVBORw0KGgo=' } },
+        refused: { 'an empty image': { viewId: 'board', image: { mime: 'image/png', base64: '' } }, 'no image at all': { viewId: 'board' } }
+    },
     'view.move': {
         actors: ['person', 'agent'],
         input: { viewId: 'board', afterViewId: null },

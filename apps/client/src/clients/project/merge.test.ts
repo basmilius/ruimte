@@ -238,6 +238,48 @@ describe('what is a conflict', () => {
         expect(mergeProject(base, mine, theirs)).toEqual({ ok: false, reason: 'the view notes was renamed to "Ideas" there and to "Thoughts" here' });
     });
 
+    test('an image given there lands beside a rename here, and the symbol kept under it comes along', () => {
+        const image = { light: { digest: 'a'.repeat(64), ext: 'png' } };
+        const drawing = (patch: Partial<ProjectView> = {}): ProjectView => ({ kind: 'drawing', id: 'sketch', name: 'Sketch', ...patch }) as ProjectView;
+        const base = content([drawing({ icon: { kind: 'lucide', value: 'rocket' } })]);
+        const mine = content([drawing({ name: 'Plan', titleSource: 'user', icon: { kind: 'lucide', value: 'rocket' } })]);
+        const theirs = content([drawing({ icon: { kind: 'lucide', value: 'rocket' }, iconImage: image })]);
+
+        const merged = mergeProject(base, mine, theirs);
+
+        expect(merged.ok && merged.content.views).toEqual([
+            drawing({ name: 'Plan', titleSource: 'user', icon: { kind: 'lucide', value: 'rocket' }, iconImage: image })
+        ]);
+    });
+
+    test('a symbol picked here while an image came there is one mark changed on both sides', () => {
+        const image = { light: { digest: 'a'.repeat(64), ext: 'png' } };
+        const drawing = (patch: Partial<ProjectView> = {}): ProjectView => ({ kind: 'drawing', id: 'sketch', name: 'Sketch', ...patch }) as ProjectView;
+        const base = content([drawing()]);
+        const mine = content([drawing({ icon: { kind: 'lucide', value: 'star' } })]);
+        const theirs = content([drawing({ iconImage: image })]);
+
+        expect(mergeProject(base, mine, theirs)).toEqual({ ok: false, reason: 'the icon of the view sketch changed both here and there' });
+    });
+
+    test('a field a newer Ruimte keeps on a canvas comes over with a change there, and goes when they take it away', () => {
+        const base = content([canvas('main', { nodes: [node('a')] })]);
+        const mine = content([canvas('main', { nodes: [node('a', { x: 40 })] })]);
+        const theirs = content([canvas('main', { nodes: [node('a')], cover: { tint: 'blue' } } as Partial<ProjectCanvasView>)]);
+
+        const merged = mergeProject(base, mine, theirs);
+
+        expect(merged.ok && merged.content.views).toEqual([
+            canvas('main', { nodes: [node('a', { x: 40 })], cover: { tint: 'blue' } } as Partial<ProjectCanvasView>)
+        ]);
+        const without = mergeProject(
+            theirs,
+            { ...mine, views: [canvas('main', { nodes: [node('a', { x: 40 })], cover: { tint: 'blue' } } as Partial<ProjectCanvasView>)] },
+            base
+        );
+        expect(without.ok && without.content.views).toEqual([canvas('main', { nodes: [node('a', { x: 40 })] })]);
+    });
+
     test('an edge into a node this canvas does not have', () => {
         const base = content([canvas('main', { nodes: [node('a'), node('b')] })]);
         // The person deleted b here while the agent drew a line to it.

@@ -20,6 +20,7 @@ struct RuimteApp: App {
     var body: some Scene {
         WindowGroup {
             AppHome(runtime: runtime)
+                .environment(\.viewArtworkSessions, ViewArtworkSessions(runtime: runtime))
                 .foregroundStyle(MobileStyle.text)
                 .modifier(MobilePageSurface())
                 .tint(MobileStyle.accent)

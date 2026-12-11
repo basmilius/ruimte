@@ -7,6 +7,8 @@ import {
     type ProjectFlags,
     type ProjectIconChoice,
     type ProjectLocal,
+    type ProjectSetViewImagePayload,
+    type ProjectSetViewImageResult,
     type ProjectSummary,
     type ProjectView
 } from '@ruimte/contracts';
@@ -435,6 +437,55 @@ export class ProjectClient {
     /* Drops the choice and the file the app wrote, so the rest of the folder gets its turn again. */
     async useFolderIcon(): Promise<void> {
         await this.writeIconFile(null);
+    }
+
+    /*
+     * Gives a view an image, takes a variant away or puts one back, in one request against the rev the file is at. What
+     * was edited before goes out first, so the machine writes the image over the file as this screen has it; a write
+     * of another client meanwhile is taken in and the request made once more against it.
+     */
+    async setViewImage(
+        viewId: string,
+        image: ProjectSetViewImagePayload['image'],
+        variant: ProjectSetViewImagePayload['variant'] = 'light'
+    ): Promise<ProjectSetViewImageResult> {
+        const current = this.sink.getState().current;
+        if (!this.opened || !current) {
+            throw new Error(i18next.t('project:error.projectNotSaved'));
+        }
+        const { projectId } = current;
+        const send = async (): Promise<ProjectSetViewImageResult> => {
+            await this.flush();
+            // A flush that met a link that is down leaves the edits drafted, and a rev the machine would refuse.
+            if (this.sink.getState().dirty || this.transport.status !== 'open') {
+                throw new Error(i18next.t('project:error.machineDisconnected'));
+            }
+            return this.transport.request('project.setViewImage', { projectId, viewId, rev: this.sink.getState().rev, variant, image });
+        };
+        let result: ProjectSetViewImageResult;
+        try {
+            result = await send();
+        } catch (e) {
+            if (!(e instanceof TransportError && e.code === 'rev-conflict')) {
+                throw e;
+            }
+            await this.catchUp(projectId, this.sink.getState().rev);
+            result = await send();
+        }
+        await this.takeInRev(projectId, result.rev);
+        return result;
+    }
+
+    /* The document a request of this client had the machine write, from its event when that came already, else off the file. */
+    private async takeInRev(projectId: string, rev: number): Promise<void> {
+        this.takeHeldChange();
+        if (this.sink.getState().rev >= rev) {
+            return;
+        }
+        const read = await orNull('project.open', this.transport.request('project.open', { projectId }));
+        if (read !== null && read.document.rev > this.sink.getState().rev) {
+            this.onChanged(projectId, read.document);
+        }
     }
 
     async resolveConflict(choice: 'theirs' | 'mine'): Promise<void> {

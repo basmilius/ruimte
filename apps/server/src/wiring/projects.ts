@@ -121,7 +121,7 @@ export async function wireProjects({ home, machineId, machineHome, stores, agent
         },
         now: () => seams.clock.now()
     };
-    const store = seams.projectStore({ home, links, overlays });
+    const store = seams.projectStore({ home, links, overlays, now: () => seams.clock.now() });
     await store.hiddenAgents.load();
     await store.remote.load();
     await store.peers.load();

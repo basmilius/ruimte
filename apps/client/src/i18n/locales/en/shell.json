@@ -186,7 +186,17 @@
     },
     "viewIcon": {
         "pickedHere": "Picked here",
-        "defaultForKind": "Default for its kind"
+        "defaultForKind": "Default for its kind",
+        "image": "An image"
+    },
+    "viewImage": {
+        "choose": "Choose image…",
+        "remove": "Remove image",
+        "tooLarge": "That image is larger than 256 KB",
+        "failed": "Could not change the image",
+        "changed": "New image for \"{{name}}\"",
+        "removed": "Removed the image of \"{{name}}\"",
+        "undoRefused": "Could not put the image back"
     },
     "viewSettings": {
         "title": "View settings",

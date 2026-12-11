@@ -392,6 +392,7 @@
     "project.setAccounts",
     "project.setIcon",
     "project.setIdentity",
+    "project.setViewImage",
     "project.showInlineChat",
     "project.sidebar",
     "project.unwatch",

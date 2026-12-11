@@ -9,7 +9,11 @@ struct ViewIconPicker: View {
 
     var body: some View {
         NavigationStack {
-            IconChoiceGrid(selected: item.icon, resetTitle: String(localized: "Use default icon")) {
+            IconChoiceGrid(
+                selected: item.icon, resetTitle: String(localized: "Use default icon"),
+                header: ViewSettings.offersImage(item, machineTakesImages: workspace.takesViewImages)
+                    ? AnyView(ViewImageControls(workspace: workspace, viewID: item.id)) : nil
+            ) {
                 save($0)
             }
             .disabled(saving)
@@ -22,9 +26,8 @@ struct ViewIconPicker: View {
 
     private func save(_ name: String?) {
         saving = true
-        let icon = name.map { JSONValue.object(["kind": .string("lucide"), "value": .string($0)]) }
         Task {
-            await workspace.updateView(item.id) { $0.setting("icon", icon) }
+            await workspace.updateView(item.id) { ViewSettings.choosing(symbol: name, on: $0) }
             dismiss()
         }
     }
@@ -34,6 +37,8 @@ struct ViewIconPicker: View {
 struct IconChoiceGrid: View {
     let selected: String?
     let resetTitle: String
+    /// What stands above the way back, such as a view's image controls.
+    var header: AnyView?
     let pick: (String?) -> Void
     @State private var query = ""
 
@@ -78,6 +83,7 @@ struct IconChoiceGrid: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 20) {
+                if let header { header }
                 Button(resetTitle) { pick(nil) }
                 LazyVGrid(
                     columns: [GridItem(.adaptive(minimum: 52))], spacing: 12, pinnedViews: [.sectionHeaders]
@@ -114,6 +120,8 @@ struct IconChoiceGrid: View {
     private static func matches(_ name: String, _ needle: String) -> Bool {
         name.localizedCaseInsensitiveContains(needle)
             || name.replacingOccurrences(of: "-", with: " ").localizedCaseInsensitiveContains(needle)
-            || WireVocabulary.projectIconKeywords[name, default: []].contains { $0.localizedCaseInsensitiveContains(needle) }
+            || WireVocabulary.projectIconKeywords[name, default: []].contains {
+                $0.localizedCaseInsensitiveContains(needle)
+            }
     }
 }

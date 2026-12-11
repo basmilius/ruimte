@@ -87,6 +87,7 @@ describe('wireDaemon', () => {
                 'terminals',
                 'tunnels',
                 'untrusted',
+                'viewImages',
                 'visuals',
                 'worktrees'
             ]);

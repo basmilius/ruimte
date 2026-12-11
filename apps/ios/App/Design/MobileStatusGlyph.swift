@@ -75,11 +75,13 @@ struct ViewGlyph: View {
     /// The icon picked for the view or the glyph of its kind, as `WorkspaceViewIcon.name` resolves it.
     let icon: String
     var provider: String?
+    /// The image the view wears; the mark above stands in while it loads and when it cannot be read.
+    var artwork: ViewArtworkReference?
     @ScaledMetric(relativeTo: .subheadline) private var column = MobileMetrics.statusColumn
     @ScaledMetric(relativeTo: .subheadline) private var glyph = MobileMetrics.statusGlyph
 
     var body: some View {
-        Group {
+        ViewMark(artwork: artwork, size: glyph) {
             if let provider, kind == "chat" || kind == "terminal", icon == ProjectKinds.row(kind)?.icon {
                 ProviderMark(provider: provider, size: glyph, tint: MobileStyle.muted)
             } else {

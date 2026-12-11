@@ -494,7 +494,7 @@ export function ProcessesPanel() {
         );
     };
 
-    const viewBlock = (item: OutlineView) => {
+    const viewBlock = (item: OutlineView, projectId: string | null) => {
         const key = `view:${item.id}`;
         const open = isOpen(key);
         const { view } = item;
@@ -506,7 +506,15 @@ export function ProcessesPanel() {
                     foldable
                     level={1}
                     glyph={
-                        <ViewGlyph id={view.id} kind={view.design === true ? 'design' : view.kind} icon={view.icon} provider={view.provider} path={view.path} />
+                        <ViewGlyph
+                            id={view.id}
+                            kind={view.design === true ? 'design' : view.kind}
+                            icon={view.icon}
+                            image={view.image}
+                            {...(projectId === null ? {} : { projectId, endpointId })}
+                            provider={view.provider}
+                            path={view.path}
+                        />
                     }
                     onToggle={() => toggle(key)}
                 >
@@ -556,7 +564,7 @@ export function ProcessesPanel() {
                         <Values totals={project.totals} />
                     </span>
                 </FoldRow>
-                {open && project.items.map((item) => (item.kind === 'view' ? viewBlock(item) : nodeBlock(item, 1)))}
+                {open && project.items.map((item) => (item.kind === 'view' ? viewBlock(item, project.projectId) : nodeBlock(item, 1)))}
             </div>
         );
     };
