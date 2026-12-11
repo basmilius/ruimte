@@ -262,6 +262,24 @@ describe('what is a conflict', () => {
         expect(mergeProject(base, mine, theirs)).toEqual({ ok: false, reason: 'the icon of the view sketch changed both here and there' });
     });
 
+    test('a field a newer Ruimte keeps on a canvas comes over with a change there, and goes when they take it away', () => {
+        const base = content([canvas('main', { nodes: [node('a')] })]);
+        const mine = content([canvas('main', { nodes: [node('a', { x: 40 })] })]);
+        const theirs = content([canvas('main', { nodes: [node('a')], cover: { tint: 'blue' } } as Partial<ProjectCanvasView>)]);
+
+        const merged = mergeProject(base, mine, theirs);
+
+        expect(merged.ok && merged.content.views).toEqual([
+            canvas('main', { nodes: [node('a', { x: 40 })], cover: { tint: 'blue' } } as Partial<ProjectCanvasView>)
+        ]);
+        const without = mergeProject(
+            theirs,
+            { ...mine, views: [canvas('main', { nodes: [node('a', { x: 40 })], cover: { tint: 'blue' } } as Partial<ProjectCanvasView>)] },
+            base
+        );
+        expect(without.ok && without.content.views).toEqual([canvas('main', { nodes: [node('a', { x: 40 })] })]);
+    });
+
     test('an edge into a node this canvas does not have', () => {
         const base = content([canvas('main', { nodes: [node('a'), node('b')] })]);
         // The person deleted b here while the agent drew a line to it.

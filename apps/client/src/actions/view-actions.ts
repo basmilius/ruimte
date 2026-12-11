@@ -48,6 +48,7 @@ import {
     unknownView
 } from '@/actions/action-reach';
 import { addAgentView, addDesignView } from '@/agents/nodes';
+import { replacedBy } from '@/clients/project/view-image-change';
 import { databaseViewShareRefusal } from '@/database/view-sharing';
 import { locateView } from '@/layout/split';
 import { basenameOf } from '@/paths/file-path';
@@ -527,23 +528,28 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
                 throw new ActionRefusal('unknown-icon', `“${icon}” is not one of the Lucide names the picker has.`);
             }
             const previous = viewIconOf(view);
-            // A symbol takes an image away, so undo puts both back.
             const previousImage = viewImageOf(view);
             const next: ProjectIconChoice | null = icon === null ? null : { kind: 'lucide', value: icon };
             state.setViewIcon(viewId, next);
-            const markOf = (): { icon: ProjectIconChoice | null; image: boolean } => {
+            const iconOf = (): ProjectIconChoice | null => {
                 const current = document.getState().views.find((candidate) => candidate.id === viewId);
-                return current ? { icon: viewIconOf(current), image: viewImageOf(current) !== null } : { icon: null, image: false };
+                return current ? viewIconOf(current) : null;
             };
             return {
                 output: { viewId, kind: kindOf(view), icon: next },
-                undo: () => {
-                    const mark = markOf();
-                    if (mark.icon?.value !== next?.value || mark.image) {
-                        throw new ActionRefusal('stale-undo', `The mark of “${view.name ?? viewId}” changed again since.`);
-                    }
-                    document.getState().restoreViewMark(viewId, previous, previousImage);
-                }
+                undo:
+                    previousImage === null
+                        ? () => {
+                              if (iconOf()?.value !== next?.value) {
+                                  throw new ActionRefusal('stale-undo', `The mark of “${view.name ?? viewId}” changed again since.`);
+                              }
+                              document.getState().setViewIcon(viewId, previous);
+                          }
+                        : // The symbol took an image away. Both come back in one write of the machine's, which holds it to what the
+                          // view wears now and finds the image's file on whichever side it is, so it never goes out with a save.
+                          async () => {
+                              await viewImages.setViewImage(viewId, { restore: previousImage, icon: previous, expect: { image: null, icon: next } });
+                          }
             };
         },
         'view.setImage': async ({ viewId, image }) => {
@@ -551,14 +557,13 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
             if (!isOpenableView(view) || isUnknownView(view)) {
                 throw new ActionRefusal('not-markable', `“${view.name ?? viewId}” divides the sidebar and has no room for a mark.`);
             }
-            const previous = viewImageOf(view);
-            const icon = viewIconOf(view);
-            const { image: next } = await viewImages.setViewImage(viewId, image);
+            const result = await viewImages.setViewImage(viewId, image);
+            const replaced = replacedBy(result, view);
             return {
-                output: { viewId, kind: kindOf(view), image: next },
+                output: { viewId, kind: kindOf(view), image: result.image },
                 // The machine puts the image back only while the view still wears what this left, so undo never overwrites another client's choice.
                 undo: async () => {
-                    await viewImages.setViewImage(viewId, { restore: previous, expect: { image: next, icon } });
+                    await viewImages.setViewImage(viewId, { restore: replaced.image, expect: { image: result.image, icon: replaced.icon } });
                 }
             };
         },

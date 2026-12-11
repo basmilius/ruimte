@@ -1,5 +1,6 @@
 import {
     isCanvasView,
+    ProjectCanvasViewSchema,
     type ProjectCanvasLine,
     type ProjectCanvasView,
     type ProjectContent,
@@ -287,7 +288,7 @@ function mergeCanvas(base: ProjectCanvasView, mine: ProjectCanvasView, theirs: P
 
     const stacked = stackingOf(base.nodes, mine.nodes, theirs.nodes, nodes.elements);
     const view: ProjectCanvasView = {
-        ...mine,
+        ...withNewerKeys(mine, theirs),
         nodes: stacked,
         texts: texts.elements,
         edges: edges.elements,
@@ -325,6 +326,20 @@ function mergeCanvas(base: ProjectCanvasView, mine: ProjectCanvasView, theirs: P
         ...(hasPlaced ? { placedThere: placed } : {})
     };
     return { ok: true, view, patch: changed ? patch : null };
+}
+
+// The keys this version stores on a canvas. Any other one a newer Ruimte wrote, and this client never edits it.
+const CANVAS_KEYS: ReadonlySet<string> = new Set(Object.keys(ProjectCanvasViewSchema.shape));
+
+/*
+ * A canvas as this side has it, with what a newer Ruimte keeps on it as the other side has it now: a field this version
+ * does not know cannot have changed here, so theirs is right about it, one they took away included. Without this a
+ * field added after this release would go with the next save of an older client that merged a change to it.
+ */
+function withNewerKeys(mine: ProjectCanvasView, theirs: ProjectCanvasView): ProjectCanvasView {
+    const known = Object.entries(mine).filter(([key]) => CANVAS_KEYS.has(key));
+    const newer = Object.entries(theirs).filter(([key]) => !CANVAS_KEYS.has(key));
+    return Object.fromEntries([...known, ...newer]) as ProjectCanvasView;
 }
 
 /*

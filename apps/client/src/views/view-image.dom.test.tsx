@@ -5,6 +5,7 @@ import {
     sameViewImage,
     viewIconOf,
     viewImageOf,
+    withViewIcon,
     withViewImage,
     type ProjectContent,
     type ProjectSummary,
@@ -57,26 +58,35 @@ function viewOnFile(id: string): ProjectView | undefined {
     return file.content.views.find((view) => view.id === id);
 }
 
+// The digest each next upload gets, in order; the machine names it by the bytes, which these tests leave the same.
+let uploads: string[] = [];
+
 function answerViewImages(): void {
+    uploads = [];
     machine.answer('project.setViewImage', ({ viewId, rev, image }) => {
         if (rev !== file.rev) {
             throw new TransportError('rev-conflict', 'The file moved on');
         }
         const view = viewOnFile(viewId)!;
+        const previous = { image: viewImageOf(view), icon: viewIconOf(view) };
+        let views = file.content.views;
         let next: ViewImage | null;
         if (image === null) {
             next = null;
         } else if ('restore' in image) {
-            const wears = viewImageOf(view);
-            if (!sameViewImage(wears, image.expect.image) || viewIconOf(view)?.value !== image.expect.icon?.value) {
+            if (!sameViewImage(previous.image, image.expect.image) || previous.icon?.value !== image.expect.icon?.value) {
                 throw new TransportError('view-image-changed', 'The view wears something else now');
+            }
+            if (image.icon !== undefined) {
+                views = withViewIcon(views, viewId, image.icon) ?? views;
             }
             next = image.restore;
         } else {
-            next = { light: { digest: UPLOADED, ext: 'png' } };
+            next = { light: { digest: uploads.shift() ?? UPLOADED, ext: 'png' } };
         }
-        file = { rev: file.rev + 1, content: { ...file.content, views: withViewImage(file.content.views, viewId, next) ?? file.content.views } };
-        return { rev: file.rev, image: next };
+        views = withViewImage(views, viewId, next) ?? views;
+        file = { rev: file.rev + 1, content: { ...file.content, views } };
+        return { rev: file.rev, image: next, previous };
     });
 }
 
@@ -215,7 +225,7 @@ describe('the image of a view', () => {
         expect(button('Remove image', dialog()!)).toBeNull();
     });
 
-    test('a symbol picked takes the image away at once, and undo puts the image back over it', async () => {
+    test('a symbol picked takes the image away at once, and undo puts back the image and the symbol under it', async () => {
         await open();
         await openSettings('board');
 
@@ -233,9 +243,39 @@ describe('the image of a view', () => {
         await until(() => machine.requests('project.setViewImage').length === 1);
         expect(machine.requests('project.setViewImage')[0]!.image).toEqual({
             restore: KEPT,
+            icon: { kind: 'lucide', value: 'star' },
             expect: { image: null, icon: { kind: 'lucide', value: 'rocket' } }
         });
         await until(() => rowImage('board')?.dataset.viewImage === KEPT.light.digest);
+
+        // With the image gone again, the star from before the pick is what shows, not the rocket.
+        await until(() => button('Remove image', dialog()!) !== null);
+        await clickOn(button('Remove image', dialog()!));
+        await until(() => rowImage('board') === null);
+        expect(sidebarRow('board')!.querySelector('svg.lucide-star')).not.toBeNull();
+    });
+
+    test("undo after a write another client got in first puts back that client's image, not the one this screen had", async () => {
+        const theirs: ViewImage = { light: { digest: 'b'.repeat(64), ext: 'png' } };
+        await open();
+        await until(() => rowImage('board')?.dataset.viewImage === KEPT.light.digest);
+        // Another client gives Board its image B; this window still shows A when it uploads C.
+        file = { rev: file.rev + 1, content: { ...file.content, views: withViewImage(file.content.views, 'board', theirs)! } };
+        await openSettings('board');
+
+        await chooseFile(1024);
+        await until(() => rowImage('board')?.dataset.viewImage === UPLOADED);
+        // The first try met the other write, and the second went over it.
+        expect(machine.requests('project.setViewImage')).toHaveLength(2);
+
+        await undoFromToast();
+
+        await until(() => machine.requests('project.setViewImage').length === 3);
+        expect(machine.requests('project.setViewImage')[2]!.image).toEqual({
+            restore: theirs,
+            expect: { image: { light: { digest: UPLOADED, ext: 'png' } }, icon: { kind: 'lucide', value: 'star' } }
+        });
+        await until(() => rowImage('board')?.dataset.viewImage === theirs.light.digest);
     });
 
     test('an undo another client got ahead of says so and leaves the view as it is', async () => {
