@@ -242,7 +242,12 @@ export interface ProjectLinks {
     chatWorking?(chatId: string): boolean;
     /* The last window closed this project and its sessions are about to end; told while the index still places them. */
     closing?(name: string, nodeIds: readonly string[]): void;
+    /* The daemon's clock in milliseconds, which times a slow save. */
+    now(): number;
 }
+
+/* A save or change that took longer than this is logged with where the time went, so a report of slow saving comes with its cause. */
+const SLOW_WRITE_MS = 250;
 
 /* A view of a kind this daemon does not know may own a file under either folder, so it counts as live for both. */
 function viewIdsIn(views: readonly ProjectView[], kind: 'drawing' | 'diagram'): Set<string> {
@@ -749,7 +754,7 @@ export class ProjectStore {
 
     /* `origin` is the client that sent the save: it already holds the document, and every other client is told. */
     save(projectId: string, baseRev: number, content: ProjectContent, shared?: readonly string[], origin: string | null = null): Promise<number> {
-        return this.locked(projectId, () => this.saveUnlocked(projectId, baseRev, content, shared, origin));
+        return this.timed('save', projectId, () => this.saveUnlocked(projectId, baseRev, content, shared, origin));
     }
 
     private async saveUnlocked(
@@ -903,7 +908,7 @@ export class ProjectStore {
      * `expectedRev`, which is checked under the same lock the write takes.
      */
     mutate<T>(projectId: string, apply: MutationApply<T>, expectedRev?: number): Promise<T> {
-        return this.locked(projectId, () => this.mutateUnlocked(projectId, apply, expectedRev));
+        return this.timed('change', projectId, () => this.mutateUnlocked(projectId, apply, expectedRev));
     }
 
     /* The node fields the private file keeps one person's, which a view moved to another project takes along. */
@@ -1370,6 +1375,31 @@ export class ProjectStore {
 
     private locked<T>(projectId: string, work: () => Promise<T>): Promise<T> {
         return this.projectLocks.run(projectId, work);
+    }
+
+    /* The wait for the lock and the work under it are told apart: a save stuck behind an agent's change reads differently from a slow disk. */
+    private async timed<T>(what: 'save' | 'change', projectId: string, work: () => Promise<T>): Promise<T> {
+        const asked = this.links.now();
+        let began = asked;
+
+        try {
+            return await this.locked(projectId, () => {
+                began = this.links.now();
+
+                return work();
+            });
+        } finally {
+            const ended = this.links.now();
+
+            if (ended - asked > SLOW_WRITE_MS) {
+                // An agent may change a project no client holds, which has no rev in memory.
+                const rev = this.open.get(projectId)?.rev;
+
+                console.warn(
+                    `A ${what} of project ${projectId} took ${ended - asked} ms: ${began - asked} ms waiting for the project, ${ended - began} ms writing${rev === undefined ? '' : `, now at rev ${rev}`}`
+                );
+            }
+        }
     }
 
     private replaceEntry(next: RegistryEntry): Promise<void> {
