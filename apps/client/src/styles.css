@@ -797,11 +797,16 @@
         border: 0;
         background: #ffffff;
     }
+    /* Not drawn until its first load either: the window's frame waits up to four frames for a guest
+       that has drawn nothing yet, so every page that comes into sight on a pan would hold up the
+       whole window. A guest that is not drawn is no part of that frame, and still loads. */
     .file-preview-webview {
         background: transparent;
+        opacity: 0;
     }
     .file-preview-webview[data-loaded] {
         background: #ffffff;
+        opacity: 1;
     }
 
     /* ---------------------------------------------------------------- Eclipse */
