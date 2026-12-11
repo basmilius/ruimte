@@ -16,15 +16,21 @@ const OFFSCREEN_GRACE_MS = 10_000;
  * moving because those editors stop drawing; what costs nothing to draw ignores it. One boolean per canvas, so a node
  * renders when the camera crosses the line and not on every frame of a zoom. Attention keeps a line of
  * its own (`SEEN_ZOOM`), since this one is about what the machine can carry, not what a person can read.
+ * A canvas that opens holds the zoom of no camera until it has a size and the camera it was left at.
  */
 export function useRenderZoom(): boolean {
     const distance = useSettings((s) => s.canvasRenderDistance);
-    return useCanvasCamera((s) => rendersAtZoom(distance, s.camera.zoom));
+    return useCanvasCamera((s) => !waitsForCamera(s) && rendersAtZoom(distance, s.camera.zoom));
+}
+
+// Only a canvas that never had a size waits: a hidden one was measured before and keeps its camera.
+function waitsForCamera(s: CanvasState): boolean {
+    return !s.viewportHidden && (!isMeasured(s.viewport) || s.pendingCamera !== null);
 }
 
 /* Holds a live surface across brief pans or zooms, so it does not repeatedly rebuild. */
 export function useHeldWhileVisible(visible: boolean): boolean {
-    const [held, setHeld] = useState(true);
+    const [held, setHeld] = useState(visible);
     // Re-arming the hold is derived while rendering: an effect would cost an extra render each time.
     if (visible && !held) {
         setHeld(true);

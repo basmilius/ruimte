@@ -16,13 +16,14 @@ export const visibleNodeIds = memoByIdentity((nodes: Record<string, CanvasNode>,
     );
 });
 
-/* Before a first measure every node counts as in sight; on a hidden canvas none does. */
-export function nodeInViewport(s: Pick<CanvasState, 'nodes' | 'camera' | 'viewport' | 'viewportHidden'>, id: string): boolean {
-    if (s.viewportHidden) {
+/* Before a first measure no node counts as in sight, so a canvas that opens wakes no body for a camera
+   that is not yet its own. A hidden canvas measures no size either, so none counts there. */
+export function nodeInViewport(s: Pick<CanvasState, 'nodes' | 'camera' | 'viewport'>, id: string): boolean {
+    if (!isMeasured(s.viewport)) {
         return false;
     }
 
-    return !s.nodes[id] || s.viewport.w === 0 || visibleNodeIds(s.nodes, s.camera, s.viewport).has(id);
+    return !s.nodes[id] || visibleNodeIds(s.nodes, s.camera, s.viewport).has(id);
 }
 
 export function useNodeInViewport(id: string): boolean {

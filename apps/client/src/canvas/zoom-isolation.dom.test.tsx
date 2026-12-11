@@ -100,6 +100,25 @@ describe('what a person aims at on a zoomed canvas', () => {
         expect(screenPixels(strip, strip.style.width)).toBeCloseTo(8);
         expect(screenPixels(band, band.style.strokeWidth)).toBeCloseTo(12);
     });
+
+    test('the zoom reaches the lines and texts that read it and none of the nodes', async () => {
+        const store = setupStore();
+        const zoomOf = (element: Element): string | undefined => fromAncestor(element, (style) => style.getPropertyValue('--canvas-zoom'));
+
+        page = mount();
+        await page.render(
+            <CellViewContext value={VIEW_ID}>
+                <Canvas />
+            </CellViewContext>
+        );
+        await act(async () => {
+            store.getState().zoomTo(0.5);
+        });
+
+        expect(zoomOf(page.host.querySelector('[data-canvas-line="l1"]')!)).toBe('0.5');
+        expect(zoomOf(page.host.querySelector('[data-text-resize="left"]')!)).toBe('0.5');
+        expect(zoomOf(page.host.querySelector(`[data-node-id="${NOTE.id}"]`)!)).toBeUndefined();
+    });
 });
 
 describe('zero-render zoom isolation', () => {

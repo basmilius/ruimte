@@ -348,6 +348,9 @@ describe('the artifact view', () => {
     });
 
     test('Pin to canvas stays on the version picked, in view of that canvas', async () => {
+        // The canvas was left looking away from where it opens, which it comes back to once the pin opens it.
+        await until(() => liveCanvas('main') !== null);
+        await act(async () => liveCanvas('main')!.setCamera({ x: -2000, y: -1000, zoom: 1 }));
         await openDependencies();
         await pickVersion('v1, ');
         await until(() => text().includes('8 behind'));
@@ -355,11 +358,6 @@ describe('the artifact view', () => {
         await openSubmenu('Pin to canvas');
         await clickOn(([...document.querySelectorAll('[role="menuitem"]')] as HTMLElement[]).find((item) => item.textContent?.trim() === 'Main') ?? null);
         await until(() => liveCanvas('main') !== null);
-        // The page has no layout to measure, so the canvas gets the size a window would give it, after the camera it opened on.
-        await act(async () => {
-            liveCanvas('main')!.setCamera({ x: -2000, y: -1000, zoom: 1 });
-            liveCanvas('main')!.setViewport({ w: 1280, h: 800 });
-        });
         await until(() => Object.values(liveCanvas('main')!.nodes).some((node) => node.kind === 'artifact'));
         const node = Object.values(liveCanvas('main')!.nodes).find((candidate) => candidate.kind === 'artifact')!;
         expect(node.artifact).toEqual({ id: 'deps', version: 'v-old' });

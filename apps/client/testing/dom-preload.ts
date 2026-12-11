@@ -9,6 +9,44 @@ import './test-scope';
 GlobalRegistrator.register({ url: 'http://localhost/', width: 1280, height: 800 });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+/* The size every canvas measures. happy-dom never calls a ResizeObserver, and a canvas no window has
+   measured yet draws no body, so a canvas gets the size a window would give it, after its first render
+   as in a window. Every other element still measures nothing. */
+const CANVAS_SIZE = { width: 1280, height: 800 };
+
+class CanvasSizeObserver implements ResizeObserver {
+    private readonly targets = new Set<Element>();
+    private readonly callback: ResizeObserverCallback;
+
+    constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+    }
+
+    observe(target: Element): void {
+        if (!target.hasAttribute('data-canvas-surface')) {
+            return;
+        }
+
+        this.targets.add(target);
+
+        queueMicrotask(() => {
+            if (this.targets.has(target)) {
+                this.callback([{ target, contentRect: CANVAS_SIZE } as unknown as ResizeObserverEntry], this);
+            }
+        });
+    }
+
+    unobserve(target: Element): void {
+        this.targets.delete(target);
+    }
+
+    disconnect(): void {
+        this.targets.clear();
+    }
+}
+
+globalThis.ResizeObserver = CanvasSizeObserver;
+
 // What Vite turns a `?worker` import into; a test never starts the worker, so one that is sent work never answers.
 const SILENT_WORKER = 'export default class { postMessage() {} addEventListener() {} removeEventListener() {} terminate() {} }';
 

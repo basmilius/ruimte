@@ -6,7 +6,7 @@ import { MAX_TITLE_LENGTH } from '@ruimte/actions';
 import { notePaperOf, type CanvasNodeKind } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { ChevronDown, ChevronRight, CirclePower, CircleX, Crosshair, GitBranch, Hand, Shrink, X, type LucideIcon } from 'lucide-react';
-import { memo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useDeferredValue, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { renameNodeAction } from '@/action-port/person-actions';
 import { BackgroundMark } from '@/attention/BackgroundMark';
@@ -287,6 +287,13 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
     const renderBody = useRenderZoom() || maximized;
     const sessionNode = node?.kind === 'chat' || node?.kind === 'terminal';
     const sessionLive = useHeldWhileVisible(!sessionNode || (inViewport && renderBody) || maximized || active);
+    /* A body goes live in a render after the frames, so a canvas that opens is on screen before its
+       bodies fill and a pan goes on while they do. The node a person types in does not wait, so a new
+       chat has the keyboard at once. */
+    const immediate = active || maximized;
+    const deferredLive = useDeferredValue(live, false);
+    const deferredRenderBody = useDeferredValue(renderBody, false);
+    const deferredSessionLive = useDeferredValue(sessionLive, false);
     const [renaming, setRenaming] = useState(false);
     // Where a right-click landed on a group, in the canvas's own coordinates, for what its menu adds there.
     const menuPoint = useRef<Point>({ x: 0, y: 0 });
@@ -336,7 +343,14 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
     // A newer Ruimte's node: it moves, resizes and goes away like any other, and nothing else about it is this version's to change.
     const isUnknown = node.kind === 'unknown';
     const kind = kinds.find((candidate) => candidate.id === node.kind);
-    const bodyProps = { id, live, renderBody, focused: takesKeyboard, active, sessionLive };
+    const bodyProps = {
+        id,
+        live: immediate ? live : deferredLive,
+        renderBody: immediate ? renderBody : deferredRenderBody,
+        focused: takesKeyboard,
+        active,
+        sessionLive: immediate ? sessionLive : deferredSessionLive
+    };
     const headerProps = { id, chatId, narrow: node.w < MACHINE_PILL_MIN_WIDTH, renaming };
     const collapsed = isGroup && node.collapsed === true;
     // Any other node folded to its header: its body stays mounted at the height it had, under the header and out of reach.
