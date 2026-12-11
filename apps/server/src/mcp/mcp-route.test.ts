@@ -234,12 +234,14 @@ describe('files', () => {
         await writeFile(outside, 'outside');
         await symlink(outside, join(project, 'link.txt'));
         const files = new AgentFiles(project, [await realpath(project)]);
+        // Read before the open below: an await between `expect(promise)` and its matcher leaves the refusal unhandled for a moment.
+        const realOutside = await realpath(outside);
 
         expect(await opened(files, 'notes.txt')).toEndWith(`${sep}${join('repo', 'notes.txt')}`);
         await expect(files.open(outside)).rejects.toMatchObject({ code: 'path-outside' });
         await expect(files.open('link.txt')).rejects.toMatchObject({
             code: 'path-outside',
-            message: `${join(project, 'link.txt')} leads to ${await realpath(outside)}, which is outside the folders a tool reads from: the project folder, its worktrees, your chat folder and the temp folder`
+            message: `${join(project, 'link.txt')} leads to ${realOutside}, which is outside the folders a tool reads from: the project folder, its worktrees, your chat folder and the temp folder`
         });
         await expect(files.open('missing.txt')).rejects.toMatchObject({ code: 'bad-path' });
     });
