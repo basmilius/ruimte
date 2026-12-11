@@ -700,7 +700,7 @@ export class ProjectStore {
         await writeGitignoreIfMissing(path);
         const document = documentOf(content, loaded.rev, loaded.shared);
         // A file that was missing or set aside names no image, which says nothing about the files it named.
-        if (!missing) {
+        if (!missing && loaded.privateText !== null) {
             await this.sweepViewIcons(entry.projectId, path, document.views, loaded.shared);
         }
 

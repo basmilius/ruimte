@@ -293,7 +293,7 @@ describe('the sweep', () => {
     });
 });
 
-describe('after the review', () => {
+describe('an image kept through undo, copies, failed writes and a reopen', () => {
     function mutateViews(change: (views: ProjectView[]) => ProjectView[]) {
         return store.mutate(projectId, (current) => ({ content: { ...current, views: change(current.views) }, result: null }));
     }
@@ -408,6 +408,16 @@ describe('after the review', () => {
         store = newStore();
         await store.openProject({ folder });
         expect((await filesIn('private')).sort()).toEqual([`${digestOf(png(1))}.png`, `${digestOf(png(2))}.png`].sort());
+    });
+
+    test('opening a project whose private file was set aside sweeps nothing', async () => {
+        await setImage(upload(png(1)));
+        clock += VIEW_ICON_RETENTION_MS + DAY;
+        store.closeAll();
+        await writeFile(privatePathOf(documentPath), '{ not json');
+        store = newStore();
+        await store.openProject({ folder });
+        expect(await filesIn('private')).toEqual([`${digestOf(png(1))}.png`]);
     });
 
     test('an icon of a project nobody has open is served from the index', async () => {
