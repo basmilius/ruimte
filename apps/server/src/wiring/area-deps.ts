@@ -27,6 +27,7 @@ import type { PeerLinksDeps } from '../peer/worker/area-links.ts';
 import { workEndedByInstall } from '../power/machine-update.ts';
 import { trustedStatementKeys } from '../pulsar/statement.ts';
 import { PrepareTerminal, shellSyntax } from '../sessions/prepare-terminal.ts';
+import { realTimers } from '../timers.ts';
 import { VERSION } from '../version.ts';
 import type { DaemonBundles } from './bundles.ts';
 import type { Later } from './later.ts';
@@ -272,7 +273,13 @@ export function remoteDeps({ runtime, machine, stores, projects, work, remote }:
 }
 
 export function fsDeps(input: AreaInput): FsDeps {
-    return { watcher: input.git.folders, boundaryOf: boundaryOf(input), machineHome: input.machine.machineHome, language: input.language.host };
+    return {
+        watcher: input.git.folders,
+        boundaryOf: boundaryOf(input),
+        machineHome: input.machine.machineHome,
+        language: input.language.host,
+        timers: realTimers
+    };
 }
 
 export function archiveDeps(input: AreaInput): ArchiveDeps {

@@ -15,12 +15,12 @@ function canvasWith(...nodes: CanvasNode[]) {
 }
 
 describe('a canvas in a hidden cell', () => {
-    test('before a first measure everything counts as near and in sight', () => {
+    test('before a first measure everything counts as near and nothing as in sight', () => {
         const state = canvasWith(node('note', 'note', 0), node('chat', 'chat', 0)).getState();
 
         expect(state.viewportHidden).toBe(false);
         expect(farNodeKey(state)).toBe('');
-        expect(nodeInViewport(state, 'chat')).toBe(true);
+        expect(nodeInViewport(state, 'chat')).toBe(false);
         expect(nearViewport(state, { x: 0, y: 0, w: 10, h: 10 })).toBe(true);
     });
 

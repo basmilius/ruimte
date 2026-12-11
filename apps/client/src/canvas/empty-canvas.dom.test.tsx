@@ -84,6 +84,7 @@ describe('an empty canvas', () => {
 
         expect(await savedNode()).toMatchObject({ kind: 'chat', provider: 'codex' });
         await until(() => mounted.host.querySelector('[data-node-active]') !== null);
+        await until(() => document.activeElement?.closest('[data-node-active] .composer-input') != null);
         await until(() => mounted.host.querySelector('[data-ghost]') === null);
     });
 

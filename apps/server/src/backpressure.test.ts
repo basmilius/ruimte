@@ -1,6 +1,7 @@
-import { describe, expect, test } from 'bun:test';
-import { decodeLiveFrame, type LiveFrame, type ServerFrame } from '@ruimte/contracts';
-import { HIGH_WATER_MARK, LOW_WATER_MARK, OutputGate, type BackpressuredSocket } from './backpressure.ts';
+import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
+import { ANSWER_TIMEOUT_MS, decodeLiveFrame, type LiveFrame, type ServerFrame } from '@ruimte/contracts';
+import { HIGH_WATER_MARK, LOW_WATER_MARK, OutputGate, ReplyTurns, type BackpressuredSocket } from './backpressure.ts';
+import { realTimers } from './timers.ts';
 
 class FakeSocket implements BackpressuredSocket {
     readonly frames: ServerFrame[] = [];
@@ -519,5 +520,135 @@ describe('OutputGate with a share', () => {
         await flush();
         expect(outputs()).toEqual([]);
         expect(socket.of('session.resync')).toEqual([{ sessionId: 'quiet', screen: 'screen-quiet' }]);
+    });
+});
+
+class FakeChannel {
+    readonly id = 'client-1';
+    closed = false;
+    buffered = 0;
+    readonly drains = new Set<() => void>();
+
+    bufferedAmount(): number {
+        return this.buffered;
+    }
+
+    onDrain(listener: () => void): () => void {
+        this.drains.add(listener);
+
+        return () => void this.drains.delete(listener);
+    }
+
+    drain(): void {
+        for (const listener of [...this.drains]) {
+            listener();
+        }
+    }
+}
+
+// Fake timers leave setImmediate alone, so every turn that began has settled by then.
+function settled(): Promise<void> {
+    return new Promise((resolve) => setImmediate(resolve));
+}
+
+function replyTurns() {
+    const channel = new FakeChannel();
+    const turns = new ReplyTurns(realTimers);
+    const begun: string[] = [];
+    const take = (name: string): void => void turns.take(channel).then(() => begun.push(name));
+
+    return { channel, turns, begun, take };
+}
+
+describe('ReplyTurns', () => {
+    beforeEach(() => {
+        jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+        jest.useRealTimers();
+    });
+
+    test('a turn waits while the queue is past the high-water mark and begins on the drain', async () => {
+        const { channel, begun, take } = replyTurns();
+        channel.buffered = HIGH_WATER_MARK;
+        take('read');
+        await settled();
+        expect(begun).toEqual([]);
+
+        channel.buffered = 0;
+        channel.drain();
+        await settled();
+        expect(begun).toEqual(['read']);
+    });
+
+    test('turns asked at once on an empty queue begin one after the other', async () => {
+        const { channel, turns, begun, take } = replyTurns();
+        take('first');
+        take('second');
+        await settled();
+        expect(begun).toEqual(['first']);
+
+        turns.done(channel.id);
+        await settled();
+        expect(begun).toEqual(['first', 'second']);
+    });
+
+    test('one drain begins one turn, and the next waits until the reply before it is sent and the queue is low', async () => {
+        const { channel, turns, begun, take } = replyTurns();
+        channel.buffered = HIGH_WATER_MARK;
+        take('first');
+        take('second');
+        channel.buffered = 0;
+        channel.drain();
+        channel.drain();
+        await settled();
+        expect(begun).toEqual(['first']);
+
+        channel.buffered = HIGH_WATER_MARK;
+        turns.done(channel.id);
+        await settled();
+        expect(begun).toEqual(['first']);
+
+        channel.buffered = 0;
+        channel.drain();
+        await settled();
+        expect(begun).toEqual(['first', 'second']);
+    });
+
+    test('a turn that waited the answer timeout begins anyway', async () => {
+        const { channel, begun, take } = replyTurns();
+        channel.buffered = HIGH_WATER_MARK;
+        take('read');
+        jest.advanceTimersByTime(ANSWER_TIMEOUT_MS - 1);
+        await settled();
+        expect(begun).toEqual([]);
+
+        jest.advanceTimersByTime(1);
+        await settled();
+        expect(begun).toEqual(['read']);
+    });
+
+    test('a channel that closes lets its waiting turns go and keeps nothing of them', async () => {
+        const { channel, turns, begun, take } = replyTurns();
+        channel.buffered = HIGH_WATER_MARK;
+        take('first');
+        take('second');
+        turns.drop(channel.id);
+        await settled();
+        expect(begun).toEqual(['first', 'second']);
+        expect(channel.drains.size).toBe(0);
+        expect(jest.getTimerCount()).toBe(0);
+    });
+
+    test('a turn for a channel that already closed begins at once', async () => {
+        const { channel, begun, take } = replyTurns();
+        channel.buffered = HIGH_WATER_MARK;
+        channel.closed = true;
+        take('late');
+        await settled();
+        expect(begun).toEqual(['late']);
+        expect(channel.drains.size).toBe(0);
+        expect(jest.getTimerCount()).toBe(0);
     });
 });

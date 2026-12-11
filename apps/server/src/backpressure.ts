@@ -1,4 +1,5 @@
-import { encodeLiveFrame, type DeviceFrame, type LiveFrame, type ServerFrame, type SessionOutputEvent } from '@ruimte/contracts';
+import { ANSWER_TIMEOUT_MS, encodeLiveFrame, type DeviceFrame, type LiveFrame, type ServerFrame, type SessionOutputEvent } from '@ruimte/contracts';
+import type { Timers } from './timers.ts';
 
 // A client that is this far behind is not going to catch up by having more frames queued for it;
 // its terminal output is dropped from here on and repaired with a screen instead.
@@ -373,5 +374,131 @@ export class OutputGate {
             this.paused = true;
         }
         return status;
+    }
+}
+
+/* What a turn needs of a client: how much its channel holds, and when it has room again. */
+export interface TurnClient {
+    readonly id: string;
+    readonly closed?: boolean;
+    bufferedAmount?(): number;
+    onDrain?(listener: () => void): () => void;
+}
+
+interface Waiter {
+    begin(): void;
+    release(): void;
+}
+
+interface ClientLine {
+    readonly id: string;
+    bufferedAmount(): number;
+    readonly stopDrain: () => void;
+    /* Turns that began and whose reply is not on the channel yet. More than one only once a wait ran out. */
+    begun: number;
+    readonly waiting: Waiter[];
+}
+
+/*
+ * Lets a client's large replies begin one at a time, each once the reply before it is on the channel and
+ * the channel holds less than the high-water mark. Begun all at once, they would fill the queue past the
+ * limit at which Bun closes the socket. A reply is never dropped, only begun later, and one that waited
+ * `ANSWER_TIMEOUT_MS` begins anyway, so the client hears the machine rather than its own timeout.
+ */
+export class ReplyTurns {
+    private readonly timers: Timers;
+    private readonly lines = new Map<string, ClientLine>();
+
+    constructor(timers: Timers) {
+        this.timers = timers;
+    }
+
+    /* Settles when the turn begins. A turn that began ends with `done` once its reply was sent. */
+    take(client: TurnClient): Promise<void> {
+        const line = this.lines.get(client.id) ?? this.lineOf(client);
+
+        if (line === null) {
+            return Promise.resolve();
+        }
+
+        return new Promise<void>((settle) => {
+            const waiter: Waiter = {
+                begin: () => {
+                    stopTimer();
+                    line.begun += 1;
+                    settle();
+                },
+                release: () => {
+                    stopTimer();
+                    settle();
+                }
+            };
+            const stopTimer = this.timers.set(() => {
+                line.waiting.splice(line.waiting.indexOf(waiter), 1);
+                line.begun += 1;
+                settle();
+            }, ANSWER_TIMEOUT_MS);
+
+            line.waiting.push(waiter);
+            this.advance(line);
+        });
+    }
+
+    done(clientId: string): void {
+        const line = this.lines.get(clientId);
+
+        if (line === undefined) {
+            return;
+        }
+
+        line.begun = Math.max(0, line.begun - 1);
+        this.advance(line);
+    }
+
+    /* The channel closed: what waits begins at once, for a reply that goes nowhere, and nothing of the client stays. */
+    drop(clientId: string): void {
+        const line = this.lines.get(clientId);
+
+        if (line === undefined) {
+            return;
+        }
+
+        this.close(line);
+
+        for (const waiter of line.waiting.splice(0)) {
+            waiter.release();
+        }
+    }
+
+    // A channel that cannot say how full it is takes any frame, and a closed one has no queue to fill.
+    private lineOf(client: TurnClient): ClientLine | null {
+        const bufferedAmount = client.bufferedAmount?.bind(client);
+        const onDrain = client.onDrain?.bind(client);
+
+        if (bufferedAmount === undefined || onDrain === undefined || client.closed === true) {
+            return null;
+        }
+
+        const line: ClientLine = { id: client.id, bufferedAmount, stopDrain: onDrain(() => this.advance(line)), begun: 0, waiting: [] };
+
+        this.lines.set(client.id, line);
+
+        return line;
+    }
+
+    /* Looked at again after every reply and every drain, so one drain lets one turn begin and not all of them. */
+    private advance(line: ClientLine): void {
+        if (line.begun === 0 && line.bufferedAmount() < HIGH_WATER_MARK) {
+            line.waiting.shift()?.begin();
+        }
+
+        if (line.begun === 0 && line.waiting.length === 0) {
+            this.close(line);
+        }
+    }
+
+    private close(line: ClientLine): void {
+        line.stopDrain();
+        this.lines.delete(line.id);
     }
 }

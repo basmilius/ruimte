@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -1982,6 +1982,31 @@ describe('locks and reads from memory', () => {
         await pull('unseen');
         expect((await blind.read(projectId)).name).toBe('unseen');
         blind.closeAll();
+    });
+
+    test('a slow save behind a change logs its wait for the project apart from its own work, and the quick change logs nothing', async () => {
+        store.closeAll();
+        let clock = 0;
+        store = new ProjectStore(home, projectLinks({ now: () => clock, personSaved: async () => void (clock += 100) }), projectOverlays(home), fake);
+        const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+        try {
+            const { summary } = await store.openProject({ folder });
+            const gate = Promise.withResolvers<void>();
+            const change = store.mutate(summary.projectId, async () => {
+                await gate.promise;
+                return { content: null, result: null };
+            });
+            const save = store.save(summary.projectId, 0, content());
+            clock = 200;
+            gate.resolve();
+            await change;
+            await save;
+            expect(warn.mock.calls).toEqual([
+                [`A save of project ${summary.projectId} took 300 ms: 200 ms waiting for the project, 100 ms writing, now at rev 1`]
+            ]);
+        } finally {
+            warn.mockRestore();
+        }
     });
 });
 

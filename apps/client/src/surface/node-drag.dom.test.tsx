@@ -73,16 +73,13 @@ function cellOf(viewId: string): HTMLElement | null {
 
 const PRESS = { x: 100, y: 60 };
 
-/*
- * A person presses the header of a node, moves it and takes the pointer off the canvas. The page has no
- * layout, so its canvas has no size and the pointer is off it as soon as it moves on.
- */
+/* A person presses the header of a node, moves it and takes the pointer off the canvas, past its top edge. */
 async function dragOff(nodeId: string): Promise<void> {
     const surface = cellOf('main')!.querySelector('[data-canvas-surface]')!;
     await act(async () => {
         header(nodeId)!.dispatchEvent(pointer('pointerdown', PRESS.x, PRESS.y));
         surface.dispatchEvent(pointer('pointermove', PRESS.x + 60, PRESS.y + 40));
-        surface.dispatchEvent(pointer('pointermove', PRESS.x + 200, PRESS.y + 40));
+        surface.dispatchEvent(pointer('pointermove', PRESS.x + 200, -40));
     });
 }
 
@@ -95,7 +92,7 @@ async function releaseOver(element: Element | null, at = { x: 300, y: 8 }): Prom
     });
 }
 
-/* A canvas without a size holds one point: its own corner. */
+/* A point on every canvas: its own corner. */
 const CORNER = { x: 0, y: 0 };
 
 type Save = RequestMap['project.save']['payload'];

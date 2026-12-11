@@ -37,6 +37,17 @@ import { withoutSessionLayout } from './session-local';
 
 type SaveOutcome = 'saved' | 'offline' | 'failed';
 
+/* Since the newest edit that has not landed: how long the link was down meanwhile, and how many saves met a rev-conflict. */
+interface SaveWait {
+    since: number;
+    offlineMs: number;
+    offlineSince: number | null;
+    conflicts: number;
+}
+
+/* An edit that lands later than this is logged with what held it up, so a report of slow saving comes with its cause. */
+const SLOW_SAVE_MS = 1000;
+
 /* What saving a change that must land whole came to; anything but `saved` left the screen without it. */
 export type WholeSaveOutcome =
     | { status: 'saved' }
@@ -242,6 +253,7 @@ export class ProjectClient {
     /* A change saved whole whose answer was lost: the file says whether it stays, once it can be asked. */
     private unverified: WholeChange | null = null;
     private cancelHeld: (() => void) | null = null;
+    private saveWait: SaveWait | null = null;
 
     constructor(
         transport: Transport,
@@ -386,7 +398,7 @@ export class ProjectClient {
             return;
         }
         this.sink.setCurrent({ ...current, name, color: color ?? current.color }, this.sink.getState().rev);
-        this.sink.setDirty(true);
+        this.markEdited();
         this.scheduleSave();
     }
 
@@ -410,7 +422,7 @@ export class ProjectClient {
         if (icon) {
             this.sink.setSummary({ ...current, icon });
         }
-        this.sink.setDirty(true);
+        this.markEdited();
         await this.flush();
         if (!icon) {
             await this.resolveFolderIcon(current.projectId);
@@ -490,7 +502,7 @@ export class ProjectClient {
             return;
         }
         this.sink.setRev(conflict.rev);
-        this.sink.setDirty(true);
+        this.markEdited();
         await this.flush();
     }
 
@@ -572,6 +584,7 @@ export class ProjectClient {
         if (this.opened) {
             await this.leave();
         }
+        this.saveWait = null;
         this.sink.setSwitching(true);
         try {
             const result = await this.transport.request('project.open', payload);
@@ -593,7 +606,7 @@ export class ProjectClient {
             this.sink.setCurrent(result.summary, this.baseRev);
             if (draft) {
                 this.sink.setSummary({ ...result.summary, name: draft.document.name, color: draft.document.color });
-                this.sink.setDirty(true);
+                this.markEdited();
                 if (result.document.rev !== draft.base.rev) {
                     this.takeHeldChange();
                     this.onChanged(result.summary.projectId, result.document);
@@ -622,7 +635,7 @@ export class ProjectClient {
                 state.edges !== previous.edges ||
                 state.order !== previous.order)
         ) {
-            this.sink.setDirty(true);
+            this.markEdited();
             this.scheduleSave();
         }
         // Where the keyboard sits is what the local file keeps as the view's focused node.
@@ -650,7 +663,7 @@ export class ProjectClient {
             this.rememberDeletions(current.projectId);
         }
         if (state.edits !== previous.edits) {
-            this.sink.setDirty(true);
+            this.markEdited();
             this.scheduleSave();
         }
         // A tab that closed or moved in a host changes the layout and nothing else.
@@ -673,6 +686,48 @@ export class ProjectClient {
             this.documents.getState().deleteView(viewId);
         }
         this.rememberDeletions(projectId);
+    }
+
+    // A drag edits on every move, so the wait runs from where it was let go.
+    private markEdited(): void {
+        const now = Date.now();
+
+        this.sink.setDirty(true);
+        this.saveWait = { since: now, offlineMs: 0, offlineSince: this.transport.status === 'open' ? null : now, conflicts: this.saveWait?.conflicts ?? 0 };
+    }
+
+    private noteLinkStatus(status: TransportStatus): void {
+        const wait = this.saveWait;
+
+        if (wait === null) {
+            return;
+        }
+
+        if (status !== 'open' && wait.offlineSince === null) {
+            wait.offlineSince = Date.now();
+        }
+
+        if (status === 'open' && wait.offlineSince !== null) {
+            wait.offlineMs += Date.now() - wait.offlineSince;
+            wait.offlineSince = null;
+        }
+    }
+
+    // An edit made while the save was out keeps the wait going, since that edit has not landed yet.
+    private noteLanded(): void {
+        const wait = this.saveWait;
+
+        if (wait === null || this.sink.getState().dirty) {
+            return;
+        }
+
+        this.saveWait = null;
+
+        const tookMs = Date.now() - wait.since;
+
+        if (tookMs > SLOW_SAVE_MS) {
+            console.info(`[project] an edit landed after ${tookMs} ms, ${wait.offlineMs} ms of it offline, after ${wait.conflicts} rev-conflict rounds`);
+        }
     }
 
     private scheduleSave(): void {
@@ -776,6 +831,7 @@ export class ProjectClient {
             this.sink.setError(null);
             dropProjectDraft(this.storage, this.endpointId(), current.projectId);
             this.locallyDrafted = false;
+            this.saveWait = null;
 
             return Promise.resolve('saved');
         }
@@ -790,6 +846,9 @@ export class ProjectClient {
             .catch((e: unknown) => {
                 this.sink.setDirty(true);
                 if (e instanceof TransportError && e.code === 'rev-conflict') {
+                    if (this.saveWait !== null) {
+                        this.saveWait.conflicts += 1;
+                    }
                     this.takeHeldChange();
                     /* A change that landed while this save was on its way has already been merged in,
                        rev and all, so the write only has to be made again against it. If the rev has
@@ -839,6 +898,7 @@ export class ProjectClient {
             }
             this.rememberDeletions(projectId);
         }
+        this.noteLanded();
     }
 
     /*
@@ -1100,6 +1160,7 @@ export class ProjectClient {
     }
 
     private onStatus(status: TransportStatus): void {
+        this.noteLinkStatus(status);
         if (status === 'open' && this.opened && this.sink.getState().current) {
             const resuming = this.resume().finally(() => {
                 if (this.resuming === resuming) {

@@ -217,7 +217,8 @@
     },
     "file": {
         "none": "Geen bestand",
-        "unsaved": "Niet-opgeslagen wijzigingen"
+        "unsaved": "Niet-opgeslagen wijzigingen",
+        "picture": "Laatste beeld van het bestand, niet live"
     },
     "unknown": {
         "needsNewer": "Vraagt om een nieuwere Ruimte"

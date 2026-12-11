@@ -76,6 +76,8 @@ export function projectLinks(links: Partial<ProjectLinks> = {}): ProjectLinks {
         templates: { closeProject: () => undefined },
         bindings: { machineId: 'machine-a', started: async () => false },
         viewFiles: () => [],
+        // A still clock, so a test never hears of a slow save it did not ask about.
+        now: () => 0,
         ...links
     };
 }

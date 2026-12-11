@@ -1,5 +1,6 @@
 import { FS_WRITE_MAX_BYTES, type FsCreateResult } from '@ruimte/contracts';
 import type { Area } from '../area.ts';
+import { ReplyTurns } from '../backpressure.ts';
 import { bestEffort } from '../best-effort.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
 import type { Dispatcher } from '../dispatcher.ts';
@@ -19,6 +20,7 @@ import { refuseOutside } from '../fs/within.ts';
 import { narrowTo, writeTextFile, type WriteBoundary } from '../fs/write.ts';
 import { cachedRepos } from '../git/repo-cache.ts';
 import type { FileMove, LanguageHost } from '../language/host.ts';
+import type { Timers } from '../timers.ts';
 
 /* How the host writes and makes the files a server's edit touches, inside the boundary of the client that asked. */
 function editsOf(boundary: WriteBoundary): Omit<FileMove, 'move'> {
@@ -46,15 +48,23 @@ export interface FsDeps {
     boundaryOf(clientId: string): Promise<WriteBoundary>;
     machineHome: Pick<MachineHome, 'refuse' | 'policy'>;
     language: Pick<LanguageHost, 'renameFiles' | 'createFiles' | 'deleteFiles' | 'saved'>;
+    timers: Timers;
 }
 
 export function fsArea(deps: FsDeps): Area {
     const { watcher } = deps;
+    const reads = new ReplyTurns(deps.timers);
 
-    return { name: 'fs', sources: [watcher], holders: [watcher], handlers: (dispatcher) => registerRequests(dispatcher, deps) };
+    return {
+        name: 'fs',
+        sources: [watcher],
+        holders: [watcher],
+        handlers: (dispatcher) => registerRequests(dispatcher, deps, reads),
+        closed: (clientId) => reads.drop(clientId)
+    };
 }
 
-function registerRequests(dispatcher: Dispatcher, { watcher, boundaryOf, machineHome, language }: FsDeps): void {
+function registerRequests(dispatcher: Dispatcher, { watcher, boundaryOf, machineHome, language }: FsDeps, reads: ReplyTurns): void {
     dispatcher.register('fs.browse', async (payload) => {
         if (payload.cwd) {
             await machineHome.refuse(payload.cwd);
@@ -99,12 +109,20 @@ function registerRequests(dispatcher: Dispatcher, { watcher, boundaryOf, machine
 
     dispatcher.register(
         'fs.read',
-        async (payload) => {
+        async (payload, client) => {
             await machineHome.refuse(payload.path);
             await refuseOutside(payload.path, payload.within);
-            return readFile(payload.path, { known: payload.knownVersion, now: Date.now() });
+            await reads.take(client);
+
+            // A read that throws ends its turn here; one that answers ends it in `replied`, once its reply is on the channel.
+            try {
+                return await readFile(payload.path, { known: payload.knownVersion, now: Date.now() });
+            } catch (e) {
+                reads.done(client.id);
+                throw e;
+            }
         },
-        { count: (payload) => [{ counter: 'files.opened', once: payload.path }] }
+        { count: (payload) => [{ counter: 'files.opened', once: payload.path }], replied: (_payload, client) => reads.done(client.id) }
     );
 
     dispatcher.register(

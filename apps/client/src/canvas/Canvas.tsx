@@ -217,7 +217,8 @@ export function Canvas() {
     const canvasStore = useCanvasStore();
     const rootRef = useRef<HTMLDivElement>(null);
     const worldRef = useRef<HTMLDivElement>(null);
-    useZoomVariable(worldRef, canvasStore);
+    const lineLayerRef = useRef<HTMLDivElement>(null);
+    useZoomVariable(lineLayerRef, canvasStore);
     const gestureRef = useRef<Gesture | null>(null);
     const captureRef = useRef<PointerCapture | null>(null);
     // The last two presses, so a double-click knows where its first one began.
@@ -1022,7 +1023,7 @@ export function Canvas() {
                     {/* Over every group and under every other node: groups take the lowest z-indexes and this comes
                         later in the DOM. A press on a line, a text or a port in a group would otherwise land on the
                         group's frame and move the group, and a port beside a node stays covered by the node standing there. */}
-                    <div className="absolute left-0 top-0" style={{ zIndex: stacking.groupTopZ }}>
+                    <div ref={lineLayerRef} className="absolute left-0 top-0" style={{ zIndex: stacking.groupTopZ }}>
                         {maximizedId === null && <EdgeLayer />}
                         {maximizedId === null && <CanvasLineLayer />}
                         {textIds.map((id) => (

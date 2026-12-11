@@ -1,21 +1,26 @@
 import { Button, EmptyState } from '@adecore/ui';
-import { isPathBelow } from '@ruimte/contracts';
 import type { FsReadText } from '@ruimte/contracts';
 import { Eye, FileWarning } from 'lucide-react';
 import { useContext, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { RENDER_DISTANCE_ZOOM } from '@/canvas-model/render-distance';
 import { registerPreviewGuest } from '@/clients/browser/preview-guests';
 import { isDesktop } from '@/desktop/bridge';
 import { CodeFile } from '@/files/CodeFile';
+import { useFileActions } from '@/files/file-actions';
 import { localFileUrl } from '@/files/file-url';
 import { FileToolbar } from '@/files/FileToolbar';
 import { htmlPreviewDocument } from '@/files/html-preview';
+import { photographPreview } from '@/files/html-snapshots';
+import { changeTouchesPage, coalesced, PREVIEW_RELOAD_MS } from '@/files/preview-reload';
 import { isPageReady, trackPageReady, usePreviewFind, type FindablePage, type FoundInPage } from '@/files/use-preview-find';
 import { useSourceToggle } from '@/files/use-source-toggle';
 import { FindBar } from '@/find/FindBar';
 import { useFind } from '@/find/use-find';
-import { dirnameOf } from '@/paths/file-path';
+import { useEndpointId } from '@/state/current-endpoint';
 import { useEndpoints } from '@/state/endpoints';
+import { endpointKey } from '@/state/keys';
+import { useSettings } from '@/state/settings';
 import { CellViewContext } from '@/state/workspace-stores';
 import { focusCellOfView, watchGuestFocus } from '@/surface/guest-focus';
 import { fireAndForget } from '@/transport-api/transport';
@@ -85,7 +90,6 @@ export function HtmlFile({ path, name, read }: { path: string; name: string; rea
     const page = useRef<PreviewWebview | null>(null);
     const cell = useContext(CellViewContext);
     const url = localFileUrl(path);
-    const staticDocument = staticPreviewDocument(read.text);
     const surface = useRef<HTMLDivElement>(null);
     // The source is the editor's to search.
     const find = useFind(surface, !source);
@@ -94,9 +98,17 @@ export function HtmlFile({ path, name, read }: { path: string; name: string; rea
     const pageFindRef = useRef(pageFind);
     // The inert iframe is another origin, whose text the client cannot read.
     const findUnavailable = nativePreview ? null : isDesktop() ? t('file.html.findLocalOnly') : t('file.html.findDesktopOnly');
+    const onNode = useFileActions()?.on === 'node';
+    const distance = useSettings((s) => s.canvasRenderDistance);
+    const snapshotKey = endpointKey(useEndpointId(), path);
+    // Only a node's plate shows the picture, and under Unlimited no plate is ever in sight.
+    const plate = onNode && distance !== 'unlimited' ? { key: snapshotKey, zoom: RENDER_DISTANCE_ZOOM[distance] } : null;
+    // Read by the page's own events, like `pageFindRef`, so a change of distance never replaces the webview.
+    const plateRef = useRef(plate);
 
     useEffect(() => {
         pageFindRef.current = pageFind;
+        plateRef.current = plate;
     });
 
     useEffect(() => {
@@ -119,6 +131,10 @@ export function HtmlFile({ path, name, read }: { path: string; name: string; rea
             setLoading(false);
             void fireAndForget('element.executeJavaScript', element.executeJavaScript(scrollScript(restore)));
             pageFindRef.current.refresh();
+
+            if (plateRef.current !== null) {
+                photographPreview(element, plateRef.current.key, plateRef.current.zoom);
+            }
         });
         trackPageReady(element);
         element.addEventListener('found-in-page', (event) => pageFindRef.current.found((event as unknown as { result: FoundInPage }).result));
@@ -157,19 +173,25 @@ export function HtmlFile({ path, name, read }: { path: string; name: string; rea
         if (!nativePreview) {
             return;
         }
-        const folder = dirnameOf(path);
-        return transport.on('fs.changed', (payload) => {
+        const reload = coalesced(() => {
             const element = page.current;
 
             // A page that is not ready yet is still loading, and so loads the changed file anyway.
-            if (element === null || !isPageReady(element)) {
-                return;
-            }
-
-            if (payload.paths.some((changed) => changed === folder || isPathBelow(folder, changed))) {
+            if (element !== null && isPageReady(element)) {
                 element.reload();
             }
+        }, PREVIEW_RELOAD_MS);
+
+        const off = transport.on('fs.changed', (payload) => {
+            if (payload.paths.some((changed) => changeTouchesPage(path, changed))) {
+                reload.request();
+            }
         });
+
+        return () => {
+            off();
+            reload.cancel();
+        };
     }, [transport, nativePreview, path]);
 
     const retry = () => {
@@ -214,7 +236,7 @@ export function HtmlFile({ path, name, read }: { path: string; name: string; rea
                         title={t('file.html.previewTitle', { name })}
                         className="file-preview-page min-h-0 grow bg-white"
                         sandbox=""
-                        srcDoc={staticDocument}
+                        srcDoc={staticPreviewDocument(read.text)}
                         onFocus={() => {
                             if (cell !== null) {
                                 focusCellOfView(cell);

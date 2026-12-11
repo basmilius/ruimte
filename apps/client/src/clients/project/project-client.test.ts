@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from 'bun:test';
 import type {
     EventMap,
     EventType,
@@ -1010,6 +1010,55 @@ describe('the link to the machine', () => {
         expect(state.dirty).toBe(false);
         expect(state.rev).toBe(4);
         dispose();
+    });
+
+    test('an edit that lands after two drops of the link logs how long it took and how much of that was offline', async () => {
+        const { transport, state, dispose } = setup();
+        const info = spyOn(console, 'info').mockImplementation(() => undefined);
+        try {
+            await tick();
+            const release = transport.holdSaves();
+            focusedCanvas().getState().addNode('terminal', { x: 0, y: 0 });
+            await tick();
+            expect(transport.of('project.save')).toHaveLength(1);
+
+            transport.saveError = new TransportError('disconnected', 'The link dropped');
+            transport.setStatus('closed');
+            release();
+            await tick(600);
+            transport.saveError = null;
+            // Down again before the reopen got to its save.
+            transport.setStatus('open');
+            transport.setStatus('closed');
+            await tick(500);
+            expect(state.dirty).toBe(true);
+            expect(info).not.toHaveBeenCalled();
+
+            transport.setStatus('open');
+            await tick();
+            expect(state.dirty).toBe(false);
+            expect(info.mock.calls).toEqual([
+                [expect.stringMatching(/^\[project\] an edit landed after 11\d\d ms, 1100 ms of it offline, after 0 rev-conflict rounds$/)]
+            ]);
+        } finally {
+            info.mockRestore();
+            dispose();
+        }
+    });
+
+    test('an edit that lands at once logs nothing', async () => {
+        const { state, dispose } = setup();
+        const info = spyOn(console, 'info').mockImplementation(() => undefined);
+        try {
+            await tick();
+            focusedCanvas().getState().addNode('terminal', { x: 0, y: 0 });
+            await tick();
+            expect(state.rev).toBe(4);
+            expect(info).not.toHaveBeenCalled();
+        } finally {
+            info.mockRestore();
+            dispose();
+        }
     });
 
     test('a file that moved on while the link was down comes in the way a change from disk does', async () => {
