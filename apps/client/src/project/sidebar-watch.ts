@@ -9,6 +9,8 @@ import {
     type ProjectSidebarView,
     type ProjectSummaryEvent
 } from '@ruimte/contracts';
+import { DROP_GRACE_MS } from '@/machines/drop-grace';
+import { machineLost } from '@/machines/machine-lost';
 import { waitDate } from '@/state/waiting-date';
 import { knownWord } from '@/transport-api/known-word';
 import { fireAndForget, type Transport } from '@/transport-api/transport';
@@ -103,6 +105,7 @@ export class SidebarWatch {
     private readonly listeners = new Set<() => void>();
     private readonly off: (() => void)[];
     private interval: ReturnType<typeof setInterval> | null = null;
+    private grace: ReturnType<typeof setTimeout> | null = null;
     // Whether the machine was asked to say when a project changed, on the link that is open now.
     private told = false;
     private readonly pollMs: number;
@@ -127,10 +130,13 @@ export class SidebarWatch {
                 this.told = false;
                 this.syncWatch();
                 if (status === 'open') {
-                    this.set({ ...this.snapshot, state: 'loading' });
+                    this.stopGrace();
+                    if (this.snapshot.state !== 'ready') {
+                        this.set({ ...this.snapshot, state: 'loading' });
+                    }
                     this.refresh();
                 } else {
-                    this.set({ ...this.snapshot, state: 'offline' });
+                    this.dropped();
                 }
             }),
             transport.on('project.changed', (event) => this.changed(event)),
@@ -159,6 +165,7 @@ export class SidebarWatch {
         if (this.interval !== null) {
             clearInterval(this.interval);
         }
+        this.stopGrace();
         if (this.told && this.transport.status === 'open') {
             fireAndForget('project.unwatch', this.transport.request('project.unwatch', {}));
         }
@@ -191,6 +198,30 @@ export class SidebarWatch {
     refresh = (): void => {
         this.queue(ALL_PARTS);
     };
+
+    /* A list that was read stays up through a blink until the grace is over, as the lost-machine screen does. */
+    private dropped(): void {
+        const connection = this.transport.connection;
+        const blink = connection !== undefined && connection.attempts > 0 && !machineLost(connection);
+
+        if (this.snapshot.state !== 'ready' || !blink) {
+            this.stopGrace();
+            this.set({ ...this.snapshot, state: 'offline' });
+            return;
+        }
+
+        this.grace ??= setTimeout(() => {
+            this.grace = null;
+            this.set({ ...this.snapshot, state: 'offline' });
+        }, DROP_GRACE_MS);
+    }
+
+    private stopGrace(): void {
+        if (this.grace !== null) {
+            clearTimeout(this.grace);
+            this.grace = null;
+        }
+    }
 
     private status(key: string, word: FromMachine<AgentStatus>, requests?: readonly { createdAt: number }[], fallback?: number): void {
         this.touched.add(key);
@@ -276,7 +307,7 @@ export class SidebarWatch {
             return;
         }
         if (this.transport.status !== 'open') {
-            this.set({ ...this.snapshot, state: 'offline' });
+            this.dropped();
             return;
         }
         // After a failed round the parts it lacked are not known to be current, so the next asks for all of them.
@@ -359,7 +390,11 @@ export class SidebarWatch {
                 if (generation !== this.generation) {
                     return;
                 }
-                this.set({ ...this.snapshot, state: this.transport.status === 'open' ? 'error' : 'offline' });
+                if (this.transport.status === 'open') {
+                    this.set({ ...this.snapshot, state: 'error' });
+                } else {
+                    this.dropped();
+                }
             })
             .finally(() => {
                 this.loading = false;

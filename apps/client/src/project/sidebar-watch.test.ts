@@ -35,6 +35,11 @@ class FakeTransport implements Transport {
         this.status = status;
         this.statusListeners.forEach((handler) => handler(status));
     }
+    /* Dropped and on its first try back (`attempts` 1), or with that try failed too (2), as `LinkTransport` counts them. */
+    drop(attempts: number) {
+        Object.assign(this, { connection: { status: 'closed', attempts } });
+        this.setStatus('closed');
+    }
 }
 
 function summary(projectId: string) {
@@ -161,6 +166,52 @@ describe('background sidebar updates', () => {
         transport.setStatus('open');
         await settle();
         expect(watcher.getSnapshot().state).toBe('ready');
+    });
+
+    test('a read list stays up through a drop shorter than the grace and is asked again once the link is back', async () => {
+        jest.useFakeTimers();
+        const transport = new FakeTransport();
+        const watcher = watch(transport);
+        await settle();
+        const states: string[] = [];
+        watcher.subscribe(() => states.push(watcher.getSnapshot().state));
+
+        transport.drop(1);
+        jest.advanceTimersByTime(2_999);
+        transport.calls = [];
+        transport.setStatus('open');
+        await settle();
+        jest.advanceTimersByTime(10_000);
+
+        expect(watcher.getSnapshot().state).toBe('ready');
+        expect(states).toEqual([]);
+        expect(transport.calls).toEqual(['project.sidebar', 'session.list', 'chat.list']);
+    });
+
+    test('a drop that outlasts the grace shows the machine offline', async () => {
+        jest.useFakeTimers();
+        const transport = new FakeTransport();
+        const watcher = watch(transport);
+        await settle();
+
+        transport.drop(1);
+        jest.advanceTimersByTime(2_999);
+        expect(watcher.getSnapshot().state).toBe('ready');
+
+        jest.advanceTimersByTime(1);
+        expect(watcher.getSnapshot().state).toBe('offline');
+    });
+
+    test('a failed try back shows the machine offline before the grace is over', async () => {
+        jest.useFakeTimers();
+        const transport = new FakeTransport();
+        const watcher = watch(transport);
+        await settle();
+
+        transport.drop(1);
+        transport.drop(2);
+
+        expect(watcher.getSnapshot().state).toBe('offline');
     });
 
     test('a fresh socket is asked in the turn it opens, so the lists ride on what other clients ask then', async () => {
