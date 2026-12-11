@@ -279,6 +279,7 @@ Root `CLAUDE.md` and `src/projects/CLAUDE.md` cover the two project files, shari
 - The Chats project lives in `$RUIMTE_HOME/scratch`, one folder per chat that nothing removes. A home inside a git checkout answers `scratch-unavailable`.
 - An agent in Chats suggests making its chat a project with `project_propose`. The daemon raises one card per chat (`chat.proposals`) and holds the chat at `needs-you`; a person moves the chat (`chat.move`) or declines (`chat.proposalDecline`). The tool answers `waiting` at once and reports `declined` with the next suggestion. A card lapses after a day without a new suggestion, or when the chat stops or leaves Chats.
 - Without a chosen icon the daemon looks in the folder (`.ruimte/icon.*`, IDE icons, favicons), jailed to it, sniffed by magic bytes, at most 256 KB. `GET /projects/<projectId>/icon` serves it behind the `/ws` access rules, with `nosniff` and, for an SVG, a policy that runs nothing.
+- A view's image is a blob under its digest in `.ruimte/view-icons/` (or `.ruimte/private/view-icons/` for a private view), set with `project.setViewImage`. `GET /projects/<projectId>/views/<viewId>/icon?v=<digest>&theme=dark` serves it behind the same rules, only when the bytes hash to `v`.
 - An inline edit in the editor runs in a hidden chat view in the private project file (`src/projects/inline-chat.ts`). The client asks to remove old ones after seven days.
 
 ## Drawings
