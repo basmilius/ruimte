@@ -17,9 +17,10 @@ final class WorkspaceViewSectionsTests: XCTestCase {
     }
 
     func testLeadingAndConsecutiveSeparatorsDoNotCreateEmptyItems() {
-        let sections = WorkspaceViewSections.split(items([
-            separator("first", "Unused"), separator("second", "Used"), view("chat"), separator("last"),
-        ]))
+        let sections = WorkspaceViewSections.split(
+            items([
+                separator("first", "Unused"), separator("second", "Used"), view("chat"), separator("last"),
+            ]))
         XCTAssertEqual(sections.count, 1)
         XCTAssertEqual(sections.first?.title, "Used")
         XCTAssertEqual(sections.first?.id, .divider("second"))
@@ -27,7 +28,9 @@ final class WorkspaceViewSectionsTests: XCTestCase {
     }
 
     func testSubheadersOpenASectionUnderTheirOwnTextAndKeepTheirSlot() throws {
-        let views = [view("leading"), subheader("work", "Work"), view("a"), view("b"), separator("line"), view("terminal")]
+        let views = [
+            view("leading"), subheader("work", "Work"), view("a"), view("b"), separator("line"), view("terminal"),
+        ]
         let sections = WorkspaceViewSections.split(items(views))
         XCTAssertEqual(sections.map(\.id), [.leading, .divider("work"), .divider("line")])
         XCTAssertEqual(sections.map(\.title), [nil, "Work", nil])
@@ -101,7 +104,8 @@ final class WorkspaceViewSectionsTests: XCTestCase {
     @MainActor func testDesktopViewGlyphsAndChosenIconsHaveNativeLucideShapes() {
         let expected = [
             "canvas": "frame", "chat": "message-square", "terminal": "terminal", "browser": "globe",
-            "drawing": "pen-tool", "diagram": "workflow", "file": "file-text", "database": "table", "unknown": "circle-question-mark",
+            "drawing": "pen-tool", "diagram": "workflow", "file": "file-text", "database": "table",
+            "unknown": "circle-question-mark",
             "separator": "minus", "subheader": "heading",
         ]
         for (kind, icon) in expected {
@@ -113,6 +117,75 @@ final class WorkspaceViewSectionsTests: XCTestCase {
         XCTAssertEqual(WorkspaceViewIcon.name(for: chosen), "rocket")
         XCTAssertNotNil(LucideIcon.icon(named: "rocket"))
         XCTAssertEqual(WorkspaceViewIcon.name(for: chosen.setting("kind", .string("unknown"))), "circle-question-mark")
+    }
+
+    func testAViewReadsItsImageOverItsSymbolAndARowWithoutAMarkCarriesNone() throws {
+        let digest = String(repeating: "d", count: 64)
+        let image = JSONValue.object([
+            "light": .object(["digest": .string(digest), "ext": .string("png")]),
+            "dark": .object(["digest": .string(String(repeating: "e", count: 64)), "ext": .string("svg")]),
+        ])
+        let rocket = JSONValue.object(["kind": .string("lucide"), "value": .string("rocket")])
+        for kind in [
+            "canvas", "chat", "terminal", "browser", "device", "drawing", "diagram", "file", "database", "artifact",
+            "design",
+        ] {
+            let item = item(
+                view(kind).setting("kind", .string(kind)).setting("icon", rocket).setting("iconImage", image))
+            XCTAssertEqual(item.image?.light, ViewImage.Variant(digest: digest, ext: "png"), kind)
+            XCTAssertEqual(item.image?.dark?.ext, "svg", kind)
+            // The symbol stays underneath, for when the image goes.
+            XCTAssertEqual(item.icon, "rocket", kind)
+        }
+        XCTAssertNil(item(view("plain")).image)
+        XCTAssertNil(item(separator("line").setting("iconImage", image)).image)
+        let unknown = ProjectItem(
+            try JSONValue.object([
+                "id": .string("holo"), "kind": .string("unknown"), "name": .string("Holo"),
+                "raw": .object(["kind": .string("hologram"), "iconImage": image]),
+            ])
+            .decoded(as: StoredView.self))
+        XCTAssertNil(unknown.image)
+        let row = ProjectItem(
+            try ProjectRowWire.sidebarView("row", kind: "chat").setting("image", image).decoded(
+                as: ProjectSidebarView.self))
+        XCTAssertEqual(row.image?.light.digest, digest)
+        XCTAssertNil(
+            ProjectItem(try ProjectRowWire.sidebarView("old", kind: "chat").decoded(as: ProjectSidebarView.self)).image)
+    }
+
+    func testPickingOrClearingASymbolTakesTheImageAwayInTheSameChange() {
+        let image = JSONValue.object([
+            "light": .object(["digest": .string(String(repeating: "a", count: 64)), "ext": .string("png")])
+        ])
+        let worn = view("chat").setting("iconImage", image).setting("future", .bool(true))
+        let picked = ViewSettings.choosing(symbol: "rocket", on: worn)
+        XCTAssertNil(picked["iconImage"])
+        XCTAssertEqual(picked["icon"], .object(["kind": .string("lucide"), "value": .string("rocket")]))
+        XCTAssertEqual(picked["future"], .bool(true), "A key this app has no word for survives")
+        XCTAssertEqual(WorkspaceViewIcon.name(for: picked), "rocket")
+        XCTAssertNil(item(picked).image)
+        let cleared = ViewSettings.choosing(symbol: nil, on: worn.setting("icon", picked["icon"]))
+        XCTAssertNil(cleared["iconImage"])
+        XCTAssertNil(cleared["icon"])
+        XCTAssertEqual(WorkspaceViewIcon.name(for: cleared), "message-square")
+    }
+
+    func testImageControlsStayAwayFromAnOlderMachineAndFromRowsWithoutAMark() {
+        XCTAssertTrue(ViewSettings.offersImage(item(view("chat")), machineTakesImages: true))
+        XCTAssertFalse(ViewSettings.offersImage(item(view("chat")), machineTakesImages: false))
+        XCTAssertFalse(ViewSettings.offersImage(item(separator("line")), machineTakesImages: true))
+        XCTAssertFalse(ViewSettings.offersImage(item(subheader("work", "Work")), machineTakesImages: true))
+        let unknown = ProjectItem(
+            try! JSONValue.object([
+                "id": .string("holo"), "kind": .string("unknown"), "name": .string("Holo"),
+                "raw": .object(["kind": .string("hologram")]),
+            ])
+            .decoded(as: StoredView.self))
+        XCTAssertFalse(ViewSettings.offersImage(unknown, machineTakesImages: true))
+        let node = ProjectItem(
+            try! ProjectWire.node(.object(["id": .string("n"), "kind": .string("chat")])).decoded(as: StoredNode.self))
+        XCTAssertFalse(ViewSettings.offersImage(node, machineTakesImages: true))
     }
 
     func testAChatNobodyWroteInKeepsItsSlotWhileTheListedRowsMove() throws {
@@ -130,7 +203,9 @@ final class WorkspaceViewSectionsTests: XCTestCase {
 
     func testAHiddenViewIsNeverListedAndKeepsItsSlot() throws {
         let canvas = ProjectWire.view(
-            .object(["id": .string("peer"), "kind": .string("canvas"), "name": .string("MacBook Pro"), "hidden": .bool(true)]))
+            .object([
+                "id": .string("peer"), "kind": .string("canvas"), "name": .string("MacBook Pro"), "hidden": .bool(true),
+            ]))
         let inline = view("inline").setting("hidden", .bool(true))
         let views = [view("a"), canvas, view("b"), inline]
         let listed = { WorkspaceViewSections.isListed($0, selectedID: "peer") }

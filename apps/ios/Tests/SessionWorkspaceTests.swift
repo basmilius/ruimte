@@ -108,6 +108,56 @@ final class SessionWorkspaceTests: XCTestCase {
         XCTAssertNil(workspace.problem)
     }
 
+    @MainActor func testAViewImageGoesOutAgainstTheSavedRevOnlyToAMachineThatTakesIt() async throws {
+        let runtime = AppRuntime(connections: MachineConnections(monitorPaths: false))
+        let machine = Machine(
+            id: "view-image-\(UUID().uuidString)", name: "Mac", icon: nil, publicKey: DeviceKey().publicKey,
+            brokerUrl: nil, lastSeenAt: nil)
+        let session = runtime.session(for: machine)
+        let wire = ConflictWire()
+        wire.remote = wire.remote.setting(
+            "views",
+            .array([
+                ProjectWire.view(
+                    .object([
+                        "id": .string("chat"), "kind": .string("chat"),
+                        "icon": .object(["kind": .string("lucide"), "value": .string("rocket")]),
+                    ]))
+            ]))
+        session.rpc = wire.client
+        let workspace = MobileWorkspace(session: session, projectID: "project")
+        defer {
+            workspace.stop()
+            wire.client.shutdown()
+            runtime.connections.shutdown()
+            UserDefaults.standard.removeObject(forKey: workspace.storageKey)
+        }
+        workspace.start()
+        await workspace.open()
+        XCTAssertTrue(workspace.ready, workspace.problem ?? "The project did not open")
+        XCTAssertFalse(workspace.takesViewImages, "A machine from before view images keeps only the symbol")
+        wire.client.setFeatures([WireRequest.projectSetViewImage.rawValue])
+        XCTAssertTrue(workspace.takesViewImages)
+
+        let sent = await workspace.setViewImage(
+            "chat", image: .object(["mime": .string("image/png"), "base64": .string("iVBORw0KGgo=")]))
+
+        XCTAssertTrue(sent, workspace.problem ?? "")
+        XCTAssertEqual(wire.viewImages.first?["rev"], .number(1))
+        XCTAssertEqual(wire.viewImages.first?["variant"], .string("light"))
+        XCTAssertEqual(wire.viewImages.first?["viewId"], .string("chat"))
+        XCTAssertEqual(workspace.item("chat")?.image?.light.digest, ConflictWire.digest)
+        XCTAssertEqual(workspace.item("chat")?.icon, "rocket")
+
+        // A symbol picked on the phone takes the image away in the one document change the desktop reads.
+        await workspace.updateView("chat") { ViewSettings.choosing(symbol: "star", on: $0) }
+        let saved = try XCTUnwrap(wire.saves.last?["content"]?["views"]?.arrayValue?.first)
+        XCTAssertNil(saved["iconImage"])
+        XCTAssertEqual(saved["icon"]?["value"], .string("star"))
+        XCTAssertNil(workspace.item("chat")?.image)
+        XCTAssertEqual(workspace.item("chat")?.icon, "star")
+    }
+
     @MainActor func testWhatThisAppCannotReadSurvivesASaveAndStillReadsAsUnknown() async throws {
         let runtime = AppRuntime(connections: MachineConnections(monitorPaths: false))
         let machine = Machine(
@@ -118,7 +168,9 @@ final class SessionWorkspaceTests: XCTestCase {
         wire.remote = wire.remote.setting(
             "views",
             .array([
-                .object(["id": .string("holo"), "kind": .string("hologram"), "name": .string("Holo"), "depth": .number(3)]),
+                .object([
+                    "id": .string("holo"), "kind": .string("hologram"), "name": .string("Holo"), "depth": .number(3),
+                ]),
                 ProjectWire.view(
                     .object([
                         "id": .string("main"), "kind": .string("canvas"),
@@ -140,7 +192,9 @@ final class SessionWorkspaceTests: XCTestCase {
         await workspace.open()
         XCTAssertTrue(workspace.ready, workspace.problem ?? "The project did not open")
 
-        guard case .unknown(let holo) = workspace.storedViews[0] else { return XCTFail("An unknown view stays unknown") }
+        guard case .unknown(let holo) = workspace.storedViews[0] else {
+            return XCTFail("An unknown view stays unknown")
+        }
         XCTAssertEqual(holo.raw["depth"], .number(3))
         XCTAssertEqual(workspace.storedViews[1].nodes.map(\.kind), [.unknown, .chat])
 
@@ -440,8 +494,10 @@ final class SessionWorkspaceTests: XCTestCase {
         "version": .number(3), "rev": .number(1), "name": .string("Ruimte"), "color": .string("#155dfc"),
         "views": .array([]),
     ])
+    static let digest = String(repeating: "f", count: 64)
     var conflicts = 0
     private(set) var saves: [JSONValue] = []
+    private(set) var viewImages: [JSONValue] = []
     private(set) var localSaves: [JSONValue] = []
     lazy var client = MachineClient(send: { [weak self] text in try self?.receive(text) }, connected: true)
 
@@ -470,6 +526,20 @@ final class SessionWorkspaceTests: XCTestCase {
             let rev = remote.number("rev") + 1
             remote = (frame["payload"]?["content"] ?? remote).setting("rev", .number(rev))
             reply = .object(["id": id, "ok": .bool(true), "result": .object(["rev": .number(rev)])])
+        case .projectSetViewImage:
+            let payload = frame["payload"] ?? .null
+            viewImages.append(payload)
+            let rev = remote.number("rev") + 1
+            let image: JSONValue? =
+                payload["image"] == .null
+                ? nil : .object(["light": .object(["digest": .string(Self.digest), "ext": .string("png")])])
+            let views = remote.list("views").map { view in
+                view.stableID == payload.text("viewId") ? view.setting("iconImage", image) : view
+            }
+            remote = remote.setting("views", .array(views)).setting("rev", .number(rev))
+            reply = .object([
+                "id": id, "ok": .bool(true), "result": .object(["rev": .number(rev), "image": image ?? .null]),
+            ])
         case .projectSaveLocal:
             localSaves.append(frame["payload"] ?? .null)
             reply = .object(["id": id, "ok": .bool(true), "result": .object([:])])

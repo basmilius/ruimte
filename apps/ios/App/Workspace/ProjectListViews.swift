@@ -70,6 +70,7 @@ struct PhoneProjectList: View {
             }
         }
         .modifier(ProjectListSurface(page: page))
+        .environment(\.viewArtworkSource, workspace.artworkSource)
         .contentMargins(.top, header == nil ? 0 : nil, for: .scrollContent)
         .contentMargins(.bottom, 24, for: .scrollContent)
         .accessibilityIdentifier("workspace.views")
@@ -257,9 +258,9 @@ private struct ProjectListCell: View {
     }
 }
 
-/// What a row of a project's list wears at its left edge, in the desktop's `ViewGlyph` order: the icon a person
-/// picked, a file's own mark, an agent the mark of its CLI in the muted color of the other views, then the glyph of
-/// its kind.
+/// What a row of a project's list wears at its left edge, in the desktop's `ViewGlyph` order: the image or the icon a
+/// person picked, a file's own mark, an agent the mark of its CLI in the muted color of the other views, then the glyph
+/// of its kind.
 struct ProjectRowIcon: View {
     let item: ProjectItem
     /// The CLI the machine says the chat runs, for a view that stores none.
@@ -268,9 +269,10 @@ struct ProjectRowIcon: View {
 
     var body: some View {
         let agent = item.provider ?? provider
-        if item.icon == nil, item.kind == "file", let path = item.path {
+        let chosen = item.icon != nil || item.image != nil
+        if !chosen, item.kind == "file", let path = item.path {
             FileIcon(path: path, size: size)
-        } else if item.icon == nil, let agent, item.kind == "chat" || item.kind == "terminal" {
+        } else if !chosen, let agent, item.kind == "chat" || item.kind == "terminal" {
             ProviderMark(provider: agent, size: size, tint: MobileStyle.muted)
         } else {
             WorkspaceViewIcon(item: item, size: size).foregroundStyle(MobileStyle.muted)

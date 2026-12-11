@@ -101,9 +101,15 @@ extension ContentUnavailableView where Label == SwiftUI.Label<Text, Image>, Desc
     }
 }
 
+/// A view's mark in the desktop's order: the image a person gave it, then the symbol they picked, then the glyph of its
+/// kind. The image needs the machine and project it comes from, which the list it stands in puts in the environment;
+/// without them, or while the bytes load, the symbol shows in the same box.
 struct WorkspaceViewIcon: View {
     let name: String
     var size: CGFloat = 20
+    private var viewID: String?
+    private var image: ViewImage?
+    @Environment(\.viewArtworkSource) private var source
 
     init(item: JSONValue, size: CGFloat = 20) {
         name = Self.name(for: item)
@@ -113,10 +119,21 @@ struct WorkspaceViewIcon: View {
     init(item: ProjectItem, size: CGFloat = 20) {
         name = Self.name(kind: item.kind, chosen: item.icon)
         self.size = size
+        if item.isView, item.kind != "unknown" {
+            viewID = item.id
+            image = item.image
+        }
     }
 
     var body: some View {
-        LucideIcon(name: name, size: size).accessibilityHidden(true)
+        if let source, let viewID, let image {
+            ViewArtwork(session: source.session, projectID: source.projectID, viewID: viewID, image: image, size: size)
+            {
+                LucideIcon(name: name, size: size)
+            }
+        } else {
+            LucideIcon(name: name, size: size).accessibilityHidden(true)
+        }
     }
 
     nonisolated static func name(for item: JSONValue) -> String {
