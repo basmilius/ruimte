@@ -14,6 +14,7 @@ import {
     type ViewImage
 } from '@ruimte/contracts';
 import { act } from 'react';
+import { viewDialog } from '@/project/dialogs';
 import { askViewSettings } from '@/project/views';
 import { useDocument } from '@/state/document';
 import { useSettings } from '@/state/settings';
@@ -162,6 +163,8 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+    // The open settings dialog would otherwise sit over the next file's window and take its keys.
+    await act(async () => viewDialog.set(null));
     await page?.unmount();
     workspace?.close();
     useToasts.setState({ toasts: [] });
