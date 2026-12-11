@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import type { SecretRequest } from '@ruimte/contracts';
+import type { SecretLifetime, SecretRequest } from '@ruimte/contracts';
 import { ManualTimers } from '../computer/computer-test-helpers.ts';
 import { NodeLifecycle } from '../node-lifecycle.ts';
 import type { SessionEvent } from '../wire.ts';
@@ -60,6 +60,7 @@ let events: SessionEvent[];
 let service: SecretService;
 let lifecycle: NodeLifecycle;
 let files: Map<string, string>;
+let kept: SecretLifetime[];
 let wakes: { nodeId: string; text: string }[];
 let records: { nodeId: string; label: string; outcome: string; fields?: string[] }[];
 
@@ -82,15 +83,17 @@ beforeEach(() => {
     published = [];
     events = [];
     files = new Map();
+    kept = [];
     wakes = [];
     records = [];
     service = new SecretService({
         store,
         files: {
-            write: async (value) => {
+            write: async (value, lifetime) => {
                 const path = `/home/secrets/files/${files.size}`;
 
                 files.set(path, value);
+                kept.push(lifetime);
 
                 return path;
             }
@@ -283,11 +286,22 @@ describe('a secret card for files', () => {
         const waiting = service.ask(fileAsk, 30_000);
         await flush();
         const [card] = service.list();
-        expect(card).toMatchObject({ delivery: 'file', url: 'https://account.apple.com/account/manage', replaces: false });
+        expect(card).toMatchObject({
+            delivery: 'file',
+            url: 'https://account.apple.com/account/manage',
+            replaces: false,
+            lifetimes: ['day', 'threeDays', 'week', 'month', 'forever']
+        });
         expect(card?.launchId).toBeUndefined();
 
         expect(await service.save(card!.requestId, { value: VALUE })).toBe(true);
-        expect(await waiting).toEqual({ requestId: card!.requestId, outcome: 'saved', files: [{ field: null, path: '/home/secrets/files/0' }] });
+        expect(await waiting).toEqual({
+            requestId: card!.requestId,
+            outcome: 'saved',
+            files: [{ field: null, path: '/home/secrets/files/0' }],
+            lifetime: 'day'
+        });
+        expect(kept).toEqual(['day']);
         expect(files.get('/home/secrets/files/0')).toBe(VALUE);
         expect(store.values.size).toBe(0);
         expect(bound).toEqual([]);
@@ -315,5 +329,38 @@ describe('a secret card for files', () => {
         expect(wakes).toHaveLength(1);
         expect(wakes[0]?.text).toContain('EMAIL: /home/secrets/files/0\nPASSWORD: /home/secrets/files/1');
         expect(JSON.stringify(wakes)).not.toContain(VALUE);
+    });
+    test('the files stay as long as the person picked, and the agent hears how long', async () => {
+        const waiting = service.ask(fileAsk, 30_000);
+        await flush();
+        const [card] = service.list();
+
+        expect(await service.save(card!.requestId, { value: VALUE }, 'week')).toBe(true);
+        expect(await waiting).toMatchObject({ outcome: 'saved', lifetime: 'week' });
+        expect(kept).toEqual(['week']);
+
+        const later = service.ask({ ...fileAsk, label: 'Deploy token' });
+        await flush();
+        timers.advance(SECRET_WAIT_MS);
+        await later;
+
+        expect(await service.save(service.list()[0]!.requestId, { value: VALUE }, 'forever')).toBe(true);
+        expect(kept).toEqual(['week', 'forever']);
+        expect(wakes[0]?.text).toContain('The files stay until somebody removes them.');
+    });
+
+    test('a launch card takes no lifetime and offers none', async () => {
+        const waiting = service.ask(ask, 30_000);
+        await flush();
+        const [card] = service.list();
+
+        expect(card?.lifetimes).toBeUndefined();
+        await expect(service.save(card!.requestId, { value: VALUE }, 'month')).rejects.toMatchObject({ code: 'secret-lifetime' });
+        expect(store.values.size).toBe(0);
+        expect(service.list()).toHaveLength(1);
+
+        expect(await service.save(card!.requestId, { value: VALUE })).toBe(true);
+        expect((await waiting).lifetime).toBeUndefined();
+        expect(kept).toEqual([]);
     });
 });

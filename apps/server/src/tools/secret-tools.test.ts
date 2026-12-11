@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import type { SecretLifetime } from '@ruimte/contracts';
 import type { CanvasHost } from '../canvas/host.ts';
 import type { LaunchReading } from '../launches/agent-host.ts';
 import type { SecretAsk, SecretFile, SecretOutcome } from '../secrets/secret-requests.ts';
@@ -7,6 +8,7 @@ import { toolAnswer, toolCall } from './tool-test-helpers.ts';
 let asks: { ask: SecretAsk; waitMs: number | undefined }[];
 let outcome: SecretOutcome;
 let files: SecretFile[];
+let lifetime: SecretLifetime | undefined;
 let host: CanvasHost;
 
 function reading(launchId: string, overrides: Partial<LaunchReading> = {}): LaunchReading {
@@ -17,6 +19,7 @@ beforeEach(() => {
     asks = [];
     outcome = 'saved';
     files = [];
+    lifetime = undefined;
     host = {
         projects: {
             locate: (id: string) => ({ projectId: 'p1', folder: '/tmp/p1', canvasId: id === 'term-1' || id === 'chat-1' ? 'main' : null }),
@@ -43,7 +46,7 @@ beforeEach(() => {
             ask: async (ask: SecretAsk, waitMs?: number) => {
                 asks.push({ ask, waitMs });
 
-                return { requestId: 'req-1', outcome, files };
+                return { requestId: 'req-1', outcome, files, ...(lifetime === undefined ? {} : { lifetime }) };
             }
         }
     } as unknown as CanvasHost;
@@ -99,6 +102,7 @@ describe('secret_request', () => {
         });
 
         expect(lines[0]).toBe('request\treq-1\tsaved\tfile');
+        expect(lines[1]).toEndWith('The files go after 24 hours.');
         expect(lines.slice(2)).toEqual(['file\tEMAIL\t/home/secrets/files/a', 'file\tPASSWORD\t/home/secrets/files/b']);
         expect(asks[0]?.ask).toMatchObject({
             target: {
@@ -110,6 +114,17 @@ describe('secret_request', () => {
             },
             url: 'https://account.apple.com'
         });
+    });
+
+    test('tells the agent how long the files stay, as the person picked', async () => {
+        files = [{ field: null, path: '/home/secrets/files/a' }];
+        lifetime = 'forever';
+        const kept = await request({ label: 'Deploy token', reason: 'The deploy script pushes the build' });
+
+        expect(kept[1]).toEndWith('The files stay until somebody removes them.');
+
+        lifetime = 'threeDays';
+        expect((await request({ label: 'Deploy token', reason: 'The deploy script pushes the build' }))[1]).toEndWith('The files go after 3 days.');
     });
 
     test('refuses a variable without a launch, a launch with fields, a launch without a variable and a page that is no web address', async () => {
