@@ -803,9 +803,10 @@
     }
 }
 
-/* On a canvas only the node a person works in plays its scene, and the others show theirs at rest.
-   A scene that plays has the window draw at the display's rate, and every one of those frames
-   composes the whole canvas again. */
+/* On a canvas only the node a person works in plays a scene drawn as one SVG, and the others show
+   theirs at rest. Such a scene moves on the main thread, so the window draws at the display's rate
+   while it plays and every one of those frames composes the whole canvas again. The empty chat's
+   scene is no `.scene`: its pieces move on the compositor, so it plays in every node. */
 [data-node-id]:not([data-node-active]) [data-node-body] .scene * {
     animation: none;
 }
