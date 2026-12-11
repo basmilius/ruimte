@@ -469,8 +469,8 @@ const PARTS: readonly HostSource<CanvasFixture>[] = [
                 mutate: (id, apply, expectedRev) =>
                     fixture.store.mutate(
                         id,
-                        async (current) => {
-                            const mutation = await apply(current);
+                        async (current, context) => {
+                            const mutation = await apply(current, context);
                             return fixture.knobs.breakWrites && mutation.content ? { ...mutation, content: withRepeatedId(mutation.content) } : mutation;
                         },
                         expectedRev

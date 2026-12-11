@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { EVENT_SCHEMAS, REQUEST_SCHEMAS } from './index.ts';
-import { withViewAsNode } from './project-views.ts';
+import { withItemsOnView, withViewAsNode } from './project-views.ts';
 import {
     ProjectDocumentSchema,
     ProjectNodeOverlaySchema,
@@ -130,6 +130,47 @@ describe('fields of a stored entry this version does not know', () => {
         const moved = withViewAsNode([canvas, chat], 'chat', 'main', { x: 1, y: 2 });
         expect(moved!.node).toMatchObject({ id: 'chat', kind: 'chat', x: 1, y: 2 });
         expect(typeof moved!.node.w).toBe('number');
+    });
+
+    test('a move to another canvas takes every field along, a node of an unknown kind and a line of an unknown style included', () => {
+        const file = {
+            ...structuredClone(NEWER_DOCUMENT),
+            views: [
+                {
+                    ...structuredClone(NEWER_DOCUMENT.views[0]),
+                    edges: [{ id: 'beam', from: 'file', to: 'holo', futureEnd: { glow: 2 } }],
+                    lines: [{ id: 'arc', x: 0, y: 0, endX: 80, endY: 0, stroke: 'plasma', strokeWidth: 2, strokeStyle: 'solid', futureLine: 1 }]
+                },
+                {
+                    kind: 'canvas',
+                    id: 'other',
+                    name: 'Other',
+                    nodes: [{ id: 'old', kind: 'note', title: 'Old', x: 0, y: 0, w: 100, h: 100 }],
+                    texts: [],
+                    edges: [],
+                    layouts: [],
+                    futureView: 'there'
+                }
+            ]
+        };
+        const read = ProjectDocumentSchema.parse(file).views;
+        const moved = withItemsOnView(read, 'main', ['file', 'holo', 'label', 'arc'], { viewId: 'other' })!;
+        const { x, y } = moved.offset;
+        const stored = storedViewsOf(ProjectDocumentSchema.shape.views.parse(JSON.parse(JSON.stringify(storedViewsOf(moved.views))))) as Record<string, any>[];
+        const [left, target] = stored;
+
+        expect(left).toMatchObject({ futureView: { nested: [null, 42] }, nodes: [], texts: [], edges: [], lines: [] });
+        expect(target).toMatchObject({ futureView: 'there' });
+        expect(target!.nodes).toEqual([
+            { id: 'old', kind: 'note', title: 'Old', x: 0, y: 0, w: 100, h: 100 },
+            { id: 'file', kind: 'file', title: 'File', x: x, y: y, w: 320, h: 200, path: 'a.ts', location: { line: 3 } },
+            { kind: 'hologram', id: 'holo', title: 'Hologram', x: 600 + x, y: 40 + y, w: 480, h: 360, beam: { color: 'teal' } }
+        ]);
+        expect(target!.texts).toEqual([{ id: 'label', x: x, y: 240 + y, text: 'Note', size: 16, futureStyle: 'wavy' }]);
+        expect(target!.edges).toEqual([{ id: 'beam', from: 'file', to: 'holo', futureEnd: { glow: 2 } }]);
+        expect(target!.lines).toEqual([
+            { id: 'arc', x: x, y: y, endX: 80 + x, endY: y, stroke: 'plasma', strokeWidth: 2, strokeStyle: 'solid', futureLine: 1 }
+        ]);
     });
 
     test('the types stay the known fields, so a typo fails the build', () => {

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { ProjectCanvasView, ProjectDocument, ProjectNode } from '@ruimte/contracts';
 import { watchNodes } from '@/clients/terminal/lifecycle-watch';
-import { focusedCanvas } from '@/state/canvas';
+import { defaultCanvases, focusedCanvas } from '@/state/canvas';
 import type { CanvasPatch } from '@/state/canvas-model';
 import { useDocument } from '@/state/document';
 import { LOCAL_ENDPOINT_ID, useEndpoints, type Endpoint } from '@/state/endpoints';
@@ -180,6 +180,59 @@ describe('a node that stands nowhere for a moment', () => {
         stop = null;
 
         expect(ended).toEqual(['local terminal:t1']);
+    });
+});
+
+describe('nodes moved to another canvas', () => {
+    const moving = ['t1', 'c1', 'b1'];
+
+    test('end nothing with only the source on screen', async () => {
+        expect(useDocument.getState().moveItemsToView('a', moving, { viewId: 'b' })).not.toBeNull();
+        await settled();
+
+        expect(ended).toEqual([]);
+        expect(gone).toEqual([]);
+    });
+
+    test('end nothing with the source and the target side by side', async () => {
+        useDocument.getState().splitFocused('right', 'b');
+        expect(useDocument.getState().moveItemsToView('a', moving, { viewId: 'b' })).not.toBeNull();
+        await settled();
+
+        expect(defaultCanvases.peek('b')!.getState().order).toEqual(['t2', ...moving]);
+        expect(ended).toEqual([]);
+        expect(gone).toEqual([]);
+    });
+
+    test('end nothing on a new canvas nobody opened', async () => {
+        expect(useDocument.getState().moveItemsToView('a', moving, { newCanvas: { id: 'fresh', name: 'Split off' } })).not.toBeNull();
+        await settled();
+
+        expect(ended).toEqual([]);
+        expect(gone).toEqual([]);
+    });
+
+    test('end nothing when an undo puts them back on a canvas that is not on screen', async () => {
+        const moved = useDocument.getState().moveItemsToView('a', moving, { viewId: 'b' })!;
+        useDocument.getState().setActiveView('b');
+        expect(useDocument.getState().restoreMovedItems(moved)).toEqual({ restored: true });
+        await settled();
+
+        expect(focusedCanvas().getState().order).toEqual(['t2']);
+        expect(ended).toEqual([]);
+        expect(gone).toEqual([]);
+    });
+
+    test('end nothing when an undo takes back a canvas made for them', async () => {
+        useDocument.getState().splitFocused('right', 'b');
+        const moved = useDocument.getState().moveItemsToView('a', moving, { newCanvas: { id: 'fresh', name: 'Split off' } })!;
+        useDocument.getState().splitFocused('right', 'fresh');
+        expect(useDocument.getState().restoreMovedItems(moved)).toEqual({ restored: true });
+        await settled();
+
+        expect(useDocument.getState().views.map((view) => view.id)).toEqual(['a', 'b']);
+        expect(ended).toEqual([]);
+        expect(gone).toEqual([]);
     });
 });
 

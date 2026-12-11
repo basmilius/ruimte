@@ -184,7 +184,7 @@ describe('an extension starts a chat', () => {
                 ...daemon.host,
                 projects: withMethod(projects, 'mutate', (id: string, apply: Parameters<CanvasHost['projects']['mutate']>[1]) =>
                     projects.mutate(id, async (content) => {
-                        const mutation = await apply(content);
+                        const mutation = await apply(content, { shared: [] });
                         const { landed, result } = mutation;
                         const node = (result as { output?: { nodeId?: string } } | undefined)?.output?.nodeId;
 

@@ -1,6 +1,6 @@
 import type { ChatPromptClients } from '@adecore/agents-react/prompts';
 import { messageOf } from '@adecore/ui';
-import { MAX_TITLE_LENGTH } from '@ruimte/actions';
+import { ActionRefusal, MAX_TITLE_LENGTH, type ActionInput, type ActionOutput, type ActionRegistry, type ActionResult } from '@ruimte/actions';
 import {
     clipText,
     flagOf,
@@ -183,11 +183,97 @@ export function promoteNodeAction(nodeId: string): void {
     }
 }
 
-export function moveNodeToViewAction(nodeId: string, targetViewId: string): void {
-    const viewId = activeViewId();
-    if (viewId !== null) {
-        void perform('node.moveToView', { viewId, nodeId, targetViewId }, { confirmed: true }).catch(ignoreRefusal);
+/* Where a selection goes: a canvas the project has, or a new one made in the same change under this name. */
+export type MoveSelectionTarget = { viewId: string } | { newViewName: string };
+
+/*
+ * How a move of a selection went, for the surface that asked: it shows the question, the refusal or the
+ * toast itself. `confirm` may answer another question when the project moved on while the person decided,
+ * since the consequences are weighed again on the revision the move is saved on.
+ */
+export type MoveSelectionOutcome =
+    | { status: 'moved'; output: ActionOutput<'canvas.moveToView'>; undo: () => Promise<void> }
+    | { status: 'confirm'; title: string; consequences: string[]; confirm: () => Promise<MoveSelectionOutcome>; cancel: () => void }
+    | { status: 'refused'; code: string; message: string };
+
+type MoveInput = ActionInput<'canvas.moveToView'>;
+
+/*
+ * The registry's answer in the words of the surface. A confirmed move whose consequences changed while
+ * the person decided comes back as the question about the new ones, asked on the project as it is now.
+ */
+async function moveOutcomeOf(actions: ActionRegistry<void>, input: MoveInput, result: ActionResult<'canvas.moveToView'>): Promise<MoveSelectionOutcome> {
+    if (result.status === 'failed' && result.error.code === 'consequences-changed') {
+        const again = (await actions.execute('canvas.moveToView', input, PERSON_ACTION_CALL)) as ActionResult<'canvas.moveToView'>;
+        return again.status === 'failed' && again.error.code === 'consequences-changed'
+            ? { status: 'refused', code: again.error.code, message: again.error.message }
+            : moveOutcomeOf(actions, input, again);
     }
+    if (result.status === 'failed') {
+        return { status: 'refused', code: result.error.code, message: result.error.message };
+    }
+    if (result.status === 'needs_confirmation') {
+        const token = result.confirmationToken;
+        return {
+            status: 'confirm',
+            title: result.confirmation.title,
+            consequences: result.confirmation.consequences,
+            confirm: async () => moveOutcomeOf(actions, input, (await actions.confirm(token, true, PERSON_ACTION_CALL)) as ActionResult<'canvas.moveToView'>),
+            cancel: () => {
+                void actions.confirm(token, false, PERSON_ACTION_CALL);
+            }
+        };
+    }
+    if (result.status !== 'completed') {
+        return { status: 'refused', code: 'move-failed', message: 'The move did not finish.' };
+    }
+    const undoToken = result.undoToken;
+    return {
+        status: 'moved',
+        output: result.output,
+        undo: async () => {
+            if (undoToken === undefined) {
+                throw new ActionRefusal('unknown-undo', 'This move can no longer be undone.');
+            }
+            const undone = await actions.undo(undoToken, PERSON_ACTION_CALL);
+            if (undone.status === 'failed') {
+                throw new ActionRefusal(undone.error.code, undone.error.message, undone.error.details);
+            }
+        }
+    };
+}
+
+/*
+ * Moves what a person picked on one canvas to another or to a new one, every session running on. The
+ * canvas is the store the pick was made in, so with two canvases on screen it is the one clicked. The
+ * machine's answer decides: the move counts once its save is confirmed, and is taken back whole otherwise.
+ * `confirmed` is for a surface that asked its own question first; it is asked again only when the
+ * consequences changed by the time the move is saved. `at` is the point on the target where the top left
+ * corner of the pick lands; without it the pick goes to the right of what the target has.
+ */
+export async function moveSelectionToViewAction(
+    store: StoreApi<CanvasState>,
+    ids: readonly string[],
+    target: MoveSelectionTarget,
+    options: { at?: Point | null; confirmed?: boolean } = {}
+): Promise<MoveSelectionOutcome> {
+    const viewId = store.getState().viewId;
+    if (viewId === null) {
+        return { status: 'refused', code: 'unknown-view', message: 'This canvas is no longer open.' };
+    }
+    const actions = await clientRegistry();
+    const input = {
+        viewId,
+        ids: [...ids],
+        targetViewId: 'viewId' in target ? target.viewId : null,
+        newViewName: 'newViewName' in target ? target.newViewName : null,
+        at: options.at ?? null
+    };
+    let result = (await actions.execute('canvas.moveToView', input, PERSON_ACTION_CALL)) as ActionResult<'canvas.moveToView'>;
+    if (options.confirmed === true && result.status === 'needs_confirmation') {
+        result = (await actions.confirm(result.confirmationToken, true, PERSON_ACTION_CALL)) as ActionResult<'canvas.moveToView'>;
+    }
+    return moveOutcomeOf(actions, input, result);
 }
 
 /*

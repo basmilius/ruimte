@@ -58,7 +58,7 @@ function host(): CanvasHost {
                 throw new ProjectError('rev-conflict', 'The project changed since it was read');
             }
 
-            const mutation = await apply(content);
+            const mutation = await apply(content, { shared: [] });
 
             if (mutation.content !== null) {
                 content = mutation.content;

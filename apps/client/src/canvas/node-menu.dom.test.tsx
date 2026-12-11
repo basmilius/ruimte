@@ -93,6 +93,18 @@ describe('the menu of a chat node', () => {
         expect(savedChat()?.accent).toBeUndefined();
     });
 
+    test('a node on the canvas offers Move to, with the other canvases; a sidebar row does not', async () => {
+        await openNodeMenu(CHAT.id);
+        await openSubmenu('Move to');
+        expect(menuItem('New canvas…')).not.toBeNull();
+        expect(menuItem('Other')).not.toBeNull();
+        await pressKey(document.querySelector('[role="menu"]')!, 'Escape');
+        await until(() => document.querySelector('[role="menu"]') === null);
+
+        await openContextMenu(canvas.page.host.querySelector(OTHER_ROW)!);
+        expect(menuItem('Move to')).toBeNull();
+    });
+
     test('a chat that has not run a turn offers no Conversation submenu', async () => {
         await openNodeMenu(CHAT.id);
 

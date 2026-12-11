@@ -6,6 +6,8 @@ import { useTranslation } from 'react-i18next';
 import { accentColor, accentLabel, NODE_ACCENTS } from '@/canvas-model/accents';
 import { constrainedLineEnd, LINE_GRID, lineArrow, lineBounds, lineDash } from '@/canvas-model/line-geometry';
 import { snapPoint, toWorld, type Point } from '@/canvas-model/math';
+import { carrySelection, selectionCanLeave } from '@/canvas/move-drop';
+import { MoveToSubmenu } from '@/canvas/MoveToSubmenu';
 import { onScreen } from '@/canvas/on-screen';
 import { useCanvas, useCanvasCamera, useCanvasStore } from '@/state/canvas';
 import { DEFAULT_LINE_STYLE } from '@/state/canvas-lines-slice';
@@ -17,6 +19,12 @@ type Drag = { at: Point; line: ProjectCanvasLine; handle: 'start' | 'end' | 'mov
 function worldPoint(event: { clientX: number; clientY: number }, surface: Element, camera: Parameters<typeof toWorld>[0]): Point {
     const rect = surface.getBoundingClientRect();
     return toWorld(camera, { x: event.clientX - rect.left, y: event.clientY - rect.top });
+}
+
+function isOutside(event: { clientX: number; clientY: number }, surface: Element): boolean {
+    const rect = surface.getBoundingClientRect();
+
+    return event.clientX < rect.left || event.clientY < rect.top || event.clientX > rect.right || event.clientY > rect.bottom;
 }
 
 function LinePaint({ line }: { line: ProjectCanvasLine }) {
@@ -179,6 +187,61 @@ const CanvasLine = memo(function CanvasLine({ id }: { id: string }) {
         drag.current = { at: worldPoint(event, surface, state.camera), line, handle: handle ?? 'move', moved: false };
         event.currentTarget.setPointerCapture(event.pointerId);
     };
+    /* One step of a drag: the line, or the end of it that is held, goes to where the pointer has it now. */
+    const dragTo = (held: Drag, pointer: { clientX: number; clientY: number }, straight: boolean, surface: Element): void => {
+        const state = store.getState();
+        const at = worldPoint(pointer, surface, state.camera);
+        const { x: dx, y: dy } = snapPoint({ x: at.x - held.at.x, y: at.y - held.at.y }, LINE_GRID);
+
+        if (!held.moved && Math.hypot(dx, dy) * state.camera.zoom < 3) {
+            return;
+        }
+
+        if (held.handle === 'move') {
+            state.moveSelected(dx - (state.lines[id]!.x - held.line.x), dy - (state.lines[id]!.y - held.line.y), !held.moved);
+        } else {
+            const origin = held.handle === 'start' ? { x: held.line.endX, y: held.line.endY } : { x: held.line.x, y: held.line.y };
+            const end = constrainedLineEnd(origin, at, straight);
+            state.updateLine(id, held.handle === 'start' ? { x: end.x, y: end.y } : { endX: end.x, endY: end.y }, !held.moved);
+        }
+
+        held.moved = true;
+        state.setGesturing(true);
+    };
+    /*
+     * Past the edge of the canvas a move that began on a line is carried off like one that began on a
+     * node (`canvas/move-drop.ts`): the selection goes back where it stood, and back over the canvas the
+     * line is dragged on from the point it was grabbed at.
+     */
+    const carryOff = (held: Drag, event: ReactPointerEvent<Element>): void => {
+        const element = event.currentTarget;
+        const { pointerId } = event;
+
+        drag.current = null;
+        store.getState().setGesturing(false);
+
+        if (element.hasPointerCapture(pointerId)) {
+            element.releasePointerCapture(pointerId);
+        }
+
+        store.getState().takeBackMove();
+        carrySelection(store, held.at, { pointerId, clientX: event.clientX, clientY: event.clientY }, (pointer) => {
+            const surface = element.closest('[data-canvas-surface]');
+
+            if (surface === null || drag.current !== null) {
+                return false;
+            }
+
+            const resumed: Drag = { ...held, moved: false };
+
+            drag.current = resumed;
+            element.setPointerCapture(pointerId);
+            // At once, so a release before the pointer moves again leaves the line where it was let go.
+            dragTo(resumed, pointer, false, surface);
+
+            return true;
+        });
+    };
     const move = (event: ReactPointerEvent<Element>): void => {
         const held = drag.current;
         if (!held) {
@@ -186,20 +249,12 @@ const CanvasLine = memo(function CanvasLine({ id }: { id: string }) {
         }
         event.stopPropagation();
         const state = store.getState();
-        const at = worldPoint(event, event.currentTarget.closest('[data-canvas-surface]')!, state.camera);
-        const { x: dx, y: dy } = snapPoint({ x: at.x - held.at.x, y: at.y - held.at.y }, LINE_GRID);
-        if (!held.moved && Math.hypot(dx, dy) * state.camera.zoom < 3) {
+        const surface = event.currentTarget.closest('[data-canvas-surface]')!;
+        if (held.handle === 'move' && held.moved && isOutside(event, surface) && selectionCanLeave(state.viewId)) {
+            carryOff(held, event);
             return;
         }
-        if (held.handle === 'move') {
-            state.moveSelected(dx - (state.lines[id]!.x - held.line.x), dy - (state.lines[id]!.y - held.line.y), !held.moved);
-        } else {
-            const origin = held.handle === 'start' ? { x: held.line.endX, y: held.line.endY } : { x: held.line.x, y: held.line.y };
-            const end = constrainedLineEnd(origin, at, event.shiftKey);
-            state.updateLine(id, held.handle === 'start' ? { x: end.x, y: end.y } : { endX: end.x, endY: end.y }, !held.moved);
-        }
-        held.moved = true;
-        state.setGesturing(true);
+        dragTo(held, event, event.shiftKey, surface);
     };
     const up = (event: ReactPointerEvent<Element>): void => {
         if (!drag.current) {
@@ -227,7 +282,10 @@ const CanvasLine = memo(function CanvasLine({ id }: { id: string }) {
                 onDoubleClick={(event) => event.stopPropagation()}
                 onContextMenu={(event) => {
                     event.stopPropagation();
-                    store.getState().select([id]);
+                    // A line in a larger pick keeps the pick, so Move to takes all of it.
+                    if (!store.getState().selection.includes(id)) {
+                        store.getState().select([id]);
+                    }
                 }}
             >
                 {selected && <SelectedLineHalo line={line} />}
@@ -248,6 +306,7 @@ const CanvasLine = memo(function CanvasLine({ id }: { id: string }) {
                     <Icon icon={Copy} size={14} />
                     {t('canvas:menu.duplicate')}
                 </ContextMenu.Item>
+                <MoveToSubmenu clickedId={id} />
                 <ContextMenu.Item
                     className="text-status-error"
                     onClick={() => {

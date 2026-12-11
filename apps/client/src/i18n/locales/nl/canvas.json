@@ -373,5 +373,36 @@
             "close": "Gesprek sluiten",
             "back": "Terug"
         }
+    },
+    "move": {
+        "to_one": "Verplaatsen naar",
+        "to_other": "{{count}} items verplaatsen naar",
+        "newCanvas": "Nieuw canvas…",
+        "newTitle_one": "Verplaatsen naar een nieuw canvas",
+        "newTitle_other": "{{count}} items verplaatsen naar een nieuw canvas",
+        "newDescription": "Het nieuwe canvas is privé. Terminals, chats en browsers blijven lopen.",
+        "nameLabel": "Naam van het nieuwe canvas",
+        "confirmTitle_one": "Verplaatsen naar \"{{view}}\"?",
+        "confirmTitle_other": "{{count}} items verplaatsen naar \"{{view}}\"?",
+        "confirm": "Verplaatsen",
+        "lines": {
+            "context_one": "{{count}} lijn naar een agent vervalt: de agent leest de node aan de andere kant niet meer.",
+            "context_other": "{{count}} lijnen naar een agent vervallen: de agent leest de nodes aan de andere kant niet meer.",
+            "target_one": "{{count}} lijn tussen een agent en een browser of apparaat vervalt: de agent bedient de pagina of het apparaat niet meer.",
+            "target_other": "{{count}} lijnen tussen een agent en een browser of apparaat vervallen: de agents bedienen de pagina's of apparaten niet meer.",
+            "origin_one": "{{count}} lijn naar een agent die met een taak is gestart vervalt. Alleen de lijn verdwijnt: de taak loopt door en het resultaat komt nog aan.",
+            "origin_other": "{{count}} lijnen naar agents die met een taak zijn gestart vervallen. Alleen de lijnen verdwijnen: de taken lopen door en hun resultaten komen nog aan.",
+            "other_one": "{{count}} andere lijn vervalt.",
+            "other_other": "{{count}} andere lijnen vervallen."
+        },
+        "toPrivate": "Het canvas is privé: je teamleden zien wat verplaatst niet meer.",
+        "toShared": "Het canvas is gedeeld: wat verplaatst komt in het deel van .ruimte dat je team commit.",
+        "designFolder": "De map van het design \"{{design}}\" verhuist van {{from}} naar {{to}}.",
+        "moved_one": "{{count}} item verplaatst naar \"{{view}}\"",
+        "moved_other": "{{count}} items verplaatst naar \"{{view}}\"",
+        "openCanvas": "Canvas openen",
+        "failed": "Verplaatsen naar \"{{view}}\" is niet gelukt",
+        "undoFailed": "Verplaatsing ongedaan maken is niet gelukt",
+        "redoFailed": "Verplaatsing opnieuw uitvoeren is niet gelukt"
     }
 }

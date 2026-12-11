@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { ProjectSavePayloadSchema, storedViewsOf, type ProjectCanvasView, type ProjectDocument, type ProjectNode, type ProjectView } from '@ruimte/contracts';
+import type { StoreApi } from 'zustand';
 import type { CameraHistory } from '@/canvas-model/camera-history';
 import { viewIdsIn } from '@/layout/split';
 import { historyOf, setHistory } from './camera-history';
-import { focusedCanvas } from './canvas';
+import { defaultCanvases, focusedCanvas, type CanvasState } from './canvas';
 import { useDocument } from './document';
 
 function view(id: string, nodes: ProjectCanvasView['nodes'] = []): ProjectCanvasView {
@@ -252,6 +253,443 @@ describe('changing the list of views', () => {
         expect(focusedCanvas().getState().order).toEqual(['n1']);
         expect(useDocument.getState().exportViews()[0]).toMatchObject({ id: 'a', nodes: [{ id: 'n1' }] });
         expect(useDocument.getState().exportViews()[1]).toMatchObject({ id: 'b', nodes: [{ id: 'n2' }] });
+    });
+});
+
+describe('items moved to another canvas', () => {
+    function group(id: string, x: number, y: number, memberIds: string[]): ProjectNode {
+        return { id, kind: 'group', title: id, x, y, w: 600, h: 400, memberIds };
+    }
+
+    function rich(): ProjectDocument {
+        return document([
+            {
+                ...view('a', [node('n1', 0, 0), node('n2', 200, 0), node('n3', 400, 0), group('g1', -20, -20, ['n2', 'n3']), node('stay', 0, 600)]),
+                texts: [{ id: 't1', x: 10, y: 300, text: 'hi', size: 16 }],
+                edges: [
+                    { id: 'e-along', from: 'n1', to: 'n2' },
+                    { id: 'e-cut', from: 'n1', to: 'stay', role: 'target' }
+                ]
+            },
+            view('b', [node('far', 900, 900)])
+        ]);
+    }
+
+    /* An editor keeps texts, lines and edges by id, so only the stacking of the nodes has an order to compare. */
+    function settledViews(): ProjectView[] {
+        const byId = <T extends { id: string }>(items: readonly T[]): T[] => [...items].sort((left, right) => left.id.localeCompare(right.id));
+        return useDocument
+            .getState()
+            .exportViews()
+            .map((each) =>
+                each.kind === 'canvas'
+                    ? { ...each, texts: byId(each.texts), edges: byId(each.edges), ...(each.lines ? { lines: byId(each.lines) } : {}) }
+                    : each
+            );
+    }
+
+    function nudge(store: StoreApi<CanvasState>, id: string, dx: number, dy: number): void {
+        store.getState().select([id]);
+        store.getState().moveSelected(dx, dy, true);
+        store.getState().settleMove();
+    }
+
+    function nodeIdsOf(viewId: string): string[] {
+        const found = useDocument
+            .getState()
+            .exportViews()
+            .find((each) => each.id === viewId) as ProjectCanvasView | undefined;
+        return found?.nodes.map((each) => each.id) ?? [];
+    }
+
+    beforeEach(() => {
+        useDocument.getState().load(rich(), { activeViewId: 'a', views: {} });
+        measure();
+    });
+
+    test('go in one write with their ids, lines between them and beside what the target has, and cut lines are named', () => {
+        const before = useDocument.getState().edits;
+        const moved = useDocument.getState().moveItemsToView('a', ['n1', 'n2', 't1'], { viewId: 'b' })!;
+
+        expect(useDocument.getState().edits).toBe(before + 1);
+        expect(moved.nodeIds).toEqual(['n1', 'n2']);
+        expect(moved.textIds).toEqual(['t1']);
+        expect(moved.edgeIds).toEqual(['e-along']);
+        expect(moved.droppedEdges.map((edge) => edge.id)).toEqual(['e-cut']);
+        expect(focusedCanvas().getState().order).toEqual(['n3', 'g1', 'stay']);
+        expect(focusedCanvas().getState().nodes.g1?.memberIds).toEqual(['n3']);
+        expect(focusedCanvas().getState().edges).toEqual([]);
+        expect(nodeIdsOf('b')).toEqual(['far', 'n1', 'n2']);
+        const target = useDocument.getState().views[1] as ProjectCanvasView;
+        expect(target.edges.map((edge) => edge.id)).toEqual(['e-along']);
+        // Right of what stands there, so nothing lands on the node already on it.
+        expect(target.nodes.find((each) => each.id === 'n1')!.x).toBeGreaterThan(900 + 100);
+    });
+
+    test('a group goes with all it holds', () => {
+        const moved = useDocument.getState().moveItemsToView('a', ['g1'], { viewId: 'b' })!;
+        expect(moved.nodeIds.sort()).toEqual(['g1', 'n2', 'n3']);
+        expect(moved.droppedEdges.map((edge) => edge.id)).toEqual(['e-along']);
+    });
+
+    test('a new canvas is made in the same write, under the source, and the source stays in front', () => {
+        const before = useDocument.getState().edits;
+        const moved = useDocument.getState().moveItemsToView('a', ['n1'], { newCanvas: { id: 'fresh', name: 'Split off' } })!;
+        expect(moved.created).toBe(true);
+        expect(useDocument.getState().edits).toBe(before + 1);
+        expect(useDocument.getState().views.map((each) => each.id)).toEqual(['a', 'fresh', 'b']);
+        expect(useDocument.getState().activeViewId).toBe('a');
+        // An empty target keeps the places.
+        expect((useDocument.getState().views[1] as ProjectCanvasView).nodes).toMatchObject([{ id: 'n1', x: 0, y: 0 }]);
+    });
+
+    test('nothing moves to the same canvas, a hidden or unknown one, or for an id the source has not got', () => {
+        expect(useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'a' })).toBeNull();
+        expect(useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'nowhere' })).toBeNull();
+        expect(useDocument.getState().moveItemsToView('a', ['ghost'], { viewId: 'b' })).toBeNull();
+        expect(nodeIdsOf('a')).toEqual(['n1', 'n2', 'n3', 'g1', 'stay']);
+    });
+
+    test('an undo on the source never brings a moved node back, and one on the target never takes it away', () => {
+        nudge(focusedCanvas(), 'stay', 10, 0);
+        useDocument.getState().splitFocused('right', 'b');
+        const target = defaultCanvases.peek('b')!;
+        nudge(target, 'far', 10, 0);
+        useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' });
+        const source = defaultCanvases.peek('a')!;
+
+        source.getState().undo();
+        target.getState().undo();
+
+        expect(source.getState().nodes.n1).toBeUndefined();
+        expect(source.getState().nodes.stay).toMatchObject({ x: 0 });
+        expect(target.getState().nodes.n1).toBeDefined();
+        expect(target.getState().nodes.far).toMatchObject({ x: 900 });
+    });
+
+    test('a node maximized on the source lets go of the full screen when it leaves', () => {
+        focusedCanvas().getState().toggleMaximizedNode('n1');
+        useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' });
+        expect(focusedCanvas().getState().maximizedId).toBeNull();
+    });
+
+    test('lands in the editor of a target on screen, which keeps its history', () => {
+        useDocument.getState().splitFocused('right', 'b');
+        const target = defaultCanvases.peek('b')!;
+        nudge(target, 'far', 10, 0);
+        const depth = target.getState().past.length;
+        useDocument.getState().moveItemsToView('a', ['n1', 'n2'], { viewId: 'b' });
+
+        expect(target.getState().order).toEqual(['far', 'n1', 'n2']);
+        expect(target.getState().past).toHaveLength(depth);
+        expect(nodeIdsOf('a')).toEqual(['n3', 'g1', 'stay']);
+    });
+
+    test('an undo puts both canvases back exactly, even into a canvas that is not on screen', () => {
+        const before = settledViews();
+        const moved = useDocument.getState().moveItemsToView('a', ['n1', 'n2', 't1'], { viewId: 'b' })!;
+
+        expect(useDocument.getState().restoreMovedItems(moved)).toEqual({ restored: true });
+        expect(settledViews()).toEqual(before);
+        expect(focusedCanvas().getState().order).toEqual(['n1', 'n2', 'n3', 'g1', 'stay']);
+    });
+
+    test('an undo puts a text back under the one that overlaps it, and a line and an edge where they stood', () => {
+        const overlapping = document([
+            {
+                ...view('a', [node('n1', 0, 0), node('n2', 200, 0), node('n3', 400, 0)]),
+                texts: [
+                    { id: 'under', x: 10, y: 300, text: 'under', size: 16 },
+                    { id: 'over', x: 14, y: 304, text: 'over', size: 16 }
+                ],
+                lines: [
+                    { id: 'l1', x: 0, y: 500, endX: 100, endY: 500, stroke: 'red', strokeWidth: 2, strokeStyle: 'solid', arrowEnd: false },
+                    { id: 'l2', x: 0, y: 520, endX: 100, endY: 520, stroke: 'red', strokeWidth: 2, strokeStyle: 'solid', arrowEnd: false }
+                ],
+                edges: [
+                    { id: 'e1', from: 'n1', to: 'n2' },
+                    { id: 'e2', from: 'n2', to: 'n3' }
+                ]
+            },
+            view('b', [])
+        ]);
+        useDocument.getState().load(overlapping, { activeViewId: 'a', views: {} });
+        const source = (): ProjectView => useDocument.getState().exportViews()[0]!;
+        const before = source();
+        const moved = useDocument.getState().moveItemsToView('a', ['under', 'l1', 'n1', 'n2'], { viewId: 'b' })!;
+
+        expect(useDocument.getState().restoreMovedItems(moved)).toEqual({ restored: true });
+        expect(source()).toEqual(before);
+    });
+
+    test('an undo puts both canvases back exactly with both on screen', () => {
+        useDocument.getState().splitFocused('right', 'b');
+        const before = settledViews();
+        const moved = useDocument.getState().moveItemsToView('a', ['g1'], { viewId: 'b' })!;
+
+        expect(useDocument.getState().restoreMovedItems(moved)).toEqual({ restored: true });
+        expect(settledViews()).toEqual(before);
+    });
+
+    test('an undo takes the canvas made for the move along while it is empty', () => {
+        const moved = useDocument.getState().moveItemsToView('a', ['n1'], { newCanvas: { id: 'fresh', name: 'Split off' } })!;
+        expect(useDocument.getState().restoreMovedItems(moved)).toEqual({ restored: true });
+        expect(useDocument.getState().views.map((each) => each.id)).toEqual(['a', 'b']);
+    });
+
+    test('an undo still holds after a change it does not touch, such as a moved chat renaming itself', () => {
+        const moved = useDocument.getState().moveItemsToView('a', ['n1', 'n2'], { viewId: 'b' })!;
+        useDocument.getState().renameNodeOnView('b', 'n1', 'Renamed', 'auto');
+        nudge(focusedCanvas(), 'stay', 0, 40);
+
+        expect(useDocument.getState().restoreMovedItems(moved)).toEqual({ restored: true });
+        expect(focusedCanvas().getState().nodes.n1).toMatchObject({ title: 'Renamed', x: 0, y: 0 });
+        expect(focusedCanvas().getState().nodes.stay).toMatchObject({ y: 640 });
+    });
+
+    test('an undo is stale once what it would put back changed', () => {
+        useDocument.getState().splitFocused('right', 'b');
+        const target = defaultCanvases.peek('b')!;
+        const moved = useDocument.getState().moveItemsToView('a', ['n1', 'n2'], { viewId: 'b' })!;
+        nudge(target, 'n1', 40, 0);
+
+        expect(useDocument.getState().restoreMovedItems(moved)).toMatchObject({ restored: false });
+        expect(nodeIdsOf('a')).toEqual(['n3', 'g1', 'stay']);
+    });
+
+    test('an undo is stale once the other end of a cut line is gone, or a line was drawn to what moved', () => {
+        const first = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+        focusedCanvas().getState().select(['stay']);
+        focusedCanvas().getState().deleteSelected();
+        expect(useDocument.getState().restoreMovedItems(first)).toMatchObject({ restored: false });
+
+        useDocument.getState().load(rich(), { activeViewId: 'a', views: {} });
+        const second = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+        useDocument.getState().setActiveView('b');
+        focusedCanvas().getState().addEdge('n1', 'far');
+        expect(useDocument.getState().restoreMovedItems(second)).toMatchObject({ restored: false });
+    });
+
+    test('an old single node move goes the same way, keeping the history of the source', () => {
+        nudge(focusedCanvas(), 'stay', 10, 0);
+        useDocument.getState().moveNodeToView('n1', 'b');
+        expect(focusedCanvas().getState().past.length).toBeGreaterThan(0);
+        expect(nodeIdsOf('b')).toEqual(['far', 'n1']);
+    });
+
+    describe('remembered as one step of both canvases', () => {
+        const NOTE = { targetName: 'b', shared: { source: false, target: false } };
+
+        function marks(store: StoreApi<CanvasState>, side: 'past' | 'future'): (string | undefined)[] {
+            return store.getState()[side].map((step) => step.crossMove);
+        }
+
+        test('both canvases on screen keep their past and get the step on top, as the canvas the move left', () => {
+            useDocument.getState().splitFocused('right', 'b');
+            const source = defaultCanvases.peek('a')!;
+            const target = defaultCanvases.peek('b')!;
+            nudge(source, 'stay', 10, 0);
+            nudge(target, 'far', 10, 0);
+            const moved = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+            const id = useDocument.getState().noteCrossMove({ ...NOTE, moved });
+
+            expect(marks(source, 'past')).toEqual([undefined, id]);
+            expect(marks(target, 'past')).toEqual([undefined, id]);
+            expect(useDocument.getState().crossMoves).toMatchObject([{ id, undone: false, unheld: [] }]);
+            // An older step of the source no longer holds what moved, and the step of the move is what stands there now.
+            expect(source.getState().past[0]!.nodes.n1).toBeUndefined();
+            expect(source.getState().past[1]!.nodes).toBe(source.getState().nodes);
+            expect(target.getState().past[1]!.nodes.n1).toBeDefined();
+        });
+
+        test('a step put back by the canvas alone changes nothing and leaves no mark on the canvas', () => {
+            const moved = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+            useDocument.getState().noteCrossMove({ ...NOTE, moved });
+            const source = focusedCanvas();
+            const before = source.getState().nodes;
+
+            source.getState().undo();
+
+            expect(source.getState().nodes).toBe(before);
+            expect('crossMove' in source.getState()).toBe(false);
+        });
+
+        test('a change by another writer leaves the mark on its step', () => {
+            const moved = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+            const id = useDocument.getState().noteCrossMove({ ...NOTE, moved });
+            const source = focusedCanvas();
+            source.getState().applyExternal({
+                nodes: [node('new', 2000, 0)],
+                texts: [],
+                edges: [],
+                removed: { nodes: [], texts: [], edges: [] },
+                order: [...source.getState().order, 'new'],
+                layouts: null
+            });
+
+            expect(marks(source, 'past')).toEqual([id]);
+            expect(source.getState().past[0]!.nodes.new).toBeDefined();
+        });
+
+        test('a target in no cell is noted instead, since it has no history', () => {
+            const moved = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+            const id = useDocument.getState().noteCrossMove({ ...NOTE, moved });
+
+            expect(marks(focusedCanvas(), 'past')).toEqual([id]);
+            expect(useDocument.getState().crossMoves).toMatchObject([{ id, unheld: ['b'] }]);
+        });
+
+        test('a canvas that lost its history before the move reached the file is noted once it does', () => {
+            useDocument.getState().splitFocused('right', 'b');
+            const source = defaultCanvases.peek('a')!;
+            const moved = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+            const id = useDocument.getState().noteCrossMove({ ...NOTE, moved });
+            expect(useDocument.getState().crossMoves).toMatchObject([{ id, unheld: [] }]);
+            // As a canvas comes back in a cell after it left one.
+            source.getState().loadView(
+                useDocument
+                    .getState()
+                    .exportViews()
+                    .find((view) => view.id === 'a') as ProjectCanvasView,
+                null
+            );
+
+            useDocument.getState().noteCrossMoveLanded(id);
+
+            expect(useDocument.getState().crossMoves).toMatchObject([{ id, unheld: ['a'] }]);
+        });
+
+        test('what a canvas had to redo goes once the move reached the file, and stays for a move that is let go of', () => {
+            const source = focusedCanvas();
+            nudge(source, 'stay', 10, 0);
+            source.getState().undo();
+            const moved = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+            const id = useDocument.getState().noteCrossMove({ ...NOTE, moved });
+            expect(source.getState().future).toHaveLength(1);
+
+            useDocument.getState().forgetCrossMove(id);
+            expect(source.getState().future).toHaveLength(1);
+            expect(source.getState().future[0]).not.toHaveProperty('emptiedBy');
+
+            const again = useDocument.getState().noteCrossMove({ ...NOTE, moved });
+            useDocument.getState().noteCrossMoveLanded(again);
+            expect(source.getState().future).toEqual([]);
+        });
+
+        describe('with a move of the selection under way, which set the redo history aside', () => {
+            function dragging() {
+                const source = focusedCanvas();
+                nudge(source, 'stay', 10, 0);
+                source.getState().undo();
+                const moved = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+                const id = useDocument.getState().noteCrossMove({ ...NOTE, moved });
+                source.getState().select(['stay']);
+                source.getState().moveSelected(10, 0, true);
+                expect(source.getState().future).toEqual([]);
+
+                return { source, id };
+            }
+
+            test('taking it back does not bring back what a move that reached the file emptied', () => {
+                const { source, id } = dragging();
+                useDocument.getState().noteCrossMoveLanded(id);
+
+                source.getState().takeBackMove();
+
+                expect(source.getState().future).toEqual([]);
+            });
+
+            test('taking it back brings the redo history back for a move that is let go of', () => {
+                const { source, id } = dragging();
+                useDocument.getState().forgetCrossMove(id);
+
+                source.getState().takeBackMove();
+
+                expect(source.getState().future).toHaveLength(1);
+                expect(source.getState().future[0]).not.toHaveProperty('emptiedBy');
+            });
+        });
+
+        test('a second move that is let go of leaves the first what it found to redo', () => {
+            const source = focusedCanvas();
+            nudge(source, 'stay', 10, 0);
+            source.getState().undo();
+            const first = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+            const id = useDocument.getState().noteCrossMove({ ...NOTE, moved: first });
+            const second = useDocument.getState().moveItemsToView('a', ['stay'], { viewId: 'b' })!;
+            const other = useDocument.getState().noteCrossMove({ ...NOTE, moved: second });
+            expect(useDocument.getState().restoreMovedItems(second)).toEqual({ restored: true });
+            useDocument.getState().forgetCrossMove(other);
+
+            useDocument.getState().noteCrossMoveLanded(id);
+
+            expect(source.getState().future).toEqual([]);
+        });
+
+        test('a move made again leaves what there is to redo', () => {
+            const source = focusedCanvas();
+            const moved = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+            const id = useDocument.getState().noteCrossMove({ ...NOTE, moved });
+            useDocument.getState().noteCrossMoveLanded(id);
+            nudge(source, 'stay', 10, 0);
+            source.getState().undo();
+            expect(useDocument.getState().restoreMovedItems(moved)).toEqual({ restored: true });
+            useDocument.getState().noteCrossMoveUndone(id);
+
+            const again = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' }, moved.offset)!;
+            useDocument.getState().noteCrossMove({ ...NOTE, moved: again }, id);
+
+            expect(marks(source, 'future')).toEqual([undefined]);
+            expect(source.getState().future[0]).not.toHaveProperty('emptiedBy');
+        });
+
+        test('taken back, the step goes to the future of both, and made again it returns to their past', () => {
+            useDocument.getState().splitFocused('right', 'b');
+            const source = defaultCanvases.peek('a')!;
+            const target = defaultCanvases.peek('b')!;
+            const moved = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+            const id = useDocument.getState().noteCrossMove({ ...NOTE, moved });
+            nudge(target, 'far', 10, 0);
+
+            expect(useDocument.getState().restoreMovedItems(moved)).toEqual({ restored: true });
+            useDocument.getState().noteCrossMoveUndone(id);
+            expect(marks(source, 'past')).toEqual([]);
+            expect(marks(source, 'future')).toEqual([id]);
+            // The step under a newer one of the target leaves its past all the same.
+            expect(marks(target, 'past')).toEqual([undefined]);
+            expect(marks(target, 'future')).toEqual([id]);
+            expect(useDocument.getState().crossMoves).toMatchObject([{ id, undone: true }]);
+
+            const again = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' }, moved.offset)!;
+            expect(useDocument.getState().noteCrossMove({ ...NOTE, moved: again }, id)).toBe(id);
+            expect(marks(source, 'past')).toEqual([id]);
+            expect(marks(source, 'future')).toEqual([]);
+            expect(marks(target, 'past')).toEqual([undefined, id]);
+            expect(marks(target, 'future')).toEqual([]);
+            expect(useDocument.getState().crossMoves).toMatchObject([{ id, undone: false, moved: again }]);
+        });
+
+        test('a forgotten move leaves every history and the list', () => {
+            useDocument.getState().splitFocused('right', 'b');
+            const moved = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+            const id = useDocument.getState().noteCrossMove({ ...NOTE, moved });
+            nudge(defaultCanvases.peek('b')!, 'far', 10, 0);
+
+            useDocument.getState().forgetCrossMove(id);
+
+            expect(marks(defaultCanvases.peek('a')!, 'past')).toEqual([]);
+            expect(marks(defaultCanvases.peek('b')!, 'past')).toEqual([undefined]);
+            expect(useDocument.getState().crossMoves).toEqual([]);
+        });
+
+        test('a project that is loaded again remembers no move', () => {
+            const moved = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+            useDocument.getState().noteCrossMove({ ...NOTE, moved });
+
+            useDocument.getState().load(rich(), { activeViewId: 'a', views: {} });
+
+            expect(useDocument.getState().crossMoves).toEqual([]);
+        });
     });
 });
 

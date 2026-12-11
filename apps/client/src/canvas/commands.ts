@@ -1,5 +1,5 @@
 import { isInFloatingLayer } from '@adecore/ui';
-import { isCanvasView, isDiagramView, isDrawingView } from '@ruimte/contracts';
+import { isDiagramView, isDrawingView } from '@ruimte/contracts';
 import i18next from 'i18next';
 import {
     arrangeGroupAction,
@@ -9,12 +9,12 @@ import {
     groupSelectionAction,
     applyLayoutAction,
     deleteLayoutAction,
-    historyAction,
-    moveNodeToViewAction,
     setLocksAction
 } from '@/action-port/person-actions';
 import { toWorld } from '@/canvas-model/math';
 import { layoutDialog } from '@/canvas/dialogs';
+import { moveTargetsOf, pickOf } from '@/canvas/move-pick';
+import { askMoveToNewCanvas, moveToCanvas, stepHistory } from '@/canvas/move-to';
 import { isNotePreviewLocked, setNotePreviewLocked } from '@/canvas/note-previews';
 import { focusedChatTextSize, resetChatTextSize } from '@/chat/text-size';
 import { defineBehaviors, type Command, type CommandBehavior, type KeyPress } from '@/commands/behavior';
@@ -122,23 +122,24 @@ export const CANVAS_BEHAVIORS = defineBehaviors({
         keyTier: 'canvas',
         run: () => {
             if (!undoLatestDeletion(useDocument)) {
-                historyAction('undo');
+                stepHistory('undo');
             }
         },
         key: onCanvasKey(
-            () => historyAction('undo'),
-            () => historyAction('undo')
+            () => stepHistory('undo'),
+            () => stepHistory('undo')
         ),
         // A deleted view comes back before any history hears the key: the deletion is the newest step there is.
+        // A move between canvases is a step of the history itself, on both of its canvases.
         captureKey: (press) =>
             !press.event.isComposing && !isTypingTarget(press.event.target) && !isInFloatingLayer(press.event.target) && undoLatestDeletion(useDocument)
     },
     'edit-redo': {
         keyTier: 'canvas',
-        run: () => historyAction('redo'),
+        run: () => stepHistory('redo'),
         key: onCanvasKey(
-            () => historyAction('redo'),
-            () => historyAction('redo')
+            () => stepHistory('redo'),
+            () => stepHistory('redo')
         )
     },
     'node-maximize': {
@@ -270,24 +271,36 @@ export const CANVAS_BEHAVIORS = defineBehaviors({
 });
 
 /*
- * Moving a node to another view is one command per target: the palette has no second step, and a project
- * rarely has enough views for that to grow long.
+ * Moving the selection to another canvas is one command per target, after one for a new canvas: the
+ * palette has no second step, and a project rarely has enough canvases for that to grow long. The pick
+ * is the one at the palette's or the menu's opening.
  */
 export function nodeMovePaletteRows(moment: CommandMoment): Command[] {
-    const { selected } = moment;
-    if (!moment.onCanvas || selected === undefined || selected.kind === 'group') {
+    if (!moment.onCanvas) {
         return [];
     }
-    const { views, activeViewId } = moment.document;
+    const pick = pickOf(focusedCanvas());
+    if (pick.ids.length === 0) {
+        return [];
+    }
+    const hint = pick.ids.length === 1 ? moment.canvas.nodes[pick.ids[0]!]?.title : i18next.t('shell:palette.hints.items', { count: pick.ids.length });
+    const rows: Command[] = [
+        {
+            id: 'view-move-new',
+            label: i18next.t('shell:palette.moveToNewCanvas'),
+            ...(hint === undefined ? {} : { hint }),
+            run: () => askMoveToNewCanvas(pick)
+        }
+    ];
 
-    return views
-        .filter((view) => isCanvasView(view) && view.id !== activeViewId)
-        .map((view) => ({
-            id: `view-move-${view.id}`,
-            label: i18next.t('shell:palette.moveNodeTo', { view: view.name }),
-            hint: selected.title,
-            run: () => moveNodeToViewAction(selected.id, view.id)
-        }));
+    return rows.concat(
+        moveTargetsOf(moment.document.views, pick.store.getState().viewId).map((target) => ({
+            id: `view-move-${target.id}`,
+            label: i18next.t('shell:palette.moveTo', { view: target.name }),
+            ...(hint === undefined ? {} : { hint }),
+            run: () => void moveToCanvas(pick, target)
+        }))
+    );
 }
 
 /* The saved layouts, each applied or deleted by a row of its own. */

@@ -28,12 +28,35 @@ import { readDeletedViews, writeDeletedViews } from './deleted-views';
 import { restoreDesignFolders } from './design-folder-refusal';
 import { projectIconAppearance } from './icon-appearance';
 import { rememberProject, type LastProjectStorage } from './last-project';
-import { mergeProject } from './merge';
+import { mergeProject, same } from './merge';
 import type { PanelsPort } from './panels-port';
 import { dropProjectDraft, readProjectDraft, writeProjectDraft } from './project-draft';
 import { withoutSessionLayout } from './session-local';
 
 type SaveOutcome = 'saved' | 'offline' | 'failed';
+
+/* What saving a change that must land whole came to; anything but `saved` left the screen without it. */
+export type WholeSaveOutcome =
+    | { status: 'saved' }
+    /* Another writer moved the file first. Nothing of the change was written; it was taken back and their change taken in. */
+    | { status: 'conflict' }
+    /* The link is down, so nothing went out. */
+    | { status: 'offline' }
+    /* It went out and the answer was lost. Once the link is back the file says whether it landed, and it is taken back if not. */
+    | { status: 'unknown' }
+    /* The machine refused the document. */
+    | { status: 'refused'; code: string; message: string };
+
+/* Why a change that must land whole cannot be saved now. */
+export type WholeSaveBlock = 'closed' | 'offline' | 'conflict' | 'unsaved';
+
+/* A change made on screen that is saved as one, or not at all. */
+export interface WholeChange {
+    /* Whether a document read from the file holds the change. */
+    landed(document: ProjectDocument): boolean;
+    /* Takes the change back on screen; false when what it touched changed since. */
+    undo(): boolean;
+}
 
 /* The slice of a canvas editor the client reads; the real store has more. */
 interface CanvasSlice {
@@ -214,6 +237,8 @@ export class ProjectClient {
      * the ones before it did and the canvas merges and draws once for all of them.
      */
     private heldChange: { projectId: string; document: ProjectDocument } | null = null;
+    /* A change saved whole whose answer was lost: the file says whether it stays, once it can be asked. */
+    private unverified: WholeChange | null = null;
     private cancelHeld: (() => void) | null = null;
 
     constructor(
@@ -269,6 +294,7 @@ export class ProjectClient {
                     return;
                 }
                 this.remote.release();
+                this.takeBackUnverified();
                 const trashed = this.documents.getState().trashed.length > 0;
                 if (trashed) {
                     this.documents.getState().purgeTrash();
@@ -304,6 +330,7 @@ export class ProjectClient {
      */
     async leave(): Promise<void> {
         this.takeHeldChange();
+        this.takeBackUnverified();
         const current = this.opened ? this.sink.getState().current : null;
         if (current) {
             this.documents.getState().purgeTrash();
@@ -326,6 +353,7 @@ export class ProjectClient {
      */
     async closeProject(): Promise<void> {
         this.takeHeldChange();
+        this.takeBackUnverified();
         const current = this.sink.getState().current;
         if (this.opened) {
             this.documents.getState().purgeTrash();
@@ -448,6 +476,7 @@ export class ProjectClient {
         this.cancelHeld?.();
         this.cancelHeld = null;
         this.heldChange = null;
+        this.unverified = null;
         for (const off of this.unsubscribe) {
             off();
         }
@@ -689,25 +718,22 @@ export class ProjectClient {
         }
         const content = this.contentOfScreen();
         const shared = [...this.documents.getState().shared];
+
+        // An edit taken back before its save went out, as a drag that left its canvas is, leaves nothing to write.
+        if (this.base !== null && rev === this.baseRev && this.isFile(content, shared, this.base)) {
+            this.sink.setDirty(false);
+            this.sink.setError(null);
+            dropProjectDraft(this.storage, this.endpointId(), current.projectId);
+            this.locallyDrafted = false;
+
+            return Promise.resolve('saved');
+        }
+
         this.sink.setDirty(false);
         this.saving = this.transport
             .request('project.save', { projectId: current.projectId, baseRev: rev, content, shared })
             .then((result) => {
-                // The file now holds what went out, which is what the next merge measures against.
-                this.base = content;
-                this.baseRev = result.rev;
-                this.baseShared = shared;
-                this.sink.setRev(result.rev);
-                this.sink.setError(null);
-                dropProjectDraft(this.storage, this.endpointId(), current.projectId);
-                this.locallyDrafted = false;
-                const landed = [...this.purging].filter((viewId) => !content.views.some((view) => view.id === viewId));
-                if (landed.length > 0) {
-                    for (const viewId of landed) {
-                        this.purging.delete(viewId);
-                    }
-                    this.rememberDeletions(current.projectId);
-                }
+                this.tookSave(current.projectId, content, shared, result.rev);
                 return 'saved' as const;
             })
             .catch((e: unknown) => {
@@ -744,6 +770,175 @@ export class ProjectClient {
                 this.saving = null;
             });
         return this.saving;
+    }
+
+    /* The file now holds what went out, which is what the next merge measures against. */
+    private tookSave(projectId: string, content: ProjectContent, shared: string[], rev: number): void {
+        this.base = content;
+        this.baseRev = rev;
+        this.baseShared = shared;
+        this.sink.setRev(rev);
+        this.sink.setError(null);
+        dropProjectDraft(this.storage, this.endpointId(), projectId);
+        this.locallyDrafted = false;
+        const landed = [...this.purging].filter((viewId) => !content.views.some((view) => view.id === viewId));
+        if (landed.length > 0) {
+            for (const viewId of landed) {
+                this.purging.delete(viewId);
+            }
+            this.rememberDeletions(projectId);
+        }
+    }
+
+    /*
+     * Why a change that must land whole cannot be saved right now: a project that is not open, a link
+     * that is down, a conflict waiting on a person, or anything else still on its way to the file. Asked
+     * after `flush`, which comes back on a link that went down with the edits only drafted.
+     */
+    wholeSaveBlock(): WholeSaveBlock | null {
+        const { current, conflict, dirty } = this.sink.getState();
+        if (!this.opened || !current) {
+            return 'closed';
+        }
+        if (conflict) {
+            return 'conflict';
+        }
+        if (this.transport.status !== 'open') {
+            return 'offline';
+        }
+        if (dirty || this.saving !== null || this.saveTimer !== null || this.heldChange !== null || this.unverified !== null) {
+            return 'unsaved';
+        }
+        return null;
+    }
+
+    /*
+     * Saves the screen now, once, against the rev it was made on: a change made right after `wholeSaveBlock`
+     * answered null, so this write holds that change alone. Unlike an ordinary save it is never written again
+     * on its own: after a rev-conflict the change is taken back and the other writer's taken in, so the caller
+     * weighs it again on what the file now holds. A refusal takes it back too. An answer that was lost, to a
+     * link that dropped or to the clock, leaves it on screen until the file says whether it landed. One that
+     * cannot be taken back, since what it touched was edited meanwhile, stays on screen as a conflict to answer.
+     */
+    async saveWhole(change: WholeChange): Promise<WholeSaveOutcome> {
+        if (this.saveTimer) {
+            clearTimeout(this.saveTimer);
+            this.saveTimer = null;
+        }
+        const { current, rev } = this.sink.getState();
+        if (!this.opened || !current || this.saving !== null || this.transport.status !== 'open') {
+            this.takeBack(change);
+            return { status: 'offline' };
+        }
+        const content = this.contentOfScreen();
+        const shared = [...this.documents.getState().shared];
+        this.sink.setDirty(false);
+        let outcome = { status: 'saved' } as WholeSaveOutcome;
+        let timedOut = false;
+        const saving = this.transport
+            .request('project.save', { projectId: current.projectId, baseRev: rev, content, shared })
+            .then(
+                (result) => {
+                    this.tookSave(current.projectId, content, shared, result.rev);
+                    return 'saved' as const;
+                },
+                (e: unknown) => {
+                    // An answer that ran out of time says as little as a link that dropped: the machine may still have written it.
+                    timedOut = e instanceof TransportError && e.code === 'timeout';
+                    if (isConnectionError(e) || timedOut) {
+                        // Written again only if the file shows it never landed, and then without it (`resume`).
+                        this.unverified = change;
+                        outcome = { status: 'unknown' };
+                        return 'offline' as const;
+                    }
+                    this.takeBack(change);
+                    if (e instanceof TransportError && e.code === 'rev-conflict') {
+                        outcome = { status: 'conflict' };
+                        return 'saved' as const;
+                    }
+                    outcome = {
+                        status: 'refused',
+                        code: e instanceof TransportError ? e.code : 'project-not-saved',
+                        message: messageOf(e, i18next.t('project:error.projectNotSaved'))
+                    };
+                    return 'failed' as const;
+                }
+            )
+            .finally(() => {
+                this.saving = null;
+            });
+        this.saving = saving;
+        await saving;
+        if (outcome.status === 'conflict') {
+            await this.catchUp(current.projectId, rev);
+        }
+        if (timedOut) {
+            // The link never went down, so no status will wake the check: the file is asked now.
+            this.onStatus(this.transport.status);
+        }
+        return outcome;
+    }
+
+    /*
+     * A change whose answer was lost leaves the screen before the project does, so neither a draft nor a
+     * save on the way out writes it unchecked. The file says on the next open whether it landed.
+     */
+    private takeBackUnverified(): void {
+        const unverified = this.unverified;
+        this.unverified = null;
+        if (unverified !== null) {
+            this.takeBack(unverified);
+        }
+    }
+
+    /* A change that did not land goes off the screen, and the project is clean again when nothing else was edited meanwhile. */
+    private takeBack(change: WholeChange): void {
+        if (!change.undo()) {
+            /* What it touched moved meanwhile, so it cannot be picked out from the edits made since. Reading the
+               file over the screen would drop those too, so nothing is written until a person chose between them. */
+            if (this.base !== null) {
+                this.sink.setDirty(true);
+                this.sink.setConflict(this.sink.getState().conflict ?? { version: PROJECT_VERSION, ...this.base, rev: this.baseRev, shared: this.baseShared });
+            }
+            return;
+        }
+        if (this.base !== null && this.screenIsBase(this.base)) {
+            if (this.saveTimer) {
+                clearTimeout(this.saveTimer);
+                this.saveTimer = null;
+            }
+            this.sink.setDirty(false);
+        }
+    }
+
+    /* Whether the screen holds what the file does, so nothing is left to save; the name and color are saved apart. */
+    private screenIsBase(base: ProjectContent): boolean {
+        const screen = this.contentOfScreen();
+        return same(screen.views, base.views) && same(screen.flags ?? {}, base.flags ?? {}) && same([...this.documents.getState().shared], this.baseShared);
+    }
+
+    /* Whether a save of `content` would write the file as it already is, its name, color and icon included. */
+    private isFile(content: ProjectContent, shared: readonly string[], base: ProjectContent): boolean {
+        return (
+            content.name === base.name &&
+            content.color === base.color &&
+            content.icon === base.icon &&
+            same(content.views, base.views) &&
+            same(content.flags ?? {}, base.flags ?? {}) &&
+            same(shared, this.baseShared)
+        );
+    }
+
+    /* The other writer's change, taken in after a rev-conflict: held already, or read off the file when its event is still coming. */
+    private async catchUp(projectId: string, rev: number): Promise<void> {
+        this.takeHeldChange();
+        if (this.sink.getState().rev !== rev) {
+            return;
+        }
+        const result = await orNull('project.open', this.transport.request('project.open', { projectId }));
+        if (result !== null && result.document.rev !== this.sink.getState().rev) {
+            this.onChanged(projectId, result.document);
+        }
     }
 
     private holdChange(projectId: string, document: ProjectDocument): void {
@@ -881,6 +1076,13 @@ export class ProjectClient {
                 return;
             }
             this.takeHeldChange();
+            /* A change saved whole whose answer was lost stays only when the file holds it, and is taken
+               back before anything is written again, so it is never saved a second time on its own. */
+            const unverified = this.unverified;
+            this.unverified = null;
+            if (unverified !== null && !unverified.landed(result.document)) {
+                this.takeBack(unverified);
+            }
             if (result.document.rev !== this.sink.getState().rev) {
                 this.onChanged(current.projectId, result.document);
             }

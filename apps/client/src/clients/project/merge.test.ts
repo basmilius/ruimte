@@ -291,6 +291,24 @@ describe('what another client changed on a canvas', () => {
         expect(patchOf(merge, 'main').nodes).toEqual([node('a', { x: 240, y: 80 })]);
     });
 
+    test('a node under the hand keeps its place here, and the canvas hears where the other side put it', () => {
+        const base = content([canvas('main', { nodes: [node('a'), node('b')] })]);
+        const mine = content([canvas('main', { nodes: [node('a', { x: 80 }), node('b')] })]);
+        const theirs = content([canvas('main', { nodes: [node('a', { x: 240 }), node('b')] })]);
+
+        const merge = mergeProject(base, mine, theirs, new Set(['a', 'b']));
+        expect(canvasOf(merge, 'main').nodes).toEqual([node('a', { x: 80 }), node('b')]);
+        expect(patchOf(merge, 'main')).toMatchObject({ nodes: [], placedThere: { a: { x: 240, y: 0, w: 100, h: 100 } } });
+    });
+
+    test('a node under the hand the other side left alone takes nothing in', () => {
+        const base = content([canvas('main', { nodes: [node('a'), node('b')] })]);
+        const mine = content([canvas('main', { nodes: [node('a', { x: 80 }), node('b')] })]);
+        const theirs = content([canvas('main', { nodes: [node('a'), node('b')] }), canvas('other')]);
+
+        expect(accepted(mergeProject(base, mine, theirs, new Set(['a']))).changes.canvases).toEqual({});
+    });
+
     test('a retitled node keeps the frame this client gave it', () => {
         const base = content([canvas('main', { nodes: [node('a')] })]);
         const mine = content([canvas('main', { nodes: [node('a', { x: 400 })] })]);

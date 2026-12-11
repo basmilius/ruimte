@@ -42,6 +42,7 @@ import { BringBackItem } from '@/canvas/BringBackItem';
 import { CanvasCreateItems } from '@/canvas/CanvasMenu';
 import { formatNodeSize, makeDefaultSize } from '@/canvas/default-size';
 import { deleteSelectionAsking } from '@/canvas/delete-selection';
+import { MoveToSubmenu } from '@/canvas/MoveToSubmenu';
 import { useUnstartedTask } from '@/canvas/remote-wait';
 import { useShownChatOfNode } from '@/chat/focused-chat';
 import { ForkMenuItem } from '@/chat/ForkMenuItem';
@@ -82,6 +83,8 @@ interface NodeMenuProps {
     finalFocus?: () => boolean;
     /* Where the right-click landed on a group on the canvas, so New node puts what it adds there and so in the group. */
     createAt?: () => Point;
+    /* Offers Move to, on a frame of the canvas the menu was opened on; a row of the sidebar has no pick to move. */
+    movable?: boolean;
 }
 
 /*
@@ -113,7 +116,7 @@ function NodeMenuBody(props: NodeMenuProps) {
 
 const NO_WORKFLOWS: readonly WorkflowCandidate[] = [];
 
-function NodeMenuContent({ id, viewId: targetViewId, node, onRename, snooze, createAt }: NodeMenuProps & { node: CanvasNode | undefined }) {
+function NodeMenuContent({ id, viewId: targetViewId, node, onRename, snooze, createAt, movable }: NodeMenuProps & { node: CanvasNode | undefined }) {
     const { t } = useTranslation('canvas');
     const canvasStore = useCanvasStore();
     const endpointId = useEndpointId();
@@ -401,6 +404,7 @@ function NodeMenuContent({ id, viewId: targetViewId, node, onRename, snooze, cre
                     )}
                 </ContextMenu.Popup>
             </ContextMenu.SubmenuRoot>
+            {movable === true && <MoveToSubmenu clickedId={id} />}
             {(node.kind === 'terminal' || node.kind === 'chat') && <BringBackItem node={node} />}
             {waitingTask !== null && (
                 <ContextMenu.Item onClick={() => stopWaiting(waitingTask)}>

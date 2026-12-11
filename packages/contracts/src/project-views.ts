@@ -1,6 +1,19 @@
 import type { z } from 'zod';
-import { nodeSizeOf, type NodeSizes } from './node-defaults.ts';
+import { canvasGroupItems, withHeldIds } from './canvas-groups.ts';
 import {
+    CANVAS_GRID,
+    groupMemberIds,
+    groupRect,
+    nodeSizeOf,
+    PLACEMENT_GAP,
+    spellsOutMembers,
+    withMemberIds,
+    type NodeRect,
+    type NodeSizes
+} from './node-defaults.ts';
+import {
+    edgeRole,
+    type ProjectEdge,
     isCanvasView,
     isDesignView,
     isDiagramView,
@@ -32,6 +45,7 @@ import {
     ProjectDesignViewSchema,
     standaloneOf
 } from './project.ts';
+import { designFolderOf } from './ruimte-folder.ts';
 
 /*
  * Shared view-list rules used by the client and canvas verbs. Viewport state stays client-side;
@@ -347,26 +361,260 @@ export function withViewAsNode(
     return { views: next, node };
 }
 
-/* A node moved to another canvas, its id and its session intact, its lines left where they were. */
-export function withNodeOnView(
+/* Where a move puts its items: a canvas there already is, or one made in the same write under the source in the sidebar. */
+export type ItemsMoveTarget = { viewId: string } | { newCanvas: { id: string; name: string } };
+
+/* What a move of items to another canvas did, for the side that confirms it, reports it and takes it back. */
+export interface ItemsMove {
+    views: ProjectView[];
+    sourceViewId: string;
+    targetViewId: string;
+    // The target was made by this move.
+    created: boolean;
+    // What moved, each in its stacking order on the source: the named ids and everything their groups hold.
+    nodeIds: string[];
+    textIds: string[];
+    lineIds: string[];
+    // Edges with both ends among what moved, which go along.
+    edgeIds: string[];
+    // Edges between what moved and what stayed, as they were: an edge lives on one canvas, so these are gone.
+    droppedEdges: ProjectEdge[];
+    // The one translation every moved item got.
+    offset: { x: number; y: number };
+}
+
+/* The kinds a dropped edge is told by: what an agent loses with it differs. A line a newer Ruimte drew with a role this one does not know is `other`. */
+export interface EdgeKindCounts {
+    context: number;
+    target: number;
+    origin: number;
+    other: number;
+}
+
+/* An edge without a role is the context line every version has drawn. */
+export function edgeKindOf(edge: ProjectEdge): keyof EdgeKindCounts {
+    return edge.role === undefined ? 'context' : (edgeRole(edge) ?? 'other');
+}
+
+export function edgeKindCounts(edges: readonly ProjectEdge[]): EdgeKindCounts {
+    const counts: EdgeKindCounts = { context: 0, target: 0, origin: 0, other: 0 };
+
+    for (const edge of edges) {
+        counts[edgeKindOf(edge)] += 1;
+    }
+
+    return counts;
+}
+
+/*
+ * What a move changes besides where things stand, as facts: the question a person reads and the check
+ * before the save are both worded from these, so the two never differ.
+ */
+export interface ItemsMoveEffects {
+    cutLines: EdgeKindCounts;
+    /* The file the items go into, when that is not the one they were in. */
+    sharing: 'shared' | 'private' | null;
+    /* The folders of designs that change sides with them. */
+    designFolders: { design: string; from: string; to: string }[];
+}
+
+/* `shared` says whether each canvas of the move is in the shared file; a canvas the move made is private. */
+export function itemsMoveEffects(move: ItemsMove, shared: { source: boolean; target: boolean }): ItemsMoveEffects {
+    const crosses = shared.source !== shared.target;
+    const moved = new Set(move.nodeIds);
+    const landed = move.views.find((view) => view.id === move.targetViewId);
+    const designs = crosses && landed !== undefined && isCanvasView(landed) ? landed.nodes.filter((node) => moved.has(node.id)).filter(isDesignNode) : [];
+
+    return {
+        cutLines: edgeKindCounts(move.droppedEdges),
+        sharing: crosses ? (shared.target ? 'shared' : 'private') : null,
+        designFolders: designs.flatMap((design) => {
+            if (design.path === undefined) {
+                return [];
+            }
+
+            const from = designFolderOf({ path: design.path }, shared.source);
+            const to = designFolderOf({ path: design.path }, shared.target);
+
+            return from === to ? [] : [{ design: design.title, from, to }];
+        })
+    };
+}
+
+/* Things on a canvas a move places: a node by its frame, a text by its point (and its width when it has one), a line by both its ends. */
+type PlacedContent = Pick<ProjectCanvasView, 'nodes' | 'texts' | 'lines'>;
+
+/* The smallest frame around everything given, an open or collapsed group at the size it opens to; null for nothing. */
+export function contentRect(content: PlacedContent): NodeRect | null {
+    let left = Infinity;
+    let top = Infinity;
+    let right = -Infinity;
+    let bottom = -Infinity;
+
+    const take = (x: number, y: number, w: number, h: number): void => {
+        left = Math.min(left, x);
+        top = Math.min(top, y);
+        right = Math.max(right, x + w);
+        bottom = Math.max(bottom, y + h);
+    };
+
+    for (const node of content.nodes) {
+        const rect = node.kind === 'group' ? groupRect(node) : node;
+        take(rect.x, rect.y, rect.w, rect.h);
+    }
+
+    for (const text of content.texts) {
+        take(text.x, text.y, text.maxWidth ?? 0, 0);
+    }
+
+    for (const line of content.lines ?? []) {
+        take(Math.min(line.x, line.endX), Math.min(line.y, line.endY), Math.abs(line.endX - line.x), Math.abs(line.endY - line.y));
+    }
+
+    return left === Infinity ? null : { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+/*
+ * The one translation that puts moved items beside what a canvas already has: to the right of all of it,
+ * a placement gap apart and top edges level, so nothing lands in or over a frame there. On an empty canvas
+ * the items keep their places. Whole grid steps, so items on the grid stay on it.
+ */
+export function offsetBesideContent(target: PlacedContent, moving: PlacedContent): { x: number; y: number } {
+    const there = contentRect(target);
+    const here = contentRect(moving);
+
+    if (there === null || here === null) {
+        return { x: 0, y: 0 };
+    }
+
+    // `|| 0`, so a step that rounds to nothing is no -0 in what a test or a diff compares.
+    return {
+        x: Math.ceil((there.x + there.w + PLACEMENT_GAP - here.x) / CANVAS_GRID) * CANVAS_GRID || 0,
+        y: Math.round((there.y - here.y) / CANVAS_GRID) * CANVAS_GRID || 0
+    };
+}
+
+/*
+ * Items of one canvas moved to another, every id and so every session intact: the nodes, texts and free
+ * lines named, with everything a named group holds. Each goes whole, so a field a newer Ruimte wrote and
+ * a node of a kind this one does not know go along. An edge goes along when both its ends do and is
+ * dropped when one stays; a later chat of a design counts as its design. A group that goes along spells
+ * out its members, so it never catches what stands on the target; one that stays lets go of what left
+ * and stays even when nothing is left in it. The moved items keep their stacking order among themselves
+ * and go on top of the target. `offset` is the one translation they all get, beside what the target has
+ * when left out. Named layouts are left as they are: a layout passes over an id its canvas lacks.
+ * Null for the same canvas, a view that is no canvas, a hidden canvas, an id the source does not have,
+ * nothing to move or a new canvas whose id is taken.
+ */
+export function withItemsOnView(
     views: readonly ProjectView[],
-    nodeId: string,
-    canvasViewId: string,
-    at?: { x: number; y: number }
-): { views: ProjectView[]; node: ProjectNode } | null {
-    const source = views.find((view) => isCanvasView(view) && view.nodes.some((node) => node.id === nodeId));
-    const target = views.find((view) => view.id === canvasViewId);
-    if (!source || !isCanvasView(source) || !target || !isCanvasView(target) || source.id === canvasViewId) {
+    sourceViewId: string,
+    ids: readonly string[],
+    target: ItemsMoveTarget,
+    offset?: { x: number; y: number }
+): ItemsMove | null {
+    const source = views.find((view) => view.id === sourceViewId);
+
+    if (!source || !isCanvasView(source) || source.hidden === true || ids.length === 0) {
         return null;
     }
-    const node = { ...source.nodes.find((candidate) => candidate.id === nodeId)!, ...(at ?? {}) };
-    const next = views.map((view) => {
-        if (view.id === source.id && isCanvasView(view)) {
-            return withoutNode(view, nodeId);
+
+    let list: readonly ProjectView[] = views;
+    let targetViewId: string;
+
+    if ('newCanvas' in target) {
+        if (idsInViews(views).has(target.newCanvas.id)) {
+            return null;
         }
-        return view.id === canvasViewId && isCanvasView(view) ? { ...view, nodes: [...view.nodes, node] } : view;
+
+        targetViewId = target.newCanvas.id;
+        list = withView(views, emptyCanvasView(target.newCanvas.id, target.newCanvas.name), sourceViewId);
+    } else {
+        targetViewId = target.viewId;
+    }
+
+    const destination = list.find((view) => view.id === targetViewId);
+
+    if (!destination || !isCanvasView(destination) || destination.hidden === true || targetViewId === sourceViewId) {
+        return null;
+    }
+
+    const lines = source.lines ?? [];
+    const present = new Set([...source.nodes, ...source.texts, ...lines].map((item) => item.id));
+    // What `lineEndOf` answers, read once: a later chat of a design goes by its design.
+    const designOf = new Map(source.nodes.filter(isDesignNode).flatMap((design) => designNodeChats(design).map((chat) => [chat.id, design.id] as const)));
+    const end = (id: string): string => designOf.get(id) ?? id;
+    const named = ids.map(end);
+
+    if (named.some((id) => !present.has(id))) {
+        return null;
+    }
+
+    const moving = withHeldIds(source, named);
+    // A group that goes along holds only what goes along, so only that is weighed for its members.
+    const items = canvasGroupItems(source).filter((item) => moving.has(item.id));
+
+    const goes = {
+        nodes: source.nodes.filter((node) => moving.has(node.id)),
+        texts: source.texts.filter((text) => moving.has(text.id)),
+        lines: lines.filter((line) => moving.has(line.id))
+    };
+
+    const shift = offset ?? offsetBesideContent(destination, goes);
+    const edgesAlong = source.edges.filter((edge) => moving.has(end(edge.from)) && moving.has(end(edge.to)));
+    const droppedEdges = source.edges.filter((edge) => moving.has(end(edge.from)) !== moving.has(end(edge.to)));
+    const leaving = new Set([...edgesAlong, ...droppedEdges].map((edge) => edge.id));
+
+    const movedNodes = goes.nodes.map((node) => {
+        const placed = { ...node, x: node.x + shift.x, y: node.y + shift.y };
+
+        return node.kind === 'group' ? withMemberIds(placed, groupMemberIds(node, items)) : placed;
     });
-    return { views: next, node };
+
+    const stayingNodes = source.nodes
+        .filter((node) => !moving.has(node.id))
+        .map((node) => {
+            if (node.kind !== 'group' || !spellsOutMembers(node) || !(node.memberIds ?? []).some((id) => moving.has(id))) {
+                return node;
+            }
+
+            return withMemberIds(
+                node,
+                (node.memberIds ?? []).filter((id) => !moving.has(id))
+            );
+        });
+
+    const movedTexts = goes.texts.map((text) => ({ ...text, x: text.x + shift.x, y: text.y + shift.y }));
+    const movedLines = goes.lines.map((line) => ({ ...line, x: line.x + shift.x, y: line.y + shift.y, endX: line.endX + shift.x, endY: line.endY + shift.y }));
+
+    const left: ProjectCanvasView = {
+        ...source,
+        nodes: stayingNodes,
+        texts: source.texts.filter((text) => !moving.has(text.id)),
+        edges: source.edges.filter((edge) => !leaving.has(edge.id)),
+        ...(source.lines ? { lines: lines.filter((line) => !moving.has(line.id)) } : {})
+    };
+
+    const landed: ProjectCanvasView = {
+        ...destination,
+        nodes: [...destination.nodes, ...movedNodes],
+        texts: [...destination.texts, ...movedTexts],
+        edges: [...destination.edges, ...edgesAlong],
+        ...(destination.lines || movedLines.length > 0 ? { lines: [...(destination.lines ?? []), ...movedLines] } : {})
+    };
+
+    return {
+        views: list.map((view) => (view.id === sourceViewId ? left : view.id === targetViewId ? landed : view)),
+        sourceViewId,
+        targetViewId,
+        created: 'newCanvas' in target,
+        nodeIds: goes.nodes.map((node) => node.id),
+        textIds: goes.texts.map((text) => text.id),
+        lineIds: goes.lines.map((line) => line.id),
+        edgeIds: edgesAlong.map((edge) => edge.id),
+        droppedEdges,
+        offset: shift
+    };
 }
 
 /* A canvas without one node and without the lines that ran to it: an edge lives on one canvas. */

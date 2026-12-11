@@ -73,30 +73,34 @@ function deletableLines(content: ProjectContent, place: IndexedPlace, call: Agen
     });
 }
 
+/* Anything on a canvas an agent may be allowed to touch: a node, a text or a drawn line. */
+type CanvasItem = Pick<ProjectNode, 'id'>;
+
 /*
  * Who may write in a note or color a node: not the maker alone, so two agents can keep one between
  * them. A line a person drew grants it, in either direction, since a note holds no agent and a color
  * is no way into what a session runs. A chat view has no lines and touches any node of the canvas
  * it names, as a person arranging that canvas would. A later chat of a design node goes by the node's lines.
+ * A text or a drawn line of the canvas is weighed the same way, by its id.
  */
-function mayTouch(canvas: ProjectCanvasView, node: ProjectNode, call: AgentCall, chatView: boolean): boolean {
+function mayTouch(canvas: ProjectCanvasView, item: CanvasItem, call: AgentCall, chatView: boolean): boolean {
     const end = lineEndOf(canvas.nodes, call.caller);
 
     return (
         chatView ||
-        call.host.lineage.madeBy(node.id) === call.caller ||
-        canvas.edges.some((edge) => (edge.from === end && edge.to === node.id) || (edge.to === end && edge.from === node.id))
+        call.host.lineage.madeBy(item.id) === call.caller ||
+        canvas.edges.some((edge) => (edge.from === end && edge.to === item.id) || (edge.to === end && edge.from === item.id))
     );
 }
 
 /* A note a person pointed the caller at with `#` is its to write in as well, as along a line; a `#` to its canvas alone is not. */
-function mayWrite(canvas: ProjectCanvasView, node: ProjectNode, call: AgentCall, chatView: boolean): boolean {
-    return mayTouch(canvas, node, call, chatView) || referencedBy(call.host, call.caller, node.id);
+function mayWrite(canvas: ProjectCanvasView, item: CanvasItem, call: AgentCall, chatView: boolean): boolean {
+    return mayTouch(canvas, item, call, chatView) || referencedBy(call.host, call.caller, item.id);
 }
 
 /* Its own node too: how a session's node looks is that session's to say. A node pointed at with `#` counts as along a line. */
-function mayColor(canvas: ProjectCanvasView, node: ProjectNode, call: AgentCall, chatView: boolean): boolean {
-    return node.id === lineEndOf(canvas.nodes, call.caller) || mayWrite(canvas, node, call, chatView);
+export function mayColor(canvas: ProjectCanvasView, item: CanvasItem, call: AgentCall, chatView: boolean): boolean {
+    return item.id === lineEndOf(canvas.nodes, call.caller) || mayWrite(canvas, item, call, chatView);
 }
 
 /* What a refusal may offer instead: only the nodes this same call would really color. */

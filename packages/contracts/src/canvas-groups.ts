@@ -4,6 +4,7 @@ import type { ProjectCanvasView, ProjectNode } from './project.ts';
 /* Every id the named groups hold, through the groups inside them. A cycle a hand-edited file holds ends at the first repeat. */
 export function heldIds(nodes: readonly ProjectNode[], items: readonly GroupItem[], groupIds: readonly string[]): Set<string> {
     const byId = new Map(nodes.map((node) => [node.id, node]));
+    const named = new Set(groupIds);
     const held = new Set<string>();
 
     const visit = (id: string): void => {
@@ -14,7 +15,7 @@ export function heldIds(nodes: readonly ProjectNode[], items: readonly GroupItem
         }
 
         for (const member of groupMemberIds(group, items)) {
-            if (!held.has(member) && !groupIds.includes(member)) {
+            if (!held.has(member) && !named.has(member)) {
                 held.add(member);
                 visit(member);
             }
@@ -207,9 +208,9 @@ export function groupsGrownAround<Node extends ProjectNode>(
     return canvas.nodes.map((node) => byId.get(node.id) ?? node);
 }
 
-/** Finds frames emptied by a deletion, including their empty parent frames. */
-export function emptyCanvasGroupIds(canvas: Pick<ProjectCanvasView, 'nodes' | 'texts' | 'lines'>, removed: ReadonlySet<string>): string[] {
-    const items: GroupItem[] = [
+/* Everything on a canvas a group can hold: its nodes, its texts and its free lines, a line by its midpoint. */
+export function canvasGroupItems(canvas: Pick<ProjectCanvasView, 'nodes' | 'texts' | 'lines'>): GroupItem[] {
+    return [
         ...canvas.nodes,
         ...canvas.texts,
         ...(canvas.lines ?? []).map((line) => ({
@@ -218,6 +219,21 @@ export function emptyCanvasGroupIds(canvas: Pick<ProjectCanvasView, 'nodes' | 't
             y: (line.y + line.endY) / 2
         }))
     ];
+}
+
+/*
+ * The ids with everything the groups among them hold, nested and collapsed groups included, so a group
+ * never goes anywhere without what is in it. An id that is no group stays only itself.
+ */
+export function withHeldIds(canvas: Pick<ProjectCanvasView, 'nodes' | 'texts' | 'lines'>, ids: Iterable<string>): Set<string> {
+    const named = [...ids];
+
+    return new Set([...named, ...heldIds(canvas.nodes, canvasGroupItems(canvas), named)]);
+}
+
+/** Finds frames emptied by a deletion, including their empty parent frames. */
+export function emptyCanvasGroupIds(canvas: Pick<ProjectCanvasView, 'nodes' | 'texts' | 'lines'>, removed: ReadonlySet<string>): string[] {
+    const items = canvasGroupItems(canvas);
 
     const groups = canvas.nodes.filter((node) => node.kind === 'group').map((group) => ({ id: group.id, members: groupMemberIds(group, items) }));
     const groupIds = new Set(groups.map((group) => group.id));

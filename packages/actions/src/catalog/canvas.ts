@@ -377,6 +377,46 @@ export const CANVAS_ACTIONS = {
         input: z.object({ viewId, nodeId: z.string().min(1), targetViewId: viewId }),
         output: z.object({ viewId, nodeId: z.string().min(1), node: z.string(), targetViewId: viewId, target: viewName })
     },
+    'canvas.moveToView': {
+        title: 'Move canvas items to view',
+        description:
+            'Moves nodes, texts and lines of a canvas, with everything the groups among them hold, to another canvas or to a new one made in the same change, keeping every id and session. Lines between what moves and what stays are removed, after confirmation.',
+        effect: 'shared',
+        domain: 'canvas',
+        actors: PERSON_AND_AGENT,
+        input: z
+            .object({
+                viewId,
+                ids: z.array(z.string().min(1)).min(1).max(MAX_PER_CALL),
+                // Exactly one of the two: a canvas the project has, or the name of one made for the move.
+                targetViewId: viewId.nullable(),
+                newViewName: givenName.nullable(),
+                // Only a person points at a place, with a drop; an agent's move goes beside what the target has.
+                at: forActors(PERSON, worldPoint).describe(
+                    'Where the top left corner of what moves lands on the target; without it, to the right of what is there'
+                ),
+                // A person confirms the lines that go; an agent, which cannot, says so up front.
+                dropLines: agentField(z.boolean()).describe('Removes the lines between what moves and what stays; without it a move that cuts one is refused')
+            })
+            .refine((input) => (input.targetViewId === null) !== (input.newViewName === null), 'Name either a canvas or a new canvas'),
+        output: z.object({
+            viewId,
+            view: viewName,
+            targetViewId: viewId,
+            target: viewName,
+            // The target was made by this move.
+            created: z.boolean(),
+            // Every node, text and line that moved, what the groups among the ids hold included.
+            movedIds: z.array(z.string().min(1)),
+            // Lines between what moved and what stayed, by kind, since each kind takes something else from an agent.
+            droppedEdges: z.object({
+                context: z.number().int().min(0),
+                target: z.number().int().min(0),
+                origin: z.number().int().min(0),
+                other: z.number().int().min(0)
+            })
+        })
+    },
     'canvas.setLocks': {
         title: 'Lock canvas gestures',
         description: 'Locks or unlocks panning, zooming, moving and resizing on the active canvas in this client. Without gestures it sets all four.',

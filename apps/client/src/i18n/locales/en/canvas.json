@@ -373,5 +373,36 @@
             "close": "Close conversation",
             "back": "Back"
         }
+    },
+    "move": {
+        "to_one": "Move to",
+        "to_other": "Move {{count}} items to",
+        "newCanvas": "New canvas…",
+        "newTitle_one": "Move to a new canvas",
+        "newTitle_other": "Move {{count}} items to a new canvas",
+        "newDescription": "The new canvas is private. Terminals, chats and browsers keep running.",
+        "nameLabel": "Name of the new canvas",
+        "confirmTitle_one": "Move to \"{{view}}\"?",
+        "confirmTitle_other": "Move {{count}} items to \"{{view}}\"?",
+        "confirm": "Move",
+        "lines": {
+            "context_one": "{{count}} line into an agent is removed: the agent no longer reads the node at the other end.",
+            "context_other": "{{count}} lines into an agent are removed: the agent no longer reads the nodes at the other end.",
+            "target_one": "{{count}} line between an agent and a browser or device is removed: the agent no longer drives the page or operates the device.",
+            "target_other": "{{count}} lines between an agent and a browser or device are removed: the agents no longer drive the pages or operate the devices.",
+            "origin_one": "{{count}} line to an agent opened with a task is removed. Only the line goes: the task keeps running and its result still arrives.",
+            "origin_other": "{{count}} lines to agents opened with a task are removed. Only the lines go: the tasks keep running and their results still arrive.",
+            "other_one": "{{count}} other line is removed.",
+            "other_other": "{{count}} other lines are removed."
+        },
+        "toPrivate": "The canvas is private: your teammates no longer see what moves.",
+        "toShared": "The canvas is shared: what moves goes into the part of .ruimte your team commits.",
+        "designFolder": "The folder of the design \"{{design}}\" moves from {{from}} to {{to}}.",
+        "moved_one": "Moved {{count}} item to \"{{view}}\"",
+        "moved_other": "Moved {{count}} items to \"{{view}}\"",
+        "openCanvas": "Open canvas",
+        "failed": "Could not move to \"{{view}}\"",
+        "undoFailed": "Could not undo the move",
+        "redoFailed": "Could not redo the move"
     }
 }

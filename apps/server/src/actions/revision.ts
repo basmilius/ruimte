@@ -23,6 +23,7 @@ export const PROJECT_WRITES: ReadonlySet<ActionName> = new Set<ActionName>([
     'group.create',
     'node.arrange',
     'node.layout',
+    'canvas.moveToView',
     'link.create',
     'link.delete',
     'link.deleteMany',

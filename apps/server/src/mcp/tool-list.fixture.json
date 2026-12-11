@@ -62,6 +62,7 @@
             "node_group",
             "node_layout",
             "node_list",
+            "node_move",
             "node_new",
             "node_update",
             "notify",
@@ -164,6 +165,7 @@
             "node_group",
             "node_layout",
             "node_list",
+            "node_move",
             "node_new",
             "node_update",
             "notify",
@@ -2289,6 +2291,43 @@
             },
             "annotations": {
                 "readOnlyHint": true
+            },
+            "audience": "everyone"
+        },
+        {
+            "name": "node_move",
+            "description": "Moves nodes to another canvas, sessions kept.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "nodes": {
+                        "type": "string"
+                    },
+                    "to": {
+                        "type": "string",
+                        "description": "The canvas they go to"
+                    },
+                    "view": {
+                        "type": "string"
+                    },
+                    "drop_lines": {
+                        "type": "boolean",
+                        "description": "Removes lines to what stays"
+                    },
+                    "dry_run": {
+                        "type": "boolean"
+                    },
+                    "revision": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "nodes",
+                    "to"
+                ]
+            },
+            "annotations": {
+                "destructiveHint": false
             },
             "audience": "everyone"
         },
