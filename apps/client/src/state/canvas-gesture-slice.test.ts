@@ -179,6 +179,18 @@ describe('a move under way that is taken back', () => {
 
             expect(store.getState().nodes.g1!.memberIds).toEqual(['n2', 'n1']);
         });
+
+        test('leaves the group as the file has it under a step another edit made since', () => {
+            const store = grouped();
+            const group = store.getState().nodes.g1;
+            store.getState().moveSelected(80, 0, true);
+            store.getState().addText({ x: 900, y: 900 });
+
+            store.getState().takeBackMove();
+            store.getState().undo();
+
+            expect(store.getState().nodes.g1).toEqual(group);
+        });
     });
 
     test('leaves a step another edit made since, and undoing that one does not bring the move back', () => {
@@ -202,26 +214,73 @@ describe('a move under way that is taken back', () => {
         expect(store.getState().past).toHaveLength(0);
     });
 
-    test('puts back what a group took in while the move was under way', () => {
-        const store = createCanvasStore();
-        store.getState().loadView(
-            {
-                ...viewWithAllKinds(),
-                nodes: [...viewWithAllKinds().nodes, { id: 'g1', kind: 'group', title: 'Group', x: -40, y: -40, w: 400, h: 320, memberIds: ['n1'] }]
-            },
-            null
-        );
-        store.getState().select(['g1']);
-        store.getState().moveSelected(80, 0, true);
-        store.getState().applyExternal(external({ nodes: [{ ...store.getState().nodes.g1, memberIds: ['n1', 'n2'] }] }));
-        store.getState().moveSelected(80, 0, false);
-        expect(store.getState().nodes.n2).toMatchObject({ x: 480, y: 0 });
+    describe('of a group another writer gives a member meanwhile', () => {
+        function carrying() {
+            const store = createCanvasStore();
+            const view = viewWithAllKinds();
+            store
+                .getState()
+                .loadView(
+                    { ...view, nodes: [...view.nodes, { id: 'g1', kind: 'group', title: 'Group', x: -40, y: -40, w: 400, h: 320, memberIds: ['n1'] }] },
+                    null
+                );
+            store.getState().select(['g1']);
+            store.getState().moveSelected(80, 0, true);
 
-        store.getState().takeBackMove();
+            return store;
+        }
 
-        expect(store.getState().nodes.n1).toMatchObject({ x: 0, y: 0 });
-        expect(store.getState().nodes.n2).toMatchObject({ x: 400, y: 0 });
-        expect(store.getState().nodes.g1).toMatchObject({ x: -40, y: -40, memberIds: ['n1', 'n2'] });
+        /* The group as another writer saved it, holding `members`, beside the nodes that writer moved. */
+        function joined(store: ReturnType<typeof carrying>, members: string[], moved: Record<string, number> = {}): CanvasPatch {
+            const { nodes } = store.getState();
+
+            return external({ nodes: [{ ...nodes.g1!, memberIds: members }, ...Object.entries(moved).map(([id, x]) => ({ ...nodes[id]!, x }))] });
+        }
+
+        test('puts the member back where the move picked it up', () => {
+            const store = carrying();
+            store.getState().applyExternal(joined(store, ['n1', 'n2']));
+            store.getState().moveSelected(80, 0, false);
+            expect(store.getState().nodes.n2).toMatchObject({ x: 480, y: 0 });
+
+            store.getState().takeBackMove();
+
+            expect(store.getState().nodes.n1).toMatchObject({ x: 0, y: 0 });
+            expect(store.getState().nodes.n2).toMatchObject({ x: 400, y: 0 });
+            expect(store.getState().nodes.g1).toMatchObject({ x: -40, y: -40, memberIds: ['n1', 'n2'] });
+        });
+
+        test('leaves the member where that writer put it', () => {
+            const store = carrying();
+            store.getState().applyExternal(joined(store, ['n1', 'n2'], { n2: 800 }));
+
+            store.getState().takeBackMove();
+
+            expect(store.getState().nodes.n2).toMatchObject({ x: 800, y: 0 });
+        });
+
+        test('puts the member back there after carrying it', () => {
+            const store = carrying();
+            store.getState().applyExternal(joined(store, ['n1', 'n2'], { n2: 800 }));
+            store.getState().moveSelected(80, 0, false);
+
+            store.getState().takeBackMove();
+
+            expect(store.getState().nodes.n2).toMatchObject({ x: 800, y: 0 });
+        });
+
+        test('puts back a member that left again', () => {
+            const store = carrying();
+            store.getState().applyExternal(joined(store, ['n1', 'n2']));
+            store.getState().moveSelected(80, 0, false);
+            store.getState().applyExternal(joined(store, ['n1']));
+            store.getState().moveSelected(80, 0, false);
+            expect(store.getState().nodes.n2).toMatchObject({ x: 480, y: 0 });
+
+            store.getState().takeBackMove();
+
+            expect(store.getState().nodes.n2).toMatchObject({ x: 400, y: 0 });
+        });
     });
 
     test('changes nothing when no move is under way', () => {

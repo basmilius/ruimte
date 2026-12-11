@@ -142,6 +142,9 @@ export interface GapMove {
     fixed: string[];
 }
 
+/* Where a node or a text stood, and for a drawn line both of its ends. */
+export type MoveOrigin = Point & { endX?: number; endY?: number };
+
 /*
  * A move of the selection from its first step until it settles or is taken back, so that taking it
  * back undoes that move alone. Held in the store: another writer's change goes into it as into the
@@ -152,8 +155,11 @@ export interface MoveUnderWay {
     step: Snapshot;
     /* The redo history the first step emptied. */
     future: Snapshot[];
-    /* What the move places: the selection as the first step found it, and what its groups carry. */
-    ids: string[];
+    /*
+     * Where the move picked each thing up, by id: the selection and what its groups carried at the first step,
+     * and what a group took in since at the step that first carried it.
+     */
+    origins: Record<string, MoveOrigin>;
     /* The member lists the first step wrote out, by group, for the groups that read theirs off their frame. */
     wrote: Record<string, readonly string[]>;
 }
