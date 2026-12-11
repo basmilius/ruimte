@@ -14,6 +14,16 @@
         "privacyLaunch": "Op deze machine bewaard als {{variable}}. Alleen {{launch}} krijgt het, de agent nooit",
         "privacyFile": "Buiten de chat, in een privébestand dat de commando's van deze agent 24 uur kunnen lezen",
         "privacyFiles": "Buiten de chat, in privébestanden die de commando's van deze agent 24 uur kunnen lezen",
+        "privacyFileKept": "Buiten de chat, in een privébestand dat de commando's van deze agent kunnen lezen",
+        "privacyFilesKept": "Buiten de chat, in privébestanden die de commando's van deze agent kunnen lezen",
+        "lifetime": {
+            "label": "Bewaren",
+            "day": "1 dag bewaren",
+            "threeDays": "3 dagen bewaren",
+            "week": "1 week bewaren",
+            "month": "1 maand bewaren",
+            "forever": "Voor altijd bewaren"
+        },
         "replaces": "Vervangt de huidige waarde van {{variable}}.",
         "field": "Plak het secret",
         "open": "{{host}} openen",

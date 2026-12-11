@@ -132,6 +132,31 @@ describe('a secret card', () => {
         await expect(answerRuimtePrompt(prompt, { kind: 'choose', choiceId: 'decline' }, machine().answer, answers)).rejects.toThrow('Already answered');
     });
 
+    test('a file card saves with the lifetime the person picked, when it offers that one', async () => {
+        const { calls, answers } = secretMachine();
+        const files: SecretRequest = { ...secret, delivery: 'file', launchId: undefined, lifetimes: ['day', 'week', 'forever', 'decade'] };
+        const prompt = secretPrompt('m1', 'chat-1', files);
+
+        await answerRuimtePrompt(prompt, { kind: 'answer', answers: { value: 'sk_test_1', '@lifetime': 'forever' } }, machine().answer, answers);
+        await answerRuimtePrompt(prompt, { kind: 'answer', answers: { value: 'sk_test_2', '@lifetime': 'month' } }, machine().answer, answers);
+        // A lifetime this client does not know is no option, so it never goes out.
+        await answerRuimtePrompt(prompt, { kind: 'answer', answers: { value: 'sk_test_3', '@lifetime': 'decade' } }, machine().answer, answers);
+        // A card from a machine before lifetimes offers none, and its save carries none.
+        await answerRuimtePrompt(
+            secretPrompt('m1', 'chat-1', secret),
+            { kind: 'answer', answers: { value: 'sk_test_4', '@lifetime': 'week' } },
+            machine().answer,
+            answers
+        );
+
+        expect(calls).toEqual([
+            ['save', 'm1', 'secret-1', { value: 'sk_test_1', lifetime: 'forever' }],
+            ['save', 'm1', 'secret-1', { value: 'sk_test_2' }],
+            ['save', 'm1', 'secret-1', { value: 'sk_test_3' }],
+            ['save', 'm1', 'secret-1', { value: 'sk_test_4' }]
+        ]);
+    });
+
     test('blocks, is dated by when the agent asked, and stands for its request', () => {
         expect(isBlockingSubject(card)).toBe(true);
         expect(promptCreatedAt(card)).toBe(9);
