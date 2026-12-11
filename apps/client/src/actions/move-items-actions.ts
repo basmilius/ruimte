@@ -248,8 +248,8 @@ export interface CrossMoveSteps {
     /* Waits for every edit to reach the file, and refuses while a move cannot be saved alone. */
     ready(): Promise<void>;
     /*
-     * Saves a move just made on screen, whole, and gives both its canvases the step for it. Answers the
-     * id of the move; a move whose save did not land is taken back off the screen and refused.
+     * Gives both canvases of a move just made on screen the step for it and saves the move, whole. Answers
+     * the id of the move; a move whose save did not land is taken back off the screen, loses its step and is refused.
      */
     land(moved: MovedItems, about: Pick<CrossMove, 'targetName' | 'shared'>): Promise<string>;
     /* Takes back the move this canvas has on top of its history. False when its next step is no move, which is then the canvas's own. */
@@ -336,9 +336,25 @@ export function crossMoveSteps(document: StoreApi<DocumentState>, saving: WholeS
     return {
         ready: () => readyForWhole(saving),
         async land(moved, about) {
-            await saveMove(document, saving, moved, 'the move');
+            // The step is there before the save goes out, so an edit made meanwhile is undone before the move.
+            const id = document.getState().noteCrossMove({ moved, ...about });
 
-            return document.getState().noteCrossMove({ moved, ...about });
+            // Until the file has the move, the undo key leaves it alone.
+            running.add(id);
+
+            try {
+                await saveMove(document, saving, moved, 'the move');
+            } catch (error) {
+                document.getState().forgetCrossMove(id);
+
+                throw error;
+            } finally {
+                running.delete(id);
+            }
+
+            document.getState().noteCrossMoveLanded(id);
+
+            return id;
         },
         async undoOn(viewId) {
             const move = nextOn(viewId, 'past');

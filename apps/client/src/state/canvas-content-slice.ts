@@ -1,5 +1,5 @@
 import type { CanvasState } from '@/state/canvas';
-import { hiddenIn, patchSnapshot, snapshotOf, type CanvasGet, type CanvasNode, type CanvasSet, type Snapshot } from '@/state/canvas-model';
+import { hiddenIn, patchSnapshot, snapshotOf, type CanvasGet, type CanvasNode, type CanvasSet, type MoveUnderWay, type Snapshot } from '@/state/canvas-model';
 import { finishLoad } from '@/state/editors';
 import type { CanvasPatch } from './canvas-model';
 
@@ -40,6 +40,13 @@ function patchedHistory(s: History, arrived: CanvasPatch, groups: CanvasPatch['n
         // The move's step stays the object `past` holds, which is how taking the move back knows that step is still its own.
         moveUnderWay: move === null ? null : { ...move, step: own === -1 ? patched(move.step) : past[own]!, future: move.future.map(patched) }
     };
+}
+
+/* The move under way, picking up what it carries where the other side has put it since. */
+function pickedUpThere(move: MoveUnderWay | null, placed: CanvasPatch['placedThere']): MoveUnderWay | null {
+    const carried = Object.entries(placed ?? {}).filter(([id]) => move?.origins[id] !== undefined);
+
+    return move === null || carried.length === 0 ? move : { ...move, origins: { ...move.origins, ...Object.fromEntries(carried) } };
 }
 
 export function createCanvasContentSlice(set: CanvasSet, get: CanvasGet): Pick<CanvasState, 'loadView' | 'applyExternal' | 'exportContent' | 'undo' | 'redo'> {
@@ -109,6 +116,7 @@ export function createCanvasContentSlice(set: CanvasSet, get: CanvasGet): Pick<C
                 }
                 const hidden = hiddenIn(nodes, texts, lines);
                 const lost = (id: string | null | undefined): boolean => id !== null && id !== undefined && gone.has(id);
+                const moveUnderWay = pickedUpThere(s.moveUnderWay, patch.placedThere);
                 return {
                     merging: true,
                     nodes,
@@ -119,7 +127,7 @@ export function createCanvasContentSlice(set: CanvasSet, get: CanvasGet): Pick<C
                     edges,
                     layouts: patch.layouts ?? s.layouts,
                     hidden,
-                    ...(reshapes ? patchedHistory(s, arrived, patch.nodes) : {}),
+                    ...(reshapes ? patchedHistory({ ...s, moveUnderWay }, arrived, patch.nodes) : { moveUnderWay }),
                     ...(gone.size === 0
                         ? {}
                         : {

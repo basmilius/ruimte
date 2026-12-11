@@ -38,6 +38,11 @@ export interface CanvasPatch {
     orderOf?: { texts: string[]; lines: string[]; edges: string[] };
     /* The arrangements, when only the other side changed them; null keeps this client's. */
     layouts: ProjectLayout[] | null;
+    /*
+     * Where the other side put what this client holds under a gesture, by id. The canvas keeps its own place
+     * for those, so only a move that is taken back ends there.
+     */
+    placedThere?: Record<string, MoveOrigin>;
 }
 
 export type CanvasSet = StoreApi<CanvasState>['setState'];
@@ -142,8 +147,8 @@ export interface GapMove {
     fixed: string[];
 }
 
-/* Where a node or a text stood, and for a drawn line both of its ends. */
-export type MoveOrigin = Point & { endX?: number; endY?: number };
+/* Where a node or a text stood, for a drawn line both of its ends, and for a node the other side placed its size too. */
+export type MoveOrigin = Point & { w?: number; h?: number; endX?: number; endY?: number };
 
 /*
  * A move of the selection from its first step until it settles or is taken back, so that taking it
@@ -427,23 +432,26 @@ export function remember(s: CanvasState): Pick<CanvasState, 'past' | 'future'> {
 }
 
 /*
- * The history of a canvas once a move between canvases was made, taken back, made again or let go of.
- * A canvas holds the step of a move once: in `past` while the move stands, in `future` while it is
- * taken back. Called after the canvas took the move in, so the step is the canvas as it stands now.
+ * The history of a canvas once a move between canvases was made or made again, reached the file, was
+ * taken back or was let go of. A canvas holds the step of a move once: in `past` while the move stands,
+ * in `future` while it is taken back. A move is `made` right after the canvas took it in, so the step is
+ * the canvas as the move left it and an edit made while the move is on its way to the file stands above it.
  */
 export function crossMoveHistory(
     s: Pick<CanvasState, 'nodes' | 'order' | 'texts' | 'edges' | 'layouts' | 'lines' | 'past' | 'future'>,
     id: string,
-    step: 'made' | 'undone' | 'redone' | 'dropped'
+    step: 'made' | 'landed' | 'undone' | 'dropped'
 ): Pick<CanvasState, 'past' | 'future'> {
+    if (step === 'landed') {
+        // A new change that is in the file, so nothing is left to redo. Until then a move that fails leaves the redo history as it was.
+        return { past: s.past, future: [] };
+    }
+
     const past = s.past.filter((snapshot) => snapshot.crossMove !== id);
     const future = s.future.filter((snapshot) => snapshot.crossMove !== id);
     const held: Snapshot = { ...snapshotOf(s), crossMove: id };
     switch (step) {
         case 'made':
-            // A new change, so nothing is left to redo.
-            return { past: [...past.slice(-(HISTORY_LIMIT - 1)), held], future: [] };
-        case 'redone':
             return { past: [...past.slice(-(HISTORY_LIMIT - 1)), held], future };
         case 'undone':
             return { past, future: [held, ...future] };

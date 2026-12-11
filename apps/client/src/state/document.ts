@@ -195,11 +195,13 @@ export interface DocumentState {
     /* Puts back what a move took, while what it touched is still as it left it; a canvas made for it goes when it is empty. */
     restoreMovedItems(moved: MovedItems): { restored: true } | { restored: false; reason: string };
     /*
-     * Remembers a move that was just saved and gives each of its canvases on screen the step for it; a
+     * Remembers a move that stands on screen and gives each of its canvases there the step for it; a
      * canvas in no cell is noted instead, so its undo key still finds the move once its history is empty.
      * With `id` it is that move made again. Answers the id of the move.
      */
     noteCrossMove(move: Pick<CrossMove, 'moved' | 'targetName' | 'shared'>, id?: string): string;
+    /* A new move reached the file: nothing is left to redo on its canvases. */
+    noteCrossMoveLanded(id: string): void;
     /* A move was taken back and saved: its step goes from the past to the future of each of its canvases on screen. */
     noteCrossMoveUndone(id: string): void;
     /* Lets go of a move that can no longer be taken back or made again: no history and no list names it after this. */

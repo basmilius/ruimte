@@ -83,6 +83,13 @@ function canvasesOf(move: CrossMove): string[] {
     return [move.moved.sourceViewId, move.moved.targetViewId];
 }
 
+/* The moves without the ones taken back that no future names any more (a newer change cleared it): those can never be made again. */
+function stillRedoable(peers: DocumentKit['peers'], moves: readonly CrossMove[]): CrossMove[] {
+    const redoable = new Set(peers.canvases.live().flatMap(([, editor]) => editor.getState().future.flatMap((step) => step.crossMove ?? [])));
+
+    return moves.filter((move) => !move.undone || redoable.has(move.id));
+}
+
 export function createDocumentNodesSlice({
     set,
     get,
@@ -95,6 +102,7 @@ export function createDocumentNodesSlice({
     | 'moveItemsToView'
     | 'restoreMovedItems'
     | 'noteCrossMove'
+    | 'noteCrossMoveLanded'
     | 'noteCrossMoveUndone'
     | 'forgetCrossMove'
     | 'renameNodeOnView'
@@ -154,14 +162,21 @@ export function createDocumentNodesSlice({
         noteCrossMove(made, id) {
             const again = id === undefined ? undefined : get().crossMoves.find((move) => move.id === id);
             const move: CrossMove = { ...made, id: again?.id ?? nextId('move'), undone: false, unheld: [] };
-            move.unheld = canvasesOf(move).filter((viewId) => !stepInHistory(peers, viewId, move.id, again === undefined ? 'made' : 'redone'));
-            // A move taken back that no future names any more (a newer change cleared it) can never be made again.
-            const redoable = new Set(peers.canvases.live().flatMap(([, editor]) => editor.getState().future.flatMap((step) => step.crossMove ?? [])));
+            move.unheld = canvasesOf(move).filter((viewId) => !stepInHistory(peers, viewId, move.id, 'made'));
             // The newest move is last, also one made again: it is the first its canvases take back.
-            set((state) => ({
-                crossMoves: [...state.crossMoves.filter((known) => known.id !== move.id && (!known.undone || redoable.has(known.id))), move]
-            }));
+            set((state) => ({ crossMoves: [...stillRedoable(peers, state.crossMoves).filter((known) => known.id !== move.id), move] }));
             return move.id;
+        },
+
+        noteCrossMoveLanded(id) {
+            const move = get().crossMoves.find((known) => known.id === id);
+            if (move === undefined) {
+                return;
+            }
+            for (const viewId of canvasesOf(move)) {
+                stepInHistory(peers, viewId, id, 'landed');
+            }
+            set((state) => ({ crossMoves: stillRedoable(peers, state.crossMoves) }));
         },
 
         noteCrossMoveUndone(id) {

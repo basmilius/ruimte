@@ -1115,6 +1115,33 @@ describe('a change saved whole', () => {
         dispose();
     });
 
+    test('a move taken back ends where another client put the node meanwhile, and writes nothing', async () => {
+        const { client, transport, state, dispose } = setup({ open: null });
+        transport.projects = [{ ...transport.projects[0]!, name: document(3).name }];
+        transport.views = [canvasView('main', [noteNode('n1')])];
+        void client.openProject('p1');
+        await tick();
+        const editor = focusedCanvas().getState;
+        editor().select(['n1']);
+        editor().setGesturing(true);
+        editor().moveSelected(80, 0, true);
+
+        transport.rev = 4;
+        emitChanged(transport, document(4, [canvasView('main', [noteNode('n1', { x: 240 })])]));
+        // Under the hand the node stays where the person has it.
+        expect(editor().nodes.n1).toMatchObject({ x: 80 });
+        expect(state.conflict).toBeNull();
+
+        editor().setGesturing(false);
+        editor().takeBackMove();
+        await client.flush();
+
+        expect(editor().nodes.n1).toMatchObject({ x: 240 });
+        expect(transport.of('project.save')).toHaveLength(0);
+        expect(state).toMatchObject({ rev: 4, dirty: false });
+        dispose();
+    });
+
     test('waits for nothing else: an edit still on its way blocks it', async () => {
         const { client, dispose } = await opened();
         focusedCanvas().getState().addNode('note', { x: 500, y: 0 });

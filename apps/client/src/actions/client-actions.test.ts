@@ -1699,6 +1699,74 @@ describe('moving a selection to another canvas', () => {
             expectOnOne(first, 'main');
             expect(canvas().edges).toHaveLength(1);
         });
+
+        describe('while the save of the move is on its way', () => {
+            /* A file that holds every save until the test lets it land, and says when one went out. */
+            function slowSaving() {
+                const saving = fakeSaving();
+                const save = saving.saveWhole;
+                const out = Promise.withResolvers<void>();
+                const landing = Promise.withResolvers<void>();
+                saving.saveWhole = async (change) => {
+                    out.resolve();
+                    await landing.promise;
+
+                    return save(change);
+                };
+
+                return { saving, out: out.promise, land: landing.resolve };
+            }
+
+            test('an edit made meanwhile is undone before the move', async () => {
+                const { first } = board();
+                const { saving, out, land } = slowSaving();
+                const registry = createClientActionRegistry(useDocument, { saving });
+                const moving = move(registry, [first], { targetViewId: 'release' });
+                await out;
+                canvas().addText({ x: 900, y: 900 });
+                land();
+                expect(await moving).toMatchObject({ status: 'completed' });
+
+                expect(await step(registry, 'undo')).toMatchObject({ status: 'completed', output: { changed: true } });
+                expect(canvas().texts).toEqual({});
+                expectOnOne(first, 'release');
+
+                expect(await step(registry, 'undo')).toMatchObject({ status: 'completed', output: { changed: true } });
+                expectOnOne(first, 'main');
+            });
+
+            test('the undo key leaves the move alone', async () => {
+                const { first } = board();
+                const { saving, out, land } = slowSaving();
+                const registry = createClientActionRegistry(useDocument, { saving });
+                const moving = move(registry, [first], { targetViewId: 'release' });
+                await out;
+
+                await step(registry, 'undo');
+                expectOnOne(first, 'release');
+
+                land();
+                expect(await moving).toMatchObject({ status: 'completed' });
+                expect(saving.saves).toBe(1);
+                expect(marks('main', 'past')).toHaveLength(1);
+            });
+        });
+
+        test('a move whose save is refused leaves no step, and the redo history as it was', async () => {
+            const { first } = board();
+            canvas().addText({ x: 900, y: 900 });
+            canvas().undo();
+            const registry = createClientActionRegistry(useDocument, {
+                saving: fakeSaving(() => ({ status: 'refused', code: 'design-folder-taken', message: 'The folder is taken.' }))
+            });
+
+            expect(await move(registry, [first], { targetViewId: 'release' })).toMatchObject({ status: 'failed' });
+
+            expect(marks('main', 'past')).toEqual([]);
+            expect(canvas().future).toHaveLength(1);
+            expect(useDocument.getState().crossMoves).toEqual([]);
+            expectOnOne(first, 'main');
+        });
     });
 });
 
