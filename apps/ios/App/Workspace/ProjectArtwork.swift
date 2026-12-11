@@ -60,10 +60,72 @@ struct ViewArtwork<Fallback: View>: View {
 struct ViewArtworkSource {
     let session: SharedMachineSession
     let projectID: String
+
+    var place: ViewArtworkPlace { ViewArtworkPlace(machineID: session.machine.id, projectID: projectID) }
+}
+
+/// The machine and project the views of a list live in, without a session, so a model of rows can name it.
+struct ViewArtworkPlace: Hashable, Sendable {
+    let machineID: String
+    let projectID: String
+
+    /// The image of one view here; nil for a view without one.
+    func reference(viewID: String, image: ViewImage?) -> ViewArtworkReference? {
+        image.map { ViewArtworkReference(machineID: machineID, projectID: projectID, viewID: viewID, image: $0) }
+    }
+}
+
+/// Everything a row outside its project's own list needs to show a view's image: which machine, which project, which
+/// view, and the bytes by digest.
+struct ViewArtworkReference: Hashable, Sendable {
+    let machineID: String
+    let projectID: String
+    let viewID: String
+    let image: ViewImage
+}
+
+/// The session of a machine by its id, for rows that stand for views of every machine, such as the iPad's sidebar,
+/// Now and search.
+struct ViewArtworkSessions {
+    let session: @MainActor (String) -> SharedMachineSession?
+
+    init(session: @escaping @MainActor (String) -> SharedMachineSession?) {
+        self.session = session
+    }
+
+    init(runtime: AppRuntime) {
+        session = { [weak runtime] machineID in runtime?.session(machineID: machineID) }
+    }
 }
 
 extension EnvironmentValues {
     @Entry var viewArtworkSource: ViewArtworkSource?
+    @Entry var viewArtworkSessions: ViewArtworkSessions?
+}
+
+/// A view's image wherever a row of it stands, with the row's own mark as what shows while it loads and when it cannot:
+/// without a session for its machine, without an image, or when the bytes do not read.
+struct ViewMark<Fallback: View>: View {
+    let artwork: ViewArtworkReference?
+    var size: CGFloat = 20
+    @ViewBuilder let fallback: () -> Fallback
+    @Environment(\.viewArtworkSource) private var source
+    @Environment(\.viewArtworkSessions) private var sessions
+
+    var body: some View {
+        if let artwork, let session = session(for: artwork) {
+            ViewArtwork(
+                session: session, projectID: artwork.projectID, viewID: artwork.viewID, image: artwork.image,
+                size: size, fallback: fallback)
+        } else {
+            fallback()
+        }
+    }
+
+    private func session(for artwork: ViewArtworkReference) -> SharedMachineSession? {
+        if let source, source.session.machine.id == artwork.machineID { return source.session }
+        return sessions?.session(artwork.machineID)
+    }
 }
 
 /// An image a machine serves, loaded through the bounded loader, with what stands there until it is in.

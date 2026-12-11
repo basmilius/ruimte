@@ -89,7 +89,7 @@ struct NeedsYouSheet: View {
                         go(entry.target)
                     } label: {
                         PageRow(title: entry.title) {
-                            ViewGlyph(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider)
+                            ViewGlyph(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider, artwork: entry.artwork)
                         } trailing: {
                             HStack(spacing: MobileSpacing.small) {
                                 Text(verbatim: entry.projectName)

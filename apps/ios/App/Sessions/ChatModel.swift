@@ -956,6 +956,8 @@ struct ChatSuggestion: Identifiable {
         }
     }
     var id: String { kind + value }
+    /// The image a view it offers wears over `icon`.
+    var artwork: ViewArtworkReference? { referable?.artwork }
     var icon: String {
         if let referable { return referable.mark }
         return kind == "@" ? "file-text" : kind == "$" ? "zap" : "square-slash"

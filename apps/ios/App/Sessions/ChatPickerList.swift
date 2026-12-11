@@ -41,7 +41,7 @@ struct ChatPickerList: View {
                     Image("RuimteMark").resizable().frame(width: 18, height: 18)
                         .foregroundStyle(MobileStyle.muted).accessibilityHidden(true)
                 } else {
-                    PageGlyph(icon: suggestion.icon)
+                    PageGlyph(icon: suggestion.icon, artwork: suggestion.artwork)
                 }
             }
         }

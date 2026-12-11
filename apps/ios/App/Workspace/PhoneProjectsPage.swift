@@ -128,7 +128,7 @@ struct PhoneProjectsPage: View {
                 openView(entry.target)
             } label: {
                 PageRow(title: entry.title, indented: true) {
-                    ViewGlyph(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider)
+                    ViewGlyph(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider, artwork: entry.artwork)
                 } trailing: {
                     HStack(spacing: MobileSpacing.small) {
                         if let at = ProjectOverview.moment(entry) { Text(verbatim: MobileTime.since(at, now: date)) }

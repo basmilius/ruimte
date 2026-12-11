@@ -154,6 +154,27 @@ final class WorkspaceViewSectionsTests: XCTestCase {
             ProjectItem(try ProjectRowWire.sidebarView("old", kind: "chat").decoded(as: ProjectSidebarView.self)).image)
     }
 
+    func testARowFallsBackOnItsWholeChainUnderTheImage() {
+        let image = JSONValue.object(["light": .object(["digest": .string(String(repeating: "a", count: 64)), "ext": .string("png")])])
+        let file = item(
+            ProjectWire.view(.object(["id": .string("readme"), "kind": .string("file"), "path": .string("README.md")]))
+                .setting("iconImage", image))
+        XCTAssertEqual(ProjectRowIcon.ownMark(file, provider: nil), .file("README.md"))
+        let chat = item(view("chat").setting("iconImage", image))
+        XCTAssertEqual(ProjectRowIcon.ownMark(chat, provider: "codex"), .provider("codex"))
+        XCTAssertEqual(ProjectRowIcon.ownMark(chat, provider: nil), .symbol("message-square"))
+        let picked = item(
+            view("chat").setting("iconImage", image)
+                .setting("icon", .object(["kind": .string("lucide"), "value": .string("rocket")])))
+        XCTAssertEqual(ProjectRowIcon.ownMark(picked, provider: "codex"), .symbol("rocket"))
+        let place = ViewArtworkPlace(machineID: "mac", projectID: "app")
+        XCTAssertEqual(file.artwork(in: place)?.viewID, "readme")
+        XCTAssertNil(file.artwork(in: nil))
+        XCTAssertNil(item(view("bare")).artwork(in: place))
+        let row = SidebarShownView(project: UnifiedProjectRow.ID(machineID: "mac", projectID: "app"), item: chat)
+        XCTAssertEqual(row.artwork, chat.artwork(in: place))
+    }
+
     func testPickingOrClearingASymbolTakesTheImageAwayInTheSameChange() {
         let image = JSONValue.object([
             "light": .object(["digest": .string(String(repeating: "a", count: 64)), "ext": .string("png")])

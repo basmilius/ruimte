@@ -455,7 +455,9 @@ struct ChatSuggestionRows: View {
                             Image("RuimteMark").resizable().frame(width: 18, height: 18)
                                 .foregroundStyle(MobileStyle.muted).accessibilityHidden(true)
                         } else {
-                            Image(lucide: suggestion.icon, size: 18).foregroundStyle(MobileStyle.muted)
+                            ViewMark(artwork: suggestion.artwork, size: 18) {
+                                Image(lucide: suggestion.icon, size: 18).foregroundStyle(MobileStyle.muted)
+                            }
                         }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(suggestion.title).font(.subheadline).lineLimit(1).truncationMode(.middle)

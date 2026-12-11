@@ -110,6 +110,31 @@ final class NowBoardTests: XCTestCase {
         XCTAssertEqual(NowBoard.entries([input]).map(\.target.itemID), ["chat"])
     }
 
+    func testAViewWithAnImageCarriesItToNowSearchAndTheSidebarAndANodeDoesNot() {
+        let digest = String(repeating: "c", count: 64)
+        let image = JSONValue.object(["light": .object(["digest": .string(digest), "ext": .string("png")])])
+        let input = NowMachineInput(
+            machineID: "mac", machineName: "MacBook Pro",
+            projects: [
+                project(
+                    "app", name: "App", opened: 1,
+                    views: [
+                        view("canvas", kind: "canvas", nodes: [node("agent", kind: "chat", title: "Agent")])
+                            .setting("image", image),
+                        view("plain", kind: "chat"),
+                    ])
+            ],
+            attention: NowAttention(statuses: [:]))
+        let entries = Dictionary(uniqueKeysWithValues: NowBoard.entries([input]).map { ($0.target.itemID, $0) })
+        XCTAssertEqual(
+            entries["canvas"]?.artwork,
+            ViewArtworkReference(
+                machineID: "mac", projectID: "app", viewID: "canvas", image: ViewImage(light: .init(digest: digest, ext: "png"))))
+        XCTAssertNil(entries["agent"]?.artwork)
+        XCTAssertNil(entries["plain"]?.artwork)
+        XCTAssertEqual(entries["canvas"].map(SidebarShownView.init)?.artwork, entries["canvas"]?.artwork)
+    }
+
     func testLocateFindsAViewOrTheCanvasHoldingANode() {
         let projects = [
             project("a", name: "A", opened: 1, views: [view("chat", kind: "chat")]),

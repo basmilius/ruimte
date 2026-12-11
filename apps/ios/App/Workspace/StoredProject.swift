@@ -385,6 +385,12 @@ struct ProjectItem: Identifiable, Hashable {
     var isDivider: Bool { ProjectKinds.isDivider(kind) }
 
     var title: String { name.isEmpty ? ProjectKinds.label(kind) : name }
+
+    /// The image this view wears, read from `place`; nil for a node, a kind this app cannot read and a view without one.
+    func artwork(in place: ViewArtworkPlace?) -> ViewArtworkReference? {
+        guard isView, kind != "unknown" else { return nil }
+        return place?.reference(viewID: id, image: image)
+    }
 }
 
 extension JSONValue {

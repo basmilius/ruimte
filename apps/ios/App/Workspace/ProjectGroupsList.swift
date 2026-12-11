@@ -78,7 +78,7 @@ struct ProjectGroupsList: View {
                 openWorkspace(overview.row.workspace(runtime), view: view.id)
             } label: {
                 HStack(spacing: 12) {
-                    ViewGlyph(kind: view.kind, icon: view.icon, provider: view.provider)
+                    ViewGlyph(kind: view.kind, icon: view.icon, provider: view.provider, artwork: view.artwork)
                     Text(verbatim: view.title).foregroundStyle(MobileStyle.text).lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 0)
                     MobileStateMark(tone: view.tone)
@@ -110,6 +110,8 @@ struct SidebarShownView: Identifiable, Equatable {
     let icon: String
     var provider: String?
     var tone = MobileTone.idle
+    /// The image the view wears over `icon`.
+    var artwork: ViewArtworkReference?
 
     init(project: UnifiedProjectRow.ID, item: ProjectItem) {
         self.project = project
@@ -118,6 +120,7 @@ struct SidebarShownView: Identifiable, Equatable {
         kind = item.kind
         icon = WorkspaceViewIcon.name(kind: item.kind, chosen: item.icon)
         provider = item.provider
+        artwork = item.artwork(in: ViewArtworkPlace(machineID: project.machineID, projectID: project.projectID))
     }
 
     init(_ entry: ProjectViewEntry) {
@@ -128,6 +131,7 @@ struct SidebarShownView: Identifiable, Equatable {
         icon = entry.iconName
         provider = entry.agent?.provider
         tone = ProjectOverview.tone(entry)
+        artwork = entry.artwork
     }
 }
 
