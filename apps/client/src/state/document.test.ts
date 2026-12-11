@@ -576,6 +576,73 @@ describe('items moved to another canvas', () => {
             expect(source.getState().future).toEqual([]);
         });
 
+        describe('with a move of the selection under way, which set the redo history aside', () => {
+            function dragging() {
+                const source = focusedCanvas();
+                nudge(source, 'stay', 10, 0);
+                source.getState().undo();
+                const moved = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+                const id = useDocument.getState().noteCrossMove({ ...NOTE, moved });
+                source.getState().select(['stay']);
+                source.getState().moveSelected(10, 0, true);
+                expect(source.getState().future).toEqual([]);
+
+                return { source, id };
+            }
+
+            test('taking it back does not bring back what a move that reached the file emptied', () => {
+                const { source, id } = dragging();
+                useDocument.getState().noteCrossMoveLanded(id);
+
+                source.getState().takeBackMove();
+
+                expect(source.getState().future).toEqual([]);
+            });
+
+            test('taking it back brings the redo history back for a move that is let go of', () => {
+                const { source, id } = dragging();
+                useDocument.getState().forgetCrossMove(id);
+
+                source.getState().takeBackMove();
+
+                expect(source.getState().future).toHaveLength(1);
+                expect(source.getState().future[0]).not.toHaveProperty('emptiedBy');
+            });
+        });
+
+        test('a second move that is let go of leaves the first what it found to redo', () => {
+            const source = focusedCanvas();
+            nudge(source, 'stay', 10, 0);
+            source.getState().undo();
+            const first = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+            const id = useDocument.getState().noteCrossMove({ ...NOTE, moved: first });
+            const second = useDocument.getState().moveItemsToView('a', ['stay'], { viewId: 'b' })!;
+            const other = useDocument.getState().noteCrossMove({ ...NOTE, moved: second });
+            expect(useDocument.getState().restoreMovedItems(second)).toEqual({ restored: true });
+            useDocument.getState().forgetCrossMove(other);
+
+            useDocument.getState().noteCrossMoveLanded(id);
+
+            expect(source.getState().future).toEqual([]);
+        });
+
+        test('a move made again leaves what there is to redo', () => {
+            const source = focusedCanvas();
+            const moved = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+            const id = useDocument.getState().noteCrossMove({ ...NOTE, moved });
+            useDocument.getState().noteCrossMoveLanded(id);
+            nudge(source, 'stay', 10, 0);
+            source.getState().undo();
+            expect(useDocument.getState().restoreMovedItems(moved)).toEqual({ restored: true });
+            useDocument.getState().noteCrossMoveUndone(id);
+
+            const again = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' }, moved.offset)!;
+            useDocument.getState().noteCrossMove({ ...NOTE, moved: again }, id);
+
+            expect(marks(source, 'future')).toEqual([undefined]);
+            expect(source.getState().future[0]).not.toHaveProperty('emptiedBy');
+        });
+
         test('taken back, the step goes to the future of both, and made again it returns to their past', () => {
             useDocument.getState().splitFocused('right', 'b');
             const source = defaultCanvases.peek('a')!;

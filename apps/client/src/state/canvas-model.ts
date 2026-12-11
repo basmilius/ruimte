@@ -443,27 +443,40 @@ export function remember(s: CanvasState): Pick<CanvasState, 'past' | 'future'> {
  * the canvas as the move left it and an edit made while the move is on its way to the file stands above it.
  */
 export function crossMoveHistory(
-    s: Pick<CanvasState, 'nodes' | 'order' | 'texts' | 'edges' | 'layouts' | 'lines' | 'past' | 'future'>,
+    s: Pick<CanvasState, 'nodes' | 'order' | 'texts' | 'edges' | 'layouts' | 'lines' | 'past' | 'future' | 'moveUnderWay'>,
     id: string,
     step: 'made' | 'landed' | 'undone' | 'redone' | 'dropped'
-): Pick<CanvasState, 'past' | 'future'> {
+): Pick<CanvasState, 'past' | 'future' | 'moveUnderWay'> {
+    type Redo = (steps: Snapshot[]) => Snapshot[];
+    // A move of the selection under way set the redo history aside and brings it back when it is taken back, so that one is kept the same way.
+    const setAside = (redo: Redo): MoveUnderWay | null => (s.moveUnderWay === null ? null : { ...s.moveUnderWay, future: redo(s.moveUnderWay.future) });
+
     if (step === 'landed') {
         // A new change that is in the file: what it found to redo goes, and what was undone since stays.
-        return { past: s.past, future: s.future.filter((snapshot) => snapshot.emptiedBy !== id) };
+        const left: Redo = (steps) => steps.filter((snapshot) => snapshot.emptiedBy !== id);
+
+        return { past: s.past, future: left(s.future), moveUnderWay: setAside(left) };
     }
 
     const past = s.past.filter((snapshot) => snapshot.crossMove !== id);
     const future = s.future.filter((snapshot) => snapshot.crossMove !== id);
     const held: Snapshot = { ...snapshotOf(s), crossMove: id };
     switch (step) {
-        case 'made':
-            return { past: [...past.slice(-(HISTORY_LIMIT - 1)), held], future: future.map((snapshot) => ({ ...snapshot, emptiedBy: id })) };
+        case 'made': {
+            // The first move on its way keeps its mark: the file takes one save at a time, so a second one cannot land before it.
+            const marked: Redo = (steps) => steps.map((snapshot) => ({ ...snapshot, emptiedBy: snapshot.emptiedBy ?? id }));
+
+            return { past: [...past.slice(-(HISTORY_LIMIT - 1)), held], future: marked(future), moveUnderWay: setAside(marked) };
+        }
         case 'redone':
-            return { past: [...past.slice(-(HISTORY_LIMIT - 1)), held], future };
+            return { past: [...past.slice(-(HISTORY_LIMIT - 1)), held], future, moveUnderWay: s.moveUnderWay };
         case 'undone':
-            return { past, future: [held, ...future] };
-        case 'dropped':
-            return { past, future: future.map((snapshot) => (snapshot.emptiedBy === id ? withoutEmptiedBy(snapshot) : snapshot)) };
+            return { past, future: [held, ...future], moveUnderWay: s.moveUnderWay };
+        case 'dropped': {
+            const unmarked: Redo = (steps) => steps.map((snapshot) => (snapshot.emptiedBy === id ? withoutEmptiedBy(snapshot) : snapshot));
+
+            return { past, future: unmarked(future), moveUnderWay: setAside(unmarked) };
+        }
     }
 }
 
