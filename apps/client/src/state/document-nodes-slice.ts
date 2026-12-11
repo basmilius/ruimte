@@ -79,6 +79,13 @@ function stepInHistory(peers: DocumentKit['peers'], viewId: string, id: string, 
     return true;
 }
 
+/* Whether a canvas on screen has the step of a move in its past. */
+function holdsStep(peers: DocumentKit['peers'], viewId: string, id: string): boolean {
+    const editor = peers.canvases.peek(viewId);
+
+    return editor !== null && editor.getState().viewId === viewId && editor.getState().past.some((step) => step.crossMove === id);
+}
+
 function canvasesOf(move: CrossMove): string[] {
     return [move.moved.sourceViewId, move.moved.targetViewId];
 }
@@ -162,7 +169,7 @@ export function createDocumentNodesSlice({
         noteCrossMove(made, id) {
             const again = id === undefined ? undefined : get().crossMoves.find((move) => move.id === id);
             const move: CrossMove = { ...made, id: again?.id ?? nextId('move'), undone: false, unheld: [] };
-            move.unheld = canvasesOf(move).filter((viewId) => !stepInHistory(peers, viewId, move.id, 'made'));
+            move.unheld = canvasesOf(move).filter((viewId) => !stepInHistory(peers, viewId, move.id, again === undefined ? 'made' : 'redone'));
             // The newest move is last, also one made again: it is the first its canvases take back.
             set((state) => ({ crossMoves: [...stillRedoable(peers, state.crossMoves).filter((known) => known.id !== move.id), move] }));
             return move.id;
@@ -176,7 +183,9 @@ export function createDocumentNodesSlice({
             for (const viewId of canvasesOf(move)) {
                 stepInHistory(peers, viewId, id, 'landed');
             }
-            set((state) => ({ crossMoves: stillRedoable(peers, state.crossMoves) }));
+            // A canvas that left its cell while the save was out took its step along, so it is noted like one that never stood in a cell.
+            const unheld = canvasesOf(move).filter((viewId) => !holdsStep(peers, viewId, id));
+            set((state) => ({ crossMoves: stillRedoable(peers, state.crossMoves).map((known) => (known.id === id ? { ...known, unheld } : known)) }));
         },
 
         noteCrossMoveUndone(id) {

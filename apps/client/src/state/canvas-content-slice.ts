@@ -165,7 +165,7 @@ export function createCanvasContentSlice(set: CanvasSet, get: CanvasGet): Pick<C
                 return;
             }
             // The mark of a move between canvases belongs to the step, never to the canvas it puts back.
-            const { crossMove: _crossMove, ...previous } = step;
+            const { crossMove: _crossMove, emptiedBy: _emptiedBy, ...previous } = step;
             set({
                 ...previous,
                 lines: previous.lines ?? {},
@@ -185,7 +185,7 @@ export function createCanvasContentSlice(set: CanvasSet, get: CanvasGet): Pick<C
             if (!step) {
                 return;
             }
-            const { crossMove: _crossMove, ...next } = step;
+            const { crossMove: _crossMove, emptiedBy: _emptiedBy, ...next } = step;
             set({
                 ...next,
                 lines: next.lines ?? {},

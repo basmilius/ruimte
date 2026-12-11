@@ -1735,6 +1735,23 @@ describe('moving a selection to another canvas', () => {
                 expectOnOne(first, 'main');
             });
 
+            test('an edit made and undone meanwhile can still be made again once the move landed', async () => {
+                const { first } = board();
+                const { saving, out, land } = slowSaving();
+                const registry = createClientActionRegistry(useDocument, { saving });
+                const moving = move(registry, [first], { targetViewId: 'release' });
+                await out;
+                canvas().addText({ x: 900, y: 900 });
+                canvas().undo();
+                land();
+                expect(await moving).toMatchObject({ status: 'completed' });
+
+                expect(await step(registry, 'redo')).toMatchObject({ status: 'completed', output: { changed: true } });
+                expect(Object.keys(canvas().texts)).toHaveLength(1);
+                expect(canvas()).not.toHaveProperty('emptiedBy');
+                expectOnOne(first, 'release');
+            });
+
             test('the undo key leaves the move alone', async () => {
                 const { first } = board();
                 const { saving, out, land } = slowSaving();

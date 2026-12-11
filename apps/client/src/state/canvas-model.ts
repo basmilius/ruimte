@@ -135,6 +135,11 @@ export interface Snapshot {
      * run the move's own way back or again on both canvases instead.
      */
     crossMove?: string;
+    /*
+     * Set on a redo step while a new move between canvases is on its way to the file: the move empties
+     * what it found to redo once it lands, and a move that does not land leaves it.
+     */
+    emptiedBy?: string;
 }
 
 export const HISTORY_LIMIT = 100;
@@ -432,19 +437,19 @@ export function remember(s: CanvasState): Pick<CanvasState, 'past' | 'future'> {
 }
 
 /*
- * The history of a canvas once a move between canvases was made or made again, reached the file, was
- * taken back or was let go of. A canvas holds the step of a move once: in `past` while the move stands,
+ * The history of a canvas once a move between canvases was made, reached the file, was taken back, was
+ * made again or was let go of. A canvas holds the step of a move once: in `past` while the move stands,
  * in `future` while it is taken back. A move is `made` right after the canvas took it in, so the step is
  * the canvas as the move left it and an edit made while the move is on its way to the file stands above it.
  */
 export function crossMoveHistory(
     s: Pick<CanvasState, 'nodes' | 'order' | 'texts' | 'edges' | 'layouts' | 'lines' | 'past' | 'future'>,
     id: string,
-    step: 'made' | 'landed' | 'undone' | 'dropped'
+    step: 'made' | 'landed' | 'undone' | 'redone' | 'dropped'
 ): Pick<CanvasState, 'past' | 'future'> {
     if (step === 'landed') {
-        // A new change that is in the file, so nothing is left to redo. Until then a move that fails leaves the redo history as it was.
-        return { past: s.past, future: [] };
+        // A new change that is in the file: what it found to redo goes, and what was undone since stays.
+        return { past: s.past, future: s.future.filter((snapshot) => snapshot.emptiedBy !== id) };
     }
 
     const past = s.past.filter((snapshot) => snapshot.crossMove !== id);
@@ -452,12 +457,18 @@ export function crossMoveHistory(
     const held: Snapshot = { ...snapshotOf(s), crossMove: id };
     switch (step) {
         case 'made':
+            return { past: [...past.slice(-(HISTORY_LIMIT - 1)), held], future: future.map((snapshot) => ({ ...snapshot, emptiedBy: id })) };
+        case 'redone':
             return { past: [...past.slice(-(HISTORY_LIMIT - 1)), held], future };
         case 'undone':
             return { past, future: [held, ...future] };
         case 'dropped':
-            return { past, future };
+            return { past, future: future.map((snapshot) => (snapshot.emptiedBy === id ? withoutEmptiedBy(snapshot) : snapshot)) };
     }
+}
+
+function withoutEmptiedBy({ emptiedBy: _emptiedBy, ...snapshot }: Snapshot): Snapshot {
+    return snapshot;
 }
 
 export function maximizedNodeOf(s: Pick<CanvasState, 'maximizedId' | 'nodes' | 'hidden'>): string | null {

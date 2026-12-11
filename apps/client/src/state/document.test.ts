@@ -539,6 +539,43 @@ describe('items moved to another canvas', () => {
             expect(useDocument.getState().crossMoves).toMatchObject([{ id, unheld: ['b'] }]);
         });
 
+        test('a canvas that lost its history before the move reached the file is noted once it does', () => {
+            useDocument.getState().splitFocused('right', 'b');
+            const source = defaultCanvases.peek('a')!;
+            const moved = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+            const id = useDocument.getState().noteCrossMove({ ...NOTE, moved });
+            expect(useDocument.getState().crossMoves).toMatchObject([{ id, unheld: [] }]);
+            // As a canvas comes back in a cell after it left one.
+            source.getState().loadView(
+                useDocument
+                    .getState()
+                    .exportViews()
+                    .find((view) => view.id === 'a') as ProjectCanvasView,
+                null
+            );
+
+            useDocument.getState().noteCrossMoveLanded(id);
+
+            expect(useDocument.getState().crossMoves).toMatchObject([{ id, unheld: ['a'] }]);
+        });
+
+        test('what a canvas had to redo goes once the move reached the file, and stays for a move that is let go of', () => {
+            const source = focusedCanvas();
+            nudge(source, 'stay', 10, 0);
+            source.getState().undo();
+            const moved = useDocument.getState().moveItemsToView('a', ['n1'], { viewId: 'b' })!;
+            const id = useDocument.getState().noteCrossMove({ ...NOTE, moved });
+            expect(source.getState().future).toHaveLength(1);
+
+            useDocument.getState().forgetCrossMove(id);
+            expect(source.getState().future).toHaveLength(1);
+            expect(source.getState().future[0]).not.toHaveProperty('emptiedBy');
+
+            const again = useDocument.getState().noteCrossMove({ ...NOTE, moved });
+            useDocument.getState().noteCrossMoveLanded(again);
+            expect(source.getState().future).toEqual([]);
+        });
+
         test('taken back, the step goes to the future of both, and made again it returns to their past', () => {
             useDocument.getState().splitFocused('right', 'b');
             const source = defaultCanvases.peek('a')!;
