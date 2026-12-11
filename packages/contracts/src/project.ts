@@ -1705,7 +1705,9 @@ export const ProjectSetViewImagePayloadSchema = z.object({
         z.object({ mime: z.string().min(1), base64: z.string() }),
         z.object({
             restore: ViewImageSchema.nullable(),
-            expect: z.object({ image: ViewImageSchema.nullable(), icon: ProjectIconChoiceSchema.nullable() })
+            expect: z.object({ image: ViewImageSchema.nullable(), icon: ProjectIconChoiceSchema.nullable() }),
+            // Present on the undo of a picked symbol, which puts back the symbol under the image as well.
+            icon: ProjectIconChoiceSchema.nullable().optional()
         }),
         z.null()
     ])
@@ -1714,7 +1716,9 @@ export type ProjectSetViewImagePayload = z.infer<typeof ProjectSetViewImagePaylo
 
 export const ProjectSetViewImageResultSchema = z.object({
     rev: z.number().int().nonnegative(),
-    image: ViewImageSchema.nullable()
+    image: ViewImageSchema.nullable(),
+    // What the change really replaced, read under the lock, so an undo after a retry puts back that and not what the client saw before.
+    previous: z.object({ image: ViewImageSchema.nullable(), icon: ProjectIconChoiceSchema.nullable() }).optional()
 });
 export type ProjectSetViewImageResult = z.infer<typeof ProjectSetViewImageResultSchema>;
 
