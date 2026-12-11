@@ -17950,10 +17950,11 @@ public struct SecretRequest: Codable, Sendable, Equatable {
     public let `url`: String?
     public let `fields`: [SecretField]?
     public let `replaces`: Bool
+    public let `lifetimes`: [String]?
     public let `createdAt`: Double
     public let `expiresAt`: Double
 
-    public init(`requestId`: String, `nodeId`: String, `projectId`: String, `delivery`: SecretRequestDelivery? = nil, `launchId`: String? = nil, `launchName`: String? = nil, `variable`: String? = nil, `label`: String, `reason`: String, `placeholder`: String? = nil, `url`: String? = nil, `fields`: [SecretField]? = nil, `replaces`: Bool, `createdAt`: Double, `expiresAt`: Double) {
+    public init(`requestId`: String, `nodeId`: String, `projectId`: String, `delivery`: SecretRequestDelivery? = nil, `launchId`: String? = nil, `launchName`: String? = nil, `variable`: String? = nil, `label`: String, `reason`: String, `placeholder`: String? = nil, `url`: String? = nil, `fields`: [SecretField]? = nil, `replaces`: Bool, `lifetimes`: [String]? = nil, `createdAt`: Double, `expiresAt`: Double) {
         self.`requestId` = `requestId`
         self.`nodeId` = `nodeId`
         self.`projectId` = `projectId`
@@ -17967,6 +17968,7 @@ public struct SecretRequest: Codable, Sendable, Equatable {
         self.`url` = `url`
         self.`fields` = `fields`
         self.`replaces` = `replaces`
+        self.`lifetimes` = `lifetimes`
         self.`createdAt` = `createdAt`
         self.`expiresAt` = `expiresAt`
     }
@@ -17986,6 +17988,7 @@ public struct SecretRequest: Codable, Sendable, Equatable {
         `url` = try container.decodeIfPresent(String.self, forKey: .`url`)
         `fields` = try container.decodeIfPresent([SecretField].self, forKey: .`fields`)
         `replaces` = try container.decode(Bool.self, forKey: .`replaces`)
+        `lifetimes` = try container.decodeIfPresent([String].self, forKey: .`lifetimes`)
         `createdAt` = try container.decode(Double.self, forKey: .`createdAt`)
         `expiresAt` = try container.decode(Double.self, forKey: .`expiresAt`)
     }
@@ -18005,6 +18008,7 @@ public struct SecretRequest: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`url`, forKey: .`url`)
         try container.encodeIfPresent(`fields`, forKey: .`fields`)
         try container.encode(`replaces`, forKey: .`replaces`)
+        try container.encodeIfPresent(`lifetimes`, forKey: .`lifetimes`)
         try container.encode(`createdAt`, forKey: .`createdAt`)
         try container.encode(`expiresAt`, forKey: .`expiresAt`)
     }
@@ -18023,6 +18027,7 @@ public struct SecretRequest: Codable, Sendable, Equatable {
         case `url` = "url"
         case `fields` = "fields"
         case `replaces` = "replaces"
+        case `lifetimes` = "lifetimes"
         case `createdAt` = "createdAt"
         case `expiresAt` = "expiresAt"
     }

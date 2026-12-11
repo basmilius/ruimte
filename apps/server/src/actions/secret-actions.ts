@@ -73,7 +73,7 @@ export const secretActions: ActionHandlers<ServerActionContext> = {
         );
 
         const target = await targetOf(input, context);
-        const { requestId, outcome, files } = await secrets.ask(
+        const { requestId, outcome, files, lifetime } = await secrets.ask(
             {
                 nodeId: actor.id,
                 projectId: context.place.projectId,
@@ -95,7 +95,8 @@ export const secretActions: ActionHandlers<ServerActionContext> = {
                 launchId: launch?.launchId ?? null,
                 name: launch?.launchName ?? null,
                 variable: launch?.variable ?? null,
-                files
+                files,
+                lifetime: lifetime ?? null
             }
         };
     }

@@ -8,7 +8,7 @@ import { MachineHome } from '../disk/machine-home.ts';
 import { LaunchRunner, type LaunchSessions } from '../launches/runner.ts';
 import { LaunchStore } from '../launches/store.ts';
 import { CommandApprovals } from '../sessions/command-approvals.ts';
-import { SECRET_FILE_MS, SecretFiles, sweepSecretFiles } from './secret-files.ts';
+import { SECRET_LIFETIME_MS, SecretFiles, sweepSecretFiles } from './secret-files.ts';
 import { SecretStore } from './secret-store.ts';
 
 const VALUE = 'sk-live-0123456789abcdef';
@@ -100,13 +100,17 @@ describe('SecretStore', () => {
 });
 
 describe('SecretFiles', () => {
+    const WRITTEN = 1_800_000_000_000;
+
     test('writes each value to a 0600 file of a random name that no client file request reaches', async () => {
-        const files = new SecretFiles(home);
-        const path = await files.write(VALUE);
+        const files = new SecretFiles(home, () => WRITTEN);
+        const path = await files.write(VALUE, 'day');
 
         expect(await readFile(path, 'utf8')).toBe(VALUE);
-        expect(basename(path)).toMatch(/^[0-9a-f]{32}$/);
-        expect(await files.write(VALUE)).not.toBe(path);
+        // Behind the dot is only when it goes, never what it holds.
+        expect(basename(path)).toMatch(new RegExp(`^[0-9a-f]{32}\\.${WRITTEN + SECRET_LIFETIME_MS.day!}$`));
+        expect(await files.write(VALUE, 'day')).not.toBe(path);
+        expect(basename(await files.write(VALUE, 'forever'))).toMatch(/^[0-9a-f]{32}\.forever$/);
 
         if (process.platform !== 'win32') {
             expect((await stat(path)).mode & 0o777).toBe(0o600);
@@ -116,14 +120,41 @@ describe('SecretFiles', () => {
         await expect(new MachineHome(home).refuse(path)).rejects.toMatchObject({ code: 'machine-state' });
     });
 
-    test('the sweep takes a file once it is a day old', async () => {
-        const path = await new SecretFiles(home).write(VALUE);
+    test('the sweep takes a file once the lifetime the person picked has passed', async () => {
+        const files = new SecretFiles(home, () => WRITTEN);
+        const signal = new AbortController().signal;
+        const timed = ['day', 'threeDays', 'week', 'month'] as const;
+
+        expect(timed.map((lifetime) => SECRET_LIFETIME_MS[lifetime])).toEqual([24, 72, 168, 720].map((hours) => hours * 60 * 60 * 1000));
+
+        for (const lifetime of timed) {
+            const lasts = SECRET_LIFETIME_MS[lifetime]!;
+            const path = await files.write(VALUE, lifetime);
+
+            expect((await sweepSecretFiles(home, WRITTEN + lasts - 1, signal)).files).toBe(0);
+            expect((await sweepSecretFiles(home, WRITTEN + lasts, signal)).files).toBe(1);
+            await expect(stat(path)).rejects.toThrow();
+        }
+    });
+
+    test('the sweep never takes a file kept forever', async () => {
+        const path = await new SecretFiles(home, () => WRITTEN).write(VALUE, 'forever');
+        const signal = new AbortController().signal;
+
+        expect((await sweepSecretFiles(home, WRITTEN + 10 * 365 * SECRET_LIFETIME_MS.day!, signal)).files).toBe(0);
+        expect(await readFile(path, 'utf8')).toBe(VALUE);
+    });
+
+    test('a file of a machine from before lifetimes goes a day after it was written', async () => {
+        await new SecretFiles(home, () => WRITTEN).write(VALUE, 'forever');
+        const path = join(home, 'secrets', 'files', '0123456789abcdef0123456789abcdef');
+        await writeFile(path, VALUE, { mode: 0o600 });
         const written = (await stat(path)).mtimeMs;
         const signal = new AbortController().signal;
 
-        expect((await sweepSecretFiles(home, written + SECRET_FILE_MS - 1, signal)).files).toBe(0);
-        expect((await sweepSecretFiles(home, written + SECRET_FILE_MS, signal)).files).toBe(1);
-        expect(await readdir(join(home, 'secrets', 'files'))).toEqual([]);
+        expect((await sweepSecretFiles(home, written + SECRET_LIFETIME_MS.day! - 1, signal)).files).toBe(0);
+        expect((await sweepSecretFiles(home, written + SECRET_LIFETIME_MS.day!, signal)).files).toBe(1);
+        await expect(stat(path)).rejects.toThrow();
     });
 });
 

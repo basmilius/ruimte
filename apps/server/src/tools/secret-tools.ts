@@ -1,7 +1,7 @@
-import { SECRET_LIMITS, SECRET_VARIABLE_PATTERN, secretPageUrl } from '@ruimte/contracts';
+import { DEFAULT_SECRET_LIFETIME, SECRET_LIMITS, SECRET_VARIABLE_PATTERN, secretPageUrl } from '@ruimte/contracts';
 import { z } from 'zod';
 import { field } from '../canvas/host.ts';
-import { DECLINED_NOTE, FILE_NOTE } from '../secrets/secret-requests.ts';
+import { DECLINED_NOTE, fileNote } from '../secrets/secret-requests.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
 import { defineToolkit, textInput } from './tool.ts';
 
@@ -11,7 +11,7 @@ const secretRequest = defineActionTool('secret', {
     name: 'secret_request',
     action: 'secret.request',
     description:
-        'Asks the person for a secret in a private card, never in the chat. With launch and variable it goes to that launch, unseen by you; without, to private files your commands read for 24 hours, as `cmd "$(cat <file>)"`.',
+        'Asks the person for a secret in a private card, never in the chat. With launch and variable it goes to that launch, unseen by you; without, to private files your commands read, as `cmd "$(cat <file>)"`.',
     audience: 'chat',
     input: z.object({
         launch: textInput('secret_request', 'launch', 256, 'the id or the name of a launch').optional(),
@@ -76,7 +76,7 @@ const secretRequest = defineActionTool('secret', {
             return [head];
         }
 
-        return [head, FILE_NOTE, ...result.files.map((file) => `file\t${file.field ?? '-'}\t${file.path}`)];
+        return [head, fileNote(result.lifetime ?? DEFAULT_SECRET_LIFETIME), ...result.files.map((file) => `file\t${file.field ?? '-'}\t${file.path}`)];
     }
 });
 

@@ -11,6 +11,7 @@ import {
     SECRET_LIMITS,
     SECRET_VARIABLE_PATTERN,
     SecretDeliverySchema,
+    SecretLifetimeSchema,
     secretPageUrl,
     GitBlobResultSchema,
     GitCompareModeSchema,
@@ -755,7 +756,7 @@ export const DEVELOPER_ACTIONS = {
     'secret.request': {
         title: 'Ask for a secret',
         description:
-            "Asks the person, in a private card of the caller's chat, for a secret: bound to a variable of a launch, which only that launch's process gets, or written to private files the caller's own commands read for 24 hours.",
+            "Asks the person, in a private card of the caller's chat, for a secret: bound to a variable of a launch, which only that launch's process gets, or written to private files the caller's own commands read for as long as the person picks on the card, a day unless they pick longer.",
         effect: 'external',
         domain: 'developer',
         actors: AGENT,
@@ -813,7 +814,9 @@ export const DEVELOPER_ACTIONS = {
             launchId: z.string().nullable(),
             name: z.string().nullable(),
             variable: z.string().nullable(),
-            files: z.array(z.object({ field: z.string().nullable(), path: z.string() }))
+            files: z.array(z.object({ field: z.string().nullable(), path: z.string() })),
+            // How long the files stay, as the person picked; null unless a file card was saved.
+            lifetime: SecretLifetimeSchema.nullable()
         })
     },
     /* The machine checks the request whole, so this passes it on unparsed and a grid that pages parses nothing twice. */
