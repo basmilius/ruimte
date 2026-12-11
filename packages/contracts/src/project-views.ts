@@ -36,6 +36,7 @@ import {
     ProjectNodeSchema,
     ProjectTerminalViewSchema,
     type ProjectView,
+    type ViewImage,
     viewChats,
     designNodeChats,
     withRenamedDesignChat,
@@ -148,10 +149,27 @@ function withRenamedLaterChat(views: readonly ProjectView[], id: string, name: s
 export function withViewIcon(views: readonly ProjectView[], id: string, icon: ProjectIconChoice | null): ProjectView[] | null {
     const current = views.find((view) => view.id === id);
     // A divider marks the list rather than standing in it, so there is nothing to override.
-    if (!current || isDividerView(current) || isUnknownView(current) || ((current.icon ?? null) === null && icon === null)) {
+    if (!current || isDividerView(current) || isUnknownView(current) || ((current.icon ?? null) === null && icon === null && current.iconImage === undefined)) {
         return null;
     }
-    return views.map((view) => (view.id === id ? { ...view, icon: icon ?? undefined } : view));
+    // A mark picked or cleared is the last thing a person did, so it takes the image away too; undo puts both back.
+    return views.map((view) => (view.id === id ? { ...view, icon: icon ?? undefined, iconImage: undefined } : view));
+}
+
+/* The image a view wears over its mark; null takes it away and the mark it kept shows again. */
+export function withViewImage(views: readonly ProjectView[], id: string, image: ViewImage | null): ProjectView[] | null {
+    const current = views.find((view) => view.id === id);
+    if (!current || isDividerView(current) || isUnknownView(current) || sameViewImage(current.iconImage ?? null, image)) {
+        return null;
+    }
+    return views.map((view) => (view.id === id ? { ...view, iconImage: image ?? undefined } : view));
+}
+
+export function sameViewImage(a: ViewImage | null, b: ViewImage | null): boolean {
+    if (a === null || b === null) {
+        return a === b;
+    }
+    return a.light.digest === b.light.digest && a.light.ext === b.light.ext && a.dark?.digest === b.dark?.digest && a.dark?.ext === b.dark?.ext;
 }
 
 /* Another place in the sidebar. `toIndex` is the place in the list the view ends up at. */

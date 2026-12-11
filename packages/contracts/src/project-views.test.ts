@@ -16,9 +16,10 @@ import {
     withViewAsNode,
     withItemsOnView,
     withViewIcon,
+    withViewImage,
     withoutView
 } from './project-views.ts';
-import { ProjectDocumentSchema, type ProjectCanvasView, type ProjectView } from './project.ts';
+import { ProjectDocumentSchema, ProjectViewSchema, type ProjectCanvasView, type ProjectView } from './project.ts';
 
 function node(id: string, kind: ProjectCanvasView['nodes'][number]['kind'] = 'terminal'): ProjectCanvasView['nodes'][number] {
     return {
@@ -121,6 +122,38 @@ describe('the mark a view wears', () => {
     test('a divider has no room for one', () => {
         expect(withViewIcon([{ kind: 'separator', id: 'sep' }], 'sep', { kind: 'lucide', value: 'rocket' })).toBeNull();
         expect(withViewIcon([{ kind: 'subheader', id: 'h1', name: 'Agents' }], 'h1', { kind: 'lucide', value: 'rocket' })).toBeNull();
+    });
+});
+
+const IMAGE = { light: { digest: 'a'.repeat(64), ext: 'png' as const } };
+
+describe('an image as the mark of a view', () => {
+    test('it sits beside the picked symbol, and taking it away leaves the symbol', () => {
+        const picked = withViewIcon([canvas('a')], 'a', { kind: 'lucide', value: 'star' })!;
+        const imaged = withViewImage(picked, 'a', IMAGE)!;
+        expect(imaged[0]).toMatchObject({ icon: { kind: 'lucide', value: 'star' }, iconImage: IMAGE });
+        const cleared = withViewImage(imaged, 'a', null)!;
+        expect(cleared[0]).toMatchObject({ icon: { kind: 'lucide', value: 'star' } });
+        expect((cleared[0] as ProjectCanvasView).iconImage).toBeUndefined();
+    });
+
+    test('picking or clearing a symbol takes the image away too', () => {
+        const imaged = withViewImage([canvas('a')], 'a', IMAGE)!;
+        expect((withViewIcon(imaged, 'a', { kind: 'lucide', value: 'rocket' })![0] as ProjectCanvasView).iconImage).toBeUndefined();
+        // Clearing a symbol the view never had still is a change while it wears an image.
+        expect((withViewIcon(imaged, 'a', null)![0] as ProjectCanvasView).iconImage).toBeUndefined();
+    });
+
+    test('the same image again, a divider and an unknown kind are no change', () => {
+        expect(withViewImage(withViewImage([canvas('a')], 'a', IMAGE)!, 'a', { light: { ...IMAGE.light } })).toBeNull();
+        expect(withViewImage([canvas('a')], 'a', null)).toBeNull();
+        expect(withViewImage([{ kind: 'separator', id: 'sep' }], 'sep', IMAGE)).toBeNull();
+    });
+
+    test('a stored image survives a parse and is written last', () => {
+        const view = ProjectViewSchema.parse({ ...canvas('a'), icon: { kind: 'lucide', value: 'star' }, iconImage: IMAGE }) as ProjectCanvasView;
+        expect(view.iconImage).toEqual(IMAGE);
+        expect(Object.keys(view).at(-1)).toBe('iconImage');
     });
 });
 

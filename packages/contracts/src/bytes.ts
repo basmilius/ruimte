@@ -24,7 +24,15 @@ export const ByteResourceSchema = z.discriminatedUnion('kind', [
         file: z.number().int().nonnegative().max(1024)
     }),
     // A design page this machine built for `design.page`, named by the id it answered; asked only of a machine that answers that.
-    z.object({ kind: z.literal('designPage'), pageId: z.string().min(1).max(64) })
+    z.object({ kind: z.literal('designPage'), pageId: z.string().min(1).max(64) }),
+    // A view's image by the digest its document names, so a reply never answers for other bytes; asked only of a machine that answers `project.setViewImage`.
+    z.object({
+        kind: z.literal('viewIcon'),
+        projectId: z.string().min(1),
+        viewId: z.string().min(1),
+        theme: z.enum(['light', 'dark']),
+        version: z.string().regex(/^[0-9a-f]{64}$/)
+    })
 ]);
 export type ByteResource = z.infer<typeof ByteResourceSchema>;
 

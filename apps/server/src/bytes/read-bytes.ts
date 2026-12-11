@@ -48,6 +48,10 @@ async function locate(
         const path = await sources.bundle?.(resource.bundleId);
         return path ? { path, mime: 'application/x-git-bundle' } : null;
     }
+    if (resource.kind === 'viewIcon') {
+        // Served once the store resolves a view's image (VI-WIRE); until then there is none to serve.
+        return null;
+    }
     const served = await sources.file(resource.path).catch(() => null);
     return served ? { path: resource.path, mime: served.mime } : null;
 }

@@ -300,6 +300,7 @@ public enum WireRequest: String, CaseIterable, Sendable {
     case `projectSetAccounts` = "project.setAccounts"
     case `projectSetIcon` = "project.setIcon"
     case `projectSetIdentity` = "project.setIdentity"
+    case `projectSetViewImage` = "project.setViewImage"
     case `projectShowInlineChat` = "project.showInlineChat"
     case `projectSidebar` = "project.sidebar"
     case `projectUnwatch` = "project.unwatch"

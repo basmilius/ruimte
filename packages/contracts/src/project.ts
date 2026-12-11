@@ -531,10 +531,29 @@ export function isProjectIconName(value: string): value is ProjectIconName {
  */
 export const ProjectIconNameSchema = z.string().min(1).max(64);
 
-// Only a Lucide name: at 14 pixels the app's own line weight is what makes a row of marks read as a
-// list. An image is never stored here; it is a file at `.ruimte/icon.<ext>` the derived chain finds.
+// Only a Lucide name. A project's image is a file at `.ruimte/icon.<ext>` the derived chain finds; a
+// view's image is `iconImage` beside this choice, which keeps the choice for when the image goes.
 export const ProjectIconChoiceSchema = z.object({ kind: z.literal('lucide'), value: ProjectIconNameSchema });
 export type ProjectIconChoice = z.infer<typeof ProjectIconChoiceSchema>;
+
+/*
+ * The image a view wears over its Lucide mark, by content: the bytes sit at `.ruimte/view-icons/<digest>.<ext>`, or
+ * under `.ruimte/private/` for a private view, so two views with the same bytes share one file and a cached URL never
+ * goes stale. The extension is the machine's, picked from the bytes, never from what a client named.
+ */
+// The extension is an open string on the wire, so a format a later release takes never turns a view unreadable; the daemon serves only the ones it writes.
+export const ViewImageVariantSchema = z.object({
+    digest: z.string().regex(/^[0-9a-f]{64}$/),
+    ext: z.string().regex(/^[a-z0-9]{1,8}$/)
+});
+export type ViewImageVariant = z.infer<typeof ViewImageVariantSchema>;
+
+// `dark` is the variant for the dark theme; without it the light one shows there too.
+export const ViewImageSchema = z.object({
+    light: ViewImageVariantSchema,
+    dark: ViewImageVariantSchema.optional()
+});
+export type ViewImage = z.infer<typeof ViewImageSchema>;
 
 /*
  * The choice, or what the daemon derived from the folder. An image's version changes with the file,
@@ -566,6 +585,13 @@ export const MAIN_VIEW_NAME = 'Canvas';
  * nothing a person does has to be defended with it.
  */
 const CreatedBySchema = z.string().min(1).optional();
+
+/*
+ * The image a person gave a view; it shows over `icon`, which stays for when the image goes. Spread last into every
+ * kind rather than into the base, since a new stored field goes at the end of its schema: an older release writes
+ * the shared file in the key order it read.
+ */
+const VIEW_ICON_IMAGE = { iconImage: ViewImageSchema.optional() };
 
 const ViewBaseSchema = keepingUnknown(
     z.object({
@@ -605,7 +631,8 @@ export const ProjectCanvasViewSchema = ViewBaseSchema.extend({
     layouts: z.array(ProjectLayoutSchema).default([]),
     lines: z.array(ProjectCanvasLineSchema).optional(),
     // A canvas a machine keeps for the nodes another machine runs here: no list or tab shows it. The daemon lays it over the document and never writes it to a project file.
-    hidden: z.boolean().optional()
+    hidden: z.boolean().optional(),
+    ...VIEW_ICON_IMAGE
 });
 export type ProjectCanvasView = z.infer<typeof ProjectCanvasViewSchema>;
 
@@ -639,7 +666,8 @@ export const ProjectChatViewSchema = ViewBaseSchema.extend({
     // A chat an inline edit runs in: no list or tab shows it, only its card in the editor.
     hidden: z.boolean().optional(),
     // The extension that draws this chat in a surface of its own, so the sidebar leaves it out; otherwise an ordinary chat.
-    drawnBy: z.string().min(1).optional()
+    drawnBy: z.string().min(1).optional(),
+    ...VIEW_ICON_IMAGE
 });
 export type ProjectChatView = z.infer<typeof ProjectChatViewSchema>;
 
@@ -686,29 +714,53 @@ export const ProjectDesignViewSchema = ViewBaseSchema.extend({
     node: StandaloneNodeSchema,
     path: ProjectDesignPathSchema,
     // Raw like a design node's, so one entry this version cannot read never makes the whole file unreadable.
-    chats: z.array(RawEntrySchema).optional()
+    chats: z.array(RawEntrySchema).optional(),
+    ...VIEW_ICON_IMAGE
 });
 export type ProjectDesignView = z.infer<typeof ProjectDesignViewSchema>;
 
-export const ProjectTerminalViewSchema = ViewBaseSchema.extend({ kind: z.literal('terminal'), node: StandaloneNodeSchema });
+export const ProjectTerminalViewSchema = ViewBaseSchema.extend({
+    kind: z.literal('terminal'),
+    node: StandaloneNodeSchema,
+    ...VIEW_ICON_IMAGE
+});
 export type ProjectTerminalView = z.infer<typeof ProjectTerminalViewSchema>;
 
-export const ProjectBrowserViewSchema = ViewBaseSchema.extend({ kind: z.literal('browser'), url: z.string(), browserOwner: z.string().min(1).optional() });
+export const ProjectBrowserViewSchema = ViewBaseSchema.extend({
+    kind: z.literal('browser'),
+    url: z.string(),
+    browserOwner: z.string().min(1).optional(),
+    ...VIEW_ICON_IMAGE
+});
 export type ProjectBrowserView = z.infer<typeof ProjectBrowserViewSchema>;
 
-export const ProjectDeviceViewSchema = ViewBaseSchema.extend({ kind: z.literal('device'), device: DeviceReferenceSchema });
+export const ProjectDeviceViewSchema = ViewBaseSchema.extend({
+    kind: z.literal('device'),
+    device: DeviceReferenceSchema,
+    ...VIEW_ICON_IMAGE
+});
 export type ProjectDeviceView = z.infer<typeof ProjectDeviceViewSchema>;
 
 // The elements live in `.ruimte/drawings/<id>.json`, never in this file.
-export const ProjectDrawingViewSchema = ViewBaseSchema.extend({ kind: z.literal('drawing') });
+export const ProjectDrawingViewSchema = ViewBaseSchema.extend({
+    kind: z.literal('drawing'),
+    ...VIEW_ICON_IMAGE
+});
 export type ProjectDrawingView = z.infer<typeof ProjectDrawingViewSchema>;
 
 // The graph lives in `.ruimte/diagrams/<id>.json`, never in this file.
-export const ProjectDiagramViewSchema = ViewBaseSchema.extend({ kind: z.literal('diagram') });
+export const ProjectDiagramViewSchema = ViewBaseSchema.extend({
+    kind: z.literal('diagram'),
+    ...VIEW_ICON_IMAGE
+});
 export type ProjectDiagramView = z.infer<typeof ProjectDiagramViewSchema>;
 
 // The path is the whole view: the bytes are the file system's.
-export const ProjectFileViewSchema = ViewBaseSchema.extend({ kind: z.literal('file'), path: z.string().min(1) });
+export const ProjectFileViewSchema = ViewBaseSchema.extend({
+    kind: z.literal('file'),
+    path: z.string().min(1),
+    ...VIEW_ICON_IMAGE
+});
 export type ProjectFileView = z.infer<typeof ProjectFileViewSchema>;
 
 // As the database last said.
@@ -723,12 +775,17 @@ export const ProjectDatabaseViewSchema = ViewBaseSchema.extend({
     mode: z.enum(['data', 'structure']),
     // A filtered table is a view of its own, the way it is a tab of its own.
     where: z.string().min(1).optional(),
-    tableKind: ProjectTableKindSchema.optional()
+    tableKind: ProjectTableKindSchema.optional(),
+    ...VIEW_ICON_IMAGE
 });
 export type ProjectDatabaseView = z.infer<typeof ProjectDatabaseViewSchema>;
 
 // An Output artifact as a sidebar row. Which artifact is one person's on one machine, so `node.artifact` lives in the private overlay.
-export const ProjectArtifactViewSchema = ViewBaseSchema.extend({ kind: z.literal('artifact'), node: StandaloneNodeSchema });
+export const ProjectArtifactViewSchema = ViewBaseSchema.extend({
+    kind: z.literal('artifact'),
+    node: StandaloneNodeSchema,
+    ...VIEW_ICON_IMAGE
+});
 export type ProjectArtifactView = z.infer<typeof ProjectArtifactViewSchema>;
 
 export type ProjectDatabaseTarget = Pick<ProjectDatabaseView, 'connectionId' | 'schema' | 'table' | 'mode' | 'where' | 'tableKind'>;
@@ -832,6 +889,11 @@ export function isUnknownView(view: ProjectView): view is ProjectUnknownView {
 
 export function viewIconOf(view: ProjectView): ProjectIconChoice | null {
     return isDividerView(view) || view.kind === UNKNOWN_KIND ? null : (view.icon ?? null);
+}
+
+// The image a view wears, or null for a divider or a kind this version cannot read, which carry none.
+export function viewImageOf(view: ProjectView): ViewImage | null {
+    return isDividerView(view) || view.kind === UNKNOWN_KIND ? null : (view.iconImage ?? null);
 }
 
 // The views that are one session under their own id; drawings, diagrams and files are read off disk.
@@ -1628,6 +1690,34 @@ export const ProjectSetIconPayloadSchema = z.object({
 });
 export type ProjectSetIconPayload = z.infer<typeof ProjectSetIconPayloadSchema>;
 
+/*
+ * Gives one view an image, takes one variant away, or puts back one it wore before (undo). The bytes are base64 for the
+ * same reason as a project's; the daemon sniffs them, caps them, names the file by their digest and only then writes
+ * the document, against `rev`. A restore goes through only while the view still wears exactly `expect`, so an undo
+ * never overwrites what another client chose since; its file must still be on disk.
+ */
+export const ProjectSetViewImagePayloadSchema = z.object({
+    projectId: ProjectIdSchema,
+    viewId: z.string().min(1),
+    rev: z.number().int().nonnegative(),
+    variant: z.enum(['light', 'dark']),
+    image: z.union([
+        z.object({ mime: z.string().min(1), base64: z.string() }),
+        z.object({
+            restore: ViewImageSchema.nullable(),
+            expect: z.object({ image: ViewImageSchema.nullable(), icon: ProjectIconChoiceSchema.nullable() })
+        }),
+        z.null()
+    ])
+});
+export type ProjectSetViewImagePayload = z.infer<typeof ProjectSetViewImagePayloadSchema>;
+
+export const ProjectSetViewImageResultSchema = z.object({
+    rev: z.number().int().nonnegative(),
+    image: ViewImageSchema.nullable()
+});
+export type ProjectSetViewImageResult = z.infer<typeof ProjectSetViewImageResultSchema>;
+
 // A project's color as the shared file keeps it.
 export const ProjectColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 
@@ -1679,6 +1769,7 @@ export const PROJECT_REQUEST_SCHEMAS = {
     'project.closing': { payload: ProjectTargetPayloadSchema, result: ProjectClosingResultSchema },
     'project.release': { payload: ProjectTargetPayloadSchema, result: EmptySchema },
     'project.setIcon': { payload: ProjectSetIconPayloadSchema, result: ProjectSummaryResultSchema },
+    'project.setViewImage': { payload: ProjectSetViewImagePayloadSchema, result: ProjectSetViewImageResultSchema },
     'project.setIdentity': { payload: ProjectSetIdentityPayloadSchema, result: ProjectSummaryResultSchema },
     // One person's accounts for a project's new starts, in its private file. Only a person on this machine sets them, never a verb.
     'project.setAccounts': { payload: ProjectSetAccountsPayloadSchema, result: ProjectSetAccountsResultSchema },
