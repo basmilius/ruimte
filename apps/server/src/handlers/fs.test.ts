@@ -8,6 +8,7 @@ import { MachineHome } from '../disk/machine-home.ts';
 import { Dispatcher } from '../dispatcher.ts';
 import { readServedFile } from '../fs/read.ts';
 import { FolderWatcher } from '../fs/watch.ts';
+import { realTimers } from '../timers.ts';
 import { bytesArea } from './bytes.ts';
 import { fsArea } from './fs.ts';
 import { askOnce, NO_LANGUAGE_SERVERS } from './test-helpers.ts';
@@ -45,7 +46,8 @@ beforeEach(async () => {
         watcher: folders,
         boundaryOf: async () => ({ folders: [root], worktreesOf: async () => [], worktreesRoot: join(home, 'worktrees') }),
         machineHome,
-        language: NO_LANGUAGE_SERVERS
+        language: NO_LANGUAGE_SERVERS,
+        timers: realTimers
     }).handlers?.(dispatcher);
     bytesArea({ sources: { attachment: async () => null, projectIcon: async () => null, file: readServedFile }, machineHome }).handlers?.(dispatcher);
 });
@@ -323,7 +325,8 @@ describe('files that go past the language servers', () => {
             watcher: new FolderWatcher('linux', new FakeWatch(), 0),
             boundaryOf: async () => ({ folders: [root], worktreesOf: async () => [], worktreesRoot: join(home, 'worktrees') }),
             machineHome: new MachineHome(home),
-            language: language as never
+            language: language as never,
+            timers: realTimers
         }).handlers?.(dispatcher);
         return { calls, edits };
     }
@@ -424,5 +427,31 @@ describe('files that go past the language servers', () => {
         const reply = await request('fs.delete', { path: join(root, 'missing.ts'), projectId: 'p1' });
         expect(reply).toMatchObject({ ok: false, error: { code: 'not-found' } });
         expect(calls).toEqual([]);
+    });
+});
+
+describe('a read for a client whose channel says how full it is', () => {
+    test('ends its turn once it is answered, also when the file is not there', async () => {
+        const frames: ServerFrame[] = [];
+        const drains = new Set<() => void>();
+        const client = {
+            id: 'paired',
+            send: (frame: ServerFrame) => void frames.push(frame),
+            bufferedAmount: () => 0,
+            onDrain: (listener: () => void) => {
+                drains.add(listener);
+
+                return () => void drains.delete(listener);
+            }
+        };
+        const read = (id: string, path: string) => dispatcher.handle(client, JSON.stringify({ id, type: 'fs.read', payload: { path } }));
+
+        await read('found', join(home, 'scratch', 'notes.md'));
+        expect(frames).toMatchObject([{ id: 'found', ok: true }]);
+        expect(drains.size).toBe(0);
+
+        await read('missing', join(home, 'scratch', 'gone.md'));
+        expect(frames[1]).toMatchObject({ id: 'missing', ok: false, error: { code: 'not-found' } });
+        expect(drains.size).toBe(0);
     });
 });
