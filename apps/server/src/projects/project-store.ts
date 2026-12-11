@@ -25,7 +25,6 @@ import {
     sameViewImage,
     viewIconOf,
     viewImageOf,
-    withViewImage,
     migrateLocal,
     splitContent,
     type ProjectCloseResult,
@@ -42,6 +41,7 @@ import {
     type ProjectSetViewImagePayload,
     type ProjectSetViewImageResult,
     type ViewImage,
+    type ViewImageVariant,
     type ProjectSharedFile,
     type SharedFileRead,
     type ProjectSummary,
@@ -87,7 +87,15 @@ import { placesOf, ProjectIndex, type IndexedPlace } from './project-index.ts';
 import { ProjectRegistry, type RegistryEntry } from './project-registry.ts';
 import { isIconFile, sameIcon, ProjectSummaries } from './project-summaries.ts';
 import { ProjectWakes } from './project-wakes.ts';
-import { PROJECT_WRITE_IO, ProjectWriteRaced, ProjectWriteStuck, recoverProjectWrite, writeProjectFiles, type ProjectWriteIO } from './project-write.ts';
+import {
+    PROJECT_WRITE_IO,
+    ProjectWriteRaced,
+    ProjectWriteStuck,
+    pendingWritePathOf,
+    recoverProjectWrite,
+    writeProjectFiles,
+    type ProjectWriteIO
+} from './project-write.ts';
 import { referablesOfViews } from './references.ts';
 import { idsOf, machinesOf, withBoundMachines, withMachines, withoutMachines, type RemoteStore } from './remote-store.ts';
 import { scratchFolderOf } from './scratch-folder.ts';
@@ -96,13 +104,16 @@ import {
     letGoViewIcons,
     placeViewIcons,
     readViewIcon,
+    removeViewIcon,
     servedViewIcon,
     sideOf,
     sweepViewIcons,
+    unplaceViewIcons,
     variantsOf,
-    viewIconKeys,
     viewIconsDirOf,
-    writeViewIcon
+    writeViewIcon,
+    type PlacedViewIcon,
+    type ViewIconSides
 } from './view-icons.ts';
 
 function asProjectError(e: unknown): unknown {
@@ -683,7 +694,10 @@ export class ProjectStore {
         }
         await writeGitignoreIfMissing(path);
         const document = documentOf(content, loaded.rev, loaded.shared);
-        await this.sweepViewIcons(entry.projectId, path, document.views, loaded.shared);
+        // A file that was missing or set aside names no image, which says nothing about the files it named.
+        if (!missing) {
+            await this.sweepViewIcons(entry.projectId, path, document.views, loaded.shared);
+        }
 
         // Opening is what takes a project back out of Recent, wherever the open came from.
         const opened: RegistryEntry = {
@@ -826,13 +840,14 @@ export class ProjectStore {
         await this.refuseTakenDesignFolders(state.entry.folder, { views: before ?? [], shared: sharedBefore }, { views: document.views, shared: ids });
         const path = this.documentPath(state.entry);
         // A person's save is the one place a view changes sides, so its image follows it before the files say it moved.
-        const iconsBefore = viewIconKeys(before ?? [], sharedBefore);
-        const iconsAfter = viewIconKeys(document.views, ids);
-        await placeViewIcons(path, iconsBefore, iconsAfter);
+        const iconsBefore: ViewIconSides = { views: before ?? [], shared: sharedBefore };
+        const iconsAfter: ViewIconSides = { views: document.views, shared: ids };
+        const placed = await placeViewIcons(path, iconsBefore, iconsAfter, new Set(ids.filter((id) => !sharedBefore.includes(id))));
         const boundBefore = { ...this.remote.nodesOf(projectId) };
         await this.remote.bind(projectId, machinesOf(content), idsOf(content));
         const written = await this.writeFiles(path, portable, ids, document.rev, moved, state.overlayFields).catch(async (error: unknown) => {
             await this.remote.restore(projectId, boundBefore);
+            await this.unplaceAfterFailedWrite(projectId, path, placed);
             throw error;
         });
         remember(state, written, document.rev, ids, document.views);
@@ -947,7 +962,13 @@ export class ProjectStore {
         return this.locked(projectId, async () => (await this.readCurrent(projectId, true)).overlayFields);
     }
 
-    private async mutateUnlocked<T>(projectId: string, apply: MutationApply<T>, expectedRev?: number): Promise<T> {
+    /* `iconsToShared` names the views whose image may come out of the private folder into the shared one in this write: only a person's undo of one. */
+    private async mutateUnlocked<T>(
+        projectId: string,
+        apply: MutationApply<T>,
+        expectedRev?: number,
+        iconsToShared: ReadonlySet<string> = new Set()
+    ): Promise<T> {
         const current = await this.readCurrent(projectId);
         const { entry, path, rev, shared, overlayFields: held } = current;
         if (expectedRev !== undefined && expectedRev !== rev) {
@@ -983,11 +1004,16 @@ export class ProjectStore {
         }
         await this.refuseTakenDesignFolders(entry.folder, { views: before, shared }, { views: document.views, shared });
         // A duplicate of a view the other side holds gets its image on its own side before the document names it there.
-        const iconsBefore = viewIconKeys(before, shared);
-        const iconsAfter = viewIconKeys(document.views, shared);
-        await placeViewIcons(path, iconsBefore, iconsAfter);
+        const iconsBefore: ViewIconSides = { views: before, shared };
+        const iconsAfter: ViewIconSides = { views: document.views, shared };
+        const placed = await placeViewIcons(path, iconsBefore, iconsAfter, iconsToShared);
         const state = this.open.get(projectId);
-        const written = await this.writeFiles(path, toPortable(mutation.content, entry.folder), shared, document.rev, [], overlayFields);
+        const written = await this.writeFiles(path, toPortable(mutation.content, entry.folder), shared, document.rev, [], overlayFields).catch(
+            async (error: unknown) => {
+                await this.unplaceAfterFailedWrite(projectId, path, placed);
+                throw error;
+            }
+        );
         await this.letGoViewIcons(projectId, path, iconsBefore, iconsAfter);
         await this.followDesigns(projectId, entry.folder, { views: before, shared }, { views: document.views, shared });
         await this.remote.prune(projectId, idsOf(mutation.content));
@@ -1183,17 +1209,18 @@ export class ProjectStore {
     }
 
     /*
-     * Gives a view an image, takes a variant away, or puts back one it wore (undo), against `rev`. The file is on disk
-     * whole before the document names it, so a refused or failed write leaves the image the view wore readable.
+     * Gives a view an image, takes a variant away, or puts back one it wore (undo), against `rev` when one is named.
+     * The file is on disk whole before the document names it, so a refused or failed write leaves the image the view
+     * wore readable. The answer says what the change really replaced, read under the lock.
      */
-    setViewImage(payload: ProjectSetViewImagePayload): Promise<ProjectSetViewImageResult> {
+    setViewImage(payload: SetViewImageRequest): Promise<ProjectSetViewImageResult> {
         return this.locked(payload.projectId, () => this.setViewImageUnlocked(payload));
     }
 
-    private async setViewImageUnlocked(payload: ProjectSetViewImagePayload): Promise<ProjectSetViewImageResult> {
+    private async setViewImageUnlocked(payload: SetViewImageRequest): Promise<ProjectSetViewImageResult> {
         const { projectId, viewId, rev } = payload;
         const current = await this.currentOf(projectId);
-        if (current.rev !== rev) {
+        if (rev !== undefined && current.rev !== rev) {
             throw new ProjectError('rev-conflict', revisionConflictMessage('The project', rev, current.rev));
         }
         const view = current.content.views.find((candidate) => candidate.id === viewId);
@@ -1205,6 +1232,10 @@ export class ProjectStore {
         const worn = viewImageOf(view);
         const image = payload.image;
         let next: ViewImage | null;
+        // Undefined leaves the symbol under the image as it is; only an undo of a picked symbol puts one back.
+        let icon: ProjectIconChoice | null | undefined;
+        let toShared: ReadonlySet<string> = new Set();
+        let made: PlacedViewIcon | null = null;
         if (image === null) {
             // The light variant is the image; without it a dark one would show only half the time.
             next = payload.variant === 'light' || worn === null ? null : { light: worn.light };
@@ -1212,37 +1243,82 @@ export class ProjectStore {
             if (!sameViewImage(worn, image.expect.image) || !sameChoice(viewIconOf(view), image.expect.icon)) {
                 throw new ProjectError('view-image-changed', 'The view wears another image or mark since then, so the undo leaves it as it is');
             }
+            // A file a write let go of may be on either side; the write below puts it on the view's own.
             for (const variant of variantsOf(image.restore)) {
-                if ((await readViewIcon(path, side, variant)) === null) {
+                if (
+                    (await readViewIcon(path, side, variant)) === null &&
+                    (await readViewIcon(path, side === 'shared' ? 'private' : 'shared', variant)) === null
+                ) {
                     throw new ProjectError('bad-icon', 'The image this undo puts back is no longer on this machine');
                 }
             }
             next = image.restore;
+            icon = image.icon;
+            // A person putting back what this view wore is the one other way a private file reaches the shared folder.
+            toShared = new Set([viewId]);
         } else {
             const decoded = decodeViewIcon(image.base64);
             if (payload.variant === 'dark' && worn === null) {
                 throw new ProjectError('bad-icon', 'A view gets an image for the dark theme only once it has one for the light theme');
             }
-            await writeViewIcon(path, side, decoded);
-            // A new light image is a new logo, so a dark variant of the one before it goes too.
-            next = payload.variant === 'light' || worn === null ? { light: decoded.variant } : { light: worn.light, dark: decoded.variant };
+            // Written also when the document already names it, so a damaged file is mended.
+            if (await writeViewIcon(path, side, decoded)) {
+                made = { side, variant: decoded.variant };
+            }
+            if (payload.variant === 'dark') {
+                next = { light: worn!.light, dark: decoded.variant };
+            } else {
+                // The same light image again keeps its dark variant; a new one is a new logo, whose dark variant is not this one's.
+                next = worn !== null && sameVariant(worn.light, decoded.variant) ? worn : { light: decoded.variant };
+            }
         }
-        const wrote = await this.mutateUnlocked(
+        const outcome = await this.mutateUnlocked(
             projectId,
             (content) => {
-                const views = withViewImage(content.views, viewId, next);
-                return views === null ? { content: null, result: false } : { content: { ...content, views }, result: true };
+                const target = content.views.find((candidate) => candidate.id === viewId);
+                const previous = { image: target ? viewImageOf(target) : null, icon: target ? viewIconOf(target) : null };
+                const changed = !sameViewImage(previous.image, next) || (icon !== undefined && !sameChoice(previous.icon, icon));
+                if (!target || !changed) {
+                    return { content: null, result: { wrote: false, previous } };
+                }
+                const views = content.views.map((candidate) =>
+                    candidate.id === viewId
+                        ? { ...candidate, iconImage: next ?? undefined, ...(icon === undefined ? {} : { icon: icon ?? undefined }) }
+                        : candidate
+                );
+                return { content: { ...content, views }, result: { wrote: true, previous } };
             },
-            rev
-        );
-        return { rev: wrote ? rev + 1 : rev, image: next };
+            rev,
+            toShared
+        ).catch(async (error: unknown) => {
+            // An upload that did not land takes its new file away, unless an interrupted write may still name it.
+            if (made !== null && !(await fileExists(pendingWritePathOf(path)))) {
+                await removeViewIcon(path, made.side, made.variant);
+            }
+            throw error;
+        });
+        return { rev: outcome.wrote ? current.rev + 1 : current.rev, image: next, previous: outcome.previous };
     }
 
-    /* The bytes behind `GET /projects/<id>/views/<viewId>/icon` and `bytes.read`: the image the view wears now, under the digest asked for. */
+    /*
+     * The bytes behind `GET /projects/<id>/views/<viewId>/icon` and `bytes.read`: the image the view wears now, under the
+     * digest asked for. The index answers first, so a sidebar of another project's logos reads no document per logo; a
+     * digest it does not know is looked up in the files.
+     */
     async viewIconBytes(projectId: string, viewId: string, theme: 'light' | 'dark', version: string): Promise<{ bytes: Uint8Array; mime: string } | null> {
         const entry = (await this.registry.load()).find((candidate) => candidate.projectId === projectId);
         if (!entry) {
             return null;
+        }
+        const path = this.documentPath(entry);
+        const indexed = this.index.designSidesOf(projectId);
+        const known = indexed?.views.find((candidate) => candidate.id === viewId);
+        const knownImage = known ? viewImageOf(known) : null;
+        if (indexed !== null && knownImage !== null) {
+            const served = await servedViewIcon(path, knownImage, sideOf(viewId, indexed.shared), theme, version);
+            if (served !== null) {
+                return served;
+            }
         }
         const current = await this.locked(projectId, () => this.currentOf(projectId, true)).catch(() => null);
         const view = current?.content.views.find((candidate) => candidate.id === viewId);
@@ -1250,11 +1326,19 @@ export class ProjectStore {
         if (current === null || image === null) {
             return null;
         }
-        return servedViewIcon(this.documentPath(entry), image, sideOf(viewId, current.shared), theme, version);
+        return servedViewIcon(path, image, sideOf(viewId, current.shared), theme, version);
+    }
+
+    /* A write that failed takes the image files it placed away, unless an interrupted write may still land and name them. */
+    private async unplaceAfterFailedWrite(projectId: string, path: string, placed: readonly PlacedViewIcon[]): Promise<void> {
+        if (placed.length === 0 || (await fileExists(pendingWritePathOf(path)))) {
+            return;
+        }
+        await unplaceViewIcons(path, placed).catch((e: unknown) => console.warn(`Taking back the view images of project ${projectId} failed:`, errorText(e)));
     }
 
     /* A write let go of these images: one that moved sides goes now, any other waits out the retention. Never fails the write that landed. */
-    private async letGoViewIcons(projectId: string, path: string, before: ReadonlySet<string>, after: ReadonlySet<string>): Promise<void> {
+    private async letGoViewIcons(projectId: string, path: string, before: ViewIconSides, after: ViewIconSides): Promise<void> {
         await letGoViewIcons(path, before, after, this.now()).catch((e: unknown) =>
             console.warn(`Letting go of the view images of project ${projectId} failed:`, errorText(e))
         );
@@ -1824,3 +1908,10 @@ function parseSharedOrRefuse(text: string): ReturnType<typeof parseSharedFile> {
 function sameChoice(a: ProjectIconChoice | null, b: ProjectIconChoice | null): boolean {
     return a === null || b === null ? a === b : a.kind === b.kind && a.value === b.value;
 }
+
+function sameVariant(a: ViewImageVariant, b: ViewImageVariant): boolean {
+    return a.digest === b.digest && a.ext === b.ext;
+}
+
+/* What `setViewImage` takes: the wire's payload, whose revision a verb may leave to the lock. */
+type SetViewImageRequest = Omit<ProjectSetViewImagePayload, 'rev'> & { rev?: number };

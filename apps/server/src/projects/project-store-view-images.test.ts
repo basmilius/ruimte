@@ -93,7 +93,7 @@ afterEach(async () => {
 describe('setViewImage', () => {
     test('gives a private view an image under the private folder only, and answers the new rev', async () => {
         const result = await setImage(upload(png(1)));
-        expect(result).toEqual({ rev: 2, image: { light: variantOf(png(1)) } });
+        expect(result).toEqual({ rev: 2, image: { light: variantOf(png(1)) }, previous: { image: null, icon: null } });
         expect(await imageOnDisk()).toEqual({ light: variantOf(png(1)) });
         expect(await filesIn('private')).toEqual([`${digestOf(png(1))}.png`]);
         expect(await filesIn('shared')).toEqual([]);
@@ -103,7 +103,11 @@ describe('setViewImage', () => {
 
     test('the same upload again writes nothing', async () => {
         await setImage(upload(png(1)));
-        expect(await setImage(upload(png(1)))).toEqual({ rev: 2, image: { light: variantOf(png(1)) } });
+        expect(await setImage(upload(png(1)))).toMatchObject({
+            rev: 2,
+            image: { light: variantOf(png(1)) },
+            previous: { image: { light: variantOf(png(1)) } }
+        });
         expect(await revision()).toBe(2);
     });
 
@@ -246,6 +250,7 @@ describe('sides', () => {
         await store.openProject({ projectId });
         await expect(store.save(projectId, await revision(), content(views), ['main'])).rejects.toThrow('the disk is full');
         expect((await documentOnDisk(folder)).shared).toEqual([]);
+        expect(await filesIn('shared')).toEqual([]);
         expect(await store.viewIconBytes(projectId, 'main', 'light', digestOf(png(1)))).not.toBeNull();
     });
 
@@ -285,5 +290,130 @@ describe('the sweep', () => {
         await store.delete(projectId, true);
         expect(await filesIn('shared')).toEqual([]);
         expect(await filesIn('private')).toEqual([]);
+    });
+});
+
+describe('after the review', () => {
+    function mutateViews(change: (views: ProjectView[]) => ProjectView[]) {
+        return store.mutate(projectId, (current) => ({ content: { ...current, views: change(current.views) }, result: null }));
+    }
+
+    test('the same light image again keeps the dark variant and the rev, and mends a damaged file', async () => {
+        await setImage(upload(png(1)));
+        await setImage(upload(png(2)), 'dark');
+        const rev = await revision();
+        await writeFile(viewIconPathOf(documentPath, 'private', variantOf(png(1))), png(9));
+        expect(await setImage(upload(png(1)))).toMatchObject({ rev, image: { light: variantOf(png(1)), dark: variantOf(png(2)) } });
+        expect(await revision()).toBe(rev);
+        expect(await store.viewIconBytes(projectId, 'main', 'light', digestOf(png(1)))).not.toBeNull();
+    });
+
+    test('an undo puts back the symbol under the image, in the same write, and says what it replaced', async () => {
+        const star = { kind: 'lucide' as const, value: 'star' };
+        const rocket = { kind: 'lucide' as const, value: 'rocket' };
+        await mutateViews((views) => views.map((view) => ({ ...view, icon: star })));
+        await setImage(upload(png(1)));
+        // Picking a symbol takes the image away, as the client does it.
+        await mutateViews((views) => withViewIcon(views, 'main', rocket)!);
+        const rev = await revision();
+        const undone = await setImage({ restore: { light: variantOf(png(1)) }, expect: { image: null, icon: rocket }, icon: star });
+        expect(undone).toEqual({ rev: rev + 1, image: { light: variantOf(png(1)) }, previous: { image: null, icon: rocket } });
+        expect((await documentOnDisk(folder)).views[0]).toMatchObject({ icon: star, iconImage: { light: variantOf(png(1)) } });
+    });
+
+    test('a private copy of a shared view that changes its image undoes at once', async () => {
+        await setImage(upload(png(1)));
+        const [main] = (await store.read(projectId)).views;
+        await store.save(projectId, await revision(), content([main!, { ...main!, id: 'copy', name: 'copy' }]), ['main']);
+        await setImage(upload(png(2)), 'light', 'copy');
+        expect(await filesIn('private')).toContain(`${digestOf(png(1))}.png`);
+        const undone = await setImage({ restore: { light: variantOf(png(1)) }, expect: { image: { light: variantOf(png(2)) }, icon: null } }, 'light', 'copy');
+        expect(undone.image).toEqual({ light: variantOf(png(1)) });
+        expect(await store.viewIconBytes(projectId, 'copy', 'light', digestOf(png(1)))).not.toBeNull();
+    });
+
+    test('a removed image of a shared view leaves the shared folder at once, and an undo brings it back there', async () => {
+        await setImage(upload(png(1)));
+        await store.save(projectId, await revision(), content((await store.read(projectId)).views), ['main']);
+        await setImage(null);
+        expect(await filesIn('shared')).toEqual([]);
+        expect(await filesIn('private')).toEqual([`${digestOf(png(1))}.png`]);
+        await setImage({ restore: { light: variantOf(png(1)) }, expect: { image: null, icon: null } });
+        expect(await filesIn('shared')).toEqual([`${digestOf(png(1))}.png`]);
+        expect(await store.viewIconBytes(projectId, 'main', 'light', digestOf(png(1)))).not.toBeNull();
+    });
+
+    test('a save that gives a shared view an image only the private folder has copies nothing there', async () => {
+        await setImage(upload(png(1)), 'light');
+        await store.save(projectId, await revision(), content([...(await store.read(projectId)).views, canvasView('team')]), ['team']);
+        const views = (await store.read(projectId)).views.map((view) => (view.id === 'team' ? { ...view, iconImage: { light: variantOf(png(1)) } } : view));
+        await store.save(projectId, await revision(), content(views), ['team']);
+        expect(await filesIn('shared')).toEqual([]);
+        expect(await store.viewIconBytes(projectId, 'team', 'light', digestOf(png(1)))).toBeNull();
+    });
+
+    test('a verb whose write fails takes back the file it placed', async () => {
+        await setImage(upload(png(1)));
+        await store.save(projectId, await revision(), content((await store.read(projectId)).views), ['main']);
+        expect(await filesIn('private')).toEqual([]);
+        store.closeAll();
+        store = newStore({
+            ...PROJECT_WRITE_IO,
+            write: async (path, ...rest) => {
+                if (path === pendingWritePathOf(documentPath)) {
+                    throw new Error('the disk is full');
+                }
+                return PROJECT_WRITE_IO.write(path, ...rest);
+            }
+        });
+        await store.openProject({ projectId });
+        // A private duplicate of the shared view gets the file on its own side before the write, which then fails.
+        await expect(
+            store.mutate(projectId, (current) => ({
+                content: { ...current, views: [...current.views, { ...current.views[0]!, id: 'copy', name: 'copy' }] },
+                result: null
+            }))
+        ).rejects.toThrow('the disk is full');
+        expect(await filesIn('private')).toEqual([]);
+        expect(await filesIn('shared')).toEqual([`${digestOf(png(1))}.png`]);
+    });
+
+    test('an upload whose write fails takes its new file away', async () => {
+        store.closeAll();
+        store = newStore({
+            ...PROJECT_WRITE_IO,
+            write: async (path, ...rest) => {
+                if (path === pendingWritePathOf(documentPath)) {
+                    throw new Error('the disk is full');
+                }
+                return PROJECT_WRITE_IO.write(path, ...rest);
+            }
+        });
+        await store.openProject({ projectId });
+        await expect(setImage(upload(png(1)))).rejects.toThrow('the disk is full');
+        expect(await filesIn('private')).toEqual([]);
+    });
+
+    test('a verb without a revision is held to none', async () => {
+        const result = await store.setViewImage({ projectId, viewId: 'main', variant: 'light', image: upload(png(1)) });
+        expect(result.rev).toBe(2);
+    });
+
+    test('opening a project whose file is missing sweeps nothing', async () => {
+        await setImage(upload(png(1)));
+        await setImage(upload(png(2)));
+        clock += VIEW_ICON_RETENTION_MS + DAY;
+        store.closeAll();
+        await writeFile(documentPath, '{ not json');
+        store = newStore();
+        await store.openProject({ folder });
+        expect((await filesIn('private')).sort()).toEqual([`${digestOf(png(1))}.png`, `${digestOf(png(2))}.png`].sort());
+    });
+
+    test('an icon of a project nobody has open is served from the index', async () => {
+        await setImage(upload(png(1)));
+        await store.closeProject(projectId, 'other');
+        const served = await store.viewIconBytes(projectId, 'main', 'light', digestOf(png(1)));
+        expect(Buffer.from(served!.bytes).equals(png(1))).toBe(true);
     });
 });

@@ -84,10 +84,13 @@ function refuse(deps: MoveChatDeps, chatId: string, recheck = false): void {
     }
 }
 
-/* The node of a chat view in its new project: it works in the project folder, so it names no folder of its own. */
+/*
+ * The node of a chat view in its new project: it works in the project folder, so it names no folder of its own. Its
+ * image stays behind, since the file is in the Chats project's folder and the new project would name a file it lacks.
+ */
 function movedView(view: ProjectChatView): ProjectChatView {
     const { cwd: _cwd, ...node } = view.node;
-    const { empty: _empty, ...rest } = view;
+    const { empty: _empty, iconImage: _iconImage, ...rest } = view;
     return { ...rest, node };
 }
 

@@ -3,7 +3,7 @@ import { lstat, mkdir, readdir, symlink, utimes, writeFile } from 'node:fs/promi
 import { dirname, join } from 'node:path';
 import type { ProjectView } from '@ruimte/contracts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
-import { documentPathInFolder } from './project-files.ts';
+import { documentPathInFolder, privateDirOf } from './project-files.ts';
 import { ICON_MAX_BYTES } from './project-identity.ts';
 import {
     VIEW_ICON_RETENTION_MS,
@@ -17,6 +17,8 @@ import {
     viewIconKeys,
     viewIconPathOf,
     writeViewIcon,
+    unplaceViewIcons,
+    viewIconsDirOf,
     type DecodedViewIcon
 } from './view-icons.ts';
 
@@ -131,39 +133,99 @@ describe('the files of a view', () => {
 });
 
 describe('placing and letting go', () => {
-    test('a view that moves sides takes its file along, and the old side lets go of it at once', async () => {
+    const sides = (views: ProjectView[], shared: string[] = []) => ({ views, shared });
+
+    test('a view that is shared takes its file along, and the private side lets go of it at once', async () => {
         const image = upload(png(8));
         await writeViewIcon(documentPath, 'private', image);
-        const views = [canvas('a', image)];
-        const before = viewIconKeys(views, []);
-        const after = viewIconKeys(views, ['a']);
-        await placeViewIcons(documentPath, before, after);
+        const before = sides([canvas('a', image)]);
+        const after = sides([canvas('a', image)], ['a']);
+        expect(await placeViewIcons(documentPath, before, after, new Set(['a']))).toEqual([{ side: 'shared', variant: image.variant }]);
         expect(await readViewIcon(documentPath, 'shared', image.variant)).not.toBeNull();
         await letGoViewIcons(documentPath, before, after, NOW);
         expect(await readViewIcon(documentPath, 'private', image.variant)).toBeNull();
     });
 
+    test('a shared view that only gets another image copies nothing out of the private folder', async () => {
+        const image = upload(png(15));
+        await writeViewIcon(documentPath, 'private', image);
+        const placed = await placeViewIcons(documentPath, sides([canvas('a')], ['a']), sides([canvas('a', image)], ['a']), new Set());
+        expect(placed).toEqual([]);
+        expect(await readViewIcon(documentPath, 'shared', image.variant)).toBeNull();
+    });
+
+    test('a file a failed write placed is taken away again', async () => {
+        const image = upload(png(16));
+        await writeViewIcon(documentPath, 'private', image);
+        const placed = await placeViewIcons(documentPath, sides([canvas('a', image)]), sides([canvas('a', image)], ['a']), new Set(['a']));
+        await unplaceViewIcons(documentPath, placed);
+        expect(await readdir(viewIconsDirOf(documentPath, 'shared'))).toEqual([]);
+        expect(await readViewIcon(documentPath, 'private', image.variant)).not.toBeNull();
+    });
+
     test('a duplicate on the same side shares the file and copies nothing', async () => {
         const image = upload(png(9));
         await writeViewIcon(documentPath, 'shared', image);
-        const before = viewIconKeys([canvas('a', image)], ['a']);
-        const after = viewIconKeys([canvas('a', image), canvas('b', image)], ['a', 'b']);
-        expect(after.size).toBe(1);
-        await placeViewIcons(documentPath, before, after);
-        expect(await readdir(dirname(viewIconPathOf(documentPath, 'shared', image.variant)))).toHaveLength(1);
+        const after = sides([canvas('a', image), canvas('b', image)], ['a', 'b']);
+        expect(viewIconKeys(after.views, after.shared).size).toBe(1);
+        expect(await placeViewIcons(documentPath, sides([canvas('a', image)], ['a']), after, new Set())).toEqual([]);
+        expect(await readdir(viewIconsDirOf(documentPath, 'shared'))).toHaveLength(1);
     });
 
-    test('a file a write let go of is stamped now, so the sweep keeps it for the retention', async () => {
+    test('a shared file no shared view wears leaves the shared folder and waits on the private side', async () => {
         const image = upload(png(10));
         await writeViewIcon(documentPath, 'shared', image);
-        const path = viewIconPathOf(documentPath, 'shared', image.variant);
-        await stamp(path, NOW - 30 * VIEW_ICON_RETENTION_MS);
-        await letGoViewIcons(documentPath, viewIconKeys([canvas('a', image)], ['a']), new Set(), NOW);
-        expect((await lstat(path)).mtimeMs).toBe(NOW);
+        await letGoViewIcons(documentPath, sides([canvas('a', image)], ['a']), sides([canvas('a')], ['a']), NOW);
+        expect(await readdir(viewIconsDirOf(documentPath, 'shared'))).toEqual([]);
+        const kept = viewIconPathOf(documentPath, 'private', image.variant);
+        expect((await lstat(kept)).mtimeMs).toBe(NOW);
         await sweepViewIcons(documentPath, [canvas('a')], ['a'], NOW + VIEW_ICON_RETENTION_MS - 1);
-        expect(await readViewIcon(documentPath, 'shared', image.variant)).not.toBeNull();
+        expect(await readViewIcon(documentPath, 'private', image.variant)).not.toBeNull();
         await sweepViewIcons(documentPath, [canvas('a')], ['a'], NOW + VIEW_ICON_RETENTION_MS);
+        expect(await readViewIcon(documentPath, 'private', image.variant)).toBeNull();
+    });
+
+    test('a private copy of a shared view that changes its image keeps the old file for an undo', async () => {
+        const first = upload(png(17));
+        const second = upload(png(18));
+        await writeViewIcon(documentPath, 'shared', first);
+        await writeViewIcon(documentPath, 'private', first);
+        await writeViewIcon(documentPath, 'private', second);
+        const before = sides([canvas('s', first), canvas('p', first)], ['s']);
+        const after = sides([canvas('s', first), canvas('p', second)], ['s']);
+        await letGoViewIcons(documentPath, before, after, NOW);
+        expect(await readViewIcon(documentPath, 'private', first.variant)).not.toBeNull();
+        expect(await readViewIcon(documentPath, 'shared', first.variant)).not.toBeNull();
+    });
+});
+
+describe('the managed folders', () => {
+    test('an upload through a symlinked folder writes nothing outside the project and is refused', async () => {
+        const outside = join(dirname(folder), 'elsewhere');
+        await mkdir(outside);
+        await symlink(outside, viewIconsDirOf(documentPath, 'shared'));
+        await expect(writeViewIcon(documentPath, 'shared', upload(png(19)))).rejects.toMatchObject({ code: 'project-invalid' });
+        expect(await readdir(outside)).toEqual([]);
+    });
+
+    test('a symlink from one side to the other is no managed folder either', async () => {
+        const image = upload(png(20));
+        await writeViewIcon(documentPath, 'private', image);
+        await symlink(viewIconsDirOf(documentPath, 'private'), viewIconsDirOf(documentPath, 'shared'));
         expect(await readViewIcon(documentPath, 'shared', image.variant)).toBeNull();
+        await expect(writeViewIcon(documentPath, 'shared', image)).rejects.toMatchObject({ code: 'project-invalid' });
+    });
+
+    test('the sweep leaves the files behind a symlinked folder alone', async () => {
+        const outside = join(dirname(folder), 'elsewhere');
+        await mkdir(outside);
+        const old = join(outside, `${'b'.repeat(64)}.png`);
+        await writeFile(old, png(21));
+        await stamp(old, NOW - 2 * VIEW_ICON_RETENTION_MS);
+        await mkdir(privateDirOf(documentPath), { recursive: true });
+        await symlink(outside, viewIconsDirOf(documentPath, 'private'));
+        await sweepViewIcons(documentPath, [], [], NOW);
+        expect(await readdir(outside)).toEqual([`${'b'.repeat(64)}.png`]);
     });
 });
 
@@ -184,6 +246,16 @@ describe('sweepViewIcons', () => {
         // `otherSide` is named, but by a private view, so the shared copy is nobody's.
         await sweepViewIcons(documentPath, [canvas('a', kept), canvas('b', otherSide)], ['a'], NOW);
         expect((await readdir(dir)).sort()).toEqual([`${kept.variant.digest}.png`, 'notes.txt'].sort());
+    });
+
+    test('a file under a digest name with an extension this machine never writes stays', async () => {
+        await writeViewIcon(documentPath, 'shared', upload(png(22)));
+        const stray = join(viewIconsDirOf(documentPath, 'shared'), `${'c'.repeat(64)}.txt`);
+        await writeFile(stray, 'a note');
+        await stamp(stray, NOW - 2 * VIEW_ICON_RETENTION_MS);
+        await sweepViewIcons(documentPath, [], [], NOW);
+        expect(await readdir(viewIconsDirOf(documentPath, 'shared'))).toContain(`${'c'.repeat(64)}.txt`);
+        expect(await readViewIcon(documentPath, 'shared', { digest: 'c'.repeat(64), ext: 'txt' })).toBeNull();
     });
 
     test('a view of a kind this version cannot read still holds its file', async () => {
