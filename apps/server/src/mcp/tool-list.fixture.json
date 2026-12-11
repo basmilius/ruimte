@@ -3201,7 +3201,7 @@
         },
         {
             "name": "secret_request",
-            "description": "Asks the person for a secret in a private card, never in the chat. With launch and variable it goes to that launch, unseen by you; without, to private files your commands read for 24 hours, as `cmd \"$(cat <file>)\"`.",
+            "description": "Asks the person for a secret in a private card, never in the chat. With launch and variable it goes to that launch, unseen by you; without, to private files your commands read, as `cmd \"$(cat <file>)\"`.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

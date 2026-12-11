@@ -1,7 +1,8 @@
+import type { SecretLifetime } from '@ruimte/contracts';
 import { machineTransport } from '@/transport';
 
-/* One value, or one per field of a card that asks for several. */
-export type SecretValues = { value: string } | { values: Readonly<Record<string, string>> };
+/* One value, or one per field of a card that asks for several, and for a file card how long its files stay. */
+export type SecretValues = ({ value: string } | { values: Readonly<Record<string, string>> }) & { lifetime?: SecretLifetime };
 
 /*
  * A person's answer to a secret card, straight to the machine that asked. The value goes in this one
@@ -16,10 +17,11 @@ export interface SecretAnswers {
 export const secretAnswers: SecretAnswers = {
     save: async (endpointId, requestId, answer) =>
         (
-            await machineTransport(endpointId).request(
-                'secret.save',
-                'value' in answer ? { requestId, value: answer.value } : { requestId, values: { ...answer.values } }
-            )
+            await machineTransport(endpointId).request('secret.save', {
+                requestId,
+                ...('value' in answer ? { value: answer.value } : { values: { ...answer.values } }),
+                ...(answer.lifetime === undefined ? {} : { lifetime: answer.lifetime })
+            })
         ).accepted,
     decline: async (endpointId, requestId) => (await machineTransport(endpointId).request('secret.decline', { requestId })).accepted
 };

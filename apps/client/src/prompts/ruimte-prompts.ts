@@ -1,5 +1,14 @@
 import type { PromptAction, ApprovalButtonSpec, HostPrompt, PromptSubject } from '@adecore/agents-react/prompts';
-import type { AgentRequest, ComputerApproval, ComputerApprovalChoice, MergeProposal, ProjectProposal, SecretRequest, TunnelProposal } from '@ruimte/contracts';
+import {
+    secretLifetimesOf,
+    type AgentRequest,
+    type ComputerApproval,
+    type ComputerApprovalChoice,
+    type MergeProposal,
+    type ProjectProposal,
+    type SecretRequest,
+    type TunnelProposal
+} from '@ruimte/contracts';
 import i18next from 'i18next';
 import type { ProposalAnswers, TunnelProposalAnswers } from '@/proposals/answer';
 import type { SecretAnswers, SecretValues } from '@/secrets/answer';
@@ -21,17 +30,26 @@ type RuimtePromptData =
 /* The field of a secret card's answer; the value travels in it only from the card to the machine. */
 export const SECRET_ANSWER_FIELD = 'value';
 
-/* What a card's answer saves: one value, or one per field of a card that asks for several; null while one is empty. */
+/* The answer that carries how long a file card's files stay; no field is named so, since a field name is a variable name. */
+export const SECRET_LIFETIME_ANSWER = '@lifetime';
+
+/*
+ * What a card's answer saves: one value, or one per field of a card that asks for several, with the
+ * lifetime the person picked when the card offers it; null while a value is empty.
+ */
 export function secretAnswerOf(request: SecretRequest, answers: Readonly<Record<string, string>>): SecretValues | null {
+    const lifetime = secretLifetimesOf(request).find((offered) => offered === answers[SECRET_LIFETIME_ANSWER]);
+    const kept = lifetime === undefined ? {} : { lifetime };
+
     if (request.fields === undefined) {
         const value = answers[SECRET_ANSWER_FIELD];
 
-        return value ? { value } : null;
+        return value ? { value, ...kept } : null;
     }
 
     const values = Object.fromEntries(request.fields.map((field) => [field.name, answers[field.name] ?? '']));
 
-    return Object.values(values).every((value) => value !== '') ? { values } : null;
+    return Object.values(values).every((value) => value !== '') ? { values, ...kept } : null;
 }
 
 /* Decline is the one choice a secret card offers besides Save, and the one a suggestion's card sends to the machine. */

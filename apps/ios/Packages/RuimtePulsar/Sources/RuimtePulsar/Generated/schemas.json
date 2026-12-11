@@ -75833,6 +75833,12 @@
             "replaces": {
               "type": "boolean"
             },
+            "lifetimes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "createdAt": {
               "type": "number"
             },
@@ -75880,6 +75886,16 @@
           "minLength": 1,
           "maxLength": 16384
         }
+      },
+      "lifetime": {
+        "type": "string",
+        "enum": [
+          "day",
+          "threeDays",
+          "week",
+          "month",
+          "forever"
+        ]
       }
     },
     "required": [
@@ -102100,6 +102116,12 @@
             },
             "replaces": {
               "type": "boolean"
+            },
+            "lifetimes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             },
             "createdAt": {
               "type": "number"

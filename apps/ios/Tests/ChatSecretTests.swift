@@ -74,6 +74,38 @@ final class ChatSecretTests: XCTestCase {
             ]))
     }
 
+    func testAFileCardOffersTheLifetimesThisAppKnowsAndSendsThePick() throws {
+        let card = try request(
+            "s1",
+            extra: [
+                "delivery": .string("file"),
+                "lifetimes": .array(["day", "week", "decade", "forever"].map(JSONValue.string)),
+            ]
+        ).decoded(as: SecretRequest.self)
+
+        XCTAssertEqual(card.offeredLifetimes, ["day", "week", "forever"], "a lifetime of a later machine is no option")
+        XCTAssertEqual(card.privacyLine, "Kept out of chat, in a private file this agent's commands can read")
+        XCTAssertEqual(SecretRequest.lifetimeLabel("forever"), "Keep forever")
+        XCTAssertEqual(
+            card.savePayload([SecretRequest.singleFieldName: "sk_test_1"], lifetime: "forever"),
+            .object(["requestId": .string("s1"), "value": .string("sk_test_1"), "lifetime": .string("forever")]))
+        XCTAssertEqual(
+            card.savePayload([SecretRequest.singleFieldName: "sk_test_1"], lifetime: "decade"),
+            .object(["requestId": .string("s1"), "value": .string("sk_test_1")]),
+            "a lifetime the card does not offer leaves the machine its default")
+    }
+
+    func testACardOfAnOlderMachineSaysADayAndSendsNoLifetime() throws {
+        let card = try request("s1", extra: ["delivery": .string("file")]).decoded(as: SecretRequest.self)
+
+        XCTAssertEqual(card.offeredLifetimes, [])
+        XCTAssertEqual(
+            card.privacyLine, "Kept out of chat, in a private file this agent's commands can read for 24 hours")
+        XCTAssertEqual(
+            card.savePayload([SecretRequest.singleFieldName: "sk_test_1"], lifetime: "week"),
+            .object(["requestId": .string("s1"), "value": .string("sk_test_1")]))
+    }
+
     func testTheStoreKeepsOnlyTheCardsItCanReadForTheirChat() throws {
         let store = ProposalStore(client: SecretMachine())
         store.setSecrets(

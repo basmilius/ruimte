@@ -35,19 +35,50 @@ extension SecretRequest {
         return page
     }
 
-    /// The `secret.save` payload, or nil while a field is still empty, which the machine would refuse.
-    func savePayload(_ values: [String: String]) -> JSONValue? {
-        guard entries.allSatisfy({ values[$0.name]?.isEmpty == false }) else { return nil }
-        guard let fields = severalFields else {
-            return .object(["requestId": .string(requestId), "value": .string(values[Self.singleFieldName] ?? "")])
+    /// The lifetimes this app knows, as the machine names them.
+    static let knownLifetimes = ["day", "threeDays", "week", "month", "forever"]
+
+    /// How long a file card's files may stay, the first the default; empty for a launch card and a card of a machine
+    /// from before lifetimes. A lifetime a later machine adds is no option here.
+    var offeredLifetimes: [String] { (lifetimes ?? []).filter { Self.knownLifetimes.contains($0) } }
+
+    static func lifetimeLabel(_ lifetime: String) -> String {
+        switch lifetime {
+        case "threeDays": String(localized: "Keep for 3 days")
+        case "week": String(localized: "Keep for 1 week")
+        case "month": String(localized: "Keep for 1 month")
+        case "forever": String(localized: "Keep forever")
+        default: String(localized: "Keep for 1 day")
         }
-        let byName = Dictionary(
-            fields.map { ($0.name, JSONValue.string(values[$0.name] ?? "")) }, uniquingKeysWith: { first, _ in first })
-        return .object(["requestId": .string(requestId), "values": .object(byName)])
+    }
+
+    /// The `secret.save` payload, or nil while a field is still empty, which the machine would refuse. A lifetime the
+    /// card does not offer is left out, so the machine keeps its default.
+    func savePayload(_ values: [String: String], lifetime: String? = nil) -> JSONValue? {
+        guard entries.allSatisfy({ values[$0.name]?.isEmpty == false }) else { return nil }
+        var payload: [String: JSONValue] = ["requestId": .string(requestId)]
+        if let fields = severalFields {
+            payload["values"] = .object(
+                Dictionary(
+                    fields.map { ($0.name, JSONValue.string(values[$0.name] ?? "")) },
+                    uniquingKeysWith: { first, _ in first }))
+        } else {
+            payload["value"] = .string(values[Self.singleFieldName] ?? "")
+        }
+        if let lifetime, offeredLifetimes.contains(lifetime) {
+            payload["lifetime"] = .string(lifetime)
+        }
+        return .object(payload)
     }
 
     var privacyLine: String {
         if delivery == .file {
+            // With a picker beside it the line leaves the time to the picker; an older machine keeps a day.
+            if !offeredLifetimes.isEmpty {
+                return severalFields == nil
+                    ? String(localized: "Kept out of chat, in a private file this agent's commands can read")
+                    : String(localized: "Kept out of chat, in private files this agent's commands can read")
+            }
             return severalFields == nil
                 ? String(localized: "Kept out of chat, in a private file this agent's commands can read for 24 hours")
                 : String(localized: "Kept out of chat, in private files this agent's commands can read for 24 hours")
@@ -87,8 +118,10 @@ final class ChatSecretAnswers {
     }
 
     /// True once the machine took the values.
-    func save(_ request: SecretRequest, values: [String: String], client: any MachineRequesting) async -> Bool {
-        guard let payload = request.savePayload(values) else { return false }
+    func save(
+        _ request: SecretRequest, values: [String: String], lifetime: String? = nil, client: any MachineRequesting
+    ) async -> Bool {
+        guard let payload = request.savePayload(values, lifetime: lifetime) else { return false }
         return await send(request, .save, .secretSave, payload, client: client)
     }
 
@@ -142,7 +175,9 @@ struct ChatSecretDock: View {
                     request: request, canAnswer: canAnswer,
                     sending: answers.sending?.id == request.requestId ? answers.sending?.answer : nil,
                     locked: answers.sending != nil, error: answers.errors[request.requestId], connected: connected,
-                    save: { values in await answers.save(request, values: values, client: client) },
+                    save: { values, lifetime in
+                        await answers.save(request, values: values, lifetime: lifetime, client: client)
+                    },
                     decline: { Task { await answers.decline(request, client: client) } })
             }
         }
@@ -157,14 +192,17 @@ private struct ChatSecretCard: View {
     let locked: Bool
     let error: String?
     let connected: Bool
-    let save: ([String: String]) async -> Bool
+    let save: ([String: String], String?) async -> Bool
     let decline: () -> Void
     // The typed values live here alone, and only until they are sent.
     @State private var values: [String: String] = [:]
+    // Nil until the person picks one, which leaves the card's own default.
+    @State private var picked: String?
     @State private var revealed: Set<String> = []
     @Environment(\.openURL) private var openURL
 
     private var disabled: Bool { locked || !connected || !canAnswer }
+    private var lifetime: String? { picked ?? request.offeredLifetimes.first }
     private var ready: Bool { request.savePayload(values) != nil }
 
     var body: some View {
@@ -194,6 +232,9 @@ private struct ChatSecretCard: View {
             }
             if canAnswer {
                 inputs
+                if !request.offeredLifetimes.isEmpty {
+                    lifetimePicker
+                }
             } else {
                 Text("Answer this in Ruimte on the machine, or update Ruimte to answer here.")
                     .font(.caption).foregroundStyle(MobileStyle.muted)
@@ -262,6 +303,22 @@ private struct ChatSecretCard: View {
         }
     }
 
+    private var lifetimePicker: some View {
+        Picker(
+            String(localized: "Keep for"),
+            selection: Binding(get: { lifetime ?? "" }, set: { picked = $0 })
+        ) {
+            ForEach(request.offeredLifetimes, id: \.self) { offered in
+                Text(SecretRequest.lifetimeLabel(offered)).tag(offered)
+            }
+        }
+        .pickerStyle(.menu)
+        .font(.footnote)
+        .tint(MobileStyle.text)
+        .disabled(locked || !connected)
+        .accessibilityIdentifier("chat.secret.lifetime")
+    }
+
     private var saveButton: some View {
         Button(sending == .save ? String(localized: "Saving…") : String(localized: "Save securely"), action: send)
             .buttonStyle(.mobileCapsuleSmallProminent)
@@ -287,7 +344,7 @@ private struct ChatSecretCard: View {
         values = [:]
         revealed = []
         Task {
-            if await !save(sent) { values = sent }
+            if await !save(sent, lifetime) { values = sent }
         }
     }
 }

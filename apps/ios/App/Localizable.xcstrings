@@ -31281,6 +31281,86 @@
         }
       }
     },
+    "Kept out of chat, in a private file this agent's commands can read" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buiten de chat, in een privébestand dat de commando's van deze agent kunnen lezen"
+          }
+        }
+      }
+    },
+    "Kept out of chat, in private files this agent's commands can read" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buiten de chat, in privébestanden die de commando's van deze agent kunnen lezen"
+          }
+        }
+      }
+    },
+    "Keep for" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bewaren"
+          }
+        }
+      }
+    },
+    "Keep for 1 day" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 dag bewaren"
+          }
+        }
+      }
+    },
+    "Keep for 3 days" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3 dagen bewaren"
+          }
+        }
+      }
+    },
+    "Keep for 1 week" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 week bewaren"
+          }
+        }
+      }
+    },
+    "Keep for 1 month" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 maand bewaren"
+          }
+        }
+      }
+    },
+    "Keep forever" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voor altijd bewaren"
+          }
+        }
+      }
+    },
     "Saved on this machine. Only its launch gets it, never the agent." : {
       "localizations" : {
         "nl" : {

@@ -14,6 +14,16 @@
         "privacyLaunch": "Saved on this machine as {{variable}}. Only {{launch}} gets it, never the agent",
         "privacyFile": "Kept out of chat, in a private file this agent's commands can read for 24 hours",
         "privacyFiles": "Kept out of chat, in private files this agent's commands can read for 24 hours",
+        "privacyFileKept": "Kept out of chat, in a private file this agent's commands can read",
+        "privacyFilesKept": "Kept out of chat, in private files this agent's commands can read",
+        "lifetime": {
+            "label": "Keep for",
+            "day": "Keep for 1 day",
+            "threeDays": "Keep for 3 days",
+            "week": "Keep for 1 week",
+            "month": "Keep for 1 month",
+            "forever": "Keep forever"
+        },
         "replaces": "Replaces the current value of {{variable}}.",
         "field": "Paste the secret",
         "open": "Open {{host}}",

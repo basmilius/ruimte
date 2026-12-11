@@ -1,7 +1,15 @@
 import type { PromptViewProps } from '@adecore/agents-react/prompts';
 import { ApprovalActions, PromptPrimary, PromptCard } from '@adecore/agents-react/prompts';
-import { Button, Icon, IconButton, Input, ScrollArea, Spinner } from '@adecore/ui';
-import { secretPageUrl, type MergeProposal, type ProjectProposal, type SecretRequest, type TunnelProposal } from '@ruimte/contracts';
+import { Button, Icon, IconButton, Input, ScrollArea, Select, Spinner } from '@adecore/ui';
+import {
+    secretLifetimesOf,
+    secretPageUrl,
+    type MergeProposal,
+    type ProjectProposal,
+    type SecretLifetime,
+    type SecretRequest,
+    type TunnelProposal
+} from '@ruimte/contracts';
 import type { TFunction } from 'i18next';
 import { ExternalLink, Eye, EyeOff, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
@@ -15,6 +23,7 @@ import {
     PROPOSAL_CONFIRM,
     SECRET_ANSWER_FIELD,
     SECRET_DECLINE,
+    SECRET_LIFETIME_ANSWER,
     tunnelProposalHeading,
     type RuimtePrompt
 } from '@/prompts/ruimte-prompts';
@@ -102,6 +111,9 @@ function SecretCard({ request, props }: { request: SecretRequest; props: PromptV
     const { t } = useTranslation('prompts');
     const { onAction, disabled, sending, error, top } = props;
     const [values, setValues] = useState<Readonly<Record<string, string>>>({});
+    const lifetimes = secretLifetimesOf(request);
+    // The card's first lifetime is its default, a day; a machine from before lifetimes offers none and keeps a day.
+    const [lifetime, setLifetime] = useState<SecretLifetime | null>(lifetimes[0] ?? null);
     const locked = sending || disabled;
     const fields = secretFieldsOf(request, t('secret.field'));
     const several = request.fields !== undefined;
@@ -119,7 +131,7 @@ function SecretCard({ request, props }: { request: SecretRequest; props: PromptV
         const sent = values;
 
         setValues({});
-        onAction({ kind: 'answer', answers: { ...sent } });
+        onAction({ kind: 'answer', answers: { ...sent, ...(lifetime === null ? {} : { [SECRET_LIFETIME_ANSWER]: lifetime }) } });
     };
 
     const fieldOf = (field: SecretFieldView, index: number): ReactNode => (
@@ -150,10 +162,23 @@ function SecretCard({ request, props }: { request: SecretRequest; props: PromptV
             error={error}
             actions={
                 <>
-                    <p className="flex min-w-0 grow basis-52 items-center gap-1.5 text-xs text-text-muted">
-                        <Icon icon={ShieldCheck} size={14} className="shrink-0" />
-                        {request.delivery === 'file' ? t(several ? 'secret.privacyFiles' : 'secret.privacyFile') : t('secret.privacyLaunch', words)}
+                    <p className="flex min-w-0 grow basis-52 items-start gap-1.5 text-xs text-text-muted">
+                        {/* One line high, so the icon stays with the first line when the sentence wraps. */}
+                        <span className="flex h-5 shrink-0 items-center">
+                            <Icon icon={ShieldCheck} size={14} />
+                        </span>
+                        {privacyLine(request, several, lifetime !== null, t)}
                     </p>
+                    {lifetime !== null && (
+                        <Select
+                            size="sm"
+                            label={t('secret.lifetime.label')}
+                            value={lifetime}
+                            onValueChange={setLifetime}
+                            disabled={locked}
+                            items={lifetimes.map((offered) => ({ value: offered, label: t(`secret.lifetime.${offered}`) }))}
+                        />
+                    )}
                     <Button size="xs" disabled={locked} onClick={() => onAction({ kind: 'choose', choiceId: SECRET_DECLINE })}>
                         {t('secret.decline')}
                     </Button>
@@ -178,6 +203,19 @@ function SecretCard({ request, props }: { request: SecretRequest; props: PromptV
             {request.replaces && <p className="text-xs text-text-muted">{t('secret.replaces', words)}</p>}
         </PromptCard>
     );
+}
+
+/* What happens to the value: bound to a launch, or in files whose time the picker beside it says, or a day on a machine without the picker. */
+function privacyLine(request: SecretRequest, several: boolean, picked: boolean, t: TFunction<'prompts'>): string {
+    if (request.delivery !== 'file') {
+        return t('secret.privacyLaunch', { launch: request.launchName ?? '', variable: request.variable ?? '' });
+    }
+
+    if (picked) {
+        return t(several ? 'secret.privacyFilesKept' : 'secret.privacyFileKept');
+    }
+
+    return t(several ? 'secret.privacyFiles' : 'secret.privacyFile');
 }
 
 interface SecretFieldView {

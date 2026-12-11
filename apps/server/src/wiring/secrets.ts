@@ -3,6 +3,7 @@ import { SecretFiles } from '../secrets/secret-files.ts';
 import { SecretService } from '../secrets/secret-service.ts';
 import type { AgentStores, AgentsBundle } from './agents.ts';
 import type { LaunchesBundle } from './launches.ts';
+import type { DaemonSeams } from './seams.ts';
 
 /* The cards in which an agent asks a person for a secret, and the files a value for its own commands goes to. */
 export interface SecretsBundle {
@@ -14,14 +15,15 @@ interface SecretsInput {
     stores: AgentStores;
     agents: AgentsBundle;
     launches: LaunchesBundle;
+    seams: Pick<DaemonSeams, 'clock'>;
 }
 
 /* A card for a launch hands its value to the launch's own store; every other card writes files. */
-export function wireSecrets({ home, stores, agents, launches }: SecretsInput): SecretsBundle {
+export function wireSecrets({ home, stores, agents, launches, seams }: SecretsInput): SecretsBundle {
     const { chats } = agents;
     const service = new SecretService({
         store: launches.secretStore,
-        files: new SecretFiles(home),
+        files: new SecretFiles(home, () => seams.clock.now()),
         launches: launches.store,
         chats: {
             hold: (nodeId, key) => void chats.holdForPerson(nodeId, key),
