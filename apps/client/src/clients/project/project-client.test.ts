@@ -1089,6 +1089,32 @@ describe('a change saved whole', () => {
         dispose();
     });
 
+    test('an edit taken back before its save went out writes nothing', async () => {
+        const { client, transport, state, dispose } = setup({ open: null });
+        // The list names the project as its file does, so only the views can differ.
+        transport.projects = [{ ...transport.projects[0]!, name: document(3).name }];
+        transport.views = [canvasView('main', [noteNode('n1')])];
+        void client.openProject('p1');
+        await tick();
+        // A drag that leaves its canvas puts the node back where the file has it.
+        focusedCanvas().getState().select(['n1']);
+        focusedCanvas().getState().moveSelected(300, 0, true);
+        focusedCanvas().getState().moveSelected(-300, 0, true);
+        focusedCanvas().getState().settleMove();
+        expect(state.dirty).toBe(true);
+
+        await client.flush();
+        expect(transport.of('project.save')).toHaveLength(0);
+        expect(state).toMatchObject({ rev: 3, dirty: false });
+        expect(client.wholeSaveBlock()).toBeNull();
+
+        // The next real edit still goes out.
+        drag('n1');
+        await client.flush();
+        expect(baseRevs(transport)).toEqual([3]);
+        dispose();
+    });
+
     test('waits for nothing else: an edit still on its way blocks it', async () => {
         const { client, dispose } = await opened();
         focusedCanvas().getState().addNode('note', { x: 500, y: 0 });

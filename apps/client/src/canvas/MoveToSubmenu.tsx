@@ -22,6 +22,7 @@ export function MoveToSubmenu({ clickedId }: { clickedId?: string }) {
     if (pick.ids.length === 0 || sourceViewId === null) {
         return null;
     }
+
     const targets = moveTargetsOf(views, sourceViewId);
 
     return (

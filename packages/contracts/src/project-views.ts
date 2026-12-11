@@ -45,6 +45,7 @@ import {
     ProjectDesignViewSchema,
     standaloneOf
 } from './project.ts';
+import { designFolderOf } from './ruimte-folder.ts';
 
 /*
  * Shared view-list rules used by the client and canvas verbs. Viewport state stays client-side;
@@ -390,14 +391,54 @@ export interface EdgeKindCounts {
     other: number;
 }
 
+/* An edge without a role is the context line every version has drawn. */
+export function edgeKindOf(edge: ProjectEdge): keyof EdgeKindCounts {
+    return edge.role === undefined ? 'context' : (edgeRole(edge) ?? 'other');
+}
+
 export function edgeKindCounts(edges: readonly ProjectEdge[]): EdgeKindCounts {
     const counts: EdgeKindCounts = { context: 0, target: 0, origin: 0, other: 0 };
+
     for (const edge of edges) {
-        // An edge without a role is the context line every version has drawn.
-        const role = edge.role === undefined ? 'context' : (edgeRole(edge) ?? 'other');
-        counts[role] += 1;
+        counts[edgeKindOf(edge)] += 1;
     }
+
     return counts;
+}
+
+/*
+ * What a move changes besides where things stand, as facts: the question a person reads and the check
+ * before the save are both worded from these, so the two never differ.
+ */
+export interface ItemsMoveEffects {
+    cutLines: EdgeKindCounts;
+    /* The file the items go into, when that is not the one they were in. */
+    sharing: 'shared' | 'private' | null;
+    /* The folders of designs that change sides with them. */
+    designFolders: { design: string; from: string; to: string }[];
+}
+
+/* `shared` says whether each canvas of the move is in the shared file; a canvas the move made is private. */
+export function itemsMoveEffects(move: ItemsMove, shared: { source: boolean; target: boolean }): ItemsMoveEffects {
+    const crosses = shared.source !== shared.target;
+    const moved = new Set(move.nodeIds);
+    const landed = move.views.find((view) => view.id === move.targetViewId);
+    const designs = crosses && landed !== undefined && isCanvasView(landed) ? landed.nodes.filter((node) => moved.has(node.id)).filter(isDesignNode) : [];
+
+    return {
+        cutLines: edgeKindCounts(move.droppedEdges),
+        sharing: crosses ? (shared.target ? 'shared' : 'private') : null,
+        designFolders: designs.flatMap((design) => {
+            if (design.path === undefined) {
+                return [];
+            }
+
+            const from = designFolderOf({ path: design.path }, shared.source);
+            const to = designFolderOf({ path: design.path }, shared.target);
+
+            return from === to ? [] : [{ design: design.title, from, to }];
+        })
+    };
 }
 
 /* Things on a canvas a move places: a node by its frame, a text by its point (and its width when it has one), a line by both its ends. */
@@ -409,22 +450,27 @@ export function contentRect(content: PlacedContent): NodeRect | null {
     let top = Infinity;
     let right = -Infinity;
     let bottom = -Infinity;
+
     const take = (x: number, y: number, w: number, h: number): void => {
         left = Math.min(left, x);
         top = Math.min(top, y);
         right = Math.max(right, x + w);
         bottom = Math.max(bottom, y + h);
     };
+
     for (const node of content.nodes) {
         const rect = node.kind === 'group' ? groupRect(node) : node;
         take(rect.x, rect.y, rect.w, rect.h);
     }
+
     for (const text of content.texts) {
         take(text.x, text.y, text.maxWidth ?? 0, 0);
     }
+
     for (const line of content.lines ?? []) {
         take(Math.min(line.x, line.endX), Math.min(line.y, line.endY), Math.abs(line.endX - line.x), Math.abs(line.endY - line.y));
     }
+
     return left === Infinity ? null : { x: left, y: top, w: right - left, h: bottom - top };
 }
 
@@ -436,9 +482,11 @@ export function contentRect(content: PlacedContent): NodeRect | null {
 export function offsetBesideContent(target: PlacedContent, moving: PlacedContent): { x: number; y: number } {
     const there = contentRect(target);
     const here = contentRect(moving);
+
     if (there === null || here === null) {
         return { x: 0, y: 0 };
     }
+
     // `|| 0`, so a step that rounds to nothing is no -0 in what a test or a diff compares.
     return {
         x: Math.ceil((there.x + there.w + PLACEMENT_GAP - here.x) / CANVAS_GRID) * CANVAS_GRID || 0,
@@ -466,21 +514,27 @@ export function withItemsOnView(
     offset?: { x: number; y: number }
 ): ItemsMove | null {
     const source = views.find((view) => view.id === sourceViewId);
+
     if (!source || !isCanvasView(source) || source.hidden === true || ids.length === 0) {
         return null;
     }
+
     let list: readonly ProjectView[] = views;
     let targetViewId: string;
+
     if ('newCanvas' in target) {
         if (idsInViews(views).has(target.newCanvas.id)) {
             return null;
         }
+
         targetViewId = target.newCanvas.id;
         list = withView(views, emptyCanvasView(target.newCanvas.id, target.newCanvas.name), sourceViewId);
     } else {
         targetViewId = target.viewId;
     }
+
     const destination = list.find((view) => view.id === targetViewId);
+
     if (!destination || !isCanvasView(destination) || destination.hidden === true || targetViewId === sourceViewId) {
         return null;
     }
@@ -491,9 +545,11 @@ export function withItemsOnView(
     const designOf = new Map(source.nodes.filter(isDesignNode).flatMap((design) => designNodeChats(design).map((chat) => [chat.id, design.id] as const)));
     const end = (id: string): string => designOf.get(id) ?? id;
     const named = ids.map(end);
+
     if (named.some((id) => !present.has(id))) {
         return null;
     }
+
     const moving = withHeldIds(source, named);
     // A group that goes along holds only what goes along, so only that is weighed for its members.
     const items = canvasGroupItems(source).filter((item) => moving.has(item.id));
@@ -503,6 +559,7 @@ export function withItemsOnView(
         texts: source.texts.filter((text) => moving.has(text.id)),
         lines: lines.filter((line) => moving.has(line.id))
     };
+
     const shift = offset ?? offsetBesideContent(destination, goes);
     const edgesAlong = source.edges.filter((edge) => moving.has(end(edge.from)) && moving.has(end(edge.to)));
     const droppedEdges = source.edges.filter((edge) => moving.has(end(edge.from)) !== moving.has(end(edge.to)));
@@ -510,19 +567,23 @@ export function withItemsOnView(
 
     const movedNodes = goes.nodes.map((node) => {
         const placed = { ...node, x: node.x + shift.x, y: node.y + shift.y };
+
         return node.kind === 'group' ? withMemberIds(placed, groupMemberIds(node, items)) : placed;
     });
+
     const stayingNodes = source.nodes
         .filter((node) => !moving.has(node.id))
         .map((node) => {
             if (node.kind !== 'group' || !spellsOutMembers(node) || !(node.memberIds ?? []).some((id) => moving.has(id))) {
                 return node;
             }
+
             return withMemberIds(
                 node,
                 (node.memberIds ?? []).filter((id) => !moving.has(id))
             );
         });
+
     const movedTexts = goes.texts.map((text) => ({ ...text, x: text.x + shift.x, y: text.y + shift.y }));
     const movedLines = goes.lines.map((line) => ({ ...line, x: line.x + shift.x, y: line.y + shift.y, endX: line.endX + shift.x, endY: line.endY + shift.y }));
 
@@ -533,6 +594,7 @@ export function withItemsOnView(
         edges: source.edges.filter((edge) => !leaving.has(edge.id)),
         ...(source.lines ? { lines: lines.filter((line) => !moving.has(line.id)) } : {})
     };
+
     const landed: ProjectCanvasView = {
         ...destination,
         nodes: [...destination.nodes, ...movedNodes],
@@ -540,6 +602,7 @@ export function withItemsOnView(
         edges: [...destination.edges, ...edgesAlong],
         ...(destination.lines || movedLines.length > 0 ? { lines: [...(destination.lines ?? []), ...movedLines] } : {})
     };
+
     return {
         views: list.map((view) => (view.id === sourceViewId ? left : view.id === targetViewId ? landed : view)),
         sourceViewId,

@@ -29,7 +29,7 @@ import { GapHandles } from '@/canvas/GapHandles';
 import { registerGestureCancellation } from '@/canvas/gesture-cancel';
 import { GroupHover } from '@/canvas/GroupHover';
 import { Minimap } from '@/canvas/Minimap';
-import { carrySelection } from '@/canvas/move-drop';
+import { carrySelection, selectionCanLeave } from '@/canvas/move-drop';
 import { NodeFrame } from '@/canvas/NodeFrame';
 import { useZoomVariable } from '@/canvas/on-screen';
 import { notePointer } from '@/canvas/pointer';
@@ -59,8 +59,7 @@ import { gridTakesPath } from '@/surface/view-drag';
 type Gesture =
     | { kind: 'pan'; last: Point }
     | ({ kind: 'box' } & BoxSelection)
-    /* `future` is the redo history as the first move found it, which that move emptied and a drag that leaves the canvas puts back. */
-    | { kind: 'move'; start: Point; applied: Point; moved: boolean; future: CanvasState['future'] }
+    | { kind: 'move'; start: Point; applied: Point; moved: boolean }
     | { kind: 'gap'; gap: EditableGap; start: Point; moved: boolean }
     | { kind: 'text-resize'; textId: string; start: Point; x: number; width: number; side: 'left' | 'right'; moved: boolean }
     | { kind: 'link'; from: string; fromSide?: NodeSide }
@@ -454,25 +453,83 @@ export function Canvas() {
     };
 
     const startMove = (point: Point, e: ReactPointerEvent): void => {
-        startGesture({ kind: 'move', start: point, applied: { x: 0, y: 0 }, moved: false, future: [] }, e);
+        startGesture({ kind: 'move', start: point, applied: { x: 0, y: 0 }, moved: false }, e);
     };
 
     /*
      * The pointer left the canvas with a move under way, so from here the drag is about another canvas
      * and `surface/node-drag.ts` owns it. The selection goes back where the drag started and the step the
-     * move made is dropped, as if the move never began; a release back over this canvas is a move again.
+     * move made is dropped, as if the move never began; back over this canvas the move goes on.
      */
     const carryOff = (g: Extract<Gesture, { kind: 'move' }>, e: ReactPointerEvent): void => {
         const s = canvasStore.getState();
-        const before = s.past.at(-1);
+        const grabbed = toWorld(s.camera, g.start);
+        const { pointerId } = e;
+
         gestureRef.current = null;
         setGestureAttribute(null);
         releaseCapture(captureRef);
         s.setGesturing(false);
-        if (before !== undefined) {
-            canvasStore.setState({ nodes: before.nodes, texts: before.texts, lines: before.lines ?? {}, past: s.past.slice(0, -1), future: g.future });
+        s.takeBackMove();
+        carrySelection(canvasStore, grabbed, { pointerId, clientX: e.clientX, clientY: e.clientY }, (pointer) => resumeMove(grabbed, pointerId, pointer));
+    };
+
+    /* One step of a move: the selection goes to where the pointer has it now. The total offset is snapped, not each delta, so positions stay on the grid throughout the drag. */
+    const stepMove = (g: Extract<Gesture, { kind: 'move' }>, point: Point, target: EventTarget, pointerId: number): void => {
+        const s = canvasStore.getState();
+
+        const wanted = {
+            x: snapToGrid((point.x - g.start.x) / s.camera.zoom),
+            y: snapToGrid((point.y - g.start.y) / s.camera.zoom)
+        };
+
+        const dx = wanted.x - g.applied.x;
+        const dy = wanted.y - g.applied.y;
+
+        if (dx === 0 && dy === 0) {
+            return;
         }
-        carrySelection(canvasStore, toWorld(s.camera, g.start), { pointerId: e.pointerId, clientX: e.clientX, clientY: e.clientY });
+
+        const first = !g.moved;
+
+        if (first) {
+            g.moved = true;
+            setGestureAttribute('move');
+            s.setGesturing(true);
+            capturePointer(target, pointerId);
+        }
+
+        g.applied = wanted;
+        s.moveSelected(dx, dy, first);
+    };
+
+    /*
+     * The pointer is back with the selection it carried off, still down. The move starts over from the
+     * point it was grabbed at and takes its first step at once, so the selection stands under the pointer
+     * also when a release is the next thing this canvas hears. The pointer is captured before that step:
+     * a release this canvas never heard would leave a move that follows a pointer nobody holds down.
+     */
+    const resumeMove = (grabbed: Point, pointerId: number, pointer: { clientX: number; clientY: number }): boolean => {
+        const root = rootRef.current;
+
+        if (root === null || gestureRef.current !== null) {
+            return false;
+        }
+
+        const { camera } = canvasStore.getState();
+
+        const resumed: Extract<Gesture, { kind: 'move' }> = {
+            kind: 'move',
+            start: { x: grabbed.x * camera.zoom + camera.x, y: grabbed.y * camera.zoom + camera.y },
+            applied: { x: 0, y: 0 },
+            moved: false
+        };
+
+        gestureRef.current = resumed;
+        capturePointer(root, pointerId);
+        stepMove(resumed, screenPoint(pointer), root, pointerId);
+
+        return true;
     };
 
     const onPointerDownCapture = (e: ReactPointerEvent): void => {
@@ -724,29 +781,11 @@ export function Canvas() {
                     break;
                 }
                 // The pointer is captured once the move began, so the canvas still hears it past its own edge, which the viewport measures.
-                if (g.moved && (point.x < 0 || point.y < 0 || point.x > s.viewport.w || point.y > s.viewport.h)) {
+                if (g.moved && (point.x < 0 || point.y < 0 || point.x > s.viewport.w || point.y > s.viewport.h) && selectionCanLeave(s.viewId)) {
                     carryOff(g, e);
                     break;
                 }
-                /* Snap the total offset, not each delta: positions stay on the grid throughout the drag. */
-                const wanted = {
-                    x: snapToGrid((point.x - g.start.x) / s.camera.zoom),
-                    y: snapToGrid((point.y - g.start.y) / s.camera.zoom)
-                };
-                const dx = wanted.x - g.applied.x;
-                const dy = wanted.y - g.applied.y;
-                if (dx !== 0 || dy !== 0) {
-                    const first = !g.moved;
-                    if (first) {
-                        g.moved = true;
-                        g.future = s.future;
-                        setGestureAttribute('move');
-                        s.setGesturing(true);
-                        capturePointer(e.target, e.pointerId);
-                    }
-                    g.applied = wanted;
-                    s.moveSelected(dx, dy, first);
-                }
+                stepMove(g, point, e.target, e.pointerId);
                 break;
             }
             case 'box':

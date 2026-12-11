@@ -718,6 +718,17 @@ export class ProjectClient {
         }
         const content = this.contentOfScreen();
         const shared = [...this.documents.getState().shared];
+
+        // An edit taken back before its save went out, as a drag that left its canvas is, leaves nothing to write.
+        if (this.base !== null && rev === this.baseRev && this.isFile(content, shared, this.base)) {
+            this.sink.setDirty(false);
+            this.sink.setError(null);
+            dropProjectDraft(this.storage, this.endpointId(), current.projectId);
+            this.locallyDrafted = false;
+
+            return Promise.resolve('saved');
+        }
+
         this.sink.setDirty(false);
         this.saving = this.transport
             .request('project.save', { projectId: current.projectId, baseRev: rev, content, shared })
@@ -904,6 +915,18 @@ export class ProjectClient {
     private screenIsBase(base: ProjectContent): boolean {
         const screen = this.contentOfScreen();
         return same(screen.views, base.views) && same(screen.flags ?? {}, base.flags ?? {}) && same([...this.documents.getState().shared], this.baseShared);
+    }
+
+    /* Whether a save of `content` would write the file as it already is, its name, color and icon included. */
+    private isFile(content: ProjectContent, shared: readonly string[], base: ProjectContent): boolean {
+        return (
+            content.name === base.name &&
+            content.color === base.color &&
+            content.icon === base.icon &&
+            same(content.views, base.views) &&
+            same(content.flags ?? {}, base.flags ?? {}) &&
+            same(shared, this.baseShared)
+        );
     }
 
     /* The other writer's change, taken in after a rev-conflict: held already, or read off the file when its event is still coming. */

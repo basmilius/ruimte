@@ -64,6 +64,29 @@ function canvas() {
     return defaultCanvases.of('main').getState();
 }
 
+/* The project file as a move between canvases sees it: every save lands unless the test says what the machine answers. */
+function fakeSaving(answer: (change: WholeChange) => WholeSaveOutcome = () => ({ status: 'saved' })) {
+    const saving = {
+        flushes: 0,
+        saves: 0,
+        block: null as WholeSaveBlock | null,
+        flush: async () => {
+            saving.flushes += 1;
+        },
+        wholeSaveBlock: () => saving.block,
+        saveWhole: async (change: WholeChange): Promise<WholeSaveOutcome> => {
+            saving.saves += 1;
+            const outcome = answer(change);
+            // The client takes a change back itself whenever it did not land.
+            if (outcome.status === 'conflict' || outcome.status === 'refused' || outcome.status === 'offline') {
+                change.undo();
+            }
+            return outcome;
+        }
+    };
+    return saving;
+}
+
 const document: ProjectDocument = {
     version: 3,
     rev: 1,
@@ -769,15 +792,24 @@ describe('client actions', () => {
             const nodes = structuredClone(canvas().nodes);
             const edges = structuredClone(canvas().edges);
             const views = structuredClone(useDocument.getState().views);
-            const asked = await clientActions.execute('node.moveToView', { viewId: 'main', nodeId, targetViewId: 'release' }, VOICE_ACTION_CALL);
+            const saving = fakeSaving();
+            const registry = createClientActionRegistry(useDocument, { saving });
+            const asked = await registry.execute('node.moveToView', { viewId: 'main', nodeId, targetViewId: 'release' }, VOICE_ACTION_CALL);
             expect(canvas().nodes).toEqual(nodes);
             expect(canvas().edges).toEqual(edges);
             expect(useDocument.getState().views).toEqual(views);
-            const moved = await confirmed(clientActions, asked);
+            const moved = await confirmed(registry, asked);
             expect(moved).toMatchObject({ status: 'completed', output: { node: 'Shell', target: 'Release' } });
             expect(canvas().nodes[nodeId]).toBeUndefined();
             const release = useDocument.getState().views.find((view) => view.id === 'release');
             expect(release?.kind === 'canvas' && release.nodes.some((node) => node.id === nodeId)).toBe(true);
+            // Saved whole, and one step of the canvas's history like any move between canvases.
+            expect(saving.saves).toBe(1);
+            expect(await registry.execute('history.undo', { viewId: 'main' }, PERSON_ACTION_CALL)).toMatchObject({ output: { changed: true } });
+            expect(canvas().nodes[nodeId]).toBeDefined();
+            expect(canvas().edges).toEqual(edges);
+            // The way back is a save of its own.
+            expect(saving.saves).toBe(2);
             const notes = Object.values(canvas().nodes).find((node) => node.title === 'Notes')!.id;
             expect(await clientActions.execute('node.moveToView', { viewId: 'main', nodeId: notes, targetViewId: 'main' }, VOICE_ACTION_CALL)).toMatchObject({
                 error: { code: 'same-view' }
@@ -788,6 +820,43 @@ describe('client actions', () => {
                     error: { code: 'node-not-movable' }
                 }
             );
+        });
+    });
+
+    describe('a node Voice moves to another canvas is weighed as the menu weighs it', () => {
+        const shell = (): string => canvas().addNode('terminal', { x: 0, y: 0 }, { title: 'Shell' })!;
+
+        test('into the shared file only after Voice heard that', async () => {
+            const nodeId = shell();
+            const registry = createClientActionRegistry(useDocument, { saving: fakeSaving() });
+            await registry.execute('view.share', { viewId: 'release', shared: true }, PERSON_ACTION_CALL);
+
+            const asked = await registry.execute('node.moveToView', { viewId: 'main', nodeId, targetViewId: 'release' }, VOICE_ACTION_CALL);
+
+            expect(asked).toMatchObject({
+                status: 'needs_confirmation',
+                confirmation: { consequences: ['The moved items go into the shared project file, which your team commits.'] }
+            });
+            expect(canvas().nodes[nodeId]).toBeDefined();
+            expect(await confirmed(registry, asked)).toMatchObject({ status: 'completed', output: { target: 'Release' } });
+            expect(canvas().nodes[nodeId]).toBeUndefined();
+        });
+
+        test('a line drawn while the other edits were on their way is not cut unasked', async () => {
+            const nodeId = shell();
+            const saving = fakeSaving();
+            // Another writer's line reaches this canvas while the move waits for the file.
+            saving.flush = async () => {
+                canvas().addEdge(canvas().addNode('note', { x: 800, y: 0 })!, nodeId);
+            };
+            const registry = createClientActionRegistry(useDocument, { saving });
+
+            expect(await registry.execute('node.moveToView', { viewId: 'main', nodeId, targetViewId: 'release' }, VOICE_ACTION_CALL)).toMatchObject({
+                error: { code: 'consequences-changed' }
+            });
+            expect(canvas().nodes[nodeId]).toBeDefined();
+            expect(canvas().edges).toHaveLength(1);
+            expect(saving.saves).toBe(0);
         });
     });
 
@@ -1192,29 +1261,6 @@ describe('client actions', () => {
 });
 
 describe('moving a selection to another canvas', () => {
-    /* The project file as the move sees it: every save lands unless the test says what the machine answers. */
-    function fakeSaving(answer: (change: WholeChange) => WholeSaveOutcome = () => ({ status: 'saved' })) {
-        const saving = {
-            flushes: 0,
-            saves: 0,
-            block: null as WholeSaveBlock | null,
-            flush: async () => {
-                saving.flushes += 1;
-            },
-            wholeSaveBlock: () => saving.block,
-            saveWhole: async (change: WholeChange): Promise<WholeSaveOutcome> => {
-                saving.saves += 1;
-                const outcome = answer(change);
-                // The client takes a change back itself whenever it did not land.
-                if (outcome.status === 'conflict' || outcome.status === 'refused' || outcome.status === 'offline') {
-                    change.undo();
-                }
-                return outcome;
-            }
-        };
-        return saving;
-    }
-
     function move(registry: ActionRegistry<void>, ids: string[], target: { targetViewId?: string; newViewName?: string }, call = PERSON_ACTION_CALL) {
         return registry.execute(
             'canvas.moveToView',

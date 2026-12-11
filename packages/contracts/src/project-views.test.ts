@@ -3,7 +3,9 @@ import { duplicateIdIn } from './project-migrate.ts';
 import {
     contentRect,
     edgeKindCounts,
+    edgeKindOf,
     idsInViews,
+    itemsMoveEffects,
     offsetBesideContent,
     sessionNodesOfView,
     withDuplicatedView,
@@ -561,6 +563,42 @@ describe('moving items to another canvas', () => {
 
         expect(reread).toEqual(result.views);
         expect(duplicateIdIn(reread)).toBeNull();
+    });
+
+    test('a move within one file changes only the lines it cuts', () => {
+        const source: ProjectCanvasView = {
+            ...canvas('a', [node('n1'), node('n2')]),
+            edges: [
+                { id: 'context', from: 'n1', to: 'n2' },
+                { id: 'target', from: 'n2', to: 'n1', role: 'target' }
+            ]
+        };
+        const move = withItemsOnView([source, canvas('b')], 'a', ['n1'], { viewId: 'b' })!;
+
+        for (const side of [true, false]) {
+            expect(itemsMoveEffects(move, { source: side, target: side })).toEqual({
+                cutLines: { context: 1, target: 1, origin: 0, other: 0 },
+                sharing: null,
+                designFolders: []
+            });
+        }
+        expect(move.droppedEdges.map(edgeKindOf)).toEqual(['context', 'target']);
+    });
+
+    test('a move between the files names the file it goes into and the design folders that change sides', () => {
+        const design = (id: string, path: string): Node => ({ ...node(id, 'design'), title: id, path }) as Node;
+        const source = canvas('a', [design('named', 'pricing'), design('placed', 'docs/site'), design('stays', 'other'), node('n1')]);
+        const move = withItemsOnView([source, canvas('b')], 'a', ['named', 'placed', 'n1'], { viewId: 'b' })!;
+
+        expect(itemsMoveEffects(move, { source: false, target: true })).toMatchObject({
+            sharing: 'shared',
+            // A design that named a folder of the project keeps it on either side.
+            designFolders: [{ design: 'named', from: '.ruimte/private/designs/pricing', to: '.ruimte/designs/pricing' }]
+        });
+        expect(itemsMoveEffects(move, { source: true, target: false })).toMatchObject({
+            sharing: 'private',
+            designFolders: [{ design: 'named', from: '.ruimte/designs/pricing', to: '.ruimte/private/designs/pricing' }]
+        });
     });
 
     test('hundreds of nodes in nested groups with many edges move in one pass', () => {

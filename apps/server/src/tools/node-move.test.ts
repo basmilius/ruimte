@@ -82,8 +82,54 @@ describe('node move', () => {
         const { status, lines } = await fx.invoke('node_move', { nodes: 'note-1', to: 'board' }, 'chat');
 
         expect(status).toBe(422);
-        expect(lines[0]).toStartWith('refused\tcrosses-sharing\tmain is shared and board is private');
+        expect(lines).toEqual([
+            'refused\tcrosses-sharing\tmain and board are not in the same project file; only a person moves items between the shared and the private file'
+        ]);
         expect(ids(await fx.canvasOnDisk('board'))).toEqual([]);
+
+        // A caller that may move none of it hears only that, and nothing about the two canvases.
+        const unlinked = await fx.invoke('node_move', { nodes: 'note-1', to: 'board' });
+        expect(unlinked.lines[0]).toStartWith('refused\tnot-linked\t');
+    });
+
+    test('a drawn line is moved under the same rule: by a chat view, never by a terminal with no line to it', async () => {
+        const next = content();
+        (next.views[0] as ProjectCanvasView).lines = [
+            { id: 'drawn-1', x: 0, y: 900, endX: 200, endY: 900, stroke: 'ink', strokeWidth: 2, strokeStyle: 'solid' }
+        ];
+        await fx.replaceContent(next);
+
+        const refused = await fx.invoke('node_move', { nodes: 'drawn-1', to: 'board' });
+
+        expect(refused.status).toBe(422);
+        expect(refused.lines[0]).toStartWith('refused\tnot-linked\tdrawn-1 is a text or a drawn line');
+        expect((await fx.invoke('node_move', { nodes: 'drawn-1', to: 'board' }, 'chat')).status).toBe(200);
+        expect(((await fx.canvasOnDisk('board')).lines ?? []).map((line) => line.id)).toEqual(['drawn-1']);
+    });
+
+    test('a group the caller may move does not take a text along that it may not', async () => {
+        const next = content();
+        const main = next.views[0] as ProjectCanvasView;
+        main.nodes.push(box('frame', 1000, 1000, { kind: 'group', w: 1200, h: 800, memberIds: ['text-1'] }));
+        main.edges.push({ id: 'edge-1', from: 'term-1', to: 'frame' });
+        await fx.replaceContent(next);
+
+        const { status, lines } = await fx.invoke('node_move', { nodes: 'frame', to: 'board', drop_lines: true });
+
+        expect(status).toBe(422);
+        expect(lines[0]).toStartWith('refused\tnot-linked\ttext-1, which a group you named holds, is a text or a drawn line');
+        expect(ids(await fx.canvasOnDisk('main'))).toContain('frame');
+    });
+
+    test('a text is moved under the same rule as a node: by a chat view, never by a terminal with no line to it', async () => {
+        const refused = await fx.invoke('node_move', { nodes: 'text-1', to: 'board' });
+
+        expect(refused.status).toBe(422);
+        expect(refused.lines[0]).toStartWith('refused\tnot-linked\ttext-1 is a text or a drawn line that no line or # joins you to');
+        expect((await fx.canvasOnDisk('main')).texts.map((text) => text.id)).toEqual(['text-1']);
+
+        expect((await fx.invoke('node_move', { nodes: 'text-1', to: 'board' }, 'chat')).lines).toEqual(['moved\tmain\tboard\tBoard\t1', 'item\ttext-1']);
+        expect((await fx.canvasOnDisk('board')).texts.map((text) => text.id)).toEqual(['text-1']);
     });
 
     test('dry_run says what would move and writes nothing', async () => {

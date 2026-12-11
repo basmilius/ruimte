@@ -391,7 +391,10 @@ export const CANVAS_ACTIONS = {
                 // Exactly one of the two: a canvas the project has, or the name of one made for the move.
                 targetViewId: viewId.nullable(),
                 newViewName: givenName.nullable(),
-                at: worldPoint.nullish().describe('Where the top left corner of what moves lands on the target; without it, to the right of what is there'),
+                // Only a person points at a place, with a drop; an agent's move goes beside what the target has.
+                at: forActors(PERSON, worldPoint).describe(
+                    'Where the top left corner of what moves lands on the target; without it, to the right of what is there'
+                ),
                 // A person confirms the lines that go; an agent, which cannot, says so up front.
                 dropLines: agentField(z.boolean()).describe('Removes the lines between what moves and what stays; without it a move that cuts one is refused')
             })

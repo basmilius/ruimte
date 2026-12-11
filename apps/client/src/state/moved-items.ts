@@ -1,7 +1,11 @@
 import {
     isCanvasView,
+    itemsMoveEffects,
     lineEndOf,
+    withItemsOnView,
     type ItemsMove,
+    type ItemsMoveEffects,
+    type ItemsMoveTarget,
     type ProjectCanvasLine,
     type ProjectCanvasView,
     type ProjectEdge,
@@ -55,8 +59,40 @@ export function isCrossMoveRefusal(details: unknown): boolean {
     return typeof details === 'object' && details !== null && (details as { crossMove?: unknown }).crossMove === true;
 }
 
+/*
+ * A move as the project stands, with what it changes besides where things are. The dialog that asks
+ * and the action that saves both weigh a move here, so a person never confirms another list than the
+ * one the save is held to.
+ */
+export interface WeighedItemsMove {
+    move: ItemsMove;
+    effects: ItemsMoveEffects;
+    /* Whether each canvas is in the shared file; a canvas the move makes is private, as every new view is. */
+    shared: { source: boolean; target: boolean };
+}
+
+export function weighItemsMove(
+    views: readonly ProjectView[],
+    sharedViews: readonly string[],
+    sourceViewId: string,
+    ids: readonly string[],
+    target: ItemsMoveTarget,
+    offset?: { x: number; y: number }
+): WeighedItemsMove | null {
+    const move = withItemsOnView(views, sourceViewId, ids, target, offset);
+
+    if (move === null) {
+        return null;
+    }
+
+    const shared = { source: sharedViews.includes(sourceViewId), target: !move.created && sharedViews.includes(move.targetViewId) };
+
+    return { move, effects: itemsMoveEffects(move, shared), shared };
+}
+
 function canvasIn(views: readonly ProjectView[], id: string): ProjectCanvasView | null {
     const view = views.find((candidate) => candidate.id === id);
+
     return view && isCanvasView(view) ? view : null;
 }
 
@@ -69,15 +105,20 @@ export function movedItemsOf(before: readonly ProjectView[], move: ItemsMove): M
     const source = canvasIn(before, move.sourceViewId);
     const left = canvasIn(move.views, move.sourceViewId);
     const target = canvasIn(move.views, move.targetViewId);
+
     if (source === null || left === null || target === null) {
         return null;
     }
+
     const pick = <T extends { id: string }>(items: readonly T[], ids: readonly string[]): T[] => {
         const byId = byIdOf(items);
+
         return ids.flatMap((id) => byId.get(id) ?? []);
     };
+
     const kept = byIdOf(left.nodes);
     const { views: _views, ...rest } = move;
+
     return {
         ...rest,
         sourceOrder: {
@@ -90,20 +131,23 @@ export function movedItemsOf(before: readonly ProjectView[], move: ItemsMove): M
         after: { nodes: pick(target.nodes, move.nodeIds), texts: pick(target.texts, move.textIds), lines: pick(target.lines ?? [], move.lineIds) },
         groups: source.nodes.flatMap((node) => {
             const now = kept.get(node.id);
+
             return node.kind === 'group' && now !== undefined && now !== node ? [{ before: node, after: now }] : [];
         })
     };
 }
 
 function sameIds(left: readonly string[] | undefined, right: readonly string[] | undefined): boolean {
-    const a = new Set(left ?? []);
-    const b = new Set(right ?? []);
-    return a.size === b.size && [...a].every((id) => b.has(id));
+    const first = new Set(left ?? []);
+    const second = new Set(right ?? []);
+
+    return first.size === second.size && [...first].every((id) => second.has(id));
 }
 
 /* The fields of a group that say what it holds, as `from` has them; a field `from` lacks goes. */
 function withMembersOf(node: ProjectNode, from: ProjectNode): ProjectNode {
     const { memberIds: _memberIds, membersListed: _membersListed, ...rest } = node;
+
     return {
         ...rest,
         ...(from.memberIds === undefined ? {} : { memberIds: [...from.memberIds] }),
@@ -116,20 +160,27 @@ function withReturned<T extends { id: string }>(current: readonly T[], back: rea
     const result = [...current];
     const returning = byIdOf(back);
     let after = -1;
+
     for (const id of order) {
         const item = returning.get(id);
+
         if (item !== undefined) {
             result.splice(after + 1, 0, item);
             after += 1;
             returning.delete(id);
+
             continue;
         }
+
         const at = result.findIndex((candidate) => candidate.id === id);
+
         if (at !== -1) {
             after = at;
         }
     }
+
     result.push(...returning.values());
+
     return result;
 }
 
@@ -146,50 +197,68 @@ export type MovedItemsBack = { views: ProjectView[]; empty: boolean } | { stale:
 export function withMovedItemsBack(views: readonly ProjectView[], moved: MovedItems): MovedItemsBack {
     const source = canvasIn(views, moved.sourceViewId);
     const target = canvasIn(views, moved.targetViewId);
+
     if (source === null) {
         return { stale: 'The canvas the items came from is gone.' };
     }
+
     if (target === null) {
         return { stale: 'The canvas the items went to is gone.' };
     }
+
     const movedIds = new Set([...moved.nodeIds, ...moved.textIds, ...moved.lineIds]);
     const there = { nodes: byIdOf(target.nodes), texts: byIdOf(target.texts), lines: byIdOf(target.lines ?? []) };
     const sourceIds = new Set([...source.nodes, ...source.texts, ...(source.lines ?? [])].map((item) => item.id));
+
     if ([...movedIds].some((id) => sourceIds.has(id))) {
         return { stale: 'Some of the moved items are back on their canvas already.' };
     }
 
     const nodes: ProjectNode[] = [];
+
     for (const after of moved.after.nodes) {
         const now = there.nodes.get(after.id);
+
         if (now === undefined || now.x !== after.x || now.y !== after.y) {
             return { stale: 'A moved item was moved or deleted on its new canvas.' };
         }
+
         if (now.kind === 'group' && !sameIds(now.memberIds, after.memberIds)) {
             return { stale: 'A moved group took in or let go of something.' };
         }
+
+        // `before` and `after` hold the same ids, both read off the move.
         const was = moved.before.nodes.find((node) => node.id === after.id)!;
         const placed = { ...now, x: was.x, y: was.y };
         nodes.push(now.kind === 'group' ? withMembersOf(placed, was) : placed);
     }
+
     const texts: ProjectText[] = [];
+
     for (const after of moved.after.texts) {
         const now = there.texts.get(after.id);
+
         if (now === undefined || now.x !== after.x || now.y !== after.y) {
             return { stale: 'A moved text was moved or deleted on its new canvas.' };
         }
+
         const was = moved.before.texts.find((text) => text.id === after.id)!;
         texts.push({ ...now, x: was.x, y: was.y });
     }
+
     const lines: ProjectCanvasLine[] = [];
+
     for (const after of moved.after.lines) {
         const now = there.lines.get(after.id);
+
         if (now === undefined || now.x !== after.x || now.y !== after.y || now.endX !== after.endX || now.endY !== after.endY) {
             return { stale: 'A moved line was moved or deleted on its new canvas.' };
         }
+
         const was = moved.before.lines.find((line) => line.id === after.id)!;
         lines.push({ ...now, x: was.x, y: was.y, endX: was.endX, endY: was.endY });
     }
+
     // A group on the target that took in something that moved there would lose it.
     if (target.nodes.some((node) => node.kind === 'group' && !movedIds.has(node.id) && (node.memberIds ?? []).some((id) => movedIds.has(id)))) {
         return { stale: 'A group on the new canvas took in a moved item.' };
@@ -197,34 +266,43 @@ export function withMovedItemsBack(views: readonly ProjectView[], moved: MovedIt
 
     const targetEnd = (id: string): string => lineEndOf(target.nodes, id);
     const edgesBack: ProjectEdge[] = [];
+
     for (const edge of target.edges) {
         const from = movedIds.has(targetEnd(edge.from));
         const to = movedIds.has(targetEnd(edge.to));
+
         if (from !== to) {
             return { stale: 'A line was drawn between a moved item and something on its new canvas.' };
         }
+
         if (from) {
             edgesBack.push(edge);
         }
     }
+
     // An end of a cut line is what stayed on the source or what comes back; a later chat of a design goes by its design.
     const endStands = (id: string): boolean => sourceIds.has(lineEndOf(source.nodes, id)) || movedIds.has(lineEndOf(moved.before.nodes, id));
     const takenEdgeIds = new Set([...source.edges, ...target.edges].map((edge) => edge.id));
     const cut = moved.droppedEdges.filter((edge) => !takenEdgeIds.has(edge.id));
+
     if (cut.some((edge) => !endStands(edge.from) || !endStands(edge.to))) {
         return { stale: 'Something a cut line ran to is gone.' };
     }
 
     const groupsBack = new Map<string, ProjectNode>();
+
     for (const { before, after } of moved.groups) {
         const now = source.nodes.find((node) => node.id === before.id);
+
         // A group deleted since leaves its items loose; one that took in or let go of something is no longer the move's.
         if (now === undefined) {
             continue;
         }
+
         if (!sameIds(now.memberIds, after.memberIds)) {
             return { stale: 'A group the items left took in or let go of something.' };
         }
+
         groupsBack.set(now.id, withMembersOf(now, before));
     }
 
@@ -232,6 +310,7 @@ export function withMovedItemsBack(views: readonly ProjectView[], moved: MovedIt
     const leftTexts = target.texts.filter((text) => !movedIds.has(text.id));
     const leftLines = (target.lines ?? []).filter((line) => !movedIds.has(line.id));
     const goingEdges = new Set(edgesBack.map((edge) => edge.id));
+
     const landed: ProjectCanvasView = {
         ...target,
         nodes: leftNodes,
@@ -239,6 +318,7 @@ export function withMovedItemsBack(views: readonly ProjectView[], moved: MovedIt
         edges: target.edges.filter((edge) => !goingEdges.has(edge.id)),
         ...(target.lines ? { lines: leftLines } : {})
     };
+
     const home: ProjectCanvasView = {
         ...source,
         nodes: withReturned(
@@ -250,6 +330,7 @@ export function withMovedItemsBack(views: readonly ProjectView[], moved: MovedIt
         edges: withReturned(source.edges, [...edgesBack, ...cut], moved.sourceOrder.edges),
         ...(source.lines || lines.length > 0 ? { lines: withReturned(source.lines ?? [], lines, moved.sourceOrder.lines) } : {})
     };
+
     return {
         views: views.map((view) => (view.id === source.id ? home : view.id === target.id ? landed : view)),
         empty: leftNodes.length === 0 && leftTexts.length === 0 && leftLines.length === 0
@@ -265,12 +346,15 @@ export function canvasPatchBetween(before: ProjectCanvasView, after: ProjectCanv
     const changed = <T extends { id: string }>(was: readonly T[], now: readonly T[]): { put: T[]; removed: string[] } => {
         const old = byIdOf(was);
         const kept = new Set(now.map((item) => item.id));
+
         return { put: now.filter((item) => old.get(item.id) !== item), removed: was.filter((item) => !kept.has(item.id)).map((item) => item.id) };
     };
+
     const nodes = changed(before.nodes, after.nodes);
     const texts = changed(before.texts, after.texts);
     const lines = changed(before.lines ?? [], after.lines ?? []);
     const edges = changed(before.edges, after.edges);
+
     return {
         nodes: nodes.put,
         texts: texts.put,

@@ -1,5 +1,5 @@
 import type { CanvasState } from '@/state/canvas';
-import { hiddenIn, patchSnapshot, snapshotOf, type CanvasGet, type CanvasNode, type CanvasSet } from '@/state/canvas-model';
+import { hiddenIn, patchSnapshot, snapshotOf, type CanvasGet, type CanvasNode, type CanvasSet, type Snapshot } from '@/state/canvas-model';
 import { finishLoad } from '@/state/editors';
 import type { CanvasPatch } from './canvas-model';
 
@@ -22,6 +22,24 @@ function inOrder<T>(held: Record<string, T>, order: readonly string[] | undefine
         return held;
     }
     return { ...Object.fromEntries(order.flatMap((id) => (held[id] === undefined ? [] : [[id, held[id]]]))), ...held };
+}
+
+type History = Pick<CanvasState, 'past' | 'future' | 'gapMove' | 'moveUnderWay'>;
+
+/* The history with another writer's additions and deletions taken into every step of it, the moves under way included. */
+function patchedHistory(s: History, arrived: CanvasPatch, groups: CanvasPatch['nodes']): History {
+    const patched = (snapshot: Snapshot): Snapshot => patchSnapshot(snapshot, arrived, groups);
+    const past = s.past.map(patched);
+    const move = s.moveUnderWay;
+    const own = move === null ? -1 : s.past.indexOf(move.step);
+
+    return {
+        past,
+        future: s.future.map(patched),
+        gapMove: s.gapMove === null ? null : { ...s.gapMove, snapshot: patched(s.gapMove.snapshot) },
+        // The move's step stays the object `past` holds, which is how taking the move back knows that step is still its own.
+        moveUnderWay: move === null ? null : { ...move, step: own === -1 ? patched(move.step) : past[own]!, future: move.future.map(patched) }
+    };
 }
 
 export function createCanvasContentSlice(set: CanvasSet, get: CanvasGet): Pick<CanvasState, 'loadView' | 'applyExternal' | 'exportContent' | 'undo' | 'redo'> {
@@ -51,6 +69,7 @@ export function createCanvasContentSlice(set: CanvasSet, get: CanvasGet): Pick<C
                 resizeHomes: null,
                 navigationId: null,
                 gapMove: null,
+                moveUnderWay: null,
                 panning: false,
                 gesturing: false,
                 past: [],
@@ -100,13 +119,7 @@ export function createCanvasContentSlice(set: CanvasSet, get: CanvasGet): Pick<C
                     edges,
                     layouts: patch.layouts ?? s.layouts,
                     hidden,
-                    ...(reshapes
-                        ? {
-                              past: s.past.map((snapshot) => patchSnapshot(snapshot, arrived, patch.nodes)),
-                              future: s.future.map((snapshot) => patchSnapshot(snapshot, arrived, patch.nodes)),
-                              ...(s.gapMove === null ? {} : { gapMove: { ...s.gapMove, snapshot: patchSnapshot(s.gapMove.snapshot, arrived, patch.nodes) } })
-                          }
-                        : {}),
+                    ...(reshapes ? patchedHistory(s, arrived, patch.nodes) : {}),
                     ...(gone.size === 0
                         ? {}
                         : {

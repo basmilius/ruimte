@@ -62,8 +62,11 @@ interface Told {
     ended: number;
 }
 
-/* A drag off the canvas `main`, over whatever `under` names, with every word it says written down. */
-function drag(): { session: ReturnType<typeof nodeDragSession>; told: Told; over(element: HTMLElement | null): void } {
+/*
+ * A drag off the canvas `main`, over whatever `under` names, with every word it says written down.
+ * `resumes` is whether that canvas can take its move back, which one that left the screen cannot.
+ */
+function drag(resumes = false): { session: ReturnType<typeof nodeDragSession>; told: Told; over(element: HTMLElement | null): void } {
     const told: Told = { opened: [], dropped: [], back: [], chips: [], lit: [], ended: 0 };
     let under: HTMLElement | null = null;
     const host: NodeDragHost = {
@@ -73,6 +76,7 @@ function drag(): { session: ReturnType<typeof nodeDragSession>; told: Told; over
         takes: (viewId) => viewId === 'other',
         open: (spot) => told.opened.push(spot),
         drop: (spot, pointer) => told.dropped.push([spot, pointer]),
+        resume: () => resumes,
         back: (spot, pointer) => told.back.push([spot, pointer])
     };
     const surface: NodeDragSurface = {
@@ -138,7 +142,19 @@ describe('a selection dragged off its canvas', () => {
         expect(told.ended).toBe(1);
     });
 
-    test('goes back to its own canvas as a move there, and lights nothing for it', () => {
+    test('hands the move back to its own canvas once the pointer is over it again, and ends there', () => {
+        const { session, told, over } = drag(true);
+        over(GRID);
+        const chips = told.chips.length;
+        over(SOURCE_CELL);
+        expect(told.ended).toBe(1);
+        expect(told.chips).toHaveLength(chips);
+        // The release is the canvas's own from here.
+        session.release(AT);
+        expect(told).toMatchObject({ dropped: [], back: [], ended: 1 });
+    });
+
+    test('a canvas that cannot take its move back gets the release as one move there, and lights nothing for it', () => {
         const { session, told, over } = drag();
         over(SOURCE_CELL);
         expect(told.chips.at(-1)).toBe(false);

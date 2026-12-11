@@ -4,7 +4,7 @@ import { GRID } from '@/canvas-model/math';
 import { defaultCanvases } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 import { provideViewHomes } from '@/state/view-homes';
-import { carriedFrame, landingPoint, takesSelection } from './move-drop';
+import { carriedFrame, landingPoint, selectionCanLeave, takesSelection } from './move-drop';
 
 function node(id: string, x: number, y: number, extra: Partial<ProjectNode> = {}): ProjectNode {
     return { id, kind: 'note', title: id, x, y, w: 200, h: 100, body: '', ...extra } as ProjectNode;
@@ -45,6 +45,23 @@ describe('what takes a selection dragged off a canvas', () => {
     test('a canvas that stands in another window does not', () => {
         provideViewHomes({ elsewhere: (viewId) => viewId === 'other', reach: () => undefined });
         expect(takesSelection('main', 'other')).toBe(false);
+    });
+});
+
+describe('whether a selection dragged off a canvas has anywhere to go', () => {
+    test('it does while another canvas could take it', () => {
+        expect(selectionCanLeave('main')).toBe(true);
+    });
+
+    test('it does not from the only canvas a person could drop on, or from no canvas at all', () => {
+        load([MAIN, canvas('hidden', [], { hidden: true }), DRAWING]);
+        expect(selectionCanLeave('main')).toBe(false);
+        expect(selectionCanLeave(null)).toBe(false);
+    });
+
+    test('it does not while every other canvas stands in another window', () => {
+        provideViewHomes({ elsewhere: (viewId) => viewId === 'other', reach: () => undefined });
+        expect(selectionCanLeave('main')).toBe(false);
     });
 });
 

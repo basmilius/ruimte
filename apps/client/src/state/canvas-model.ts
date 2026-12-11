@@ -142,6 +142,22 @@ export interface GapMove {
     fixed: string[];
 }
 
+/*
+ * A move of the selection from its first step until it settles or is taken back, so that taking it
+ * back undoes that move alone. Held in the store: another writer's change goes into it as into the
+ * rest of the history (`applyExternal`).
+ */
+export interface MoveUnderWay {
+    /* The step the move put in `past`, the same object while that step is still its own. */
+    step: Snapshot;
+    /* The redo history the first step emptied. */
+    future: Snapshot[];
+    /* What the move places: the selection as the first step found it, and what its groups carry. */
+    ids: string[];
+    /* The member lists the first step wrote out, by group, for the groups that read theirs off their frame. */
+    wrote: Record<string, readonly string[]>;
+}
+
 export function center(rect: Rect): Point {
     return { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 };
 }

@@ -25,9 +25,11 @@ export interface MoveTarget {
  */
 export function moveIdsOf(canvas: Pick<CanvasState, 'selection' | 'nodes' | 'texts' | 'lines'>, clickedId?: string): string[] {
     const movable = (id: string): boolean => canvas.nodes[id] !== undefined || canvas.texts[id] !== undefined || canvas.lines[id] !== undefined;
+
     if (clickedId !== undefined && !canvas.selection.includes(clickedId)) {
         return movable(clickedId) ? [clickedId] : [];
     }
+
     return canvas.selection.filter(movable);
 }
 

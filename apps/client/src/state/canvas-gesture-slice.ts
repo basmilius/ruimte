@@ -14,9 +14,59 @@ import {
     withMembersWritten,
     withoutMembersOutside,
     type CanvasGet,
-    type CanvasSet
+    type CanvasSet,
+    type MoveUnderWay,
+    type Snapshot
 } from '@/state/canvas-model';
 import { gapFrames } from '@/state/element-frames';
+
+/* A group as it stands now, holding what `was` held and saying so the way `was` did. */
+function withMembersAs(now: CanvasNode, was: CanvasNode): CanvasNode {
+    const { memberIds: _memberIds, membersListed: _membersListed, ...rest } = now;
+
+    return {
+        ...rest,
+        ...(was.memberIds === undefined ? {} : { memberIds: was.memberIds }),
+        ...(was.membersListed === undefined ? {} : { membersListed: was.membersListed })
+    };
+}
+
+/*
+ * `content` with what the move carried back where it began, and the member lists its first step wrote out as
+ * they were. Only where the move put things: another writer's change taken in meanwhile is nothing this move made.
+ */
+function withMoveTakenBack<Content extends Pick<Snapshot, 'nodes' | 'texts' | 'lines'>>(content: Content, move: MoveUnderWay, ids: Iterable<string>): Content {
+    const before = move.step;
+    const nodes = { ...content.nodes };
+    const texts = { ...content.texts };
+    const lines = { ...content.lines };
+
+    for (const id of ids) {
+        const node = before.nodes[id];
+        const text = before.texts[id];
+        const line = before.lines?.[id];
+
+        if (nodes[id] !== undefined && node !== undefined) {
+            nodes[id] = { ...nodes[id], x: node.x, y: node.y };
+        } else if (texts[id] !== undefined && text !== undefined) {
+            texts[id] = { ...texts[id], x: text.x, y: text.y };
+        } else if (lines[id] !== undefined && line !== undefined) {
+            lines[id] = { ...lines[id], x: line.x, y: line.y, endX: line.endX, endY: line.endY };
+        }
+    }
+
+    // A list another writer has set since is theirs, and stays.
+    for (const [id, members] of Object.entries(move.wrote)) {
+        const now = nodes[id];
+        const was = before.nodes[id];
+
+        if (now !== undefined && was !== undefined && now.memberIds === members) {
+            nodes[id] = withMembersAs(now, was);
+        }
+    }
+
+    return { ...content, nodes, texts, ...(content.lines === undefined ? {} : { lines }) };
+}
 
 function movedSelection(
     state: Pick<CanvasState, 'nodes' | 'texts' | 'lines' | 'selection'>,
@@ -83,6 +133,7 @@ export function createCanvasGestureSlice(
     CanvasState,
     | 'moveSelected'
     | 'settleMove'
+    | 'takeBackMove'
     | 'resizeNode'
     | 'resizeNodes'
     | 'setResizing'
@@ -111,7 +162,21 @@ export function createCanvasGestureSlice(
                 (at) => ({ x: at.x + dx, y: at.y + dy }),
                 (line) => snapLine({ ...line, x: line.x + dx, y: line.y + dy, endX: line.endX + dx, endY: line.endY + dy })
             );
-            set({ ...moved, ...(first ? remember(s) : {}) });
+            if (!first) {
+                set(moved);
+
+                return;
+            }
+
+            const remembered = remember(s);
+            // The groups written out just now are the ones that are no longer the node the canvas held.
+            const wrote = Object.fromEntries(
+                Object.values(start.nodes).flatMap((node) => (node === s.nodes[node.id] || node.memberIds === undefined ? [] : [[node.id, node.memberIds]]))
+            );
+
+            const ids = [...start.selection, ...carriedByGroups(start.nodes, start.texts, start.selection, start.lines)];
+
+            set({ ...moved, ...remembered, moveUnderWay: { step: remembered.past.at(-1)!, future: s.future, ids, wrote } });
         },
         settleMove() {
             const s = get();
@@ -122,8 +187,34 @@ export function createCanvasGestureSlice(
                 nodes: droppedIntoGroups(
                     moved,
                     s.selection.filter((id) => !carried.has(id))
-                )
+                ),
+                moveUnderWay: null
             });
+        },
+        takeBackMove() {
+            const s = get();
+            const move = s.moveUnderWay;
+
+            if (move === null) {
+                return;
+            }
+
+            // A group carries what it holds now, which may be more than when the move began.
+            const ids = new Set([...move.ids, ...carriedByGroups(s.nodes, s.texts, move.ids, s.lines)]);
+            const placed = withMoveTakenBack({ nodes: s.nodes, texts: s.texts, lines: s.lines }, move, ids);
+            const at = s.past.lastIndexOf(move.step);
+
+            if (at === -1) {
+                set({ ...placed, moveUnderWay: null });
+
+                return;
+            }
+
+            // A step another edit made since was taken while the move stood, so it is put back without the move too.
+            const since = s.past.slice(at + 1).map((step) => withMoveTakenBack(step, move, ids));
+
+            // Only a move that is still the last step gives back the redo history it emptied: a later edit emptied it again.
+            set({ ...placed, moveUnderWay: null, past: [...s.past.slice(0, at), ...since], ...(since.length === 0 ? { future: move.future } : {}) });
         },
         resizeNode(id, rect) {
             const { nodes, locks } = get();

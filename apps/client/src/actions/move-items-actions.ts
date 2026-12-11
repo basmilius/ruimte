@@ -1,10 +1,10 @@
 import { ActionRefusal, type ActionHandlers, type ActionInput, type ActionOutput } from '@ruimte/actions';
 import {
     contentRect,
-    edgeKindCounts,
     isCanvasView,
     withItemsOnView,
     type EdgeKindCounts,
+    type ItemsMoveEffects,
     type ItemsMoveTarget,
     type ProjectCanvasView,
     type ProjectDocument,
@@ -16,7 +16,7 @@ import type { WholeChange, WholeSaveBlock, WholeSaveOutcome } from '@/clients/pr
 import { liveCanvas } from '@/state/canvas';
 import { nextId } from '@/state/canvas-model';
 import type { DocumentState } from '@/state/document';
-import { CROSS_MOVE_REFUSED, type CrossMove, type MovedItems } from '@/state/moved-items';
+import { CROSS_MOVE_REFUSED, weighItemsMove, type CrossMove, type MovedItems } from '@/state/moved-items';
 
 /* The project client as a move of items needs it: every edit on the file first, then this change alone, whole or not at all. */
 export interface WholeSaving {
@@ -28,7 +28,7 @@ export interface WholeSaving {
 type MoveInput = ActionInput<'canvas.moveToView'>;
 
 /* A move weighed on the views as they stand: where from, where to, what goes and what a person is told first. */
-interface WeighedMove {
+export interface WeighedMove {
     source: ProjectCanvasView;
     targetName: string;
     target: ItemsMoveTarget;
@@ -62,87 +62,106 @@ function edgeConsequences(counts: EdgeKindCounts): string[] {
     ];
 }
 
+/* The effects of a move in the words of an action, the ones a dialog words in the person's language (`canvas/move-to.ts`). */
+function consequencesOf({ cutLines, sharing, designFolders }: ItemsMoveEffects): string[] {
+    return [
+        ...edgeConsequences(cutLines),
+        ...(sharing === 'private' ? ['The moved items leave the shared project file, so your teammates no longer see them.'] : []),
+        ...(sharing === 'shared' ? ['The moved items go into the shared project file, which your team commits.'] : []),
+        ...designFolders.map(({ design, from, to }) => `The folder of the design “${design}” moves from ${from} to ${to}.`)
+    ];
+}
+
 function canvasIn(views: readonly ProjectView[], viewId: string): ProjectCanvasView | null {
     const view = views.find((candidate) => candidate.id === viewId);
+
     return view && isCanvasView(view) ? view : null;
 }
 
-/*
- * The move as the project stands now, or the refusal that says why it cannot be made. A new canvas is
- * private, as every new view is; a node that runs on another machine never goes into the shared file.
- */
+/* The move as the project stands now, or the refusal that says why it cannot be made. A node that runs on another machine never goes into the shared file. */
 function weighMove(document: StoreApi<DocumentState>, input: MoveInput, newId: string): WeighedMove {
     const state = document.getState();
     const views = state.exportViews();
     const source = canvasIn(views, input.viewId);
+
     if (source === null) {
         throw unknownCanvas(input.viewId);
     }
+
     if (source.hidden === true) {
         throw new ActionRefusal('hidden-view', `“${source.name}” is hidden; nothing moves off it.`);
     }
+
     let target: ItemsMoveTarget;
     let targetName: string;
+
     if (input.targetViewId !== null) {
         const there = canvasIn(views, input.targetViewId);
+
         if (there === null) {
             throw unknownCanvas(input.targetViewId);
         }
+
         if (there.hidden === true) {
             throw new ActionRefusal('hidden-view', `“${there.name}” is hidden; nothing moves onto it.`);
         }
+
         if (there.id === source.id) {
             throw new ActionRefusal('same-view', `These items are already on “${source.name}”.`);
         }
+
         target = { viewId: there.id };
         targetName = there.name;
     } else {
         targetName = (input.newViewName ?? '').trim();
         target = { newCanvas: { id: newId, name: targetName } };
     }
-    const move = withItemsOnView(views, source.id, input.ids, target);
-    if (move === null) {
+
+    const weighed = weighItemsMove(views, state.shared, source.id, input.ids, target);
+
+    if (weighed === null) {
         throw new ActionRefusal('unknown-item', `Some of these items are no longer on “${source.name}”.`);
     }
+
+    const { move, effects, shared } = weighed;
+    // The move named this canvas itself, so it is among the views it made.
     const landed = canvasIn(move.views, move.targetViewId)!;
     const moved = new Set(move.nodeIds);
     const movedNodes = landed.nodes.filter((node) => moved.has(node.id));
-    const sharedSource = state.shared.includes(source.id);
-    const sharedTarget = 'viewId' in target && state.shared.includes(target.viewId);
     const remote = movedNodes.find((node) => node.machine !== undefined);
-    if (sharedTarget && remote !== undefined) {
+
+    if (shared.target && remote !== undefined) {
         throw new ActionRefusal(
             'remote-node-shared',
             `“${remote.title}” runs on another machine, so it cannot go onto the shared canvas “${targetName}”; that machine's binding stays out of the shared file.`
         );
     }
-    const droppedEdges = edgeKindCounts(move.droppedEdges);
+
     // Every moved item stands on the target shifted by the move's own offset, so its frame there says where it stood.
     const going = new Set([...move.textIds, ...move.lineIds]);
+
     const frame = contentRect({
         nodes: movedNodes,
         texts: landed.texts.filter((text) => going.has(text.id)),
         lines: (landed.lines ?? []).filter((line) => going.has(line.id))
     });
+
     const at = input.at ?? null;
     const count = move.nodeIds.length + move.textIds.length + move.lineIds.length;
     const only = count === 1 && move.nodeIds.length === 1 ? movedNodes[0] : undefined;
     const what = only !== undefined ? `“${only.title}”` : plural(count, 'item', 'items');
     const where = 'newCanvas' in target ? `a new canvas “${targetName}”` : `“${targetName}”`;
+
     return {
         source,
         targetName,
         target,
         movedIds: [...move.nodeIds, ...move.textIds, ...move.lineIds],
-        droppedEdges,
+        droppedEdges: effects.cutLines,
         title: `Move ${what} to ${where}?`,
-        consequences: [
-            ...edgeConsequences(droppedEdges),
-            ...(sharedSource && !sharedTarget ? ['The moved items leave the shared project file, so your teammates no longer see them.'] : []),
-            ...(!sharedSource && sharedTarget ? ['The moved items go into the shared project file, which your team commits.'] : [])
-        ],
+        consequences: consequencesOf(effects),
         offset: at === null || frame === null ? undefined : { x: at.x - frame.x + move.offset.x, y: at.y - frame.y + move.offset.y },
-        shared: { source: sharedSource, target: sharedTarget }
+        shared
     };
 }
 
@@ -150,13 +169,17 @@ function weighMove(document: StoreApi<DocumentState>, input: MoveInput, newId: s
 function holdsMove(document: ProjectDocument, from: string, to: string, moved: MovedItems): boolean {
     const there = canvasIn(document.views, to);
     const here = canvasIn(document.views, from);
+
     if (there === null) {
         return false;
     }
+
     const ids = (view: ProjectCanvasView | null): Set<string> =>
         new Set(view === null ? [] : [...view.nodes, ...view.texts, ...(view.lines ?? [])].map((item) => item.id));
+
     const onTarget = ids(there);
     const onSource = ids(here);
+
     return [...moved.nodeIds, ...moved.textIds, ...moved.lineIds].every((id) => onTarget.has(id) && !onSource.has(id));
 }
 
@@ -196,9 +219,23 @@ async function readyForWhole(saving: WholeSaving): Promise<void> {
     } catch (error) {
         throw new ActionRefusal('project-unsaved', error instanceof Error ? error.message : 'The project could not be saved.');
     }
+
     const block = saving.wholeSaveBlock();
+
     if (block !== null) {
         throw blockRefusal(block);
+    }
+}
+
+/* Saves a move that stands on screen, whole. One that does not land goes back off the screen and is refused. */
+async function saveMove(document: StoreApi<DocumentState>, saving: WholeSaving, moved: MovedItems, doing: string): Promise<void> {
+    const outcome = await saving.saveWhole({
+        landed: (file) => holdsMove(file, moved.sourceViewId, moved.targetViewId, moved),
+        undo: () => document.getState().restoreMovedItems(moved).restored
+    });
+
+    if (outcome.status !== 'saved') {
+        throw outcomeRefusal(outcome, doing);
     }
 }
 
@@ -206,8 +243,15 @@ function sameList(left: readonly string[], right: readonly string[]): boolean {
     return left.length === right.length && left.every((entry, i) => entry === right[i]);
 }
 
-/* The moves between canvases as the undo and redo keys reach them, and the way back the toast of a move takes. */
+/* The moves between canvases as the undo and redo keys reach them, and what every action that makes one runs. */
 export interface CrossMoveSteps {
+    /* Waits for every edit to reach the file, and refuses while a move cannot be saved alone. */
+    ready(): Promise<void>;
+    /*
+     * Saves a move just made on screen, whole, and gives both its canvases the step for it. Answers the
+     * id of the move; a move whose save did not land is taken back off the screen and refused.
+     */
+    land(moved: MovedItems, about: Pick<CrossMove, 'targetName' | 'shared'>): Promise<string>;
     /* Takes back the move this canvas has on top of its history. False when its next step is no move, which is then the canvas's own. */
     undoOn(viewId: string): Promise<boolean>;
     /* Makes again the move this canvas has next in its future. False when its next step is no move. */
@@ -237,22 +281,27 @@ export function crossMoveSteps(document: StoreApi<DocumentState>, saving: WholeS
         if (running.has(move.id)) {
             return;
         }
+
         running.add(move.id);
+
         try {
             await way(move);
         } catch (error) {
             if (isLost(error)) {
                 document.getState().forgetCrossMove(move.id);
             }
+
             throw error instanceof ActionRefusal ? new ActionRefusal(error.code, error.message, CROSS_MOVE_REFUSED) : error;
         } finally {
             running.delete(move.id);
         }
     };
+
     const back = async (move: CrossMove): Promise<void> => {
         await undoMove(document, saving, move.moved, move);
         document.getState().noteCrossMoveUndone(move.id);
     };
+
     const again = async (move: CrossMove): Promise<void> => {
         const moved = await redoMove(document, saving, move);
         document.getState().noteCrossMove({ moved, targetName: move.targetName, shared: move.shared }, move.id);
@@ -262,44 +311,64 @@ export function crossMoveSteps(document: StoreApi<DocumentState>, saving: WholeS
     const nextOn = (viewId: string, side: 'past' | 'future'): CrossMove | null => {
         for (let canvas = liveCanvas(viewId); canvas !== null && canvas.gapMove === null; canvas = liveCanvas(viewId)) {
             const step = side === 'past' ? canvas.past.at(-1) : canvas.future[0];
+
             if (step === undefined) {
                 // Nothing left of its own to undo: the newest move made while it stood in no cell is next.
                 return side === 'past' ? (document.getState().crossMoves.findLast((move) => !move.undone && move.unheld.includes(viewId)) ?? null) : null;
             }
+
             if (step.crossMove === undefined) {
                 return null;
             }
+
             const move = known(step.crossMove);
+
             if (move !== undefined && move.undone === (side === 'future')) {
                 return move;
             }
+
             document.getState().forgetCrossMove(step.crossMove);
         }
+
         return null;
     };
 
     return {
+        ready: () => readyForWhole(saving),
+        async land(moved, about) {
+            await saveMove(document, saving, moved, 'the move');
+
+            return document.getState().noteCrossMove({ moved, ...about });
+        },
         async undoOn(viewId) {
             const move = nextOn(viewId, 'past');
+
             if (move === null) {
                 return false;
             }
+
             await run(move, back);
+
             return true;
         },
         async redoOn(viewId) {
             const move = nextOn(viewId, 'future');
+
             if (move === null) {
                 return false;
             }
+
             await run(move, again);
+
             return true;
         },
         async takeBack(id) {
             const move = known(id);
+
             if (move === undefined || move.undone) {
                 throw new ActionRefusal('stale-undo', 'This move was taken back already, or can no longer be.');
             }
+
             await run(move, back);
         }
     };
@@ -312,36 +381,17 @@ export function crossMoveSteps(document: StoreApi<DocumentState>, saving: WholeS
  * The undo is aimed: it puts back only what the move touched, while that is still as the move left it.
  * It is the same step the undo key takes on either canvas, so a move is never taken back twice.
  */
-export function moveItemsActions(document: StoreApi<DocumentState>, saving: WholeSaving, steps: CrossMoveSteps): ActionHandlers<void> {
-    /* What a person was asked about each move, so a confirm made on a project that moved on is asked again. */
-    const asked = new Map<string, string[]>();
+export function moveItemsActions(move: ItemsMover): ActionHandlers<void> {
     return {
         'canvas.moveToView': async (input, { confirmed }) => {
-            const key = JSON.stringify(input);
-            const newId = nextId('view');
-            const question = weighMove(document, input, newId);
-            if (!confirmed && question.consequences.length > 0) {
-                asked.set(key, question.consequences);
-                return { confirmation: { title: question.title, consequences: question.consequences } };
+            const made = await move(input, confirmed);
+
+            if ('confirmation' in made) {
+                return made;
             }
-            const told = confirmed ? (asked.get(key) ?? question.consequences) : [];
-            asked.delete(key);
-            await readyForWhole(saving);
-            const weighed = weighMove(document, input, newId);
-            if (!sameList(told, weighed.consequences)) {
-                throw new ActionRefusal('consequences-changed', 'The project changed while you decided, so what this move changes is different now.');
-            }
-            const moved = document.getState().moveItemsToView(weighed.source.id, input.ids, weighed.target, weighed.offset);
-            if (moved === null) {
-                throw new ActionRefusal('move-failed', `Ruimte could not move these items to “${weighed.targetName}”.`);
-            }
-            const outcome = await saving.saveWhole({
-                landed: (file) => holdsMove(file, moved.sourceViewId, moved.targetViewId, moved),
-                undo: () => document.getState().restoreMovedItems(moved).restored
-            });
-            if (outcome.status !== 'saved') {
-                throw outcomeRefusal(outcome, 'the move');
-            }
+
+            const { moved, weighed } = made;
+
             const output: ActionOutput<'canvas.moveToView'> = {
                 viewId: moved.sourceViewId,
                 view: weighed.source.name,
@@ -351,9 +401,58 @@ export function moveItemsActions(document: StoreApi<DocumentState>, saving: Whol
                 movedIds: weighed.movedIds,
                 droppedEdges: weighed.droppedEdges
             };
-            const id = document.getState().noteCrossMove({ moved, targetName: weighed.targetName, shared: weighed.shared });
-            return { output, undo: () => steps.takeBack(id) };
+
+            return { output, undo: made.undo };
         }
+    };
+}
+
+/* A move that was made and saved, or the question a person answers first. */
+type MadeMove = { confirmation: { title: string; consequences: string[] } } | { moved: MovedItems; weighed: WeighedMove; undo: () => Promise<void> };
+
+/*
+ * Makes a move between canvases for whichever action asks. `place` puts the weighed move on screen
+ * where that action wants it; without one the items go where the move itself says.
+ */
+export type ItemsMover = (input: MoveInput, confirmed: boolean, place?: (weighed: WeighedMove) => MovedItems | null) => Promise<MadeMove>;
+
+/*
+ * The one way a move between canvases is made, whoever asks for it: weighed, asked about when it takes
+ * something away, weighed again on what the file holds once every edit reached it, and saved whole.
+ */
+export function itemsMover(document: StoreApi<DocumentState>, steps: CrossMoveSteps): ItemsMover {
+    /* What a person was asked about each move, so a confirm made on a project that moved on is asked again. */
+    const asked = new Map<string, string[]>();
+
+    return async (input, confirmed, place) => {
+        const key = JSON.stringify(input);
+        const newId = nextId('view');
+        const question = weighMove(document, input, newId);
+
+        if (!confirmed && question.consequences.length > 0) {
+            asked.set(key, question.consequences);
+
+            return { confirmation: { title: question.title, consequences: question.consequences } };
+        }
+
+        const told = confirmed ? (asked.get(key) ?? question.consequences) : [];
+        asked.delete(key);
+        await steps.ready();
+        const weighed = weighMove(document, input, newId);
+
+        if (!sameList(told, weighed.consequences)) {
+            throw new ActionRefusal('consequences-changed', 'The project changed while you decided, so what this move changes is different now.');
+        }
+
+        const moved = place === undefined ? document.getState().moveItemsToView(weighed.source.id, input.ids, weighed.target, weighed.offset) : place(weighed);
+
+        if (moved === null) {
+            throw new ActionRefusal('move-failed', `Ruimte could not move these items to “${weighed.targetName}”.`);
+        }
+
+        const id = await steps.land(moved, { targetName: weighed.targetName, shared: weighed.shared });
+
+        return { moved, weighed, undo: () => steps.takeBack(id) };
     };
 }
 
@@ -365,27 +464,34 @@ async function undoMove(
     document: StoreApi<DocumentState>,
     saving: WholeSaving,
     moved: MovedItems,
-    { targetName, shared }: Pick<WeighedMove, 'targetName' | 'shared'>
+    { targetName, shared }: Pick<CrossMove, 'targetName' | 'shared'>
 ): Promise<void> {
     await readyForWhole(saving);
     // Putting items back on a canvas shared since would hand them to the team, which nobody confirmed.
     const sharedNow = document.getState().shared;
+
     if (sharedNow.includes(moved.sourceViewId) !== shared.source || sharedNow.includes(moved.targetViewId) !== shared.target) {
         throw new ActionRefusal('stale-undo', 'One of the two canvases was shared or made private after the move. The move stays as it is.');
     }
+
     const back = document.getState().restoreMovedItems(moved);
+
     if (!back.restored) {
         throw new ActionRefusal('stale-undo', `${back.reason} The move stays as it is.`);
     }
+
     const ids = [...moved.nodeIds, ...moved.textIds, ...moved.lineIds];
+
     const outcome = await saving.saveWhole({
         landed: (file) => holdsMove(file, moved.targetViewId, moved.sourceViewId, moved),
         undo: () => {
             const targetStands = document.getState().views.some((view) => view.id === moved.targetViewId);
             const target: ItemsMoveTarget = targetStands ? { viewId: moved.targetViewId } : { newCanvas: { id: moved.targetViewId, name: targetName } };
+
             return document.getState().moveItemsToView(moved.sourceViewId, ids, target, moved.offset) !== null;
         }
     });
+
     if (outcome.status !== 'saved') {
         throw outcomeRefusal(outcome, 'the undo');
     }
@@ -393,6 +499,7 @@ async function undoMove(
 
 function sameIds(left: readonly string[], right: readonly string[]): boolean {
     const held = new Set(right);
+
     return left.length === right.length && left.every((id) => held.has(id));
 }
 
@@ -405,35 +512,40 @@ async function redoMove(document: StoreApi<DocumentState>, saving: WholeSaving, 
     await readyForWhole(saving);
     const state = document.getState();
     const stale = (reason: string): ActionRefusal => new ActionRefusal('stale-redo', `${reason} The move is not made again.`);
+
     if (state.shared.includes(moved.sourceViewId) !== shared.source || state.shared.includes(moved.targetViewId) !== shared.target) {
         throw stale('One of the two canvases was shared or made private after the move.');
     }
+
     const views = state.exportViews();
     const stands = views.some((view) => view.id === moved.targetViewId);
+
     // The way back took away a canvas the move had made; any other target that is gone was deleted since.
     if (!stands && !moved.created) {
         throw stale('The canvas the items went to is gone.');
     }
+
     const target: ItemsMoveTarget = stands ? { viewId: moved.targetViewId } : { newCanvas: { id: moved.targetViewId, name: targetName } };
     const ids = [...moved.nodeIds, ...moved.textIds, ...moved.lineIds];
     const weighed = withItemsOnView(views, moved.sourceViewId, ids, target, moved.offset);
+
     if (weighed === null) {
         throw stale('Some of the items are no longer on the canvas they came from.');
     }
+
     const cut = (edges: readonly { id: string }[]): string[] => edges.map((edge) => edge.id);
+
     if (!sameIds([...weighed.nodeIds, ...weighed.textIds, ...weighed.lineIds], ids) || !sameIds(cut(weighed.droppedEdges), cut(moved.droppedEdges))) {
         throw stale('What the move takes along or cuts changed since.');
     }
+
     const again = state.moveItemsToView(moved.sourceViewId, ids, target, moved.offset);
+
     if (again === null) {
         throw new ActionRefusal('move-failed', `Ruimte could not move these items to “${targetName}” again.`);
     }
-    const outcome = await saving.saveWhole({
-        landed: (file) => holdsMove(file, again.sourceViewId, again.targetViewId, again),
-        undo: () => document.getState().restoreMovedItems(again).restored
-    });
-    if (outcome.status !== 'saved') {
-        throw outcomeRefusal(outcome, 'the redo');
-    }
+
+    await saveMove(document, saving, again, 'the redo');
+
     return again;
 }

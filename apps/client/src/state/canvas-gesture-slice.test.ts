@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { ProjectCanvasView } from '@ruimte/contracts';
 import { createCanvasStore, type CanvasState } from '@/state/canvas';
+import type { CanvasPatch } from '@/state/canvas-model';
 
 function viewWithAllKinds(): ProjectCanvasView {
     return {
@@ -23,6 +24,11 @@ function loaded() {
     store.getState().loadView(viewWithAllKinds(), null);
 
     return store;
+}
+
+/* What another writer changed, as the editor takes it in. */
+function external(changes: Partial<CanvasPatch>): CanvasPatch {
+    return { nodes: [], texts: [], edges: [], removed: { nodes: [], texts: [], edges: [] }, order: [], layouts: null, ...changes };
 }
 
 /* A state as a subscriber held it, beside a copy of what it said then: a gesture may never write into one it handed out. */
@@ -89,6 +95,145 @@ describe('a gesture leaves every state it handed out as it was', () => {
 
         expect(held(store.getState()).copy).toEqual(before.copy);
         expect(during.content).toEqual(during.copy);
+    });
+});
+
+describe('a move under way that is taken back', () => {
+    test('stands where it began, with no step of its own and the redo history it found', () => {
+        const store = loaded();
+        store.getState().select(['n1', 't1', 'l1']);
+        store.getState().moveSelected(16, 0, true);
+        store.getState().settleMove();
+        store.getState().undo();
+        const { past, future } = store.getState();
+        const before = held(store.getState());
+        expect(future).toHaveLength(1);
+
+        store.getState().moveSelected(80, 48, true);
+        expect(store.getState().future).toHaveLength(0);
+        store.getState().takeBackMove();
+
+        expect(held(store.getState()).content).toEqual(before.copy);
+        expect(store.getState().past).toHaveLength(past.length);
+        expect(store.getState().future).toBe(future);
+    });
+
+    test('keeps what another writer changed meanwhile', () => {
+        const store = loaded();
+        store.getState().select(['n1']);
+        store.getState().moveSelected(80, 0, true);
+        const edited = { ...store.getState().nodes.n2!, body: 'written elsewhere', x: 800 };
+        store.getState().applyExternal(external({ nodes: [edited], order: ['n1', 'n2'] }));
+        store.getState().takeBackMove();
+
+        expect(store.getState().nodes.n1).toMatchObject({ x: 0, y: 0 });
+        expect(store.getState().nodes.n2).toMatchObject({ body: 'written elsewhere', x: 800 });
+        expect(store.getState().past).toHaveLength(0);
+    });
+
+    test('brings back a redo history that knows what another writer added meanwhile', () => {
+        const store = loaded();
+        store.getState().select(['n1']);
+        store.getState().moveSelected(16, 0, true);
+        store.getState().settleMove();
+        store.getState().undo();
+        store.getState().select(['n1']);
+        store.getState().moveSelected(80, 0, true);
+        const added = { ...store.getState().nodes.n2!, id: 'n3', title: 'Note 3', x: 1200 };
+        store.getState().applyExternal(external({ nodes: [added], order: ['n1', 'n2', 'n3'] }));
+        store.getState().takeBackMove();
+
+        store.getState().redo();
+
+        expect(store.getState().nodes.n1).toMatchObject({ x: 16 });
+        expect(store.getState().nodes.n3).toMatchObject({ title: 'Note 3' });
+    });
+
+    describe('with a group that reads its members off its frame', () => {
+        function grouped() {
+            const store = createCanvasStore();
+            const view = viewWithAllKinds();
+            store.getState().loadView({ ...view, nodes: [...view.nodes, { id: 'g1', kind: 'group', title: 'Group', x: 380, y: -40, w: 400, h: 320 }] }, null);
+            store.getState().select(['n1']);
+
+            return store;
+        }
+
+        test('leaves the group as the file has it', () => {
+            const store = grouped();
+            const group = store.getState().nodes.g1;
+            store.getState().moveSelected(80, 0, true);
+            expect(store.getState().nodes.g1!.memberIds).toEqual(['n2']);
+
+            store.getState().takeBackMove();
+
+            expect(store.getState().nodes.g1).toEqual(group);
+        });
+
+        test('keeps the members another writer gave it meanwhile', () => {
+            const store = grouped();
+            store.getState().moveSelected(80, 0, true);
+            store.getState().applyExternal(external({ nodes: [{ ...store.getState().nodes.g1!, memberIds: ['n2', 'n1'] }], order: ['n1', 'n2', 'g1'] }));
+
+            store.getState().takeBackMove();
+
+            expect(store.getState().nodes.g1!.memberIds).toEqual(['n2', 'n1']);
+        });
+    });
+
+    test('leaves a step another edit made since, and undoing that one does not bring the move back', () => {
+        const store = loaded();
+        store.getState().select(['n1']);
+        store.getState().moveSelected(80, 0, true);
+        store.getState().addText({ x: 900, y: 900 });
+        const { texts } = store.getState();
+        expect(store.getState().past).toHaveLength(2);
+
+        store.getState().takeBackMove();
+
+        expect(store.getState().nodes.n1).toMatchObject({ x: 0, y: 0 });
+        expect(store.getState().texts).toEqual(texts);
+        expect(store.getState().past).toHaveLength(1);
+
+        store.getState().undo();
+
+        expect(store.getState().nodes.n1).toMatchObject({ x: 0, y: 0 });
+        expect(Object.keys(store.getState().texts)).toEqual(['t1']);
+        expect(store.getState().past).toHaveLength(0);
+    });
+
+    test('puts back what a group took in while the move was under way', () => {
+        const store = createCanvasStore();
+        store.getState().loadView(
+            {
+                ...viewWithAllKinds(),
+                nodes: [...viewWithAllKinds().nodes, { id: 'g1', kind: 'group', title: 'Group', x: -40, y: -40, w: 400, h: 320, memberIds: ['n1'] }]
+            },
+            null
+        );
+        store.getState().select(['g1']);
+        store.getState().moveSelected(80, 0, true);
+        store.getState().applyExternal(external({ nodes: [{ ...store.getState().nodes.g1, memberIds: ['n1', 'n2'] }] }));
+        store.getState().moveSelected(80, 0, false);
+        expect(store.getState().nodes.n2).toMatchObject({ x: 480, y: 0 });
+
+        store.getState().takeBackMove();
+
+        expect(store.getState().nodes.n1).toMatchObject({ x: 0, y: 0 });
+        expect(store.getState().nodes.n2).toMatchObject({ x: 400, y: 0 });
+        expect(store.getState().nodes.g1).toMatchObject({ x: -40, y: -40, memberIds: ['n1', 'n2'] });
+    });
+
+    test('changes nothing when no move is under way', () => {
+        const store = loaded();
+        store.getState().select(['n1']);
+        store.getState().moveSelected(16, 0, true);
+        store.getState().settleMove();
+        const before = store.getState();
+
+        store.getState().takeBackMove();
+
+        expect(store.getState()).toBe(before);
     });
 });
 

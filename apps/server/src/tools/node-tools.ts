@@ -440,7 +440,9 @@ const nodeMove = defineActionTool('node', {
         let viewId = input.view;
         if (viewId === undefined) {
             const content = await call.host.projects.read(place.projectId);
-            const holding = content.views.filter(isCanvasView).find((view) => view.nodes.some((node) => node.id === ids[0]));
+            const holding = content.views
+                .filter(isCanvasView)
+                .find((view) => [...view.nodes, ...view.texts, ...(view.lines ?? [])].some((item) => item.id === ids[0]));
             viewId = holding?.id ?? (await canvasIdFor(call, place, undefined, OFF_CANVAS));
         }
         const moved = await runAction(

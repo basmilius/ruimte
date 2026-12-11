@@ -35,7 +35,7 @@ import {
     storedFilePath,
     unknownCanvas
 } from '@/actions/action-reach';
-import { crossMoveSteps, moveItemsActions, type WholeSaving } from '@/actions/move-items-actions';
+import { crossMoveSteps, itemsMover, moveItemsActions, type WholeSaving } from '@/actions/move-items-actions';
 import { agentNodeOptions } from '@/agents/nodes';
 import { isMeasured, visibleRect } from '@/canvas-model/math';
 import { LOCK_KEYS } from '@/canvas/locks';
@@ -111,8 +111,9 @@ function goingWith(canvas: CanvasState, nodeIds: readonly string[]): ProjectNode
 export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasReach): ActionHandlers<void> {
     const { providers, viewDeletion, saving } = reach;
     const moves = crossMoveSteps(document, saving);
+    const moveItems = itemsMover(document, moves);
     return {
-        ...moveItemsActions(document, saving, moves),
+        ...moveItemsActions(moveItems),
         'node.focus': ({ viewId, nodeId }) => {
             // A later chat of a design is no node: the design that holds it goes in front, on that chat.
             const holderId = lineEndOf(Object.values(canvasOnScreen(document, viewId).canvas.nodes), nodeId);
@@ -478,8 +479,9 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
                 }
             };
         },
-        'node.moveToView': ({ viewId, nodeId, targetViewId }, { confirmed }) => {
-            const { view, canvas, node } = nodeOnScreen(document, viewId, nodeId);
+        // The move every surface makes (`itemsMover`), so it asks and refuses as the menu does; only the place differs: the middle of the target as it was last seen.
+        'node.moveToView': async ({ viewId, nodeId, targetViewId }, { confirmed }) => {
+            const { view, node } = nodeOnScreen(document, viewId, nodeId);
             if (node.kind === 'group') {
                 throw new ActionRefusal('node-not-movable', `The group “${node.title}” stays on its canvas; move the nodes in it one by one.`);
             }
@@ -490,18 +492,16 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
             if (targetViewId === viewId) {
                 throw new ActionRefusal('same-view', `“${node.title}” is already on “${view.name}”.`);
             }
-            const lines = linesOf(canvas, nodeId);
-            if (lines > 0 && !confirmed) {
-                return { confirmation: { title: `Move “${node.title}” to “${target.name}”?`, consequences: [linesRemoved(lines)] } };
+
+            const made = await moveItems({ viewId, ids: [nodeId], targetViewId, newViewName: null, at: null }, confirmed, () =>
+                document.getState().moveNodeToView(nodeId, targetViewId)
+            );
+
+            if ('confirmation' in made) {
+                return made;
             }
-            document.getState().moveNodeToView(nodeId, targetViewId);
-            const landed = document
-                .getState()
-                .views.some((candidate) => candidate.id === targetViewId && nodesOfView(candidate).some((each) => each.id === nodeId));
-            if (!landed) {
-                throw new ActionRefusal('node-move-failed', `Ruimte could not move “${node.title}” to “${target.name}”.`);
-            }
-            return { output: { viewId, nodeId, node: node.title, targetViewId, target: target.name } };
+
+            return { output: { viewId, nodeId, node: node.title, targetViewId, target: target.name }, undo: made.undo };
         },
         'layout.save': ({ viewId, name }, { confirmed }) => {
             const { view, canvas } = canvasOnScreen(document, viewId);

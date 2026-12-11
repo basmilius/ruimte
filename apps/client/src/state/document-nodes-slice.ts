@@ -125,10 +125,12 @@ export function createDocumentNodesSlice({
             const source = canvasHolding(state.exportViews(), nodeId);
             const node = source?.nodes.find((candidate) => candidate.id === nodeId);
             if (!source || !node) {
-                return;
+                return null;
             }
+
             const at = centerOfView(viewId, state.viewLocal[viewId], node, peers);
-            moveItemsToView(source.id, [nodeId], { viewId }, at === null ? { x: 0, y: 0 } : { x: at.x - node.x, y: at.y - node.y });
+
+            return moveItemsToView(source.id, [nodeId], { viewId }, at === null ? { x: 0, y: 0 } : { x: at.x - node.x, y: at.y - node.y });
         },
 
         moveItemsToView,

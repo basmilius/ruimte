@@ -197,7 +197,7 @@ export const cases: WriteCases = {
             'a blank new name': { viewId: 'board', ids: ['chat-1'], targetViewId: null, newViewName: ' ' },
             'a new name past the title limit': { viewId: 'board', ids: ['chat-1'], targetViewId: null, newViewName: 'x'.repeat(MAX_TITLE_LENGTH + 1) }
         },
-        restricted: { dropLines: { value: true, actors: ['agent'] } },
+        restricted: { dropLines: { value: true, actors: ['agent'] }, at: { value: { x: 40, y: 80 }, actors: ['person'] } },
         confirms: true
     },
     'canvas.setLocks': {

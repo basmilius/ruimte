@@ -21,15 +21,19 @@ export function MoveToDialog() {
         if (question === null) {
             return;
         }
+
         const target = question.target ?? { newViewName: value };
         const name = question.target === null ? value : question.targetName;
+
         try {
             await runConfirmedMove(question, target, name);
         } catch (error) {
             // The refusal stays on screen as the reason, under the same question.
             moveToDialog.set(withoutPending(question));
+
             throw error;
         }
+
         // A second question (the project changed meanwhile) took this one's place and stays up.
         if (moveToDialog.get() === question) {
             moveToDialog.close();
@@ -65,6 +69,8 @@ function withoutPending(question: MoveQuestion): MoveQuestion {
     if (question.pending === null) {
         return question;
     }
+
     const target = question.target ?? { newViewName: question.targetName };
+
     return { ...question, target, consequences: moveConsequencesOf(question.pick, target), pending: null };
 }

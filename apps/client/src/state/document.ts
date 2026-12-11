@@ -184,8 +184,8 @@ export interface DocumentState {
     purgeTrash(id?: string): void;
     duplicateView(id: string): string | null;
     moveView(id: string, toIndex: number): void;
-    /* Moves a node from the canvas it sits on to another canvas view, keeping its id and its session. */
-    moveNodeToView(nodeId: string, viewId: string): void;
+    /* Moves a node from the canvas it sits on to the middle of another canvas view, keeping its id and its session. Answers what the move did, as `moveItemsToView` does. */
+    moveNodeToView(nodeId: string, viewId: string): MovedItems | null;
     /*
      * Moves nodes, texts and lines of one canvas, with what their groups hold, to another canvas or to a new
      * one in one write, every id and session intact, beside what the target has unless `offset` says where.
