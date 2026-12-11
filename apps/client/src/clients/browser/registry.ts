@@ -175,6 +175,32 @@ const ABORTED = -3;
 /* Longer than any picture of a drawn page takes, which is tens of milliseconds. */
 const CAPTURE_TIMEOUT_MS = 3_000;
 
+/* A png of a guest, taken by the shell: a page cannot photograph itself, and the element has no camera. */
+export async function captureGuest(element: HTMLElement): Promise<Uint8Array | null> {
+    const shell = desktop();
+    const webContentsId = webContentsIdOf(element);
+
+    // Without an id the guest is not attached yet, so there is nothing to photograph.
+    if (!shell?.capturePage || webContentsId === null) {
+        return null;
+    }
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    try {
+        // Chromium never answers for a guest that is not drawn (a folded node), so the wait has an end.
+        const late = new Promise<null>((resolve) => {
+            timer = setTimeout(() => resolve(null), CAPTURE_TIMEOUT_MS);
+        });
+
+        return await Promise.race([shell.capturePage(webContentsId), late]);
+    } catch {
+        return null;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 export function initialStreamUrl(savedUrl: string, observedUrl?: string): string {
     return observedUrl && observedUrl !== 'about:blank' ? observedUrl : savedUrl;
 }
@@ -372,26 +398,9 @@ class BrowserRegistry {
         }
     }
 
-    /* A png of the page, taken by the shell: a page cannot photograph itself, and the element has no camera. */
-    async capture(key: string): Promise<Uint8Array | null> {
+    capture(key: string): Promise<Uint8Array | null> {
         const element = this.elements.get(key);
-        const shell = desktop();
-        if (!element || !shell?.capturePage) {
-            return null;
-        }
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        try {
-            // Chromium never answers for a guest that is not drawn (a folded node), so the wait has an end.
-            const late = new Promise<null>((resolve) => {
-                timer = setTimeout(() => resolve(null), CAPTURE_TIMEOUT_MS);
-            });
-            return await Promise.race([shell.capturePage(element.getWebContentsId()), late]);
-        } catch {
-            // The guest is not attached yet, so there is nothing to photograph.
-            return null;
-        } finally {
-            clearTimeout(timer);
-        }
+        return element === undefined ? Promise.resolve(null) : captureGuest(element);
     }
 
     /* What the page says as a reader sees it, cut where the daemon cuts a page it runs itself; null when the guest cannot answer. */

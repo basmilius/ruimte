@@ -217,7 +217,8 @@
     },
     "file": {
         "none": "No file",
-        "unsaved": "Unsaved changes"
+        "unsaved": "Unsaved changes",
+        "picture": "Last picture of the file, not live"
     },
     "unknown": {
         "needsNewer": "Needs a newer Ruimte"
