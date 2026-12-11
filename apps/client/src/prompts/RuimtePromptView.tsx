@@ -162,8 +162,11 @@ function SecretCard({ request, props }: { request: SecretRequest; props: PromptV
             error={error}
             actions={
                 <>
-                    <p className="flex min-w-0 grow basis-52 items-center gap-1.5 text-xs text-text-muted">
-                        <Icon icon={ShieldCheck} size={14} className="shrink-0" />
+                    <p className="flex min-w-0 grow basis-52 items-start gap-1.5 text-xs text-text-muted">
+                        {/* One line high, so the icon stays with the first line when the sentence wraps. */}
+                        <span className="flex h-5 shrink-0 items-center">
+                            <Icon icon={ShieldCheck} size={14} />
+                        </span>
                         {privacyLine(request, several, lifetime !== null, t)}
                     </p>
                     {lifetime !== null && (
