@@ -1,4 +1,4 @@
-import { viewIconOf, type AgentKind, type ProjectIconChoice, type ProjectView } from '@ruimte/contracts';
+import { viewIconOf, viewImageOf, type AgentKind, type ProjectIconChoice, type ProjectView, type ViewImage } from '@ruimte/contracts';
 import type { Tab } from '@/state/files';
 
 /*
@@ -24,6 +24,7 @@ export function viewGlyphOf(view: ProjectView): {
     id: string;
     kind: ProjectView['kind'];
     icon: ProjectIconChoice | null;
+    image: ViewImage | null;
     provider: AgentKind | null;
     path: string | null;
 } {
@@ -31,6 +32,7 @@ export function viewGlyphOf(view: ProjectView): {
         id: view.id,
         kind: view.kind,
         icon: viewIconOf(view),
+        image: viewImageOf(view),
         provider: view.kind === 'chat' || view.kind === 'terminal' ? (view.node.provider ?? null) : null,
         path: view.kind === 'file' ? view.path : null
     };

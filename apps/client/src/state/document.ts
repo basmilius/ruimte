@@ -18,7 +18,8 @@ import {
     type SplitLayout,
     type StandaloneNode,
     type DesignChat,
-    type ItemsMoveTarget
+    type ItemsMoveTarget,
+    type ViewImage
 } from '@ruimte/contracts';
 import { useContext } from 'react';
 import { createStore, type StoreApi } from 'zustand';
@@ -175,6 +176,8 @@ export interface DocumentState {
     renameView(id: string, name: string, source?: NodeTitleSource | null): void;
     /* Overrules the mark a view wears in the lists; null hands it back to its kind. */
     setViewIcon(id: string, icon: ProjectIconChoice | null): void;
+    /* Puts back the symbol and image a view wore before a symbol took the image away; the image's file is still the machine's. */
+    restoreViewMark(id: string, icon: ProjectIconChoice | null, image: ViewImage | null): void;
     deleteView(id: string): void;
     /* Deletes a view the way `deleteView` does, but holds on to it for `restoreView`. False when there is no such view. */
     trashView(id: string): boolean;

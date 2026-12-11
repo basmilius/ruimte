@@ -942,6 +942,49 @@ describe('client actions', () => {
             expect(useDocument.getState().views[1]).toMatchObject({ icon: { kind: 'lucide', value: 'rocket' } });
         });
 
+        test('a symbol takes an image away, and undo puts both back unless the mark moved on since', async () => {
+            const image = { light: { digest: 'a'.repeat(64), ext: 'png' } };
+            useDocument.getState().restoreViewMark('release', { kind: 'lucide', value: 'star' }, image);
+            expect(useDocument.getState().views[1]).toMatchObject({ icon: { kind: 'lucide', value: 'star' }, iconImage: image });
+
+            const marked = await clientActions.execute('view.setIcon', { viewId: 'release', icon: 'rocket' }, VOICE_ACTION_CALL);
+            expectUndoable(marked);
+            expect(useDocument.getState().views[1]).toMatchObject({ icon: { kind: 'lucide', value: 'rocket' }, iconImage: undefined });
+            expect(await clientActions.undo(marked.undoToken, VOICE_ACTION_CALL)).toMatchObject({ status: 'completed' });
+            expect(useDocument.getState().views[1]).toMatchObject({ icon: { kind: 'lucide', value: 'star' }, iconImage: image });
+
+            const again = await clientActions.execute('view.setIcon', { viewId: 'release', icon: 'rocket' }, VOICE_ACTION_CALL);
+            expectUndoable(again);
+            // Another client gave it an image meanwhile, which an undo of the symbol may not take away.
+            useDocument.getState().restoreViewMark('release', { kind: 'lucide', value: 'rocket' }, image);
+            expect(await clientActions.undo(again.undoToken, VOICE_ACTION_CALL)).toMatchObject({ error: { code: 'stale-undo' } });
+            expect(useDocument.getState().views[1]).toMatchObject({ icon: { kind: 'lucide', value: 'rocket' }, iconImage: image });
+        });
+
+        test('gives a view an image through the machine, and undo asks it to put the old one back only while the view wears the new one', async () => {
+            const image = { light: { digest: 'c'.repeat(64), ext: 'png' } };
+            const sent: unknown[] = [];
+            const images = createClientActionRegistry(useDocument, {
+                viewImages: {
+                    setViewImage: async (viewId, payload) => {
+                        sent.push({ viewId, payload });
+                        return { rev: 2, image: payload !== null && 'mime' in payload ? image : null };
+                    }
+                }
+            });
+
+            const given = await images.execute(
+                'view.setImage',
+                { viewId: 'release', image: { mime: 'image/png', base64: 'iVBORw0KGgo=' } },
+                PERSON_ACTION_CALL
+            );
+            expectUndoable(given);
+            expect(given.output).toEqual({ viewId: 'release', kind: 'canvas', image });
+            expect(await images.undo(given.undoToken, PERSON_ACTION_CALL)).toMatchObject({ status: 'completed' });
+            expect(sent[1]).toEqual({ viewId: 'release', payload: { restore: null, expect: { image, icon: null } } });
+            expect(await images.execute('view.setImage', { viewId: 'nowhere', image: null }, PERSON_ACTION_CALL)).toMatchObject({ status: 'failed' });
+        });
+
         test('flags a view and a node on the canvas on screen, takes them off with null, and undo puts them back', async () => {
             canvas().addNode('note', { x: 0, y: 0 }, { title: 'Plan' });
             const [note] = canvas().order;

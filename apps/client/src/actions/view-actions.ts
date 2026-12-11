@@ -18,9 +18,12 @@ import {
     type ProjectDatabaseTarget,
     type ProjectIconChoice,
     type ProjectCanvasView,
+    type ProjectSetViewImagePayload,
+    type ProjectSetViewImageResult,
     type ProjectView,
     type ProviderInfo,
     viewIconOf,
+    viewImageOf,
     nodeChats
 } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
@@ -64,6 +67,12 @@ interface ViewReach {
     copyViewContent(kind: 'drawing' | 'diagram', from: string, to: string): void;
     /* The folders under `designs/` of the project on disk, as stored paths. */
     designFolders(): Promise<readonly string[]>;
+    viewImages: ViewImages;
+}
+
+/* A view's image goes to the machine in one request, since its bytes are a file the machine names; the document follows. */
+export interface ViewImages {
+    setViewImage(viewId: string, image: ProjectSetViewImagePayload['image']): Promise<ProjectSetViewImageResult>;
 }
 
 const VIEW_BASE_NAMES: Record<CreatableViewKind, string> = {
@@ -188,7 +197,7 @@ function addViewOf(
 }
 
 export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach): ActionHandlers<void> {
-    const { providers, viewDeletion, copyViewContent, designFolders } = reach;
+    const { providers, viewDeletion, copyViewContent, designFolders, viewImages } = reach;
     return {
         'view.focus': ({ viewId }) => {
             const state = document.getState();
@@ -518,19 +527,38 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
                 throw new ActionRefusal('unknown-icon', `“${icon}” is not one of the Lucide names the picker has.`);
             }
             const previous = viewIconOf(view);
+            // A symbol takes an image away, so undo puts both back.
+            const previousImage = viewImageOf(view);
             const next: ProjectIconChoice | null = icon === null ? null : { kind: 'lucide', value: icon };
             state.setViewIcon(viewId, next);
-            const iconOf = (): ProjectIconChoice | null => {
+            const markOf = (): { icon: ProjectIconChoice | null; image: boolean } => {
                 const current = document.getState().views.find((candidate) => candidate.id === viewId);
-                return current ? viewIconOf(current) : null;
+                return current ? { icon: viewIconOf(current), image: viewImageOf(current) !== null } : { icon: null, image: false };
             };
             return {
                 output: { viewId, kind: kindOf(view), icon: next },
                 undo: () => {
-                    if (iconOf()?.value !== next?.value) {
+                    const mark = markOf();
+                    if (mark.icon?.value !== next?.value || mark.image) {
                         throw new ActionRefusal('stale-undo', `The mark of “${view.name ?? viewId}” changed again since.`);
                     }
-                    document.getState().setViewIcon(viewId, previous);
+                    document.getState().restoreViewMark(viewId, previous, previousImage);
+                }
+            };
+        },
+        'view.setImage': async ({ viewId, image }) => {
+            const view = existingView(document.getState(), viewId);
+            if (!isOpenableView(view) || isUnknownView(view)) {
+                throw new ActionRefusal('not-markable', `“${view.name ?? viewId}” divides the sidebar and has no room for a mark.`);
+            }
+            const previous = viewImageOf(view);
+            const icon = viewIconOf(view);
+            const { image: next } = await viewImages.setViewImage(viewId, image);
+            return {
+                output: { viewId, kind: kindOf(view), image: next },
+                // The machine puts the image back only while the view still wears what this left, so undo never overwrites another client's choice.
+                undo: async () => {
+                    await viewImages.setViewImage(viewId, { restore: previous, expect: { image: next, icon } });
                 }
             };
         },

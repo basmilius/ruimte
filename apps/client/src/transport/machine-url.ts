@@ -21,6 +21,8 @@ import { useEndpointConnection } from './status';
 export type MachineResource = (
     | { kind: 'attachment'; chatId: string; attachmentId: string }
     | { kind: 'projectIcon'; projectId: string; theme: 'light' | 'dark'; version: string }
+    // A view's image, pinned by the digest of the variant asked for, so a URL never answers for other bytes.
+    | { kind: 'viewIcon'; projectId: string; viewId: string; theme: 'light' | 'dark'; version: string }
     | { kind: 'file'; path: string; mtime: number; size: number }
     | { kind: 'media'; path: string; mtime: number; size: number }
     // An entry of the archive at `path`, pinned by the archive's own mtime and size.
@@ -55,7 +57,7 @@ export function httpUrlFor(endpointId: string, resource: MachineResource): strin
         return `${endpoint.httpBaseUrl}/attachments/${encodeURIComponent(resource.chatId)}/${encodeURIComponent(resource.attachmentId)}${query}`;
     }
     const query =
-        resource.kind === 'projectIcon'
+        resource.kind === 'projectIcon' || resource.kind === 'viewIcon'
             ? new URLSearchParams({ v: resource.version, theme: resource.theme })
             : new URLSearchParams({ path: resource.path, v: `${resource.mtime}-${resource.size}` });
     if (credential) {
@@ -63,6 +65,9 @@ export function httpUrlFor(endpointId: string, resource: MachineResource): strin
     }
     if (resource.kind === 'projectIcon') {
         return `${endpoint.httpBaseUrl}/projects/${encodeURIComponent(resource.projectId)}/icon?${query.toString()}`;
+    }
+    if (resource.kind === 'viewIcon') {
+        return `${endpoint.httpBaseUrl}/projects/${encodeURIComponent(resource.projectId)}/views/${encodeURIComponent(resource.viewId)}/icon?${query.toString()}`;
     }
     return `${endpoint.httpBaseUrl}/fs/file?${query.toString()}`;
 }
@@ -73,6 +78,9 @@ function wireResourceOf(resource: MachineResource): ByteResource {
     }
     if (resource.kind === 'projectIcon') {
         return { kind: 'projectIcon', projectId: resource.projectId, theme: resource.theme };
+    }
+    if (resource.kind === 'viewIcon') {
+        return { kind: 'viewIcon', projectId: resource.projectId, viewId: resource.viewId, theme: resource.theme, version: resource.version };
     }
     if (resource.kind === 'archive-entry') {
         return { kind: 'file', path: resource.path, entry: resource.entry };
@@ -141,12 +149,15 @@ async function boundedBody(response: Response, maxBytes: number): Promise<ArrayB
     return body.buffer;
 }
 
-function machineResourceKey(endpointId: string, resource: MachineResource): string {
+export function machineResourceKey(endpointId: string, resource: MachineResource): string {
     if (resource.kind === 'attachment') {
         return JSON.stringify([endpointId, resource.kind, resource.chatId, resource.attachmentId]);
     }
     if (resource.kind === 'projectIcon') {
         return JSON.stringify([endpointId, resource.kind, resource.projectId, resource.theme, resource.version]);
+    }
+    if (resource.kind === 'viewIcon') {
+        return JSON.stringify([endpointId, resource.kind, resource.projectId, resource.viewId, resource.theme, resource.version]);
     }
     if (resource.kind === 'archive-entry') {
         return JSON.stringify([endpointId, resource.kind, resource.path, resource.entry, resource.mtime, resource.size]);

@@ -186,7 +186,17 @@
     },
     "viewIcon": {
         "pickedHere": "Hier gekozen",
-        "defaultForKind": "Standaard voor dit soort"
+        "defaultForKind": "Standaard voor dit soort",
+        "image": "Een afbeelding"
+    },
+    "viewImage": {
+        "choose": "Afbeelding kiezen…",
+        "remove": "Afbeelding verwijderen",
+        "tooLarge": "Die afbeelding is groter dan 256 KB",
+        "failed": "Kon de afbeelding niet wijzigen",
+        "changed": "Nieuwe afbeelding voor \"{{name}}\"",
+        "removed": "Afbeelding van \"{{name}}\" verwijderd",
+        "undoRefused": "Kon de afbeelding niet terugzetten"
     },
     "viewSettings": {
         "title": "Instellingen van de weergave",

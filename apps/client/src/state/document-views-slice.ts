@@ -10,6 +10,7 @@ import {
     withRenamedView,
     withView,
     withViewIcon,
+    withViewImage,
     withoutView,
     type ProjectView
 } from '@ruimte/contracts';
@@ -40,6 +41,7 @@ export function createDocumentViewsSlice({
     | 'addDesignChat'
     | 'renameView'
     | 'setViewIcon'
+    | 'restoreViewMark'
     | 'deleteView'
     | 'trashView'
     | 'restoreView'
@@ -188,6 +190,13 @@ export function createDocumentViewsSlice({
 
         setViewIcon(id, icon) {
             write(withViewIcon(get().views, id, icon));
+        },
+
+        restoreViewMark(id, icon, image) {
+            const before = get().views;
+            const marked = withViewIcon(before, id, icon) ?? before;
+            const imaged = image === null ? marked : (withViewImage(marked, id, image) ?? marked);
+            write(imaged === before ? null : imaged);
         },
 
         deleteView(id) {

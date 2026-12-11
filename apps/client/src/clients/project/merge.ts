@@ -332,14 +332,15 @@ function mergeCanvas(base: ProjectCanvasView, mine: ProjectCanvasView, theirs: P
  * since a rename sets both. The mark of an empty chat goes with them: the daemon drops it on the first
  * message, the moment that message renames the view here.
  */
-const VIEW_LABELS: readonly (readonly string[])[] = [['name', 'titleSource'], ['icon'], ['empty']];
+// The symbol and the image are one mark: picking a symbol takes the image away, so they move and conflict together.
+const VIEW_LABELS: readonly (readonly string[])[] = [['name', 'titleSource'], ['icon', 'iconImage'], ['empty']];
 
 function fieldsOf(view: ProjectView, keys: readonly string[]): Record<string, unknown> {
     return Object.fromEntries(keys.map((key) => [key, (view as Record<string, unknown>)[key]]));
 }
 
 function withoutLabels(view: ProjectView): Record<string, unknown> {
-    const { name: _name, titleSource: _titleSource, icon: _icon, empty: _empty, ...rest } = view as Record<string, unknown>;
+    const { name: _name, titleSource: _titleSource, icon: _icon, iconImage: _iconImage, empty: _empty, ...rest } = view as Record<string, unknown>;
     return rest;
 }
 

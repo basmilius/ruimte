@@ -1,4 +1,14 @@
-import type { AgentKind, AgentStatus, CanvasNodeKind, NodeTitleSource, ProjectIconChoice, ProjectSummary, ProjectViewKind, Task } from '@ruimte/contracts';
+import type {
+    AgentKind,
+    AgentStatus,
+    CanvasNodeKind,
+    NodeTitleSource,
+    ProjectIconChoice,
+    ProjectSummary,
+    ProjectViewKind,
+    Task,
+    ViewImage
+} from '@ruimte/contracts';
 import i18next from 'i18next';
 import type { NodeSort, NodeSortThen } from '@/canvas-model/node-sort';
 import type { AgentWork } from '@/state/agent-work';
@@ -46,6 +56,8 @@ export interface SidebarView {
     kind: ProjectViewKind;
     /* What a person picked for it, which outranks the mark of its kind. */
     icon: ProjectIconChoice | null;
+    /* The image a person gave it, which outranks `icon` and leaves it for when the image goes. */
+    image?: ViewImage;
     /* The CLI a chat or terminal view runs, the way a node carries one. */
     provider: AgentKind | null;
     /* A file view's file, whose own name gives the row its icon. Null for every other kind. */

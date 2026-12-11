@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { useEndpoints, type Endpoint } from '@/state/endpoints';
-import { httpUrlFor, readMachineFile, type MachineResource } from './machine-url';
+import { httpUrlFor, machineResourceKey, readMachineFile, type MachineResource } from './machine-url';
 
 const studio: Endpoint = {
     id: 'studio',
@@ -26,6 +26,37 @@ describe('the HTTP route to bytes on a machine', () => {
 
     test('is not there for a machine this client no longer knows, rather than asked of the active one', () => {
         expect(httpUrlFor('forgotten', attachment)).toBeNull();
+    });
+
+    test("names a view's image by its project, view, theme and digest", () => {
+        useEndpoints.getState().add(studio);
+        const digest = 'a'.repeat(64);
+        const url = httpUrlFor(studio.id, { kind: 'viewIcon', projectId: 'atlas', viewId: 'view 1', theme: 'dark', version: digest });
+
+        expect(url).toBe(`http://studio.local:4210/projects/atlas/views/view%201/icon?v=${digest}&theme=dark`);
+    });
+});
+
+describe('the cache key of bytes on a machine', () => {
+    const icon = { kind: 'viewIcon', projectId: 'atlas', viewId: 'canvas', theme: 'light', version: 'a'.repeat(64) } as const;
+
+    test("tells a view's image apart by machine, project, view, theme and digest", () => {
+        const keys = new Set([
+            machineResourceKey('studio', icon),
+            machineResourceKey('laptop', icon),
+            machineResourceKey('studio', { ...icon, projectId: 'other' }),
+            machineResourceKey('studio', { ...icon, viewId: 'chat' }),
+            machineResourceKey('studio', { ...icon, theme: 'dark' }),
+            machineResourceKey('studio', { ...icon, version: 'b'.repeat(64) })
+        ]);
+
+        expect(keys.size).toBe(6);
+    });
+
+    test("never shares a key between a view's image and its project's", () => {
+        expect(machineResourceKey('studio', icon)).not.toBe(
+            machineResourceKey('studio', { kind: 'projectIcon', projectId: 'atlas', theme: 'light', version: icon.version })
+        );
     });
 });
 
