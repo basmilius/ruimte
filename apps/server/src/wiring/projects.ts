@@ -46,7 +46,7 @@ interface ProjectsInput {
     machineHome: MachineHome;
     stores: AgentStores;
     agents: AgentsBundle;
-    seams: Pick<DaemonSeams, 'projectStore'>;
+    seams: Pick<DaemonSeams, 'projectStore' | 'clock'>;
     later: {
         launches(): LaunchesBundle;
         work(): AgentWorkBundle;
@@ -120,7 +120,7 @@ export async function wireProjects({ home, machineId, machineHome, stores, agent
             return session !== undefined && (session.busy || chatIsWorking(session.info));
         }
     };
-    const store = seams.projectStore({ home, links, overlays });
+    const store = seams.projectStore({ home, links, overlays, now: () => seams.clock.now() });
     await store.hiddenAgents.load();
     await store.remote.load();
     await store.peers.load();

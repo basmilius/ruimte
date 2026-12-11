@@ -8,6 +8,7 @@ import {
     isOpenableView,
     isUnknownView,
     sessionNodesOfView,
+    viewImageOf,
     withMovedView,
     withRenamedView,
     withView,
@@ -59,6 +60,7 @@ export const viewActions: ActionHandlers<ServerActionContext> = {
                             deletable: may,
                             why,
                             icon: viewIconOf(view)?.value ?? null,
+                            image: viewImageOf(view) !== null,
                             flag: flagOf(content.flags, view.id)
                         };
                     }),
@@ -192,6 +194,23 @@ export const viewActions: ActionHandlers<ServerActionContext> = {
                 result: { output: { viewId, kind: kindOf(view), icon: icon === null ? null : { kind: 'lucide' as const, value: icon.value } } }
             };
         });
+    },
+    /*
+     * Not through `mutate`: the store writes the file of the image before the document names it, under the same lock
+     * and against the same revision, the one the caller named or else the one it reads now.
+     */
+    'view.setImage': async ({ viewId, image }, { context, expectedRevision }) => {
+        const { host, place } = context;
+        if (host.viewImages === undefined) {
+            throw new ToolRefusal('no-view-images', 'This machine keeps no images for views');
+        }
+        const rev = expectedRevision ?? (await host.projects.revision(place.projectId));
+        const view = viewNamed(await host.projects.read(place.projectId), viewId, 'view image');
+        if (isDividerView(view) || isUnknownView(view)) {
+            throw new ToolRefusal('not-markable', `${viewId} is a ${view.kind}, a row that has no room for a mark or an image`);
+        }
+        const set = await host.viewImages.setViewImage({ projectId: place.projectId, viewId, rev, variant: 'light', image });
+        return { output: { viewId, kind: kindOf(view), image: set.image } };
     },
     'view.move': async ({ viewId, afterViewId }, { context }) =>
         context.host.projects.mutate(context.place.projectId, (content) => {

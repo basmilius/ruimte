@@ -23,6 +23,8 @@ export interface ByteSources {
     bundleRead?(bundleId: string): Promise<void>;
     /* A file of a saved version, found in the register by its ids only; its hash is its version, since it never changes. */
     artifact?(artifactId: string, versionId: string, file: number): Promise<{ path: string; mime: string; sha256: string } | null>;
+    /* A view's image, only under the digest its document names now; its bytes are what was hashed. */
+    viewIcon?(projectId: string, viewId: string, theme: 'light' | 'dark', version: string): Promise<{ bytes: Uint8Array; mime: string } | null>;
     /* A design page this machine built and holds for `design.page`, for the client it was built for only. */
     designPage?(clientId: string, pageId: string): Uint8Array | null;
     /* A piece of that page went out to that client. */
@@ -31,7 +33,7 @@ export interface ByteSources {
 
 async function locate(
     sources: ByteSources,
-    resource: Exclude<ByteResource, { kind: 'designPage' }>
+    resource: Exclude<ByteResource, { kind: 'designPage' | 'viewIcon' }>
 ): Promise<{ path: string; mime: string; version?: string } | null> {
     if (resource.kind === 'artifact') {
         const found = await sources.artifact?.(resource.artifactId, resource.versionId, resource.file);
@@ -47,10 +49,6 @@ async function locate(
     if (resource.kind === 'bundle') {
         const path = await sources.bundle?.(resource.bundleId);
         return path ? { path, mime: 'application/x-git-bundle' } : null;
-    }
-    if (resource.kind === 'viewIcon') {
-        // Served once the store resolves a view's image (VI-WIRE); until then there is none to serve.
-        return null;
     }
     const served = await sources.file(resource.path).catch(() => null);
     return served ? { path: resource.path, mime: served.mime } : null;
@@ -73,6 +71,14 @@ export async function readBytes(sources: ByteSources, payload: BytesReadPayload,
     }
     if (resource.kind === 'designPage') {
         return readDesignPagePiece(sources, clientId, resource.pageId, payload);
+    }
+    if (resource.kind === 'viewIcon') {
+        const served = (await sources.viewIcon?.(resource.projectId, resource.viewId, resource.theme, resource.version)) ?? null;
+        if (served === null) {
+            throw new BytesError('not-found', 'Not an image this view wears');
+        }
+        // The digest is the version: the bytes under it never change, so a piece never meets another file.
+        return pieceOf(served.bytes, served.mime, resource.version, payload);
     }
     const found = await locate(sources, resource);
     const info = found ? await stat(found.path).catch(() => null) : null;
@@ -111,6 +117,19 @@ function readDesignPagePiece(sources: ByteSources, clientId: string, pageId: str
     const piece = bytes.subarray(payload.offset, Math.min(payload.offset + payload.length, bytes.length));
     sources.designPageSent?.(clientId, pageId, payload.offset, piece.length);
     return { mime: 'text/html; charset=utf-8', size: bytes.length, version: pageId, offset: payload.offset, bytes: piece };
+}
+
+function pieceOf(bytes: Uint8Array, mime: string, version: string, payload: BytesReadPayload): BytesPieceRead {
+    if (payload.offset > bytes.length) {
+        throw new BytesError('bad-offset', `Offset ${payload.offset} is past the end of a file of ${bytes.length} bytes`);
+    }
+    return {
+        mime,
+        size: bytes.length,
+        version,
+        offset: payload.offset,
+        bytes: bytes.subarray(payload.offset, Math.min(payload.offset + payload.length, bytes.length))
+    };
 }
 
 /* A piece of an archive entry, cut from the entry the source unpacked whole; the source keeps it for the pieces after. */

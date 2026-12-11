@@ -104,6 +104,7 @@
             "view_diagram",
             "view_drawing",
             "view_edit",
+            "view_image",
             "view_list",
             "view_new",
             "view_open",
@@ -194,6 +195,7 @@
             "view_diagram",
             "view_drawing",
             "view_edit",
+            "view_image",
             "view_list",
             "view_new",
             "view_open",
@@ -3631,6 +3633,33 @@
                 },
                 "required": [
                     "view_id"
+                ]
+            },
+            "annotations": {
+                "destructiveHint": false
+            },
+            "audience": "everyone"
+        },
+        {
+            "name": "view_image",
+            "description": "Gives a view an image file as its logo, or takes it away.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "view_id": {
+                        "type": "string"
+                    },
+                    "image": {
+                        "type": "string",
+                        "description": "A path, or null"
+                    },
+                    "revision": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "view_id",
+                    "image"
                 ]
             },
             "annotations": {

@@ -116,8 +116,10 @@ interface StampedFile {
     mtimeMs: number;
 }
 
-interface ImageFile extends StampedFile {
+export interface ImageFile extends StampedFile {
     mime: string;
+    // What was read and sniffed, so a caller that checks the bytes serves those and not a file swapped in since.
+    bytes: Uint8Array;
 }
 
 /*
@@ -144,7 +146,8 @@ async function jailedFile(folder: string, candidate: string): Promise<StampedFil
     }
 }
 
-async function readImage(folder: string, candidate: string): Promise<ImageFile | null> {
+/* An icon file inside the folder, after the jail, the size cap and the sniff; null for anything else. */
+export async function readImage(folder: string, candidate: string): Promise<ImageFile | null> {
     const file = await jailedFile(folder, candidate);
     if (!file || file.size === 0 || file.size > ICON_MAX_BYTES) {
         return null;
@@ -159,7 +162,11 @@ async function readImage(folder: string, candidate: string): Promise<ImageFile |
     if (!mime) {
         return null;
     }
-    return { path: file.path, mime, size: file.size, mtimeMs: file.mtimeMs };
+    // The cap is checked again on what was read: the file may have grown since the stat.
+    if (bytes.length === 0 || bytes.length > ICON_MAX_BYTES) {
+        return null;
+    }
+    return { path: file.path, mime, size: file.size, mtimeMs: file.mtimeMs, bytes };
 }
 
 function darkVariantOf(candidate: string): string {

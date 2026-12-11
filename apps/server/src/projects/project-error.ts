@@ -10,6 +10,10 @@ type ProjectErrorCode =
     | 'folder-not-found'
     | 'folder-create-failed'
     | 'bad-icon'
+    // A divider, a kind this version cannot read, or no view of the project at all: nothing there wears a mark or an image.
+    | 'view-without-mark'
+    // An undo of a view's image found the view wearing something another client chose since, and left it.
+    | 'view-image-changed'
     // Another copy of the canvas is open here, and a session is keyed on its node id.
     | 'project-ids-taken'
     // A node that runs on another machine would reach the shared file as a plain node of this one.

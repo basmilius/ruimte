@@ -61,6 +61,8 @@ interface ProjectStoreInput {
     home: string;
     links: ProjectLinks;
     overlays: ProjectOverlays;
+    // The daemon's clock, which decides how long a view image nobody wears is kept.
+    now(): number;
 }
 
 /*

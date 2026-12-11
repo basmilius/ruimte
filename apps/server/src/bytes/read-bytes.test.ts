@@ -145,6 +145,24 @@ describe('readBytes', () => {
         await expect(readBytes(sources, { resource, offset: 0, length: 1 }, 'client')).rejects.toMatchObject({ code: 'not-found' });
     });
 
+    test('a view image comes from its source under the digest as its version, and is not found without one', async () => {
+        const version = 'a'.repeat(64);
+        const withIcon: ByteSources = {
+            ...sources,
+            viewIcon: async (projectId, viewId, theme, asked) =>
+                projectId === 'p1' && viewId === 'v1' && theme === 'light' && asked === version ? { bytes: picture, mime: 'image/gif' } : null
+        };
+        const resource = { kind: 'viewIcon' as const, projectId: 'p1', viewId: 'v1', theme: 'light' as const, version };
+        const piece = await readBytes(withIcon, { resource, offset: 0, length: 10 }, 'client');
+        expect(piece).toMatchObject({ mime: 'image/gif', size: picture.length, version, offset: 0 });
+        expect(piece.bytes).toEqual(picture.subarray(0, 10));
+        await expect(readBytes(withIcon, { resource: { ...resource, version: 'b'.repeat(64) }, offset: 0, length: 10 }, 'client')).rejects.toMatchObject({
+            code: 'not-found'
+        });
+        await expect(readBytes(sources, { resource, offset: 0, length: 10 }, 'client')).rejects.toMatchObject({ code: 'not-found' });
+        await expect(readBytes(withIcon, { resource, offset: picture.length + 1, length: 10 }, 'client')).rejects.toMatchObject({ code: 'bad-offset' });
+    });
+
     test('an offset past the end is refused', async () => {
         await expect(
             readBytes(sources, { resource: { kind: 'file', path: join(folder, 'picture.gif') }, offset: picture.length + 1, length: 10 }, 'client')

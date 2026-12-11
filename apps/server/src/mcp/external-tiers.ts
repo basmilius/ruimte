@@ -5,7 +5,7 @@ import type { ExternalTier } from '@ruimte/contracts';
  * someone adds its name here. Outside every tier: `secret_request`, `task_done`, `context_list`, `chat_attach`, `visual_*`,
  * the `plan_*` tools (they act on the plans of the chat that calls, and a client elsewhere is no chat), `worktree_merge`
  * (the daemon merges only for an agent, and a person merges from the git panel) and every tool
- * whose input is a path on the machine (`artifact_publish`, `device_install`, `device_media`, `language_*`, `template_new`).
+ * whose input is a path on the machine (`artifact_publish`, `device_install`, `device_media`, `language_*`, `template_new`, `view_image`).
  */
 
 const READ: readonly string[] = [
