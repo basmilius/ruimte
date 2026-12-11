@@ -802,3 +802,10 @@
         animation: problems-scene-read 8s infinite;
     }
 }
+
+/* On a canvas only the node a person works in plays its scene, and the others show theirs at rest.
+   A scene that plays has the window draw at the display's rate, and every one of those frames
+   composes the whole canvas again. */
+[data-node-id]:not([data-node-active]) [data-node-body] .scene * {
+    animation: none;
+}
