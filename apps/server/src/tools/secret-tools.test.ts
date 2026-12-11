@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import type { SecretLifetime } from '@ruimte/contracts';
 import type { CanvasHost } from '../canvas/host.ts';
 import type { LaunchReading } from '../launches/agent-host.ts';
-import type { SecretLifetime } from '@ruimte/contracts';
 import type { SecretAsk, SecretFile, SecretOutcome } from '../secrets/secret-requests.ts';
 import { toolAnswer, toolCall } from './tool-test-helpers.ts';
 
