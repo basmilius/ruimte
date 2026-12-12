@@ -444,7 +444,7 @@ describe('the start of one agent node', () => {
         ]);
     });
 
-    test('the entry a tool owes carries the opener as the ceiling, a chat its mode and a terminal what it runs', () => {
+    test("the entry a tool owes carries the ceiling the tool decided as it is, and a chat its opener's mode", () => {
         const modes = {
             chatMode: (id: string) => (id === 'lead' ? ('auto' as const) : undefined),
             launch: (id: string) =>
@@ -457,18 +457,19 @@ describe('the start of one agent node', () => {
             ceiling: () => null
         };
         const start = { projectId: 'p', nodeId: 'n', node: 'chat' as const, provider: 'claude' as const, cwd: null };
-        expect(startAgentWork({ ...start, openedBy: 'lead' }, modes).payload).toEqual({
+        // The ceiling is the lineage's, never worked out again from the opener, which may read otherwise by now.
+        expect(startAgentWork({ ...start, openedBy: 'lead', ceiling: 'full-access' }, modes).payload).toEqual({
             node: 'chat',
             provider: 'claude',
             cwd: null,
             runtimeMode: 'auto',
-            ceiling: 'auto'
+            ceiling: 'full-access'
         });
-        expect(startAgentWork({ ...start, openedBy: 'shell' }, modes).payload).toEqual({
+        expect(startAgentWork({ ...start, openedBy: 'shell', ceiling: 'supervised' }, modes).payload).toEqual({
             node: 'chat',
             provider: 'claude',
             cwd: null,
-            ceiling: 'auto-accept-edits'
+            ceiling: 'supervised'
         });
         // A CLI typed into a plain shell, or a node the daemon runs nothing for, counts as the strictest.
         expect(nodeMode(modes)('plain')).toBe('supervised');
@@ -494,9 +495,10 @@ describe('the start of one agent node', () => {
                 node: 'chat',
                 provider: 'codex',
                 cwd: '/work',
+                ceiling: 'supervised',
                 selection
             },
-            { chatMode: () => 'supervised', launch: () => null, reportedMode: () => null, ceiling: () => null }
+            { chatMode: () => 'supervised' }
         );
         const outbox = new OutboxStore(home);
         await outbox.load();

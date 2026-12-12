@@ -54,10 +54,10 @@ function nodeAccount(deps: NodeAccountDeps) {
 
 /*
  * The entry a tool owes for a node it made. A chat opened by a chat takes that chat's mode unless
- * `mode` said otherwise, and every start carries the opener's mode as the ceiling, read now, since
- * the opener may be gone by the time the entry runs.
+ * `mode` said otherwise. The ceiling is the one the tool decided and put in the lineage, carried as
+ * it is, since a second reading here could differ from it.
  */
-export function startAgentWork(start: AgentStart, deps: NodeModeDeps): OutboxWork {
+export function startAgentWork(start: AgentStart, deps: Pick<NodeModeDeps, 'chatMode'>): OutboxWork {
     const runtimeMode = start.runtimeMode ?? (start.node === 'chat' ? deps.chatMode(start.openedBy) : undefined);
     return {
         kind: 'start-agent',
@@ -67,7 +67,7 @@ export function startAgentWork(start: AgentStart, deps: NodeModeDeps): OutboxWor
             ...(start.selection ? { selection: start.selection } : {}),
             cwd: start.cwd,
             ...(runtimeMode ? { runtimeMode } : {}),
-            ceiling: start.ceiling ?? nodeMode(deps)(start.openedBy),
+            ceiling: start.ceiling,
             ...(start.account === undefined ? {} : { account: start.account })
         }
     };
