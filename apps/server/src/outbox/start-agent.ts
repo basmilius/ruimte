@@ -30,6 +30,30 @@ export function nodeMode(deps: NodeModeDeps) {
     };
 }
 
+interface ChatInfoDeps {
+    chats: Pick<ChatCore, 'get' | 'list'>;
+    sessions: Pick<SessionManager, 'get'>;
+}
+
+/*
+ * The info of the chat a node is, loaded or not. A chat nobody reads leaves memory while its CLI keeps
+ * its token, and `list()` holds its last info until it loads again, so what it may do stays what it was
+ * while loaded. A node with a terminal session, a plain shell too, is no chat and answers through its
+ * session; one with neither has no info, and so no chat mode.
+ */
+export function chatInfoOf(deps: ChatInfoDeps) {
+    return (nodeId: string): ChatInfo | undefined => {
+        const loaded = deps.chats.get(nodeId);
+        if (loaded !== undefined) {
+            return loaded.info;
+        }
+        if (deps.sessions.get(nodeId) !== undefined) {
+            return undefined;
+        }
+        return deps.chats.list().find((info) => info.chatId === nodeId);
+    };
+}
+
 interface NodeAccountDeps {
     chat(nodeId: string): Pick<ChatInfo, 'provider' | 'account'> | undefined;
     session(nodeId: string): { launch: AgentLaunch | null; agent: AgentInfo | null } | undefined;
@@ -78,7 +102,8 @@ interface AgentStartHostDeps {
     providers: { get(kind: AgentKind): ChatProvider; kinds(): AgentKind[] };
     prompts: Pick<PendingPromptStore, 'put'>;
     enqueue(projectId: string, nodeId: string, work: OutboxWork): Promise<void>;
-    chats: Pick<ChatCore, 'get' | 'composerPreferences'>;
+    /* `list` as well, for the stored mode of a chat that left memory (`chatInfoOf`). */
+    chats: Pick<ChatCore, 'get' | 'list' | 'composerPreferences'>;
     sessions: Pick<SessionManager, 'get'>;
     lineage: Pick<AgentLineageStore, 'ceilingOf'>;
     /* The agent nodes a caller holds open, which caps one caller in a loop. */
@@ -88,8 +113,9 @@ interface AgentStartHostDeps {
 
 /* What the tools start an agent node through, the same for the daemon and the test daemon. */
 export function agentStartHost(deps: AgentStartHostDeps): AgentStartHost {
+    const chatInfo = chatInfoOf(deps);
     const modes: NodeModeDeps = {
-        chatMode: (id) => deps.chats.get(id)?.info.runtimeMode,
+        chatMode: (id) => chatInfo(id)?.runtimeMode,
         launch: (id) => deps.sessions.get(id)?.launch,
         reportedMode: (id) => deps.sessions.get(id)?.reportedMode,
         ceiling: (id) => deps.lineage.ceilingOf(id)

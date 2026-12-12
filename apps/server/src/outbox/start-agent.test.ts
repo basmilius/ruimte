@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdir, readdir, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { AttachmentStore, ChatStore } from '@adecore/agents/chat';
+import { AttachmentStore, ChatStore, type ChatSession } from '@adecore/agents/chat';
 import { AgentLineageStore, OutboxWorker, type Clock } from '@adecore/agents/coordination';
 import { fakeClaude, fakeCodex, inProcess, type InProcessCli } from '@adecore/agents/testing';
-import { NODE_SIZE, type ChatItem, type ProjectContent } from '@ruimte/contracts';
+import { NODE_SIZE, type ChatInfo, type ChatItem, type ProjectContent, type RuntimeMode } from '@ruimte/contracts';
 import type { AgentStart, CanvasHost } from '../canvas/host.ts';
 import { PendingPromptStore } from '../canvas/pending-prompts.ts';
 import { startCwdGuard } from '../canvas/project-paths.ts';
@@ -16,13 +16,14 @@ import { ProviderRegistry } from '../providers/registry.ts';
 import { FakePtyAdapter } from '../pty/fake-pty.ts';
 import { SessionManager } from '../sessions/manager.ts';
 import { OPEN_BOUNDS } from '../sessions/open-bounds-test-helpers.ts';
+import type { Session } from '../sessions/session.ts';
 import { releasedProject } from '../testing/test-daemon.ts';
 import { toolAnswer, toolCall } from '../tools/tool-test-helpers.ts';
 import { untilChecked } from '../until-test-helpers.ts';
 import { outboxRetries } from './kinds/index.ts';
 import { refusingHandlers } from './outbox-test-helpers.ts';
 import { OutboxStore, type OutboxWork, type StartAgentEntry } from './outbox.ts';
-import { HEADLESS_TERMINAL, nodeMode, startAgentHandler, startAgentWork, type StartAgentDeps } from './start-agent.ts';
+import { chatInfoOf, HEADLESS_TERMINAL, nodeMode, startAgentHandler, startAgentWork, type StartAgentDeps } from './start-agent.ts';
 
 /* Nothing here fails, so no retry is ever timed; the clock only has to say one moment. */
 const stillClock: Clock = { now: () => 1, setTimeout: () => null, clearTimeout: () => undefined };
@@ -167,8 +168,9 @@ async function boot(): Promise<Daemon> {
     const unused = (): never => {
         throw new Error('not used by agent and team');
     };
+    const chatInfo = chatInfoOf({ chats: chats.core, sessions });
     const modes = {
-        chatMode: (id: string) => chats.core.get(id)?.info.runtimeMode,
+        chatMode: (id: string) => chatInfo(id)?.runtimeMode,
         launch: (id: string) => sessions.get(id)?.launch,
         reportedMode: (id: string) => sessions.get(id)?.reportedMode,
         ceiling: (id: string) => lineage.ceilingOf(id)
@@ -483,6 +485,30 @@ describe('the start of one agent node', () => {
         // Nothing a node reports or keeps in its own file takes it above what its opener gave it.
         expect(nodeMode({ chatMode: () => 'full-access', launch: () => undefined, reportedMode: () => undefined, ceiling: () => 'auto' })('x')).toBe('auto');
         expect(nodeMode({ chatMode: () => undefined, launch: () => null, reportedMode: () => 'full-access', ceiling: () => 'auto' })('x')).toBe('auto');
+    });
+
+    test('a chat that left memory counts in the mode it stored, never above its ceiling, and an unknown node as the strictest', () => {
+        const stored = (chatId: string, runtimeMode: RuntimeMode) => ({ chatId, runtimeMode }) as ChatInfo;
+        const shells = new Set(['shell']);
+        const chatInfo = chatInfoOf({
+            chats: {
+                get: (id: string) => (id === 'loaded' ? ({ info: stored('loaded', 'auto') } as ChatSession) : undefined),
+                list: () => [stored('loaded', 'full-access'), stored('away', 'full-access'), stored('shell', 'full-access')]
+            },
+            sessions: { get: (id: string) => (shells.has(id) ? ({ launch: null } as Session) : undefined) }
+        });
+        const modes = (ceiling: RuntimeMode | null) => ({
+            chatMode: (id: string) => chatInfo(id)?.runtimeMode,
+            launch: () => null,
+            reportedMode: () => undefined,
+            ceiling: () => ceiling
+        });
+        expect(nodeMode(modes(null))('away')).toBe('full-access');
+        expect(nodeMode(modes('supervised'))('away')).toBe('supervised');
+        expect(nodeMode(modes(null))('nobody')).toBe('supervised');
+        // A loaded chat answers for itself, and a node with a terminal session, a plain shell too, through that session.
+        expect(nodeMode(modes(null))('loaded')).toBe('auto');
+        expect(nodeMode(modes(null))('shell')).toBe('supervised');
     });
 
     test('an explicit model survives the durable outbox and overrides the composer preference', async () => {
