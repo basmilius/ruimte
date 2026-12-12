@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { AttachmentStore, ChatStore, type ChatSession } from '@adecore/agents/chat';
 import { AgentLineageStore, OutboxWorker, type Clock } from '@adecore/agents/coordination';
 import { fakeClaude, fakeCodex, inProcess, type InProcessCli } from '@adecore/agents/testing';
-import { NODE_SIZE, type ChatInfo, type ChatItem, type ProjectContent, type RuntimeMode } from '@ruimte/contracts';
+import { NODE_SIZE, type AgentKind, type ChatInfo, type ChatItem, type ProjectContent, type RuntimeMode } from '@ruimte/contracts';
 import type { AgentStart, CanvasHost } from '../canvas/host.ts';
 import { PendingPromptStore } from '../canvas/pending-prompts.ts';
 import { startCwdGuard } from '../canvas/project-paths.ts';
@@ -23,7 +23,7 @@ import { untilChecked } from '../until-test-helpers.ts';
 import { outboxRetries } from './kinds/index.ts';
 import { refusingHandlers } from './outbox-test-helpers.ts';
 import { OutboxStore, type OutboxWork, type StartAgentEntry } from './outbox.ts';
-import { chatInfoOf, HEADLESS_TERMINAL, nodeMode, startAgentHandler, startAgentWork, type StartAgentDeps } from './start-agent.ts';
+import { agentStartHost, chatInfoOf, HEADLESS_TERMINAL, nodeMode, startAgentHandler, startAgentWork, type StartAgentDeps } from './start-agent.ts';
 
 /* Nothing here fails, so no retry is ever timed; the clock only has to say one moment. */
 const stillClock: Clock = { now: () => 1, setTimeout: () => null, clearTimeout: () => undefined };
@@ -509,6 +509,31 @@ describe('the start of one agent node', () => {
         // A loaded chat answers for itself, and a node with a terminal session, a plain shell too, through that session.
         expect(nodeMode(modes(null))('loaded')).toBe('auto');
         expect(nodeMode(modes(null))('shell')).toBe('supervised');
+    });
+
+    test('the account of a chat that left memory is the one it ran on, and a node with a terminal session answers through it', () => {
+        const stored = (chatId: string, provider: AgentKind, account: string) => ({ chatId, provider, account }) as ChatInfo;
+        const unused = (): never => {
+            throw new Error('not used for an account');
+        };
+        const host = agentStartHost({
+            installed: async () => [],
+            providers: { get: unused, kinds: () => [] },
+            prompts: { put: unused },
+            enqueue: unused,
+            chats: {
+                get: (id: string) => (id === 'loaded' ? ({ info: stored('loaded', 'codex', 'work') } as ChatSession) : undefined),
+                list: () => [stored('loaded', 'claude', 'stale'), stored('away', 'claude', 'second'), stored('shell', 'claude', 'second')]
+            } as unknown as Parameters<typeof agentStartHost>[0]['chats'],
+            sessions: { get: (id: string) => (id === 'shell' ? ({ launch: null, agent: null } as Session) : undefined) },
+            lineage: { ceilingOf: () => null },
+            openedCount: () => 0
+        });
+        expect(host.accountOf!('away')).toEqual({ kind: 'claude', account: 'second' });
+        expect(host.accountOf!('loaded')).toEqual({ kind: 'codex', account: 'work' });
+        // A plain shell runs no CLI this machine knows, whatever a chat of the same id once kept.
+        expect(host.accountOf!('shell')).toBeNull();
+        expect(host.accountOf!('nobody')).toBeNull();
     });
 
     test('an explicit model survives the durable outbox and overrides the composer preference', async () => {

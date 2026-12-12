@@ -37,9 +37,9 @@ interface ChatInfoDeps {
 
 /*
  * The info of the chat a node is, loaded or not. A chat nobody reads leaves memory while its CLI keeps
- * its token, and `list()` holds its last info until it loads again, so what it may do stays what it was
- * while loaded. A node with a terminal session, a plain shell too, is no chat and answers through its
- * session; one with neither has no info, and so no chat mode.
+ * its token, and `list()` holds its last info until it loads again, so its mode and account stay what
+ * they were while loaded. A node with a terminal session, a plain shell too, is no chat and answers
+ * through its session; one with neither has no info, and so no chat mode or account.
  */
 export function chatInfoOf(deps: ChatInfoDeps) {
     return (nodeId: string): ChatInfo | undefined => {
@@ -102,7 +102,7 @@ interface AgentStartHostDeps {
     providers: { get(kind: AgentKind): ChatProvider; kinds(): AgentKind[] };
     prompts: Pick<PendingPromptStore, 'put'>;
     enqueue(projectId: string, nodeId: string, work: OutboxWork): Promise<void>;
-    /* `list` as well, for the stored mode of a chat that left memory (`chatInfoOf`). */
+    /* `list` as well, for the stored mode and account of a chat that left memory (`chatInfoOf`). */
     chats: Pick<ChatCore, 'get' | 'list' | 'composerPreferences'>;
     sessions: Pick<SessionManager, 'get'>;
     lineage: Pick<AgentLineageStore, 'ceilingOf'>;
@@ -127,7 +127,7 @@ export function agentStartHost(deps: AgentStartHostDeps): AgentStartHost {
         holdPrompt: (projectId, nodeId, prompt, brief) => deps.prompts.put(projectId, nodeId, prompt, { brief }),
         startAgent: (start) => deps.enqueue(start.projectId, start.nodeId, startAgentWork(start, modes)),
         modeOf: nodeMode(modes),
-        accountOf: nodeAccount({ chat: (id) => deps.chats.get(id)?.info, session: (id) => deps.sessions.get(id) }),
+        accountOf: nodeAccount({ chat: chatInfo, session: (id) => deps.sessions.get(id) }),
         terminalModePreference: () => deps.chats.composerPreferences.terminalMode(),
         preferredSelection: (kind) => deps.chats.composerPreferences.for(kind).selection,
         openedCount: (callerId) => deps.openedCount(callerId),

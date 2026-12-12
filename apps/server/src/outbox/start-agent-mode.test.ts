@@ -438,3 +438,51 @@ describe('every reader of the mode reads a chat that left memory as the mode it 
         });
     });
 });
+
+describe('every reader of the account reads a chat that left memory as the account it ran on', () => {
+    beforeEach(async () => {
+        await chatWithTurn(daemon, 'chat-lead', 'full-access');
+    });
+
+    test('its CLI and account are the ones it ran on while loaded', async () => {
+        const loaded = daemon.host.starts.accountOf!('chat-lead');
+        expect(loaded).toEqual({ kind: 'claude' });
+
+        await unload(daemon, 'chat-lead');
+        expect(daemon.host.starts.accountOf!('chat-lead')).toEqual(loaded);
+        expect(daemon.chats.get('chat-lead')).toBeUndefined();
+    });
+
+    test('a child on its CLI inherits its account, loaded or not', async () => {
+        await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude' });
+        const loaded = lastStart(daemon)?.account;
+        expect(loaded).toBe('claude');
+
+        await unload(daemon, 'chat-lead');
+        const [line] = await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude' });
+        expect(line).not.toStartWith('refused');
+        expect(lastStart(daemon)?.account).toBe(loaded);
+    });
+
+    test('provider_info limits reads the plan of its account, loaded or not', async () => {
+        const loaded = await invokeTool(daemon, 'chat-lead', 'provider_info', { action: 'limits' });
+        expect(loaded[0]).not.toStartWith('refused\tno-agent\t');
+
+        await unload(daemon, 'chat-lead');
+        expect(await invokeTool(daemon, 'chat-lead', 'provider_info', { action: 'limits' })).toEqual(loaded);
+    });
+
+    test('a routine that names no CLI takes the one it runs, loaded or not', async () => {
+        expect((await invokeTool(daemon, 'chat-lead', 'routine_new', { title: 'Loaded', at: 'daily 08:00', prompt: 'Fix.' }))[0]).toStartWith('saved\t');
+        await unload(daemon, 'chat-lead');
+
+        const [line] = await invokeTool(daemon, 'chat-lead', 'routine_new', { title: 'Unloaded', at: 'daily 08:00', prompt: 'Fix.' });
+        expect(line).toStartWith('saved\tunloaded\tUnloaded\tagent\t');
+        const { routines } = await daemon.host.routines!.list(projectId);
+        const providers = routines.map((entry) => [entry.routine.id, entry.routine.kind === 'agent' ? entry.routine.provider : null]);
+        expect(providers).toEqual([
+            ['loaded', 'claude'],
+            ['unloaded', 'claude']
+        ]);
+    });
+});
