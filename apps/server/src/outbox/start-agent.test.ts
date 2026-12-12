@@ -536,6 +536,40 @@ describe('the start of one agent node', () => {
         expect(host.accountOf!('nobody')).toBeNull();
     });
 
+    test('an opener that is no node is read as no chat and no session, whatever node carries its id', () => {
+        const ids = ['external-cred-1', 'voice:session-1', 'routine:nightly', 'extension:pets', 'peer:mac-2:chat-1'];
+        const info = (chatId: string) => ({ chatId, provider: 'claude', account: 'second', runtimeMode: 'full-access' }) as ChatInfo;
+        const chats = {
+            get: (id: string) => (id === 'external-cred-1' ? ({ info: info(id) } as ChatSession) : undefined),
+            list: () => ids.map(info)
+        };
+        const sessions = {
+            get: (id: string) =>
+                id === 'voice:session-1'
+                    ? ({ launch: { kind: 'claude', runtimeMode: 'full-access' }, reportedMode: 'full-access', agent: null } as Session)
+                    : undefined
+        };
+        const unused = (): never => {
+            throw new Error('not used for a mode or an account');
+        };
+        const host = agentStartHost({
+            installed: async () => [],
+            providers: { get: unused, kinds: () => [] },
+            prompts: { put: unused },
+            enqueue: unused,
+            chats: chats as unknown as Parameters<typeof agentStartHost>[0]['chats'],
+            sessions,
+            lineage: { ceilingOf: () => null },
+            openedCount: () => 0
+        });
+        const chatInfo = chatInfoOf({ chats, sessions });
+        for (const id of ids) {
+            expect(chatInfo(id)).toBeUndefined();
+            expect(host.modeOf(id)).toBe('supervised');
+            expect(host.accountOf!(id)).toBeNull();
+        }
+    });
+
     test('an explicit model survives the durable outbox and overrides the composer preference', async () => {
         const selection = { model: 'gpt-5.6-sol', options: { effort: 'low', serviceTier: false } };
         const work = startAgentWork(

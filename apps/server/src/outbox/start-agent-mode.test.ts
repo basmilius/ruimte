@@ -147,7 +147,40 @@ describe('a chat that left memory', () => {
         expect(daemon.chats.get(child)?.info.runtimeMode).toBe('full-access');
     });
 
-    // RP-204: today refused with mode-above-parent, since the mode of a chat out of memory reads as supervised.
+    test('a loaded chat in full access under a supervised ceiling opens only supervised children', async () => {
+        await chatWithTurn(daemon, 'chat-lead', 'full-access');
+        await leadCeiling('supervised');
+        expect(daemon.chats.get('chat-lead')?.info.runtimeMode).toBe('full-access');
+
+        const [refusal] = await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude', mode: 'full-access' });
+        expect(refusal).toStartWith('refused\tmode-above-parent\t');
+
+        const [line] = await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude' });
+        expect(line).not.toStartWith('refused');
+        const child = idOf(line);
+        await daemon.worker.settled();
+        expect(daemon.lineage.ceilingOf(child)).toBe('supervised');
+        expect(daemon.chats.get(child)?.info.runtimeMode).toBe('supervised');
+    });
+
+    test('a child without an explicit mode runs in auto when its opener runs in auto, loaded or not', async () => {
+        await chatWithTurn(daemon, 'chat-lead', 'auto');
+        const checkChild = async () => {
+            const [line] = await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude' });
+            expect(line).not.toStartWith('refused');
+            const child = idOf(line);
+            await daemon.worker.settled();
+            expect(lastStart(daemon)).toMatchObject({ runtimeMode: 'auto', ceiling: 'auto' });
+            expect(daemon.lineage.ceilingOf(child)).toBe('auto');
+            expect(daemon.chats.get(child)?.info.runtimeMode).toBe('auto');
+        };
+
+        await checkChild();
+        await unload(daemon, 'chat-lead');
+        await checkChild();
+    });
+
+    // RP-204: the mode it stored counts, so asking for it is no mode-above-parent.
     test('starts a child in full access when it asks for full access, and stays out of memory', async () => {
         await chatWithTurn(daemon, 'chat-lead', 'full-access');
         await unload(daemon, 'chat-lead');
@@ -164,7 +197,7 @@ describe('a chat that left memory', () => {
         expect(daemon.chats.get('chat-lead')).toBeUndefined();
     });
 
-    // RP-204: today the child starts in supervised, the fallback for a chat whose mode nothing reads.
+    // RP-204: the child takes the stored mode, not the supervised fallback for a chat whose mode nothing reads.
     test('without mode, opens a child in the full-access mode it stored', async () => {
         await chatWithTurn(daemon, 'chat-lead', 'full-access');
         await unload(daemon, 'chat-lead');
@@ -179,7 +212,7 @@ describe('a chat that left memory', () => {
         expect(daemon.chats.get('chat-lead')).toBeUndefined();
     });
 
-    // RP-204: today every role is refused with mode-above-parent.
+    // RP-204: every role starts within the stored mode, none refused with mode-above-parent.
     test('opens a team in full access from a parent at depth zero', async () => {
         await chatWithTurn(daemon, 'chat-lead', 'full-access');
         await unload(daemon, 'chat-lead');
@@ -232,7 +265,7 @@ describe('a chat that left memory', () => {
         });
     });
 
-    // RP-204: today the fork gets ceiling and mode supervised, silently narrower than its opener.
+    // RP-204: the fork gets the opener's stored mode as ceiling and mode, never silently narrower.
     test('forks a chat it opened into a full-access child', async () => {
         await chatWithTurn(daemon, 'chat-lead', 'full-access');
         await kidWithTranscript();
@@ -263,6 +296,18 @@ describe('a chat that left memory', () => {
         expect((await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude', mode: 'full-access' }))[0]).toStartWith('refused\tmode-above-parent\t');
     });
 
+    test('killing the reloaded chat forgets its old token, mode and account', async () => {
+        await chatWithTurn(daemon, 'chat-lead', 'full-access');
+        const token = tokenOf(daemon, 'chat-lead');
+        await unload(daemon, 'chat-lead');
+        await daemon.chats.create({ chatId: 'chat-lead' });
+        await daemon.chats.kill('chat-lead');
+
+        expect(daemon.bundles.agents.targetForToken(token)).toBeNull();
+        expect(daemon.host.starts.modeOf('chat-lead')).toBe('supervised');
+        expect(daemon.host.starts.accountOf!('chat-lead')).toBeNull();
+    });
+
     test('whose record was deleted keeps a valid token but no info, and falls back to supervised', async () => {
         await chatWithTurn(daemon, 'chat-lead', 'full-access');
         const token = tokenOf(daemon, 'chat-lead');
@@ -278,6 +323,24 @@ describe('a chat that left memory', () => {
 });
 
 describe('after a restart of the machine', () => {
+    test('an older start without a ceiling still obeys its lineage', async () => {
+        await leadCeiling('supervised');
+        daemon.worker.stop();
+        await daemon.outbox.put(
+            projectId,
+            'chat-lead',
+            { kind: 'start-agent', payload: { node: 'chat', provider: 'claude', cwd: folder, runtimeMode: 'full-access' } },
+            clock.now()
+        );
+        await daemon.stop();
+        running = running.filter((each) => each !== daemon);
+
+        const after = await boot();
+        await after.worker.settled();
+        expect(after.chats.get('chat-lead')?.info.runtimeMode).toBe('supervised');
+        expect(after.outbox.owed('start-agent', 'chat-lead')).toBeUndefined();
+    });
+
     test('a finished chat is only on disk, and its old token names nobody and gets 401 from the MCP route', async () => {
         await chatWithTurn(daemon, 'chat-lead', 'full-access');
         const token = tokenOf(daemon, 'chat-lead');
@@ -369,7 +432,7 @@ describe('every reader of the mode reads a chat that left memory as the mode it 
             await chatWithTurn(daemon, 'chat-lead', 'full-access');
         });
 
-        // RP-204: today the unloaded chat raises a card, as if it ran in supervised.
+        // RP-204: the unloaded chat merges as it would loaded, with no card as if it ran in supervised.
         test('a full-access opener merges without a card, loaded or not', async () => {
             expect((await invokeTool(daemon, 'chat-lead', 'worktree_merge', { branch: 'lexer' }))[0]).not.toStartWith('refused');
             expect([merged, proposed]).toEqual([1, 0]);
@@ -395,7 +458,7 @@ describe('every reader of the mode reads a chat that left memory as the mode it 
             await chatWithTurn(daemon, 'chat-lead', 'full-access');
         });
 
-        // RP-204: today the unloaded chat is refused with database-write-mode.
+        // RP-204: the unloaded chat is not refused with database-write-mode, as it would not be loaded.
         test('a full-access opener is not refused for its mode, loaded or not, and gets the same answer both ways', async () => {
             const loaded = await invokeTool(daemon, 'chat-lead', 'database_execute', statement);
             expect(loaded[0]).not.toStartWith('refused\tdatabase-write-mode\t');
@@ -422,7 +485,7 @@ describe('every reader of the mode reads a chat that left memory as the mode it 
             await unload(daemon, 'chat-lead');
         });
 
-        // RP-204: today the routine is narrowed to supervised.
+        // RP-204: the routine keeps full access, not narrowed to supervised.
         test('under a ceiling of full access the unloaded opener keeps full access', async () => {
             await leadCeiling('full-access');
 

@@ -80,6 +80,38 @@ async function startOne(who: ExternalCaller, input: Record<string, unknown>): Pr
     return nodeId;
 }
 
+describe('a credential whose actor id matches an unloaded chat', () => {
+    const who = credential('supervised');
+
+    beforeEach(async () => {
+        expect(await daemon.request('chat.create', { chatId: who.id, provider: 'claude', runtimeMode: 'full-access' })).toMatchObject({ ok: true });
+        expect(await daemon.chats.unloadIdle(who.id)).toBe(true);
+    });
+
+    test('its child inherits neither the mode nor the account of the unrelated chat', async () => {
+        const child = await startOne(who, {});
+        await daemon.worker.settled();
+        const payload = startEntryOf(child)?.payload;
+        expect(daemon.chats.get(child)?.info.runtimeMode).toBe('supervised');
+        expect(payload).toEqual({ node: 'chat', provider: 'claude', cwd: expect.any(String), ceiling: 'supervised' });
+    });
+
+    test('its routine stays supervised regardless of the mode of the unrelated chat', async () => {
+        const machine: ExternalCaller = { ...who, grant: { ...who.grant, tier: 'machine' } };
+        const result = await call(machine, 'routine_new', {
+            project: projectId,
+            title: 'Review',
+            at: 'daily 08:00',
+            agent: 'claude',
+            prompt: 'Review.',
+            mode: 'full-access'
+        });
+
+        expect(result.refused, result.lines.join('\n')).toBe(false);
+        expect(result.lines[0]).toBe('saved\treview\tReview\tagent\tsupervised\tprivate');
+    });
+});
+
 describe('an agent a client elsewhere starts, through the real outbox', () => {
     test('a chat in full-access under a full-access credential runs in full-access', async () => {
         const nodeId = await startOne(credential('full-access'), { mode: 'full-access' });

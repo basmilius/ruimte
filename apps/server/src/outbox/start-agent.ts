@@ -4,6 +4,7 @@ import { narrowerMode, type ChatProvider } from '@adecore/agents/providers';
 import type { AgentInfo, AgentKind, AgentLaunch, ChatCreatePayload, ChatInfo, RuntimeMode } from '@ruimte/contracts';
 import type { AgentStart, AgentStartHost, NodeAccount } from '../canvas/host.ts';
 import type { PendingPromptStore } from '../canvas/pending-prompts.ts';
+import { openerOf } from '../opener.ts';
 import { DEFAULT_RUNTIME_MODE, launchedMode } from '../providers/launch.ts';
 import type { SessionManager } from '../sessions/manager.ts';
 import type { OutboxStore, OutboxWork, StartAgentEntry } from './outbox.ts';
@@ -36,18 +37,36 @@ interface ChatInfoDeps {
 }
 
 /*
+ * Whether an id names a node. A caller that is no node (a credential, Voice, a routine, a peer, an
+ * extension) has no chat or session of its own, so one that happens to carry its id says nothing about it.
+ */
+function isNode(id: string): boolean {
+    return openerOf(id).kind === 'node';
+}
+
+/* The terminal session of a node; none for an id that names no node. */
+function sessionOf(sessions: Pick<SessionManager, 'get'>) {
+    return (id: string) => (isNode(id) ? sessions.get(id) : undefined);
+}
+
+/*
  * The info of the chat a node is, loaded or not. A chat nobody reads leaves memory while its CLI keeps
  * its token, and `list()` holds its last info until it loads again, so its mode and account stay what
  * they were while loaded. A node with a terminal session, a plain shell too, is no chat and answers
- * through its session; one with neither has no info, and so no chat mode or account.
+ * through its session; one with neither has no info, and so no chat mode or account. An id that names
+ * no node has no info either, so no chat lends a caller of another kind its mode or account.
  */
 export function chatInfoOf(deps: ChatInfoDeps) {
+    const session = sessionOf(deps.sessions);
     return (nodeId: string): ChatInfo | undefined => {
+        if (!isNode(nodeId)) {
+            return undefined;
+        }
         const loaded = deps.chats.get(nodeId);
         if (loaded !== undefined) {
             return loaded.info;
         }
-        if (deps.sessions.get(nodeId) !== undefined) {
+        if (session(nodeId) !== undefined) {
             return undefined;
         }
         return deps.chats.list().find((info) => info.chatId === nodeId);
@@ -114,10 +133,11 @@ interface AgentStartHostDeps {
 /* What the tools start an agent node through, the same for the daemon and the test daemon. */
 export function agentStartHost(deps: AgentStartHostDeps): AgentStartHost {
     const chatInfo = chatInfoOf(deps);
+    const session = sessionOf(deps.sessions);
     const modes: NodeModeDeps = {
         chatMode: (id) => chatInfo(id)?.runtimeMode,
-        launch: (id) => deps.sessions.get(id)?.launch,
-        reportedMode: (id) => deps.sessions.get(id)?.reportedMode,
+        launch: (id) => session(id)?.launch,
+        reportedMode: (id) => session(id)?.reportedMode,
         ceiling: (id) => deps.lineage.ceilingOf(id)
     };
     return {
@@ -127,7 +147,7 @@ export function agentStartHost(deps: AgentStartHostDeps): AgentStartHost {
         holdPrompt: (projectId, nodeId, prompt, brief) => deps.prompts.put(projectId, nodeId, prompt, { brief }),
         startAgent: (start) => deps.enqueue(start.projectId, start.nodeId, startAgentWork(start, modes)),
         modeOf: nodeMode(modes),
-        accountOf: nodeAccount({ chat: chatInfo, session: (id) => deps.sessions.get(id) }),
+        accountOf: nodeAccount({ chat: chatInfo, session }),
         terminalModePreference: () => deps.chats.composerPreferences.terminalMode(),
         preferredSelection: (kind) => deps.chats.composerPreferences.for(kind).selection,
         openedCount: (callerId) => deps.openedCount(callerId),

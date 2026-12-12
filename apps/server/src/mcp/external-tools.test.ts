@@ -262,14 +262,7 @@ describe('the ceiling of a credential on what it starts', () => {
     /* The chat payload the outbox makes of a start, with the opener known to the daemon as the external actor is: as no node at all. */
     function chatOpeningOf(index: number, preference: RuntimeMode) {
         const start = fx.started[index]!;
-        // Held apart from the call, so it type-checks against the narrower deps `startAgentWork` may come to take.
-        const unknownNode = {
-            chatMode: (): RuntimeMode | undefined => undefined,
-            launch: () => undefined,
-            reportedMode: () => undefined,
-            ceiling: (id: string) => fx.lineage.ceilingOf(id)
-        };
-        const work = startAgentWork(start, unknownNode);
+        const work = startAgentWork(start, { chatMode: () => undefined });
         const entry = { target: start.nodeId, payload: work.payload } as unknown as StartAgentEntry;
 
         return agentChatOpening({ owed: () => entry } as never, () => ({ runtimeMode: preference }))(start.nodeId);
