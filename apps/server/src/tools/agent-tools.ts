@@ -3,10 +3,10 @@ import { modeField } from '@adecore/agents/providers';
 import { MAX_OPENED_PER_CALLER, MAX_PROMPT_LENGTH } from '@ruimte/actions';
 import { z } from 'zod';
 import { AGENT_KINDS, agentKindField, chatKinds } from '../canvas/agents.ts';
-import { MAX_TITLE_LENGTH, field, lengthOf, titleField } from '../canvas/host.ts';
+import { MAX_TITLE_LENGTH, field, lengthOf, titleField, type CanvasHost } from '../canvas/host.ts';
 import { effortFlag, modelFlag, modelLines } from '../canvas/model.ts';
 import { idList } from '../canvas/nodes.ts';
-import { shippedProviders } from '../providers/table.ts';
+import { opensAsChat } from '../providers/table.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
 import { nextLine } from './task-tools.ts';
 import { defineToolkit, PROJECT_INPUT, VIEW_INPUT, type GuideTopic } from './tool.ts';
@@ -67,8 +67,21 @@ const RolesSchema = z
     .min(1, `roles has no roles in it; a team is between 1 and ${MAX_ROLES} of them`)
     .max(MAX_ROLES, { error: (issue) => `roles has ${lengthOf(issue.input)} roles and a team takes at most ${MAX_ROLES}` });
 
+/*
+ * The models of every chat CLI as this machine's registry has them now. Its catalogs follow the address book and
+ * each CLI's own list, so a model that came out after this build is named here as `agent_start` accepts it; the
+ * table's shipped copy knows only what this build brought.
+ */
+function chatModelLines(host: CanvasHost): string[] {
+    return host.starts
+        .offeredKinds()
+        .map((kind) => host.starts.provider(kind))
+        .filter(opensAsChat)
+        .flatMap(modelLines);
+}
+
 /* The shape, said the same way in the guide and under a refusal, so a bad call is one read away from a good one. */
-const ROLES_LINES: readonly string[] = [
+const ROLE_FIELD_LINES: readonly string[] = [
     `roles\tshape\t${ROLES_SHAPE}`,
     `roles\ttitle\trequired\tThe title of the node, at most ${MAX_TITLE_LENGTH} characters; the session never renames over it`,
     `roles\tprompt\trequired\tWhat that agent starts working on, at most ${MAX_PROMPT_LENGTH} characters`,
@@ -76,26 +89,27 @@ const ROLES_LINES: readonly string[] = [
     `roles\tterminal\toptional\ttrue opens a terminal node instead of a chat node; a CLI without a chat backend is a terminal anyway (only ${chatKinds().join(', ')} have one)`,
     "roles\tmodel\toptional\tThe model id for a chat role, with that model's default options; omitted uses the composer preference. Refused for terminals and unknown models",
     "roles\teffort\toptional\tThe reasoning effort for a chat role, one its model offers; omitted keeps the person's last pick when the model offers it, else the model's default. Refused for terminals",
-    "roles\taccount\toptional\tThe id of an account a person named in this chat as @account:<cli>/<id> or @model:<cli>:<id>/<model>, for the role's provider; omitted inherits yours",
-    ...shippedProviders()
-        .filter((provider) => provider.capabilities.chat)
-        .flatMap(modelLines),
-    `roles\tcount\tbetween 1 and ${MAX_ROLES}`
+    "roles\taccount\toptional\tThe id of an account a person named in this chat as @account:<cli>/<id> or @model:<cli>:<id>/<model>, for the role's provider; omitted inherits yours"
 ];
+
+const ROLE_COUNT_LINE = `roles\tcount\tbetween 1 and ${MAX_ROLES}`;
+
+function rolesLines(host: CanvasHost): string[] {
+    return [...ROLE_FIELD_LINES, ...chatModelLines(host), ROLE_COUNT_LINE];
+}
 
 const GUIDES: readonly GuideTopic[] = [
     {
         name: 'roles',
         lines: [
-            ...ROLES_LINES.filter((line) => line.startsWith('roles\t')),
+            ...ROLE_FIELD_LINES,
+            ROLE_COUNT_LINE,
             'json\tA prompt is a JSON string, so a line break in it is \\n of JSON itself and nothing is escaped twice'
         ]
     },
     {
         name: 'models',
-        lines: shippedProviders()
-            .filter((provider) => provider.capabilities.chat)
-            .flatMap(modelLines)
+        lines: chatModelLines
     }
 ];
 
@@ -119,19 +133,19 @@ function rolesMessage(error: z.ZodError): string {
     return `role ${index}${typeof key === 'string' ? ` (${key})` : ''}: ${issue.message}`;
 }
 
-function parseRoles(raw: string): Role[] {
+function parseRoles(raw: string, host: CanvasHost): Role[] {
     let json: unknown;
 
     try {
         json = JSON.parse(raw);
     } catch (e) {
-        throw new ToolRefusal('bad-roles-json', `roles is not JSON: ${e instanceof Error ? e.message : 'it could not be read'}`, [...ROLES_LINES]);
+        throw new ToolRefusal('bad-roles-json', `roles is not JSON: ${e instanceof Error ? e.message : 'it could not be read'}`, rolesLines(host));
     }
 
     const parsed = RolesSchema.safeParse(json);
 
     if (!parsed.success) {
-        throw new ToolRefusal('bad-roles', rolesMessage(parsed.error), [...ROLES_LINES]);
+        throw new ToolRefusal('bad-roles', rolesMessage(parsed.error), rolesLines(host));
     }
 
     return parsed.data;
@@ -286,7 +300,7 @@ const agentTeam = defineActionTool('agent', {
     }),
     async run(input, call) {
         const dryRun = input.dry_run === true;
-        const roles = parseRoles(input.roles);
+        const roles = parseRoles(input.roles, call.host);
         const tasked = input.task === true;
         const started = await runAction(
             call,

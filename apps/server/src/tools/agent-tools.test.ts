@@ -12,6 +12,7 @@ import { MAX_TITLE_LENGTH, NEW_NODE, type CanvasHost } from '../canvas/host.ts';
 import { MAX_LINKS } from '../canvas/links.ts';
 import { projectReach } from '../canvas/reach.ts';
 import { createAntigravityProvider } from '../providers/acp-providers.ts';
+import { createProviders } from '../providers/table.ts';
 import { MAX_ROLES, ROLES_SHAPE } from './agent-tools.ts';
 import { canvasFixture, type CanvasFixture, content, madeId, TOKENS } from './canvas-fixture-test-helpers.ts';
 
@@ -102,6 +103,28 @@ describe('agent model selection', () => {
             { model: 'gpt-6.2-astra', options: { effort: 'high', serviceTier: false } },
             { model: 'gpt-6.2-sol', options: { effort: 'low', serviceTier: false } }
         ]);
+    });
+    test('the models guide and a roles refusal name a model the catalog gained while the daemon runs', async () => {
+        const codex = createProviders().providers.find((provider) => provider.kind === 'codex')!;
+        fx.knobs.providers = { codex };
+        const listed = async () => (await fx.invoke('guide', { topic: 'models' })).lines;
+        expect((await listed()).some((line) => line.includes('gpt-9-nova'))).toBe(false);
+
+        // What the address book or the CLI's own list hands the registry after this build shipped.
+        expect(
+            codex.catalog.replace({
+                updatedAt: '2099-01-01T00:00:00Z',
+                defaultModel: 'gpt-9-nova',
+                profiles: { plain: { options: [], contextWindowTokens: { '*': 200000 } } },
+                models: [{ slug: 'gpt-9-nova', name: 'GPT-9 Nova', profile: 'plain' }]
+            })
+        ).toBe(true);
+
+        expect(await listed()).toContain('model\tcodex\tgpt-9-nova\tGPT-9 Nova');
+        const refused = await fx.invoke('agent_team', { label: 'Team', roles: '[]' });
+        expect(refused.lines[0]).toStartWith('refused\tbad-roles\t');
+        expect(refused.lines).toContain('model\tcodex\tgpt-9-nova\tGPT-9 Nova');
+        expect((await fx.invoke('agent_start', { cli: 'codex', model: 'gpt-9-nova', prompt: 'go' })).status).toBe(200);
     });
 });
 
