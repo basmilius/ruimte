@@ -104,10 +104,13 @@ describe('agent model selection', () => {
             { model: 'gpt-6.2-sol', options: { effort: 'low', serviceTier: false } }
         ]);
     });
-    test('the models guide and a roles refusal name a model the catalog gained while the daemon runs', async () => {
+
+    test('the models guide names a model the catalog gained while the daemon runs, and a roles refusal names no model', async () => {
         const codex = createProviders().providers.find((provider) => provider.kind === 'codex')!;
         fx.knobs.providers = { codex };
+
         const listed = async () => (await fx.invoke('guide', { topic: 'models' })).lines;
+
         expect((await listed()).some((line) => line.includes('gpt-9-nova'))).toBe(false);
 
         // What the address book or the CLI's own list hands the registry after this build shipped.
@@ -121,10 +124,14 @@ describe('agent model selection', () => {
         ).toBe(true);
 
         expect(await listed()).toContain('model\tcodex\tgpt-9-nova\tGPT-9 Nova');
-        const refused = await fx.invoke('agent_team', { label: 'Team', roles: '[]' });
-        expect(refused.lines[0]).toStartWith('refused\tbad-roles\t');
-        expect(refused.lines).toContain('model\tcodex\tgpt-9-nova\tGPT-9 Nova');
         expect((await fx.invoke('agent_start', { cli: 'codex', model: 'gpt-9-nova', prompt: 'go' })).status).toBe(200);
+
+        // A catalog runs to hundreds of models, so the shape of a role points at the guide and lists none.
+        const refused = await fx.invoke('agent_team', { label: 'Team', roles: '[]' });
+
+        expect(refused.lines[0]).toStartWith('refused\tbad-roles\t');
+        expect(refused.lines.filter((line) => line.startsWith('model\t'))).toEqual([]);
+        expect(refused.lines.some((line) => line.startsWith('roles\tmodel\t') && line.endsWith('Ids: guide topic models'))).toBe(true);
     });
 });
 

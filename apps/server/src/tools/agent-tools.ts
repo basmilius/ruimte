@@ -80,32 +80,27 @@ function chatModelLines(host: CanvasHost): string[] {
         .flatMap(modelLines);
 }
 
-/* The shape, said the same way in the guide and under a refusal, so a bad call is one read away from a good one. */
-const ROLE_FIELD_LINES: readonly string[] = [
+/*
+ * The shape, said the same way in the guide and under a refusal, so a bad call is one read away from a good one.
+ * It names no model: a live catalog runs to hundreds of them, and a model that is wrong is refused where the
+ * role starts, with the models of its own CLI.
+ */
+const ROLES_LINES: readonly string[] = [
     `roles\tshape\t${ROLES_SHAPE}`,
     `roles\ttitle\trequired\tThe title of the node, at most ${MAX_TITLE_LENGTH} characters; the session never renames over it`,
     `roles\tprompt\trequired\tWhat that agent starts working on, at most ${MAX_PROMPT_LENGTH} characters`,
     `roles\tprovider\trequired\t${AGENT_KINDS.join(', ')}, or the kind of an agent a person installed from the ACP registry`,
     `roles\tterminal\toptional\ttrue opens a terminal node instead of a chat node; a CLI without a chat backend is a terminal anyway (only ${chatKinds().join(', ')} have one)`,
-    "roles\tmodel\toptional\tThe model id for a chat role, with that model's default options; omitted uses the composer preference. Refused for terminals and unknown models",
+    "roles\tmodel\toptional\tThe model id for a chat role, with that model's default options; omitted uses the composer preference. Refused for terminals and unknown models. Ids: guide topic models",
     "roles\teffort\toptional\tThe reasoning effort for a chat role, one its model offers; omitted keeps the person's last pick when the model offers it, else the model's default. Refused for terminals",
-    "roles\taccount\toptional\tThe id of an account a person named in this chat as @account:<cli>/<id> or @model:<cli>:<id>/<model>, for the role's provider; omitted inherits yours"
+    "roles\taccount\toptional\tThe id of an account a person named in this chat as @account:<cli>/<id> or @model:<cli>:<id>/<model>, for the role's provider; omitted inherits yours",
+    `roles\tcount\tbetween 1 and ${MAX_ROLES}`
 ];
-
-const ROLE_COUNT_LINE = `roles\tcount\tbetween 1 and ${MAX_ROLES}`;
-
-function rolesLines(host: CanvasHost): string[] {
-    return [...ROLE_FIELD_LINES, ...chatModelLines(host), ROLE_COUNT_LINE];
-}
 
 const GUIDES: readonly GuideTopic[] = [
     {
         name: 'roles',
-        lines: [
-            ...ROLE_FIELD_LINES,
-            ROLE_COUNT_LINE,
-            'json\tA prompt is a JSON string, so a line break in it is \\n of JSON itself and nothing is escaped twice'
-        ]
+        lines: [...ROLES_LINES, 'json\tA prompt is a JSON string, so a line break in it is \\n of JSON itself and nothing is escaped twice']
     },
     {
         name: 'models',
@@ -133,19 +128,19 @@ function rolesMessage(error: z.ZodError): string {
     return `role ${index}${typeof key === 'string' ? ` (${key})` : ''}: ${issue.message}`;
 }
 
-function parseRoles(raw: string, host: CanvasHost): Role[] {
+function parseRoles(raw: string): Role[] {
     let json: unknown;
 
     try {
         json = JSON.parse(raw);
     } catch (e) {
-        throw new ToolRefusal('bad-roles-json', `roles is not JSON: ${e instanceof Error ? e.message : 'it could not be read'}`, rolesLines(host));
+        throw new ToolRefusal('bad-roles-json', `roles is not JSON: ${e instanceof Error ? e.message : 'it could not be read'}`, [...ROLES_LINES]);
     }
 
     const parsed = RolesSchema.safeParse(json);
 
     if (!parsed.success) {
-        throw new ToolRefusal('bad-roles', rolesMessage(parsed.error), rolesLines(host));
+        throw new ToolRefusal('bad-roles', rolesMessage(parsed.error), [...ROLES_LINES]);
     }
 
     return parsed.data;
@@ -300,7 +295,7 @@ const agentTeam = defineActionTool('agent', {
     }),
     async run(input, call) {
         const dryRun = input.dry_run === true;
-        const roles = parseRoles(input.roles, call.host);
+        const roles = parseRoles(input.roles);
         const tasked = input.task === true;
         const started = await runAction(
             call,
