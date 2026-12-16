@@ -125,6 +125,37 @@ function extensionActionCall(action) {
   const dot = action.indexOf(".");
   return `${MACHINE_AREAS[action.slice(0, dot)] ?? action.slice(0, dot)}${action.slice(dot)}`;
 }
+var EXTENSION_PICK_MAX_BYTES = 32 * 1024 * 1024;
+function isCopyContent(content) {
+  if (typeof content !== "object" || content === null) {
+    return false;
+  }
+  const { text, html, png } = content;
+  if (text !== undefined && typeof text !== "string" || html !== undefined && typeof html !== "string") {
+    return false;
+  }
+  if (png !== undefined && !(png instanceof Uint8Array)) {
+    return false;
+  }
+  return text !== undefined || html !== undefined || png !== undefined;
+}
+var PICTURE_ACTIONS = ["browser.screenshot", "device.screenshot"];
+function extensionActionOutputOf(action, output) {
+  if (!PICTURE_ACTIONS.includes(action) || typeof output !== "object" || output === null || !("png" in output) || typeof output.png !== "string") {
+    return output;
+  }
+  return { ...output, png: Uint8Array.from(atob(output.png), (char) => char.charCodeAt(0)) };
+}
+function extensionActionOutputToWire(output) {
+  if (typeof output !== "object" || output === null || !("png" in output) || !(output.png instanceof Uint8Array)) {
+    return output;
+  }
+  let binary = "";
+  for (const byte of output.png) {
+    binary += String.fromCharCode(byte);
+  }
+  return { ...output, png: btoa(binary) };
+}
 var EXTENSION_CLIENT_PERMISSIONS = {
   "files.readText": "files.read",
   "render.file": "files.read",
@@ -7205,7 +7236,7 @@ function createServerApi(options) {
     machine: {
       platform: options.platform,
       dataFolder: options.dataFolder,
-      run: (project, action, input) => typed("action", [project.id, action, input ?? {}]),
+      run: async (project, action, input) => mapResult(await typed("action", [project.id, action, input ?? {}]), (output) => extensionActionOutputOf(action, output)),
       linuxRuntime: (wanted = {}) => typed("machine.linuxRuntime", [wanted])
     },
     languageServers: {
@@ -8280,7 +8311,7 @@ class TestMachine {
     if (method === "action") {
       const [projectId, action, input] = args;
       const run = this.answers["machine.run"]?.[action];
-      return run === undefined ? null : () => run(wire(input), { id: projectId });
+      return run === undefined ? null : async () => extensionActionOutputToWire(await run(wire(input), { id: projectId }));
     }
     const run = answers[method];
     if (run === undefined) {
@@ -8570,7 +8601,6 @@ class TestHost {
   opened = [];
   panels = {};
   copied = [];
-  copiedRich = [];
   saved = [];
   calls = [];
   terminals = [];
@@ -9261,7 +9291,7 @@ function machineCalls(host, area, names) {
         if (run === undefined) {
           throw new Refused("unavailable", `Nothing answers ${action} in this test. Give it under answers['machine.run']`);
         }
-        return wire2(await run(parsed.input, { id: project }));
+        return extensionActionOutputOf(action, wire2(extensionActionOutputToWire(await run(parsed.input, { id: project }))));
       })
     ];
   }));
@@ -9307,17 +9337,32 @@ function clientApi(host) {
     host.inProject(path);
     return host.scripted(what, args);
   });
-  const rendered = async (what, args) => {
+  const rendered = async (what, args, signal) => {
     const answer = host.answers[what];
-    if (answer === undefined) {
-      throw new Refused("unavailable", `Nothing answers ${what} in this test. Give it under answers`);
+    const stop = () => {
+      throw new Refused("cancelled", "The render was stopped");
+    };
+    if (signal?.aborted === true) {
+      stop();
     }
-    return new Uint8Array(await answer(...wire2(args)));
+    if (answer === undefined) {
+      throw new Refused("unsupported", `Nothing answers ${what} in this test, as in a browser. Give it under answers`);
+    }
+    const bytes = new Uint8Array(await answer(...wire2(args)));
+    if (signal?.aborted === true) {
+      stop();
+    }
+    return { bytes, mime: "application/pdf" };
   };
   const renderOptions = (what, options) => {
     if (options?.format !== "pdf") {
       throw new TypeError(`${what} renders only format 'pdf'`);
     }
+    if (options.signal !== undefined && !(options.signal instanceof AbortSignal)) {
+      throw new TypeError(`${what} takes signal as an AbortSignal`);
+    }
+    const { signal: _signal, ...rest } = options;
+    return rest;
   };
   const entry = (definition, details) => {
     const slots = details.slots ?? {};
@@ -9607,6 +9652,9 @@ function clientApi(host) {
     },
     useMachine: () => ({ id: host.machineId }),
     useTheme: () => ({ side: host.theme }),
+    useRenderReady: () => () => {
+      return;
+    },
     useChat({ id: chatId }) {
       host.hookPermission("useChat");
       useHost(host);
@@ -9749,38 +9797,55 @@ function clientApi(host) {
       openUrl(url) {
         host.opened.push({ kind: "url", id: url });
       },
-      copy(text) {
-        host.copied.push(text);
-      },
-      async saveFile(options) {
+      copy: (content) => host.settle("host.copy", [content], async () => {
+        if (typeof content !== "string" && !isCopyContent(content)) {
+          throw new TypeError("host.copy takes a string, or text, html or png");
+        }
+        host.copied.push(content);
+      }),
+      saveFile: (options) => host.settle("host.saveFile", [options], async () => {
+        if (typeof options?.name !== "string" || options.name === "" || typeof options.mime !== "string") {
+          throw new TypeError("host.saveFile takes a name and a mime");
+        }
+        if (typeof options.data !== "string" && !(options.data instanceof Uint8Array)) {
+          throw new TypeError("host.saveFile takes data as a string or a Uint8Array");
+        }
         const path = host.ask("save", options.name, host.answers.saveFile ?? null);
         if (path === null) {
           return null;
         }
-        const bytes = typeof options.bytes === "string" ? new TextEncoder().encode(options.bytes) : options.bytes;
-        host.saved.push({ name: options.name, mime: options.mime, path, bytes });
-        return { name: options.name, path };
-      },
-      pickFile: async (options) => host.ask("file", (options?.extensions ?? []).join(", "), host.answers.pickFile ?? null),
-      copyRich: (content) => host.settle("host.copyRich", [content], async () => {
-        if (content.text === undefined && content.html === undefined && content.png === undefined) {
-          throw new TypeError("host.copyRich: give text, html or png");
+        const bytes = typeof options.data === "string" ? new TextEncoder().encode(options.data) : options.data;
+        const name = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+        host.saved.push({ name, mime: options.mime, path, bytes });
+        return { name, finished: true };
+      }),
+      pickFile: (options) => host.settle("host.pickFile", [options], async () => {
+        const maxBytes = options?.maxBytes ?? EXTENSION_PICK_MAX_BYTES;
+        if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
+          throw new TypeError("host.pickFile takes maxBytes as a whole number above 0");
         }
-        host.copiedRich.push(content);
+        const picked = host.ask("file", (options?.extensions ?? []).join(", "), host.answers.pickFile ?? null);
+        if (picked !== null && picked.bytes.length > maxBytes) {
+          throw new Refused("limit", `${picked.name} has ${picked.bytes.length} bytes, over the ${maxBytes} this call takes`);
+        }
+        return picked;
       })
     },
     render: {
       file: (path, options) => host.settle("render.file", [path, options], async () => {
-        renderOptions("render.file", options);
+        const plain = renderOptions("render.file", options);
         host.inProject(path);
-        return rendered("render.file", [path, options]);
+        if (!/\.(md|markdown|mdx)$/i.test(path)) {
+          throw new Refused("unsupported", `${path} has no document view to render, only a markdown file has one`);
+        }
+        return rendered("render.file", [path, plain], options.signal);
       }),
       component: (component, options) => host.settle("render.component", [options], async () => {
-        renderOptions("render.component", options);
+        const plain = renderOptions("render.component", options);
         if (typeof component !== "function") {
           throw new TypeError("render.component takes a function that imports a component");
         }
-        return rendered("render.component", [options]);
+        return rendered("render.component", [plain], options.signal);
       })
     },
     files: {
@@ -10251,7 +10316,6 @@ function publicHost(host, api) {
     opened: host.opened,
     panels: host.panels,
     copied: host.copied,
-    copiedRich: host.copiedRich,
     saved: host.saved,
     server: {
       get calls() {

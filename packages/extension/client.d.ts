@@ -4,7 +4,8 @@ import type { ComponentType, ReactElement } from 'react';
  * Why a call came back without its answer. `permission-denied`: the manifest does not ask for the permission. `no-project`: no
  * project with a folder is open. `no-canvas`: no canvas is in front. `not-found`: what it names is not there. `outside-project`: a
  * path leaves the project folder. `refused`: the machine or the person said no. `limit`: too many calls in a while. `timeout`: no
- * answer in time. `unavailable`: the machine, or `server/`, cannot answer now. `failed`: anything else, with its message.
+ * answer in time. `unavailable`: the machine, or `server/`, cannot answer now. `unsupported`: this host cannot do it at all, such as a
+ * render in a browser. `cancelled`: the call's `signal` stopped it. `failed`: anything else, with its message.
  */
 export type ExtensionErrorCode =
     | 'permission-denied'
@@ -16,6 +17,8 @@ export type ExtensionErrorCode =
     | 'limit'
     | 'timeout'
     | 'unavailable'
+    | 'unsupported'
+    | 'cancelled'
     | 'failed';
 
 /**
@@ -655,49 +658,89 @@ export const host: {
     /** Null when the person dismissed it. */
     pick<Item>(options: { title: string; items: readonly Item[]; label(item: Item): string }): Promise<Item | null>;
     openUrl(url: string): void;
-    copy(text: string): void;
+    /**
+     * Puts text on the clipboard, or text, HTML and a PNG as one item, for whatever a person pastes it into. A window without
+     * a clipboard answers `unsupported`.
+     */
+    copy(content: string | CopyContent): Promise<Result<void>>;
     /**
      * The app's save dialog, or the browser's download in a page without the app. The person picks the place, so it needs
-     * no permission. It lands on the computer of the window, which may not be the machine; `path` is absent for a download.
-     * Null when the person closed the dialog.
+     * no permission. It lands on the computer of the window, which may not be the machine. Null when the person closed the
+     * dialog.
      */
-    saveFile(options: { name: string; bytes: Uint8Array | string; mime: string }): Promise<SavedFile | null>;
-    /** A file the person picks on the computer of the window, by its name and bytes. Null when the person closed the picker. */
-    pickFile(options?: { extensions?: string[] }): Promise<PickedFile | null>;
-    /** Puts text, HTML and a PNG on the clipboard as one item, for whatever a person pastes it into. */
-    copyRich(content: { text?: string; html?: string; png?: Uint8Array }): Promise<Result<void>>;
+    saveFile(options: { name: string; data: Uint8Array | string; mime: string }): Promise<Result<SavedFile | null>>;
+    /**
+     * A file the person picks on the computer of the window, by its name and bytes. A file over `maxBytes` (32 MB unless you
+     * say otherwise) answers `limit`. Null when the person closed the picker.
+     */
+    pickFile(options?: { extensions?: string[]; maxBytes?: number }): Promise<Result<PickedFile | null>>;
 };
 
+/** What `host.copy` puts on the clipboard, at least one of the three. */
+export type CopyContent =
+    | { text: string; html?: string; png?: Uint8Array }
+    | { text?: string; html: string; png?: Uint8Array }
+    | { text?: string; html?: string; png: Uint8Array };
+
 export interface SavedFile {
+    /** The name the person gave the file, which may differ from the one you suggested. */
     name: string;
-    path?: string;
+
+    /** False for a browser's download, which only started and may still wait on the person or fail. True once the app saved it. */
+    finished: boolean;
+}
+
+export interface PickedFile {
+    name: string;
+    bytes: Uint8Array;
 }
 
 export interface RenderOptions {
     format: 'pdf';
     /** The theme it draws in, whatever the app shows. The app's own by default. */
     theme?: 'light' | 'dark';
+    /** The page, which also sets the width it draws at: A4 portrait by default, with the default margins. */
     page?: { size?: 'A4' | 'A3' | 'Letter' | 'Legal'; landscape?: boolean; margins?: 'default' | 'none' };
-    /** Styles of your own beside Ruimte's, such as rules for page breaks. */
+    /** Styles of your own, such as rules for page breaks. They reach only what the render draws, never the rest of the window. */
     css?: string;
+    /** Stops the render, waiting or running, which then answers `cancelled`. */
+    signal?: AbortSignal;
+}
+
+/** What a render answers, ready for `host.saveFile`. */
+export interface Rendered {
+    bytes: Uint8Array;
+    /** `application/pdf`. */
+    mime: string;
 }
 
 /**
- * Draws something the way Ruimte draws it, in this window, and answers it as a PDF. Ruimte waits until fonts, images and
- * diagrams in it are drawn, and keeps a heading, a diagram and a table row on one page. Only the desktop app renders; a
- * browser answers `unavailable`. One render runs at a time.
+ * Draws something the way Ruimte draws it, in this window, and answers it as a PDF. Ruimte waits until lazy parts loaded,
+ * every component that called `useRenderReady` is ready, and fonts and images are drawn, and keeps a heading, a diagram and
+ * a table row on one page. A component that throws, an image that does not load or a draw past 20 seconds answers an error,
+ * never a PDF of it. Only the desktop app renders; a browser answers `unsupported`. One render runs at a time, and one that
+ * waits is stopped as `unavailable` when the window goes to another machine or project.
  */
 export const render: {
-    /** A markdown file of the project as its node draws it. Needs the permission `files.read`. */
-    file(path: string, options: RenderOptions): Promise<Result<Uint8Array>>;
-    /** A component of your own, with your hooks working as in a panel. */
-    component(component: LazyComponent, options: RenderOptions): Promise<Result<Uint8Array>>;
+    /** A markdown file of the project as its node draws it, with images from the project alone. Needs `files.read`. Any other file answers `unsupported`. */
+    file(path: string, options: RenderOptions): Promise<Result<Rendered>>;
+    /** A component of your own, with your hooks working as in a panel. `props` is a copy it cannot change, so data alone. */
+    component<Props extends object = {}>(
+        component: LazyComponent<Props>,
+        options: RenderOptions & ({} extends Props ? { props?: Props } : { props: Props })
+    ): Promise<Result<Rendered>>;
 };
 
-export interface PickedFile {
-    name: string;
-    bytes: Uint8Array;
-}
+/**
+ * Holds a render until the component says it is drawn, for one that is not done when it mounts, such as one that fetches in
+ * an effect: call `ready()` once it is. Without it a render prints what is there once lazy parts loaded. A Suspense boundary
+ * of your own inside the render settles on its own, so a part under it that loads later holds the render with this hook.
+ * Outside a render `ready` does nothing.
+ */
+export function useRenderReady(): RenderReady;
+
+/** Says the component that asked for it is drawn; calling it again does nothing. */
+export type RenderReady = () => void;
 
 export interface FileEntry {
     path: string;
@@ -910,12 +953,12 @@ export interface MachineActions {
     'browser.back': { input: { node: NodeRef }; output: BrowserState };
     'browser.forward': { input: { node: NodeRef }; output: BrowserState };
     'browser.reload': { input: { node: NodeRef; hard?: boolean }; output: BrowserState };
-    /** `path` is a png on the machine, or null when nobody has the page open. */
-    'browser.screenshot': { input: { node: NodeRef }; output: BrowserState & { path: string | null } };
+    /** `png` is the picture of the page, or null when nobody has the page open. */
+    'browser.screenshot': { input: { node: NodeRef }; output: BrowserState & { png: Uint8Array | null } };
     'device.list': { input: {}; output: { devices: (DeviceInfo & { id: string; state: 'booted' | 'shutdown' | 'transitioning' })[] } };
     'device.inspect': { input: { node: NodeRef }; output: DeviceState };
-    /** A png on the machine, outside the project folder. */
-    'device.screenshot': { input: { node: NodeRef }; output: { node: NodeRef; path: string; width: number; height: number } };
+    /** `png` is the picture of the screen, `width` and `height` its pixels. */
+    'device.screenshot': { input: { node: NodeRef }; output: { node: NodeRef; png: Uint8Array; width: number; height: number } };
     /** A pixel of the last shot, counted from its top-left corner. */
     'device.tap': { input: { node: NodeRef; x: number; y: number }; output: { node: NodeRef } };
     /** `app` is a bundle id on iOS or a package name on Android. */

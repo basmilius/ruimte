@@ -11,9 +11,10 @@ const PAGE = { url: 'http://localhost:3000/checkout/', title: 'Checkout', loadin
 const DEVICE = { name: 'Phone 17', platform: 'ios' as const, kind: 'simulator' as const, runtime: '27.0' };
 const CAN = { shot: true, input: true, type: true, launch: true };
 const CHAT = { chat: { id: 'chat-1' }, node: { id: 'chat-1' } };
+const PNG = new Uint8Array([137, 80, 78, 71]);
 
 interface Published {
-    files: { name: string; text?: string }[];
+    files: { name: string; text?: string; base64?: string }[];
     title?: string;
     kind?: string;
     key?: string;
@@ -30,9 +31,9 @@ async function hostWith(options: TestHostOptions = {}, page: typeof PAGE | null 
             'agents.run': ({ context }) => ({ text: `${context?.length ?? 0} things to fix, the labels first.` }),
             'machine.run': {
                 'browser.inspect': ({ node }) => ({ node, open: page !== null, page, error: null }),
-                'browser.screenshot': ({ node }) => ({ node, open: true, page, error: null, path: '/tmp/shot.png' }),
+                'browser.screenshot': ({ node }) => ({ node, open: true, page, error: null, png: PNG }),
                 'device.inspect': ({ node }) => ({ node, device: DEVICE, present: true, state: 'booted', screen: null, buttons: [], can: CAN }),
-                'device.screenshot': ({ node }) => ({ node, path: '/tmp/screen.png', width: 1206, height: 2622 }),
+                'device.screenshot': ({ node }) => ({ node, png: PNG, width: 1206, height: 2622 }),
                 'device.list': () => ({ devices: [{ ...DEVICE, id: 'phone', state: 'booted' }] }),
                 'artifact.publish': (input) => {
                     published.push(input);
@@ -67,7 +68,7 @@ describe('Beacon', () => {
                 '',
                 'Checked: http://localhost:3000/checkout/',
                 '- Title: Checkout',
-                '- Picture: /tmp/shot.png',
+                '- Picture: screenshot.png',
                 '',
                 '3 things to fix, the labels first.',
                 '',
@@ -124,7 +125,8 @@ describe('Beacon', () => {
         expect(host.slot(check, 'nodeHeader', { node: { id: 'browser-1' } })).toBeNull();
         expect(await host.run(check, 'nodeHeader', { node: { id: 'device-1' } })).toEqual({ ok: true, value: undefined });
         expect(published[0]).toMatchObject({ title: 'Beacon: Phone 17', key: 'beacon-phone-17' });
-        expect(published[0]?.files[0]?.text).toContain('- ios 27.0\n- Picture: /tmp/screen.png');
+        expect(published[0]?.files[0]?.text).toContain('- ios 27.0\n- Picture: screenshot.png');
+        expect(published[0]?.files[1]).toEqual({ name: 'screenshot.png', base64: 'iVBORw==' });
         expect(host.notifications[0]?.text).toBe('1 finding in Phone 17');
     });
 

@@ -1,7 +1,8 @@
 import { DisplayImage, Markdown, useFileLinkCwd } from '@adecore/agents-react/chat/ui';
 import { ScrollArea } from '@adecore/ui';
-import { type ComponentProps } from 'react';
+import { use, useContext, type ComponentProps } from 'react';
 import { useTranslation } from 'react-i18next';
+import { DocumentImageReader, type DocumentImageSource } from '@/files/document-images';
 import { parseMarkdownDocument, markdownImagePath, markdownImageStyle } from '@/files/markdown-document';
 import { FILE_HTML_PLUGINS } from '@/files/markdown-html';
 import { useFileRead } from '@/files/use-file-read';
@@ -21,10 +22,25 @@ function LocalImage({ path, ...props }: ImageProps & { path: string }) {
     return <img {...props} src={bytes.url ?? undefined} loading="lazy" referrerPolicy="no-referrer" />;
 }
 
+// Suspends until the bytes are read, so a render that waits on its Suspense boundary waits on the image too.
+function ReadImage({ path, source, ...props }: ImageProps & { path: string; source: DocumentImageSource }) {
+    return <img {...props} src={use(source(path))} referrerPolicy="no-referrer" />;
+}
+
 function DocumentImage({ src, alt, title, width, height }: ImageProps) {
     const folder = useFileLinkCwd();
+    const source = useContext(DocumentImageReader);
     const path = markdownImagePath(src ?? '', folder);
     const props = { alt, title, width, height, style: markdownImageStyle(width, height) };
+    if (source !== null) {
+        // A scheme that reads the computer, such as `file:`, draws as a broken image, which fails the render.
+        const remote = path === null && /^(?:https?:|data:)/i.test(src ?? '');
+        return path === null ? (
+            <img {...props} src={remote ? src : undefined} referrerPolicy="no-referrer" />
+        ) : (
+            <ReadImage key={path} {...props} path={path} source={source} />
+        );
+    }
     return path === null ? (
         <DisplayImage {...props} src={src || undefined} loading="lazy" referrerPolicy="no-referrer" />
     ) : (
@@ -32,7 +48,12 @@ function DocumentImage({ src, alt, title, width, height }: ImageProps) {
     );
 }
 
-const DOCUMENT_COMPONENTS = { img: DocumentImage };
+// A `srcset` names other images than the one a reader read, so a document drawn with a reader keeps to the `img` alone.
+function DocumentSource(props: ComponentProps<'source'>) {
+    return useContext(DocumentImageReader) === null ? <source {...props} /> : null;
+}
+
+const DOCUMENT_COMPONENTS = { img: DocumentImage, source: DocumentSource };
 
 export function FileMarkdown({ text }: { text: string }) {
     const { t } = useTranslation('panels');

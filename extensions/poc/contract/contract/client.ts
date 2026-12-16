@@ -330,6 +330,8 @@ const PAGE: Client.BrowserState = {
     error: null
 };
 const PHONE: Client.DeviceInfo = { name: 'iPhone', platform: 'ios', kind: 'simulator', runtime: 'iOS 27' };
+// The first bytes of a PNG, which cross the wire as base64 and reach the extension as bytes again.
+const PNG = new Uint8Array([137, 80, 78, 71]);
 
 /* What the machine answers each of its actions, in the shape the API promises, so an action the API gains is held here too. */
 const MACHINE_ANSWERS: { [Name in Client.MachineActionName]: Client.MachineOutput<Name> } = {
@@ -354,7 +356,7 @@ const MACHINE_ANSWERS: { [Name in Client.MachineActionName]: Client.MachineOutpu
     'browser.back': PAGE,
     'browser.forward': PAGE,
     'browser.reload': PAGE,
-    'browser.screenshot': { ...PAGE, path: '/tmp/page.png' },
+    'browser.screenshot': { ...PAGE, png: PNG },
     'device.list': { devices: [{ ...PHONE, id: 'phone-1', state: 'booted' }] },
     'device.inspect': {
         node: REF,
@@ -365,7 +367,7 @@ const MACHINE_ANSWERS: { [Name in Client.MachineActionName]: Client.MachineOutpu
         buttons: ['home'],
         can: { shot: true, input: true, type: true, launch: true }
     },
-    'device.screenshot': { node: REF, path: '/tmp/phone.png', width: 390, height: 844 },
+    'device.screenshot': { node: REF, png: PNG, width: 390, height: 844 },
     'device.tap': { node: REF },
     'device.launch': { node: REF },
     'chat.inspect': {
@@ -539,11 +541,18 @@ export function clientContract(open: OpenClientWorld): void {
             expect(shown).toEqual(['chat-1']);
         });
 
-        test('answers unavailable for a PDF where no desktop app prints it', async () => {
+        test('answers unsupported for a PDF where no desktop app prints it, and cancelled once its signal stopped it', async () => {
             const world = await open({});
-            const pdf = await world.api.render.component(async () => ({ default: () => null }), { format: 'pdf' });
+            const component = async () => ({ default: () => null });
+            const stopped = new AbortController();
 
-            expect(pdf).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+            stopped.abort();
+
+            expect(await world.api.render.component(component, { format: 'pdf' })).toMatchObject({ ok: false, error: { code: 'unsupported' } });
+            expect(await world.api.render.component(component, { format: 'pdf', signal: stopped.signal })).toMatchObject({
+                ok: false,
+                error: { code: 'cancelled' }
+            });
         });
 
         test('makes a node of its own with the size and data its definition starts with', async () => {
@@ -1688,7 +1697,10 @@ export function clientContract(open: OpenClientWorld): void {
             const Surface = () => {
                 const { language, t } = api.useLocale();
                 const chat = api.useChat(CHAT);
+                // Outside a render it holds nothing, so calling it changes nothing of what draws.
+                const ready = api.useRenderReady();
 
+                ready();
                 api.useEvent('selection.changed', ({ nodes }) => void heard.push(`selected ${nodes.length}`));
                 api.useServerEvent<{ count: number }>('counted', ({ count }) => void heard.push(`counted ${count}`));
 

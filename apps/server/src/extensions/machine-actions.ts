@@ -133,7 +133,8 @@ const MACHINE_ACTIONS: { [Name in Exclude<ExtensionActionName, 'artifact.publish
     'browser.back': entry('browser.back', { input: node, output: browserOf }),
     'browser.forward': entry('browser.forward', { input: node, output: browserOf }),
     'browser.reload': entry('browser.reload', { input: (input) => ({ ...node(input), hard: input.hard ?? false }), output: browserOf }),
-    'browser.screenshot': entry('browser.screenshot', { input: node, output: (output) => ({ ...browserOf(output), path: output.path }) }),
+    // `png` holds the path of a screenshot until `withPicture` reads the picture there.
+    'browser.screenshot': entry('browser.screenshot', { input: node, output: (output) => ({ ...browserOf(output), png: output.path }) }),
     'device.list': entry('device.list', {
         input: () => ({}),
         output: ({ devices }) => ({
@@ -161,7 +162,7 @@ const MACHINE_ACTIONS: { [Name in Exclude<ExtensionActionName, 'artifact.publish
     }),
     'device.screenshot': entry('device.screenshot', {
         input: node,
-        output: ({ nodeId, path, width, height }) => ({ node: { id: nodeId }, path, width, height })
+        output: ({ nodeId, path, width, height }) => ({ node: { id: nodeId }, png: path, width, height })
     }),
     'device.tap': entry('device.tap', { input: (input) => ({ ...node(input), x: input.x, y: input.y }), output: ({ nodeId }) => ({ node: { id: nodeId } }) }),
     'device.launch': entry('device.launch', { input: (input) => ({ ...node(input), app: input.app }), output: ({ nodeId }) => ({ node: { id: nodeId } }) }),
@@ -220,7 +221,24 @@ async function publishOf(input: ExtensionActionInput<'artifact.publish'>, publis
     return { artifact: artifactOf(artifact), version: { id: version.versionId, number: version.number }, existing: result.existing };
 }
 
-export async function runMachineAction(name: string, input: unknown, execute: ExecuteAction, publish: PublishFiles): Promise<unknown> {
+/* Reads a picture an action wrote on this machine, outside any project, which an extension gets as its bytes instead of a path. */
+export type ReadPicture = (path: string) => Promise<Uint8Array>;
+
+async function withPicture(output: unknown, readPicture: ReadPicture): Promise<unknown> {
+    if (typeof output !== 'object' || output === null || !('png' in output) || typeof output.png !== 'string') {
+        return output;
+    }
+
+    return { ...output, png: Buffer.from(await readPicture(output.png)).toString('base64') };
+}
+
+export async function runMachineAction(
+    name: string,
+    input: unknown,
+    execute: ExecuteAction,
+    publish: PublishFiles,
+    readPicture: ReadPicture
+): Promise<unknown> {
     if (!isExtensionActionName(name)) {
         throw new ExtensionRefusal('not-found', `An extension cannot ask for ${name}`);
     }
@@ -237,5 +255,5 @@ export async function runMachineAction(name: string, input: unknown, execute: Ex
 
     const translate = MACHINE_ACTIONS[name] as Entry<ExtensionActionName, ActionName>;
 
-    return translate.output(await execute(translate.action, translate.input(parsed.input as never)));
+    return withPicture(translate.output(await execute(translate.action, translate.input(parsed.input as never))), readPicture);
 }

@@ -11,6 +11,8 @@ export const EXTENSION_ERROR_CODES = [
     'limit',
     'timeout',
     'unavailable',
+    'unsupported',
+    'cancelled',
     'failed'
 ] as const;
 

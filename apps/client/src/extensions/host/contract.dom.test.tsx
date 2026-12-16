@@ -2,6 +2,7 @@ import { afterEach } from 'bun:test';
 import { useChats, useProvidersStore } from '@adecore/agents-react/state';
 import { FakeEditor } from '@adecore/editor/fake';
 import { REQUEST_SCHEMAS, type ChatSubagentItem, type ExtensionManifest, type ProjectView, type RequestMap, type RequestType } from '@ruimte/contracts';
+import { extensionActionOutputToWire } from '@ruimte/contracts/extension-client';
 import { contextSelection } from '@ruimte/contracts/extension-context';
 import { definedLanguageOf, extensionRunRefusal, projectSettingKey } from '@ruimte/contracts/extension-providers';
 import { act, createElement, type ComponentType, type ReactElement } from 'react';
@@ -336,7 +337,8 @@ clientContract(async (permissions, seed = {}) => {
             throw new TransportError('unavailable', `This machine does not run ${action} for an extension`);
         }
 
-        return { output: run(input) };
+        // As a machine sends it, with a picture as base64.
+        return { output: extensionActionOutputToWire(run(input)) };
     });
     answer('extension.agentStream', async ({ runId }) => {
         asked.resolve();

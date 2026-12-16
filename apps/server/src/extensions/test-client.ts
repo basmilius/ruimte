@@ -4,7 +4,17 @@ import { parseExtensionActionInput, type ExtensionActionName } from '@ruimte/con
  * what the host holds or what the test scripted, and a hook reads the host as React draws. Held to the public types, so a
  * member the API gains and the fake lacks breaks the check rather than an author's test.
  */
-import { extensionWord, lazyComponentProblem, missingPermissionMessage, shortcutProblem, unwrapExtensionResult } from '@ruimte/contracts/extension-client';
+import {
+    EXTENSION_PICK_MAX_BYTES,
+    extensionActionOutputOf,
+    extensionActionOutputToWire,
+    extensionWord,
+    isCopyContent,
+    lazyComponentProblem,
+    missingPermissionMessage,
+    shortcutProblem,
+    unwrapExtensionResult
+} from '@ruimte/contracts/extension-client';
 import { contextSelection } from '@ruimte/contracts/extension-context';
 import {
     extensionPointOf,
@@ -157,7 +167,7 @@ function machineCalls<Name extends ExtensionActionName>(
                             throw new Refused('unavailable', `Nothing answers ${action} in this test. Give it under answers['machine.run']`);
                         }
 
-                        return wire(await run(parsed.input, { id: project }));
+                        return extensionActionOutputOf(action, wire(extensionActionOutputToWire(await run(parsed.input, { id: project }))));
                     })
             ];
         })
@@ -224,19 +234,40 @@ export function clientApi(host: TestHost) {
             return host.scripted<Value>(what, args);
         });
     // Bytes do not survive the JSON a scripted answer otherwise goes through, so a render answers them as they came.
-    const rendered = async (what: 'render.file' | 'render.component', args: unknown[]): Promise<Uint8Array> => {
+    const rendered = async (what: 'render.file' | 'render.component', args: unknown[], signal: AbortSignal | undefined): Promise<PublicClient.Rendered> => {
         const answer = host.answers[what] as ((...values: unknown[]) => Uint8Array | Promise<Uint8Array>) | undefined;
+        const stop = (): never => {
+            throw new Refused('cancelled', 'The render was stopped');
+        };
 
-        if (answer === undefined) {
-            throw new Refused('unavailable', `Nothing answers ${what} in this test. Give it under answers`);
+        if (signal?.aborted === true) {
+            stop();
         }
 
-        return new Uint8Array(await answer(...wire<unknown[]>(args)));
+        if (answer === undefined) {
+            throw new Refused('unsupported', `Nothing answers ${what} in this test, as in a browser. Give it under answers`);
+        }
+
+        const bytes = new Uint8Array(await answer(...wire<unknown[]>(args)));
+
+        if (signal?.aborted === true) {
+            stop();
+        }
+
+        return { bytes, mime: 'application/pdf' };
     };
-    const renderOptions = (what: string, options: PublicClient.RenderOptions): void => {
+    const renderOptions = (what: string, options: PublicClient.RenderOptions): Omit<PublicClient.RenderOptions, 'signal'> => {
         if (options?.format !== 'pdf') {
             throw new TypeError(`${what} renders only format 'pdf'`);
         }
+
+        if (options.signal !== undefined && !(options.signal instanceof AbortSignal)) {
+            throw new TypeError(`${what} takes signal as an AbortSignal`);
+        }
+
+        const { signal: _signal, ...rest } = options;
+
+        return rest;
     };
     const entry = (definition: object, details: Omit<Entry, 'slots'> & { slots?: Slots }): void => {
         const slots = details.slots ?? {};
@@ -598,6 +629,8 @@ export function clientApi(host: TestHost) {
         },
         useMachine: () => ({ id: host.machineId }),
         useTheme: () => ({ side: host.theme }),
+        // A test host draws no render, so there is nothing to hold.
+        useRenderReady: () => () => undefined,
         // Any chat of the machine, on a canvas or in a view of its own, as the client reads it from the chats it hears of.
         useChat({ id: chatId }: NodeRef): PublicClient.ChatSummary | null {
             host.hookPermission('useChat');
@@ -782,49 +815,76 @@ export function clientApi(host: TestHost) {
             openUrl(url: string): void {
                 host.opened.push({ kind: 'url', id: url });
             },
-            copy(text: string): void {
-                host.copied.push(text);
-            },
-            async saveFile(options: { name: string; bytes: Uint8Array | string; mime: string }) {
-                const path = host.ask('save', options.name, host.answers.saveFile ?? null);
-
-                if (path === null) {
-                    return null;
-                }
-
-                const bytes = typeof options.bytes === 'string' ? new TextEncoder().encode(options.bytes) : options.bytes;
-
-                host.saved.push({ name: options.name, mime: options.mime, path, bytes });
-
-                return { name: options.name, path };
-            },
-            pickFile: async (options?: { extensions?: string[] }) => host.ask('file', (options?.extensions ?? []).join(', '), host.answers.pickFile ?? null),
-            copyRich: (content: { text?: string; html?: string; png?: Uint8Array }) =>
-                host.settle('host.copyRich', [content], async () => {
-                    if (content.text === undefined && content.html === undefined && content.png === undefined) {
-                        throw new TypeError('host.copyRich: give text, html or png');
+            copy: (content: string | PublicClient.CopyContent) =>
+                host.settle('host.copy', [content], async () => {
+                    if (typeof content !== 'string' && !isCopyContent(content)) {
+                        throw new TypeError('host.copy takes a string, or text, html or png');
                     }
 
-                    host.copiedRich.push(content);
+                    host.copied.push(content);
+                }),
+            saveFile: (options: { name: string; data: Uint8Array | string; mime: string }) =>
+                host.settle('host.saveFile', [options], async () => {
+                    if (typeof options?.name !== 'string' || options.name === '' || typeof options.mime !== 'string') {
+                        throw new TypeError('host.saveFile takes a name and a mime');
+                    }
+
+                    if (typeof options.data !== 'string' && !(options.data instanceof Uint8Array)) {
+                        throw new TypeError('host.saveFile takes data as a string or a Uint8Array');
+                    }
+
+                    const path = host.ask('save', options.name, host.answers.saveFile ?? null);
+
+                    if (path === null) {
+                        return null;
+                    }
+
+                    const bytes = typeof options.data === 'string' ? new TextEncoder().encode(options.data) : options.data;
+                    const name = path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+
+                    host.saved.push({ name, mime: options.mime, path, bytes });
+
+                    return { name, finished: true };
+                }),
+            pickFile: (options?: { extensions?: string[]; maxBytes?: number }) =>
+                host.settle('host.pickFile', [options], async () => {
+                    const maxBytes = options?.maxBytes ?? EXTENSION_PICK_MAX_BYTES;
+
+                    if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
+                        throw new TypeError('host.pickFile takes maxBytes as a whole number above 0');
+                    }
+
+                    const picked = host.ask('file', (options?.extensions ?? []).join(', '), host.answers.pickFile ?? null);
+
+                    if (picked !== null && picked.bytes.length > maxBytes) {
+                        throw new Refused('limit', `${picked.name} has ${picked.bytes.length} bytes, over the ${maxBytes} this call takes`);
+                    }
+
+                    return picked;
                 })
         },
         render: {
             file: (path: string, options: PublicClient.RenderOptions) =>
                 host.settle('render.file', [path, options], async () => {
-                    renderOptions('render.file', options);
+                    const plain = renderOptions('render.file', options);
+
                     host.inProject(path);
 
-                    return rendered('render.file', [path, options]);
+                    if (!/\.(md|markdown|mdx)$/i.test(path)) {
+                        throw new Refused('unsupported', `${path} has no document view to render, only a markdown file has one`);
+                    }
+
+                    return rendered('render.file', [path, plain], options.signal);
                 }),
-            component: (component: PublicClient.LazyComponent, options: PublicClient.RenderOptions) =>
+            component: <Props extends object>(component: PublicClient.LazyComponent<Props>, options: PublicClient.RenderOptions & { props?: Props }) =>
                 host.settle('render.component', [options], async () => {
-                    renderOptions('render.component', options);
+                    const plain = renderOptions('render.component', options);
 
                     if (typeof component !== 'function') {
                         throw new TypeError('render.component takes a function that imports a component');
                     }
 
-                    return rendered('render.component', [options]);
+                    return rendered('render.component', [plain], options.signal);
                 })
         },
         files: {

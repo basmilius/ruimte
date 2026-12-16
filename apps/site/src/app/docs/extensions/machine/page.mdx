@@ -37,6 +37,8 @@ render(readme.value);
 | `limit` | Too many calls in a while, such as a 21st `chats.send` to one chat within an hour. |
 | `timeout` | No answer in time. |
 | `unavailable` | The machine, or your server part, cannot answer now. |
+| `unsupported` | This window cannot do it at all, such as a render in a browser or a copy without a clipboard. |
+| `cancelled` | The `signal` you passed stopped the call. |
 | `failed` | Anything else; `message` says what. |
 
 Where a failure ends the work, such as in the `run` of an action, `unwrap` gives the value or throws the error with its `code` on it. An action shows the person what it throws:
@@ -47,7 +49,7 @@ import { files, unwrap } from '@ruimte/extension/client';
 const text = unwrap(await files.readText('README.md'));
 ```
 
-A call throws only for an argument of the wrong shape or a registration Ruimte cannot take, which are mistakes in your code. A dialog the person dismissed answers `null`. Hooks such as `useNodes`, the `define*` functions and `host.notify`, `host.copy` and `host.openUrl` answer no Result. While `ruimte extension dev` runs, every failed call also shows in its terminal.
+A call throws only for an argument of the wrong shape or a registration Ruimte cannot take, which are mistakes in your code. A dialog the person dismissed answers `null`. Hooks such as `useNodes`, the `define*` functions and `host.notify` and `host.openUrl` answer no Result. While `ruimte extension dev` runs, every failed call also shows in its terminal.
 
 ## What is on screen
 
@@ -155,6 +157,8 @@ Each of these calls the machine action of the same name, so `launches.start({ la
 | `browser` | `inspect`, `navigate`, `back`, `forward`, `reload`, `screenshot` | `browser.read` for `inspect` and `screenshot`, `browser.control` for the rest |
 | `devices` | `list`, `inspect`, `screenshot`, `tap`, `launch` | `devices.read` for `list`, `inspect` and `screenshot`, `devices.control` for `tap` and `launch` |
 
+`browser.screenshot` and `devices.screenshot` answer the picture itself as `png`, the bytes of a PNG, which you can publish to Output with `artifacts.publish` or hand to `host.copy`.
+
 `launches.create` adds a launch to the person's own launches, and `launches.edit` changes one. Neither approves anything. The launch starts only after the person approved it from the launch menu, and `launches.start` answers `refused` until then:
 
 ```ts
@@ -241,25 +245,27 @@ const confirmed = await host.confirm({
 });
 ```
 
-`host.prompt`, `host.pick`, `host.pickFolder`, `host.openUrl`, `host.copy` and `host.openSettings` do what their names say. For a key or a password, `host.prompt` takes `masked: true`, and the field hides what the person types.
+`host.prompt`, `host.pick`, `host.pickFolder`, `host.openUrl` and `host.openSettings` do what their names say. For a key or a password, `host.prompt` takes `masked: true`, and the field hides what the person types.
 
 ## Saving and copying
 
-`host.saveFile` opens the app's save dialog, or starts a download in a browser. The person picks the place, so it needs no permission. The file lands on the computer the window runs on, which is not always the machine. It answers null when the person closed the dialog.
+`host.saveFile` opens the app's save dialog, or starts a download in a browser. The person picks the place, so it needs no permission. The file lands on the computer the window runs on, which is not always the machine. `data` takes bytes or a string. It answers a `Result` with the name the person gave the file, or null when they closed the dialog. `finished` is true once the app saved it, and false for a download in a browser, which has only started.
 
 ```ts
 const saved = await host.saveFile({
     name: 'plan.pdf',
-    bytes: pdf,
+    data: pdf,
     mime: 'application/pdf'
 });
 ```
 
-`host.pickFile` answers the name and the bytes of a file the person picks, or null. `host.copyRich` puts text, HTML and a PNG on the clipboard as one item, so a chat app takes the picture and an editor takes the HTML.
+`host.pickFile` answers the name and the bytes of a file the person picks, or null. A file over `maxBytes`, 32 MB unless you pass another, answers `limit`.
+
+`host.copy` takes a string, or an object with `text`, `html` and `png`, at least one of them, which it puts on the clipboard as one item: a chat app takes the picture and an editor takes the HTML. It answers a `Result`, `unsupported` in a window without a clipboard.
 
 ## Rendering to PDF
 
-`render` draws something the way Ruimte draws it and answers it as a PDF. With `files.read`, `render.file` takes a markdown file of the project as its node shows it. `render.component` takes a component of your own, whose hooks work as in a panel.
+`render` draws something the way Ruimte draws it and answers `{ bytes, mime }`, ready for `host.saveFile`. With `files.read`, `render.file` takes a markdown file of the project as its node shows it; its images come from the project alone, and any other file answers `unsupported`. `render.component` takes a component of your own, whose hooks work as in a panel, and `props` for it, which it gets as a copy it cannot change.
 
 ```ts
 const pdf = await render.file('docs/plan.md', {
@@ -273,13 +279,38 @@ const pdf = await render.file('docs/plan.md', {
 if (pdf.ok) {
     await host.saveFile({
         name: 'plan.pdf',
-        bytes: pdf.value,
-        mime: 'application/pdf'
+        data: pdf.value.bytes,
+        mime: pdf.value.mime
     });
 }
 ```
 
-Ruimte waits until fonts, images and diagrams are drawn, and keeps a heading, a diagram and a table row on one page. `css` adds rules of your own, such as page breaks. Only the desktop app renders: in a browser the call answers `unavailable`, and one that takes too long answers `timeout`. One render runs at a time.
+The page size and orientation set how wide it draws. `css` adds rules of your own, such as page breaks, and reaches only what the render draws. Ruimte keeps a heading, a diagram and a table row on one page.
+
+A render prints once its lazy parts loaded, fonts and images are drawn, and every component that called `useRenderReady` said it is ready. Call it in a component that loads after it mounts, such as one that fetches in an effect, and call `ready()` once it is drawn:
+
+```tsx
+function Report({ month }: { month: string }) {
+    const ready = useRenderReady();
+    const [rows, setRows] = useState<Row[] | null>(null);
+
+    useEffect(() => {
+        void loadRows(month).then((loaded) => {
+            setRows(loaded);
+            ready();
+        });
+    }, [month]);
+
+    return rows === null ? null : <Table rows={rows} />;
+}
+
+const pdf = await render.component(() => import('./Report'), {
+    format: 'pdf',
+    props: { month: '2026-12' }
+});
+```
+
+A component that throws, an image that does not load and a draw past 20 seconds answer an error, never a PDF of it. A `signal` stops a render, which then answers `cancelled`. Only the desktop app renders: in a browser the call answers `unsupported`. One render runs at a time, and one that waits answers `unavailable` once the window goes to another machine or project.
 
 ## Usage
 

@@ -3,6 +3,7 @@ import { useChats, useProvidersStore } from '@adecore/agents-react/state';
 import { ErrorBoundary } from '@adecore/ui';
 import * as format from '@adecore/ui/format';
 import {
+    BYTES_READ_MAX_BYTES,
     extensionPointOf,
     extensionPointRefusal,
     hasExtensionPermission,
@@ -11,6 +12,7 @@ import {
     languageProblem,
     projectSettingKey,
     extensionActionCall,
+    extensionActionOutputOf,
     extensionAgentStatus,
     extensionCallPermission,
     extensionClientEventPermission,
@@ -28,9 +30,7 @@ import {
     unwrapExtensionResult,
     type ExtensionActionInput,
     type ExtensionActionName,
-    type ExtensionActionOutput,
     type ExtensionDatabaseValue,
-    type ExtensionErrorCode,
     type ExtensionManifest,
     type ExtensionResult,
     type NodeAccent,
@@ -78,11 +78,12 @@ import {
     writeExtensionStorage
 } from '@/extensions/host/extension-storage';
 import { ExtensionChat } from '@/extensions/host/ExtensionChat';
-import { copyRich, pickFile, saveFile, type RichContent } from '@/extensions/host/files-out';
+import { copy, pickFile, saveFile, type CopyContent } from '@/extensions/host/files-out';
 import { askHost, openOverlay, type OpenOverlay } from '@/extensions/host/host-dialog-state';
 import { useMachineStorage } from '@/extensions/host/machine-storage';
 import { namedIcon } from '@/extensions/host/named-icon';
-import { fileDocumentOf, RenderRefusal, renderPdf, type RenderOptions } from '@/extensions/host/print-render';
+import { fileDocumentOf, isDocumentPath, renderPdf, useRenderReady as usePrintReady, type Rendered, type RenderOptions } from '@/extensions/host/print-render';
+import { Refused } from '@/extensions/host/refused';
 import { useInstalledExtensions } from '@/extensions/installed';
 import { fetchGrammar } from '@/extensions/languages';
 import { extensionRequest } from '@/extensions/machine-request';
@@ -118,6 +119,7 @@ import { machineTransport, TransportError, type Transport } from '@/transport';
 import { fireAndForget, orNull } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
 import { hostLink } from '@/transport/host-transport';
+import { readMachineFile } from '@/transport/machine-url';
 import { useFocusedMachine } from '@/workspace/connections';
 import { useWindow } from '@/workspace/window';
 import type * as PublicClient from '../../../../../packages/extension/client';
@@ -148,7 +150,7 @@ type ServerClient<Server> = PublicClient.ServerClient<Server>;
 type MachineCalls<Name extends ExtensionActionName> = {
     [Action in Name as Action extends `${string}.${infer Verb}` ? Verb : never]: (
         input?: ExtensionActionInput<Action>
-    ) => Promise<ExtensionResult<ExtensionActionOutput<Action>>>;
+    ) => Promise<ExtensionResult<Action extends PublicClient.MachineActionName ? PublicClient.MachineOutput<Action> : never>>;
 };
 type LazyComponent<Props = {}> = () => Promise<{ default: ComponentType<Props> }>;
 type Surface<Props = {}> = { component: LazyComponent<Props> } | { frame: string };
@@ -305,16 +307,6 @@ function besideNode(nodeId: string | undefined): { x: number; y: number } {
     return anchor === undefined ? { x: 0, y: 0 } : { x: anchor.x + anchor.w + 240, y: anchor.y + anchor.h / 2 };
 }
 
-/* Ends a call of the API with a Result of this code. Only the host throws it, and only the host catches it. */
-class Refused extends Error {
-    readonly code: ExtensionErrorCode;
-
-    constructor(code: ExtensionErrorCode, message: string) {
-        super(message);
-        this.code = code;
-    }
-}
-
 /*
  * The machine and project a call began on, taken before its first await. Every later step goes over this one link,
  * never the facade that follows the window, and a step after an await is refused once the window shows another.
@@ -332,8 +324,12 @@ function callScope(): CallScope {
 }
 
 // The transport, not the id, says which machine: a row that learns its daemon id keeps its transport under the new name.
+function inScope(scope: CallScope): boolean {
+    return machineTransport(currentEndpointId()) === scope.link && (useProject.getState().current?.projectId ?? null) === scope.projectId;
+}
+
 function assertScope(scope: CallScope): void {
-    if (machineTransport(currentEndpointId()) !== scope.link || (useProject.getState().current?.projectId ?? null) !== scope.projectId) {
+    if (!inScope(scope)) {
         throw new Refused('unavailable', 'The window moved to another machine or project during this call');
     }
 }
@@ -382,6 +378,113 @@ function assertBoundedFiles(link: Transport): void {
     if (!machineAnswers(link.connection, 'extension.call')) {
         throw new Refused('unavailable', 'This machine cannot keep a file request inside the project folder');
     }
+}
+
+/*
+ * An absolute path with its `.` and `..` folded in, as a document's `../logo.png` beside it names it, which the check of
+ * the project folder refuses unfolded. Null for one that climbs above its root.
+ */
+function withoutDotSegments(path: string): string | null {
+    const separator = path.includes('\\') && !path.includes('/') ? '\\' : '/';
+    const [root = '', ...parts] = path.split(/[\\/]/);
+    const kept: string[] = [];
+
+    for (const part of parts) {
+        if (part === '..') {
+            if (kept.pop() === undefined) {
+                return null;
+            }
+        } else if (part !== '.') {
+            kept.push(part);
+        }
+    }
+
+    return [root, ...kept].join(separator);
+}
+
+/*
+ * An image of a rendered document, read on the machine and in the project the render began in. The machine holds its
+ * real path, past any symlink, to the real project folder, and the bytes are read at the version that check answered.
+ */
+function projectImageReader(scope: CallScope, folder: string): (path: string) => Promise<Blob> {
+    return async (path) => {
+        const resolved = withoutDotSegments(path);
+        const full = resolved === null ? null : extensionProjectPath(folder, resolved);
+
+        if (full === null) {
+            throw new Refused('outside-project', `The image ${path} is outside the project folder`);
+        }
+
+        const answer = await scope.link.request('fs.read', { path: full, within: folder });
+
+        if (answer.kind === 'text' && /\.svg$/i.test(full)) {
+            return new Blob([answer.text], { type: 'image/svg+xml' });
+        }
+
+        if (answer.kind !== 'binary' || !answer.mime.startsWith('image/')) {
+            throw new Refused('unsupported', `${path} is no image`);
+        }
+
+        const bytes = await readMachineFile(scope.endpointId, { path: full, mtime: answer.mtime, size: answer.size }, BYTES_READ_MAX_BYTES);
+
+        return new Blob([bytes], { type: answer.mime });
+    };
+}
+
+function assertRenderOptions(what: string, options: RenderOptions): void {
+    if (options?.format !== 'pdf') {
+        throw new TypeError(`${what} renders only format 'pdf'`);
+    }
+
+    if (options.css !== undefined && typeof options.css !== 'string') {
+        throw new TypeError(`${what} takes css as a string`);
+    }
+
+    if (options.signal !== undefined && !(options.signal instanceof AbortSignal)) {
+        throw new TypeError(`${what} takes signal as an AbortSignal`);
+    }
+}
+
+function deepFreeze<Value>(value: Value): Value {
+    // A typed array with elements cannot be frozen, and its bytes are a copy already.
+    if (typeof value !== 'object' || value === null || ArrayBuffer.isView(value) || Object.isFrozen(value)) {
+        return value;
+    }
+
+    Object.freeze(value);
+
+    for (const child of Object.values(value)) {
+        deepFreeze(child);
+    }
+
+    return value;
+}
+
+/* A copy of what the extension handed over, so a change on its side after the call never reaches what draws. */
+function frozenCopy<Value>(what: string, value: Value): Value {
+    try {
+        return deepFreeze(structuredClone(value));
+    } catch (e) {
+        throw new TypeError(`${what} takes props of data alone: ${e instanceof Error ? e.message : String(e)}`);
+    }
+}
+
+/* A component of an extension as a render draws it: its hooks work as in a panel, and a failure goes to the render, not onto the page. */
+function printSurfaceOf(extension: LoadedExtension, component: LazyComponent<object>): ComponentType<object> {
+    const Body = lazy(component);
+
+    // oxlint-disable-next-line react/only-export-components -- Made per render, and never hot-reloaded.
+    return function PrintSurface(props) {
+        return (
+            <ExtensionContext value={extension}>
+                <NodeContext value={null}>
+                    <DevReport id={extension.manifest.id} dev={extension.dev === true}>
+                        <Body {...props} />
+                    </DevReport>
+                </NodeContext>
+            </ExtensionContext>
+        );
+    };
 }
 
 /* The canvas a new node goes on. A view that is no canvas reads a blank store without a view, which saves nothing. */
@@ -753,18 +856,8 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
         return answer.text;
     };
-    const assertPdf = (what: string, options: RenderOptions): void => {
-        if (options?.format !== 'pdf') {
-            throw new TypeError(`${what} renders only format 'pdf'`);
-        }
-    };
-    const rendered = async (node: ReactNode, options: RenderOptions): Promise<Uint8Array> => {
-        try {
-            return await renderPdf(node, options);
-        } catch (e) {
-            throw e instanceof RenderRefusal ? new Refused(e.code, e.message) : e;
-        }
-    };
+    const rendered = (node: ReactNode, options: RenderOptions, scope: CallScope): Promise<Rendered> =>
+        renderPdf(node, options, { current: () => live() && inScope(scope) });
     const machineActions = <Name extends ExtensionActionName>(names: readonly Name[]): MachineCalls<Name> =>
         Object.fromEntries(
             names.map((action) => [
@@ -774,7 +867,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     settle(extensionActionCall(action), async () => {
                         const { output } = await extensionRequest(callScope().link, 'extension.action', { id, projectId: currentProjectId(), action, input });
 
-                        return output;
+                        return extensionActionOutputOf(action, output);
                     })
             ])
         ) as MachineCalls<Name>;
@@ -1496,6 +1589,9 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         useTheme() {
             return { side: useUiTheme((state) => state.resolved) };
         },
+        useRenderReady() {
+            return usePrintReady();
+        },
         Chat({ chat }: { chat: { id: string } }) {
             hookPermission(useExtension(), 'Chat');
 
@@ -1689,42 +1785,42 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             openUrl: whileLive((url: string) => {
                 window.open(url, '_blank', 'noopener');
             }),
-            copy: whileLive((text: string) => {
-                void navigator.clipboard.writeText(text);
-            }),
-            saveFile: (options: { name: string; bytes: Uint8Array | string; mime: string }) => (live() ? saveFile(options) : Promise.resolve(null)),
-            pickFile: (options?: { extensions?: string[] }) => (live() ? pickFile(options) : Promise.resolve(null)),
-            copyRich: (content: RichContent) =>
-                settle('host.copyRich', async () => {
-                    const refusal = await copyRich(content);
-
-                    if (refusal !== null) {
-                        throw new Refused(refusal.code, refusal.message);
-                    }
-                })
+            copy: (content: string | CopyContent) => settle('host.copy', () => copy(content)),
+            saveFile: (options: { name: string; data: Uint8Array | string; mime: string }) => settle('host.saveFile', () => saveFile(options)),
+            pickFile: (options?: { extensions?: string[]; maxBytes?: number }) => settle('host.pickFile', () => pickFile(options))
         },
         render: {
             file: (path: string, options: RenderOptions) =>
                 settle('render.file', async () => {
-                    assertPdf('render.file', options);
+                    assertRenderOptions('render.file', options);
 
-                    const document = fileDocumentOf(path, await readProjectText(path));
-
-                    if (document === null) {
-                        throw new Refused('unavailable', `${path} has no document view to render, only a markdown file has one`);
+                    if (!isDocumentPath(path)) {
+                        throw new Refused('unsupported', `${path} has no document view to render, only a markdown file has one`);
                     }
 
-                    return rendered(document, options);
+                    const scope = callScope();
+                    const folder = projectFolder();
+                    // By its full path, so an image beside it resolves to the same place it does in the file's node.
+                    const full = inProject(path);
+                    const document = fileDocumentOf(full, await readProjectText(path), projectImageReader(scope, folder));
+
+                    if (document === null) {
+                        throw new Refused('unsupported', `${path} has no document view to render in this window`);
+                    }
+
+                    return rendered(document, options, scope);
                 }),
-            component: (component: LazyComponent, options: RenderOptions) =>
+            component: <Props extends object>(component: LazyComponent<Props>, options: RenderOptions & { props?: Props }) =>
                 settle('render.component', async () => {
-                    assertPdf('render.component', options);
+                    assertRenderOptions('render.component', options);
 
                     if (typeof component !== 'function') {
                         throw new TypeError('render.component takes a function that imports a component');
                     }
 
-                    return rendered(createElement(surfaceOf(extension, { component }) as ComponentType), options);
+                    const props = frozenCopy('render.component', options.props ?? {});
+
+                    return rendered(createElement(printSurfaceOf(extension, component as LazyComponent<object>), props), options, callScope());
                 })
         },
         files: {

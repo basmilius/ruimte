@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseExtensionActionInput } from '@ruimte/contracts/extension-actions';
-import { extensionProjectPath } from '@ruimte/contracts/extension-client';
+import { extensionActionOutputToWire, extensionProjectPath } from '@ruimte/contracts/extension-client';
 import { EXTENSION_PROBLEM_FILES, EXTENSION_PROBLEMS_PER_FILE, ExtensionProblemsReportSchema } from '@ruimte/contracts/extension-problems';
 import { allowsProposed, extensionAgentKind, extensionRunRefusal, projectSettingKey, uiSourceName } from '@ruimte/contracts/extension-providers';
 import type * as PublicServer from '../../../../packages/extension/server';
@@ -686,7 +686,7 @@ class TestMachine {
                 this.answers['machine.run'] as Record<string, ((input: unknown, project: PublicServer.ProjectRef) => unknown) | undefined> | undefined
             )?.[action];
 
-            return run === undefined ? null : () => run(wire(input), { id: projectId });
+            return run === undefined ? null : async () => extensionActionOutputToWire(await run(wire(input), { id: projectId }));
         }
 
         const run = answers[method];

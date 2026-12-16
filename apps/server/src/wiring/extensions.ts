@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { CustomLanguageServerInputSchema, extensionChatOf, type ExtensionTerminalProfile } from '@ruimte/contracts';
 import { extensionActionCall } from '../actions/context.ts';
@@ -212,7 +213,8 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
                 action,
                 input,
                 async (name, translated) => outputOf(await later.actions().execute(name, translated, call)),
-                (files) => later.artifacts().artifacts.publishFor(projectId, files)
+                (files) => later.artifacts().artifacts.publishFor(projectId, files),
+                async (path) => new Uint8Array(await readFile(path))
             );
         },
         // Saved like one a person added, so it is listed in Settings and held when its file changes.
