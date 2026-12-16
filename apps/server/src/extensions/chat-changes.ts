@@ -6,6 +6,8 @@
 
 // Per chat; past it the oldest change goes, and a `since` from before it reads the whole thread.
 const MAX_ITEMS = 2_000;
+// Chats followed at once; past it the one heard of longest ago goes, and a `since` of it reads the whole thread.
+const MAX_CHATS = 500;
 
 interface Followed {
     // Every change after this seq is in `items`.
@@ -37,11 +39,14 @@ export class ChatChanges {
             return;
         }
 
-        let followed = this.chats.get(chatId);
+        // Set again, so the map stays in the order the chats were last heard of.
+        const followed = this.chats.get(chatId) ?? { from: seq - 1, last: seq - 1, items: new Map() };
 
-        if (followed === undefined) {
-            followed = { from: seq - 1, last: seq - 1, items: new Map() };
-            this.chats.set(chatId, followed);
+        this.chats.delete(chatId);
+        this.chats.set(chatId, followed);
+
+        if (this.chats.size > MAX_CHATS) {
+            this.chats.delete(this.chats.keys().next().value as string);
         }
 
         followed.last = seq;
@@ -68,6 +73,11 @@ export class ChatChanges {
             followed.items.delete(oldest);
             followed.from = oldestSeq;
         }
+    }
+
+    /* The chat is gone, or stopped: what it said next is followed anew. */
+    forget(chatId: string): void {
+        this.chats.delete(chatId);
     }
 
     /* The newest seq heard of a chat, 0 for one nothing was heard of since the daemon started. */
