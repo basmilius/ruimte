@@ -6,6 +6,17 @@ export const metadata = { title: 'Changes to the API' };
 
 API version `1` is a preview. It goes to a small group of invited developers first, and it can still change before Ruimte offers extensions to everyone. Every change lands on this page, newest first, with what an extension has to do about it. Each heading starts with the minor that brought it.
 
+## 1.0, preview, the project folder on every path (December 2026)
+
+- Nothing in `.git` or `.ruimte` is read any more, in the client and the server part: `readText`, `readBytes`, `watch`, `open`, `canvas.createFile` and a rendered document's images answer `refused` for a path there, also through a symlink that leads there. A write was refused there already, and now also through a folder in the project that leads into `.ruimte`.
+- `canvas.createFile` holds its path to the project folder as `files.open` does, and answers `outside-project` for one outside it, also through a symlink. The node keeps the path relative to the project folder.
+- A file viewer gets the text of its own read on the machine, so `text` is null for a file outside the project folder or in `.git` or `.ruimte`, also on a refresh.
+- `files.watch` in the client answers once the machine follows the path, and a failure as its `Result`, where it answered a stop function at once before. It follows a file through its folder, as the server part does, so a save that replaces the file is heard.
+- `files.open` answers `not-found` for a path that is not there and `refused` for a folder, without reading the file.
+- `git.status`, `git.diff` and `git.log` hold `repository` to the project folder past every symlink. On a machine of an earlier release they answer `unavailable`, and so do `readText`, `files.open`, `files.watch` and `canvas.createFile` there.
+- `files.find` reads only `folder`, `globs`, `extensions` and `limit` of its options, in the client and the server part.
+- An extension that read a file under `.git` or `.ruimte` reads it no more; `git.*` answers what it needs of a repository. One that awaited nothing of `files.watch` awaits it now to know the watch exists. Code that placed a file node outside the project, or relied on a viewer getting such a file's text, stops doing so.
+
 ## 1.0, preview, the server part on the canvas, chats since a seq and typed events (December 2026)
 
 - `canvas.nodes` and `canvas.update` in `server/` read and change the nodes of your own types in a project, also with no window open. `update` needs `canvas.write`. See [Your nodes without a window](/docs/extensions/server#your-nodes-without-a-window).

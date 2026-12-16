@@ -207,7 +207,7 @@ defineFileIcon({
 });
 ```
 
-A viewer opens every file with those extensions, with Ruimte's own view one click away. The file viewer gets `file` with its `text`; the diff viewer gets `file` and the `diff`.
+A viewer opens every file with those extensions, with Ruimte's own view one click away. The file viewer gets `file` with its `text`, which is null for a file that is no text and for one outside the project folder or in `.git` or `.ruimte`; the diff viewer gets `file` and the `diff`.
 
 ## Languages
 
