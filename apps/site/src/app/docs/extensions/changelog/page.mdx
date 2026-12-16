@@ -6,6 +6,12 @@ export const metadata = { title: 'Changes to the API' };
 
 API version `1` is a preview. It goes to a small group of invited developers first, and it can still change before Ruimte offers extensions to everyone. Every change lands on this page, newest first, with what an extension has to do about it. Each heading starts with the minor that brought it.
 
+## 1.0, preview, one rule for a stopped call and a call past its bound (December 2026)
+
+- Every call that takes a `signal` answers `cancelled` once the signal stops it, before or while it runs. `agents.run`, on both sides, answers `{ ok: false, error: { code: 'cancelled' } }` where it rejected with the signal's reason. `agents.stream` ends with `cancelled` as its last piece, where it ended without a word.
+- `files.writeBytes` in `server/` answers `limit` for more than 8 MB, as the client does, where it threw a `TypeError`. The test server answers `limit` for such a write too, where it wrote it.
+- An extension that caught the rejection of `agents.run` reads the error of its `Result` instead. One that reads `agents.stream` to its end and shows every failed piece skips `cancelled` when it stopped the stream itself.
+
 ## 1.0, preview, the server part on the canvas, chats since a seq and typed events (December 2026)
 
 - `canvas.nodes` and `canvas.update` in `server/` read and change the nodes of your own types in a project, also with no window open. `update` needs `canvas.write`. See [Your nodes without a window](/docs/extensions/server#your-nodes-without-a-window).

@@ -116,7 +116,7 @@ export interface TestHostAnswers {
     'agents.run'?(options: { prompt: string; context?: string[]; provider?: string; signal: AbortSignal }): Answer<{ text: string }>;
     /**
      * The pieces of the answer, in order. An async iterable is read piece by piece: a throw after some pieces ends the
-     * stream with that failure, and `signal` aborts once the extension stops the stream, which then yields no more.
+     * stream with that failure, and `signal` aborts once the extension stops the stream, which then ends with `cancelled`.
      */
     'agents.stream'?(options: { prompt: string; context?: string[]; provider?: string; signal: AbortSignal }): Answer<string[]> | AsyncIterable<string>;
     /** A chat node on the canvas in front by default. */

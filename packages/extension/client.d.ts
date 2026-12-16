@@ -1183,10 +1183,13 @@ export const context: {
 export const agents: {
     /**
      * Needs `agents.run`. One hidden prompt on a CLI of the person, with the answer whole. Once `signal` aborts, the CLI stops
-     * and the call rejects with the signal's reason, as `fetch` does.
+     * and the call answers `cancelled`.
      */
     run(options: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }): Promise<Result<{ text: string }>>;
-    /** Needs `agents.run`. The same, in pieces as the CLI writes them. A failure is the last piece. */
+    /**
+     * Needs `agents.run`. The same, in pieces as the CLI writes them. A failure is the last piece, and so is `cancelled` once
+     * `signal` aborts, with no piece of text after it.
+     */
     stream(options: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }): AsyncIterable<Result<{ text: string }>>;
     /**
      * Needs `agents.start`. A chat a person sees and can stop: on the canvas in front, or a view of its own in the sidebar with none there.

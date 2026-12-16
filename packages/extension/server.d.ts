@@ -171,7 +171,7 @@ export function schedule(task: { id: string; every: string; run(): void | Promis
 export const agents: {
     /**
      * Needs `agents.run`. One hidden prompt on a CLI of the person, with the answer whole. Once `signal` aborts, the CLI stops
-     * and the call rejects with the signal's reason, as `fetch` does.
+     * and the call answers `cancelled`.
      */
     run(options: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }): Promise<Result<{ text: string }>>;
     /**

@@ -4,7 +4,13 @@
  * Each world seeds `SEED` and gives the API of `poc.contract` with the permissions a scenario asks for.
  */
 import { describe, expect, test } from 'bun:test';
-import { EXTENSION_CLIENT_PERMISSIONS, EXTENSION_SLOT_NAMES, EXTENSION_UI_NAMES, extensionActionCall } from '@ruimte/contracts/extension-client';
+import {
+    EXTENSION_CLIENT_PERMISSIONS,
+    EXTENSION_FILE_MAX_BYTES,
+    EXTENSION_SLOT_NAMES,
+    EXTENSION_UI_NAMES,
+    extensionActionCall
+} from '@ruimte/contracts/extension-client';
 import { EXTENSION_ACTIONS } from '@ruimte/contracts/extension-permissions';
 import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
 import { act } from 'react';
@@ -566,6 +572,15 @@ export function clientContract(open: OpenClientWorld): void {
             });
         });
 
+        test('answers limit for bytes past what one write carries, before they reach the machine', async () => {
+            const world = await open({ 'files.write': 'Writes' });
+
+            expect(await world.api.files.writeBytes('big.bin', new Uint8Array(EXTENSION_FILE_MAX_BYTES + 1))).toEqual({
+                ok: false,
+                error: { code: 'limit', message: `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes` }
+            });
+        });
+
         test('makes a node of its own with the size and data its definition starts with', async () => {
             const world = await open(ALL);
             const { api, createElement: h } = world;
@@ -736,7 +751,7 @@ export function clientContract(open: OpenClientWorld): void {
             expect(gone).toEqual(['first', 'second']);
         });
 
-        test("rejects an agent run it let go of with its signal's reason, and the machine stops the run", async () => {
+        test('answers cancelled for an agent run its signal stopped, and the machine stops the run', async () => {
             const world = await open({ 'agents.run': 'Answers' }, { stream: ['Never'], streamEnd: 'waits' });
             const controller = new AbortController();
             const running = world.api.agents.run({ prompt: 'Hi', signal: controller.signal });
@@ -744,9 +759,12 @@ export function clientContract(open: OpenClientWorld): void {
             await world.streamAsked();
             controller.abort(new Error('Not needed'));
 
-            await expect(running).rejects.toThrow('Not needed');
+            expect(await running).toEqual({ ok: false, error: { code: 'cancelled', message: 'The run was stopped' } });
             expect(world.streamStopped()).toBe(true);
-            await expect(world.api.agents.run({ prompt: 'Hi', signal: AbortSignal.abort(new Error('Too late')) })).rejects.toThrow('Too late');
+            expect(await world.api.agents.run({ prompt: 'Hi', signal: AbortSignal.abort(new Error('Too late')) })).toEqual({
+                ok: false,
+                error: { code: 'cancelled', message: 'The run was stopped' }
+            });
         });
 
         test("shows what another window wrote to this computer's storage and to a setting", async () => {
@@ -766,7 +784,7 @@ export function clientContract(open: OpenClientWorld): void {
             await screen.until(() => screen.text() === 'count 3 mode dark');
         });
 
-        test('yields nothing for a stream whose signal was aborted before it started', async () => {
+        test('ends a stream whose signal was aborted before it started with cancelled alone', async () => {
             const { api } = await open({ 'agents.run': 'Answers' }, { stream: ['First', 'Second'] });
             const read = async (signal?: AbortSignal): Promise<string[]> => {
                 const pieces: string[] = [];
@@ -778,7 +796,7 @@ export function clientContract(open: OpenClientWorld): void {
                 return pieces;
             };
 
-            expect(await read(AbortSignal.abort())).toEqual([]);
+            expect(await read(AbortSignal.abort())).toEqual(['cancelled']);
             expect(await read()).toEqual(['First', 'Second']);
         });
 
@@ -793,7 +811,7 @@ export function clientContract(open: OpenClientWorld): void {
             expect(pieces).toEqual(['First', 'Second', 'failed: Broke']);
         });
 
-        test('stops the run of a stream aborted after its first piece, which then says no more', async () => {
+        test('stops the run of a stream aborted after its first piece, which then ends with cancelled', async () => {
             const world = await open({ 'agents.run': 'Answers' }, { stream: ['First'], streamEnd: 'waits' });
             const controller = new AbortController();
             const pieces: string[] = [];
@@ -803,11 +821,11 @@ export function clientContract(open: OpenClientWorld): void {
                 controller.abort();
             }
 
-            expect(pieces).toEqual(['First']);
+            expect(pieces).toEqual(['First', 'cancelled']);
             expect(world.streamStopped()).toBe(true);
         });
 
-        test('stops the run of a stream aborted while it starts, which then says nothing of what came late', async () => {
+        test('stops the run of a stream aborted while it starts, which then ends with cancelled and nothing of what came late', async () => {
             const world = await open({ 'agents.run': 'Answers' }, { stream: ['Late'], streamStart: 'held' });
             const controller = new AbortController();
             const reading = (async () => {
@@ -824,7 +842,7 @@ export function clientContract(open: OpenClientWorld): void {
             controller.abort();
             world.letStreamStart();
 
-            expect(await reading).toEqual([]);
+            expect(await reading).toEqual(['cancelled']);
             expect(world.streamStopped()).toBe(true);
         });
 

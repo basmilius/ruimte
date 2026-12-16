@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import type * as PublicServer from '../../../../packages/extension/server';
 import {
     callHandler,
+    cancelledAsk,
     createServerApi,
     MissingHandler,
     ownValue,
@@ -72,14 +73,14 @@ function ask(method: string, args: unknown[], signal?: AbortSignal): Promise<Res
     nextAsk += 1;
 
     if (signal?.aborted === true) {
-        return Promise.reject(signal.reason as Error);
+        return Promise.resolve(cancelledAsk());
     }
 
     return new Promise((resolve, reject) => {
         const abandon = (): void => {
             asked.delete(id);
             send({ type: 'abandon', id });
-            reject(signal?.reason as Error);
+            resolve(cancelledAsk());
         };
 
         signal?.addEventListener('abort', abandon, { once: true });

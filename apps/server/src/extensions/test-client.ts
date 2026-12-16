@@ -5,6 +5,7 @@ import { parseExtensionActionInput, type ExtensionActionName } from '@ruimte/con
  * member the API gains and the fake lacks breaks the check rather than an author's test.
  */
 import {
+    EXTENSION_FILE_MAX_BYTES,
     EXTENSION_PICK_MAX_BYTES,
     extensionActionOutputOf,
     extensionActionOutputToWire,
@@ -39,6 +40,7 @@ type Slots = Record<string, unknown>;
 type Lazy = { component?: unknown; frame?: unknown };
 
 const ARRANGE_GAP = 40;
+const RUN_STOPPED = 'The run was stopped';
 
 function assertLazy(surface: Lazy, what: string): void {
     const problem = lazyComponentProblem(surface, what);
@@ -218,6 +220,10 @@ function ask<Value>(answer: Value | ((options: never) => Value) | undefined, opt
     }
 
     return answer === undefined ? fallback : answer;
+}
+
+function cancelledRun(): Result<never> {
+    return { ok: false, error: { code: 'cancelled', message: RUN_STOPPED } };
 }
 
 function iteratorOf(pieces: string[] | AsyncIterable<string>): AsyncIterator<string> | Iterator<string> {
@@ -964,6 +970,10 @@ export function clientApi(host: TestHost) {
                         throw new TypeError('files.writeBytes takes a Uint8Array');
                     }
 
+                    if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+                        throw new Refused('limit', `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes`);
+                    }
+
                     return written('files.writeBytes', path, bytes, options);
                 }),
             list: (folder: string) => inFolder<PublicClient.FileEntry[]>('files.list', folder, [folder]),
@@ -1134,11 +1144,12 @@ export function clientApi(host: TestHost) {
         agents: {
             async run(options: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }) {
                 const { signal, ...asked } = options;
-
-                signal?.throwIfAborted();
-
                 const stop = new AbortController();
                 const answered = host.settle('agents.run', [asked], () => {
+                    if (signal?.aborted === true) {
+                        throw new Refused('cancelled', RUN_STOPPED);
+                    }
+
                     host.projectId();
 
                     const answer = host.answers['agents.run'];
@@ -1155,11 +1166,11 @@ export function clientApi(host: TestHost) {
                     return answered;
                 }
 
-                // As on the machine: the call rejects with the reason, and the answer's own signal aborts, as the CLI stops.
-                const { promise: aborted, reject } = Promise.withResolvers<never>();
+                // As on the machine: the call answers `cancelled`, and the answer's own signal aborts, as the CLI stops.
+                const { promise: aborted, resolve } = Promise.withResolvers<Result<{ text: string }>>();
                 const abort = (): void => {
                     stop.abort(signal.reason);
-                    reject(signal.reason);
+                    resolve(cancelledRun());
                 };
 
                 signal.addEventListener('abort', abort, { once: true });
@@ -1186,6 +1197,8 @@ export function clientApi(host: TestHost) {
 
                 // Aborted before it began, so no run starts, as in Ruimte; a refusal still answers first, below.
                 if (signal?.aborted === true && !refused()) {
+                    yield cancelledRun();
+
                     return;
                 }
 
@@ -1230,6 +1243,8 @@ export function clientApi(host: TestHost) {
                             () => undefined
                         );
 
+                        yield cancelledRun();
+
                         return;
                     }
 
@@ -1252,13 +1267,19 @@ export function clientApi(host: TestHost) {
                             return;
                         }
 
-                        // A run stopped while a piece was on its way says no more, and no error, as in Ruimte.
-                        if (next === 'stopped' || next.done === true || stop.signal.aborted) {
+                        // A run stopped while a piece was on its way says no more than that it was stopped, as in Ruimte.
+                        if (next === 'stopped' || stop.signal.aborted) {
+                            break;
+                        }
+
+                        if (next.done === true) {
                             return;
                         }
 
                         yield { ok: true, value: { text: String(next.value) } };
                     }
+
+                    yield cancelledRun();
                 } finally {
                     signal?.removeEventListener('abort', stopRun);
 

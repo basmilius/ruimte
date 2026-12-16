@@ -100,13 +100,16 @@ if (sources.ok) {
 
 The agent runs in the project folder, on the person's own CLI and plan.
 
-Hand `agents.run` a `signal` to let go of an answer you no longer need, as with `fetch`. Once it aborts, the CLI stops and the call rejects with the signal's reason:
+Hand `agents.run` or `agents.stream` a `signal` to let go of an answer you no longer need. Once it aborts, the CLI stops and the call answers `cancelled`. A stream ends with that error as its last piece, and no text comes after it:
 
 ```ts
 const controller = new AbortController();
 const answer = agents.run({ prompt: 'Summarize these notes', signal: controller.signal });
 
-controller.abort(new Error('The person closed the panel'));
+controller.abort();
+
+// { ok: false, error: { code: 'cancelled', message: 'The run was stopped' } }
+await answer;
 ```
 
 `agents.start` starts a chat a person sees and can stop. It lands beside `near` on the canvas in front, or as a view of its own when no canvas is open, and answers the chat's node. It needs `agents.start`.
