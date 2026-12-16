@@ -1137,10 +1137,13 @@ export function clientContract(open: OpenClientWorld): void {
         test('opens a file of the project, and none outside the project folder', async () => {
             const { api } = await open({});
 
-            expect(api.files.open('notes.md')).toStrictEqual({ ok: true, value: undefined });
+            expect(await api.files.open('notes.md')).toStrictEqual({ ok: true, value: undefined });
 
             for (const path of ['/elsewhere/notes.md', '../notes.md']) {
-                expect(api.files.open(path)).toStrictEqual({ ok: false, error: { code: 'outside-project', message: `${path} is outside the project folder` } });
+                expect(await api.files.open(path)).toStrictEqual({
+                    ok: false,
+                    error: { code: 'outside-project', message: `${path} is outside the project folder` }
+                });
             }
         });
 

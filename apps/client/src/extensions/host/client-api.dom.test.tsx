@@ -119,6 +119,21 @@ describe('the client API', () => {
         expect(machine.requests('fs.list')).toEqual([{ path: '/work/a/src', within: '/work/a' }]);
     });
 
+    test('opens no file a symlink in the project leads out of, since a viewer would get its text', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded();
+
+        machine.answer('fs.read', () => {
+            throw new TransportError('outside-project', 'Outside');
+        });
+        disconnect = connectFakeMachine(machine);
+        useProject.setState({ current: PROJECT });
+
+        expect(await api.files.open('link.md')).toMatchObject({ ok: false, error: { code: 'outside-project' } });
+        expect(machine.requests('fs.read')).toEqual([{ path: '/work/a/link.md', within: '/work/a' }]);
+        expect(machine.requests('fs.locate')).toEqual([]);
+    });
+
     test("shares a folder's watch with the files panel, and lets go of its own when the extension goes", async () => {
         const machine = new FakeMachine();
         const { api } = loaded({ 'files.read': 'Follows notes' });

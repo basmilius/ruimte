@@ -980,7 +980,7 @@ export function clientApi(host: TestHost) {
                     };
                 }),
             open: (path: string) =>
-                host.attempt('files.open', [path], () => {
+                host.settle('files.open', [path], async () => {
                     host.inProject(path);
                     host.opened.push({ kind: 'file', id: path });
                 })

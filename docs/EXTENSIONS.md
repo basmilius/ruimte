@@ -65,7 +65,7 @@ A permission that lets an extension supply something is `<area>.provide`, one pe
 
 API 1 is a preview, so a renamed permission keeps no alias. `RENAMED_EXTENSION_PERMISSIONS` names each earlier name with the one that took its place (`agents.tools`, `languages.servers`, `commands.provide`, `projects.provide`, `terminals.write`), and opens nothing: `extensionPermissionProblems` refuses a manifest that asks for one with a line that names the new one, at the pack, the install and the link alike. Names that were never released (`terminals.profiles`, `composer.provide`) were renamed outright too.
 
-`files.open` takes no permission, since a person sees the file it opens, but it holds the path to the project folder (`inProject`) as every other file call does: a viewer an extension registered gets the text of the file it opens, so a path outside would read past `files.read`. It answers a `Result`, `outside-project` for such a path.
+`files.open` takes no permission, since a person sees the file it opens, but it holds the path to the project folder (`inProject`) as every other file call does: a viewer an extension registered gets the text of the file it opens, so a path outside would read past `files.read`. Before it opens anything, the machine follows the path past every symlink with `fs.read` and `within`, as for a read, so a link in the project that points outside answers `outside-project` too. It answers a promise of a `Result`.
 
 `chats.send` from `server/` is limited to 20 messages per chat per hour, so a loop with a chat stops on its own.
 

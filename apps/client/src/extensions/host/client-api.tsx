@@ -1919,8 +1919,20 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     return stop;
                 }),
             open: (path: string) =>
-                attempt('files.open', () => {
-                    void openFileLink(projectFolder(), { path: inProject(path), directory: false }, currentEndpointId());
+                settle('files.open', async () => {
+                    const scope = callScope();
+                    const read = readInProject(path);
+
+                    assertBoundedFiles(scope.link);
+
+                    // A viewer gets the text of what opens, so the machine holds the real path to the project as for a read.
+                    await scope.link.request('fs.read', read);
+
+                    if (!inScope(scope)) {
+                        throw new Refused('unavailable', 'The window moved to another machine or project during this call');
+                    }
+
+                    void openFileLink(read.within, { path: read.path, directory: false }, scope.endpointId);
                 })
         },
         git: {

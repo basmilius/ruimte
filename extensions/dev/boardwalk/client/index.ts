@@ -182,7 +182,7 @@ const exportBoard = defineAction({
         }
 
         unwrap(await files.write(BOARD_FILE, boardText(boardOf(sprint.name, sprint.columns, sprint.cards))));
-        files.open(BOARD_FILE);
+        unwrap(await files.open(BOARD_FILE));
     }
 });
 

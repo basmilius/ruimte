@@ -834,8 +834,11 @@ export const files: {
     find(options?: FindFiles): Promise<Result<FoundFiles>>;
     /** Calls back when the file or anything under the folder changes, with what changed. Answers how to stop. */
     watch(path: string, listener: (change: FileChange) => void): Promise<Result<() => void>>;
-    /** Opens a file of the project in an editor, or in a viewer an extension registered for it. */
-    open(path: string): Result<void>;
+    /**
+     * Opens a file of the project in an editor, or in a viewer an extension registered for it. The machine follows the path
+     * past any symlink first, so one that leads out of the project answers `outside-project`.
+     */
+    open(path: string): Promise<Result<void>>;
 };
 
 export interface GitFileStatus {

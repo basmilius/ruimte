@@ -10107,7 +10107,7 @@ function clientApi(host) {
           host.watches.delete(watch);
         };
       }),
-      open: (path) => host.attempt("files.open", [path], () => {
+      open: (path) => host.settle("files.open", [path], async () => {
         host.inProject(path);
         host.opened.push({ kind: "file", id: path });
       })

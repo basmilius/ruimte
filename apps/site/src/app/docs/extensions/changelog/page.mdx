@@ -68,8 +68,8 @@ API version `1` is a preview. It goes to a small group of invited developers fir
 - `languageServers.provide` takes the place of `languages.provide` for `defineLanguageServer`. `languages.provide` keeps `defineLanguage`.
 - `commands.provide` is `slashCommands.provide`, and `projects.provide` is `projectSettings.provide`.
 - The earlier names `agents.tools` and `languages.servers` no longer work. A manifest that asks for any earlier name is refused, with a message that names the new one.
-- `files.open` opens only a file in the project folder, and answers a `Result`: `outside-project` for any other path.
-- An extension that reads `agent` of a node, `useChat` or one of those two events adds the permission to its manifest. One that asks for a renamed permission asks for the new name, and one that opens a terminal asks for `terminals.control` instead of `canvas.write` and `terminals.write`. One that only reads a browser or a device can move from `browser.control` or `devices.control` to the read permission.
+- `files.open` opens only a file in the project folder, and answers a promise of a `Result`: `outside-project` for any other path, also one a symlink in the project leads out of.
+- An extension that reads `agent` of a node, `useChat` or one of those two events adds the permission to its manifest. One that asks for a renamed permission asks for the new name, and one that opens a terminal asks for `terminals.control` instead of `canvas.write` and `terminals.write`. One that only reads a browser or a device can move from `browser.control` or `devices.control` to the read permission. One that reads what `files.open` answers awaits it.
 
 ## 1.1, preview, a minor for the API, and what API 1 promises (December 2026)
 
