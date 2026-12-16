@@ -85,7 +85,8 @@ import { copy, pickFile, saveFile, type CopyContent } from '@/extensions/host/fi
 import { askHost, openOverlay, type OpenOverlay } from '@/extensions/host/host-dialog-state';
 import { useMachineStorage } from '@/extensions/host/machine-storage';
 import { namedIcon } from '@/extensions/host/named-icon';
-import { fileDocumentOf, isDocumentPath, renderPdf, useRenderReady as usePrintReady, type Rendered, type RenderOptions } from '@/extensions/host/print-render';
+import { useRenderReady as usePrintReady } from '@/extensions/host/print-job';
+import { fileDocumentOf, isDocumentPath, renderPdf, type Rendered, type RenderOptions } from '@/extensions/host/print-render';
 import { Refused } from '@/extensions/host/refused';
 import { useInstalledExtensions } from '@/extensions/installed';
 import { fetchGrammar } from '@/extensions/languages';

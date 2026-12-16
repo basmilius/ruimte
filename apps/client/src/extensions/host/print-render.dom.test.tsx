@@ -2,7 +2,8 @@ import { afterEach, describe, expect, jest, test } from 'bun:test';
 import { act } from 'react';
 import type { DesktopBridge } from '@/desktop/bridge';
 import { HostPrint } from '@/extensions/host/HostPrint';
-import { printWidth, renderPdf, RenderHolds, scopedCss, useRenderReady } from '@/extensions/host/print-render';
+import { RenderHolds, useRenderReady } from '@/extensions/host/print-job';
+import { printWidth, renderPdf, scopedCss } from '@/extensions/host/print-render';
 import { mount } from '../../../testing/dom';
 
 const HERE = { current: () => true };

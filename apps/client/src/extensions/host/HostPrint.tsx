@@ -1,6 +1,6 @@
 import { Component, Suspense, useEffect, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { currentPrintJob, PRINT_ROOT_ID, RenderHoldsContext, subscribePrintJob } from '@/extensions/host/print-render';
+import { currentPrintJob, PRINT_ROOT_ID, RenderHoldsContext, subscribePrintJob } from '@/extensions/host/print-job';
 
 /* Hands what failed inside a render to the render, which answers it as an error instead of printing a message. */
 class PrintFailure extends Component<{ failed: (error: unknown) => void; children: ReactNode }, { failed: boolean }> {
