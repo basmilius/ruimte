@@ -40,6 +40,7 @@ function extensionActionPermission(action) {
 
 // packages/contracts/src/extension-client.ts
 var EXTENSION_FILE_MAX_BYTES = 8 * 1024 * 1024;
+var EXTENSION_NODE_DATA_MAX_BYTES = 256 * 1024;
 var MACHINE_AREAS = {
   launch: "launches",
   routine: "routines",

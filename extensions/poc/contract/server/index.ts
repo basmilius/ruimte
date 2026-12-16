@@ -121,6 +121,10 @@ const api = defineServer({
     async ownNodes(projectId: string) {
         return canvas.nodes<{ count: number }>({ id: projectId }, { type: 'probe' });
     },
+    // A string of `length` characters, which with its quotes and key is past a bound of that many bytes.
+    async fillsNode(projectId: string, nodeId: string, length: number) {
+        return canvas.update({ id: projectId }, { id: nodeId }, { data: { text: 'x'.repeat(length) } });
+    },
     async updateNode(projectId: string, nodeId: string, count: number) {
         return canvas.update({ id: projectId }, { id: nodeId }, { title: `Probe ${count}`, data: { count }, dataVersion: 2 });
     },

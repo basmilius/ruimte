@@ -111,6 +111,11 @@ var EXTENSION_UI_NAMES = [
 
 // packages/contracts/src/extension-client.ts
 var EXTENSION_FILE_MAX_BYTES = 8 * 1024 * 1024;
+var EXTENSION_NODE_DATA_MAX_BYTES = 256 * 1024;
+function nodeDataProblem(data) {
+  const json = JSON.stringify(data) ?? "";
+  return new TextEncoder().encode(json).byteLength > EXTENSION_NODE_DATA_MAX_BYTES ? `The data of one node is at most ${EXTENSION_NODE_DATA_MAX_BYTES} bytes as JSON` : null;
+}
 var EXTENSION_FIND_DEFAULT_LIMIT = 1000;
 var EXTENSION_FIND_MAX_LIMIT = 5000;
 function isExtensionSlotName(name) {
@@ -8496,6 +8501,10 @@ class TestMachine {
   }
   answerNodes(method, args) {
     const [projectId, second, patch] = args;
+    const tooMuch = patch?.data === undefined ? null : nodeDataProblem(patch.data);
+    if (tooMuch !== null) {
+      return this.refused(method, { code: "limit", message: tooMuch });
+    }
     if (projectId !== this.project.id) {
       return this.refused(method, { code: "not-found", message: `No project ${projectId} on this machine` });
     }

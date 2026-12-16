@@ -11,7 +11,8 @@ import {
     EXTENSION_FIND_DEFAULT_LIMIT,
     EXTENSION_FIND_MAX_LIMIT,
     extensionActionOutputToWire,
-    extensionProjectPath
+    extensionProjectPath,
+    nodeDataProblem
 } from '@ruimte/contracts/extension-client';
 import { EXTENSION_PROBLEM_FILES, EXTENSION_PROBLEMS_PER_FILE, ExtensionProblemsReportSchema } from '@ruimte/contracts/extension-problems';
 import { allowsProposed, extensionAgentKind, extensionRunRefusal, projectSettingKey, uiSourceName } from '@ruimte/contracts/extension-providers';
@@ -798,6 +799,11 @@ class TestMachine {
     /* The machine holds the canvas, so a test server keeps the nodes of the test's project itself, as `nodes` gave them. */
     private answerNodes(method: string, args: unknown[]): Result<unknown> {
         const [projectId, second, patch] = args as [string, string | undefined, { title?: string; data?: unknown; dataVersion?: number } | undefined];
+        const tooMuch = patch?.data === undefined ? null : nodeDataProblem(patch.data);
+
+        if (tooMuch !== null) {
+            return this.refused(method, { code: 'limit', message: tooMuch });
+        }
 
         if (projectId !== this.project.id) {
             return this.refused(method, { code: 'not-found', message: `No project ${projectId} on this machine` });

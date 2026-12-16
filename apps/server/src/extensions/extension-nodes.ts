@@ -1,4 +1,5 @@
 import { isCanvasView, UNKNOWN_KIND, type ProjectContent, type ProjectNode } from '@ruimte/contracts';
+import { nodeDataProblem } from '@ruimte/contracts/extension-client';
 import type { ExtensionNodesPort } from './extension-host.ts';
 import { ExtensionRefusal } from './refusal.ts';
 
@@ -50,6 +51,12 @@ export function extensionNodes(store: ExtensionNodesStore): ExtensionNodesPort {
             );
         },
         async update(extension, projectId, nodeId, { title, data, dataVersion }) {
+            const tooMuch = data === undefined ? null : nodeDataProblem(data);
+
+            if (tooMuch !== null) {
+                throw new ExtensionRefusal('limit', tooMuch);
+            }
+
             known(projectId);
 
             const found = await store.mutate(projectId, (content) => {

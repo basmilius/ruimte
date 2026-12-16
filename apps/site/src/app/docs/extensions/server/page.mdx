@@ -145,7 +145,7 @@ schedule({
 });
 ```
 
-`data` takes the place of what the node held, as the setter of `useNodeData` does. A node answers its `data` as it was stored and the `dataVersion` it was written in, and a window migrates older data only once it draws the node. Give `canvas.update` the `dataVersion` of your `defineNode`, so a window does not migrate the data again.
+`data` takes the place of what the node held, as the setter of `useNodeData` does. A node answers its `data` as it was stored and the `dataVersion` it was written in, and a window migrates older data only once it draws the node. Give `canvas.update` the `dataVersion` of your `defineNode`, so a window does not migrate the data again. The data of one node is at most 256 KB as JSON, since it lands in the project file a team commits; more answers `limit`.
 
 ## When Ruimte stops it
 

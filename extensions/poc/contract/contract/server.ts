@@ -8,7 +8,7 @@
  * the node `probe-1` of the probe's own type `probe` (title `Probe`, data `{ count: 1 }`) and `other-1` of another extension.
  */
 import { describe, expect, test } from 'bun:test';
-import { EXTENSION_FILE_MAX_BYTES } from '@ruimte/contracts/extension-client';
+import { EXTENSION_FILE_MAX_BYTES, EXTENSION_NODE_DATA_MAX_BYTES } from '@ruimte/contracts/extension-client';
 import { projectSettingKey } from '@ruimte/contracts/extension-providers';
 import type * as Server from '../../../../packages/extension/server';
 
@@ -292,6 +292,17 @@ export function serverContract(open: OpenServerWorld): void {
 
             expect(await refused.call('ownNodes', refused.project)).toEqual({ ok: true, value: { ok: true, value: [probe] } });
             expect(await refused.call('updateNode', refused.project, 'probe-1', 2)).toEqual(denied('canvas.write'));
+        });
+
+        test('answers limit for data past what one node holds, and changes nothing', async () => {
+            const world = await open({ 'canvas.write': 'Counts on its node' });
+            const before = await world.call('ownNodes', world.project);
+
+            expect(await world.call('fillsNode', world.project, 'probe-1', EXTENSION_NODE_DATA_MAX_BYTES)).toEqual({
+                ok: true,
+                value: { ok: false, error: { code: 'limit', message: `The data of one node is at most ${EXTENSION_NODE_DATA_MAX_BYTES} bytes as JSON` } }
+            });
+            expect(await world.call('ownNodes', world.project)).toEqual(before);
         });
 
         test('keeps a secret apart from what it stores, and writes what it logs', async () => {
