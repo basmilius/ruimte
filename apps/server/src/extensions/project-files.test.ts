@@ -64,6 +64,32 @@ describe('the files of a project as an extension reads them', () => {
         await expect(files.readText('gone', 'harbor.yaml')).rejects.toMatchObject({ code: 'not-found' });
     });
 
+    test('are never under .git or .ruimte, by name or through a folder in the project that leads there', async () => {
+        await mkdir(join(folder, '.git'));
+        await mkdir(join(folder, '.ruimte', 'private'), { recursive: true });
+        await writeFile(join(folder, '.git', 'config'), '[remote "origin"]\n');
+        await writeFile(join(folder, '.ruimte', 'private', 'project.json'), '{}');
+        await symlink(join(folder, '.git'), join(folder, 'repo'));
+        await symlink(join(folder, '.ruimte', 'private'), join(folder, 'mine'));
+        await symlink(join(folder, '.git', 'config'), join(folder, 'config.txt'));
+
+        for (const path of ['.git/config', '.ruimte/private/project.json', 'repo/config', 'mine/project.json', 'config.txt']) {
+            await expect(files.readText('p1', path)).rejects.toMatchObject({ code: 'refused' });
+            await expect(files.readBytes('p1', path)).rejects.toMatchObject({ code: 'refused' });
+            await expect(files.check('p1', path)).rejects.toMatchObject({ code: 'refused' });
+        }
+
+        await expect(files.watch('dev.harbor', 1, 'p1', 'repo', () => undefined)).rejects.toMatchObject({ code: 'refused' });
+    });
+
+    test('say what a path is without reading it, and refuse one that leads out', async () => {
+        expect(await files.check('p1', 'harbor.yaml')).toBe('file');
+        expect(await files.check('p1', 'src')).toBe('directory');
+        expect(await files.check('p1', 'later.yaml')).toBe('missing');
+        await expect(files.check('p1', 'linked.txt')).rejects.toMatchObject({ code: 'outside-project' });
+        await expect(files.check('p1', 'machine/local.key')).rejects.toThrow();
+    });
+
     test('take a file that is not there yet as inside a project folder reached through a link', async () => {
         await symlink(folder, join(root, 'linked-project'));
 
@@ -177,6 +203,17 @@ describe('the files of a project as an extension writes them', () => {
         await expect(files.write('p1', '.ruimte/designs/a.json', bytes)).rejects.toMatchObject({ code: 'refused' });
         await expect(files.readBytes('p1', 'linked.txt')).rejects.toMatchObject({ code: 'outside-project' });
         expect(await readFile(join(root, 'secret.txt'), 'utf8')).toBe('Not of the project');
+    });
+
+    test('never write under .ruimte through a folder in the project that leads there, made or replaced', async () => {
+        await mkdir(join(folder, '.ruimte', 'designs'), { recursive: true });
+        await writeFile(join(folder, '.ruimte', 'designs', 'a.json'), '{}');
+        await symlink(join(folder, '.ruimte', 'designs'), join(folder, 'designs'));
+
+        await expect(files.write('p1', 'designs/a.json', new TextEncoder().encode('[]'))).rejects.toMatchObject({ code: 'ruimte-state' });
+        await expect(files.write('p1', 'designs/b.json', new TextEncoder().encode('[]'))).rejects.toMatchObject({ code: 'ruimte-state' });
+        expect(await readFile(join(folder, '.ruimte', 'designs', 'a.json'), 'utf8')).toBe('{}');
+        expect(await readFile(join(folder, '.ruimte', 'designs', 'b.json'), 'utf8').catch(() => null)).toBeNull();
     });
 
     test('carry at most 8 MB in one read or write', async () => {

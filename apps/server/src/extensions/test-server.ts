@@ -436,6 +436,13 @@ class TestMachine {
             return at;
         }
 
+        if (method !== 'files.list' && isClosedToExtensions(at.key)) {
+            return this.refused(method, {
+                code: 'refused',
+                message: `${String(args[1])} is the state of a repository or of Ruimte, which no extension reads or writes`
+            });
+        }
+
         if (method === 'files.watch') {
             this.fileWatches.set(Number(args[2]), at.key);
 

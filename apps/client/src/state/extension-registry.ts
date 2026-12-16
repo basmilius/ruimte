@@ -164,6 +164,8 @@ interface FileViewerContribution {
     id: string;
     title: string;
     extensions: readonly string[];
+    /* The text the viewer gets of a file, or null for one it may not read or that is no text. */
+    readText: (path: string) => Promise<string | null>;
     component: ComponentType<{ file: { path: string; name: string; extension: string; text: string | null } }>;
 }
 

@@ -101,7 +101,7 @@ export async function planCreate(
     const real = join(base, ...missing);
     const roots = await realRoots(boundary);
     const root = rootOf(roots, real, target);
-    assertOpenGround(root, real, target, 'created');
+    assertOpenGround(root, real, target, 'created', boundary.closed);
     const rootInfo = await stat(root);
     const parents = relative(root, dirname(real)).split(sep).filter(Boolean);
     const bytes = kind === 'file' ? (payload.bytes ?? new TextEncoder().encode(payload.text ?? '')) : null;
@@ -120,7 +120,7 @@ export async function planCreate(
                 const current = await deepestExisting(real);
                 const destination = join(current.base, ...current.missing);
                 rootOf(roots, destination, target);
-                assertOpenGround(rootOf(await realRoots(boundary), destination, target), destination, target, 'created');
+                assertOpenGround(rootOf(await realRoots(boundary), destination, target), destination, target, 'created', boundary.closed);
 
                 return withCreateParent(root, rootInfo, parents, (directory) => {
                     if (bytes === null) {

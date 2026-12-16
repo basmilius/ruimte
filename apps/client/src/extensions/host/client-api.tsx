@@ -22,6 +22,7 @@ import {
     extensionWord,
     EXTENSION_FILE_MAX_BYTES,
     relativeTo,
+    storedPathOf,
     wordsOver,
     type ExtensionWords,
     isArgumentErrorCode,
@@ -94,7 +95,7 @@ import { extensionRequest } from '@/extensions/machine-request';
 import { ProjectSchemaSettings } from '@/extensions/ProjectSchemaSettings';
 import { baseContext, nodeInfoIn, useNodeInfo, useNodeSources, withoutAgents, type NodeInfo } from '@/extensions/slots';
 import { focusView } from '@/extensions/view-focus';
-import { isUnderFolder } from '@/paths/file-path';
+import { dirnameOf, isUnderFolder } from '@/paths/file-path';
 import { revealNode } from '@/project/views';
 import { canvasOfNode, focusedCanvas, useCanvas, useCanvasStore, type CanvasState } from '@/state/canvas';
 import { currentEndpointId, useEndpointId } from '@/state/current-endpoint';
@@ -121,7 +122,7 @@ import { IS_STATION } from '@/station';
 import { openFileLink } from '@/surface/panels/file-links';
 import { machineTransport, TransportError, type Transport } from '@/transport';
 import { decodeBase64 } from '@/transport-api/piece';
-import { fireAndForget } from '@/transport-api/transport';
+import { fireAndForget, orNull } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
 import { hostLink } from '@/transport/host-transport';
 import { useFocusedMachine } from '@/workspace/connections';
@@ -376,6 +377,19 @@ function assertBoundedFiles(link: Transport): void {
     if (!machineAnswers(link.connection, 'extension.call')) {
         throw new Refused('unavailable', 'This machine cannot keep a file request inside the project folder');
     }
+}
+
+/*
+ * The folder a `git.*` call runs in, which the machine holds by its real path to the real project folder, so a symlink
+ * in the project cannot lead to another repository. `within` came with `extension.fileCheck`; a machine before it would
+ * leave it out without a word.
+ */
+function inRepository(link: Transport, repository: string | undefined): { cwd: string; within: string } {
+    if (!machineAnswers(link.connection, 'extension.fileCheck')) {
+        throw new Refused('unavailable', 'This machine cannot keep a git call inside the project folder');
+    }
+
+    return { cwd: inProject(repository ?? '.'), within: projectFolder() };
 }
 
 function assertRenderOptions(what: string, options: RenderOptions): void {
@@ -801,31 +815,32 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             return refusalOf(what, e);
         }
     };
-    const readProjectText = async (path: string): Promise<string> => {
-        const { link } = callScope();
-        const read = readInProject(path);
-
-        assertBoundedFiles(link);
-
-        const answer = await link.request('fs.read', read);
-
-        if (answer.kind === 'too-large') {
-            throw new Refused('limit', `${path} is more text than one read carries`);
-        }
-
-        if (answer.kind !== 'text') {
-            throw new Refused('refused', `${path} is not a text file`);
-        }
-
-        return answer.text;
-    };
     const rendered = (node: ReactNode, options: RenderOptions, scope: CallScope): Promise<Rendered> =>
         renderPdf(node, options, { current: () => live() && inScope(scope) });
-    // The machine holds these to the extension's permission and the project folder itself, past every symlink.
+    /*
+     * The machine holds these to the extension's permission and the project folder itself, past every symlink, outside
+     * `.git` and `.ruimte`, and reads the bytes from the file it judged.
+     */
     const readOnMachine = (path: string, as: 'text' | 'bytes') => {
         inProject(path);
 
         return extensionRequest(callScope().link, 'extension.fileRead', { id, projectId: currentProjectId(), path, as });
+    };
+    const readProjectText = async (path: string): Promise<{ text: string; version: string }> => {
+        const read = await readOnMachine(path, 'text');
+
+        if (read.kind !== 'text') {
+            throw new Refused('refused', `${path} is not a text file`);
+        }
+
+        return { text: read.text, version: read.version };
+    };
+    /* Where a path really leads, judged on the machine as a read is, without reading it. */
+    const checkOnMachine = async (link: Transport, path: string): Promise<{ full: string; kind: 'file' | 'directory' | 'missing' }> => {
+        const full = inProject(path);
+        const { kind } = await extensionRequest(link, 'extension.fileCheck', { id, projectId: currentProjectId(), path: full });
+
+        return { full, kind };
     };
     const writeOnMachine = async (
         path: string,
@@ -1070,6 +1085,12 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 id: `${id}/${viewer.id}`,
                 title: viewer.title,
                 extensions: viewer.extensions.map((name) => name.toLowerCase()),
+                // Read again on the machine as a read of the extension is, so a viewer sees no file outside the project, `.git` or `.ruimte`.
+                readText: (path: string) =>
+                    orNull(
+                        'extension.fileView',
+                        (async () => (await extensionRequest(callScope().link, 'extension.fileView', { id, projectId: currentProjectId(), path })).text)()
+                    ),
                 component: surfaceOf(extension, viewer) as ComponentType<{ file: { path: string; name: string; extension: string; text: string | null } }>
             });
         },
@@ -1816,7 +1837,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     // By its full path, so an image beside it resolves to the same place it does in the file's node.
                     const full = inProject(path);
                     const readImage = projectImageReader(scope.link, { id, projectId: currentProjectId(), folder });
-                    const document = fileDocumentOf(full, await readProjectText(path), readImage);
+                    const document = fileDocumentOf(full, (await readProjectText(path)).text, readImage);
 
                     if (document === null) {
                         throw new Refused('unsupported', `${path} has no document view to render in this window`);
@@ -1840,13 +1861,9 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         files: {
             readText: ((path: string, options?: { version: true }) =>
                 settle('files.readText', async () => {
-                    if (options?.version !== true) {
-                        return readProjectText(path);
-                    }
+                    const read = await readProjectText(path);
 
-                    const read = await readOnMachine(path, 'text');
-
-                    return read.kind === 'text' ? { text: read.text, version: read.version } : read;
+                    return options?.version === true ? read : read.text;
                 })) as typeof PublicClient.files.readText,
             readBytes: ((path: string, options?: { version: true }) =>
                 settle('files.readBytes', async () => {
@@ -1871,9 +1888,19 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 }),
             find: (options: PublicClient.FindFiles = {}) =>
                 settle('files.find', async () => {
-                    inProject(options.folder ?? '.');
+                    const { folder, globs, extensions, limit } = options;
 
-                    return extensionRequest(callScope().link, 'extension.fileFind', { id, projectId: currentProjectId(), ...options });
+                    inProject(folder ?? '.');
+
+                    // Named one by one, so no key of the options stands in for the extension or the project.
+                    return extensionRequest(callScope().link, 'extension.fileFind', {
+                        ...(folder === undefined ? {} : { folder }),
+                        ...(globs === undefined ? {} : { globs }),
+                        ...(extensions === undefined ? {} : { extensions }),
+                        ...(limit === undefined ? {} : { limit }),
+                        id,
+                        projectId: currentProjectId()
+                    });
                 }),
             list: (folder: string) =>
                 settle('files.list', async () => {
@@ -1887,10 +1914,16 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     return entries.map((entry) => ({ path: entry.path, name: entry.name, kind: entry.kind }));
                 }),
             watch: (path: string, listener: (change: PublicClient.FileChange) => void) =>
-                settle('files.watch', () => {
+                settle('files.watch', async () => {
                     const scope = callScope();
-                    const full = inProject(path);
                     const folder = projectFolder();
+                    const { full, kind } = await checkOnMachine(scope.link, path);
+                    // A file is followed through its folder, as in `server/`: a save that swaps the file in would leave a watch of the file itself behind.
+                    const watched = kind === 'directory' ? full : dirnameOf(full);
+
+                    // Awaited and bound to the real project folder, so a watch that answers is one that exists.
+                    await scope.link.request('fs.watch', { path: watched, within: folder });
+
                     // On the machine that holds the watch, so a path of the same name on another never wakes it.
                     const stopListening = scope.link.on('fs.changed', ({ root, changedPaths }) => {
                         // A watcher above it that could not name every change may have changed it too.
@@ -1909,7 +1942,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                         }
                     });
                     // Counted with every other reader of the folder, so letting go of it leaves the files panel's watch alone.
-                    const held = folderWatches.watch(scope.endpointId, full, () => listener({ paths: null }));
+                    const held = folderWatches.watch(scope.endpointId, watched, () => listener({ paths: null }));
                     const stop = (): void => {
                         stopListening();
                         held.release();
@@ -1922,24 +1955,26 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             open: (path: string) =>
                 settle('files.open', async () => {
                     const scope = callScope();
-                    const read = readInProject(path);
+                    const folder = projectFolder();
+                    // A person sees what opens, so the machine judges the real path as for a read, without reading the file.
+                    const { full, kind } = await checkOnMachine(scope.link, path);
 
-                    assertBoundedFiles(scope.link);
-
-                    // A viewer gets the text of what opens, so the machine holds the real path to the project as for a read.
-                    await scope.link.request('fs.read', read);
+                    if (kind !== 'file') {
+                        throw new Refused(kind === 'missing' ? 'not-found' : 'refused', `${path} is ${kind === 'missing' ? 'not there' : 'a folder'}`);
+                    }
 
                     if (!inScope(scope)) {
                         throw new Refused('unavailable', 'The window moved to another machine or project during this call');
                     }
 
-                    void openFileLink(read.within, { path: read.path, directory: false }, scope.endpointId);
+                    void openFileLink(folder, { path: full, directory: false }, scope.endpointId);
                 })
         },
         git: {
             status: (options?: { repository?: string }) =>
                 settle('git.status', async () => {
-                    const status = await callScope().link.request('git.status', { cwd: inProject(options?.repository ?? '.') });
+                    const { link } = callScope();
+                    const status = await link.request('git.status', inRepository(link, options?.repository));
 
                     return {
                         repository: status.repo,
@@ -1961,8 +1996,9 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 }),
             diff: (options: { path: string; repository?: string; staged?: boolean }) =>
                 settle('git.diff', async () => {
-                    const diff = await callScope().link.request('git.diff', {
-                        cwd: inProject(options.repository ?? '.'),
+                    const { link } = callScope();
+                    const diff = await link.request('git.diff', {
+                        ...inRepository(link, options.repository),
                         scope: 'worktree',
                         path: options.path,
                         omitNewText: true,
@@ -1973,7 +2009,8 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 }),
             log: (options?: { repository?: string; limit?: number }) =>
                 settle('git.log', async () => {
-                    const { commits } = await callScope().link.request('git.log', { cwd: inProject(options?.repository ?? '.'), limit: options?.limit ?? 30 });
+                    const { link } = callScope();
+                    const { commits } = await link.request('git.log', { ...inRepository(link, options?.repository), limit: options?.limit ?? 30 });
 
                     // Git writes an author date in seconds; everything else an extension reads is in milliseconds.
                     return commits.map((commit) => ({
@@ -2301,8 +2338,17 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     return created;
                 }),
             createFile: (path: string, options?: { near?: { id: string }[] }) =>
-                settle('canvas.createFile', () => {
-                    return createdNode(canvasInFront().addNode('file', besideNode(options?.near?.[0]?.id), { path }));
+                settle('canvas.createFile', async () => {
+                    const scope = callScope();
+                    const folder = projectFolder();
+                    // Its file node hands a file viewer the text, so it holds to the project as `files.open` does.
+                    const { full } = await checkOnMachine(scope.link, path);
+
+                    if (!inScope(scope)) {
+                        throw new Refused('unavailable', 'The window moved to another machine or project during this call');
+                    }
+
+                    return createdNode(canvasInFront().addNode('file', besideNode(options?.near?.[0]?.id), { path: storedPathOf(folder, full) }));
                 }),
             createBrowser: (url: string, options?: { near?: { id: string }[] }) =>
                 settle('canvas.createBrowser', () => {

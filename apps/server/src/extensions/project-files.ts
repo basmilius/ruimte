@@ -1,10 +1,12 @@
-import { stat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open, realpath, stat, type FileHandle } from 'node:fs/promises';
 import { dirname, relative, sep } from 'node:path';
 import { isWithin } from '@adecore/utils/path';
-import { EXTENSION_FILE_MAX_BYTES, EXTENSION_FIND_DEFAULT_LIMIT, extensionProjectPath } from '@ruimte/contracts';
+import { EXTENSION_FILE_MAX_BYTES, EXTENSION_FIND_DEFAULT_LIMIT, FS_READ_MAX_TEXT_BYTES, extensionProjectPath } from '@ruimte/contracts';
 import type { MachineHome } from '../disk/machine-home.ts';
+import { realOfNearest, realOrNull, realOrSelf } from '../disk/real-path.ts';
 import { listDirectory } from '../fs/list.ts';
-import { fileVersion, readFile } from '../fs/read.ts';
+import { SNIFF_BYTES, headReadsAsText, textOfBytes, versionOfStats } from '../fs/read.ts';
 import { saveFile } from '../fs/save.ts';
 import { isOpenPath, searchRoot } from '../fs/searchable.ts';
 import type { FolderWatcher } from '../fs/watch.ts';
@@ -12,6 +14,9 @@ import { refuseOutside } from '../fs/within.ts';
 import type { ExtensionFilesPort } from './extension-host.ts';
 import { findsFile, isClosedToExtensions } from './file-rules.ts';
 import { ExtensionRefusal } from './refusal.ts';
+
+// Windows has no `O_NONBLOCK`; elsewhere a FIFO named like a file never holds a read open.
+const READ_FLAGS = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0);
 
 interface ProjectFilesDeps {
     folderOf(projectId: string): string | null;
@@ -30,9 +35,44 @@ function inProjectPath(folder: string, path: string): string {
     return relative(folder, path).split(sep).join('/');
 }
 
+function refuseClosed(inProject: string, path: string): void {
+    if (isClosedToExtensions(inProject)) {
+        throw new ExtensionRefusal('refused', `${path} is the state of a repository or of Ruimte, which no extension reads or writes`);
+    }
+}
+
+/* The bytes of an opened file, or null once they pass `limit`, also for a file that grew after its size was taken. */
+async function readHandle(handle: FileHandle, size: number, limit: number): Promise<Uint8Array | null> {
+    let buffer = Buffer.allocUnsafe(Math.min(size, limit) + 1);
+    let total = 0;
+
+    while (true) {
+        if (total === buffer.byteLength) {
+            if (total > limit) {
+                return null;
+            }
+
+            const larger = Buffer.allocUnsafe(Math.min(limit + 1, total * 2));
+
+            buffer.copy(larger);
+            buffer = larger;
+        }
+
+        const { bytesRead } = await handle.read(buffer, total, buffer.byteLength - total, total);
+
+        if (bytesRead === 0) {
+            break;
+        }
+
+        total += bytesRead;
+    }
+
+    return total > limit ? null : new Uint8Array(buffer.subarray(0, total));
+}
+
 /*
  * The files of a project as an extension reads and writes them: only inside the project folder, past every symlink,
- * never the machine's own state, and a write never in `.git` or `.ruimte`, by the rules a client's `fs.*` is held to.
+ * never the machine's own state, and nothing in `.git` or `.ruimte`, by the rules a client's `fs.*` is held to.
  */
 export function extensionProjectFiles({ folderOf, machineHome, watcher, listFiles }: ProjectFilesDeps): ExtensionFilesPort {
     const stops = new Map<string, () => void>();
@@ -61,6 +101,72 @@ export function extensionProjectFiles({ folderOf, machineHome, watcher, listFile
         return full;
     };
 
+    /* Where a path really leads, judged as the rules above judge the path itself, so a folder alias inside the project changes nothing. */
+    const judgeReal = async (projectId: string, real: string, path: string): Promise<void> => {
+        const folder = await realOrSelf(projectFolder(projectId));
+
+        if (!isWithin(folder, real)) {
+            throw new ExtensionRefusal('outside-project', `${path} is outside the project folder`);
+        }
+
+        await machineHome.refuse(real);
+        refuseClosed(inProjectPath(folder, real), path);
+    };
+
+    /*
+     * A file opened first and judged after, as `readSearchable` does: on the place it really has, and on being the very
+     * file its path leads to now. A folder above it swapped for a link at any moment fails closed, since the opened file
+     * and the one its path leads to are then two files, so the bytes read from the handle are the ones that were judged.
+     */
+    const opened = async (projectId: string, path: string): Promise<{ handle: FileHandle; size: number; version: string }> => {
+        const full = await placed(projectId, path);
+
+        refuseClosed(inProjectPath(projectFolder(projectId), full), path);
+
+        const handle = await open(full, READ_FLAGS).catch(() => {
+            throw new ExtensionRefusal('not-found', `${path} is not there`);
+        });
+
+        try {
+            const stats = await handle.stat();
+
+            if (!stats.isFile()) {
+                throw new ExtensionRefusal('refused', `${path} is not a file`);
+            }
+
+            const real = await realpath(full).catch(() => null);
+            const there = real === null ? null : await stat(real).catch(() => null);
+
+            if (real === null || there?.dev !== stats.dev || there.ino !== stats.ino) {
+                throw new ExtensionRefusal('changed', `${path} changed while it was read`);
+            }
+
+            await judgeReal(projectId, real, path);
+
+            return { handle, size: stats.size, version: versionOfStats(stats) };
+        } catch (e) {
+            await handle.close();
+
+            throw e;
+        }
+    };
+
+    const check = async (projectId: string, path: string): Promise<'file' | 'directory' | 'missing'> => {
+        const full = await placed(projectId, path);
+
+        refuseClosed(inProjectPath(projectFolder(projectId), full), path);
+
+        const real = await realOrNull(full);
+
+        await judgeReal(projectId, real ?? (await realOfNearest(full)), path);
+
+        if (real === null) {
+            return 'missing';
+        }
+
+        return (await stat(real)).isDirectory() ? 'directory' : 'file';
+    };
+
     const unwatch = (clientId: string): void => {
         stops.get(clientId)?.();
         stops.delete(clientId);
@@ -68,31 +174,49 @@ export function extensionProjectFiles({ folderOf, machineHome, watcher, listFile
 
     return {
         async readText(projectId, path) {
-            const full = await placed(projectId, path);
-            // Taken before the read, so a change in between makes a write against it refuse rather than pass.
-            const { version } = await fileVersion(full);
-            const read = await readFile(full);
+            const { handle, size, version } = await opened(projectId, path);
 
-            if (read.kind === 'too-large') {
-                throw new ExtensionRefusal('limit', `${path} is more text than one read carries`);
+            try {
+                const bytes = await readHandle(handle, size, FS_READ_MAX_TEXT_BYTES);
+
+                if (bytes === null) {
+                    const head = Buffer.alloc(SNIFF_BYTES);
+                    const { bytesRead } = await handle.read(head, 0, SNIFF_BYTES, 0);
+
+                    if (!headReadsAsText(head.subarray(0, bytesRead), size)) {
+                        throw new ExtensionRefusal('refused', `${path} is not a text file`);
+                    }
+
+                    throw new ExtensionRefusal('limit', `${path} is more text than one read carries`);
+                }
+
+                const text = textOfBytes(bytes);
+
+                if (text === null) {
+                    throw new ExtensionRefusal('refused', `${path} is not a text file`);
+                }
+
+                return { text, version };
+            } finally {
+                await handle.close();
             }
-
-            if (read.kind !== 'text') {
-                throw new ExtensionRefusal('refused', `${path} is not a text file`);
-            }
-
-            return { text: read.text, version };
         },
         async readBytes(projectId, path) {
-            const full = await placed(projectId, path);
-            const { size, version } = await fileVersion(full);
+            const { handle, size, version } = await opened(projectId, path);
 
-            if (size > EXTENSION_FILE_MAX_BYTES) {
-                throw new ExtensionRefusal('limit', `${path} is more than the ${EXTENSION_FILE_MAX_BYTES} bytes one read carries`);
+            try {
+                const bytes = await readHandle(handle, size, EXTENSION_FILE_MAX_BYTES);
+
+                if (bytes === null) {
+                    throw new ExtensionRefusal('limit', `${path} is more than the ${EXTENSION_FILE_MAX_BYTES} bytes one read carries`);
+                }
+
+                return { bytes, version };
+            } finally {
+                await handle.close();
             }
-
-            return { bytes: await Bun.file(full).bytes(), version };
         },
+        check,
         async write(projectId, path, contents, version) {
             if (contents.byteLength > EXTENSION_FILE_MAX_BYTES) {
                 throw new ExtensionRefusal('limit', `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes`);
@@ -101,11 +225,12 @@ export function extensionProjectFiles({ folderOf, machineHome, watcher, listFile
             const full = await placed(projectId, path);
             const folder = projectFolder(projectId);
 
-            if (isClosedToExtensions(inProjectPath(folder, full))) {
-                throw new ExtensionRefusal('refused', `${path} is the state of a repository or of Ruimte, which no extension writes`);
-            }
+            refuseClosed(inProjectPath(folder, full), path);
 
-            return saveFile(full, contents, { folders: [folder], worktreesOf: async () => [], worktreesRoot: folder }, version);
+            // `closed` holds the rule on the real destination too, so a folder alias inside the project into `.ruimte` writes nothing there.
+            const boundary = { folders: [folder], worktreesOf: async () => [], worktreesRoot: folder, closed: isClosedToExtensions };
+
+            return saveFile(full, contents, boundary, version);
         },
         async list(projectId, folder) {
             const { entries } = await listDirectory(await placed(projectId, folder), { policy: await machineHome.policy() });
@@ -133,12 +258,10 @@ export function extensionProjectFiles({ folderOf, machineHome, watcher, listFile
             return { paths, truncated: listing.truncated };
         },
         async watch(extensionId, watch, projectId, path, changed) {
+            const kind = await check(projectId, path);
             const full = await placed(projectId, path);
             const projectRoot = projectFolder(projectId);
-            const folder = await stat(full).then(
-                (found) => found.isDirectory(),
-                () => false
-            );
+            const folder = kind === 'directory';
             const clientId = watchClient(extensionId, watch);
 
             unwatch(clientId);

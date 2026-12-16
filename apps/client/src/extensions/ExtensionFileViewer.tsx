@@ -1,15 +1,39 @@
 import { Button, ScrollArea } from '@adecore/ui';
-import { createElement, useState, type ReactNode } from 'react';
+import { createElement, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fileInfoOf } from '@/extensions/file-info';
 import { useContributions } from '@/state/extension-registry';
 
-/* A file an extension knows, in its view, with Ruimte's own one click away so a broken viewer costs nobody the file. */
+/*
+ * A file an extension knows, in its view, with Ruimte's own one click away so a broken viewer costs nobody the file.
+ * The viewer gets the text of its own read on the machine, never the one Ruimte drew: that read holds the file to the
+ * project as a read of the extension, so a file node outside it or a link into `.git` shows the viewer no text.
+ */
 export function ExtensionFileViewer({ path, name, text, children }: { path: string; name: string; text: string | null; children: ReactNode }) {
     const { t } = useTranslation('panels');
     const info = fileInfoOf(path);
     const viewer = useContributions((state) => state.fileViewers.find((each) => each.extensions.includes(info.extension)));
     const [own, setOwn] = useState(false);
+    const [viewed, setViewed] = useState<{ text: string | null } | null>(null);
+
+    // `text` changes with every read Ruimte makes of the file, so a save reads it again for the viewer too.
+    useEffect(() => {
+        if (viewer === undefined) {
+            return;
+        }
+
+        let current = true;
+
+        void viewer.readText(path).then((read) => {
+            if (current) {
+                setViewed({ text: read });
+            }
+        });
+
+        return () => {
+            current = false;
+        };
+    }, [viewer, path, text]);
 
     if (viewer === undefined) {
         return children;
@@ -23,7 +47,7 @@ export function ExtensionFileViewer({ path, name, text, children }: { path: stri
                 </Button>
             </div>
             <ScrollArea axis="both" className="grow" viewportClassName="flex flex-col">
-                {own ? children : createElement(viewer.component, { file: { ...info, name, text } })}
+                {own ? children : viewed === null ? null : createElement(viewer.component, { file: { ...info, name, text: viewed.text } })}
             </ScrollArea>
         </div>
     );

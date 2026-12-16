@@ -941,7 +941,7 @@ export function clientApi(host: TestHost) {
         files: {
             readText: ((path: string, options?: { version: true }) =>
                 host.settle('files.readText', [path], async () => {
-                    host.inProject(path);
+                    host.readableInProject(path);
 
                     const read = await host.scripted<string | PublicClient.VersionedText>('files.readText', options === undefined ? [path] : [path, options]);
                     const versioned = typeof read === 'string' ? { text: read, version: '1' } : read;
@@ -950,7 +950,7 @@ export function clientApi(host: TestHost) {
                 })) as typeof PublicClient.files.readText,
             readBytes: ((path: string, options?: { version: true }) =>
                 host.settle('files.readBytes', [path], async () => {
-                    host.inProject(path);
+                    host.readableInProject(path);
 
                     const bytes = await readBytes(path);
 
@@ -971,7 +971,7 @@ export function clientApi(host: TestHost) {
             // Called back by `changeFile` of the test host, for this path or anything under it.
             watch: (path: string, listener: (change: PublicClient.FileChange) => void) =>
                 host.settle('files.watch', [path], () => {
-                    const watch = { path: host.inProject(path), listener };
+                    const watch = { path: host.readableInProject(path), listener };
 
                     host.watches.add(watch);
 
@@ -981,7 +981,7 @@ export function clientApi(host: TestHost) {
                 }),
             open: (path: string) =>
                 host.settle('files.open', [path], async () => {
-                    host.inProject(path);
+                    host.readableInProject(path);
                     host.opened.push({ kind: 'file', id: path });
                 })
         },
@@ -1322,7 +1322,11 @@ export function clientApi(host: TestHost) {
                     return created;
                 }),
             createFile: (path: string, options: { near?: NodeRef[] } = {}) =>
-                host.settle('canvas.createFile', [path, options], () => host.addNode('file', host.beside(options.near), { path })),
+                host.settle('canvas.createFile', [path, options], () => {
+                    host.readableInProject(path);
+
+                    return host.addNode('file', host.beside(options.near), { path });
+                }),
             createBrowser: (url: string, options: { near?: NodeRef[] } = {}) =>
                 host.settle('canvas.createBrowser', [url, options], () => host.addNode('browser', host.beside(options.near), { url })),
             createNode: <Data>(type: string, options: { data?: Data; title?: string; near?: NodeRef[] } = {}) => {

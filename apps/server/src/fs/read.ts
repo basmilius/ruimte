@@ -160,6 +160,16 @@ function decodeWhole(bytes: Uint8Array): string | null {
     }
 }
 
+/* Whether the head of a file reads as text by the rules of `readFile`, where an SVG is an image and no text. */
+export function headReadsAsText(head: Uint8Array, size: number): boolean {
+    return !sniffMime(head, size) && !looksBinary(head, head.length === SNIFF_BYTES) && !looksLikeSvg(head);
+}
+
+/* A whole file as text by the rules of `readFile`, or null for one that is no text. */
+export function textOfBytes(bytes: Uint8Array): string | null {
+    return headReadsAsText(bytes.subarray(0, SNIFF_BYTES), bytes.length) ? decodeWhole(bytes) : null;
+}
+
 /*
  * One file for the viewer. Text comes back decoded, an image or another known format comes back as
  * its mime alone (the bytes travel over `GET /fs/file`), and a text file past the cap comes back as

@@ -7440,7 +7440,15 @@ function createServerApi(options) {
         return writeFile("files.writeBytes", project, path, { kind: "bytes", data }, options);
       },
       list: (project, folder) => typed("files.list", [project.id, folder]),
-      find: (project, options = {}) => typed("files.find", [{ projectId: project.id, ...options }]),
+      find: (project, { folder, globs, extensions, limit } = {}) => typed("files.find", [
+        {
+          ...folder === undefined ? {} : { folder },
+          ...globs === undefined ? {} : { globs },
+          ...extensions === undefined ? {} : { extensions },
+          ...limit === undefined ? {} : { limit },
+          projectId: project.id
+        }
+      ]),
       async watch(project, path, listener) {
         const watch = nextFileWatch;
         nextFileWatch += 1;
@@ -7723,6 +7731,17 @@ var DEFAULT_TITLES = {
   design: "Design"
 };
 
+// apps/server/src/extensions/file-rules.ts
+function isClosedToExtensions(path) {
+  const segments = path.split("/");
+  return segments.includes(".git") || segments[0] === ".ruimte";
+}
+function findsFile(options) {
+  const patterns = options.globs?.map((glob) => new Bun.Glob(glob));
+  const under = options.folder === "" ? "" : `${options.folder}/`;
+  return (path) => path.startsWith(under) && !isClosedToExtensions(path) && (options.extensions === undefined || options.extensions.some((end) => path.endsWith(end))) && (patterns === undefined || patterns.some((pattern) => pattern.match(path)));
+}
+
 // apps/server/src/extensions/test-server.ts
 import { mkdtempSync as mkdtempSync2, readFileSync, rmSync as rmSync2 } from "fs";
 import { tmpdir } from "os";
@@ -7875,17 +7894,6 @@ function composerTextRead(answer) {
     throw new Error(`answered more than ${MAX_COMPOSER_TEXT} characters`);
   }
   return answer;
-}
-
-// apps/server/src/extensions/file-rules.ts
-function isClosedToExtensions(path) {
-  const segments = path.split("/");
-  return segments.includes(".git") || segments[0] === ".ruimte";
-}
-function findsFile(options) {
-  const patterns = options.globs?.map((glob) => new Bun.Glob(glob));
-  const under = options.folder === "" ? "" : `${options.folder}/`;
-  return (path) => path.startsWith(under) && !isClosedToExtensions(path) && (options.extensions === undefined || options.extensions.some((end) => path.endsWith(end))) && (patterns === undefined || patterns.some((pattern) => pattern.match(path)));
 }
 
 // apps/server/src/extensions/test-loader.ts
@@ -8234,6 +8242,12 @@ class TestMachine {
     const at = this.fileKey(method, args[0], args[1]);
     if (!("key" in at)) {
       return at;
+    }
+    if (method !== "files.list" && isClosedToExtensions(at.key)) {
+      return this.refused(method, {
+        code: "refused",
+        message: `${String(args[1])} is the state of a repository or of Ruimte, which no extension reads or writes`
+      });
     }
     if (method === "files.watch") {
       this.fileWatches.set(Number(args[2]), at.key);
@@ -9019,6 +9033,14 @@ class TestHost {
     const full = extensionProjectPath(folder, path);
     if (full === null) {
       throw new Refused("outside-project", `${path} is outside the project folder`);
+    }
+    return full;
+  }
+  readableInProject(path) {
+    const full = this.inProject(path);
+    const inProject = full.slice(this.project?.folder?.length ?? 0).replace(/^[\\/]+/, "").replaceAll("\\", "/");
+    if (isClosedToExtensions(inProject)) {
+      throw new Refused("refused", `${path} is the state of a repository or of Ruimte, which no extension reads or writes`);
     }
     return full;
   }
@@ -10081,13 +10103,13 @@ function clientApi(host) {
     },
     files: {
       readText: (path, options) => host.settle("files.readText", [path], async () => {
-        host.inProject(path);
+        host.readableInProject(path);
         const read = await host.scripted("files.readText", options === undefined ? [path] : [path, options]);
         const versioned = typeof read === "string" ? { text: read, version: "1" } : read;
         return options?.version === true ? versioned : versioned.text;
       }),
       readBytes: (path, options) => host.settle("files.readBytes", [path], async () => {
-        host.inProject(path);
+        host.readableInProject(path);
         const bytes = await readBytes(path);
         return options?.version === true ? { bytes, version: "1" } : bytes;
       }),
@@ -10101,14 +10123,14 @@ function clientApi(host) {
       list: (folder) => inFolder("files.list", folder, [folder]),
       find: (options = {}) => inFolder("files.find", options.folder ?? ".", [options]),
       watch: (path, listener) => host.settle("files.watch", [path], () => {
-        const watch = { path: host.inProject(path), listener };
+        const watch = { path: host.readableInProject(path), listener };
         host.watches.add(watch);
         return () => {
           host.watches.delete(watch);
         };
       }),
       open: (path) => host.settle("files.open", [path], async () => {
-        host.inProject(path);
+        host.readableInProject(path);
         host.opened.push({ kind: "file", id: path });
       })
     },
@@ -10362,7 +10384,10 @@ function clientApi(host) {
         host.notes.push(created.id);
         return created;
       }),
-      createFile: (path, options = {}) => host.settle("canvas.createFile", [path, options], () => host.addNode("file", host.beside(options.near), { path })),
+      createFile: (path, options = {}) => host.settle("canvas.createFile", [path, options], () => {
+        host.readableInProject(path);
+        return host.addNode("file", host.beside(options.near), { path });
+      }),
       createBrowser: (url, options = {}) => host.settle("canvas.createBrowser", [url, options], () => host.addNode("browser", host.beside(options.near), { url })),
       createNode: (type, options = {}) => {
         const node = host.definitions.find((each) => each.kind === "node" && each.definition.id === type);

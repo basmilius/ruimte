@@ -47082,6 +47082,46 @@
       "hasMore"
     ]
   },
+  "request.extension.fileCheck.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "path": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "id",
+      "projectId",
+      "path"
+    ]
+  },
+  "request.extension.fileCheck.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "kind": {
+        "type": "string",
+        "enum": [
+          "file",
+          "directory",
+          "missing"
+        ]
+      }
+    },
+    "required": [
+      "kind"
+    ]
+  },
   "request.extension.fileFind.payload": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
@@ -47222,6 +47262,46 @@
           "version"
         ]
       }
+    ]
+  },
+  "request.extension.fileView.payload": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*\\.[a-z0-9][a-z0-9-]*$"
+      },
+      "projectId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "path": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "id",
+      "projectId",
+      "path"
+    ]
+  },
+  "request.extension.fileView.result": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "text": {
+        "type": "string"
+      },
+      "version": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "text",
+      "version"
     ]
   },
   "request.extension.fileWrite.payload": {
@@ -49216,6 +49296,10 @@
       "path": {
         "type": "string",
         "minLength": 1
+      },
+      "within": {
+        "type": "string",
+        "minLength": 1
       }
     },
     "required": [
@@ -49232,6 +49316,10 @@
     "type": "object",
     "properties": {
       "path": {
+        "type": "string",
+        "minLength": 1
+      },
+      "within": {
         "type": "string",
         "minLength": 1
       }
@@ -50621,6 +50709,10 @@
       },
       "omitNewText": {
         "type": "boolean"
+      },
+      "within": {
+        "type": "string",
+        "minLength": 1
       }
     },
     "required": [
@@ -51053,6 +51145,10 @@
       },
       "cursor": {
         "type": "string"
+      },
+      "within": {
+        "type": "string",
+        "minLength": 1
       }
     },
     "required": [
@@ -51700,6 +51796,10 @@
     "type": "object",
     "properties": {
       "cwd": {
+        "type": "string",
+        "minLength": 1
+      },
+      "within": {
         "type": "string",
         "minLength": 1
       }

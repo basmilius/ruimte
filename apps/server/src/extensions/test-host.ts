@@ -21,6 +21,7 @@ import { CANVAS_GRID, DEFAULT_TITLES, groupFrame, NODE_SIZE } from '@ruimte/cont
 import type * as PublicClient from '../../../../packages/extension/client';
 import type * as PublicServer from '../../../../packages/extension/server';
 import type * as PublicTesting from '../../../../packages/extension/testing';
+import { isClosedToExtensions } from './file-rules.ts';
 import { permissionsOf } from './policy.ts';
 import { machineStorageOf, TestRefusal } from './test-server.ts';
 
@@ -478,6 +479,21 @@ export class TestHost {
 
         if (full === null) {
             throw new Refused('outside-project', `${path} is outside the project folder`);
+        }
+
+        return full;
+    }
+
+    /* A path a read, a watch, an open or a file node may name: inside the project folder and outside `.git` and `.ruimte`, as the machine holds it. */
+    readableInProject(path: string): string {
+        const full = this.inProject(path);
+        const inProject = full
+            .slice(this.project?.folder?.length ?? 0)
+            .replace(/^[\\/]+/, '')
+            .replaceAll('\\', '/');
+
+        if (isClosedToExtensions(inProject)) {
+            throw new Refused('refused', `${path} is the state of a repository or of Ruimte, which no extension reads or writes`);
         }
 
         return full;

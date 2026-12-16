@@ -102,11 +102,11 @@ describe('the client API', () => {
         });
     });
 
-    test('has the machine hold a read to the real project folder, so a symlink in it cannot lead out', async () => {
+    test('has the machine judge a read where it really leads, so a symlink in the project cannot lead out', async () => {
         const machine = new FakeMachine();
         const { api } = loaded({ 'files.read': 'Reads notes' });
 
-        machine.answer('fs.read', () => {
+        machine.answer('extension.fileRead', () => {
             throw new TransportError('outside-project', 'Outside');
         });
         machine.answer('fs.list', () => ({ path: '/work/a/src', entries: [], truncated: false }));
@@ -115,23 +115,75 @@ describe('the client API', () => {
 
         expect(await api.files.readText('link.md')).toMatchObject({ ok: false, error: { code: 'outside-project' } });
         expect(await api.files.list('src')).toMatchObject({ ok: true });
-        expect(machine.requests('fs.read')).toEqual([{ path: '/work/a/link.md', within: '/work/a' }]);
+        expect(machine.requests('extension.fileRead')).toEqual([{ id: 'acme.probe', projectId: PROJECT.projectId, path: 'link.md', as: 'text' }]);
+        expect(machine.requests('fs.read')).toEqual([]);
         expect(machine.requests('fs.list')).toEqual([{ path: '/work/a/src', within: '/work/a' }]);
     });
 
-    test('opens no file a symlink in the project leads out of, since a viewer would get its text', async () => {
+    test('opens no file a symlink in the project leads out of, and none that is a folder, without reading it', async () => {
         const machine = new FakeMachine();
         const { api } = loaded();
 
-        machine.answer('fs.read', () => {
-            throw new TransportError('outside-project', 'Outside');
+        machine.answer('extension.fileCheck', ({ path }) => {
+            if (path === '/work/a/link.md') {
+                throw new TransportError('outside-project', 'Outside');
+            }
+
+            return { kind: 'directory' as const };
         });
         disconnect = connectFakeMachine(machine);
         useProject.setState({ current: PROJECT });
 
         expect(await api.files.open('link.md')).toMatchObject({ ok: false, error: { code: 'outside-project' } });
-        expect(machine.requests('fs.read')).toEqual([{ path: '/work/a/link.md', within: '/work/a' }]);
+        expect(await api.files.open('src')).toMatchObject({ ok: false, error: { code: 'refused' } });
+        expect(machine.requests('extension.fileCheck')).toEqual([
+            { id: 'acme.probe', projectId: PROJECT.projectId, path: '/work/a/link.md' },
+            { id: 'acme.probe', projectId: PROJECT.projectId, path: '/work/a/src' }
+        ]);
+        expect(machine.requests('fs.read')).toEqual([]);
         expect(machine.requests('fs.locate')).toEqual([]);
+    });
+
+    test('places a file node only for a path the machine holds to the project, by its path in the project', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({ 'canvas.write': 'Places notes' });
+
+        machine.answer('extension.fileCheck', ({ path }) => {
+            if (path === '/work/a/link.md') {
+                throw new TransportError('outside-project', 'Outside');
+            }
+
+            return { kind: 'file' as const };
+        });
+        disconnect = connectFakeMachine(machine);
+        useProject.setState({ current: PROJECT });
+        focusedCanvas().setState({ viewId: 'view-1', nodes: {}, selection: [] });
+
+        expect(await api.canvas.createFile('/elsewhere/notes.md')).toMatchObject({ ok: false, error: { code: 'outside-project' } });
+        expect(await api.canvas.createFile('link.md')).toMatchObject({ ok: false, error: { code: 'outside-project' } });
+
+        const created = await api.canvas.createFile('/work/a/notes/today.md');
+
+        expect(created.ok).toBe(true);
+        expect(Object.values(focusedCanvas().getState().nodes).map((node) => (node as { path?: string }).path)).toEqual(['notes/today.md']);
+    });
+
+    test('runs git in a folder the machine holds to the project, and not on a machine that would not', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({ 'git.read': 'Reads history' });
+
+        disconnect = connectFakeMachine(machine);
+        useProject.setState({ current: PROJECT });
+
+        expect(await api.git.log({ repository: 'vendor/lib' })).toMatchObject({ ok: true });
+        expect(await api.git.status()).toMatchObject({ ok: true });
+        expect(machine.requests('git.log')).toEqual([{ cwd: '/work/a/vendor/lib', within: '/work/a', limit: 30 }]);
+        expect(machine.requests('git.status')).toEqual([{ cwd: '/work/a', within: '/work/a' }]);
+
+        machine.answersOnly(['git.status', 'git.log', 'git.diff', 'extension.fileRead']);
+
+        expect(await api.git.status()).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        expect(machine.requests('git.status')).toHaveLength(1);
     });
 
     test("shares a folder's watch with the files panel, and lets go of its own when the extension goes", async () => {
@@ -140,6 +192,8 @@ describe('the client API', () => {
 
         disconnect = connectFakeMachine(machine);
         useProject.setState({ current: PROJECT });
+
+        machine.answer('extension.fileCheck', () => ({ kind: 'directory' as const }));
 
         const panel = folderWatches.watch(currentEndpointId(), '/work/a');
         const watched = await api.files.watch('.', () => undefined);
@@ -153,7 +207,7 @@ describe('the client API', () => {
         expect(machine.requests('fs.unwatch')).toEqual([]);
 
         panel.release();
-        api.files.watch('src', () => undefined);
+        await api.files.watch('src', () => undefined);
         forgetExtension('acme.probe');
 
         expect(machine.requests('fs.unwatch')).toEqual([{ path: '/work/a' }, { path: '/work/a/src' }]);
@@ -166,7 +220,7 @@ describe('the client API', () => {
 
         disconnect = connectFakeMachine(machine);
         useProject.setState({ current: PROJECT });
-        api.files.watch('notes/today.md', () => {
+        await api.files.watch('notes/today.md', () => {
             heard += 1;
         });
         machine.emit('fs.changed', { root: '/work/a', paths: ['/work/a/notes'], changedPaths: ['/work/a/src/main.ts'] });
@@ -181,9 +235,10 @@ describe('the client API', () => {
         const { api } = loaded({ 'files.read': 'Follows notes' });
         const heard: (string[] | null)[] = [];
 
+        machine.answer('extension.fileCheck', () => ({ kind: 'directory' as const }));
         disconnect = connectFakeMachine(machine);
         useProject.setState({ current: PROJECT });
-        api.files.watch('notes', (change) => heard.push(change.paths));
+        await api.files.watch('notes', (change) => heard.push(change.paths));
         machine.emit('fs.changed', { root: '/work/a', paths: ['/work/a'], changedPaths: ['/work/a/notes/today.md', '/work/a/src/main.ts'] });
         machine.emit('fs.changed', { root: '/work/a', paths: ['/work/a'] });
 
@@ -337,7 +392,12 @@ describe('the client API', () => {
         useProject.setState({ current: PROJECT });
 
         expect(await api.files.find({ extensions: ['.ts'] })).toEqual({ ok: true, value: { paths: ['src/app.ts'], truncated: false } });
-        expect(machine.requests('extension.fileFind')).toEqual([{ id: 'acme.probe', projectId: PROJECT.projectId, extensions: ['.ts'] }]);
+        // A key the options carry beyond the four never stands in for the extension or the project.
+        expect(await api.files.find({ limit: 5, ...{ id: 'acme.other', projectId: 'project-b' } })).toMatchObject({ ok: true });
+        expect(machine.requests('extension.fileFind')).toEqual([
+            { id: 'acme.probe', projectId: PROJECT.projectId, extensions: ['.ts'] },
+            { id: 'acme.probe', projectId: PROJECT.projectId, limit: 5 }
+        ]);
         expect(await api.files.find({ folder: '../elsewhere' })).toMatchObject({ ok: false, error: { code: 'outside-project' } });
 
         machine.answersOnly(['fs.read']);
@@ -382,7 +442,7 @@ describe('the client API', () => {
 
         disconnect = twoMachines(first, second);
         useProject.setState({ current: PROJECT });
-        api.files.watch('notes.md', () => {
+        await api.files.watch('notes.md', () => {
             heard += 1;
         });
         useEndpoints.getState().setActive(SECOND.id);
@@ -394,7 +454,8 @@ describe('the client API', () => {
 
         expect(fromSecond).toBe(0);
         expect(heard).toBe(1);
-        expect(first.requests('fs.watch')).toEqual([{ path: '/work/a/notes.md' }]);
+        // The folder of the file, bound to the project once and then counted with every other reader of it.
+        expect(first.requests('fs.watch')).toEqual([{ path: '/work/a', within: '/work/a' }, { path: '/work/a' }]);
         expect(second.requests('fs.watch')).toEqual([]);
     });
 
@@ -411,7 +472,7 @@ describe('the client API', () => {
         const api = clientApiFor(extension, registerExtension(extension));
         let answerRead = (): void => undefined;
 
-        machine.answer('fs.read', () => new Promise((resolve) => (answerRead = () => resolve({ kind: 'text', text: 'Secret', mtime: 1 } as never))));
+        machine.answer('extension.fileRead', () => new Promise((resolve) => (answerRead = () => resolve({ kind: 'text', text: 'Secret', version: '1' }))));
         machine.answer('extension.agentStream', () => new Promise(() => undefined));
         disconnect = connectFakeMachine(machine);
         useProject.setState({ current: PROJECT });
@@ -421,7 +482,7 @@ describe('the client API', () => {
         const stream = api.agents.stream({ prompt: 'Hi' });
         const next = stream.next();
 
-        await until(() => machine.requests('fs.read').length === 1 && machine.requests('extension.agentStream').length === 1);
+        await until(() => machine.requests('extension.fileRead').length === 1 && machine.requests('extension.agentStream').length === 1);
         forgetExtension('acme.probe');
         answerRead();
         panel.open();
@@ -450,7 +511,7 @@ describe('the client API', () => {
         let answerRead = (): void => undefined;
         let runs = 0;
 
-        machine.answer('fs.read', () => new Promise((resolve) => (answerRead = () => resolve({ kind: 'text', text: 'Old', mtime: 1 } as never))));
+        machine.answer('extension.fileRead', () => new Promise((resolve) => (answerRead = () => resolve({ kind: 'text', text: 'Old', version: '1' }))));
         disconnect = connectFakeMachine(machine);
         useProject.setState({ current: PROJECT });
         focusedCanvas().setState({ viewId: 'view-1', nodes: { one: node }, selection: [] });
@@ -459,7 +520,7 @@ describe('the client API', () => {
         const read = api.files.readText('notes.md');
         const removing = api.canvas.remove([{ id: 'one' }]);
 
-        await until(() => machine.requests('fs.read').length === 1 && useHostDialog.getState().request !== null);
+        await until(() => machine.requests('extension.fileRead').length === 1 && useHostDialog.getState().request !== null);
         forgetExtension('acme.probe');
         answerRead();
         useHostDialog.getState().request?.answer('');

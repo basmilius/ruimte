@@ -224,6 +224,7 @@ function registerRequests(dispatcher: Dispatcher, { watcher, boundaryOf, machine
 
     dispatcher.register('fs.watch', async (payload, client) => {
         await machineHome.refuse(payload.path);
+        await refuseOutside(payload.path, payload.within);
         await watcher.watch(client.id, payload.path, await machineHome.policy());
 
         // The socket may have closed while the path was judged, and its cleanup ran before this watch existed.
