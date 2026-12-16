@@ -168,7 +168,7 @@ function machineCalls<Name extends ExtensionActionName>(
                             throw new Refused('unavailable', `Nothing answers ${action} in this test. Give it under answers['machine.run']`);
                         }
 
-                        return extensionActionOutputOf(action, wire(extensionActionOutputToWire(await run(parsed.input, { id: project }))));
+                        return extensionActionOutputOf(action, wire(extensionActionOutputToWire(action, await run(parsed.input, { id: project }))));
                     })
             ];
         })
@@ -1067,7 +1067,7 @@ export function clientApi(host: TestHost) {
         },
         database: {
             connections: () => host.settle('database.connections', [], () => host.scripted<{ id: string; name: string }[]>('database.connections', [])),
-            query: (connection: string, sql: string) =>
+            query: (connection: PublicClient.DatabaseConnectionRef, sql: string) =>
                 host.settle('database.query', [connection, sql], () => {
                     host.projectId();
 

@@ -67,8 +67,31 @@ export function isCopyContent(content: unknown): boolean {
 
 const PICTURE_ACTIONS: readonly string[] = ['browser.screenshot', 'device.screenshot'];
 
-/* An action's output as an extension reads it: a picture that crossed JSON as base64 becomes its bytes again. */
+/* The output of `launch.list` with `member` applied to each member of each launch. */
+function withLaunchMembers(output: unknown, member: (each: unknown) => unknown): unknown {
+    if (typeof output !== 'object' || output === null || !('launches' in output) || !Array.isArray(output.launches)) {
+        return output;
+    }
+
+    return {
+        ...output,
+        launches: output.launches.map((launch: unknown) =>
+            typeof launch === 'object' && launch !== null && 'members' in launch && Array.isArray(launch.members)
+                ? { ...launch, members: launch.members.map(member) }
+                : launch
+        )
+    };
+}
+
+/*
+ * An action's output as an extension reads it: a picture that crossed JSON as base64 becomes its bytes again, and the
+ * members of a launch, ids on the wire, become refs.
+ */
 export function extensionActionOutputOf(action: string, output: unknown): unknown {
+    if (action === 'launch.list') {
+        return withLaunchMembers(output, (each) => (typeof each === 'string' ? { id: each } : each));
+    }
+
     if (!PICTURE_ACTIONS.includes(action) || typeof output !== 'object' || output === null || !('png' in output) || typeof output.png !== 'string') {
         return output;
     }
@@ -76,8 +99,12 @@ export function extensionActionOutputOf(action: string, output: unknown): unknow
     return { ...output, png: Uint8Array.from(atob(output.png), (char) => char.charCodeAt(0)) };
 }
 
-/* The other way, for a test host whose author answers a picture as bytes, so it crosses JSON as a machine sends it. */
-export function extensionActionOutputToWire(output: unknown): unknown {
+/* The other way, for a test host whose author answers as an extension reads it, so it crosses JSON as a machine sends it. */
+export function extensionActionOutputToWire(action: string, output: unknown): unknown {
+    if (action === 'launch.list') {
+        return withLaunchMembers(output, (each) => (typeof each === 'object' && each !== null && 'id' in each ? each.id : each));
+    }
+
     if (typeof output !== 'object' || output === null || !('png' in output) || !(output.png instanceof Uint8Array)) {
         return output;
     }

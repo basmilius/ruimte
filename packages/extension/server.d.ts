@@ -1,6 +1,16 @@
 import type { AgentMode, LaunchRef, MachineActionName, MachineInput, MachineOutput } from './client';
 
-export type { AgentMode, ArtifactRef, LaunchRef, MachineActionName, MachineActions, MachineInput, MachineOutput, RoutineRef } from './client';
+export type {
+    AgentMode,
+    ArtifactRef,
+    ArtifactVersionRef,
+    LaunchRef,
+    MachineActionName,
+    MachineActions,
+    MachineInput,
+    MachineOutput,
+    RoutineRef
+} from './client';
 
 /**
  * Why a call came back without its answer. `permission-denied`: the manifest does not ask for the permission. `no-project`: no

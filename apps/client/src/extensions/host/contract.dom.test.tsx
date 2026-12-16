@@ -350,7 +350,7 @@ clientContract(async (permissions, seed = {}) => {
         }
 
         // As a machine sends it, with a picture as base64.
-        return { output: extensionActionOutputToWire(run(input)) };
+        return { output: extensionActionOutputToWire(action, run(input)) };
     });
     answer('extension.agentStream', async ({ runId }) => {
         asked.resolve();

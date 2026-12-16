@@ -816,7 +816,7 @@ class TestMachine {
                 this.answers['machine.run'] as Record<string, ((input: unknown, project: PublicServer.ProjectRef) => unknown) | undefined> | undefined
             )?.[action];
 
-            return run === undefined ? null : async () => extensionActionOutputToWire(await run(wire(input), { id: projectId }));
+            return run === undefined ? null : async () => extensionActionOutputToWire(action, await run(wire(input), { id: projectId }));
         }
 
         const run = answers[method];

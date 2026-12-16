@@ -2088,11 +2088,11 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                         name: connection.name
                     }));
                 }),
-            query: (connection: string, sql: string) =>
+            query: (connection: { id: string }, sql: string) =>
                 settle('database.query', async () => {
                     const { columns, rows, hasMore } = await extensionRequest(callScope().link, 'extension.databaseQuery', {
                         projectId: currentProjectId(),
-                        connection,
+                        connection: connection.id,
                         sql
                     });
 

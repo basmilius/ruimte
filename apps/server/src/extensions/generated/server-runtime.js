@@ -51,7 +51,19 @@ function extensionActionCall(action) {
 }
 var EXTENSION_PICK_MAX_BYTES = 32 * 1024 * 1024;
 var PICTURE_ACTIONS = ["browser.screenshot", "device.screenshot"];
+function withLaunchMembers(output, member) {
+  if (typeof output !== "object" || output === null || !("launches" in output) || !Array.isArray(output.launches)) {
+    return output;
+  }
+  return {
+    ...output,
+    launches: output.launches.map((launch) => typeof launch === "object" && launch !== null && ("members" in launch) && Array.isArray(launch.members) ? { ...launch, members: launch.members.map(member) } : launch)
+  };
+}
 function extensionActionOutputOf(action, output) {
+  if (action === "launch.list") {
+    return withLaunchMembers(output, (each) => typeof each === "string" ? { id: each } : each);
+  }
   if (!PICTURE_ACTIONS.includes(action) || typeof output !== "object" || output === null || !("png" in output) || typeof output.png !== "string") {
     return output;
   }

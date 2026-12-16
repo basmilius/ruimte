@@ -151,7 +151,7 @@ const connections = await database.connections();
 const [connection] = connections.ok ? connections.value : [];
 
 if (connection !== undefined) {
-    const result = await database.query(connection.id, 'select count(*) from orders');
+    const result = await database.query(connection, 'select count(*) from orders');
 
     if (result.ok) {
         render(result.value.rows);
@@ -170,7 +170,7 @@ A query answers at most 500 rows. `hasMore` says whether there were more.
 
 ## What the machine runs
 
-Each of these calls the machine action of the same name, so `launches.start({ launch: { id: 'web' } })` is `launch.start`. A launch, routine or piece of Output goes by a ref, `{ id }`, with the id its `list` answers. Each answers a `Result` with a typed `value`, listed under `MachineActions` in the [reference](/docs/extensions/reference/client).
+Each of these calls the machine action of the same name, so `launches.start({ launch: { id: 'web' } })` is `launch.start`. A launch, routine or piece of Output goes by a ref, `{ id }`, with the id its `list` answers, and so do the members of a group launch and a version of Output that `artifacts.read` names. Each answers a `Result` with a typed `value`, listed under `MachineActions` in the [reference](/docs/extensions/reference/client).
 
 | Object | Calls | Permissions |
 | --- | --- | --- |
@@ -180,7 +180,7 @@ Each of these calls the machine action of the same name, so `launches.start({ la
 | `browser` | `inspect`, `navigate`, `back`, `forward`, `reload`, `screenshot` | `browser.read` for `inspect` and `screenshot`, `browser.control` for the rest |
 | `devices` | `list`, `inspect`, `screenshot`, `tap`, `launch` | `devices.read` for `list`, `inspect` and `screenshot`, `devices.control` for `tap` and `launch` |
 
-`browser.screenshot` and `devices.screenshot` answer the picture itself as `png`, the bytes of a PNG, which you can publish to Output with `artifacts.publish` or hand to `host.copy`.
+`navigate`, `back`, `forward` and `reload` answer the node they drove, and nothing of the page: where it stands is `inspect`'s, with `browser.read`, so `browser.control` alone reads nothing of what a person browses. `browser.screenshot` and `devices.screenshot` answer the picture itself as `png`, the bytes of a PNG, which you can publish to Output with `artifacts.publish` or hand to `host.copy`.
 
 `launches.create` adds a launch to the person's own launches, and `launches.edit` changes one. Neither approves anything. The launch starts only after the person approved it from the launch menu, and `launches.start` answers `refused` until then:
 

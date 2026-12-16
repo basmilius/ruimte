@@ -85,6 +85,16 @@ export interface ArtifactRef {
     id: string;
 }
 
+/** A version of something in Output, by the id `artifacts.list` answers as `latest` and `artifacts.read` as `version`. */
+export interface ArtifactVersionRef {
+    id: string;
+}
+
+/** A database connection of the project, by the id `database.connections` answers. */
+export interface DatabaseConnectionRef {
+    id: string;
+}
+
 /** A project as an event tells of it. `folder` is null for a project with no folder a person sees, such as Chats. */
 export interface ProjectInfo extends ProjectRef {
     name: string;
@@ -930,7 +940,7 @@ export interface LaunchSummary {
     port: number | null;
     url: string | null;
     /** The launches a group starts. */
-    members: string[];
+    members: LaunchRef[];
     /** What a person calls the launch source of an extension that lists it; null for a launch of the project's own files. */
     source: string | null;
 }
@@ -1027,7 +1037,7 @@ export interface MachineActions {
     'artifact.list': { input: {}; output: { artifacts: ArtifactSummary[] } };
     /** The latest version and its first file unless `version` and `file` say otherwise. `text` is null for a file that is no text. */
     'artifact.read': {
-        input: { artifact: ArtifactRef; version?: string; file?: number };
+        input: { artifact: ArtifactRef; version?: ArtifactVersionRef; file?: number };
         output: { artifact: ArtifactInfo; version: { id: string; number: number }; file: ArtifactFileInfo; text: string | null; truncated: boolean };
     };
     /**
@@ -1045,10 +1055,11 @@ export interface MachineActions {
         output: { artifact: ArtifactInfo; version: { id: string; number: number }; existing: boolean };
     };
     'browser.inspect': { input: { node: NodeRef }; output: BrowserState };
-    'browser.navigate': { input: { node: NodeRef; url: string }; output: BrowserState };
-    'browser.back': { input: { node: NodeRef }; output: BrowserState };
-    'browser.forward': { input: { node: NodeRef }; output: BrowserState };
-    'browser.reload': { input: { node: NodeRef; hard?: boolean }; output: BrowserState };
+    /** Each of these drives the page and answers which node it drove; `browser.inspect` reads where it stands, with `browser.read`. */
+    'browser.navigate': { input: { node: NodeRef; url: string }; output: { node: NodeRef } };
+    'browser.back': { input: { node: NodeRef }; output: { node: NodeRef } };
+    'browser.forward': { input: { node: NodeRef }; output: { node: NodeRef } };
+    'browser.reload': { input: { node: NodeRef; hard?: boolean }; output: { node: NodeRef } };
     /** `png` is the picture of the page, or null when nobody has the page open. */
     'browser.screenshot': { input: { node: NodeRef }; output: BrowserState & { png: Uint8Array | null } };
     'device.list': { input: {}; output: { devices: (DeviceInfo & { id: string; state: 'booted' | 'shutdown' | 'transitioning' })[] } };
@@ -1110,7 +1121,7 @@ export const artifacts: {
     read(input: MachineInput<'artifact.read'>): Promise<Result<MachineOutput<'artifact.read'>>>;
     publish(input: MachineInput<'artifact.publish'>): Promise<Result<MachineOutput<'artifact.publish'>>>;
 };
-/** `inspect` and `screenshot` need `browser.read`, the rest `browser.control`. */
+/** `inspect` and `screenshot` need `browser.read`, the rest `browser.control`, which drives a page and reads nothing of it. */
 export const browser: {
     inspect(input: MachineInput<'browser.inspect'>): Promise<Result<MachineOutput<'browser.inspect'>>>;
     navigate(input: MachineInput<'browser.navigate'>): Promise<Result<MachineOutput<'browser.navigate'>>>;
@@ -1158,7 +1169,7 @@ export type DatabaseValue =
 /** Needs `database.read`. One SELECT or WITH statement on a read-only session, as for an agent. */
 export const database: {
     connections(): Promise<Result<{ id: string; name: string }[]>>;
-    query(connection: string, sql: string): Promise<Result<{ columns: string[]; rows: DatabaseValue[][]; hasMore: boolean }>>;
+    query(connection: DatabaseConnectionRef, sql: string): Promise<Result<{ columns: string[]; rows: DatabaseValue[][]; hasMore: boolean }>>;
 };
 
 /** Needs `views.write`, except `open` and `focus`. */

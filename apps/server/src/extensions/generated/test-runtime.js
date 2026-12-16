@@ -143,13 +143,28 @@ function isCopyContent(content) {
   return text !== undefined || html !== undefined || png !== undefined;
 }
 var PICTURE_ACTIONS = ["browser.screenshot", "device.screenshot"];
+function withLaunchMembers(output, member) {
+  if (typeof output !== "object" || output === null || !("launches" in output) || !Array.isArray(output.launches)) {
+    return output;
+  }
+  return {
+    ...output,
+    launches: output.launches.map((launch) => typeof launch === "object" && launch !== null && ("members" in launch) && Array.isArray(launch.members) ? { ...launch, members: launch.members.map(member) } : launch)
+  };
+}
 function extensionActionOutputOf(action, output) {
+  if (action === "launch.list") {
+    return withLaunchMembers(output, (each) => typeof each === "string" ? { id: each } : each);
+  }
   if (!PICTURE_ACTIONS.includes(action) || typeof output !== "object" || output === null || !("png" in output) || typeof output.png !== "string") {
     return output;
   }
   return { ...output, png: Uint8Array.from(atob(output.png), (char) => char.charCodeAt(0)) };
 }
-function extensionActionOutputToWire(output) {
+function extensionActionOutputToWire(action, output) {
+  if (action === "launch.list") {
+    return withLaunchMembers(output, (each) => typeof each === "object" && each !== null && ("id" in each) ? each.id : each);
+  }
   if (typeof output !== "object" || output === null || !("png" in output) || !(output.png instanceof Uint8Array)) {
     return output;
   }
@@ -7026,7 +7041,7 @@ var EXTENSION_ACTION_INPUTS = {
   "routine.pause": routineInput,
   "routine.resume": routineInput,
   "artifact.list": object({}),
-  "artifact.read": object({ artifact: RefSchema, version: string2().min(1).optional(), file: number2().int().nonnegative().optional() }),
+  "artifact.read": object({ artifact: RefSchema, version: union([RefSchema, string2().min(1)]).optional(), file: number2().int().nonnegative().optional() }),
   "artifact.publish": object({
     files: array(union([PublishedTextSchema, PublishedBytesSchema])).min(1).max(ARTIFACT_LIMITS.filesPerVersion),
     title: string2().trim().min(1).max(ARTIFACT_LIMITS.titleLength).optional(),
@@ -8503,7 +8518,7 @@ class TestMachine {
     if (method === "action") {
       const [projectId, action, input] = args;
       const run = this.answers["machine.run"]?.[action];
-      return run === undefined ? null : async () => extensionActionOutputToWire(await run(wire(input), { id: projectId }));
+      return run === undefined ? null : async () => extensionActionOutputToWire(action, await run(wire(input), { id: projectId }));
     }
     const run = answers[method];
     if (run === undefined) {
@@ -9493,7 +9508,7 @@ function machineCalls(host, area, names) {
         if (run === undefined) {
           throw new Refused("unavailable", `Nothing answers ${action} in this test. Give it under answers['machine.run']`);
         }
-        return extensionActionOutputOf(action, wire2(extensionActionOutputToWire(await run(parsed.input, { id: project }))));
+        return extensionActionOutputOf(action, wire2(extensionActionOutputToWire(action, await run(parsed.input, { id: project }))));
       })
     ];
   }));

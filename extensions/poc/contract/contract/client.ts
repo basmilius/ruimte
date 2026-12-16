@@ -202,7 +202,7 @@ const CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
     'terminals.open': (api) => api.terminals.open(),
     'terminals.write': (api) => api.terminals.write(REF, 'ls\n'),
     'database.connections': (api) => api.database.connections(),
-    'database.query': (api) => api.database.query('main', 'select 1'),
+    'database.query': (api) => api.database.query({ id: 'main' }, 'select 1'),
     'chats.list': (api) => api.chats.list(),
     'chats.read': (api) => api.chats.read(CHAT),
     'chats.send': (api) => api.chats.send(CHAT, 'Hi'),
@@ -241,7 +241,7 @@ const CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
     'routines.pause': (api) => api.routines.pause({ routine: { id: 'nightly' } }),
     'routines.resume': (api) => api.routines.resume({ routine: { id: 'nightly' } }),
     'artifacts.list': (api) => api.artifacts.list(),
-    'artifacts.read': (api) => api.artifacts.read({ artifact: { id: 'report' } }),
+    'artifacts.read': (api) => api.artifacts.read({ artifact: { id: 'report' }, version: { id: 'version-1' } }),
     'artifacts.publish': (api) => api.artifacts.publish({ files: [{ name: 'a.txt', text: 'a' }] }),
     'browser.inspect': (api) => api.browser.inspect({ node: REF }),
     'browser.navigate': (api) => api.browser.navigate({ node: REF, url: 'https://ruimte.app' }),
@@ -329,7 +329,7 @@ const LAUNCH: Client.LaunchSummary = {
     approved: true,
     port: 5173,
     url: 'http://localhost:5173',
-    members: [],
+    members: [{ id: 'api' }],
     source: null
 };
 const ARTIFACT: Client.ArtifactInfo = { id: 'report', title: 'Report', kind: 'report', key: null, createdAt: 1 };
@@ -363,10 +363,10 @@ const MACHINE_ANSWERS: { [Name in Client.MachineActionName]: Client.MachineOutpu
     'artifact.read': { artifact: ARTIFACT, version: { id: 'version-1', number: 1 }, file: ARTIFACT_FILE, text: 'a', truncated: false },
     'artifact.publish': { artifact: ARTIFACT, version: { id: 'version-1', number: 1 }, existing: false },
     'browser.inspect': PAGE,
-    'browser.navigate': PAGE,
-    'browser.back': PAGE,
-    'browser.forward': PAGE,
-    'browser.reload': PAGE,
+    'browser.navigate': { node: REF },
+    'browser.back': { node: REF },
+    'browser.forward': { node: REF },
+    'browser.reload': { node: REF },
     'browser.screenshot': { ...PAGE, png: PNG },
     'device.list': { devices: [{ ...PHONE, id: 'phone-1', state: 'booted' }] },
     'device.inspect': {

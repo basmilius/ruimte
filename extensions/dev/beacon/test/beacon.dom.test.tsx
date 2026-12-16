@@ -218,7 +218,7 @@ describe('Beacon', () => {
                     { id: 'reports', name: 'Reports' }
                 ],
                 'database.query': (connection) => {
-                    if (connection === 'reports') {
+                    if (connection.id === 'reports') {
                         throw refusal('unavailable', 'The server is not running');
                     }
 
