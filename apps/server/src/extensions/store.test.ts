@@ -48,8 +48,8 @@ describe('ExtensionStore', () => {
         ],
         [
             'is of another API version, naming this machine',
-            { id: 'acme.future', api: EXTENSION_API_VERSION + 1 },
-            { code: 'pack-api', message: `acme.future needs API ${EXTENSION_API_VERSION + 1}; this machine has ${EXTENSION_API_VERSION}` }
+            { id: 'acme.future', api: '1.999' },
+            { code: 'pack-api', message: `acme.future needs API 1.999; this machine has ${EXTENSION_API_VERSION}` }
         ]
     ])('refuses an install or a link that %s, and keeps nothing of it', async (_, fields, refusal) => {
         const store = new ExtensionStore(join(root, `refused-${fields.id}`));

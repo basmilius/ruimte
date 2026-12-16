@@ -4,9 +4,9 @@ export const metadata = { title: 'Changes to the API' };
 
 <p className="lead">What changed in the extension API, and what to change in an extension that was written before.</p>
 
-API version `1` is a preview. It goes to a small group of invited developers first, and it can still change before Ruimte offers extensions to everyone. Every change lands on this page, newest first, with what an extension has to do about it. Each heading starts with the minor that brought it: `1.0` is API 1 as the releases of Ruimte before minors had it, and `1.1` is everything after.
+API version `1` is a preview. It goes to a small group of invited developers first, and it can still change before Ruimte offers extensions to everyone. Every change lands on this page, newest first, with what an extension has to do about it. Each heading starts with the minor that brought it.
 
-## 1.1, preview, the server part on the canvas, chats since a seq and typed events (December 2026)
+## 1.0, preview, the server part on the canvas, chats since a seq and typed events (December 2026)
 
 - `canvas.nodes` and `canvas.update` in `server/` read and change the nodes of your own types in a project, also with no window open. `update` needs `canvas.write`. See [Your nodes without a window](/docs/extensions/server#your-nodes-without-a-window).
 - `chat.event` in `server/` says what changed: `{ chat, seq, change, item }` in place of `{ chat }`. `change` is `item`, `text`, `info` or `reset`, and `item` is the id of the item that changed.
@@ -17,7 +17,7 @@ API version `1` is a preview. It goes to a small group of invited developers fir
 - In the test server, `nodes` holds the nodes `canvas.nodes` reads and `dispose()` runs `onDispose`; the answer under `chats.read` gets `(chat, { since })` and answers a thread. The test host has `dispose()` too.
 - An extension that calls `chats.read` reads `.value.text` instead of `.value`, and a test server's answer under `chats.read` answers `{ text, seq, whole }`. One that calls `useServerEvent` and then `.reload()` on what it read can hand `reloadOn` to `useServer` instead.
 
-## 1.1, preview, bytes, versions, find and changed paths (December 2026)
+## 1.0, preview, bytes, versions, find and changed paths (December 2026)
 
 - `files.readBytes` and `files.writeBytes` read and write a file that is no text, in the client and the server part, with `files.read` and `files.write`. One call carries at most 8 MB.
 - `files.write` is in the server part too. A write makes a file that is not there with its folders, and never writes in `.git` or `.ruimte`.
@@ -28,7 +28,7 @@ API version `1` is a preview. It goes to a small group of invited developers fir
 - In the test host, `files.readBytes`, `files.writeBytes` and `files.find` go under `answers`, and an answer of `files.write` may name the version it wrote. In the test server, `files` takes bytes too, and `writeFile(path, contents)` takes bytes or text.
 - A listener of `files.watch` that takes no argument, and code that ignores what `write` answers, need no change. On a machine of an earlier release, the client's `write`, `readBytes`, `writeBytes`, `find` and a read with a version answer `unavailable`. Code that compares an error code against a full list adds `changed`.
 
-## 1.1, preview, saving, copying, rendering and screenshots answer a Result (December 2026)
+## 1.0, preview, saving, copying, rendering and screenshots answer a Result (December 2026)
 
 - `host.saveFile` answers a `Result`, so a failed write is an error rather than a rejection. Its option `bytes` is called `data`. The answer holds the name the person gave the file and `finished`, which is false for a download in a browser that only started; `path` is gone. Rename `bytes` to `data`, and read `.value` of the answer.
 - `host.pickFile` answers a `Result` and takes `maxBytes`, 32 MB by default. A larger file answers `limit`. Read `.value` of the answer.
@@ -40,7 +40,7 @@ API version `1` is a preview. It goes to a small group of invited developers fir
 - `browser.screenshot` and `devices.screenshot` answer the picture as `png`, its bytes, instead of `path`, a file on the machine no call could read. Read `png`.
 - In the test host, `copied` lists every `host.copy`, a string or an object, and `copiedRich` is gone. A `render.file` or `render.component` without an answer is `unsupported`, and an answer under `machine.run` for a screenshot gives `png` as bytes.
 
-## 1.1, preview, names and shapes you can predict (December 2026)
+## 1.0, preview, names and shapes you can predict (December 2026)
 
 - `storage` names where a value lives. In `client/` it is `storage.computer`, and in `server/` it is `storage.machine`, with the same calls as before. `useStorage` takes its scope every time, so `useStorage('count', 0)` is `useStorage('count', 0, 'computer')`.
 - A chat, node, launch, routine or piece of Output goes by a ref, `{ id }`, everywhere. `chats.read(chat)`, `chats.send(chat, text)`, `useChat(chat)`, `useNode(node)` and `<Chat chat={chat} />` take the ref `agents.start` answers, and `chats.inspect({ chat })` takes it too. The machine actions take `{ launch: { id } }`, `{ routine: { id } }` and `{ artifact: { id } }`, and `members` of a group launch is a list of refs, each with the id `launches.list` answers.
@@ -51,7 +51,7 @@ API version `1` is a preview. It goes to a small group of invited developers fir
 - In the test host, `chats.send` and `chats.read` under `answers` get the ref. In the test server, `asked` names `languageServers.add` and `languageServers` lists what it added.
 - An extension renames `storage` to `storage.computer` or `storage.machine`, gives `useStorage` its scope, hands refs where it handed ids, reads the ref of an event where it read an id, and awaits each `canvas` write, `views.createCanvas`, `views.rename` and `files.watch` of `client/`. One that added a language server calls `languageServers.add`.
 
-## 1.1, preview, one error model, and signing in (December 2026)
+## 1.0, preview, one error model, and signing in (December 2026)
 
 - Every call that can fail for a reason outside your code answers a `Result` now. In `server/`, `storage.get`, `storage.set`, `storage.delete`, `secrets.get`, `secrets.set` and `projectSettings.get` answer one instead of a promise that rejects. In `client/`, `storage.get` answers one too, as `set` and `delete` already did.
 - `unwrap` in `client/` and `server/` gives the value of a `Result`, or throws its error with the `code` on it. Use it where a failure ends the work, such as in the `run` of an action or a method of `defineServer`.
@@ -59,7 +59,7 @@ API version `1` is a preview. It goes to a small group of invited developers fir
 - `host.prompt` takes `masked: true` for a key or a password, and the field hides what the person types.
 - An extension that reads `storage`, `secrets` or `projectSettings` in `server/`, or `storage.get` in `client/`, reads the value from the `Result`: `unwrap(await secrets.get('token'))`, or check `ok` first. One that disconnects by storing an empty secret calls `secrets.delete` instead.
 
-## 1.1, preview, permissions that mean the same everywhere (December 2026)
+## 1.0, preview, permissions that mean the same everywhere (December 2026)
 
 - A node's `agent` (its status, account, folder, branch and worktree) needs `agents.status` now, wherever a node reaches you: `useNode`, `useNodes`, `useSelection`, the context of a slot, an action's `run`, a menu's items, a widget and an event. Without it the node comes without `agent`.
 - `useChat` needs `chats.read`. Following the event `agent.status` needs `agents.status`, and `chat.turnFinished` needs `chats.read`; without it `onEvent` and `useEvent` hear nothing of it.
@@ -71,18 +71,18 @@ API version `1` is a preview. It goes to a small group of invited developers fir
 - `files.open` opens only a file in the project folder, and answers a promise of a `Result`: `outside-project` for any other path, also one a symlink in the project leads out of.
 - An extension that reads `agent` of a node, `useChat` or one of those two events adds the permission to its manifest. One that asks for a renamed permission asks for the new name, and one that opens a terminal asks for `terminals.control` instead of `canvas.write` and `terminals.write`. One that only reads a browser or a device can move from `browser.control` or `devices.control` to the read permission. One that reads what `files.open` answers awaits it.
 
-## 1.1, preview, a minor for the API, and what API 1 promises (December 2026)
+## 1.0, preview, a minor for the API, and what API 1 promises (December 2026)
 
-- `api` in the manifest takes a minor, such as `"1.1"`. An extension installs and loads when its major is Ruimte's and its minor is at most Ruimte's, so one that needs a newer call says so and an older Ruimte refuses it with a reason, instead of loading it without that call. A bare `1` reads as `"1.0"`. See [The API version](/docs/extensions/manifest#the-api-version).
+- `api` in the manifest takes a minor, such as `"1.0"`. An extension installs and loads when its major is Ruimte's and its minor is at most Ruimte's, so one that needs a newer call says so and an older Ruimte refuses it with a reason, instead of loading it without that call. A bare `1` reads as `"1.0"`. See [The API version](/docs/extensions/manifest#the-api-version).
 - `problemSources`, `references`, `slashCommands` and `projectSettings` are no longer proposed parts, so an installed extension can use them. A manifest that still names them under `proposed` keeps working.
 - `defineReference` and `defineSlashCommand` of `client/` are gone. Use the ones of `server/`, with `references.provide` and `slashCommands.provide` and their ids and names under `provides`.
 - `createTestHost` takes `provenance: 'installed'`, as `createTestServer` does, and rejects an extension that uses a proposed part with what a person reads in Settings.
 - `@ruimte/extension/ui` lists the components it has instead of handing on all of ADE CORE. They are the ones in [the reference](/docs/extensions/reference/ui). `@ruimte/extension/charts` and `@ruimte/extension/agents-ui` promise nothing between releases.
 - `format` of `useLocale` is `LocaleFormat`, with the numbers, dates and spans of time it promises.
 - The `viewAccessory` slot and the `data-canvas-floor` marks under a canvas overlay are proposed parts, `viewAccessory` and `canvasFloors`, since each serves one extension Ruimte ships and may change.
-- An extension that uses a call of a `1.1` section below sets `"api": "1.1"`. One with `defineReference` or `defineSlashCommand` in `client/` moves them to `server/`. One that imports a component `ui` no longer lists bundles that component itself or uses another. One that called a function of `format` that `LocaleFormat` does not list formats that value itself. One with a surface in `viewAccessory` names `viewAccessory` under `proposed`, and one that reads `data-canvas-floor` names `canvasFloors`; neither installs from a pack any more.
+- An extension sets `"api": "1.0"`. One with `defineReference` or `defineSlashCommand` in `client/` moves them to `server/`. One that imports a component `ui` no longer lists bundles that component itself or uses another. One that called a function of `format` that `LocaleFormat` does not list formats that value itself. One with a surface in `viewAccessory` names `viewAccessory` under `proposed`, and one that reads `data-canvas-floor` names `canvasFloors`; neither installs from a pack any more.
 
-## 1.1, preview, save, copy and render to PDF (December 2026)
+## 1.0, preview, save, copy and render to PDF (December 2026)
 
 - `host.saveFile` saves bytes where the person picks, through the app's save dialog or a download in a browser. `host.pickFile` answers a file the person picks, by its name and bytes. Neither needs a permission.
 - `host.copyRich` puts text, HTML and a PNG on the clipboard as one item. `host.copy` stays as it is.
@@ -100,7 +100,7 @@ API version `1` is a preview. It goes to a small group of invited developers fir
 - `defineCanvasOverlay` takes `space: 'node'`, to draw once for each node at that node's place in the stack, so a node in front covers what you draw. The component gets the node as `node`.
 - An extension needs no change.
 
-## 1.1, preview, one name for every permission that supplies something (November 2026)
+## 1.0, preview, one name for every permission that supplies something (November 2026)
 
 - A permission that lets an extension supply something is called `<area>.provide` now. Two names of API version `1` changed: `agents.tools` is `tools.provide`, and `languages.servers` is `languages.provide`. The earlier names keep working until the next version of the API, and Settings shows the new ones.
 - The proposed parts of this preview take their new names at once: `terminals.profiles` is `terminals.provide`, and `composer.provide` splits into `references.provide` for `#` and `commands.provide` for `/`.
@@ -108,7 +108,7 @@ API version `1` is a preview. It goes to a small group of invited developers fir
 - `defineReference` and `defineSlashCommand` of `client/` are deprecated. Use the ones of `server/`, which also reach a phone and a window that did not load your `client/`. The ones of `client/` keep working until the next version of the API.
 - An extension that asks for `agents.tools` or `languages.servers` needs no change, and can move to the new name. One that uses one of the three proposed parts of `client/` adds its permission and its ids to the manifest, and an `id` to its section of a project's settings.
 
-## 1.1, preview, machine sources are stable, and tabs for settings (November 2026)
+## 1.0, preview, machine sources are stable, and tabs for settings (November 2026)
 
 - `defineMachineSource` is no longer a proposed part, so an installed extension can use it. A manifest that still names `machineSources` under `proposed` keeps working.
 - `machine.linuxRuntime` in `server/` says where Ruimte for Linux of the machine's own version comes from, as a folder to mount and a step that puts it there. It needs `machines.provide`.
@@ -117,47 +117,47 @@ API version `1` is a preview. It goes to a small group of invited developers fir
 - `defineExtensionSettings` takes `tabs`, each with fields, groups or a component of your own.
 - An extension needs no change. One that names `machineSources` under `proposed` can drop it.
 
-## 1.1, preview, a started machine joins the account (November 2026)
+## 1.0, preview, a started machine joins the account (November 2026)
 
 - `inside` replaces `login` in what `start` of a machine source answers. It says how Ruimte runs a command where the new machine lives. With it, the new machine joins the person's account on their approval of the start, with no page and no code.
 - An extension that answered `login` answers `inside` now: the program without the `ruimte login` at its end, such as `docker exec dev`. Ruimte ignores a `login` it is still handed, and the machine then joins no account.
 
-## 1.1, preview, agent providers (November 2026)
+## 1.0, preview, agent providers (November 2026)
 
 - `defineAgentProvider` in `server/` offers an agent that speaks ACP in the model pickers. You describe its program and Ruimte starts it for a chat. It is a proposed part, behind the new permission `agents.provide`.
 - An extension needs no change.
 
-## 1.1, preview, marks in the editor's margin (November 2026)
+## 1.0, preview, marks in the editor's margin (November 2026)
 
 - `defineEditorDecoration` in `client/` marks lines beside the line numbers of an open file, in a kind Ruimte colors. It reads only: it is told which file and nothing of what is in it. It is a proposed part, `editorDecorations`, and takes no permission.
 - An extension needs no change.
 
-## 1.1, preview, languages (November 2026)
+## 1.0, preview, languages (November 2026)
 
 - `defineLanguage` in `client/` names the files of a language of your own and the TextMate grammar that colors them in the editor and the viewer. It is a proposed part, `languages`, and takes no permission.
 - An extension needs no change.
 
-## 1.1, preview, settings of a project (November 2026)
+## 1.0, preview, settings of a project (November 2026)
 
 - `defineProjectSettings` in `client/` adds a section to the settings of a project, with fields Ruimte draws. `useProjectSetting` reads a field for the project in front, and `projectSettings.get` reads it in `server/`. It is a proposed part, `projectSettings`, and takes no permission.
 - An extension needs no change.
 
-## 1.1, preview, references and slash commands from the machine (November 2026)
+## 1.0, preview, references and slash commands from the machine (November 2026)
 
 - `defineReference` and `defineSlashCommand` also exist in `server/`. What they offer after `#` and `/` shows in every client of the machine, also one that did not load your `client/`. Both are proposed parts, behind the new permission `composer.provide`.
 - The ones in `client/` stay as they are. An extension needs no change.
 
-## 1.1, preview, live data for a chat (November 2026)
+## 1.0, preview, live data for a chat (November 2026)
 
 - `defineUiSource` in `server/` gives the blocks an agent writes in a chat live data of your extension, drawn by the components Ruimte has. It is a proposed part, behind the new permission `ui.provide`.
 - An extension needs no change.
 
-## 1.1, preview, notification channels (November 2026)
+## 1.0, preview, notification channels (November 2026)
 
 - `defineNotificationChannel` in `server/` delivers what Ruimte tells a person about their agents somewhere else. Ruimte decides when, as for a push to a phone, and a person turns the channel on under Settings, Notifications. It is a proposed part, behind the new permission `notifications.provide`.
 - An extension needs no change.
 
-## 1.1, preview, machine sources (November 2026)
+## 1.0, preview, machine sources (November 2026)
 
 - `defineMachineSource` in `server/` lists places where Ruimte can start a machine, and describes the programs that start one. Ruimte runs them after the person approved them, and the new machine joins the account through its own `ruimte login`. It is a proposed part, behind the new permission `machines.provide`.
 - An extension needs no change.
@@ -166,7 +166,7 @@ API version `1` is a preview. It goes to a small group of invited developers fir
 
 - `chats.inspect` reads what a chat runs on and whether it waits for an approval or an answer, with `chats.read`. In `server/` it is the machine action `chat.inspect`.
 
-## 1.1, preview, launch sources and problems (November 2026)
+## 1.0, preview, launch sources and problems (November 2026)
 
 - `defineLaunchSource` in `server/` lists launches Ruimte starts, each only after the person approved its command, folder, variables and fingerprint. It is a proposed part, behind `launches.provide`.
 - `defineProblemSource` and `problems` in `server/` report problems that show with the editor's own and that agents read. Both are a proposed part, behind `problems.provide`.
@@ -176,7 +176,7 @@ API version `1` is a preview. It goes to a small group of invited developers fir
 - A launch in `launches.list` has a `source`, which is `null` for a launch of the project's own files.
 - An extension needs no change.
 
-## 1.1, preview, terminals and proposed parts (November 2026)
+## 1.0, preview, terminals and proposed parts (November 2026)
 
 - `terminals.open` in the client now answers a promise. The machine makes the terminal and starts it, so a write right after it lands. An extension that read its answer without `await` adds one.
 - `terminals.write` types into a terminal the extension opened itself, with the new permission `terminals.write`. Every other terminal answers `refused`.

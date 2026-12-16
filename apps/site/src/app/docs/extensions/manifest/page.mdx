@@ -11,7 +11,7 @@ export const metadata = { title: 'The manifest' };
     "id": "acme.standup",
     "name": "Standup",
     "version": "1.2.0",
-    "api": "1.1",
+    "api": "1.0",
     "publisher": "Acme",
     "description": "Collects what every agent did since yesterday.",
     "color": "#0891b2",
@@ -30,7 +30,7 @@ export const metadata = { title: 'The manifest' };
 | `id` | Two parts joined by a dot, lowercase letters, digits and hyphens: `acme.standup`. Never changes. |
 | `name` | What a person reads, up to 80 characters. |
 | `version` | Semantic version, such as `1.2.0` or `2.0.0-beta.1`. |
-| `api` | The version of the extension API it was written for, as `"<major>.<minor>"`. Today that is `"1.1"`, a preview that can still change. See [The API version](#the-api-version). |
+| `api` | The version of the extension API it was written for, as `"<major>.<minor>"`. Today that is `"1.0"`, a preview that can still change. See [The API version](#the-api-version). |
 | `description` | One or two sentences, up to 280 characters. |
 | `publisher` | Who made it. |
 | `category` | A word to group it by. |
@@ -46,7 +46,7 @@ export const metadata = { title: 'The manifest' };
 
 `api` says which version of the API an extension needs. The major moves only when an extension written for the old one stops working. The minor moves when Ruimte adds to the API, so name the minor that brought the newest call you use; [Changes to the API](/docs/extensions/changelog) says which minor brought which.
 
-An extension installs and loads when its major is Ruimte's and its minor is at most Ruimte's. One that asks for `"1.1"` runs on a Ruimte with `1.1` or `1.4`, and not on one with `1.0` or `2.0`; Settings, Extensions says why on its row. A bare major, such as `1`, reads as `"1.0"`, and is the only form a Ruimte from before minors takes.
+An extension installs and loads when its major is Ruimte's and its minor is at most Ruimte's. One that asks for `"1.2"` runs on a Ruimte with `1.2` or `1.4`, and not on one with `1.1` or `2.0`; Settings, Extensions says why on its row. A bare major, such as `1`, reads as `"1.0"`, and is the only form a Ruimte from before minors takes.
 
 ## What it provides
 

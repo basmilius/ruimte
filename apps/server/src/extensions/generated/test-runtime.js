@@ -536,7 +536,7 @@ import { existsSync } from "fs";
 import { join as join5, resolve as resolve2 } from "path";
 
 // packages/contracts/src/extension-api.ts
-var EXTENSION_API_VERSION = "1.1";
+var EXTENSION_API_VERSION = "1.0";
 var EXTENSION_API_PATTERN = /^[1-9]\d{0,3}\.(0|[1-9]\d{0,3})$/;
 function extensionApiOf(api) {
   if (typeof api === "number") {

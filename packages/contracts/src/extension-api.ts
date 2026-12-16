@@ -5,10 +5,9 @@
 
 /*
  * What this Ruimte promises an extension. The minor moves with every release that adds to the API, the major only when
- * an extension built for the old one stops working. Which minor brought which calls is on the changelog of the docs:
- * 1.0 is API 1 as the releases before minors had it.
+ * an extension built for the old one stops working. Which minor brought which calls is on the changelog of the docs.
  */
-export const EXTENSION_API_VERSION = '1.1';
+export const EXTENSION_API_VERSION = '1.0';
 
 /* The `<major>.<minor>` form of a manifest's `api`; the schema takes a bare major beside it, which reads as `.0`. */
 export const EXTENSION_API_PATTERN = /^[1-9]\d{0,3}\.(0|[1-9]\d{0,3})$/;
