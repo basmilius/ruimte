@@ -74,10 +74,13 @@ describe('what every open machine says about itself', () => {
     test('is asked again when the machine says it changed', () => {
         const pool = fakeSource();
         pool.set('studio', 'open');
-        const loaded: string[] = [];
-        watchOpenMachines(pool.source, (endpointId) => loaded.push(endpointId));
+        const loaded: Array<[string, string]> = [];
+        watchOpenMachines(pool.source, (endpointId, reason) => loaded.push([endpointId, reason]));
         pool.change('studio');
-        expect(loaded).toEqual(['studio', 'studio']);
+        expect(loaded).toEqual([
+            ['studio', 'open'],
+            ['studio', 'changed']
+        ]);
     });
 
     test('a machine that leaves the pool stops being listened to, and so does everything when the watch stops', () => {

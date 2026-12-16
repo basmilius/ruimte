@@ -144,7 +144,7 @@ final class UsageWidgetRecorder {
         }
         let now = Date.now
         var snapshot = UsageWidgetStore.snapshot(machineID: machineID) ?? UsageWidgetSnapshot()
-        snapshot.providers = Self.providers(limits)
+        snapshot.providers = Self.providers(limits).filter { AgentDirectory.shared.offers($0.kind) }
         snapshot.updatedAt = now
         providers = snapshot.providers
         if known == nil || snapshot.cost.map({ now.timeIntervalSince($0.fetchedAt) > Self.costLifetime }) ?? true {

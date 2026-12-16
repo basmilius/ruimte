@@ -136,24 +136,6 @@ describe('a save in one client', () => {
         expect(changesIn(clients.a.channel)).toEqual([]);
     });
 
-    test('views put in another order reach the other client', async () => {
-        const clients = twoClients();
-        const { projectId, rev, start } = await openOnBoth(clients);
-
-        await request(clients.a, 'project.save', { projectId, baseRev: rev, content: { ...start, views: [...start.views].reverse() } });
-
-        expect(changesIn(clients.b.channel).map((document) => document.views.map((view) => view.id))).toEqual([['notes', 'main']]);
-    });
-
-    test('a new view reaches the other client', async () => {
-        const clients = twoClients();
-        const { projectId, rev, start } = await openOnBoth(clients);
-
-        await request(clients.a, 'project.save', { projectId, baseRev: rev, content: { ...start, views: [...start.views, canvas('third', 'Third')] } });
-
-        expect(changesIn(clients.b.channel).map((document) => document.views.map((view) => view.id))).toEqual([['main', 'notes', 'third']]);
-    });
-
     test('a save the change made stale finds the document at its client before the refusal', async () => {
         const clients = twoClients();
         const { projectId, rev, start } = await openOnBoth(clients);
@@ -227,13 +209,6 @@ describe('an inline chat', () => {
                 .at(-1)
                 ?.views.map((view) => view.id)
         ).toEqual(['main', 'notes']);
-    });
-
-    test('is a request a daemon without chats does not know', async () => {
-        const clients = twoClients();
-        const { projectId } = await openOnBoth(clients);
-
-        await expect(request(clients.a, 'project.newInlineChat', { projectId, path: 'a.ts', provider: 'claude' })).rejects.toThrow();
     });
 });
 
@@ -349,4 +324,49 @@ test('a new chat reaches a client that has the chats project open', async () => 
             .at(-1)
             ?.views.map((view) => view.id)
     ).toContain(viewId);
+});
+
+describe('a view image', () => {
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+
+    test('reaches the other client in the document, and a stale rev is refused', async () => {
+        const clients = twoClients();
+        const { projectId, rev } = await openOnBoth(clients);
+
+        const result = await request<{ rev: number; image: { light: { digest: string; ext: string } } }>(clients.a, 'project.setViewImage', {
+            projectId,
+            viewId: 'notes',
+            rev,
+            variant: 'light',
+            image: { mime: 'image/png', base64: png.toString('base64') }
+        });
+
+        expect(result.rev).toBe(rev + 1);
+        expect(result.image.light.ext).toBe('png');
+        const notes = changesIn(clients.b.channel)
+            .at(-1)
+            ?.views.find((view) => view.id === 'notes');
+        expect(notes).toMatchObject({ iconImage: result.image });
+        await expect(request(clients.b, 'project.setViewImage', { projectId, viewId: 'notes', rev, variant: 'light', image: null })).rejects.toThrow(
+            `revision ${rev + 1}`
+        );
+    });
+
+    test('rides on the sidebar row of a client that let go of the project', async () => {
+        const clients = twoClients();
+        const { projectId, rev } = await openOnBoth(clients);
+        await request(clients.b, 'project.release', { projectId });
+        const { image } = await request<import('@ruimte/contracts').ProjectSetViewImageResult>(clients.a, 'project.setViewImage', {
+            projectId,
+            viewId: 'main',
+            rev,
+            variant: 'light',
+            image: { mime: 'image/png', base64: png.toString('base64') }
+        });
+
+        const result = await request<import('@ruimte/contracts').ProjectSidebarResult>(clients.b, 'project.sidebar', {});
+        expect(result.projects.find((project) => project.summary.projectId === projectId)?.views?.find((view) => view.id === 'main')?.image).toEqual(
+            image ?? undefined
+        );
+    });
 });

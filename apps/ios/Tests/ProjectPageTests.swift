@@ -21,7 +21,9 @@ final class ProjectListLogicTests: XCTestCase {
 
     func testACanvasListsOnlyTheNodesThatRun() {
         XCTAssertEqual(ProjectListLogic.nodes(of: canvas).map(\.id), ["api", "logs"])
-        XCTAssertTrue(ProjectListLogic.nodes(of: ProjectWire.item(.object(["id": .string("chat"), "kind": .string("chat")]))).isEmpty)
+        XCTAssertTrue(
+            ProjectListLogic.nodes(of: ProjectWire.item(.object(["id": .string("chat"), "kind": .string("chat")])))
+                .isEmpty)
     }
 
     func testACanvasSpeaksForItsNodesAndKeepsTheirDraftsAndSnoozesOnTheirOwnRows() {
@@ -53,30 +55,60 @@ final class ProjectListLogicTests: XCTestCase {
         XCTAssertEqual(ProjectListLogic.heaviest([.idle, .running, nil, .exited]), .exited)
     }
 
+    func testAPageRowShowsAStateOnlyWhereOneHolds() {
+        let error = ProjectRowMarks(status: .error)
+        XCTAssertNil(ProjectListLogic.tone(ProjectRowMarks(), kind: "chat"))
+        XCTAssertEqual(ProjectListLogic.tone(error, kind: "chat"), .error)
+        // A shell that ended reads as an error, which a terminal's row does not call one.
+        XCTAssertNil(ProjectListLogic.tone(error, kind: "terminal"))
+        XCTAssertEqual(ProjectListLogic.tone(ProjectRowMarks(status: .running), kind: "terminal"), .working)
+        XCTAssertEqual(ProjectListLogic.tone(ProjectRowMarks(unseen: true), kind: "canvas"), .done)
+    }
+
+    func testAPageRowsTimeIsSinceItsStateHolds() {
+        let now = Date(timeIntervalSince1970: 10_000)
+        let request = ChatInfoRequestsItem(requestId: "r", itemId: "i", kind: "approval", createdAt: 4_000_000)
+        let sources = ProjectMarkSources(
+            waits: ["chat": ChatWait(provider: "claude", requests: [request])], finishedAt: ["chat": 2_000_000])
+        let moment = { (marks: ProjectRowMarks) in
+            ProjectListLogic.moment(of: "chat", marks: marks, sources: sources, now: now)
+        }
+        XCTAssertEqual(moment(ProjectRowMarks(status: .needsYou)), Date(timeIntervalSince1970: 4_000))
+        XCTAssertEqual(moment(ProjectRowMarks(status: .running)), now)
+        XCTAssertEqual(moment(ProjectRowMarks(status: .idle)), Date(timeIntervalSince1970: 2_000))
+    }
+
     func testAChatBetweenTurnsMarksWhatItLeftRunningUnlessItWorksOrNeedsYou() throws {
         let chat = ProjectWire.item(.object(["id": .string("chat"), "kind": .string("chat")]))
         let shell = ChatActivity.Background(description: "Run the tests", startedAt: 2, shell: true)
         let monitor = ChatActivity.Background(description: "Watch CI", startedAt: 1)
 
-        func marks(_ status: AgentStatus, _ tasks: [ChatActivity.Background], delegating: Set<String> = []) -> ProjectRowMarks {
+        func marks(_ status: AgentStatus, _ tasks: [ChatActivity.Background], delegating: Set<String> = [])
+            -> ProjectRowMarks
+        {
             ProjectListLogic.marks(
-                view: chat, sources: ProjectMarkSources(statuses: ["chat": status], delegating: delegating, background: ["chat": tasks]))
+                view: chat,
+                sources: ProjectMarkSources(
+                    statuses: ["chat": status], delegating: delegating, background: ["chat": tasks]))
         }
 
         XCTAssertEqual(marks(.idle, [shell]).background, ProjectBackground(shell: true, description: "Run the tests"))
         XCTAssertEqual(marks(.idle, [monitor]).background, ProjectBackground(shell: false, description: "Watch CI"))
-        XCTAssertEqual(marks(.idle, [shell, monitor]).background, ProjectBackground(shell: true, description: "Watch CI"))
+        XCTAssertEqual(
+            marks(.idle, [shell, monitor]).background, ProjectBackground(shell: true, description: "Watch CI"))
         XCTAssertNil(marks(.idle, []).background)
         XCTAssertNil(marks(.running, [shell]).background)
         XCTAssertNil(marks(.needsYou, [shell]).background)
         XCTAssertNil(marks(.idle, [shell], delegating: ["chat"]).background)
         XCTAssertEqual(
-            ProjectListLogic.backgroundLine(ProjectBackground(shell: true, description: "Run the tests")), "Run the tests still runs.")
+            ProjectListLogic.backgroundLine(ProjectBackground(shell: true, description: "Run the tests")),
+            "Run the tests still runs.")
 
         let wakeup = ChatActivity.Background(description: "Scheduled wakeup", startedAt: 0, wakesAt: 1_800_000_000_000)
         XCTAssertEqual(
             marks(.idle, [wakeup]).background,
-            ProjectBackground(shell: false, description: "Scheduled wakeup", wakeupsOnly: true, wakesAt: 1_800_000_000_000))
+            ProjectBackground(
+                shell: false, description: "Scheduled wakeup", wakeupsOnly: true, wakesAt: 1_800_000_000_000))
         XCTAssertEqual(marks(.idle, [monitor, wakeup]).background?.wakeupsOnly, false)
         let fires = Date(timeIntervalSince1970: 1_800_000_000)
         XCTAssertEqual(
@@ -93,17 +125,18 @@ final class ProjectListLogicTests: XCTestCase {
         XCTAssertEqual(
             ProjectListLogic.actions(for: claude, isView: true, status: .idle, canFork: true),
             [.rename, .icon, .settings, .fork, .snooze, .delete])
-        let gemini = ProjectWire.nodeItem(
-            .object(["id": .string("g"), "kind": .string("chat"), "provider": .string("gemini")]))
+        let grok = ProjectWire.nodeItem(
+            .object(["id": .string("g"), "kind": .string("chat"), "provider": .string("grok")]))
         XCTAssertEqual(
-            ProjectListLogic.actions(for: gemini, isView: false, status: .running, canFork: false),
+            ProjectListLogic.actions(for: grok, isView: false, status: .running, canFork: false),
             [.snooze, .stopTurn])
         XCTAssertEqual(
             ProjectListLogic.actions(for: canvas, isView: true, status: nil, canFork: false),
             [.rename, .icon, .settings, .delete])
         XCTAssertEqual(
             ProjectListLogic.actions(
-                for: ProjectWire.item(.object(["id": .string("u"), "kind": .string("unknown"), "raw": .object([:])])), isView: true,
+                for: ProjectWire.item(.object(["id": .string("u"), "kind": .string("unknown"), "raw": .object([:])])),
+                isView: true,
                 status: nil, canFork: false),
             [.delete])
     }
@@ -144,6 +177,8 @@ final class NewViewTests: XCTestCase {
     func testViewSettingsWriteTheNameAndTheAddress() {
         XCTAssertEqual(ViewSettings.address(" example.com/a "), "https://example.com/a")
         XCTAssertEqual(ViewSettings.address("http://localhost:5173"), "http://localhost:5173")
+        XCTAssertEqual(ViewSettings.address("localhost:5173"), "http://localhost:5173")
+        XCTAssertEqual(ViewSettings.address("127.0.0.1:8080/a"), "http://127.0.0.1:8080/a")
         XCTAssertNil(ViewSettings.address("ftp://example.com"))
         XCTAssertNil(ViewSettings.address(""))
 

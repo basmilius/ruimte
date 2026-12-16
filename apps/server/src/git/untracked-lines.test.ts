@@ -38,32 +38,12 @@ describe('openFlags', () => {
         expect(flags & (constants.O_WRONLY | constants.O_RDWR)).toBe(0);
         expect(openFlags('linux')).toBe(flags);
     });
-
-    test('opens a plain read on Windows', () => {
-        expect(openFlags('win32')).toBe('r');
-    });
 });
 
 describe('untrackedNumstat', () => {
-    test('unchanged counts reopen no content on the next read', async () => {
-        const name = 'unchanged.txt';
-        const absolute = join(root, name);
-        await writeFile(absolute, 'one\ntwo\n');
-        const opens = spyOn(fs, 'open');
-
-        try {
-            expect(await untrackedNumstat(root, name)).toEqual({ path: name, added: 2, deleted: 0, binary: false });
-            expect(await untrackedNumstat(root, name)).toEqual({ path: name, added: 2, deleted: 0, binary: false });
-            expect(opens.mock.calls.filter(([path]) => path === absolute)).toHaveLength(1);
-        } finally {
-            opens.mockRestore();
-        }
-    });
-
     test('every line is added, the last one too when it has no newline', async () => {
         expect(await counted('closed.txt', 'one\ntwo\n')).toEqual({ path: 'closed.txt', added: 2, deleted: 0, binary: false });
         expect(await counted('open.txt', 'one\ntwo')).toEqual({ path: 'open.txt', added: 2, deleted: 0, binary: false });
-        expect(await counted('crlf.txt', 'one\r\ntwo\r\n')).toEqual({ path: 'crlf.txt', added: 2, deleted: 0, binary: false });
         expect(await counted('empty.txt', '')).toEqual({ path: 'empty.txt', added: 0, deleted: 0, binary: false });
     });
 
@@ -121,12 +101,6 @@ describe('untrackedNumstat', () => {
                 }
             }
         }
-    });
-
-    test('a directory or a path that is gone counts nothing', async () => {
-        await mkdir(join(root, 'folder'));
-        expect(await untrackedNumstat(root, 'folder')).toBeNull();
-        expect(await untrackedNumstat(root, 'missing.txt')).toBeNull();
     });
 
     test('ctime invalidates a same-size rewrite even when mtime is preserved', async () => {

@@ -92,14 +92,11 @@ describe('the id_token of a Sign in with Apple', () => {
         await expect(identify()).rejects.toThrow('not signed by Apple');
     });
 
-    test('a token for another audience is refused', async () => {
-        idToken = await signed(await claims({ aud: 'app.ruimte.someone-else' }));
-        await expect(identify()).rejects.toThrow('another issuer or audience');
-    });
-
-    test('a token from another issuer is refused', async () => {
-        idToken = await signed(await claims({ iss: 'https://issuer.test' }));
-        await expect(identify()).rejects.toThrow('another issuer or audience');
+    test('a token for another audience or from another issuer is refused', async () => {
+        for (const changes of [{ aud: 'app.ruimte.someone-else' }, { iss: 'https://issuer.test' }]) {
+            idToken = await signed(await claims(changes));
+            await expect(identify()).rejects.toThrow('another issuer or audience');
+        }
     });
 
     test('a malformed token is refused before any key is fetched', async () => {

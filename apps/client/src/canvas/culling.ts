@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { intersects, isMeasured, visibleRect } from '@/canvas-model/math';
 import { rendersAtZoom } from '@/canvas-model/render-distance';
 import { maximizedNodeOf, useCanvasCamera, type CanvasState } from '@/state/canvas';
+import { selectedIds } from '@/state/selection';
 import { useSettings } from '@/state/settings';
 
 export { useNodeInViewport, VIEW_MARGIN, visibleNodeIds } from '@/state/node-in-view';
@@ -16,26 +17,32 @@ const OFFSCREEN_GRACE_MS = 10_000;
  * moving because those editors stop drawing; what costs nothing to draw ignores it. One boolean per canvas, so a node
  * renders when the camera crosses the line and not on every frame of a zoom. Attention keeps a line of
  * its own (`SEEN_ZOOM`), since this one is about what the machine can carry, not what a person can read.
+ * A canvas that opens holds the zoom of no camera until it has a size and the camera it was left at.
  */
 export function useRenderZoom(): boolean {
     const distance = useSettings((s) => s.canvasRenderDistance);
-    return useCanvasCamera((s) => rendersAtZoom(distance, s.camera.zoom));
+    return useCanvasCamera((s) => !waitsForCamera(s) && rendersAtZoom(distance, s.camera.zoom));
+}
+
+// Only a canvas that never had a size waits: a hidden one was measured before and keeps its camera.
+function waitsForCamera(s: CanvasState): boolean {
+    return !s.viewportHidden && (!isMeasured(s.viewport) || s.pendingCamera !== null);
 }
 
 /* Holds a live surface across brief pans or zooms, so it does not repeatedly rebuild. */
 export function useHeldWhileVisible(visible: boolean): boolean {
-    const [held, setHeld] = useState(true);
+    const [held, setHeld] = useState(visible);
     // Re-arming the hold is derived while rendering: an effect would cost an extra render each time.
     if (visible && !held) {
         setHeld(true);
     }
     useEffect(() => {
-        if (visible) {
+        if (visible || !held) {
             return;
         }
         const timer = window.setTimeout(() => setHeld(false), OFFSCREEN_GRACE_MS);
         return () => window.clearTimeout(timer);
-    }, [visible]);
+    }, [visible, held]);
     return visible || held;
 }
 
@@ -54,9 +61,10 @@ export function farNodeKey(s: CanvasState): string {
     }
     // A hidden canvas has nothing near: drawing it all would only wake what nobody can see.
     const near = s.viewportHidden ? null : visibleRect(s.camera, s.viewport, Math.max(s.viewport.w, s.viewport.h));
+    const selected = selectedIds(s.selection);
     const far: string[] = [];
     for (const node of Object.values(s.nodes)) {
-        if (DRAWN_WHEN_NEAR.has(node.kind) && (near === null || !intersects(node, near)) && !actedOn(s, node.id)) {
+        if (DRAWN_WHEN_NEAR.has(node.kind) && (near === null || !intersects(node, near)) && !selected.has(node.id) && !actedOn(s, node.id)) {
             far.push(node.id);
         }
     }
@@ -64,7 +72,5 @@ export function farNodeKey(s: CanvasState): string {
 }
 
 function actedOn(s: CanvasState, id: string): boolean {
-    return (
-        s.selection.includes(id) || s.bodyFocusId === id || s.resizing === id || s.navigationId === id || s.linkDraft?.from === id || s.linkDraft?.over === id
-    );
+    return s.bodyFocusId === id || s.resizing === id || s.navigationId === id || s.linkDraft?.from === id || s.linkDraft?.over === id;
 }

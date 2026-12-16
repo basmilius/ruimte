@@ -1,8 +1,8 @@
 import { CodedError } from '@adecore/agents';
 import type { TaskCoordinator, TaskStore } from '@adecore/agents/coordination';
 import { BYTES_CHUNK_MAX, type PeerResultResult, type PeerTaskStartPayload, type PeerTaskStartResult } from '@ruimte/contracts';
+import { MAX_RESULT_LENGTH } from '../../agent-calls/tasks.ts';
 import { bestEffort } from '../../best-effort.ts';
-import { MAX_RESULT_LENGTH } from '../../canvas/tasks.ts';
 import { errorText } from '../../error-text.ts';
 import { BundleStore, bundleIdFor, fetchBundle, makeBundle } from '../../git/bundles.ts';
 import type { CheckpointService } from '../../git/checkpoints.ts';
@@ -393,17 +393,16 @@ export class RemoteTasks {
         }
         const { bundles, worktrees } = deps.git();
         for (let offset = 0; offset < bundle.size;) {
-            const piece = await link.request<{ size: number; data: string }>('peer.bundleRead', {
+            const piece = await link.readPiece('peer.bundleRead', {
                 bundleId: bundle.bundleId,
                 offset,
                 length: Math.min(BYTES_CHUNK_MAX, bundle.size - offset)
             });
-            const bytes = Buffer.from(piece.data, 'base64');
-            if (piece.size !== bundle.size || bytes.byteLength === 0) {
+            if (piece.size !== bundle.size || piece.offset !== offset || piece.bytes.byteLength === 0) {
                 throw new Error('The work changed while it was being sent');
             }
-            await bundles.receive(bundle.bundleId, offset, bytes, bundle.size);
-            offset += bytes.byteLength;
+            await bundles.receive(bundle.bundleId, offset, piece.bytes, bundle.size);
+            offset += piece.bytes.byteLength;
         }
         // Work of a machine this one no longer shares an account with is never taken into a repository.
         if (this.leaves !== era) {

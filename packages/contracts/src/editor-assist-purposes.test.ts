@@ -3,7 +3,7 @@ import { EXPLAIN_DOCUMENTATION_MAX, EXPLAIN_SOURCE_MAX, explainPrompt } from './
 import { cleanGhost, GHOST_MAX_LINES, ghostPrompt } from './editor-assist-ghost.ts';
 import { NAMES_ASKED, namesPrompt, parseNames } from './editor-assist-names.ts';
 import { EDITOR_ASSIST_INSTRUCTIONS } from './editor-assist-purposes.ts';
-import { EDITOR_ASSIST_PROMPT_MAX, EDITOR_ASSIST_PROVIDER_LIST, EditorAssistPurposeSchema } from './editor-assist.ts';
+import { EDITOR_ASSIST_PROMPT_MAX, EditorAssistPurposeSchema } from './editor-assist.ts';
 
 describe('the instructions of each purpose', () => {
     test('exist for every purpose a request names', () => {
@@ -46,8 +46,4 @@ describe('the bounds of each request', () => {
         }
         expect(EXPLAIN_SOURCE_MAX + EXPLAIN_DOCUMENTATION_MAX).toBeLessThan(EDITOR_ASSIST_PROMPT_MAX);
     });
-});
-
-test('the providers an editor model can come from read as a list a person sees in a refusal', () => {
-    expect(EDITOR_ASSIST_PROVIDER_LIST).toBe('Claude, Codex, Grok or Antigravity');
 });

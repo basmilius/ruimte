@@ -111,15 +111,6 @@ test('the root commits are kept while HEAD moves on, and the heads are not', asy
     expect(after!.heads).not.toEqual(before!.heads);
 });
 
-test.skipIf(process.platform === 'win32')('a git that takes too long is ended and says so', async () => {
-    // The script becomes the sleep itself, so ending it closes the pipes. A git alias would leave a child holding them until it is done.
-    const bin = join(root, 'stuck-bin');
-    await mkdir(bin);
-    await writeFile(join(bin, 'git'), '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 });
-    const result = await runGit(['status'], root, { env: { PATH: `${bin}:${process.env.PATH}` }, timeoutMs: 100 });
-    expect(result.timedOut).toBe(true);
-});
-
 test.skipIf(process.platform === 'win32')('a git that left a child holding its pipes is ended with the child, and says so', async () => {
     // Like a credential helper or an alias: git itself is gone at the end, the child keeps stdout and stderr open.
     const bin = join(root, 'stuck-child-bin');

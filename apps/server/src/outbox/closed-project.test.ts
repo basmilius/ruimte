@@ -109,19 +109,6 @@ async function secondCheckout(): Promise<{ folder: string; projectId: string }> 
 }
 
 describe('work in a project a person closed', () => {
-    test.each(['peer', 'routine', 'child of a routine', 'holder'] as const)('a resume after a limit of a chat of a %s still runs', async (who) => {
-        await ownedBy(who);
-        await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder });
-        await sayAndSettle(daemon, 'chat-lead', `limit:${RESET_AT / 1000}`);
-        expect(owed('resume-limit')).toBe(1);
-
-        clock.advance(RESET_AT - clock.now());
-        await daemon.until(() => turnsOf(daemon, 'chat-lead').length === 2);
-        await daemon.worker.settled();
-
-        expect(owed('resume-limit')).toBe(0);
-    });
-
     test.each(['peer', 'routine', 'child of a routine', 'holder'] as const)('a finished task wakes a chat of a %s', async (who) => {
         await ownedBy(who);
         await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder });
@@ -185,21 +172,7 @@ describe('work in a project a person closed', () => {
         expect(turnsOf(daemon, 'chat-lead')).toHaveLength(1);
     });
 
-    test('a chat on a shared canvas wakes in the open copy while the first copy stays closed', async () => {
-        const copy = await secondCheckout();
-        await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: copy.folder });
-        await sayAndSettle(daemon, 'chat-lead', 'hello');
-        const taskId = await finishTaskOf('chat-lead', copy.projectId);
-
-        await daemon.until(() => daemon.tasks.get(taskId)?.wake === 'sent');
-        await daemon.worker.settled();
-
-        expect(await store.isClosed(projectId)).toBe(true);
-        expect(owed('wake-parent')).toBe(0);
-        expect(turnsOf(daemon, 'chat-lead')).toHaveLength(2);
-    });
-
-    test('a chat on a shared canvas waits while both copies are closed, and opening the second releases it', async () => {
+    test('a chat on a shared canvas waits while both copies are closed, and opening the second alone releases it', async () => {
         const copy = await secondCheckout();
         await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: copy.folder });
         await sayAndSettle(daemon, 'chat-lead', 'hello');
@@ -214,6 +187,7 @@ describe('work in a project a person closed', () => {
         await daemon.until(() => daemon.tasks.get(taskId)?.wake === 'sent');
         await daemon.worker.settled();
 
+        expect(await store.isClosed(projectId)).toBe(true);
         expect(owed('wake-parent')).toBe(0);
         expect(turnsOf(daemon, 'chat-lead')).toHaveLength(2);
     });

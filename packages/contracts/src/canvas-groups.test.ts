@@ -1,5 +1,15 @@
 import { describe, expect, test } from 'bun:test';
-import { emptyCanvasGroupIds, groupsGrownAround, joinGroup, joinGroupUnder } from './canvas-groups.ts';
+import {
+    canvasGroupItems,
+    containerIds,
+    heldIds,
+    hiddenIds,
+    emptyCanvasGroupIds,
+    groupsGrownAround,
+    joinGroup,
+    joinGroupUnder,
+    withHeldIds
+} from './canvas-groups.ts';
 import { GROUP_HEADER, GROUP_PADDING } from './node-defaults.ts';
 import type { ProjectCanvasView, ProjectNode } from './project.ts';
 
@@ -37,6 +47,33 @@ describe('empty canvas groups', () => {
 
         expect(emptyCanvasGroupIds(view, new Set())).toEqual([]);
         expect(emptyCanvasGroupIds(view, new Set(['member']))).toEqual(['frame']);
+    });
+});
+
+describe('what goes along with a group', () => {
+    const line = { id: 'line', x: 300, y: 300, endX: 500, endY: 300, stroke: 'ink', strokeWidth: 2, strokeStyle: 'solid' } as const;
+
+    test('a line counts by its midpoint, as it does for a frame that reads its members off positions', () => {
+        expect(canvasGroupItems(canvas([frame], { lines: [line] }))).toEqual([frame, { id: 'line', x: 400, y: 300 }]);
+    });
+
+    test('a named group brings its nested and collapsed groups and all they hold, texts and lines included', () => {
+        const inner: ProjectNode = { ...frame, id: 'inner', x: 100, y: 100, w: 600, h: 600 };
+        const folded: ProjectNode = { ...frame, id: 'folded', x: 3000, y: 0, w: 400, h: 40, collapsed: true, expandedHeight: 400, memberIds: ['far'] };
+        const outer: ProjectNode = { ...frame, id: 'outer', w: 5000, h: 5000, memberIds: ['inner', 'folded'] };
+        const view = canvas([outer, inner, folded, member, { ...member, id: 'far', x: 9000 }, { ...member, id: 'loose', x: 20000 }], {
+            texts: [{ id: 'text', x: 200, y: 200, text: 'Held', size: 16 }],
+            lines: [line]
+        });
+
+        expect([...withHeldIds(view, ['outer'])].sort()).toEqual(['far', 'folded', 'inner', 'line', 'member', 'outer', 'text']);
+        expect([...withHeldIds(view, ['member', 'loose'])]).toEqual(['member', 'loose']);
+    });
+
+    test('a cycle a hand-edited file holds ends at the first repeat', () => {
+        const first: ProjectNode = { ...frame, id: 'first', memberIds: ['second'] };
+        const second: ProjectNode = { ...frame, id: 'second', memberIds: ['first', 'member'] };
+        expect([...withHeldIds(canvas([first, second, member]), ['first'])].sort()).toEqual(['first', 'member', 'second']);
     });
 });
 
@@ -116,5 +153,46 @@ describe('groups grown around their members', () => {
 
         expect(groupsGrownAround(canvas([geometric, wide]), ['member'], containers)[0]!.w).toBe(100 + 900 + GROUP_PADDING);
         expect(groupsGrownAround(canvas([geometric, wide, bystander]), ['member'], containers)[0]).toEqual(geometric);
+    });
+});
+
+describe('canvas group membership', () => {
+    test('deep groups hold their contents and disappear together when the last note leaves', () => {
+        const depth = 12_000;
+
+        const groups = Array.from({ length: depth }, (_, index) => ({
+            ...frame,
+            id: String(index),
+            collapsed: index === 0,
+            memberIds: [index === depth - 1 ? member.id : String(index + 1)]
+        }));
+
+        const nodes = [...groups, member];
+        const ids = nodes.map((node) => node.id);
+
+        expect([...heldIds(nodes, nodes, ['0'])]).toEqual(ids.slice(1));
+        expect([...hiddenIds(nodes, nodes)]).toEqual(ids.slice(1));
+        expect(emptyCanvasGroupIds(canvas(nodes), new Set([member.id]))).toEqual(ids.slice(0, -1));
+    });
+
+    test('collapsed groups can hide one another without holding the selection itself', () => {
+        const first = { ...frame, collapsed: true, memberIds: ['inner', member.id] };
+        const second = { ...frame, id: 'inner', collapsed: true, memberIds: [first.id] };
+        const nodes = [first, second, member];
+
+        expect([...hiddenIds(nodes, nodes)]).toEqual([second.id, member.id, first.id]);
+        expect([...heldIds(nodes, nodes, [first.id, second.id])]).toEqual([member.id]);
+    });
+
+    test('lists follow canvas order and skip duplicates and missing members', () => {
+        const other = { ...member, id: 'other' };
+        const group = { ...frame, memberIds: [other.id, 'missing', member.id, other.id] };
+        const nodes = [group, member, other];
+
+        expect([...heldIds(nodes, nodes, [group.id])]).toEqual([member.id, other.id]);
+        expect([...containerIds(nodes)]).toEqual([
+            [member.id, group.id],
+            [other.id, group.id]
+        ]);
     });
 });

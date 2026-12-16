@@ -98,9 +98,10 @@ describe('moving a file', () => {
         expect(useFiles.getState().tabs.map((tab) => tab.key)).toEqual(['/p/a.ts']);
     });
 
-    test('the cell that holds the tab follows the file', () => {
+    test('the cell that holds the tab follows the file, and the keyboard stays where it is unless asked', () => {
         followMove('m', '/p/a.ts', '/p/b.ts');
         expect(useDocument.getState().layout!.columns[0]!.cells[0]).toEqual({ viewId: '/p/b.ts', size: 1 });
+        expect(useFiles.getState().caret).toBeNull();
     });
 
     describe('the file views of a project', () => {
@@ -164,10 +165,5 @@ describe('moving a file', () => {
 
             expect(views()[0]).toEqual(['z.ts', 'src/z.ts']);
         });
-    });
-
-    test('keeps the keyboard where it is unless asked', () => {
-        followMove('m', '/p/a.ts', '/p/b.ts');
-        expect(useFiles.getState().caret).toBeNull();
     });
 });

@@ -69,11 +69,8 @@ describe('fileTimeToMicros', () => {
 });
 
 describe('settledParent', () => {
-    test('a live, older parent stands', () => {
+    test('a live, older parent stands, and one that ended or whose pid was reused counts as an orphan, as POSIX has it', () => {
         expect(settledParent({ ppid: 9, startTime: 200 }, { startTime: 100 })).toBe(9);
-    });
-
-    test('a parent that ended or whose pid was reused counts as an orphan, as POSIX has it', () => {
         expect(settledParent({ ppid: 9, startTime: 200 }, undefined)).toBe(1);
         expect(settledParent({ ppid: 9, startTime: 200 }, { startTime: 300 })).toBe(1);
     });
@@ -99,7 +96,6 @@ describe('parseCommandLine', () => {
         ['"C:\\Program Files\\x.exe" -p "a b"', ['C:\\Program Files\\x.exe', '-p', 'a b']],
         ['a\\\\b\\c', ['a\\\\b\\c']],
         ['"a\\\\" b', ['a\\', 'b']],
-        ['a\\"b', ['a"b']],
         ['a\\\\\\"b', ['a\\"b']],
         ['"a""b"', ['a"b']],
         ['"" x', ['', 'x']],

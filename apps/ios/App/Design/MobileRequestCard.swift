@@ -1,12 +1,21 @@
 import SwiftUI
 
-/// A request an agent waits on, as Now, Scheduled and the chat draw it: who asks (the waiting glyph, the title and
-/// where it stands, with how long it waits), what it asks, and the content to answer it with. The header opens the
-/// asker when `open` is set. The accessory follows the title, for a mark such as a task's.
+/// A request an agent waits on, as Now, Scheduled and the chat draw it: who asks (its own icon, the title and where it
+/// stands, then the waiting mark and how long it waits), what it asks, and the content to answer it with. The header
+/// opens the asker when `open` is set. The accessory follows the title, for a mark such as a task's.
 struct MobileRequestCard<Accessory: View, Content: View>: View {
+    /// The asker's icon, as `ViewGlyph` takes it.
     var symbol: String?
+    var kind = ""
+    var provider: String?
     let title: String
     var subtitle: String?
+    /// The account the asking chat runs on, after where it stands.
+    var account: MobileAccountTag?
+    /// How long it waits, on the right of the title.
+    var time: String?
+    /// Outlined in amber, as the request a person came for.
+    var highlighted = false
     var openHint: String?
     var open: (() -> Void)?
     @ViewBuilder var accessory: Accessory
@@ -23,28 +32,43 @@ struct MobileRequestCard<Accessory: View, Content: View>: View {
             }
             content
         }
+        .overlay {
+            if highlighted {
+                RoundedRectangle(cornerRadius: MobileMetrics.cardRadius)
+                    .strokeBorder(MobileStyle.statusNeedsYou.opacity(0.7), lineWidth: 1)
+            }
+        }
         .accessibilityElement(children: .contain)
     }
 
     private func header(disclosure: Bool) -> some View {
         HStack(spacing: MobileSpacing.medium) {
             HStack(alignment: .firstTextBaseline, spacing: MobileSpacing.medium) {
-                MobileStatusGlyph(tone: .waiting, symbol: symbol).centeredOnFirstLine(of: .subheadline)
+                ViewGlyph(kind: kind, icon: symbol ?? MobileTone.waiting.symbol, provider: provider)
+                    .centeredOnFirstLine(of: .subheadline)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
                         Text(verbatim: title).font(.subheadline.weight(.semibold)).foregroundStyle(MobileStyle.text)
                             .lineLimit(1).truncationMode(.tail)
                         accessory
                     }
-                    if let subtitle, !subtitle.isEmpty {
-                        Text(verbatim: subtitle).font(.caption).foregroundStyle(MobileStyle.muted).lineLimit(1)
+                    HStack(spacing: 4) {
+                        if let subtitle, !subtitle.isEmpty {
+                            Text(verbatim: account == nil ? subtitle : "\(subtitle) ·")
+                        }
+                        if let account {
+                            ProviderMark(provider: account.kind, accountColor: account.color, size: 12)
+                            Text(verbatim: account.name)
+                        }
                     }
+                    .font(.caption).foregroundStyle(MobileStyle.muted).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if disclosure {
-                Image(lucide: "chevron-right", size: 14).foregroundStyle(MobileStyle.muted).accessibilityHidden(true)
+            if let time {
+                Text(verbatim: time).font(.caption).monospacedDigit().foregroundStyle(MobileStyle.muted)
             }
+            MobileStateMark(tone: .waiting)
         }
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
@@ -53,14 +77,20 @@ struct MobileRequestCard<Accessory: View, Content: View>: View {
 
 extension MobileRequestCard where Accessory == EmptyView {
     init(
-        symbol: String? = nil, title: String, subtitle: String? = nil, openHint: String? = nil,
-        open: (() -> Void)? = nil, @ViewBuilder content: () -> Content
+        symbol: String? = nil, title: String, subtitle: String? = nil, account: MobileAccountTag? = nil,
+        time: String? = nil, openHint: String? = nil, open: (() -> Void)? = nil, @ViewBuilder content: () -> Content
     ) {
         self.init(
-            symbol: symbol, title: title, subtitle: subtitle, openHint: openHint, open: open,
-            accessory: { EmptyView() },
-            content: content)
+            symbol: symbol, title: title, subtitle: subtitle, account: account, time: time, openHint: openHint,
+            open: open, accessory: { EmptyView() }, content: content)
     }
+}
+
+/// An account as a row names it: its provider's mark in its color and its name.
+struct MobileAccountTag: Hashable {
+    let kind: String
+    let name: String
+    let color: String?
 }
 
 /// What the agent wants, in its own words: the first line under a request's header.
@@ -117,20 +147,25 @@ struct MobileRequestCode: View {
 }
 
 /// Deny, Reply where the agent takes a reason, and Allow, which leads and shows the send while it runs.
+/// Allow first and prominent, then Deny and Reply, and Open on the far side for what the card leaves out.
 struct MobilePermissionActions: View {
     var sending = false
     let deny: () -> Void
     var reply: (() -> Void)?
     let allow: () -> Void
+    var open: (() -> Void)?
 
     var body: some View {
         HStack(spacing: MobileSpacing.small) {
+            MobileSendButton(title: String(localized: "Allow"), sending: sending, action: allow)
             Button("Deny", action: deny).buttonStyle(.mobileCapsule)
             if let reply {
                 Button("Reply…", action: reply).buttonStyle(.mobileCapsule)
             }
             Spacer(minLength: 0)
-            MobileSendButton(title: String(localized: "Allow"), sending: sending, action: allow)
+            if let open {
+                Button("Open", action: open).buttonStyle(.mobileCapsule)
+            }
         }
     }
 }

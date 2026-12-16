@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { createHmac } from 'node:crypto';
-import { iceTargets, parseIceUrl, probeTarget, type IceTarget, type OpenExchange, type StunExchange } from './ice-probe.ts';
+import { parseIceUrl, probeTarget, type IceTarget, type OpenExchange, type StunExchange } from './ice-probe.ts';
 import { STUN_ATTRIBUTE, STUN_METHOD, attributeOf, decodeMessage, longTermKey, type StunMessage } from './stun.ts';
 
 function answer(request: StunMessage, kind: 'success' | 'error', code?: number, extra: Array<[number, string]> = []): StunMessage {
@@ -68,15 +68,6 @@ describe('ICE URLs', () => {
         expect(parseIceUrl('turns:relay.example.com:443?transport=tcp')).toMatchObject({ kind: 'turn', transport: 'tls', port: 443 });
         expect(parseIceUrl('turns:[2001:db8::1]')).toMatchObject({ host: '2001:db8::1', port: 5349, transport: 'tls' });
         expect(parseIceUrl('https://example.com')).toBeNull();
-    });
-
-    test('every URL of a server is a target with its credentials', () => {
-        const targets = iceTargets([{ urls: ['turn:a.example.com', 'turns:a.example.com'], username: 'u', credential: 'c' }, { urls: 'stun:b.example.com' }]);
-        expect(targets.map((target) => [target.url, target.username ?? null])).toEqual([
-            ['turn:a.example.com', 'u'],
-            ['turns:a.example.com', 'u'],
-            ['stun:b.example.com', null]
-        ]);
     });
 });
 

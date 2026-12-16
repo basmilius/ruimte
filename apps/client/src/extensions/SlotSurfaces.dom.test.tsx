@@ -45,7 +45,7 @@ describe('a slot', () => {
 
         expect(mounted.host.textContent).not.toContain('Summarize');
 
-        select(['one', 'two']);
+        await act(async () => select(['one', 'two']));
         await until(() => mounted?.host.textContent?.includes('Summarize') ?? false);
 
         expect(mounted.host.textContent).not.toContain('Elsewhere');
@@ -109,7 +109,9 @@ describe('a slot', () => {
             });
             await until(() => mounted?.host.textContent?.includes('In light') ?? false);
         } finally {
-            delete document.documentElement.dataset.theme;
+            await act(async () => {
+                delete document.documentElement.dataset.theme;
+            });
         }
     });
 
@@ -126,7 +128,7 @@ describe('a slot', () => {
         );
 
         expect(mounted.host.querySelector('button[aria-label="About Second"]')).not.toBeNull();
-        focusedCanvas().setState({ nodes: {} });
+        await act(async () => focusedCanvas().setState({ nodes: {} }));
     });
 
     test('tells a person when an action fails', async () => {
@@ -176,7 +178,37 @@ describe('every slot', () => {
 
         expect(mounted.host.querySelector('[data-slot-outline="emptyCanvas"]')).not.toBeNull();
 
-        useSlotOutlines.setState({ on: false });
+        await act(async () => useSlotOutlines.setState({ on: false }));
+    });
+
+    test('does not evaluate a lazy context factory while no entry registers the slot', async () => {
+        let calls = 0;
+        const context = () => {
+            calls += 1;
+
+            return { node: { id: 'one' } };
+        };
+
+        mounted = mount();
+        await mounted.render(<SlotRow place="nodeHeader" context={context} />);
+
+        expect(calls).toBe(0);
+
+        await act(async () => useSlotOutlines.setState({ on: true }));
+
+        expect(calls).toBeGreaterThan(0);
+        expect(mounted.host.querySelector('[data-slot-outline="nodeHeader"]')).not.toBeNull();
+
+        await act(async () => useSlotOutlines.setState({ on: false }));
+        calls = 0;
+        await mounted.render(<SlotRow place="nodeHeader" context={context} />);
+
+        expect(calls).toBe(0);
+
+        await act(async () => add({ slots: { nodeHeader: true } }));
+
+        expect(calls).toBeGreaterThan(0);
+        expect(mounted.host.querySelector('button[aria-label="Summarize"]')).not.toBeNull();
     });
 });
 

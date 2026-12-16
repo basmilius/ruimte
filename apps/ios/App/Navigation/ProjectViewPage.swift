@@ -43,6 +43,10 @@ struct ProjectViewPage: View {
         .task(id: workspace?.ready) {
             guard let workspace, workspace.ready, arrived == nil else { return }
             arrived = await workspace.arrival(of: target.itemID)
+            // The project remembers what was opened last, also when the view stood on its own.
+            if workspace.canOpen(target.itemID) {
+                workspace.select(workspace.rememberedView(opening: target.itemID))
+            }
         }
     }
 

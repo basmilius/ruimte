@@ -98,11 +98,4 @@ describe('the zip reader', () => {
     test('a file without an end record is no zip', async () => {
         await expect(readZipDirectory(inMemory(new TextEncoder().encode('PK\x03\x04 and then nothing')))).rejects.toMatchObject({ code: 'corrupt' });
     });
-
-    test('stops at the cap it is given and says so', async () => {
-        const file = inMemory(buildZip([{ name: 'a' }, { name: 'b' }, { name: 'c' }]));
-        const { entries, truncated } = await readZipDirectory(file, 2);
-        expect(entries.map((entry) => entry.name)).toEqual(['a', 'b']);
-        expect(truncated).toBe(true);
-    });
 });

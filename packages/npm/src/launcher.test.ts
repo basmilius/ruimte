@@ -13,13 +13,8 @@ function installed(...names: string[]): Resolve {
 }
 
 describe('platformPackageOf', () => {
-    test('one package per supported platform', () => {
+    test('one package per supported platform, and Windows on x64 alone', () => {
         expect(platformPackageOf({ platform: 'darwin', arch: 'arm64' })).toBe('@ruimte/darwin-arm64');
-        expect(platformPackageOf({ platform: 'linux', arch: 'x64' })).toBe('@ruimte/linux-x64');
-        expect(platformPackageOf({ platform: 'linux', arch: 'arm64' })).toBe('@ruimte/linux-arm64');
-    });
-
-    test('names the Windows package, on x64 alone', () => {
         expect(platformPackageOf({ platform: 'win32', arch: 'x64' })).toBe('@ruimte/win32-x64');
         expect(() => platformPackageOf({ platform: 'win32', arch: 'arm64' })).toThrow(LauncherError);
     });

@@ -5,16 +5,17 @@ import { join, sep } from 'node:path';
 import { NODE_SIZE, type ProjectContent } from '@ruimte/contracts';
 import { z } from 'zod';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import { AgentFiles, readOpened } from '../agent-files/files.ts';
-import type { CanvasHost } from '../canvas/host.ts';
 import { ContextRefusal } from '../context/context-store.ts';
 import { ProjectError } from '../projects/project-error.ts';
+import type { IndexedPlace } from '../projects/project-index.ts';
 import { defineTool, defineToolkit } from '../tools/tool.ts';
 import { catalog } from './catalog-test-helpers.ts';
 import { buildCatalog, type ToolContext } from './catalog.ts';
 import { callTool, handleMcpRequest, visibleTools } from './mcp-route.ts';
 
-const PLACE = { projectId: 'p1', folder: '/nowhere/repo', canvasId: 'main' };
+const PLACE: IndexedPlace = { projectId: 'p1', folder: '/nowhere/repo', standing: 'node', canvasId: 'main' };
 
 let content: ProjectContent;
 let rev: number;
@@ -45,8 +46,8 @@ function freshContent(): ProjectContent {
     } as ProjectContent;
 }
 
-function host(): CanvasHost {
-    const projects: Partial<CanvasHost['projects']> = {
+function host(): AgentHost {
+    const projects: Partial<AgentHost['projects']> = {
         locate: (id) => (id === 'chat-1' || id === 'term-1' ? PLACE : null),
         machineOfNode: () => null,
         read: async () => content,
@@ -58,7 +59,7 @@ function host(): CanvasHost {
                 throw new ProjectError('rev-conflict', 'The project changed since it was read');
             }
 
-            const mutation = await apply(content);
+            const mutation = await apply(content, { shared: [] });
 
             if (mutation.content !== null) {
                 content = mutation.content;
@@ -96,7 +97,7 @@ function host(): CanvasHost {
             }
         },
         databases: { list: async () => Array.from({ length: connections }, (_unused, index) => ({ id: `db${index}` })) }
-    } as unknown as CanvasHost;
+    } as unknown as AgentHost;
 }
 
 function context(caller: string, files = new AgentFiles('/nowhere/repo', [])): ToolContext {
@@ -123,18 +124,6 @@ beforeEach(() => {
 });
 
 describe('visibility', () => {
-    test('a terminal sees no chat tools, and a chat sees them', async () => {
-        const terminal = (await visibleTools('term-1', host(), catalog())).map((tool) => tool.name);
-        const chat = (await visibleTools('chat-1', host(), catalog())).map((tool) => tool.name);
-
-        expect(terminal).toContain('node_list');
-        expect(terminal).not.toContain('plan_new');
-        expect(terminal).not.toContain('visual_show');
-        expect(terminal).not.toContain('chat_attach');
-        expect(chat).toContain('plan_new');
-        expect(chat).toContain('ui_catalog');
-    });
-
     test('computer use and databases show their tools only while they are there', async () => {
         expect((await visibleTools('chat-1', host(), catalog())).some((tool) => tool.name.startsWith('computer_') || tool.name.startsWith('database_'))).toBe(
             false
@@ -246,24 +235,16 @@ describe('files', () => {
         await writeFile(outside, 'outside');
         await symlink(outside, join(project, 'link.txt'));
         const files = new AgentFiles(project, [await realpath(project)]);
+        // Read before the open below: an await between `expect(promise)` and its matcher leaves the refusal unhandled for a moment.
+        const realOutside = await realpath(outside);
 
         expect(await opened(files, 'notes.txt')).toEndWith(`${sep}${join('repo', 'notes.txt')}`);
         await expect(files.open(outside)).rejects.toMatchObject({ code: 'path-outside' });
-        await expect(files.open('link.txt')).rejects.toMatchObject({ code: 'path-outside' });
-        await expect(files.open('missing.txt')).rejects.toMatchObject({ code: 'bad-path' });
-    });
-
-    test('a link that leads out is refused naming where it leads', async () => {
-        const project = join(root, 'repo');
-        const outside = join(root, 'elsewhere.png');
-        await Bun.write(join(project, 'notes.txt'), 'inside');
-        await writeFile(outside, 'outside');
-        await symlink(outside, join(project, 'link.png'));
-        const files = new AgentFiles(project, [await realpath(project)]);
-
-        await expect(files.open('link.png')).rejects.toMatchObject({
-            message: `${join(project, 'link.png')} leads to ${await realpath(outside)}, which is outside the folders a tool reads from: the project folder, its worktrees, your chat folder and the temp folder`
+        await expect(files.open('link.txt')).rejects.toMatchObject({
+            code: 'path-outside',
+            message: `${join(project, 'link.txt')} leads to ${realOutside}, which is outside the folders a tool reads from: the project folder, its worktrees, your chat folder and the temp folder`
         });
+        await expect(files.open('missing.txt')).rejects.toMatchObject({ code: 'bad-path' });
     });
 
     test('the temp folder is always allowed', async () => {

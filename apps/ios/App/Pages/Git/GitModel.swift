@@ -1,5 +1,6 @@
 import Observation
 import RuimtePulsar
+import RuimteShared
 import RuimteTransport
 import SwiftUI
 
@@ -82,6 +83,15 @@ enum GitPanel {
         return changed.count == 1 ? (changed, true) : ([], false)
     }
 
+    /// The one repository whose last commit an amend rewrites, as `amendTarget` on the desktop: the one with something
+    /// staged, otherwise the only repository there is.
+    static func amendTarget(_ checkouts: [GitCheckout]) -> GitCheckout? {
+        let staged = checkouts.filter(\.hasStaged)
+        if !staged.isEmpty { return staged.count == 1 ? staged[0] : nil }
+        guard checkouts.count == 1, checkouts[0].status != nil else { return nil }
+        return checkouts[0]
+    }
+
     static func pushable(_ checkouts: [GitCheckout]) -> [(checkout: GitCheckout, kind: String)] {
         checkouts.compactMap { checkout in
             guard checkout.isRepository, checkout.branch != nil, checkout.status?.upstream == nil || checkout.ahead > 0
@@ -123,6 +133,42 @@ extension GitPanel {
             .sorted { $0.at > $1.at }
         return (rows, logs.contains { $0.cursor != nil })
     }
+
+    /// A history a day at a time, in the order the rows come.
+    static func historyDays(_ rows: [GitLogRow], now: Date = .now, calendar: Calendar = .current) -> [GitHistoryDay] {
+        let today = calendar.startOfDay(for: now)
+        var days: [GitHistoryDay] = []
+        for row in rows {
+            let day = calendar.startOfDay(for: Date(timeIntervalSince1970: row.at))
+            if days.last?.id == day {
+                days[days.count - 1].rows.append(row)
+                continue
+            }
+            let back = calendar.dateComponents([.day], from: day, to: today).day ?? 0
+            let title =
+                switch back {
+                case 0: String(localized: "Today")
+                case 1: String(localized: "Yesterday")
+                default:
+                    calendar.isDate(day, equalTo: today, toGranularity: .year)
+                        ? Format.weekdayDay(day) : Format.dayWithYear(day)
+                }
+            days.append(GitHistoryDay(id: day, title: title, rows: [row]))
+        }
+        return days
+    }
+
+    /// How long ago a commit of today was made, and at what time one of an earlier day, whose day heads its rows.
+    static func historyTime(_ at: Double, now: Date = .now, calendar: Calendar = .current) -> String {
+        let date = Date(timeIntervalSince1970: at)
+        return calendar.isDate(date, inSameDayAs: now) ? MobileTime.since(date, now: now) : Format.clock(date)
+    }
+}
+
+struct GitHistoryDay: Identifiable {
+    let id: Date
+    let title: String
+    var rows: [GitLogRow]
 }
 
 enum GitSegment: String, CaseIterable, Identifiable {
@@ -145,7 +191,7 @@ extension GitPanel {
     }
 
     static func pillTitle(_ checkouts: [GitCheckout]) -> String {
-        if checkouts.count > 1 { return String(localized: "\(checkouts.count) repositories") }
+        if checkouts.count > 1 { return String(localized: "\(checkouts.count) repos") }
         guard let only = checkouts.first else { return "Git" }
         if let branch = only.branch { return branch }
         return only.status?.detached == true ? String(localized: "Detached HEAD") : String(localized: "No commits")

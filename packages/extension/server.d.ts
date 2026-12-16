@@ -1,6 +1,6 @@
-import type { MachineActionName, MachineInput, MachineOutput } from './client';
+import type { AgentMode, MachineActionName, MachineInput, MachineOutput } from './client';
 
-export type { MachineActionName, MachineActions, MachineInput, MachineOutput } from './client';
+export type { AgentMode, MachineActionName, MachineActions, MachineInput, MachineOutput } from './client';
 
 /**
  * Why a call came back without its answer. `permission-denied`: the manifest does not ask for the permission. `no-project`: no
@@ -107,8 +107,9 @@ export const agents: {
     /** Needs `agents.run`. One hidden prompt on a CLI of the person, with the answer whole. */
     run(options: { prompt: string; context?: string[]; provider?: string }): Promise<Result<{ text: string }>>;
     /**
-     * Needs `agents.start`. A chat a person sees, supervised at most: on the canvas `view`, beside `near`, or a view of its own in the sidebar without one.
-     * With `folder` instead of `project` it works in the project this machine knows in that folder, as a view of that project, or answers `not-found`. With `hidden` it stays out of the sidebar, for a chat the client draws with `Chat`.
+     * Needs `agents.start`. A chat a person sees: on the canvas `view`, beside `near`, or a view of its own in the sidebar without one.
+     * It starts in `mode`, or without one in the CLI's own default, and the person changes it from there.
+     * With `folder` instead of `project` it works in the project this machine knows in that folder, as a view of that project, or answers `not-found`. With `hidden` it stays out of the sidebar, for a chat the client draws with `Chat`, except under "Needs you" while it waits on the person.
      */
     start(
         options: ({ project: ProjectRef; folder?: undefined } | { folder: string; project?: undefined }) & {
@@ -117,6 +118,7 @@ export const agents: {
             prompt?: string;
             provider?: string;
             title?: string;
+            mode?: AgentMode;
             hidden?: boolean;
         }
     ): Promise<Result<NodeRef>>;

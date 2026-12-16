@@ -11,12 +11,6 @@ test('the insertion follows edits ahead of its selection', () => {
     state = state.update({ selection: { anchor: 0 } }).state;
     expect(state.field(dictationRange)).toEqual({ from: 8, to: 11 });
 });
-test('replacing the draft invalidates a pending dictation', () => {
-    let state = EditorState.create({ doc: 'draft', extensions: [dictationRange] });
-    state = state.update({ effects: dictationRangeEffect.of({ from: 5, to: 5 }) }).state;
-    state = state.update({ changes: { from: 0, to: 5, insert: '' }, annotations: externalChange.of(true) }).state;
-    expect(state.field(dictationRange)).toBeNull();
-});
 
 test('live snapshots replace the inline preview without changing the draft', () => {
     let state = EditorState.create({ doc: 'Before selected after', extensions: [dictationRange, dictationPreview] });
@@ -33,12 +27,13 @@ test('live snapshots replace the inline preview without changing the draft', () 
     expect(state.doc.toString()).toBe('Before selected after');
 });
 
-test('replacing a draft removes the preview and ignores late snapshots', () => {
+test('replacing a draft invalidates a pending dictation, removes the preview and ignores late snapshots', () => {
     let state = EditorState.create({ extensions: [dictationRange, dictationPreview] });
     state = state.update({ effects: dictationRangeEffect.of({ from: 0, to: 0 }) }).state;
     state = state.update({ effects: dictationPreviewEffect.of('Pending speech') }).state;
     expect(state.field(dictationPreview).decorations.size).toBe(1);
     state = state.update({ changes: { from: 0, insert: 'Restored draft' }, annotations: externalChange.of(true) }).state;
+    expect(state.field(dictationRange)).toBeNull();
     state = state.update({ effects: dictationPreviewEffect.of('Stale speech') }).state;
     expect(state.field(dictationPreview).decorations.size).toBe(0);
     expect(state.doc.toString()).toBe('Restored draft');

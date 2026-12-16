@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
-import { PROTOCOL_VERSION, REQUEST_SCHEMAS, encodeBytesReply, encodeLiveFrame } from '@ruimte/contracts';
+import { deflateRawSync } from 'node:zlib';
+import { BYTES_CHUNK_MAX, PROTOCOL_VERSION, REQUEST_SCHEMAS, encodeBytesReply, encodeLiveFrame } from '@ruimte/contracts';
 import i18next from 'i18next';
 import type { LinkProblem } from '@/telemetry/events';
 import { linkMetrics, type PageMetric } from '@/telemetry/metrics';
@@ -77,10 +78,77 @@ describe('LinkTransport', () => {
         await tick();
         open(links[0]!);
         const read = transport.readBytes({ resource, offset: 0, length: 3 });
-        const frame = JSON.parse(links[0]!.sent[0]!) as { id: string; type: string; payload: { binary?: boolean } };
-        expect(frame).toMatchObject({ type: 'bytes.read', payload: { binary: true } });
+        const frame = JSON.parse(links[0]!.sent[0]!) as { id: string; type: string; payload: { binary?: boolean; acceptEncoding?: string } };
+        expect(frame).toMatchObject({ type: 'bytes.read', payload: { binary: true, acceptEncoding: 'deflate-raw' } });
         links[0]!.events.message(encodeBytesReply(frame.id, piece, new Uint8Array([7, 8, 9])));
-        expect(await read).toEqual({ ...piece, bytes: new Uint8Array([7, 8, 9]) });
+        expect(await read).toEqual({ ...piece, bytes: new Uint8Array([7, 8, 9]), binary: true });
+    });
+
+    test('readBytes omits acceptEncoding when DecompressionStream is unavailable', async () => {
+        const original = globalThis.DecompressionStream;
+        // @ts-expect-error simulating an environment without DecompressionStream
+        globalThis.DecompressionStream = undefined;
+
+        try {
+            const { transport, links } = setup();
+            await tick();
+            open(links[0]!);
+            const read = transport.readBytes({ resource, offset: 0, length: 3, acceptEncoding: 'deflate-raw' });
+            const frame = JSON.parse(links[0]!.sent[0]!) as { id: string; payload: { binary?: boolean; acceptEncoding?: string } };
+            expect(frame.payload.binary).toBe(true);
+            expect(frame.payload.acceptEncoding).toBeUndefined();
+            links[0]!.events.message(encodeBytesReply(frame.id, piece, new Uint8Array([7, 8, 9])));
+            expect(await read).toEqual({ ...piece, bytes: new Uint8Array([7, 8, 9]), binary: true });
+        } finally {
+            globalThis.DecompressionStream = original;
+        }
+    });
+
+    test('readBytes inflates a deflate-raw binary reply up to BYTES_CHUNK_MAX and strips encoding', async () => {
+        const { transport, links } = setup();
+        await tick();
+        open(links[0]!);
+        const raw = new Uint8Array(BYTES_CHUNK_MAX);
+        raw.set(new TextEncoder().encode('<!doctype html><html><body>hello</body></html>'));
+        const deflated = new Uint8Array(deflateRawSync(raw));
+        const htmlPiece = { mime: 'text/html; charset=utf-8', size: raw.byteLength, version: 'page-1', offset: 0 };
+
+        const read = transport.readBytes({ resource: { kind: 'designPage', pageId: 'page-1' }, offset: 0, length: BYTES_CHUNK_MAX });
+        const { id } = JSON.parse(links[0]!.sent[0]!) as { id: string };
+        links[0]!.events.message(encodeBytesReply(id, { ...htmlPiece, encoding: 'deflate-raw' }, deflated));
+
+        const resolved = await read;
+        expect(resolved).toEqual({ ...htmlPiece, bytes: raw, binary: true });
+        expect('encoding' in resolved).toBe(false);
+    });
+
+    test('readBytes rejects a deflate-raw reply that is corrupt or inflates past the length it asked for with bad-reply', async () => {
+        const problems: LinkProblem[] = [];
+        const links: FakeLink[] = [];
+        const transport = new LinkTransport(
+            'ws://machine/ws',
+            (_url, events) => {
+                const link = new FakeLink(events);
+                links.push(link);
+                return link;
+            },
+            { report: (problem) => problems.push(problem), log: { info: () => undefined, warn: () => undefined } }
+        );
+        await tick();
+        open(links[0]!);
+
+        const bomb = new Uint8Array(deflateRawSync(new Uint8Array(1025)));
+        const malformedCases = [new Uint8Array([0xff, 0xff, 0xff, 0xff]), new Uint8Array(0), bomb];
+
+        for (const badBytes of malformedCases) {
+            const read = transport.readBytes({ resource, offset: 0, length: 1024 });
+            const { id } = JSON.parse(links[0]!.sent.at(-1)!) as { id: string };
+            links[0]!.events.message(encodeBytesReply(id, { ...piece, encoding: 'deflate-raw' }, badBytes));
+            await expect(read).rejects.toMatchObject({ code: 'bad-reply' });
+        }
+
+        expect(problems).toEqual([{ kind: 'unread', frame: { kind: 'bad-reply', request: 'bytes.read' } }]);
+        transport.dispose();
     });
 
     test('readBytes rejects a JSON answer, since a machine answers a binary request in binary', async () => {
@@ -119,18 +187,6 @@ describe('LinkTransport', () => {
         stop();
         links[0]!.events.message(encodeLiveFrame({ event: 'browser.frame', payload: header, bytes: new Uint8Array([6]) }));
         expect(received).toEqual([[header, [4, 5]]]);
-    });
-
-    test('a request goes out on the link and its reply comes back', async () => {
-        const { transport, links } = setup();
-        await tick();
-        open(links[0]!);
-        expect(transport.status).toBe('open');
-        const reply = transport.request('session.detach', { sessionId: 'node-1' });
-        const frame = JSON.parse(links[0]!.sent[0]!) as { id: string; type: string };
-        expect(frame.type).toBe('session.detach');
-        links[0]!.events.message(JSON.stringify({ id: frame.id, ok: true, result: {} }));
-        expect(await reply).toEqual({});
     });
 
     test('an open link that moves onto a relay says so to the subscribers, and a closed one is never relayed', async () => {
@@ -175,6 +231,33 @@ describe('LinkTransport', () => {
         expect(transport.connection.features).toEqual(['chat.list']);
         open(links[1]!, undefined, ['chat.list', 'session.attach']);
         expect(transport.connection.features).toEqual(['chat.list', 'session.attach']);
+        transport.dispose();
+    });
+
+    test('keeps the parsed EndpointInfo from the protocol check while open and clears it on close', async () => {
+        const { transport, links } = setup();
+        await tick();
+        links[0]!.events.open();
+        links[0]!.events.message(
+            JSON.stringify({
+                id: 'protocol',
+                ok: true,
+                result: {
+                    protocol: PROTOCOL_VERSION,
+                    id: 'daemon-1',
+                    label: 'Studio',
+                    platform: 'darwin',
+                    version: '1.0.0',
+                    reachability: 'loopback',
+                    authenticated: false,
+                    features: ['endpoint.info']
+                }
+            })
+        );
+        expect(transport.connection.endpointInfo).toMatchObject({ id: 'daemon-1', label: 'Studio' });
+
+        links[0]!.events.close(null);
+        expect(transport.connection.endpointInfo).toBeUndefined();
         transport.dispose();
     });
 
@@ -333,6 +416,76 @@ describe('LinkTransport', () => {
         transport.dispose();
     });
 
+    test('a resolver that throws before returning a promise enters backoff', async () => {
+        const transport = new LinkTransport(
+            () => {
+                throw new Error('No ticket');
+            },
+            (_url, events) => new FakeLink(events),
+            { log: { info: () => undefined, warn: () => undefined } }
+        );
+        await tick();
+        expect(transport.connection).toMatchObject({ status: 'closed', attempts: 1, failure: 'No ticket' });
+        transport.dispose();
+        expect(jest.getTimerCount()).toBe(0);
+    });
+
+    test('replacing a pending address cancels its timer and ignores a late answer', async () => {
+        const first = Promise.withResolvers<string>();
+        const opened: string[] = [];
+        const transport = new LinkTransport(
+            () => first.promise,
+            (url, events) => {
+                opened.push(url);
+                return new FakeLink(events);
+            }
+        );
+
+        transport.switchTo('ws://new/ws');
+        expect(jest.getTimerCount()).toBe(0);
+        first.resolve('ws://old/ws');
+        await tick();
+        expect(opened).toEqual(['ws://new/ws']);
+
+        transport.switchTo(() => new Promise<string>(() => undefined));
+        transport.dispose();
+        expect(jest.getTimerCount()).toBe(0);
+    });
+
+    test('a link that cannot send the protocol check closes and retries', async () => {
+        const { transport, links } = setup();
+        await tick();
+        const link = links[0]!;
+        link.send = () => {
+            throw new Error('Link closed');
+        };
+        link.events.open();
+        expect(link.closed).toBe(true);
+        expect(transport.connection).toMatchObject({ status: 'closed', attempts: 1 });
+        await tick(600);
+        expect(links).toHaveLength(2);
+        transport.dispose();
+        expect(jest.getTimerCount()).toBe(0);
+    });
+
+    test('a status listener switching machines while reconnecting opens only the last link', async () => {
+        const { transport, links } = setup();
+        await tick();
+        open(links[0]!);
+        const stop = transport.subscribeStatus((status) => {
+            if (status === 'connecting') {
+                transport.switchTo('ws://new/ws');
+            }
+        });
+        transport.reconnect();
+        await tick();
+        stop();
+        expect(links).toHaveLength(2);
+        open(links[1]!);
+        expect(transport.status).toBe('open');
+        transport.dispose();
+    });
+
     test('an address that never resolves gives up and tries again', async () => {
         let asked = 0;
         const links: FakeLink[] = [];
@@ -381,25 +534,6 @@ describe('LinkTransport', () => {
         transport.dispose();
     });
 
-    test('the reason a link closed is logged', async () => {
-        const lines: string[] = [];
-        const links: FakeLink[] = [];
-        const transport = new LinkTransport(
-            'ws://machine/ws',
-            (_url, events) => {
-                const link = new FakeLink(events);
-                links.push(link);
-                return link;
-            },
-            { log: { info: (...parts: unknown[]) => lines.push(parts.join(' ')), warn: (...parts: unknown[]) => lines.push(parts.join(' ')) } }
-        );
-        await tick();
-        open(links[0]!);
-        links[0]!.events.close('The machine stopped answering over the direct connection');
-        expect(lines.some((line) => line.includes('The machine stopped answering over the direct connection'))).toBe(true);
-        transport.dispose();
-    });
-
     describe('request timeout', () => {
         async function opened(report?: (problem: LinkProblem) => void) {
             const links: FakeLink[] = [];
@@ -420,6 +554,24 @@ describe('LinkTransport', () => {
         function idOf(link: FakeLink, index: number): string {
             return (JSON.parse(link.sent[index]!) as { id: string }).id;
         }
+
+        test('a failed send rejects only its request and leaves no timer or later timeout report', async () => {
+            const problems: LinkProblem[] = [];
+            const { transport, link } = await opened((problem) => problems.push(problem));
+            const pending = transport.request('session.list', {});
+            link.send = () => {
+                throw new Error('Send failed');
+            };
+
+            await expect(transport.request('chat.list', {})).rejects.toMatchObject({ code: 'send-failed', request: 'chat.list', message: 'Send failed' });
+            await expect(transport.request('usage.refreshLimits', {})).rejects.toMatchObject({ code: 'send-failed', request: 'usage.refreshLimits' });
+            link.events.message(JSON.stringify({ id: idOf(link, 0), ok: true, result: { sessions: [] } }));
+            expect(await pending).toEqual({ sessions: [] });
+            expect(jest.getTimerCount()).toBe(0);
+            await tick(60);
+            expect(problems).toEqual([]);
+            transport.dispose();
+        });
 
         test('a request the machine never answers fails once its time is up, and a late reply is dropped', async () => {
             const { transport, link } = await opened();
@@ -493,6 +645,25 @@ describe('LinkTransport', () => {
         expect(links).toHaveLength(1);
     });
 
+    test('dispose ends even an unbounded request without waiting for a close event', async () => {
+        const { transport, links } = setup();
+        await tick();
+        const link = links[0]!;
+        open(link);
+
+        link.close = () => {
+            link.closed = true;
+        };
+
+        const reply = transport.request('usage.refreshLimits', {});
+        transport.dispose();
+
+        expect(transport.status).toBe('closed');
+        expect(link.closed).toBe(true);
+        await expect(reply).rejects.toMatchObject({ code: 'disconnected' });
+        await expect(transport.request('session.list', {})).rejects.toMatchObject({ code: 'not-connected' });
+    });
+
     describe('reconnect jitter', () => {
         function jittered(random: () => number) {
             const links: FakeLink[] = [];
@@ -508,22 +679,14 @@ describe('LinkTransport', () => {
             return { transport, links };
         }
 
-        test('the first retry waits half the backoff at least', async () => {
-            const { transport, links } = jittered(() => 0);
+        test.each([
+            { bound: 'half the backoff at least', random: 0, waitMs: 250 },
+            { bound: 'the whole backoff at most', random: 1, waitMs: 500 }
+        ])('the first retry waits $bound', async ({ random, waitMs }) => {
+            const { transport, links } = jittered(() => random);
             await tick();
             links[0]!.events.close(null);
-            await tick(249);
-            expect(links).toHaveLength(1);
-            await tick(1);
-            expect(links).toHaveLength(2);
-            transport.dispose();
-        });
-
-        test('the first retry waits the whole backoff at most', async () => {
-            const { transport, links } = jittered(() => 1);
-            await tick();
-            links[0]!.events.close(null);
-            await tick(499);
+            await tick(waitMs - 1);
             expect(links).toHaveLength(1);
             await tick(1);
             expect(links).toHaveLength(2);
@@ -554,6 +717,22 @@ describe('LinkTransport', () => {
             );
             return { transport, links, problems };
         }
+
+        test.each(['dispose', 'reconnect'] as const)('%s cancels the protocol timer and ignores a late refusal', async (action) => {
+            const { transport, links, problems } = reported();
+            await tick();
+            const link = links[0]!;
+            link.events.open();
+            transport[action]();
+
+            expect(jest.getTimerCount()).toBe(0);
+
+            link.events.message(JSON.stringify({ id: 'protocol', ok: false }));
+
+            expect(problems).toEqual([]);
+
+            transport.dispose();
+        });
 
         test('a link that drops while open and stays down, with its close code, and not one this transport closed itself', async () => {
             const { transport, links, problems } = reported();

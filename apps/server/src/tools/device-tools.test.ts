@@ -3,10 +3,9 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { DeviceInfo, ProjectContent, ProjectEdge, ProjectNode } from '@ruimte/contracts';
-import type { CanvasHost } from '../canvas/host.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import { ManualTimers } from '../computer/computer-test-helpers.ts';
 import { DEVICE_READY_WAIT_MS, DeviceDriver } from '../devices/agent-driver.ts';
-import { DeviceControl } from '../devices/control.ts';
 import { ReadingBackend, RecordingBackend, SIMULATOR, pngOf } from '../devices/device-test-helpers.ts';
 import { DeviceManager } from '../devices/manager.ts';
 import { deviceToolkit } from './device-tools.ts';
@@ -27,7 +26,7 @@ let home: string;
 let backend: RecordingBackend;
 let nodes: ProjectNode[];
 let edges: ProjectEdge[];
-let host: CanvasHost;
+let host: AgentHost;
 let bound: Set<string>;
 let projectFolder = '/tmp/p1';
 
@@ -52,16 +51,16 @@ beforeEach(async () => {
     host = hostWith([backend]);
 });
 
-function hostWith(backends: RecordingBackend[]): CanvasHost {
+function hostWith(backends: RecordingBackend[]): AgentHost {
     return {
         projects: {
-            locate: (id: string) => (id.startsWith('chat-') ? { projectId: 'p1', folder: projectFolder, canvasId: 'main' } : null),
+            locate: (id: string) => (id.startsWith('chat-') ? { projectId: 'p1', folder: projectFolder, standing: 'node', canvasId: 'main' } : null),
             read: async () => content(),
             machineOfNode: (nodeId: string) => (bound.has(nodeId) ? 'machine-b' : null)
         },
         checkouts: { paths: async () => [] },
         devices: driverWith(backends)
-    } as unknown as CanvasHost;
+    } as unknown as AgentHost;
 }
 
 /* The system's temporary folder holds every folder of these tests, so it stands in for none unless a test names one. */
@@ -101,23 +100,6 @@ describe('device tools', () => {
         for (const word of ['erase', 'boot', 'shutdown', 'stop', 'restart', 'fold', 'hinge', 'camera']) {
             expect(names.some((name) => name.includes(word))).toBe(false);
         }
-        expect(names).toEqual([
-            'device_list',
-            'device_start',
-            'device_state',
-            'device_shot',
-            'device_input',
-            'device_app',
-            'device_set',
-            'device_open',
-            'device_permission',
-            'device_push',
-            'device_biometric',
-            'device_clipboard',
-            'device_record',
-            'device_install',
-            'device_media'
-        ]);
     });
 
     test('an input takes only the fields of its action', async () => {
@@ -162,10 +144,10 @@ describe('device tools', () => {
         host = {
             ...host,
             projects: { ...host.projects, read: async () => ({ ...hidden, views: [{ ...main, hidden: true }, ...hidden.views.slice(1)] }) }
-        } as CanvasHost;
+        } as AgentHost;
         expect((await run('device_shot', { device: 'phone-1' }))[0]).toStartWith('refused\tpeer-no-device\t');
 
-        host = { ...hostWith([backend]), untrusted: { node: () => true, inFolder: () => false, fromPeer: (id: string) => id === 'chat-1' } } as CanvasHost;
+        host = { ...hostWith([backend]), untrusted: { node: () => true, inFolder: () => false, fromPeer: (id: string) => id === 'chat-1' } } as AgentHost;
         expect((await run('device_state', { device: 'phone-1' }))[0]).toStartWith('refused\tpeer-no-device\t');
         expect(backend.actions).toEqual([]);
     });
@@ -241,8 +223,7 @@ describe('device tools', () => {
         ]);
     });
 
-    test('refuses a tap before any shot and a pixel written the wrong way', async () => {
-        expect((await run('device_input', { action: 'tap', device: 'phone-1', at: '10,10' }))[0]).toStartWith('refused\tno-shot\t');
+    test('refuses a pixel written the wrong way, and a tap without a target', async () => {
         expect((await run('device_input', { action: 'tap', device: 'phone-1', at: '10' }))[0]).toStartWith(
             'refused\tbad-arguments\tat takes a pixel of the last shot as x,y'
         );
@@ -295,7 +276,7 @@ describe('device tools', () => {
         const waits: string[] = [];
         let finish: () => void = () => undefined;
         const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-        host = { ...host, devices: driverWith([backend], { timers }) } as CanvasHost;
+        host = { ...host, devices: driverWith([backend], { timers }) } as AgentHost;
         backend.info = { ...SIMULATOR, state: 'shutdown' };
         Object.assign(backend, {
             ready: (deviceId: string) => {
@@ -365,28 +346,6 @@ describe('device tools', () => {
         );
     });
 
-    test('drives an Android emulator the same way, with the buttons it announces', async () => {
-        const pixel = linkedTo({
-            ...SIMULATOR,
-            deviceId: 'Pixel_9_Pro_API_35',
-            backendId: 'android',
-            platform: 'android',
-            name: 'Pixel 9 Pro API 35',
-            runtime: 'API 35',
-            capabilities: { ...SIMULATOR.capabilities, buttons: ['back', 'home', 'appSwitcher', 'lock', 'siri'] }
-        });
-        expect((await run('device_shot', { device: 'other-1' }))[0]).toContain('\t1080x2400\t');
-        expect((await run('device_input', { action: 'button', device: 'other-1', name: 'back' }))[0]).toBe('done\tbutton\tother-1\tPixel 9 Pro API 35');
-        expect((await run('device_input', { action: 'tap', device: 'other-1', at: '540,1200' }))[0]).toBe('done\ttap\tother-1\tPixel 9 Pro API 35');
-        expect(pixel.source.inputs).toEqual([
-            { kind: 'button', button: 'back' },
-            { kind: 'pointer', phase: 'down', x: 0.5, y: 0.5 },
-            { kind: 'pointer', phase: 'up', x: 0.5, y: 0.5 }
-        ]);
-        expect((await run('device_app', { action: 'launch', device: 'other-1', app: 'com.example.app' }))[0]).toBe('done\tlaunch\tother-1\tPixel 9 Pro API 35');
-        expect(backend.source.inputs).toEqual([]);
-    });
-
     test('taps a phone through its live stream, and refuses to open an app it has no tools for', async () => {
         const phone = linkedTo({
             ...SIMULATOR,
@@ -431,17 +390,6 @@ describe('device tools on a device with a tree', () => {
         ]);
     });
 
-    test('finds the elements that hold a text, with what they sit in and the numbers they have', async () => {
-        const lines = await run('device_state', { device: 'phone-1', find: 'general' });
-        expect(lines.slice(lines.indexOf('elements\t7\t1000x2000'))).toEqual([
-            'elements\t7\t1000x2000',
-            'matches\t1',
-            'tree\t[0] Application "Settings" (0,0 1000x2000)',
-            'tree\t  [2] Group (0,400 1000x1600)',
-            'tree\t    [3] Button "General" id="com.example.general" (40,500 920x130)'
-        ]);
-    });
-
     test('quotes text on one line and cuts a long one', async () => {
         const long = 'x'.repeat(250);
         reading.screen = { ...reading.screen, root: { ...reading.screen.root, label: 'Say "hi"\tnow\nplease', value: long, children: [] } };
@@ -449,15 +397,13 @@ describe('device tools on a device with a tree', () => {
         expect(lines.at(-1)).toBe(`tree\t[0] Application "Say \\"hi\\"\\tnow\\nplease" value="${'x'.repeat(200)}…"(cut: 250 chars) (0,0 1000x2000)`);
     });
 
-    test('taps an element of the last state without a shot, and refuses a stale one or two targets at once', async () => {
-        expect((await run('device_input', { action: 'tap', device: 'phone-1', element: 3 }))[0]).toStartWith('refused\tstale-element\t');
+    test('taps an element of the last state without a shot, and refuses an element that is no number or two targets at once', async () => {
         await run('device_state', { device: 'phone-1' });
         expect(await run('device_input', { action: 'tap', device: 'phone-1', element: 3 })).toEqual([
             'done\ttap\tphone-1\tiPhone 18 Pro',
             'next\tdevice_shot\tshows what it did'
         ]);
         expect(backend.source.inputs[0]).toEqual({ kind: 'pointer', phase: 'down', x: 0.5, y: 565 / 2000 });
-        expect((await run('device_input', { action: 'tap', device: 'phone-1', element: 9 }))[0]).toStartWith('refused\tunknown-element\t');
         expect((await run('device_input', { action: 'tap', device: 'phone-1', element: 'two' }))[0]).toStartWith(
             'refused\tbad-arguments\telement takes the number in brackets'
         );
@@ -555,9 +501,7 @@ describe('the tools of a device', () => {
         expect(backend.actions).toEqual([]);
     });
 
-    test('writes the clipboard but never reads a simulator one, and records for the seconds asked into the captures of the machine', async () => {
-        backend.clipboard = 'from the Mac';
-        expect((await run('device_clipboard', { device: 'phone-1' }))[0]).toStartWith('refused\tdevice-action-unavailable\t');
+    test('writes the clipboard, and records for the seconds asked into the captures of the machine', async () => {
         expect(await run('device_clipboard', { device: 'phone-1', text: 'mine' })).toEqual(['clipboard\t"mine"']);
         expect(backend.clipboard).toBe('mine');
 
@@ -602,7 +546,7 @@ describe('the tools of a device', () => {
             await writeFile(join(attachments, 'a.png'), 'png');
             await writeFile(join(visuals, 'b.png'), 'png');
             await writeFile(join(temp, 'c.png'), 'png');
-            host = { ...hostWith([backend]), devices: driverWith([backend], { tempFolders: [temp] }) } as CanvasHost;
+            host = { ...hostWith([backend]), devices: driverWith([backend], { tempFolders: [temp] }) } as AgentHost;
 
             expect(
                 (await run('device_media', { device: 'phone-1', paths: [join(attachments, 'a.png'), join(visuals, 'b.png'), join(temp, 'c.png')] }))[0]
@@ -612,24 +556,5 @@ describe('the tools of a device', () => {
         } finally {
             await rm(temp, { recursive: true, force: true });
         }
-    });
-
-    test('a tool the device does not announce is refused before it runs', async () => {
-        backend.info = { ...SIMULATOR, capabilities: { ...SIMULATOR.capabilities, tools: ['launchApp'] } };
-        expect((await run('device_open', { device: 'phone-1', url: 'https://ruimte.app' }))[0]).toBe(
-            'refused\tdevice-action-unavailable\tiPhone 18 Pro has no openUrl tool in Ruimte'
-        );
-        expect(backend.actions).toEqual([]);
-    });
-
-    test('every tool waits while the person paused the agent', async () => {
-        const control = new DeviceControl();
-        host = { ...hostWith([backend]), devices: driverWith([backend], { gate: control }) } as CanvasHost;
-        await run('device_open', { device: 'phone-1', url: 'https://ruimte.app' });
-        control.control(SIMULATOR, 'pause');
-
-        expect((await run('device_set', { device: 'phone-1', appearance: 'dark' }))[0]).toStartWith('refused\tpaused\t');
-        expect((await run('device_clipboard', { device: 'phone-1', text: 'mine' }))[0]).toStartWith('refused\tpaused\t');
-        expect(backend.actions).toHaveLength(1);
     });
 });

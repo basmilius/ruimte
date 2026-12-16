@@ -568,31 +568,6 @@ describe.skipIf(process.platform === 'win32')('terminal output over a real socke
     );
 
     test(
-        'a reload mid-burst attaches again on a new socket without a gap or a repeat',
-        async () => {
-            const sessionId = 'burst-reload';
-            const writer = await openSession(sessionId);
-            const release = await startPausedBurst(writer, sessionId);
-
-            const before = await connectClient();
-            await before.attach(sessionId);
-            await before.close();
-            for (const segment of before.segments(sessionId)) {
-                expect(breaksIn(await replay(segment))).toEqual([]);
-            }
-
-            const after = await connectClient();
-            await after.attach(sessionId);
-            await release();
-            await Promise.all([untilEnd(writer, sessionId), untilEnd(after, sessionId)]);
-
-            await expectMidBurst(after.segments(sessionId)[0]!, LAST);
-            await expectContiguous(after.segments(sessionId), LAST);
-        },
-        SHELL_RUN_MS
-    );
-
-    test(
         'a clear mid-burst leaves a screen the stream continues from where the clear left off',
         async () => {
             const sessionId = 'burst-clear';

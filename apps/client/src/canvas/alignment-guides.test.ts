@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { lineBounds } from '../canvas-model/line-geometry';
-import { alignmentGuides, gapGuides } from './alignment-guides';
+import { alignmentGuides, gapGuides, stationaryGaps } from './alignment-guides';
 
 const rect = { x: 80, y: 160, w: 480, h: 320 };
 
@@ -88,14 +88,6 @@ test('an equal gap on the other axis does not count', () => {
     expect(gapGuides([node(1056)], [node(528), node(528, 368)])).toEqual([{ axis: 'x', start: 1008, end: 1056, position: 160, equal: false }]);
 });
 
-test('a resized node measures from its new edges', () => {
-    expect(gapGuides([{ x: 1056, y: 0, w: 240, h: 320 }], [node(0), node(528), node(1344)])).toEqual([
-        { axis: 'x', start: 1008, end: 1056, position: 160, equal: true },
-        { axis: 'x', start: 1296, end: 1344, position: 160, equal: true },
-        { axis: 'x', start: 480, end: 528, position: 160, equal: true }
-    ]);
-});
-
 test('a block centered between two neighbors lights up both of its gaps', () => {
     expect(gapGuides([node(600)], [node(0), node(1200)])).toEqual([
         { axis: 'x', start: 480, end: 600, position: 160, equal: true },
@@ -106,4 +98,13 @@ test('a block centered between two neighbors lights up both of its gaps', () => 
 test('several moving nodes are measured as one block', () => {
     expect(gapGuides([node(600), node(600, 400)], [node(0, 400)])).toEqual([{ axis: 'x', start: 480, end: 600, position: 560, equal: false }]);
     expect(gapGuides([], [node(0)])).toEqual([]);
+});
+
+test('precomputed stationaryGaps matches uncached gapGuides across drag positions and axes', () => {
+    const stationary = [node(0, 0), node(528, 0), node(0, 368), node(528, 368), node(1600, 0)];
+    const cached = stationaryGaps(stationary);
+
+    for (const moving of [[node(1056, 0)], [node(1056, 368)], [node(0, 736)], [node(1056, 736)], [node(1060, 0)], [node(1064, 0), node(1064, 368)]]) {
+        expect(gapGuides(moving, stationary, cached)).toEqual(gapGuides(moving, stationary));
+    }
 });

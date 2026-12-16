@@ -19,6 +19,7 @@ const READS_THE_DOCUMENT: Record<string, string> = {
     'state/document-model.ts': 'renames a node in the document',
     'state/document-nodes-slice.ts': 'moves a node between views of the document',
     'actions/view-actions.ts': 'an undo holds the exported copy it checks against',
+    'actions/move-items-actions.ts': 'checks a move against the file the machine read back',
     'surface/sidebar-rows.ts': 'the nodes of a sidebar row, which are no view',
     'sidebar/sidebar-groups.ts': 'the nodes of a sidebar row, which are no view',
     'sidebar/SidebarListRows.tsx': 'the nodes of a sidebar row, which are no view'
@@ -82,13 +83,10 @@ describe('nodesOfView', () => {
         expect(nodesOfView(saved).map((node) => node.title)).toEqual(['b', 'Renamed']);
     });
 
-    test('is the document while an editor made for the view has not loaded it yet', () => {
+    test('is the document while an editor made for the view has not loaded it yet, and empty for a view that is no canvas', () => {
         const view = canvas('main', ['a']);
         defaultCanvases.of('main');
         expect(nodesOfView(view)).toBe(view.nodes);
-    });
-
-    test('is empty for a view that is no canvas', () => {
         expect(nodesOfView({ kind: 'chat', id: 'chat', name: 'Chat', node: {} } as ProjectView)).toEqual([]);
     });
 });

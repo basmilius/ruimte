@@ -153,6 +153,7 @@ struct ProjectSettingsPage: View {
                     }
                     LabeledContent("Machine", value: workspace.session.machine.name)
                 }
+                ProjectAccountRows(workspace: workspace)
                 Section {
                     Button(action: showLaunches) {
                         LabeledContent {
@@ -162,6 +163,23 @@ struct ProjectSettingsPage: View {
                         }
                     }
                     .foregroundStyle(MobileStyle.text)
+                }
+                Section {
+                    NavigationLink {
+                        SoundPackPage(project: (workspace.session.machine.id, workspace.projectID))
+                    } label: {
+                        LabeledContent {
+                            Text(
+                                verbatim: SoundPackNames.title(
+                                    NotificationSounds.pack(
+                                        machineID: workspace.session.machine.id, projectID: workspace.projectID)
+                                        ?? NotificationSounds.pack))
+                        } label: {
+                            Label(String(localized: "Sound pack of this project"), lucideIcon: "music")
+                        }
+                    }
+                } footer: {
+                    Text("So you hear which project calls. Kept on this iPhone, not in the project.")
                 }
                 Section {
                     Button(String(localized: "Close project"), lucideIcon: "x", role: .destructive) {

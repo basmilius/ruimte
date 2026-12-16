@@ -30,6 +30,16 @@ final class GitPanelTests: XCTestCase {
                 states.enumerated().map { file("\($0.offset).ts", $0.element) }, ahead: ahead, upstream: upstream))
     }
 
+    func testAnAmendRewritesTheOneRepositoryWithSomethingStagedOrTheOnlyOne() {
+        let staged = checkout("app", ["staged"])
+        let changed = checkout("lib", ["unstaged"])
+        XCTAssertEqual(GitPanel.amendTarget([staged, changed])?.label, "app")
+        XCTAssertNil(GitPanel.amendTarget([staged, checkout("web", ["staged"])]))
+        // Nothing staged anywhere: only a lone repository's last commit, which an amend may reword.
+        XCTAssertEqual(GitPanel.amendTarget([checkout("app", [])])?.label, "app")
+        XCTAssertNil(GitPanel.amendTarget([changed, checkout("web", [])]))
+    }
+
     func testTheUntrackedFolderARepositoryShowsUpAsInTheOneAboveItIsDropped() {
         let before = status([file("inner/", "untracked"), file("a.ts", "unstaged")])
         let after = GitPanel.withoutNestedRepos(before, root: "/work/app", others: ["/work/app", "/work/app/inner"])
@@ -99,5 +109,23 @@ final class GitPanelTests: XCTestCase {
         let merged = GitPanel.mergeLogs([log("one", [500, 400], cursor: "2"), log("two", [450, 300], cursor: nil)])
         XCTAssertEqual(merged.rows.map(\.at), [500, 450, 400])
         XCTAssertTrue(merged.more)
+    }
+
+    func testAHistoryReadsADayAtATime() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        // Noon on a Tuesday; the commits are from this morning, last night and a week before.
+        let now = Date(timeIntervalSince1970: 1_765_281_600)
+        let hour = 3_600.0
+        let at = [
+            now.timeIntervalSince1970 - 2 * hour, now.timeIntervalSince1970 - 20 * hour,
+            now.timeIntervalSince1970 - 170 * hour,
+        ]
+        let rows = GitPanel.mergeLogs([log("one", at, cursor: nil)]).rows
+        let days = GitPanel.historyDays(rows, now: now, calendar: calendar)
+        XCTAssertEqual(days.map(\.rows.count), [1, 1, 1])
+        XCTAssertEqual(days.prefix(2).map(\.title), ["Today", "Yesterday"])
+        XCTAssertEqual(GitPanel.historyTime(at[0], now: now, calendar: calendar), "2h")
+        XCTAssertNotEqual(GitPanel.historyTime(at[1], now: now, calendar: calendar), "20h")
     }
 }

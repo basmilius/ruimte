@@ -51,14 +51,11 @@ describe('what the start screen preloads', () => {
         expect(preloadedWorkspaceModules(bundle, LISTED)).toEqual([]);
     });
 
-    test.each(['wasm.mjs', 'langs/php.mjs', 'themes/nord.mjs'])(
-        'the shared Shiki module %s is still a workspace dependency when externalized',
-        (modulePath) => {
-            const external = `/assets/shiki-4.5.0/${modulePath}`;
-            const bundle = { 'assets/index.js': chunk({ [`${APP}/main.tsx`]: 100 }, [external], true) };
-            expect(preloadedWorkspaceModules(bundle, LISTED)).toEqual([`assets/index.js: ${external}`]);
-        }
-    );
+    test('a shared Shiki module is still a workspace dependency when externalized', () => {
+        const external = '/assets/shiki-4.5.0/langs/php.mjs';
+        const bundle = { 'assets/index.js': chunk({ [`${APP}/main.tsx`]: 100 }, [external], true) };
+        expect(preloadedWorkspaceModules(bundle, LISTED)).toEqual([`assets/index.js: ${external}`]);
+    });
 
     test('the editor key table and view state, and what tree shaking dropped, are allowed', () => {
         const bundle = {

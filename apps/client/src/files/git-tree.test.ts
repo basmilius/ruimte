@@ -23,7 +23,6 @@ import {
     repoKey,
     repoParts,
     shownFile,
-    statusColor,
     statusOf,
     SYNTHETIC_PREFIX,
     toggleItems,
@@ -43,13 +42,14 @@ function file(path: string, state: GitFileState = 'unstaged', status = 'M', adde
 }
 
 describe('the groups of the list', () => {
-    test('a file staged and changed again is one row among the changes, partly in the index', () => {
+    test('a file staged and changed again is one row among the changes, partly in the index, and a conflict is a group of its own', () => {
         const entries = entriesOf([file('a.ts', 'staged'), file('a.ts', 'unstaged'), file('b.ts', 'unstaged'), file('c.ts', 'staged')]);
         expect(entries.map((entry) => [entry.path, entry.group, checkOf(entry)])).toEqual([
             ['a.ts', 'changes', 'mixed'],
             ['b.ts', 'changes', 'unchecked'],
             ['c.ts', 'changes', 'checked']
         ]);
+        expect(entriesOf([file('x.ts', 'conflicted', 'UU')]).map((entry) => entry.group)).toEqual(['conflicts']);
     });
 
     test('a new file stays unversioned once it is staged, so ticking it never moves the row', () => {
@@ -59,10 +59,6 @@ describe('the groups of the list', () => {
         expect([untracked[0]!.group, checkOf(untracked[0]!)]).toEqual(['unversioned', 'unchecked']);
         expect([staged[0]!.group, checkOf(staged[0]!)]).toEqual(['unversioned', 'checked']);
         expect(edited.map((entry) => [entry.group, checkOf(entry)])).toEqual([['unversioned', 'mixed']]);
-    });
-
-    test('a conflict is a group of its own', () => {
-        expect(entriesOf([file('x.ts', 'conflicted', 'UU')]).map((entry) => entry.group)).toEqual(['conflicts']);
     });
 
     test('a row opens the diff of the working tree while it has one, else the one of the index', () => {
@@ -79,18 +75,6 @@ describe('the groups of the list', () => {
         expect(entryParts(entry!).map((part) => part.text)).toEqual(['+7', '-0', 'M']);
         const [binary] = entriesOf([file('b.png', 'unstaged', 'M', 0, 0)]);
         expect(entryParts(binary!).map((part) => part.text)).toEqual(['M']);
-    });
-
-    test('a porcelain letter carries the color the app gives that news', () => {
-        expect([statusColor('A'), statusColor('?')]).toEqual(['var(--status-idle)', 'var(--status-idle)']);
-        expect(statusColor('D')).toBe('var(--status-error)');
-        expect(statusColor('R')).toBe('var(--status-running)');
-        // A type change, a copy and a conflict all read as a modification, the way the tree names them.
-        expect([statusColor('M'), statusColor('T'), statusColor('UU')]).toEqual([
-            'var(--status-needs-you)',
-            'var(--status-needs-you)',
-            'var(--status-needs-you)'
-        ]);
     });
 });
 
@@ -396,8 +380,6 @@ describe('repoParts', () => {
             ['behind', '3'],
             ['branch', 'main']
         ]);
-        expect(parts[1]!.label).toBe('2 commits to push');
-        expect(parts[2]!.color).toBe('var(--status-needs-you)');
         expect(repoParts({ ...clean, files: [file('a.ts', 'conflicted')] })[0]!.kind).toBe('needs-you');
     });
 

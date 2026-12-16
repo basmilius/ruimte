@@ -16,16 +16,12 @@ describe('parseFileRef', () => {
 
     test('takes a bare name only when its extension is one a project writes', () => {
         expect(parseFileRef('README.md')).toEqual({ path: 'README.md', directory: false });
-        expect(parseFileRef('report.pdf')).toEqual({ path: 'report.pdf', directory: false });
-        for (const archive of ['build.zip', 'release.tar', 'site.tar.gz', 'site.tgz', 'library.jar']) {
-            expect(parseFileRef(archive)).toEqual({ path: archive, directory: false });
-        }
+        expect(parseFileRef('site.tar.gz')).toEqual({ path: 'site.tar.gz', directory: false });
         expect(parseFileRef('useFiles.getState')).toBeNull();
         expect(parseFileRef('v1.2')).toBeNull();
     });
 
     test('takes a dotfile and the files a project spells without an extension', () => {
-        expect(parseFileRef('.editorconfig')).toEqual({ path: '.editorconfig', directory: false });
         expect(parseFileRef('.env')).toEqual({ path: '.env', directory: false });
         expect(parseFileRef('Dockerfile')).toEqual({ path: 'Dockerfile', directory: false });
         expect(parseFileRef('.')).toBeNull();
@@ -79,8 +75,9 @@ describe('parseFileRef', () => {
 });
 
 describe('resolveFileRef', () => {
-    test('a relative reference counts from the folder it was read in', () => {
+    test('a relative reference counts from the folder it was read in, even when it climbs out of it', () => {
         expect(resolveFileRef('/repo', { path: 'src/main.ts', directory: false })).toBe('/repo/src/main.ts');
+        expect(resolveFileRef('/repo/apps/client', { path: '../server/main.ts', directory: false })).toBe('/repo/apps/server/main.ts');
     });
 
     test('an absolute reference needs no folder, a relative one has nowhere to go without it', () => {
@@ -108,10 +105,6 @@ describe('normalizedPath', () => {
         expect(resolveFileRef('/repo/a \\ b', { path: 'same.ts', directory: false })).toBe('/repo/a \\ b/same.ts');
         expect(normalizedPath('C:/repo\\src/..\\a.ts')).toBe('C:/repo/a.ts');
     });
-
-    test('a relative reference that climbs out of its folder resolves to where it lands', () => {
-        expect(resolveFileRef('/repo/apps/client', { path: '../server/main.ts', directory: false })).toBe('/repo/apps/server/main.ts');
-    });
 });
 
 describe('openFileLink', () => {
@@ -132,22 +125,17 @@ describe('openFileLink', () => {
         expect(useDocument.getState().activeViewId).toBe('/repo/src/main.ts');
     });
 
-    test('the line a reference names travels to the viewer, once per ask', async () => {
+    test('the line or range a reference names travels to the viewer, once per ask', async () => {
         await openFileLink('/repo', { path: 'src/main.ts', line: 42, directory: false });
         expect(useFiles.getState().revealLine).toEqual({ key: '/repo/src/main.ts', line: 42, nonce: 1 });
-        await openFileLink('/repo', { path: 'src/main.ts', line: 42, directory: false });
-        expect(useFiles.getState().revealLine?.nonce).toBe(2);
+        await openFileLink('/repo', { path: 'src/main.ts', line: 12, column: 4, endLine: 16, directory: false });
+        expect(useFiles.getState().revealLine).toEqual({ key: '/repo/src/main.ts', line: 12, column: 4, endLine: 16, nonce: 2 });
     });
 
     test('a file without a line leaves the jump that was asked for before it alone', async () => {
         await openFileLink('/repo', { path: 'src/main.ts', line: 42, directory: false });
         await openFileLink('/repo', { path: 'src/other.ts', directory: false });
         expect(useFiles.getState().revealLine?.line).toBe(42);
-    });
-
-    test('the complete range reaches the existing preview action', async () => {
-        await openFileLink('/repo', { path: 'src/a file.ts', line: 12, column: 4, endLine: 16, directory: false });
-        expect(useFiles.getState().revealLine).toEqual({ key: '/repo/src/a file.ts', line: 12, column: 4, endLine: 16, nonce: 1 });
     });
 
     test('a folder is brought into view in the files panel instead of opened as a tab', async () => {

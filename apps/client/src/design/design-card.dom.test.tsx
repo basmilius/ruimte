@@ -184,20 +184,14 @@ describe("a design agent's card in its parent's thread", () => {
         await until(() => card()!.querySelector('[role="img"][aria-label="Preview of Sign in"]') !== null);
     });
 
-    test('says how many pages it made once done', async () => {
-        listing = [page('Sign in.html', 100), page('Sign up.html', 200)];
-        await open([taskRow('designer', 'done')]);
-        await until(() => card()?.textContent?.includes('Done · 2 pages') === true);
-
-        expect(card()!.querySelector('[aria-label="In progress"]')).toBeNull();
-    });
-
-    test('shows the page its result names first once done, and the page a person picks over it, which Open design opens', async () => {
+    test('once done says how many pages it made, shows the page its result names first and the page a person picks over it, which Open design opens', async () => {
         listing = [page('Pricing.html', 100), page('Checkout.html', 200)];
         const result = 'Made two pages:\n- `.ruimte/private/designs/sign-in/Pricing.html`, the board\n- `.ruimte/private/designs/sign-in/Checkout.html`';
         await open([{ ...taskRow('designer', 'done'), result }]);
         await until(() => button('Pages of the design: Pricing') !== null);
 
+        expect(card()!.textContent).toContain('Done · 2 pages');
+        expect(card()!.querySelector('[aria-label="In progress"]')).toBeNull();
         expect(card()!.querySelector('[role="img"][aria-label="Preview of Pricing"]')).not.toBeNull();
 
         await clickOn(button('Pages of the design: Pricing'));

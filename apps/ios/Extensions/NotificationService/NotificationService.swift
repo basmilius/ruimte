@@ -39,12 +39,14 @@ final class NotificationService: UNNotificationServiceExtension {
             if alert.kind == .approval || alert.timeSensitive == true { content.interruptionLevel = .timeSensitive }
             content.title = alert.title
             content.body = Self.body(alert, now: Date())
+            content.sound = NotificationSounds.sound(alert, machineID: machineID)
             content.threadIdentifier = envelope["machineId"]?.stringValue ?? "ruimte"
             if alert.kind == .approval, alert.choices?.contains(where: { $0.kind == .allow }) == true,
                 alert.choices?.contains(where: { $0.kind == .deny }) == true
             {
                 let remembers = alert.choices?.contains(where: { $0.kind == .remember }) == true
-                content.categoryIdentifier = remembers ? NotificationCategory.approvalRemember : NotificationCategory.approval
+                content.categoryIdentifier =
+                    remembers ? NotificationCategory.approvalRemember : NotificationCategory.approval
             }
             finish(content)
         } catch {

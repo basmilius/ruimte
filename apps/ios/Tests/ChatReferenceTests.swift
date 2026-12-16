@@ -89,6 +89,42 @@ import XCTest
         XCTAssertEqual(ChatReferenceChip.look("drawing-sketch", chat: false, lookup: lookup).icon, "brain")
     }
 
+    func testAReferenceToAViewWithAnImageCarriesItWithItsMachineProjectAndSymbol() throws {
+        let digest = String(repeating: "a", count: 64)
+        let image = #"{"light": {"digest": "\#(digest)", "ext": "png"}}"#
+        let json = """
+            [
+                {"kind": "canvas", "id": "canvas", "name": "Canvas", "nodes": [
+                    {"id": "chat-lead", "kind": "chat", "title": "Lead"},
+                    {"id": "node-sketch", "kind": "drawing", "title": "Sketch", "viewId": "drawing-sketch"},
+                    {"id": "node-term", "kind": "terminal", "title": "Shell"}
+                ]},
+                {"kind": "drawing", "id": "drawing-sketch", "name": "Sketch", "icon": {"kind": "lucide", "value": "brain"},
+                 "iconImage": \(image)},
+                {"kind": "chat", "id": "chat-plan", "name": "Plan", "icon": {"kind": "lucide", "value": "rocket"},
+                 "iconImage": \(image)}
+            ]
+            """
+        let views = ProjectWire.stored(try JSONDecoder().decode([JSONValue].self, from: Data(json.utf8)))
+        let place = ViewArtworkPlace(machineID: "mac", projectID: "app")
+        let offered = ChatReferables.project(views: views, chatID: "chat-lead", place: place)
+        let expected = ViewImage(light: .init(digest: digest, ext: "png"))
+        let byID = Dictionary(uniqueKeysWithValues: offered.map { ($0.id, $0) })
+        XCTAssertEqual(
+            byID["chat-plan"]?.artwork,
+            ViewArtworkReference(machineID: "mac", projectID: "app", viewID: "chat-plan", image: expected))
+        // A node standing for a drawing wears the drawing's image, as it wears its symbol.
+        XCTAssertEqual(byID["drawing-sketch"]?.artwork?.viewID, "drawing-sketch")
+        XCTAssertNil(byID["node-term"]?.artwork)
+        XCTAssertNil(byID["canvas"]?.artwork)
+        // The symbol stays the mark under it, for while the image loads or when it cannot.
+        XCTAssertEqual(byID["chat-plan"]?.mark, "rocket")
+        let look = ChatReferenceChip.look("chat-plan", chat: false, lookup: ChatReferenceLookup(items: offered, known: true))
+        XCTAssertEqual(look.icon, "rocket")
+        XCTAssertEqual(look.artwork, byID["chat-plan"]?.artwork)
+        XCTAssertTrue(ChatReferables.project(views: views, chatID: "chat-lead").allSatisfy { $0.artwork == nil })
+    }
+
     func testAMessageOfAnExternalMCPClientWearsAPlugAndIsNotGone() {
         let lookup = ChatReferenceLookup(items: [], known: true)
         let look = ChatReferenceChip.look("external-cred-1", chat: false, lookup: lookup, lastName: "MCP · claude.ai")

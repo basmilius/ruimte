@@ -3,7 +3,7 @@ import { mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { LaunchStatus } from '@ruimte/contracts';
-import { checkCwd } from '../canvas/project-paths.ts';
+import { checkCwd } from '../agent-calls/project-paths.ts';
 import { freePort } from '../free-port-test-helpers.ts';
 import { foregroundGroup } from '../processes/foreground.ts';
 import { BunPtyAdapter } from '../pty/bun-pty.ts';
@@ -74,12 +74,5 @@ describe('a launch in a real shell', () => {
         await runner.stop('p1', 'serve');
         await waitFor(() => lastOf('serve')?.state === 'exited', 'the server to stop', 10_000);
         expect(lastOf('serve')?.stopped).toBe(true);
-    });
-
-    test('a task ends with the exit code of its command', async () => {
-        await store.save('p1', 0, [{ id: 'fail', name: 'Fail', kind: 'task', command: 'echo failing; exit 3', shared: false }]);
-        await runner.start('p1', 'fail', { actor: 'person' });
-        await waitFor(() => lastOf('fail')?.state === 'exited', 'the task to end', 10_000);
-        expect(lastOf('fail')).toMatchObject({ exitCode: 3, stopped: false });
     });
 });

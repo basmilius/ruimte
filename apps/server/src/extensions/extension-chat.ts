@@ -1,12 +1,12 @@
 import type { ActionRegistry } from '@ruimte/actions';
 import { extensionActionCall, type ServerActionContext } from '../actions/context.ts';
-import type { CanvasHost } from '../canvas/host.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import type { ExtensionHostOptions } from './extension-host.ts';
 import { outputOf } from './machine-actions.ts';
 import { ExtensionRefusal } from './refusal.ts';
 
 interface ExtensionChatDeps {
-    host: CanvasHost;
+    host: AgentHost;
     actions: Pick<ActionRegistry<ServerActionContext>, 'execute'>;
     folderOf(projectId: string): string | null;
     projectOfFolder(folder: string): string | null;
@@ -15,8 +15,8 @@ interface ExtensionChatDeps {
 }
 
 /*
- * Started as Voice starts one, by the extension actor: under the person's own CLI, an AI Chat and no wider than supervised, and with no canvas a view
- * of its own. `check` goes along into the action, which calls it after each of its own awaits, so a turn off while it
+ * Started as Voice starts one, by the extension actor: under the person's own CLI, an AI Chat, in the mode the extension
+ * names, and with no canvas a view of its own. `check` goes along into the action, which calls it after each of its own awaits, so a turn off while it
  * waits makes nothing. With a `folder` it starts in the project the machine knows there, as a view of that project,
  * since an extension is trusted code that a person chose to run.
  */
@@ -37,7 +37,7 @@ export function extensionChatStarter({
         const projectId = elsewhere ?? start.projectId;
         // A canvas and a node beside it belong to the project the request came from, and a chat the extension draws stands on none.
         const { viewId, beside } = elsewhere === null && start.hidden !== true ? start : { viewId: undefined, beside: undefined };
-        const { provider, title, prompt } = start;
+        const { provider, title, prompt, mode } = start;
         const folder = folderOf(projectId);
 
         if (folder === null) {
@@ -52,7 +52,7 @@ export function extensionChatStarter({
 
         check();
 
-        const call = extensionActionCall(host, { projectId, folder, canvasId: viewId ?? null }, id);
+        const call = extensionActionCall(host, { projectId, folder, standing: 'outside', canvasId: viewId ?? null }, id);
 
         call.context.stillAllowed = check;
 
@@ -63,6 +63,7 @@ export function extensionChatStarter({
                 terminal: false,
                 ...(prompt === undefined ? {} : { prompt }),
                 ...(title === undefined ? {} : { title }),
+                ...(mode === undefined ? {} : { mode }),
                 ...(viewId === undefined ? {} : { viewId }),
                 ...(beside === undefined ? {} : { beside })
             },

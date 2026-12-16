@@ -10,7 +10,7 @@ struct GeneratedImageSaveDialog: View {
     var body: some View {
         NavigationStack {
             MobileForm {
-                Section("Folder") {
+                MobileSection("Folder") {
                     ForEach(ImageSaveFolderTree.rows(of: model, expanded: expanded)) { row in
                         folderRow(row)
                     }
@@ -24,7 +24,7 @@ struct GeneratedImageSaveDialog: View {
                         .onSubmit(save)
                         .disabled(model.pending)
                 } header: {
-                    Text("Name")
+                    MobileSectionTitle("Name")
                 } footer: {
                     Text(ImageSaveFolderTree.hint(model))
                         .lineLimit(2)

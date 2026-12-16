@@ -45,3 +45,8 @@ test('a cut result tells the parent in the tools of the MCP server where the res
         '\n\n[The result was cut at 8 KiB. context_read chat-a shows the rest once a line runs from that node into you; link_new to chat-a draws it.]'
     );
 });
+
+test('a wake ends with how to give a settled node more work in the same chat', () => {
+    const prompt = wakePrompt([task('a')], 0, TASK_WORDS.restOf, TASK_WORDS.followUp);
+    expect(prompt).toEndWith('\n\ntask_new on one of these nodes gives it more work in the same chat, with what it already knows.');
+});

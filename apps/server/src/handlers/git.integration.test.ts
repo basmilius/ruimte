@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
-import type { ServerFrame } from '@ruimte/contracts';
+import { hydrateGitDiff, type GitDiffResult, type ServerFrame } from '@ruimte/contracts';
 import { MachineHome } from '../disk/machine-home.ts';
 import { Dispatcher } from '../dispatcher.ts';
 import { GitStatusWatcher } from '../git/status-watcher.ts';
@@ -36,6 +36,24 @@ test('a client that closed while its git.watch was set up leaves no watcher behi
     statuses.detachAll('phone');
     await handled;
 
+    expect(fake.openOn(repo)).toHaveLength(0);
+});
+
+test('git.unwatch cancels a watch still checking its folder on an open connection', async () => {
+    const repo = join(root, 'repo');
+    await initRepo(repo, { 'a.txt': 'a\n' });
+    const fake = new FakeWatch();
+    const statuses = new GitStatusWatcher('darwin', fake);
+    const dispatcher = new Dispatcher();
+    gitArea(gitDepsWith({ statuses })).handlers?.(dispatcher);
+    const replies: ServerFrame[] = [];
+    const client = { id: 'phone', send: (frame: ServerFrame) => replies.push(frame) };
+    const watch = dispatcher.handle(client, JSON.stringify({ id: 'start', type: 'git.watch', payload: { cwd: repo } }));
+
+    await dispatcher.handle(client, JSON.stringify({ id: 'stop', type: 'git.unwatch', payload: { cwd: repo } }));
+    await watch;
+
+    expect(replies.filter((reply) => 'ok' in reply && reply.ok)).toHaveLength(2);
     expect(fake.openOn(repo)).toHaveLength(0);
 });
 
@@ -75,4 +93,29 @@ test("git.identity answers for a repository and never for the machine's own stat
 
     expect(await ask([repo])).toMatchObject({ ok: true, result: { identities: [{ path: repo, branch: 'main' }] } });
     expect(await ask([repo, join(home, 'auth')])).toMatchObject({ ok: false, error: { code: 'machine-state' } });
+});
+
+test('git.diff forwards omitNewText and omits newText only when asked', async () => {
+    const repo = join(root, 'repo');
+    await initRepo(repo, { 'a.txt': 'one\ntwo\nthree\n' });
+    await writeFile(join(repo, 'a.txt'), 'one\nTWO\nthree\n');
+    const dispatcher = new Dispatcher();
+    gitArea(gitDepsWith({})).handlers?.(dispatcher);
+    const ask = async (payload: Record<string, unknown>): Promise<ServerFrame> => {
+        const frames: ServerFrame[] = [];
+        await dispatcher.handle({ id: 'diff', send: (frame) => frames.push(frame) }, JSON.stringify({ id: 'diff', type: 'git.diff', payload }));
+        return frames[0]!;
+    };
+
+    const full = await ask({ cwd: repo, path: 'a.txt', scope: 'worktree' });
+    const compact = await ask({ cwd: repo, path: 'a.txt', scope: 'worktree', omitNewText: true });
+
+    expect(full).toMatchObject({ ok: true, result: { oldText: 'one\ntwo\nthree\n', newText: 'one\nTWO\nthree\n' } });
+    expect('newTextOmitted' in ((full as { ok: true; result: GitDiffResult }).result ?? {})).toBe(false);
+
+    const compactResult = (compact as { ok: true; result: GitDiffResult }).result;
+    expect(compactResult.oldText).toBe('one\ntwo\nthree\n');
+    expect(compactResult.newText).toBeUndefined();
+    expect(compactResult.newTextOmitted).toBe(true);
+    expect(hydrateGitDiff(compactResult)?.newText).toBe('one\nTWO\nthree\n');
 });

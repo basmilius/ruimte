@@ -1,9 +1,9 @@
-import { Button, EmptyState, Icon, messageOf, Pill, SectionLabel, Switch } from '@adecore/ui';
+import { Button, ContextMenu, EmptyState, Icon, messageOf, Pill, SectionLabel, Switch } from '@adecore/ui';
 import { ConfirmDialog, MasterDetail, MasterItem, SettingsRow } from '@adecore/ui/settings';
 import { extensionPermissionName, isExtensionPermission } from '@ruimte/contracts';
 import type { InstalledClientExtension } from '@ruimte/desktop-bridge';
 import i18next from 'i18next';
-import { FileUp, HardDrive, Store, type LucideIcon } from 'lucide-react';
+import { FileUp, HardDrive, Store, Trash, type LucideIcon } from 'lucide-react';
 import { createElement, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { desktop } from '@/desktop/bridge';
@@ -48,6 +48,23 @@ function showMachineInstall({ onMachine, machineFailure }: PackInstall, name: st
     } else if (!onMachine) {
         useToasts.getState().show({ kind: 'success', title: i18next.t('settings:extensions.notOnMachine', { name }) });
     }
+}
+
+function showMachineKept({ machineFailure }: MachineChange, name: string): void {
+    if (machineFailure !== null) {
+        useToasts.getState().show({ kind: 'error', title: i18next.t('settings:extensions.machineKept', { name }), description: machineFailure });
+    }
+}
+
+function setInstalledEnabled(id: string, name: string, enabled: boolean): void {
+    void setExtensionEnabled(id, enabled).then((change) => showMachineKept(change, name));
+}
+
+function removeInstalled(id: string, name: string, onRemoved: () => void): void {
+    void removeExtension(id).then((change) => {
+        showMachineKept(change, name);
+        onRemoved();
+    });
 }
 
 /* Above the cards, since a card only holds rows and text in it would run into its edges. */
@@ -440,12 +457,6 @@ function InstalledDetail({ id, onRemoved }: { id: string; onRemoved: () => void 
     const failure = useInstalledExtensions((state) => state.failures[id]);
     const test = useInstalledExtensions((state) => isTestExtension(state, id));
     const settings = useContributions((state) => state.extensionSettings.find((each) => each.id === id));
-    const name = entry?.manifest.name ?? id;
-    const machineSaid = ({ machineFailure }: MachineChange): void => {
-        if (machineFailure !== null) {
-            useToasts.getState().show({ kind: 'error', title: t('extensions.machineKept', { name }), description: machineFailure });
-        }
-    };
 
     if (entry === undefined) {
         return null;
@@ -482,7 +493,7 @@ function InstalledDetail({ id, onRemoved }: { id: string; onRemoved: () => void 
                             // A link of `extension dev` is on while its run lasts; a test extension stays linked, so a person turns it on and off.
                             disabled={entry.dev && !test}
                             label={t('extensions.enabled')}
-                            onCheckedChange={(next) => void setExtensionEnabled(id, next).then(machineSaid)}
+                            onCheckedChange={(next) => setInstalledEnabled(id, manifest.name, next)}
                         />
                     }
                 />
@@ -490,18 +501,7 @@ function InstalledDetail({ id, onRemoved }: { id: string; onRemoved: () => void 
                     <SettingsRow
                         label={t('extensions.remove')}
                         description={t('extensions.removeDescription')}
-                        control={
-                            <Button
-                                onClick={() => {
-                                    void removeExtension(id).then((change) => {
-                                        machineSaid(change);
-                                        onRemoved();
-                                    });
-                                }}
-                            >
-                                {t('extensions.remove')}
-                            </Button>
-                        }
+                        control={<Button onClick={() => removeInstalled(id, manifest.name, onRemoved)}>{t('extensions.remove')}</Button>}
                     />
                 )}
             </SettingsSection>
@@ -523,6 +523,8 @@ function InstalledGroup({
     selected: string;
     onSelect: (id: string) => void;
 }) {
+    const { t } = useTranslation('settings');
+
     if (entries.length === 0) {
         return null;
     }
@@ -530,12 +532,39 @@ function InstalledGroup({
     return (
         <>
             <SectionLabel className="px-3 pt-3 pb-1">{title}</SectionLabel>
-            {entries.map((entry) => (
-                <MasterItem key={entry.manifest.id} selected={selected === entry.manifest.id} onSelect={() => onSelect(entry.manifest.id)}>
-                    <ExtensionTile icon={extensionIconUrl(entry)} color={entry.manifest.color} size={LIST_ROW_TILE} />
-                    {entry.manifest.name}
-                </MasterItem>
-            ))}
+            {entries.map((entry) => {
+                const { id, name } = entry.manifest;
+
+                const row = (
+                    <MasterItem key={id} selected={selected === id} onSelect={() => onSelect(id)}>
+                        <ExtensionTile icon={extensionIconUrl(entry)} color={entry.manifest.color} size={LIST_ROW_TILE} />
+                        {name}
+                    </MasterItem>
+                );
+
+                // A linked extension can be neither turned off nor removed here, so it has nothing to offer.
+                if (entry.dev) {
+                    return row;
+                }
+
+                return (
+                    <ContextMenu.Root key={id}>
+                        <ContextMenu.Trigger className="contents">{row}</ContextMenu.Trigger>
+                        <ContextMenu.Popup>
+                            <ContextMenu.CheckboxItem checked={entry.enabled} onCheckedChange={(next) => setInstalledEnabled(id, name, next)}>
+                                {t('extensions.enabled')}
+                            </ContextMenu.CheckboxItem>
+                            <ContextMenu.Separator />
+                            <ContextMenu.Item
+                                className="text-status-error"
+                                onClick={() => removeInstalled(id, name, () => selected === id && onSelect(BROWSE))}
+                            >
+                                <Icon icon={Trash} size={14} /> {t('extensions.remove')}
+                            </ContextMenu.Item>
+                        </ContextMenu.Popup>
+                    </ContextMenu.Root>
+                );
+            })}
         </>
     );
 }

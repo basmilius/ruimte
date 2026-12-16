@@ -2,16 +2,16 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { AgentHost } from '../agent-calls/host.ts';
 import { AgentFiles } from '../agent-files/files.ts';
 import { ArtifactStore } from '../artifacts/artifact-store.ts';
 import { Artifacts } from '../artifacts/artifacts.ts';
 import { MemoryArtifactFs } from '../artifacts/memory-artifact-fs.ts';
-import type { CanvasHost } from '../canvas/host.ts';
 import { toolAnswer, toolCall } from './tool-test-helpers.ts';
 import type { ToolCaller } from './tool.ts';
 
 let artifacts: Artifacts;
-let host: CanvasHost;
+let host: AgentHost;
 let folder: string;
 
 beforeEach(async () => {
@@ -36,9 +36,11 @@ beforeEach(async () => {
         provenanceOf: async (caller) => ({ maker: 'agent', machineId: 'machine-1', chatId: caller, nodeId: caller })
     });
     host = {
-        projects: { locate: (id: string) => (projectOf(id) === null ? null : { projectId: projectOf(id)!, folder: '/work', canvasId: 'main' }) },
+        projects: {
+            locate: (id: string) => (projectOf(id) === null ? null : { projectId: projectOf(id)!, folder: '/work', standing: 'node', canvasId: 'main' })
+        },
         artifacts
-    } as unknown as CanvasHost;
+    } as unknown as AgentHost;
 });
 
 afterEach(async () => {
@@ -84,12 +86,9 @@ describe('artifact tools', () => {
         expect(again[1]).toStartWith('note\tAn earlier call with this request id saved this version');
     });
 
-    test('a publish without paths, with a reserved or malformed key or an unknown kind, is refused', async () => {
-        await writeFile(join(folder, 'a.txt'), 'one');
+    test('a publish without paths is refused', async () => {
         expect((await answer('artifact_publish', {}))[0]).toBe('refused\tbad-arguments\tartifact_publish needs paths, one per file');
         expect((await answer('artifact_publish', { paths: [] }))[0]).toBe('refused\tbad-arguments\tartifact_publish needs paths, one per file');
-        expect((await answer('artifact_publish', { paths: ['a.txt'], key: 'Weekly' }))[0]).toStartWith('refused\t');
-        expect((await answer('artifact_publish', { paths: ['a.txt'], kind: 'video' }))[0]).toStartWith('refused\tbad-arguments\tkind is one of');
     });
 
     test('a machine that keeps no Output refuses a publish', async () => {

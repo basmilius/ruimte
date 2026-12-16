@@ -14,12 +14,12 @@ export function secretsArea({ secrets }: SecretsDeps): Area {
         handlers: (dispatcher) => {
             dispatcher.register('secret.requests', () => ({ requests: secrets.list() }));
 
-            dispatcher.register('secret.save', async ({ requestId, value, values }) => {
+            dispatcher.register('secret.save', async ({ requestId, value, values, lifetime }) => {
                 if ((value === undefined) === (values === undefined)) {
                     throw new CodedError('secret-values', 'A save carries value or values, not both');
                 }
 
-                return { accepted: await secrets.save(requestId, value === undefined ? { values: values ?? {} } : { value }) };
+                return { accepted: await secrets.save(requestId, value === undefined ? { values: values ?? {} } : { value }, lifetime) };
             });
 
             dispatcher.register('secret.decline', (payload) => ({ accepted: secrets.decline(payload.requestId) }));

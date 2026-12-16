@@ -26,7 +26,8 @@ import {
     type ExtensionStatus,
     type ExtensionComposerCommand,
     type ExtensionComposerReference,
-    type ExtensionTerminalProfile
+    type ExtensionTerminalProfile,
+    type RuntimeMode
 } from '@ruimte/contracts';
 import { z } from 'zod';
 import { bestEffort } from '../best-effort.ts';
@@ -295,6 +296,7 @@ interface ExtensionChatStart {
     provider?: string | undefined;
     title?: string | undefined;
     prompt?: string | undefined;
+    mode?: RuntimeMode | undefined;
 }
 
 export interface ExtensionHostOptions {

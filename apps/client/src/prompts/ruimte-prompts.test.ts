@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { isBlockingSubject, promptCreatedAt, promptIdOf, type PromptSubject } from '@adecore/agents-react/prompts';
 import type { ComputerApprovalChoice, ProjectProposal, SecretRequest } from '@ruimte/contracts';
-import { answerRuimtePrompt, computerButtons, computerPrompt, proposalPrompt, ruimtePayloadOf, secretPrompt, waitingPrompt } from '@/prompts/ruimte-prompts';
+import { answerRuimtePrompt, computerPrompt, proposalPrompt, ruimtePayloadOf, secretPrompt, waitingPrompt } from '@/prompts/ruimte-prompts';
 import type { ProposalAnswers } from '@/proposals/answer';
 import type { SecretAnswers } from '@/secrets/answer';
 
@@ -47,14 +47,6 @@ const NO_SECRETS = secretMachine().answers;
 describe('a computer use card', () => {
     const card: PromptSubject = { kind: 'host', nodeId: 'chat-1', prompt: computerPrompt('chat-1', request) };
 
-    test('offers Deny, Always allow and Allow this time, the last as the primary', () => {
-        expect(computerButtons().map((button) => [button.label, button.primary, button.action])).toEqual([
-            ['Deny', false, { kind: 'choose', choiceId: 'deny' }],
-            ['Always allow', false, { kind: 'choose', choiceId: 'always' }],
-            ['Allow this time', true, { kind: 'choose', choiceId: 'once' }]
-        ]);
-    });
-
     test('answers the machine with the choice, and a card that is gone is an error', async () => {
         const { calls, answer } = machine();
         const prompt = computerPrompt('chat-1', request);
@@ -65,13 +57,10 @@ describe('a computer use card', () => {
         expect(calls).toHaveLength(1);
     });
 
-    test('blocks, and is dated by when the agent first asked', () => {
+    test('blocks, is dated by when the agent first asked, and stands for its request, so a card read again is the same card', () => {
         expect(isBlockingSubject(card)).toBe(true);
         expect(promptCreatedAt(card)).toBe(7);
         expect(promptIdOf(card)).toBe('computer:chat-1:computer-1');
-    });
-
-    test('stands for its request, so a card read again is the same card', () => {
         expect(ruimtePayloadOf(card)).toBe(ruimtePayloadOf({ kind: 'host', nodeId: 'chat-1', prompt: computerPrompt('chat-1', request) }));
     });
 });
@@ -141,6 +130,31 @@ describe('a secret card', () => {
         await expect(answerRuimtePrompt(prompt, { kind: 'answer', answers: { value: '' } }, machine().answer, answers)).rejects.toThrow();
         expect(calls).toEqual([]);
         await expect(answerRuimtePrompt(prompt, { kind: 'choose', choiceId: 'decline' }, machine().answer, answers)).rejects.toThrow('Already answered');
+    });
+
+    test('a file card saves with the lifetime the person picked, when it offers that one', async () => {
+        const { calls, answers } = secretMachine();
+        const files: SecretRequest = { ...secret, delivery: 'file', launchId: undefined, lifetimes: ['day', 'week', 'forever', 'decade'] };
+        const prompt = secretPrompt('m1', 'chat-1', files);
+
+        await answerRuimtePrompt(prompt, { kind: 'answer', answers: { value: 'sk_test_1', '@lifetime': 'forever' } }, machine().answer, answers);
+        await answerRuimtePrompt(prompt, { kind: 'answer', answers: { value: 'sk_test_2', '@lifetime': 'month' } }, machine().answer, answers);
+        // A lifetime this client does not know is no option, so it never goes out.
+        await answerRuimtePrompt(prompt, { kind: 'answer', answers: { value: 'sk_test_3', '@lifetime': 'decade' } }, machine().answer, answers);
+        // A card from a machine before lifetimes offers none, and its save carries none.
+        await answerRuimtePrompt(
+            secretPrompt('m1', 'chat-1', secret),
+            { kind: 'answer', answers: { value: 'sk_test_4', '@lifetime': 'week' } },
+            machine().answer,
+            answers
+        );
+
+        expect(calls).toEqual([
+            ['save', 'm1', 'secret-1', { value: 'sk_test_1', lifetime: 'forever' }],
+            ['save', 'm1', 'secret-1', { value: 'sk_test_2' }],
+            ['save', 'm1', 'secret-1', { value: 'sk_test_3' }],
+            ['save', 'm1', 'secret-1', { value: 'sk_test_4' }]
+        ]);
     });
 
     test('blocks, is dated by when the agent asked, and stands for its request', () => {

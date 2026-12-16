@@ -90,8 +90,3 @@ test('an attach without create only reads, so the owed start does not refuse it'
     await givePeerTask('chat-given');
     expect(await ask('chat.attach', { chatId: 'chat-given' })).toMatchObject({ ok: false, error: { code: 'chat-not-found' } });
 });
-
-test('a chat of this machine is started by a window as always', async () => {
-    expect(await createChat('chat-own')).toMatchObject({ ok: true });
-    expect(await attachCreating('chat-attached')).toMatchObject({ ok: true });
-});

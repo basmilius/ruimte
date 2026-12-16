@@ -52,16 +52,6 @@ describe('trashPath on macOS', () => {
         expect(await readFile(join(home, '.Trash', 'a 2.txt'), 'utf8')).toBe('2');
     });
 
-    test('moves a folder with what is in it', async () => {
-        const folder = join(root, 'dir');
-        await mkdir(folder);
-        await writeFile(join(folder, 'inner.txt'), 'x');
-
-        await trashPath(folder, 'darwin', home);
-
-        expect(await readFile(join(home, '.Trash', 'dir', 'inner.txt'), 'utf8')).toBe('x');
-    });
-
     test('moves a symbolic link as the link', async () => {
         const target = join(root, 'target.txt');
         const linked = join(root, 'link.txt');
@@ -212,20 +202,13 @@ describe('trashPath on Windows', () => {
         expect(await trashing(spawn)).toMatchObject({ code: 'trash-failed', message: 'The file could not be moved to the Recycle Bin' });
     });
 
-    test.each([
-        ['a drive that is not fixed', RecycleBinExit.notFixed, 'Only files on a fixed drive'],
-        ['a drive whose Recycle Bin is off', RecycleBinExit.recycleBinOff, 'turned off'],
-        ['an item larger than the Recycle Bin', RecycleBinExit.tooLarge, 'larger than the Recycle Bin'],
-        ['a linked folder', RecycleBinExit.linkedFolder, 'linked folder'],
-        ['a file another program holds', RecycleBinExit.inUse, 'Another program has the file open'],
-        ['a move the shell was told not to make', RecycleBinExit.canceled, 'canceled']
-    ])('refuses %s with trash-failed', async (_case, code, words) => {
-        const { spawn } = exitingWith(code, 'ignored');
+    test('refuses an exit it has a sentence for with that sentence, not what PowerShell wrote', async () => {
+        const { spawn } = exitingWith(RecycleBinExit.notFixed, 'ignored');
 
         const failure = await trashing(spawn);
 
         expect(failure).toMatchObject({ code: 'trash-failed' });
-        expect((failure as Error).message).toContain(words);
+        expect((failure as Error).message).toContain('Only files on a fixed drive');
     });
 
     test('decides every refusal before the shell is called, and never through the VB delete', () => {

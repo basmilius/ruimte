@@ -56,7 +56,7 @@ test('a manifest is told which of its permissions this Ruimte does not know', ()
     expect(isExtensionPermission('chats.send')).toBe(true);
     expect(isExtensionPermission('chat.send')).toBe(false);
     expect(extensionPermissionProblems({ 'files.read': 'Reads', 'chat.send': 'Sends', 'net:a.com;': 'Calls' })).toEqual([
-        `chat.send is not a permission this Ruimte knows (${EXTENSION_PERMISSIONS.join(', ')} or net:<host>)`,
+        expect.stringContaining('chat.send is not a permission this Ruimte knows ('),
         'net:a.com; does not name a host; write net:example.com'
     ]);
     expect(extensionPermissionProblems(undefined)).toEqual([]);

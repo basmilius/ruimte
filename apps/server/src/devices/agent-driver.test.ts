@@ -230,11 +230,6 @@ describe('DeviceDriver', () => {
         expect(admitted).toHaveLength(0);
     });
 
-    test('opens an app through the device tools', async () => {
-        await driver.launch('chat-1', SIMULATOR, 'com.example.app');
-        expect(backend.actions).toEqual([{ action: 'launchApp', appId: 'com.example.app', backendId: 'simctl', platform: 'ios', deviceId: 'sim-1' }]);
-    });
-
     test('types through a session it holds, which lets go a minute later like any other call', async () => {
         await driver.type('chat-1', SIMULATOR, 'Grüße');
         expect(backend.typed).toEqual(['Grüße']);

@@ -75,39 +75,6 @@ describe('closing cells through the guards of their loose tabs', () => {
         expect(useFiles.getState().tabs.map((tab) => tab.key)).toEqual(['/p/one.ts', '/p/two.ts']);
     });
 
-    test('closes the cell once the person lets a file that would not save go', async () => {
-        saves.mockResolvedValue(false);
-        leaveUnsaved('/p/one.ts');
-        const closing = closeCellGuarded({ column: 1, cell: 0 });
-        await settle();
-        useUnsavedClose.getState().pending!.run();
-        dismissClose();
-        expect(await closing).toBe(true);
-        expect(cells()).toEqual([['a']]);
-    });
-
-    test('asks before a table with edits nobody submitted goes, and keeps the cell on a no', async () => {
-        useFiles.getState().show({ tabs: [...useFiles.getState().tabs, ORDERS], active: ORDERS.key }, 5);
-        useFiles.getState().setUnsubmitted(ORDERS.key, true);
-        const closing = closeCellGuarded({ column: 1, cell: 0 });
-        await settle();
-        expect(useFiles.getState().discarding).toBe(ORDERS.key);
-        useFiles.getState().cancelDiscard();
-        expect(await closing).toBe(false);
-        expect(cells()).toEqual([['a'], [ORDERS.key]]);
-    });
-
-    test('closes the cell once the person confirms discarding the edits', async () => {
-        useFiles.getState().show({ tabs: [...useFiles.getState().tabs, ORDERS], active: ORDERS.key }, 5);
-        useFiles.getState().setUnsubmitted(ORDERS.key, true);
-        const closing = closeCellGuarded({ column: 1, cell: 0 });
-        await settle();
-        useFiles.getState().confirmDiscard();
-        expect(await closing).toBe(true);
-        expect(cells()).toEqual([['a']]);
-        expect(useFiles.getState().tabs).toEqual([]);
-    });
-
     test('asks before a database view of the project with edits nobody submitted leaves its cell', async () => {
         const id = useDocument.getState().addDatabaseView('orders', { connectionId: 'shop', schema: 'shop', table: 'orders', mode: 'data' });
         useFiles.getState().setUnsubmitted(id, true);

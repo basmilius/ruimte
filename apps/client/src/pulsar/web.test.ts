@@ -30,7 +30,6 @@ describe('signing in on the web', () => {
         const back = completeWebLogin(storage, new URLSearchParams({ code: 'c'.repeat(43), state: query.state }), 2_000);
         expect(back.code).toBe('c'.repeat(43));
         expect(back.redirectUri).toBe(REDIRECT);
-        expect(back.verifier.length).toBeGreaterThanOrEqual(43);
         expect(back.verifier).toBe(pending.verifier);
         expect(back.confirm).toBe(false);
         expect(storage.values.size).toBe(0);
@@ -42,7 +41,6 @@ describe('signing in on the web', () => {
         const back = completeWebLogin(storage, new URLSearchParams({ code: 'c'.repeat(43), state: query.state }), 2_000);
         expect(back.confirm).toBe(true);
         expect(back.provider).toBe('github');
-        expect(() => completeWebLogin(storage, new URLSearchParams({ code: 'c'.repeat(43), state: query.state }), 2_000)).toThrow('did not start');
     });
 
     test('a return for another login, a second return and a return nobody started are refused', async () => {

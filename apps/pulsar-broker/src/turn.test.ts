@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { IceServerSchema } from '@ruimte/pulsar';
-import { cloudflareTurn, noTurn, sharedSecretTurn, turnCredential } from './turn.ts';
+import { cloudflareTurn, sharedSecretTurn, turnCredential } from './turn.ts';
 
 const KEY = 'A'.repeat(43);
 
@@ -45,12 +45,6 @@ describe('sharedSecretTurn', () => {
         expect((await provider.iceServersFor({ role: 'machine', publicKey: KEY })).servers[0]!.credential).not.toBe('+K5rTzzn3kTnSvNolHtkqAnigIs=');
         secret = '  ';
         await expect(provider.iceServersFor({ role: 'machine', publicKey: KEY })).rejects.toThrow(/empty/);
-    });
-});
-
-describe('noTurn', () => {
-    test('gives nobody anything', async () => {
-        expect(await noTurn.iceServersFor({ role: 'client', publicKey: KEY })).toEqual({ servers: [], expiresAt: null });
     });
 });
 

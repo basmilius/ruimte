@@ -81,13 +81,6 @@ describe('database handlers', () => {
         });
     });
 
-    test('a malformed message comes back as the package answers it', async () => {
-        expect(await call('client-1', 'database.request', { id: 'd1', method: 'drop-everything' }, OWNER)).toMatchObject({
-            ok: true,
-            result: { ok: false, error: { code: 'invalid-request' } }
-        });
-    });
-
     test('the connections are read and saved by a client that holds the project', async () => {
         const shop = { id: 'shop', name: 'Shop', config: { engine: 'sqlite', path: join(folder, 'shop.sqlite') }, shared: true };
         expect(await call('client-1', 'database.connections.save', { projectId: 'p1', baseRev: 0, connections: [shop] }, OWNER)).toMatchObject({

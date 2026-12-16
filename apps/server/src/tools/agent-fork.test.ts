@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { ChatStore, claudeProjectSlug } from '@adecore/agents/chat';
 import { ManualClock } from '@adecore/agents/testing';
 import type { ChatTurnItem, ProjectCanvasView, ProjectContent, ProjectNode, RuntimeMode } from '@ruimte/contracts';
-import { MAX_AGENT_DEPTH, MAX_OPENED_PER_CALLER } from '../canvas/depth.ts';
+import { MAX_AGENT_DEPTH, MAX_OPENED_PER_CALLER } from '../agent-calls/depth.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import { bootTestDaemon, invokeTool, releasedProject, type TestDaemon } from '../testing/test-daemon.ts';
 
@@ -91,8 +91,11 @@ describe('fork', () => {
         expect(daemon.lineage.madeBy(forkId!)).toBe('chat-lead');
         expect(daemon.lineage.depthOf(forkId!)).toBe(1);
         expect(daemon.lineage.forkedFrom(forkId!)).toBeNull();
+        // No wider than the forking agent, whatever mode the original ran in.
+        expect(daemon.lineage.ceilingOf(forkId!)).toBe('supervised');
         const record = (await new ChatStore(home).read(forkId!))!;
         expect(record.info.forkOf?.chatId).toBe('chat-kid');
+        expect(record.info.runtimeMode).toBe('supervised');
 
         const canvas = (await store.read(projectId)).views[0] as ProjectCanvasView;
         expect(canvas.nodes.find((node) => node.id === forkId)).toMatchObject({ kind: 'chat', title: 'Lexer B' });
@@ -116,16 +119,8 @@ describe('fork', () => {
         expect(store.hiddenAgents.get(forkId!)).toMatchObject({ projectId, openedBy: 'chat-lead', node: { kind: 'chat', title: 'Scout (fork)' } });
         expect(daemon.lineage.startedBy(forkId!)).toBe('chat-lead');
         expect(((await store.read(projectId)).views[0] as ProjectCanvasView).nodes).toHaveLength(3);
-    });
-
-    test('the fork runs no wider than the forking agent, whatever mode the original ran in', async () => {
-        await leadWithChild();
-
-        const [line] = await invokeTool(daemon, 'chat-lead', 'agent_fork', { id: 'chat-kid' });
-        const forkId = line!.split('\t')[1]!;
-
-        expect(daemon.lineage.ceilingOf(forkId)).toBe('supervised');
-        expect((await new ChatStore(home).read(forkId))!.info.runtimeMode).toBe('supervised');
+        // A hidden agent is no view, and the fork's agent would look for one under that id.
+        expect((await new ChatStore(home).read(forkId!))!.preambles).toEqual([expect.stringContaining('forked from agent chat-hid ("Scout")')]);
     });
 
     test('a chat the agent did not open is refused, its own chat and its opener included', async () => {

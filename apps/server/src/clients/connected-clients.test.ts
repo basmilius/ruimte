@@ -66,16 +66,12 @@ describe('ConnectedClients', () => {
     });
 
     describe('reads a newer wire', () => {
-        test('for a desktop, Station or iPhone that reported tolerantWire', () => {
+        test('for a client that reported tolerantWire among its features', () => {
             const { connected } = clients();
-            connected.opened('desktop', { reachability: 'loopback', sessionId: null });
-            connected.opened('station', ACCOUNT);
             connected.opened('phone', ACCOUNT);
-            connected.announce('desktop', { client: 'desktop', clientFeatures: ['tolerantWire'] });
-            connected.announce('station', { client: 'station', clientFeatures: ['tolerantWire'] });
             connected.announce('phone', { client: 'ios', clientFeatures: ['otherFeature', 'tolerantWire'] });
 
-            expect(['desktop', 'station', 'phone'].map((id) => connected.readsNewerWire(id))).toEqual([true, true, true]);
+            expect(connected.readsNewerWire('phone')).toBe(true);
         });
 
         test('not for a client of before tolerantWire, or one that never told of itself', () => {

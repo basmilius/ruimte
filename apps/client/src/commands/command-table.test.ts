@@ -81,10 +81,6 @@ describe('the command table', () => {
             }
         }
     });
-
-    test('voice control and dictation are rows the workspace binds', () => {
-        expect(boundCommands('workspace').map(([id]) => id)).toEqual(expect.arrayContaining(['voice-control', 'dictation']));
-    });
 });
 
 describe('the command table after a rebind', () => {

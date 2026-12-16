@@ -146,13 +146,21 @@ const projectNames = memoByIdentity((source: ProjectSource): ReadonlyMap<string,
     return names;
 });
 
+function noContextName(): CommandName | null {
+    return null;
+}
+
 /*
  * The titles of the ids in a call, from the project in this window, and only for a chat of that project:
  * a chat of another project or machine keeps its ids, since the ids it names are not here. A line draws
  * each as the `#` chip a message draws for it.
  */
-export function useContextNames(endpointId: string, chatId: string): (word: string, option: string | null) => CommandName | null {
-    const names = projectNames(useProjectSource());
+export function useContextNames(endpointId: string, chatId: string, enabled = true): (word: string, option: string | null) => CommandName | null {
+    const source = useProjectSource(enabled);
+    if (source === null) {
+        return noContextName;
+    }
+    const names = projectNames(source);
     const here = endpointId === currentEndpointId() && names.has(chatId);
     return (word: string, option: string | null): CommandName | null => {
         const named = here ? names.get(word) : undefined;

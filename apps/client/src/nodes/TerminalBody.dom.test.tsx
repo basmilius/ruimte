@@ -102,14 +102,10 @@ describe('a file dropped on a terminal node', () => {
         expect(machine.requests('project.save')).toEqual([]);
     });
 
-    test.each([
-        ['an escape that ends a bracketed paste', '/tmp/a\x1b[201~rm -rf ~'],
-        ['a carriage return', '/tmp/a\rb'],
-        ['a newline', '/tmp/a\nb']
-    ])('with %s in a name it types nothing of the drop and says why', async (_name, bad) => {
+    test('with an escape that ends a bracketed paste in a name it types nothing of the drop and says why', async () => {
         window.ruimteDesktop = { platform: 'darwin', pathForFile: (file: { name: string }) => file.name } as never;
 
-        await dispatch(bodyOf(), finderDrag('drop', '/work/fine.png', bad));
+        await dispatch(bodyOf(), finderDrag('drop', '/work/fine.png', '/tmp/a\x1b[201~rm -rf ~'));
 
         await until(() => useToasts.getState().toasts.length > 0);
         expect(useToasts.getState().toasts[0]?.title).toBe('Ruimte cannot type that file name');

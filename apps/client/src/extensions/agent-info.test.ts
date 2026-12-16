@@ -81,6 +81,7 @@ describe('the agent an extension reads', () => {
 
         expect(agentInfoOf({ id: 'shell', kind: 'terminal' }, undefined, sources({ sessions }))).toBeUndefined();
         expect(agentInfoOf({ id: 'gone', kind: 'terminal' }, undefined, sources({ sessions }))).toBeUndefined();
+        expect(agentInfoOf({ id: 'plan', kind: 'note' }, undefined, sources())).toBeUndefined();
         expect(agentInfoOf({ id: 'agent', kind: 'terminal' }, undefined, sources({ sessions }))).toMatchObject({
             provider: 'codex',
             status: 'running',
@@ -105,10 +106,6 @@ describe('the agent an extension reads', () => {
     test('ended in an error reads as stopped, and a chat not heard from yet rests on no known CLI', () => {
         expect(writer({ status: 'error' })?.status).toBe('stopped');
         expect(agentInfoOf({ id: 'writer', kind: 'chat' }, undefined, sources())).toMatchObject({ status: 'idle', provider: null });
-    });
-
-    test('is none for a node that runs no agent', () => {
-        expect(agentInfoOf({ id: 'plan', kind: 'note' }, undefined, sources())).toBeUndefined();
     });
 });
 

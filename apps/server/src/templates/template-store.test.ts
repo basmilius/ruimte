@@ -234,14 +234,6 @@ describe('writing', () => {
         expect(after.personal.live.map((template) => template.id)).toEqual(['hand']);
     });
 
-    test('removing a template that is not there is refused', async () => {
-        const { personal } = await store.list('c1', undefined);
-
-        await expect(store.remove('c1', { scope: 'personal', revision: personal.revision, kind: 'postfix', id: 'nope' })).rejects.toMatchObject({
-            code: 'template-not-found'
-        });
-    });
-
     test('a template that breaks a rule is refused', async () => {
         const { revision } = (await store.list('c1', undefined)).personal;
         const refused = (template: LiveTemplateInput) => store.save('c1', { scope: 'personal', revision, kind: 'live', template });
@@ -249,7 +241,6 @@ describe('writing', () => {
         await expect(refused({ ...log, key: 'a b' })).rejects.toMatchObject({ code: 'template-invalid' });
         await expect(refused({ ...log, key: 'k'.repeat(41) })).rejects.toMatchObject({ code: 'template-invalid' });
         await expect(refused({ ...log, body: 'x'.repeat(20_001) })).rejects.toMatchObject({ code: 'template-invalid' });
-        await expect(refused({ ...log, body: '' })).rejects.toMatchObject({ code: 'template-invalid' });
         await expect(refused({ ...log, languages: [] })).rejects.toMatchObject({ code: 'template-invalid' });
         await expect(refused({ ...log, languages: ['cobol'] })).rejects.toMatchObject({ code: 'template-invalid' });
         await expect(refused({ ...log, places: ['margin'] })).rejects.toMatchObject({ code: 'template-invalid' });

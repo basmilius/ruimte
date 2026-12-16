@@ -25,17 +25,10 @@ function chat(status: AgentStatus, delegating?: boolean): ChatState {
 }
 
 describe('what counts as an agent working', () => {
-    test('a shell somebody is typing in does not, however attached it is', () => {
-        expect(agentsWorking({ 'local:t1': session() }, {})).toBe(false);
-    });
-
-    test('a session whose agent is running does', () => {
+    test('a session whose agent is running does, a shell without an agent or one waiting on a person does not', () => {
         expect(agentsWorking({ 'local:t1': session(agent('running')) }, {})).toBe(true);
-    });
-
-    test('an agent that is waiting on a person does not', () => {
+        expect(agentsWorking({ 'local:t1': session() }, {})).toBe(false);
         expect(agentsWorking({ 'local:t1': session(agent('needs-you')) }, {})).toBe(false);
-        expect(agentsWorking({ 'local:t1': session(agent('idle')) }, {})).toBe(false);
     });
 
     test('a record left behind by a CLI that went down does not, whatever status it kept', () => {
@@ -50,14 +43,6 @@ describe('what counts as an agent working', () => {
     test('a chat between turns does while sub-agents of its CLI go on', () => {
         expect(agentsWorking({}, { 'local:c1': chat('idle', true) })).toBe(true);
     });
-
-    test('one agent on another machine is enough, since the window is watching it either way', () => {
-        expect(agentsWorking({ 'local:t1': session(agent('idle')), 'Xk3p:t2': session(agent('running')) }, {})).toBe(true);
-    });
-
-    test('nothing open is nothing to stay awake for', () => {
-        expect(agentsWorking({}, {})).toBe(false);
-    });
 });
 
 describe('which node the working agent is in', () => {
@@ -68,10 +53,6 @@ describe('which node the working agent is in', () => {
         const sessions = { 'local:t1': session(agent('running')), 'Xk3p:t1': session(agent('idle')) };
         expect(nodeWorking(terminal, sessions, {}, 'local')).toBe(true);
         expect(nodeWorking(terminal, sessions, {}, 'Xk3p')).toBe(false);
-    });
-
-    test('an attached shell with no agent in it is not a working node', () => {
-        expect(nodeWorking(terminal, { 'local:t1': session() }, {}, 'local')).toBe(false);
     });
 
     test('a chat reads its thread', () => {

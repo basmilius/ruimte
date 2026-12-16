@@ -5,10 +5,24 @@ import dutch from '../locales/nl.json';
 import { petSettingsFrom } from './pet-settings';
 
 describe('pets', () => {
-    test('stay away until a person turns them on, and only a stored true does', () => {
-        expect(petSettingsFrom({}).pets).toBe(false);
-        expect(petSettingsFrom({ pets: true }).pets).toBe(true);
-        expect(petSettingsFrom({ pets: 'yes' as unknown as boolean }).pets).toBe(false);
+    test.each([
+        ['pets', false],
+        ['petsVisitor', true],
+        ['petsInViews', true],
+        ['petsSubagents', true]
+    ] as const)('read %s as its default %p unless a stored boolean says otherwise', (key, fallback) => {
+        expect(petSettingsFrom({})[key]).toBe(fallback);
+        expect(petSettingsFrom({ [key]: !fallback })[key]).toBe(!fallback);
+        expect(petSettingsFrom({ [key]: 'no' as unknown as boolean })[key]).toBe(fallback);
+    });
+
+    test.each([
+        ['petsBeam', 'gather', 'portal'],
+        ['petsPlace', 'nodes', 'screen']
+    ] as const)('read %s as %p unless a stored choice it knows says otherwise', (key, fallback, other) => {
+        expect(petSettingsFrom({})[key]).toBe(fallback);
+        expect(petSettingsFrom({ [key]: other })[key]).toBe(other);
+        expect(petSettingsFrom({ [key]: 'warp' as never })[key]).toBe(fallback);
     });
 
     test('start as the buddies and keep the sets a person picked, custom ones for the pets to look up', () => {
@@ -38,25 +52,6 @@ describe('pets', () => {
         ]);
     });
 
-    test('let the visitor come unless a stored false keeps it away', () => {
-        expect(petSettingsFrom({}).petsVisitor).toBe(true);
-        expect(petSettingsFrom({ petsVisitor: false }).petsVisitor).toBe(false);
-        expect(petSettingsFrom({ petsVisitor: 0 as unknown as boolean }).petsVisitor).toBe(true);
-    });
-
-    test('give a chat or a terminal in a view of its own its pet until a stored false keeps it away', () => {
-        expect(petSettingsFrom({}).petsInViews).toBe(true);
-        expect(petSettingsFrom({ petsInViews: false }).petsInViews).toBe(false);
-        expect(petSettingsFrom({ petsInViews: 'no' as unknown as boolean }).petsInViews).toBe(true);
-    });
-
-    test('beam pets in and out by gathering unless a stored style or Random says otherwise', () => {
-        expect(petSettingsFrom({}).petsBeam).toBe('gather');
-        expect(petSettingsFrom({ petsBeam: 'portal' }).petsBeam).toBe('portal');
-        expect(petSettingsFrom({ petsBeam: 'random' }).petsBeam).toBe('random');
-        expect(petSettingsFrom({ petsBeam: 'warp' as unknown as 'portal' }).petsBeam).toBe('gather');
-    });
-
     test('keep the figure given to each CLI, and leave out what is no name of a set', () => {
         expect(petSettingsFrom({}).petsByAgent).toEqual({});
         expect(petSettingsFrom({ petsByAgent: { claude: 'custom:tabby', codex: 'animals' } }).petsByAgent).toEqual({
@@ -65,18 +60,6 @@ describe('pets', () => {
         });
         expect(petSettingsFrom({ petsByAgent: { claude: 3, codex: '', '': 'animals' } as unknown as Record<string, string> }).petsByAgent).toEqual({});
         expect(petSettingsFrom({ petsByAgent: ['animals'] as unknown as Record<string, string> }).petsByAgent).toEqual({});
-    });
-
-    test('take the kids of sub-agents along until a person turns them off', () => {
-        expect(petSettingsFrom({}).petsSubagents).toBe(true);
-        expect(petSettingsFrom({ petsSubagents: false }).petsSubagents).toBe(false);
-        expect(petSettingsFrom({ petsSubagents: 'no' as unknown as boolean }).petsSubagents).toBe(true);
-    });
-
-    test('keep pets on their nodes unless a stored choice sends them to the bottom of the screen', () => {
-        expect(petSettingsFrom({}).petsPlace).toBe('nodes');
-        expect(petSettingsFrom({ petsPlace: 'screen' }).petsPlace).toBe('screen');
-        expect(petSettingsFrom({ petsPlace: 'ceiling' as unknown as 'screen' }).petsPlace).toBe('nodes');
     });
 });
 

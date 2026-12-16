@@ -47,6 +47,8 @@ export type GitErrorCode =
     | 'target-dirty'
     | 'agent-working'
     | 'merge-conflict'
+    // A hook of the repository changed between a person's confirm and the merge it allowed.
+    | 'hooks-changed'
     // A pull that can only fast-forward while both sides have moved on: the person picks how they come together.
     | 'diverged'
     | 'bundle-too-large'
@@ -152,6 +154,38 @@ export async function gitOrThrow(args: string[], cwd: string, env?: Record<strin
     return stdout;
 }
 
+/* A checkout's own git folder and the one its repository shares; the same folder for a main checkout or a submodule. */
+export interface GitDirs {
+    readonly own: string;
+    readonly common: string;
+}
+
+const gitDirsCache = new Map<string, GitDirs>();
+
+/*
+ * The git folders of the checkout at `root`, both absolute. A root keeps them while its own folder is there, so git
+ * is asked once per root; a worktree removed and made again under the same path asks again.
+ */
+export async function gitDirsOf(root: string): Promise<GitDirs | null> {
+    const cached = gitDirsCache.get(root);
+
+    if (cached !== undefined && (await realOrNull(cached.own)) !== null) {
+        return cached;
+    }
+
+    const printed = (await git(['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir'], root))?.trim().split('\n');
+    const [own, common] = (printed ?? []).map((line) => nativePath(line.trim()));
+
+    if (!own || !common) {
+        return null;
+    }
+
+    const dirs = { own, common };
+    gitDirsCache.set(root, dirs);
+
+    return dirs;
+}
+
 /* The top of the working tree `cwd` is in, as the path git itself reports, or null outside a repository. */
 export async function repositoryRoot(cwd: string): Promise<string | null> {
     const top = (await git(['rev-parse', '--show-toplevel'], cwd))?.trim();
@@ -200,6 +234,8 @@ export interface StreamOptions {
     group?: boolean;
     /* What the command reads on stdin; without it stdin is closed. */
     stdin?: string;
+    /* Keeps only the last this many characters of stdout while it streams, so a huge answer never sits whole in memory. */
+    keepTail?: number;
 }
 
 /*
@@ -207,7 +243,7 @@ export interface StreamOptions {
  * line endings and hands every line on while the command runs. Everything it wrote is answered as
  * well: a failure is only readable with its whole output, not with the last line of it.
  */
-async function pump(stream: ReadableStream<Uint8Array>, onLine: (line: string) => void): Promise<string> {
+async function pump(stream: ReadableStream<Uint8Array>, onLine: (line: string) => void, keepTail?: number): Promise<string> {
     const decoder = new TextDecoder();
     let pending = '';
     let whole = '';
@@ -222,6 +258,9 @@ async function pump(stream: ReadableStream<Uint8Array>, onLine: (line: string) =
     for await (const chunk of stream) {
         const text = decoder.decode(chunk, { stream: true });
         whole += text;
+        if (keepTail !== undefined && whole.length > keepTail) {
+            whole = whole.slice(-keepTail);
+        }
         pending += text;
         const lines = pending.split(/\r\n|\r|\n/);
         pending = lines.pop() ?? '';
@@ -255,7 +294,7 @@ export async function streamCommand(command: string, args: string[], cwd: string
     }
     const started = proc;
     options.onSpawn?.(options.group === true ? () => killGroup(started, 'SIGTERM') : () => started.kill());
-    const [stdout, stderr, code] = await Promise.all([pump(proc.stdout, onLine), pump(proc.stderr, onLine), proc.exited]);
+    const [stdout, stderr, code] = await Promise.all([pump(proc.stdout, onLine, options.keepTail), pump(proc.stderr, onLine), proc.exited]);
     return { code, stdout, stderr };
 }
 
@@ -269,7 +308,7 @@ export async function streamWithTimeout(
     args: string[],
     cwd: string,
     timeoutMs: number,
-    options: Pick<StreamOptions, 'onSpawn' | 'stdin' | 'env'> = {}
+    options: Pick<StreamOptions, 'onSpawn' | 'stdin' | 'env' | 'keepTail'> = {}
 ): Promise<GitResult> {
     let kill: (() => void) | null = null;
     const timer = setTimeout(() => kill?.(), timeoutMs);

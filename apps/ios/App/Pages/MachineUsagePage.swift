@@ -21,26 +21,29 @@ struct MachineUsagePage: View {
     @State private var limitReads: UsageLimitsModel
     private var limits: UsageLimits? { limitReads.limits }
     private var accounts: ProviderAccountList? { limitReads.accounts }
-    /// Per CLI, what the machine types to log in under an account; a CLI without one has no login to offer.
-    private var loginCommands: [String: String] { limitReads.loginCommands }
-    private var silentLogins: Set<String> { limitReads.silentLogins }
-    @State private var login: UsageLogin?
     @State private var breakdown = UsageBreakdown.models
     @State private var selected: Date?
+    /// One account whose usage the page shows; nil for every account together.
+    @State private var account: String?
     @AppStorage("ruimte.ios.usage.period") private var period = UsagePeriod.week
     /// Empty until a person picks one, so the region decides until then.
     @AppStorage("ruimte.ios.usage.metric") private var chosenMetric = ""
     @Environment(\.locale) private var locale
 
-    init(client: any MachineRequesting, machineName: String? = nil, machines: [UsageMachine] = []) {
+    /// `account` opens the page on that one account.
+    init(
+        client: any MachineRequesting, machineName: String? = nil, machines: [UsageMachine] = [],
+        account: String? = nil
+    ) {
         _client = State(initialValue: client)
         _limitReads = State(initialValue: UsageLimitsModel(client: client))
         _machineName = State(initialValue: machineName)
+        _account = State(initialValue: account)
         self.machines = machines
     }
 
     private var metric: UsageMetric { UsageMetric(rawValue: chosenMetric) ?? .preferred(locale) }
-    private var report: UsageReport? { summary.map { UsageReport($0) } }
+    private var report: UsageReport? { summary.map { UsageReport($0, offers: AgentDirectory.shared.offers) } }
     private var money: UsageMoneyFormatter {
         UsageMoneyFormatter(locale: locale, rate: summary?.rate, currency: metric.currency ?? "USD")
     }
@@ -48,6 +51,7 @@ struct MachineUsagePage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                filters
                 Picker("Period", selection: $period) {
                     ForEach(UsagePeriod.allCases) { Text($0.label).tag($0) }
                 }
@@ -55,6 +59,7 @@ struct MachineUsagePage: View {
                 RemotePageStatus(state: state) { Task { await load() } }
                 if let report {
                     headline(report)
+                    providerRows(report)
                     chart(report)
                     tiles(report)
                     breakdownCard(report)
@@ -69,7 +74,6 @@ struct MachineUsagePage: View {
         .navigationTitle("Usage")
         .navigationSubtitle(machineName ?? "")
         .navigationBarTitleDisplayMode(.inline)
-        .modifier(UsageMachineMenu(machines: machines, pick: switchTo))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -81,12 +85,7 @@ struct MachineUsagePage: View {
             }
         }
         .refreshable { await load() }
-        .mobileSheet(item: $login) { login in
-            AccountLoginSheet(
-                client: client, kind: login.kind, accountID: login.accountID, name: login.name,
-                silent: silentLogins.contains(login.kind))
-        }
-        .task(id: "\(period.rawValue) \(ObjectIdentifier(client))") {
+        .task(id: "\(period.rawValue) \(account ?? "") \(ObjectIdentifier(client))") {
             let client = client
             await RemotePageLifecycle.run(
                 client: client, events: [.usageChanged, .usageLimitsChanged, .accountsChanged],
@@ -94,8 +93,102 @@ struct MachineUsagePage: View {
         }
     }
 
+    /// The machine, the account and what the page counts in, as pills above the period.
+    private var filters: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: MobileSpacing.small) {
+                if machines.count > 1 {
+                    Menu {
+                        ForEach(machines) { machine in
+                            Button(machine.name) { switchTo(machine) }
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            LucideIcon(name: "laptop", size: 15)
+                            Text(verbatim: machineName ?? "")
+                            LucideIcon(name: "chevron-down", size: 14).foregroundStyle(MobileStyle.muted)
+                        }
+                    }
+                    .buttonStyle(MobileCapsuleButtonStyle())
+                }
+                accountMenu
+                Menu {
+                    Picker("Count in", selection: Binding(get: { metric }, set: { chosenMetric = $0.rawValue })) {
+                        ForEach(UsageMetric.allCases) { Text(Self.metricName($0)).tag($0) }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(verbatim: Self.metricName(metric))
+                        LucideIcon(name: "chevron-down", size: 14).foregroundStyle(MobileStyle.muted)
+                    }
+                }
+                .buttonStyle(MobileCapsuleButtonStyle())
+            }
+        }
+        .scrollClipDisabled()
+    }
+
+    /// Cost in a currency, or tokens, as the pill names what the page counts in.
+    private static func metricName(_ metric: UsageMetric) -> String {
+        metric == .tokens ? String(localized: "Tokens") : String(localized: "Cost in \(metric.label)")
+    }
+
+    /// The total per CLI, which is also the legend of the chart under it.
+    private func providerRows(_ report: UsageReport) -> some View {
+        VStack(spacing: 0) {
+            ForEach(report.providers) { provider in
+                HStack(spacing: MobileSpacing.medium) {
+                    UsageProviderMark(provider: provider.provider, size: 22)
+                    Text(Self.label(provider.provider)).font(.callout)
+                    Spacer(minLength: 8)
+                    Text(verbatim: "\(format(value(provider.amount))) · \(Format.tokens(provider.amount.tokens.total))")
+                        .font(.subheadline).foregroundStyle(MobileStyle.muted).monospacedDigit()
+                }
+                .frame(minHeight: PageMetrics.compactRow)
+                if provider.id != report.providers.last?.id {
+                    Divider().overlay(MobileStyle.separator).padding(.leading, 34)
+                }
+            }
+        }
+    }
+
+    /// All accounts, or one: the provider's mark in the account's color and the account's name.
+    @ViewBuilder private var accountMenu: some View {
+        let entries = (accounts?.entries ?? []).filter { AgentDirectory.shared.offers($0.kind) }
+        if entries.count > 1 {
+            let picked = entries.first { $0.id == account }
+            Menu {
+                Button(String(localized: "All accounts")) { account = nil }
+                ForEach(entries, id: \.id) { entry in
+                    Button {
+                        account = entry.id
+                    } label: {
+                        Label {
+                            Text(verbatim: entry.name(provider: Self.label(entry.kind)))
+                        } icon: {
+                            ProviderMark(provider: entry.kind, accountColor: entry.color, size: 16)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    if let picked {
+                        ProviderMark(provider: picked.kind, accountColor: picked.color, size: 16)
+                        Text(verbatim: picked.name(provider: Self.label(picked.kind)))
+                    } else {
+                        Text("All accounts")
+                    }
+                    LucideIcon(name: "chevron-down", size: 14).foregroundStyle(MobileStyle.muted)
+                }
+            }
+            .buttonStyle(MobileCapsuleButtonStyle())
+            .accessibilityIdentifier("usage.account")
+        }
+    }
+
     private func switchTo(_ machine: UsageMachine) {
         guard machine.client !== client else { return }
+        account = nil
         client = machine.client
         machineName = machine.name
         state = RemotePageState()
@@ -113,21 +206,13 @@ struct MachineUsagePage: View {
     }
 
     private func headline(_ report: UsageReport) -> some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(format(value(report.total)))
-                    .font(.largeTitle.weight(.bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-                Text(
-                    "\(Format.number(report.sessions)) sessions · \(Format.number(report.total.tokens.calls)) calls · at API rates"
-                )
-                .font(.caption).foregroundStyle(MobileStyle.muted)
-            }
-            Spacer(minLength: 8)
-            Picker("Count in", selection: Binding(get: { metric }, set: { chosenMetric = $0.rawValue })) {
-                ForEach(UsageMetric.allCases) { Text($0.label).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .fixedSize()
+        VStack(alignment: .leading, spacing: 2) {
+            Text(format(value(report.total)))
+                .font(.largeTitle.weight(.bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+            Text(
+                "\(Format.number(report.sessions)) sessions · \(Format.number(report.total.tokens.calls)) calls · at API rates"
+            )
+            .font(.subheadline).foregroundStyle(MobileStyle.muted)
         }
     }
 
@@ -170,18 +255,8 @@ struct MachineUsagePage: View {
             .frame(height: 170)
             .accessibilityLabel(
                 metric == .tokens ? (unit == .hour ? "Tokens per hour" : "Tokens per day") : "Cost per day")
-            HStack(spacing: 16) {
-                ForEach(report.providers) { provider in
-                    HStack(spacing: 6) {
-                        UsageProviderMark(provider: provider.provider, size: 12)
-                        Text(Self.label(provider.provider))
-                        Text(format(value(provider.amount))).foregroundStyle(MobileStyle.muted).monospacedDigit()
-                    }
-                    .font(.caption)
-                }
-            }
         }
-        .modifier(UsageCard())
+        .padding(.vertical, MobileSpacing.small)
     }
 
     private func slotDetail(_ slot: UsageReport.Slot, report: UsageReport) -> some View {
@@ -204,21 +279,27 @@ struct MachineUsagePage: View {
         let tokens = report.total.tokens
         let tiles: [(String, String)] = [
             (String(localized: "Processed", comment: "Tokens processed"), Format.tokens(tokens.total)),
-            (String(localized: "Uncached", comment: "Input tokens read without a cache"), Format.tokens(tokens.input)),
-            (String(localized: "Cached", comment: "Input tokens read from a cache"), Format.tokens(tokens.cacheRead)),
+            (
+                String(localized: "Uncached input", comment: "Input tokens read without a cache"),
+                Format.tokens(tokens.input)
+            ),
+            (
+                String(localized: "Cached input", comment: "Input tokens read from a cache"),
+                Format.tokens(tokens.cacheRead)
+            ),
             (String(localized: "Cache writes"), Format.tokens(tokens.cacheWrite)),
             (String(localized: "Output", comment: "Output tokens"), Format.tokens(tokens.output)),
             (String(localized: "Cache savings"), money.string(usd: report.cacheSavingsUsd)),
         ]
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 2), spacing: 8) {
             ForEach(tiles, id: \.0) { tile in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(tile.0).font(.caption2).foregroundStyle(MobileStyle.muted).lineLimit(1)
-                    Text(tile.1).font(.callout.weight(.semibold)).monospacedDigit().lineLimit(1)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(tile.0).font(.footnote).foregroundStyle(MobileStyle.muted).lineLimit(1)
+                    Text(tile.1).font(.title3.weight(.semibold)).monospacedDigit().lineLimit(1)
                         .minimumScaleFactor(0.7)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 10)
+                .padding(.vertical, 2)
                 .mobileCard(padding: 0)
                 .accessibilityElement(children: .combine)
             }
@@ -228,16 +309,12 @@ struct MachineUsagePage: View {
     private func breakdownCard(_ report: UsageReport) -> some View {
         let rows = report.rows(breakdown, metric: metric)
         let top = rows.map { $0.value(metric) }.max() ?? 0
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Breakdown").font(.subheadline.weight(.semibold))
-                Spacer()
-                Picker("Breakdown", selection: $breakdown) {
-                    ForEach(UsageBreakdown.allCases) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .fixedSize()
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("Breakdown").font(.footnote.weight(.semibold)).foregroundStyle(MobileStyle.muted)
+            Picker("Breakdown", selection: $breakdown) {
+                ForEach(UsageBreakdown.allCases) { Text($0.label).tag($0) }
             }
+            .pickerStyle(.segmented)
             if rows.isEmpty {
                 Text("No usage in this period.").font(.callout).foregroundStyle(MobileStyle.muted)
             }
@@ -249,7 +326,7 @@ struct MachineUsagePage: View {
                     .font(.caption).foregroundStyle(MobileStyle.muted)
             }
         }
-        .modifier(UsageCard())
+        .padding(.top, MobileSpacing.small)
     }
 
     private func breakdownRow(_ row: UsageReport.Row, report: UsageReport, top: Double) -> some View {
@@ -259,18 +336,28 @@ struct MachineUsagePage: View {
         let share = report.share(row, metric: metric)
         let title =
             breakdown == .day ? (UsageReport.date(row.title).map { Format.weekdayDay($0) } ?? row.title) : row.title
-        var detail = breakdown == .projects ? row.detail : String(localized: "\(Format.number(row.calls)) calls")
-        if let share { detail += " · \(Format.percent((share * 100).rounded()))" }
-        return VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 8) {
-                if let provider = row.provider {
-                    UsageProviderMark(provider: provider, size: 12).accessibilityHidden(true)
+        let detail = breakdown == .projects ? row.detail : String(localized: "\(Format.number(row.calls)) calls")
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        if let provider = row.provider {
+                            UsageProviderMark(provider: provider, size: 14).accessibilityHidden(true)
+                        }
+                        Text(title).font(.callout).lineLimit(1)
+                    }
+                    Text(detail).font(.footnote).foregroundStyle(MobileStyle.muted).lineLimit(1)
+                        .truncationMode(.middle)
                 }
-                Text(title).font(.callout).lineLimit(1)
                 Spacer(minLength: 8)
-                Text(amount).font(.callout).monospacedDigit()
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(amount).font(.callout).monospacedDigit()
+                    if let share {
+                        Text(Format.percent((share * 100).rounded())).font(.footnote).foregroundStyle(MobileStyle.muted)
+                            .monospacedDigit()
+                    }
+                }
             }
-            Text(detail).font(.caption).foregroundStyle(MobileStyle.muted).lineLimit(1).truncationMode(.middle)
             ShareBar(
                 fraction: top > 0 ? row.value(metric) / top : 0,
                 color: row.provider.map(Self.color) ?? MobileStyle.accent)
@@ -280,6 +367,7 @@ struct MachineUsagePage: View {
 
     @ViewBuilder private var limitCards: some View {
         let sections = UsageLimitSection.sections(limits: limits, accounts: accounts)
+            .filter { AgentDirectory.shared.offers($0.kind) }
         HStack {
             Text("Limits").font(.subheadline.weight(.semibold))
             Spacer()
@@ -299,19 +387,24 @@ struct MachineUsagePage: View {
         if let problem = limitReads.problem {
             Text(problem).font(.caption).foregroundStyle(MobileStyle.statusError)
         }
+        if !sections.isEmpty {
+            Text(
+                "The mark shows where usage would be at an even pace. Past the mark, you use it up faster than it resets."
+            )
+            .font(.footnote).foregroundStyle(MobileStyle.muted)
+            .fixedSize(horizontal: false, vertical: true)
+        }
         ForEach(sections) { section in
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
-                    UsageProviderMark(provider: section.kind, size: 14)
-                    if section.named { AccountDot(color: section.color) }
-                    Text(section.named ? "\(Self.label(section.kind)) · \(section.name)" : Self.label(section.kind))
-                    .font(.callout.weight(.semibold))
-                    Spacer()
-                    if let plan = section.entry?.plan {
-                        Text(plan.capitalized).font(.caption).foregroundStyle(MobileStyle.muted)
+                    ProviderMark(provider: section.kind, accountColor: section.color, size: 20)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: section.name).font(.callout.weight(.semibold))
+                        Text(verbatim: Self.cardLine(section)).font(.footnote).foregroundStyle(MobileStyle.muted)
                     }
+                    Spacer()
                 }
-                if let entry = section.entry { UsageLimitProvenance(entry: entry) }
+                if section.quiet == nil, let entry = section.entry { UsageLimitProvenance(entry: entry) }
                 limitRows(section)
             }
             .modifier(UsageCard())
@@ -321,16 +414,7 @@ struct MachineUsagePage: View {
     @ViewBuilder private func limitRows(_ section: UsageLimitSection) -> some View {
         switch section.quiet {
         case .signedOut:
-            if loginCommands[section.kind] != nil {
-                Text("Not logged in. Log in to see limits.").font(.callout).foregroundStyle(MobileStyle.muted)
-                Button(String(localized: "Log in"), lucideIcon: "log-in") {
-                    login = UsageLogin(kind: section.kind, accountID: section.id, name: section.name)
-                }
-                .buttonStyle(.mobileCapsule)
-            } else {
-                Text("Not logged in. Log in on the machine to see limits.").font(.callout)
-                    .foregroundStyle(MobileStyle.muted)
-            }
+            EmptyView()
         case .notRead(let message):
             Text(message ?? String(localized: "Not read yet. Its limits appear once the machine has read them."))
                 .font(.callout).foregroundStyle(MobileStyle.muted)
@@ -343,7 +427,8 @@ struct MachineUsagePage: View {
                 ForEach(provider.windows, id: \.id) { window in
                     LimitBar(
                         label: window.label, used: window.used,
-                        resetsAt: window.resetsAt.map { Date(timeIntervalSince1970: Double($0) / 1000) })
+                        resetsAt: window.resetsAt.map { Date(timeIntervalSince1970: Double($0) / 1000) },
+                        duration: window.durationMs.map { Double($0) / 1000 })
                 }
             }
         }
@@ -397,6 +482,20 @@ struct MachineUsagePage: View {
         }
     }
 
+    /// Under an account's name: its provider and plan and when it was read, or that it is not logged in.
+    static func cardLine(_ section: UsageLimitSection, now: Date = .now) -> String {
+        if case .signedOut = section.quiet {
+            return "\(label(section.kind)) · \(String(localized: "not logged in on this machine"))"
+        }
+        let updated = section.entry.flatMap { entry -> String? in
+            guard let age = UsageLimitSection.age(entry, now: now.timeIntervalSince1970 * 1000) else { return nil }
+            let when = age < 60_000 ? String(localized: "just now") : Format.ago(milliseconds: age)
+            return String(localized: "updated \(when)")
+        }
+        return [label(section.kind), section.entry?.plan?.capitalized, updated].compactMap { $0 }
+            .joined(separator: " · ")
+    }
+
     /// The name the desktop's usage page gives a provider (`PROVIDER_LABELS`), for one only a newer machine reads too.
     static func label(_ provider: String) -> String {
         labels[provider] ?? usageProviderName(provider)
@@ -413,9 +512,10 @@ struct MachineUsagePage: View {
 
     private func load() async {
         let client = client
-        let period = period
+        var payload = period.payload()
+        if let account { payload = payload.setting("accounts", .array([.string(account)])) }
         await state.read(loaded: summary != nil) { stillTheLatest in
-            let result = try await client.request(.usageSummary, payload: period.payload())
+            let result = try await client.request(.usageSummary, payload: payload)
                 .decoded(as: UsageSummary.self)
             guard self.client === client, !Task.isCancelled else { throw CancellationError() }
             await limitReads.load()
@@ -425,32 +525,54 @@ struct MachineUsagePage: View {
     }
 }
 
+/// One window of a plan: how much is used, in amber from 70% and red from 90%, a mark where an even pace would stand
+/// now, and when it resets.
 struct LimitBar: View {
     let label: String
     let used: Double
     let resetsAt: Date?
+    /// How long the window runs, which places the mark; nil leaves it out.
+    var duration: TimeInterval?
 
-    private var close: Bool { used >= 0.8 }
+    private var color: Color {
+        used >= 0.9 ? MobileStyle.statusError : used >= 0.7 ? MobileStyle.statusNeedsYou : MobileStyle.text
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text(label)
-                Spacer()
-                Group {
-                    if let resetsAt {
-                        Text("\(Format.percent((used * 100).rounded())) · resets \(LimitBar.reset(resetsAt))")
-                    } else {
-                        Text(Format.percent((used * 100).rounded()))
-                    }
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(label).font(.subheadline)
+                    Spacer()
+                    Text("\(Format.percent((used * 100).rounded())) used")
+                        .font(.subheadline)
+                        .foregroundStyle(used >= 0.7 ? color : MobileStyle.muted)
+                        .monospacedDigit()
                 }
-                .foregroundStyle(close ? MobileStyle.statusNeedsYou : MobileStyle.muted)
-                .monospacedDigit()
+                ShareBar(fraction: used, color: color, height: 6)
+                    .overlay(alignment: .leading) {
+                        if let pace = Self.pace(resetsAt: resetsAt, duration: duration, now: context.date) {
+                            GeometryReader { proxy in
+                                Rectangle().fill(MobileStyle.muted).frame(width: 2, height: 14)
+                                    .offset(x: proxy.size.width * pace - 1, y: -4)
+                            }
+                        }
+                    }
+                if let resetsAt {
+                    Text(
+                        "Resets \(LimitBar.reset(resetsAt, now: context.date)) · \(Format.elapsedShort(milliseconds: max(0, resetsAt.timeIntervalSince(context.date)) * 1000))"
+                    )
+                    .font(.footnote).foregroundStyle(MobileStyle.muted).monospacedDigit()
+                }
             }
-            .font(.footnote)
-            ShareBar(fraction: used, color: close ? MobileStyle.statusNeedsYou : MobileStyle.text)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// How far through its window an even pace would be now, from 0 to 1.
+    static func pace(resetsAt: Date?, duration: TimeInterval?, now: Date) -> Double? {
+        guard let resetsAt, let duration, duration > 0 else { return nil }
+        return min(1, max(0, 1 - resetsAt.timeIntervalSince(now) / duration))
     }
 
     /// A reset today is a time, any later one carries its weekday, as the desktop's limits list writes it.
@@ -505,32 +627,6 @@ struct UsageCard: ViewModifier {
     func body(content: Content) -> some View {
         content.mobileCard(padding: 0).padding(.vertical, MobileSpacing.small)
     }
-}
-
-/// The machines in the title, only where there is more than one: an empty title menu would still draw its chevron.
-private struct UsageMachineMenu: ViewModifier {
-    let machines: [UsageMachine]
-    let pick: (UsageMachine) -> Void
-
-    func body(content: Content) -> some View {
-        if machines.count > 1 {
-            content.toolbarTitleMenu {
-                ForEach(machines) { machine in
-                    Button(machine.name) { pick(machine) }
-                }
-            }
-        } else {
-            content
-        }
-    }
-}
-
-private struct UsageLogin: Identifiable {
-    let kind: String
-    let accountID: String
-    let name: String
-
-    var id: String { accountID }
 }
 
 struct UsageLimitProvenance: View {

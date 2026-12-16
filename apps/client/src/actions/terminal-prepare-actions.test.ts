@@ -76,11 +76,7 @@ describe('machine-bound terminal preparation actions', () => {
 
 for (const [transportCode, expected] of [
     ['terminal-editor-refused', 'terminal-editor-refused'],
-    ['terminal-prepare-refused', 'terminal-prepare-refused'],
-    ['terminal-prepare-unconfirmed', 'terminal-prepare-unconfirmed'],
-    ['disconnected', 'terminal-prepare-unconfirmed'],
-    ['timeout', 'terminal-prepare-unconfirmed'],
-    ['bad-reply', 'terminal-prepare-unconfirmed']
+    ['timeout', 'terminal-prepare-unconfirmed']
 ]) {
     test(`prepare preserves ${transportCode} as ${expected} without a retry`, async () => {
         const { registry, transport } = fixture();

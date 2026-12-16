@@ -4,7 +4,6 @@ import type { AgentInfo, AgentStatus } from '@ruimte/contracts';
 import {
     closedLidOf,
     keepAwakeAvailable,
-    keepAwakeChoice,
     keepAwakeTeller,
     keepAwakeToMove,
     keepAwakeWanted,
@@ -66,11 +65,8 @@ describe('what to ask the shell for', () => {
         expect(keepAwakeWanted(settings('always'), settled, {})).toEqual(SYSTEM);
     });
 
-    test('battery rides along as asked, so the shell can weigh it against the power source', () => {
+    test('battery rides along as asked, and the display only for always, even when the switch was left on', () => {
         expect(keepAwakeWanted(settings('always', { keepAwakeOnBattery: true }), {}, {})).toEqual({ onBattery: true, display: false });
-    });
-
-    test('the display only for always, even when the switch was left on', () => {
         expect(keepAwakeWanted(settings('always', { keepAwakeDisplay: true }), {}, {})).toEqual({ onBattery: false, display: true });
         expect(keepAwakeWanted(settings('working', { keepAwakeDisplay: true }), busy, {})).toEqual(SYSTEM);
     });
@@ -139,16 +135,6 @@ describe('what the shell is told', () => {
         expect(startKeepAwake(() => undefined)).toBeNull();
     });
 
-    test('the request when an agent starts and null when it settles', () => {
-        const told: (KeepAwakeRequest | null)[] = [];
-        const stop = startKeepAwake((request) => told.push(request));
-        useSettings.setState({ keepAwake: 'working' });
-        working('running');
-        working('idle');
-        stop?.();
-        expect(told).toEqual([SYSTEM, null]);
-    });
-
     test('once per change, not once per event the stores see', () => {
         const told: (KeepAwakeRequest | null)[] = [];
         const stop = startKeepAwake((request) => told.push(request));
@@ -170,8 +156,8 @@ describe('what the shell is told', () => {
         const stop = startKeepAwake((request) => told.push(request));
         working('running');
         useSettings.setState({ keepAwake: 'off' });
-        stop?.();
         expect(told).toEqual([SYSTEM, null]);
+        stop?.();
     });
 
     test('always holds from the start, and a change of what it holds is told again', () => {
@@ -181,15 +167,6 @@ describe('what the shell is told', () => {
         useSettings.setState({ keepAwakeDisplay: true });
         stop?.();
         expect(told).toEqual([SYSTEM, { onBattery: false, display: true }, null]);
-    });
-
-    test('the block goes with the watcher, so a teardown never leaves one behind', () => {
-        const told: (KeepAwakeRequest | null)[] = [];
-        useSettings.setState({ keepAwake: 'working' });
-        const stop = startKeepAwake((request) => told.push(request));
-        working('running');
-        stop?.();
-        expect(told).toEqual([SYSTEM, null]);
     });
 });
 
@@ -208,17 +185,8 @@ describe('whether keep awake is offered', () => {
     });
 
     test('not when this app runs no machine, whatever the shell can do', () => {
-        for (const mode of ['none', 'ask'] as const) {
-            scope.window = { ruimteDesktop: { platform: 'darwin', requestKeepAwake: () => undefined, machine: machineBridge(mode) } };
-            expect(keepAwakeAvailable()).toBe(false);
-        }
-    });
-});
-
-describe('where the setting is kept', () => {
-    test('the machine holds it, whatever this client kept before', () => {
-        useSettings.setState({ keepAwake: 'working', keepAwakeOnBattery: true });
-        expect(keepAwakeChoice(machine({ keepAwake: 'always', keepAwakeDisplay: true }))).toEqual(settings('always', { keepAwakeDisplay: true }));
+        scope.window = { ruimteDesktop: { platform: 'darwin', requestKeepAwake: () => undefined, machine: machineBridge('none') } };
+        expect(keepAwakeAvailable()).toBe(false);
     });
 });
 

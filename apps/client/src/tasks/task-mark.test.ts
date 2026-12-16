@@ -26,12 +26,9 @@ describe('showsTaskMark', () => {
         expect(showsTaskMark(task({ status: 'failed' }), 'delegating', false)).toBe(false);
     });
 
-    test('a done task beside the unseen check leaves the check to say it once', () => {
+    test('a done task beside the unseen check leaves the check to say it once, a failed one still shows since it says more', () => {
         expect(showsTaskMark(task({ status: 'done' }), null, true)).toBe(false);
         expect(showsTaskMark(task({ status: 'done' }), null, false)).toBe(true);
-    });
-
-    test('a failed task still shows beside the unseen check, since it says more', () => {
         expect(showsTaskMark(task({ status: 'failed' }), null, true)).toBe(true);
     });
 

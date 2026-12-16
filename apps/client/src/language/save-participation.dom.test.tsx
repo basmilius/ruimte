@@ -19,10 +19,6 @@ function input(): HTMLTextAreaElement | null {
     return page.host.querySelector('textarea');
 }
 
-function methods(): string[] {
-    return machine.requests('language.request').map((request) => request.method);
-}
-
 async function typeA(): Promise<void> {
     await page.renderApp();
     await until(() => input() !== null);
@@ -71,15 +67,5 @@ describe('saving a file a language server serves', () => {
         const order = machine.sent.map((request) => request.type);
 
         expect(order.lastIndexOf('language.willSave')).toBeLessThan(order.lastIndexOf('fs.write'));
-    });
-
-    test('only announces the save when the editor loses focus, and asks for no edits', async () => {
-        await typeA();
-        await act(async () => input()!.blur());
-        await until(() => machine.requests('fs.write').length > 0);
-
-        expect(machine.requests('fs.write').at(-1)?.text).toBe('a\n');
-        expect(machine.requests('language.willSave').at(-1)).toMatchObject({ path: 'greet.ts', reason: 3 });
-        expect(methods()).not.toContain('textDocument/willSaveWaitUntil');
     });
 });

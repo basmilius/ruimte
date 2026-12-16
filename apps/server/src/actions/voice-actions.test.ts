@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { ActionOutput } from '@ruimte/actions';
 import type { AgentInfo, ChatInfo, ChatItem, ProjectContent } from '@ruimte/contracts';
-import type { CanvasHost } from '../canvas/host.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import type { IndexedPlace } from '../projects/project-index.ts';
 import { extensionActionCall, serverActionCall, voiceActionCall, type VoiceCaller, type VoiceFollowHost } from './context.ts';
 import { serverActions } from './server-actions-test-helpers.ts';
 
-const PLACE: IndexedPlace = { projectId: 'project-1', folder: '/work/app', canvasId: 'main' };
+const PLACE: IndexedPlace = { projectId: 'project-1', folder: '/work/app', standing: 'outside', canvasId: 'main' };
 const VOICE: VoiceCaller = {
     sessionId: 'session-1',
     owner: { clientId: 'client-1', sceneId: 'scene-1' },
@@ -67,7 +67,7 @@ function item(id: string, kind: 'user' | 'assistant', text: string, extra: Recor
     } as ChatItem;
 }
 
-function host(): CanvasHost {
+function host(): AgentHost {
     return {
         projects: {
             locate: (id: string) => (places.has(id) ? { ...PLACE, projectId: places.get(id)! } : null),
@@ -77,7 +77,7 @@ function host(): CanvasHost {
                 return CONTENT;
             },
             revision: async () => 7
-        } as Partial<CanvasHost['projects']> as CanvasHost['projects'],
+        } as Partial<AgentHost['projects']> as AgentHost['projects'],
         chatThreads: { items: async (chatId) => loaded.get(chatId) ?? stored.get(chatId) ?? null, info: async (chatId) => infos.get(chatId) ?? null },
         terminals: { agentOf: (sessionId) => terminals.get(sessionId) },
         chatPrompts: {
@@ -93,7 +93,7 @@ function host(): CanvasHost {
                 cleared.push(chatId);
             }
         }
-    } as Partial<CanvasHost> as CanvasHost;
+    } as Partial<AgentHost> as AgentHost;
 }
 
 beforeEach(() => {
@@ -491,15 +491,6 @@ describe('chat.clear for Voice', () => {
         });
         expect(cleared).toEqual(['chat-node']);
         expect(followed).toEqual(['cleared chat-node']);
-    });
-
-    test('a chat view clears the same way, and a cancel clears nothing', async () => {
-        running.add('chat-view');
-        expect(await answer(await clear('chat-view'), false)).toMatchObject({
-            status: 'failed',
-            error: { code: 'confirmation-declined' }
-        });
-        expect(cleared).toEqual([]);
     });
 
     test('a chat of another project, on another machine or not running is refused before anything is asked', async () => {

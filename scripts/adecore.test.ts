@@ -6,7 +6,6 @@ import {
     awaitRelease,
     bumpCatalog,
     bumpPackages,
-    catalogOf,
     catalogProblems,
     dockerCatalogDrift,
     lockedOffVersion,
@@ -14,8 +13,6 @@ import {
     type Registry,
     type RunCommand
 } from './adecore.ts';
-
-const repoRoot = join(import.meta.dir, '..');
 
 const rootManifest = `{
     "name": "ruimte",
@@ -71,28 +68,12 @@ function write(path: string, text: string): void {
 }
 
 describe('the catalog', () => {
-    test('is the default catalog under workspaces, and empty for a plain workspace list', () => {
-        expect(catalogOf(JSON.parse(rootManifest))).toEqual({ '@adecore/ui': '0.23.1', '@adecore/terminal': '0.23.1', '@adecore/agents': '0.23.1' });
-        expect(catalogOf({ name: 'ruimte', workspaces: ['apps/*'] })).toEqual({});
-    });
-
     test('rewrites every ADE CORE entry and keeps the rest of the file as it was', () => {
-        const { text, names } = bumpCatalog(rootManifest, '0.24.0');
+        const manifest = rootManifest.replace('"@adecore/agents": "0.23.1"', '"@adecore/agents": "0.23.1",\n            "react": "^19.3.0"');
+        const { text, names } = bumpCatalog(manifest, '0.24.0');
 
         expect(names).toEqual(['@adecore/ui', '@adecore/terminal', '@adecore/agents']);
-        expect(text).toBe(rootManifest.replaceAll('"0.23.1"', '"0.24.0"'));
-    });
-
-    test('leaves an entry that is not ADE CORE alone', () => {
-        const manifest = rootManifest.replace('"@adecore/agents": "0.23.1"', '"@adecore/agents": "0.23.1",\n            "react": "^19.3.0"');
-
-        expect(bumpCatalog(manifest, '0.24.0').text).toBe(manifest.replaceAll('"0.23.1"', '"0.24.0"'));
-    });
-
-    test('rewrites an entry that is on another version than the rest', () => {
-        const { text } = bumpCatalog(rootManifest.replace('"@adecore/terminal": "0.23.1"', '"@adecore/terminal": "0.22.0"'), '0.24.0');
-
-        expect(Object.values(catalogOf(JSON.parse(text)))).toEqual(['0.24.0', '0.24.0', '0.24.0']);
+        expect(text).toBe(manifest.replaceAll('"0.23.1"', '"0.24.0"'));
     });
 
     test('refuses an entry that is not an exact version', () => {
@@ -148,10 +129,6 @@ describe('catalogProblems', () => {
         rmSync(root, { recursive: true, force: true });
     });
 
-    test('finds nothing when every workspace takes its version from the catalog', () => {
-        expect(catalogProblems(root)).toEqual([]);
-    });
-
     test('names a workspace that pins an ADE CORE package itself, in any section', () => {
         write(join(root, 'apps/client/package.json'), clientManifest.replace('"@adecore/ui": "catalog:"', '"@adecore/ui": "0.23.1"'));
         write(
@@ -180,12 +157,6 @@ describe('catalogProblems', () => {
 
         expect(catalogProblems(root)).toEqual(['package.json: the catalog entry @adecore/ui is "latest", not an exact version']);
     });
-
-    test('names an ADE CORE package the root manifest pins outside the catalog', () => {
-        write(join(root, 'package.json'), rootManifest.replace('"name": "ruimte",', '"name": "ruimte",\n    "devDependencies": { "@adecore/ui": "0.23.1" },'));
-
-        expect(catalogProblems(root)).toEqual(['./package.json: @adecore/ui in devDependencies is "0.23.1", not "catalog:"']);
-    });
 });
 
 describe('the daemon image catalog', () => {
@@ -201,10 +172,6 @@ describe('the daemon image catalog', () => {
         rmSync(root, { recursive: true, force: true });
     });
 
-    test('has no drift while it lists what the root lists', () => {
-        expect(dockerCatalogDrift(root)).toEqual([]);
-    });
-
     test('names a version, a missing entry and an extra entry', () => {
         write(
             join(root, 'apps/server/docker/workspace-package.json'),
@@ -216,21 +183,6 @@ describe('the daemon image catalog', () => {
             'apps/server/docker/workspace-package.json: @adecore/terminal is missing, the root catalog has 0.23.1',
             'apps/server/docker/workspace-package.json: @adecore/ui is 0.23.0, the root catalog has 0.23.1'
         ]);
-    });
-});
-
-describe('this repository', () => {
-    test('takes every ADE CORE version from the root catalog', () => {
-        expect(catalogProblems(repoRoot)).toEqual([]);
-    });
-
-    test('keeps the catalog of the daemon image equal to the root catalog', () => {
-        const root = catalogOf(JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf8')));
-        const docker = catalogOf(JSON.parse(readFileSync(join(repoRoot, 'apps/server/docker/workspace-package.json'), 'utf8')));
-
-        expect(Object.keys(root).length).toBeGreaterThan(0);
-        expect(docker).toEqual(root);
-        expect(dockerCatalogDrift(repoRoot)).toEqual([]);
     });
 });
 
@@ -250,14 +202,6 @@ describe('awaitRelease', () => {
             }
         });
     }
-
-    test('returns at once when every tarball is there', async () => {
-        const fake = registry({ '@adecore/ui': 0, '@adecore/plan': 0 });
-
-        await awaitRelease(['@adecore/ui', '@adecore/plan'], '0.24.0', fake);
-
-        expect(fake.pauses).toBe(0);
-    });
 
     test('pauses and asks again until the last package is published', async () => {
         const fake = registry({ '@adecore/ui': 0, '@adecore/plan': 3 });

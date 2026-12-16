@@ -16,6 +16,11 @@ const MAX_SEEK_STEPS = 4;
 // The virtualizer settles a jump over a few frames as it measures the rows it lands among, so the match is checked again after each.
 const MAX_SCROLL_TRIES = 5;
 
+const EMPTY_ROW_INDEX: ReturnType<typeof indexRows> = { rows: new Map(), folds: new Map() };
+const NO_ORDERED: readonly { hit: ChatHit; row: number }[] = [];
+const NO_HITS: ReadonlySet<string> = new Set();
+const NO_HIT_ROWS: readonly number[] = [];
+
 interface ChatFind {
     find: FindState;
     total: number;
@@ -38,7 +43,7 @@ function useChatFind(options: TimelineFindOptions): ChatFind {
     const find = useFind(options.frame, options.enabled);
     // The thread of a workspace is a chat of the machine this window works on.
     const endpointId = useEndpointId();
-    const nameOf = useContextNames(endpointId, chatId);
+    const nameOf = useContextNames(endpointId, chatId, find.open);
     const hideTools = useDesignHidesToolCalls(endpointId, chatId);
     // The structure and not the items, so a streamed word does not search the whole thread again; a reply is searched once it settles. Kept by hand: an effect depends on it, through `ordered` and `withHits`.
     const search = useMemo(() => {
@@ -53,14 +58,16 @@ function useChatFind(options: TimelineFindOptions): ChatFind {
         );
     }, [find.open, find.query, structure, order, nameOf, hideTools]);
     // Kept by hand: an effect depends on it.
-    const rowIndex = useMemo(() => indexRows(rows), [rows]);
+    const rowIndex = useMemo(() => (find.open ? indexRows(rows) : EMPTY_ROW_INDEX), [find.open, rows]);
     // In the order the thread shows them, which is not always the order the items came in. Kept by hand: an effect depends on it.
     const ordered = useMemo(
         () =>
-            search.hits
-                .map((hit) => ({ hit, row: hitRow(rowIndex, structure?.[hit.itemId]) }))
-                .filter((entry) => entry.row !== -1)
-                .sort((left, right) => left.row - right.row),
+            search.hits.length === 0
+                ? NO_ORDERED
+                : search.hits
+                      .map((hit) => ({ hit, row: hitRow(rowIndex, structure?.[hit.itemId]) }))
+                      .filter((entry) => entry.row !== -1)
+                      .sort((left, right) => left.row - right.row),
         [search, rowIndex, structure]
     );
     const [currentKey, setCurrentKey] = useState<string | null>(null);
@@ -147,10 +154,10 @@ function useChatFind(options: TimelineFindOptions): ChatFind {
         pendingScroll.current = { key: seeking.key, tries: 0 };
     }, [seeking, rows, rowIndex, ordered, structure]);
 
-    const compiled = compileFind(find.query);
-    const pattern = find.open && compiled.kind === 'pattern' ? compiled.pattern : null;
+    const compiled = find.open ? compileFind(find.query) : null;
+    const pattern = compiled?.kind === 'pattern' ? compiled.pattern : null;
     // Kept by hand: an effect depends on it.
-    const withHits = useMemo(() => new Set(search.hits.map((hit) => hit.itemId)), [search]);
+    const withHits = useMemo(() => (search.hits.length === 0 ? NO_HITS : new Set(search.hits.map((hit) => hit.itemId))), [search]);
     const paintRef = useRef<() => void>(() => undefined);
 
     /* True when the match already stands clear of the edges and of the composer; otherwise it is centered. */
@@ -234,14 +241,16 @@ function useChatFind(options: TimelineFindOptions): ChatFind {
 
     // A step moves the current mark without touching the DOM, which the observer would not see.
     useEffect(() => {
-        schedulePaint();
+        if (pattern !== null) {
+            schedulePaint();
+        }
     }, [currentKey, withHits, pattern]);
 
     const revealId = current?.itemId ?? null;
     const revealField = current?.field ?? null;
     // Once per hit, so a row opens again when the bar comes back to it after a person closed it.
     const reveal: FindReveal | null = revealId === null || revealField === null || currentKey === null ? null : { itemId: revealId, field: revealField };
-    const hitRows = ordered.map((entry) => entry.row);
+    const hitRows = ordered.length === 0 ? NO_HIT_ROWS : ordered.map((entry) => entry.row);
 
     return {
         find,
@@ -259,13 +268,15 @@ export function useTimelineFind(options: TimelineFindOptions): TimelineFind {
     const chatFind = useChatFind(options);
     return {
         open: chatFind.find.open,
-        bar: createElement(FindBar, {
-            find: chatFind.find,
-            total: chatFind.total,
-            current: chatFind.current,
-            invalid: chatFind.invalid,
-            onStep: chatFind.step
-        }),
+        bar: chatFind.find.open
+            ? createElement(FindBar, {
+                  find: chatFind.find,
+                  total: chatFind.total,
+                  current: chatFind.current,
+                  invalid: chatFind.invalid,
+                  onStep: chatFind.step
+              })
+            : null,
         reveal: chatFind.reveal,
         hitRows: chatFind.hitRows,
         currentRow: chatFind.currentRow

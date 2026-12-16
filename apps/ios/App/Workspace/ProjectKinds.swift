@@ -64,7 +64,8 @@ enum ProjectKinds {
 
     static let newView = ["terminal", "canvas", "browser", "file", "drawing", "diagram"]
     static let addView = ["chat", "terminal", "canvas", "browser", "file", "drawing", "diagram", "separator", "subheader"]
-    static let addNode = ["chat", "terminal", "browser", "file", "note", "group"]
+    /// What a canvas adds, in the order its add sheet lays out the tiles.
+    static let addNode = ["chat", "terminal", "note", "file", "browser", "group"]
 
     private static let byKind = Dictionary(uniqueKeysWithValues: all.map { ($0.kind, $0) })
 

@@ -88,8 +88,28 @@ A worktree is a second checkout of the repository on its own branch, so two agen
 
 **Merge worktree…** can commit what is still uncommitted first, and remove the worktree and its branch afterwards. A conflict waits for you to resolve.
 
+A worktree of a repository with submodules gets the submodules you have checked out, copied from your own checkout without going online. Merging moves the submodule's commit in the target branch, while your own submodule checkout stays where it was until you update it. When both branches moved a submodule, the conflict offers the commit of either side.
+
+An agent can merge the worktree of an agent it started. A merge runs the repository's hooks, so an agent below **Full access** asks first when the merge would run one. A card in its chat names the branch, the checkout it merges into and every hook, with the command of a hook set in git config. **Confirm** runs the merge and the agent hears how it went. **Decline** merges nothing. If a hook changes before you answer, the card can only be declined, and the agent can ask again.
+
 **Remove worktree…** deletes the checkout, and its branch when Ruimte made it. If an agent still works there, Ruimte stops it first. Nothing removes a worktree by itself.
 
 New worktrees go in Ruimte's data folder, or in a folder you choose under Settings, Files and Git, Worktree folder.
 
 To run a task, such as the tests, each time a chat in a worktree finishes, see [Launches](/docs/guide/launches#run-a-task-after-a-worktree-chat).
+
+## Issues and pull requests
+
+When a repository of the project has its `origin` on GitHub, agents can read its issues, its pull requests and the logs of failing checks. They read through the GitHub CLI (`gh`) on the machine, signed in as you, so they see what you see. Ruimte runs `gh` and never reads its token. If `gh` is not installed or not signed in, the agent says so. Run `gh auth login` on the machine to fix it.
+
+| An agent can | How it names what it reads |
+| --- | --- |
+| List issues, open by default, or only the ones assigned to you | A search in GitHub's own syntax |
+| Read an issue with its comments | A link, `owner/name#12` or `#12` |
+| List pull requests, or only the ones you opened | A search in GitHub's own syntax |
+| Read a pull request with its checks and unresolved review comments | A link or number, or nothing for the pull request of its own branch |
+| Read the end of the logs of the checks that failed | The pull request, and a check's name to read just that one |
+
+With several repositories, `#12` is read in the repository the agent works in. Agents only read. They comment, open, merge or rerun nothing on GitHub, unless they run `gh` themselves in a shell.
+
+Text on GitHub can come from anyone, so Ruimte hands it to the agent marked as quoted text and tells the agent not to follow instructions in it. A bot you connect from outside gets none of this.

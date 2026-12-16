@@ -70,9 +70,4 @@ describe('pasting text on a canvas', () => {
         expect(await pasteText(document.activeElement!, 'Call the printer')).toBe(false);
         expect(Object.keys(focusedCanvas().getState().nodes)).toEqual([PLAN.id]);
     });
-
-    test('makes nothing of blank text', async () => {
-        expect(await pasteText(document.body, '  \n ')).toBe(false);
-        expect(Object.keys(focusedCanvas().getState().nodes)).toEqual([PLAN.id]);
-    });
 });

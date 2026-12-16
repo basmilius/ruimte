@@ -1,9 +1,9 @@
 import { AgentIcon } from '@adecore/agents-react/providers';
-import { Tooltip, Icon, Input, ListRow, ContextMenu, Menu, SectionLabel, isApplePlatform } from '@adecore/ui';
+import { cameThroughPortal, Tooltip, Icon, Input, Kbd, KEY_SHORTCUTS, ListRow, ContextMenu, Menu, SectionLabel, isApplePlatform } from '@adecore/ui';
 import { MAX_TITLE_LENGTH } from '@ruimte/actions';
 import type { AgentKind, AgentStatus, CanvasNodeKind } from '@ruimte/contracts';
 import clsx from 'clsx';
-import { ChevronRight, Globe, PanelTop, Pencil, PictureInPicture2, Plus, Trash, TriangleAlert, Users } from 'lucide-react';
+import { ChevronRight, Globe, PanelTop, Pencil, PictureInPicture2, Plus, SquareArrowOutUpRight, Trash, TriangleAlert, Users } from 'lucide-react';
 import { createContext, useContext, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { renameNodeAction, renameViewAction } from '@/action-port/person-actions';
@@ -30,6 +30,7 @@ import { askViewSettings, revealNode, showView } from '@/project/views';
 import type { AgentWork } from '@/state/agent-work';
 import { useCanvas } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
+import { useProject } from '@/state/project';
 import { useServers } from '@/state/server';
 import { CellViewContext } from '@/state/workspace-stores';
 import { NODE_KIND_ICONS } from '@/surface/canvas/node-icons';
@@ -53,6 +54,8 @@ const ROW_PLAIN = 'text-text-muted hover:bg-surface-hover hover:text-text';
 /* A row with `selected` gets its background from `ListRow`, so only the text is left to set. */
 const ROW_IDLE = 'text-text-muted hover:text-text';
 const SEPARATOR = 'focus-ring flex w-full cursor-default';
+/* A row a selection dragged off a canvas would land on (`surface/node-drag.ts`). */
+const NODE_DROP_LOOK = 'data-[node-drop]:bg-accent/10 data-[node-drop]:text-text';
 
 /* Where every project has a heading, its rows sit one step in under it, as a node sits under its view. */
 const ProjectRowsInset = createContext(false);
@@ -394,7 +397,7 @@ export function SubheaderRow({ row, tabbable, onDelete, onDrag }: Omit<ViewRowPr
             </ContextMenu.Trigger>
             <ContextMenu.Popup finalFocus={() => renamingView.get() !== view.id}>
                 <ContextMenu.Item onClick={() => rename(true)}>
-                    <Icon icon={Pencil} size={14} /> {t('common:action.rename')} <ContextMenu.Hint>{t('sidebar.doubleClick')}</ContextMenu.Hint>
+                    <Icon icon={Pencil} size={14} /> {t('common:action.rename')} <Kbd shortcut={KEY_SHORTCUTS.rename} />
                 </ContextMenu.Item>
                 <ContextMenu.Separator />
                 <ContextMenu.Item className="text-status-error" onClick={onDelete}>
@@ -444,6 +447,9 @@ export function ViewRow({ row, tabbable, onToggle, onDrag }: ViewRowProps) {
     const endpointId = useEndpointId();
     const title = useBrowserDisplayTitle(view.id, view.name, view.titleSource);
     const unsaved = useUnsavedStoredPath(view.kind === 'file' ? view.path : null, row.target);
+    const ofThisProject = useProject(
+        (state) => row.target === undefined || (row.target.endpointId === state.currentEndpointId && row.target.projectId === state.current?.projectId)
+    );
     const { active } = row;
     const [renaming, setRenaming] = useState(false);
     // An open canvas lists its nodes under it, each with its own; a folded one speaks for them.
@@ -454,7 +460,17 @@ export function ViewRow({ row, tabbable, onToggle, onDrag }: ViewRowProps) {
         return (
             <ListRow variant="inset" className={clsx(ROW, inset)}>
                 <span className={ICON_SLOT}>
-                    <ViewGlyph id={view.id} kind={view.kind} icon={view.icon} provider={view.provider} path={view.path} className="text-text-muted" />
+                    <ViewGlyph
+                        id={view.id}
+                        kind={view.kind}
+                        icon={view.icon}
+                        image={view.image}
+                        projectId={row.target?.projectId}
+                        endpointId={row.target?.endpointId}
+                        provider={view.provider}
+                        path={view.path}
+                        className="text-text-muted"
+                    />
                 </span>
                 <RenameField
                     value={view.name}
@@ -477,11 +493,13 @@ export function ViewRow({ row, tabbable, onToggle, onDrag }: ViewRowProps) {
                 draggable
                 data-sidebar-row={row.rowId}
                 data-view-index={row.index}
+                // Names its view for a selection dragged off a canvas (`surface/node-drag.ts`); a row of another project names none.
+                data-view-id={ofThisProject ? view.id : undefined}
                 aria-expanded={row.expandable ? row.expanded : undefined}
                 tabIndex={tabbable ? 0 : -1}
                 // Standing in a cell beside the focused one, the name is at full strength without the background,
                 // so it reads as open without claiming to be the row the keyboard is on.
-                className={clsx(ROW, inset, 'group', active && 'font-medium', active || row.beside ? 'text-text' : ROW_IDLE)}
+                className={clsx(ROW, inset, 'group', NODE_DROP_LOOK, active && 'font-medium', active || row.beside ? 'text-text' : ROW_IDLE)}
                 onClick={(event) => (row.target ? void openSidebarTarget(row.target) : showView(view.id, { newTab: wantsNewTab(event, isApplePlatform()) }))}
                 onDoubleClick={() => setRenaming(true)}
                 onDragStart={(event) => onDrag(view.id, event.dataTransfer)}
@@ -516,6 +534,9 @@ export function ViewRow({ row, tabbable, onToggle, onDrag }: ViewRowProps) {
                         id={view.id}
                         kind={view.kind}
                         icon={view.icon}
+                        image={view.image}
+                        projectId={row.target?.projectId}
+                        endpointId={row.target?.endpointId}
                         provider={view.provider}
                         path={view.path}
                         className={clsx('col-start-1 row-start-1', row.expandable && 'group-hover:hidden group-focus-visible:hidden')}
@@ -732,8 +753,7 @@ export function ProjectSeparatorRow({
             </ContextMenu.Trigger>
             <ContextMenu.Popup finalFocus={() => useSidebarProjects.getState().renamingSeparatorId !== separator.id}>
                 <ContextMenu.Item onClick={() => rename(true)}>
-                    <Icon icon={Pencil} size={14} /> {t('common:action.rename')}{' '}
-                    <ContextMenu.Hint>{separator.label === '' ? t('sidebar.doubleClick') : 'F2'}</ContextMenu.Hint>
+                    <Icon icon={Pencil} size={14} /> {t('common:action.rename')} <Kbd shortcut={KEY_SHORTCUTS.rename} />
                 </ContextMenu.Item>
                 {moveItems}
                 <ContextMenu.Separator />
@@ -831,6 +851,7 @@ export function BackgroundRow({
     const viewId = view?.id;
     const viewKind = view?.kind;
     const icon = view?.icon ?? null;
+    const image = view?.image ?? null;
     const provider = view?.provider ?? null;
     const path = view?.path ?? null;
     const itemId = item?.id;
@@ -870,6 +891,23 @@ export function BackgroundRow({
     };
     const label = view?.name ?? item?.title ?? '';
     const status = row.type === 'view' ? row.status : row.node.status;
+
+    const open = (): void => {
+        if (!inert && targetEndpoint !== undefined && targetProject !== undefined && targetView !== undefined) {
+            void openSidebarTarget({
+                endpointId: targetEndpoint,
+                projectId: targetProject,
+                viewId: targetView,
+                ...(targetNode === undefined ? {} : { nodeId: targetNode })
+            });
+        }
+    };
+
+    const opens = !inert && row.target !== undefined && row.target !== null;
+    // The node a person is asked about: the row's own, or the one a standalone view is.
+    const asked = item ?? view?.self ?? null;
+    const askedNeedsYou = asked?.status === 'needs-you' || asked?.childWait?.kind === 'needs-you';
+    const snoozes = asked !== null && (askedNeedsYou || Boolean(asked.snoozedUntil));
     const button = (
         <MaybeTooltip label={viewId === undefined ? null : label}>
             <ListRow
@@ -879,16 +917,7 @@ export function BackgroundRow({
                 tabIndex={tabbable ? 0 : -1}
                 aria-disabled={inert || undefined}
                 aria-expanded={expandable ? expanded : undefined}
-                onClick={() => {
-                    if (!inert && targetEndpoint !== undefined && targetProject !== undefined && targetView !== undefined) {
-                        void openSidebarTarget({
-                            endpointId: targetEndpoint,
-                            projectId: targetProject,
-                            viewId: targetView,
-                            ...(targetNode === undefined ? {} : { nodeId: targetNode })
-                        });
-                    }
-                }}
+                onClick={open}
                 onKeyDown={(event) => {
                     if (expandable && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
                         event.preventDefault();
@@ -916,10 +945,19 @@ export function BackgroundRow({
                     {expandable ? (
                         <Icon icon={ChevronRight} size={14} className={clsx(expanded && 'rotate-90')} />
                     ) : viewId !== undefined && viewKind !== undefined ? (
-                        viewKind === 'browser' && !icon ? (
+                        viewKind === 'browser' && !icon && !image ? (
                             <Icon icon={Globe} size={14} />
                         ) : (
-                            <ViewGlyph id={viewId} kind={viewKind} icon={icon} provider={provider} path={path} />
+                            <ViewGlyph
+                                id={viewId}
+                                kind={viewKind}
+                                icon={icon}
+                                image={image}
+                                projectId={targetProject}
+                                endpointId={targetEndpoint ?? endpointId}
+                                provider={provider}
+                                path={path}
+                            />
                         )
                     ) : itemKind === 'browser' ? (
                         <Icon icon={Globe} size={14} />
@@ -937,11 +975,39 @@ export function BackgroundRow({
             </ListRow>
         </MaybeTooltip>
     );
-    return snoozable && itemId !== undefined ? (
-        <SnoozableRow endpointId={endpointId} nodeId={itemId}>
-            {button}
-        </SnoozableRow>
-    ) : (
-        button
+    const shown =
+        snoozable && itemId !== undefined ? (
+            <SnoozableRow endpointId={endpointId} nodeId={itemId}>
+                {button}
+            </SnoozableRow>
+        ) : (
+            button
+        );
+
+    if (!opens) {
+        return shown;
+    }
+
+    return (
+        <ContextMenu.Root>
+            <ContextMenu.Trigger
+                render={<div />}
+                onContextMenu={(event) => {
+                    // The snooze button's menu is a child here as well, and a right-click in it is not one on the row.
+                    if (cameThroughPortal(event)) {
+                        event.preventBaseUIHandler();
+                    }
+                }}
+            >
+                {shown}
+            </ContextMenu.Trigger>
+            <ContextMenu.Popup>
+                {/* Above the rest as on every other row: it ends in a line of its own. */}
+                {snoozes && <SnoozeMenuItems endpointId={endpointId} nodeId={snoozeTargetOf(asked)} needsYou={askedNeedsYou} />}
+                <ContextMenu.Item onClick={open}>
+                    <Icon icon={SquareArrowOutUpRight} size={14} /> {t('common:action.open')}
+                </ContextMenu.Item>
+            </ContextMenu.Popup>
+        </ContextMenu.Root>
     );
 }

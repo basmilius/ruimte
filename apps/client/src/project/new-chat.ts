@@ -1,8 +1,8 @@
 import { messageOf } from '@adecore/ui';
-import type { ProjectNewChatPayload, RuntimeMode } from '@ruimte/contracts';
+import type { ProjectNewChatPayload } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { create } from 'zustand';
-import { openChatInMode } from '@/action-port/opening-mode';
+import { openChatWith, type ChatOpening } from '@/action-port/chat-opening';
 import { listProjects } from '@/clients/project/list';
 import { desktop } from '@/desktop/bridge';
 import { liveMachineEntries } from '@/machines/use-machine-entries';
@@ -76,9 +76,9 @@ export async function showChatIn(endpointId: string, projectId: string, viewId: 
 /*
  * A chat outside any project on one machine, which makes it in its Chats project and shows it. The
  * machine shows the chat nobody wrote in yet instead when there is one, of the CLI and account the
- * payload names when it names one, in the mode given or else the default. False when no chat came.
+ * payload names when it names one, on the model and mode given or else the defaults. False when no chat came.
  */
-export async function newChatOn(endpointId: string, payload: ProjectNewChatPayload = {}, runtimeMode?: RuntimeMode): Promise<boolean> {
+export async function newChatOn(endpointId: string, payload: ProjectNewChatPayload = {}, opening?: ChatOpening): Promise<boolean> {
     let id = endpointId;
     try {
         id = await ensureMachine(endpointId);
@@ -88,8 +88,8 @@ export async function newChatOn(endpointId: string, payload: ProjectNewChatPaylo
         }
         const { summary, viewId } = await transport.request('project.newChat', payload);
         void fireAndForget('listProjects', listProjects(id));
-        if (runtimeMode !== undefined) {
-            openChatInMode(id, viewId, runtimeMode);
+        if (opening !== undefined) {
+            openChatWith(id, viewId, opening);
         }
         await showChatIn(id, summary.projectId, viewId);
         return true;

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { DesktopBridge } from '@/desktop/bridge';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
-import { canCopyFilesOn, copiedText, copyableFiles, type CopyTarget } from './file-copy.ts';
+import { canCopyFilesOn, copiedText, type CopyTarget } from './file-copy.ts';
 
 const targets: CopyTarget[] = [
     { absolute: '/work/app/src/main.ts', relative: 'src/main.ts' },
@@ -27,12 +27,6 @@ describe('copiedText', () => {
     test('nothing to copy when no target has the kind', () => {
         expect(copiedText(null, targets, 'mention')).toBeNull();
         expect(copiedText('/work/app', [{ absolute: '/elsewhere/a.ts', relative: null }], 'relative')).toBeNull();
-    });
-});
-
-describe('copyableFiles', () => {
-    test('every target that is still there', () => {
-        expect(copyableFiles(targets)).toEqual(['/work/app/src/main.ts', '/work/app/docs']);
     });
 });
 

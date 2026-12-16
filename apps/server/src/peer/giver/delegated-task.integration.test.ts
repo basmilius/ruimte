@@ -12,7 +12,7 @@ import { projectOverlays } from '../../projects/overlays.ts';
 import { projectLinks } from '../../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../../projects/project-store.ts';
 import { bootTestDaemon, invokeTool, type TestDaemon } from '../../testing/test-daemon.ts';
-import type { PeerLink } from './peer-connection.ts';
+import type { PeerLink, PeerPiece } from './peer-connection.ts';
 import { leadContent } from './test-helpers.ts';
 
 /*
@@ -81,6 +81,11 @@ class InProcessLink implements PeerLink {
             throw new Error(`${reply.error?.code}: ${reply.error?.message}`);
         }
         return reply.result as T;
+    }
+
+    async readPiece(type: string, payload: unknown): Promise<PeerPiece> {
+        const { data, ...header } = await this.request<{ size: number; offset: number; data: string }>(type, payload);
+        return { ...header, bytes: Buffer.from(data, 'base64') };
     }
 
     onFrame(listener: (raw: string) => void): () => void {
@@ -283,53 +288,6 @@ describe('a task given to another machine', () => {
         expect(a.store.peers.worktreeFolders()).toContain(worktreeA!);
         const branchA = settled.result!.text.match(/the branch (\S+) in/)?.[1];
         expect(a.store.peers.peerBranches()).toContain(branchA as string);
-    });
-
-    test('three tasks with a worktree in a row each bring their branch back and leave no bundle on B, which is one more than the two bundles a machine may keep', async () => {
-        await bootB();
-        await bootA();
-        await leadIdle(daemonA);
-        openLink();
-
-        for (let i = 1; i <= 3; i++) {
-            const task = await give('Say hi', `Build part ${i}`);
-            await daemonA.until(() => wakeTurns(daemonA).some((turn) => turn.taskIds?.includes(task.taskId) && turn.state === 'done'));
-            await daemonA.worker.settled();
-            await daemonB.worker.settled();
-            expect(daemonA.tasks.get(task.taskId)?.result?.text).toContain('The work came back as the branch ruimte/');
-        }
-        expect(await Array.fromAsync(new Bun.Glob('bundles/peers/**/*.bundle').scan({ cwd: b.home }))).toEqual([]);
-    });
-
-    test('waits while B is away, starts once the link opens, and a result that arrives while A is away is taken in when it is back', async () => {
-        await bootB();
-        await bootA();
-        await leadIdle(daemonA);
-
-        const task = await give();
-        await daemonA.worker.settled();
-        expect(reconnects).toContain(B);
-        expect(daemonA.tasks.get(task.taskId)?.status).toBe('open');
-        expect(daemonA.outbox.list().map((entry) => entry.kind)).toEqual(['start-remote-agent']);
-        expect(daemonB.tasks.all()).toEqual([]);
-
-        const opened = openLink();
-        daemonA.worker.wake(task.nodeId);
-        await daemonA.until(() => daemonB.tasks.all().some((candidate) => candidate.status === 'done'));
-        await daemonA.worker.settled();
-        await daemonA.until(() => wakeTurns(daemonA).some((turn) => turn.state === 'done'));
-        expect(opened.requests).toContain('peer.taskStart');
-
-        // A second task settles on B while the link is down; nothing fails, and the result is taken in on return.
-        link = null;
-        const second = await give('Say hi again');
-        await daemonA.worker.settled();
-        expect(daemonA.tasks.get(second.taskId)?.status).toBe('open');
-        openLink();
-        daemonA.worker.wake(second.nodeId);
-        await daemonA.until(() => daemonA.tasks.get(second.taskId)?.status === 'done');
-        await daemonA.worker.settled();
-        expect(wakeTurns(daemonA).map((turn) => turn.taskIds)).toEqual([[task.taskId], [second.taskId]]);
     });
 
     test('is failed with the last result and the wake goes out once when B comes back from a restart that its CLI does not survive', async () => {

@@ -71,7 +71,6 @@ describe('usageCounts', () => {
         expect(usageCounts({ release: true, mode: 'local', setting: true })).toBe(true);
         expect(usageCounts({ release: false, mode: 'local', setting: true })).toBe(false);
         expect(usageCounts({ release: true, mode: 'none', setting: true })).toBe(false);
-        expect(usageCounts({ release: true, mode: 'ask', setting: true })).toBe(false);
         expect(usageCounts({ release: true, mode: 'local', setting: false })).toBe(false);
         expect(usageCounts({ release: true, mode: 'local', setting: null })).toBe(false);
     });

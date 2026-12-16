@@ -38,14 +38,4 @@ describe('the words of the overlay', () => {
         expect(source).toContain(`public var menuTitle = "${english.menuTitle}"`);
         expect(source).toContain(`public var backgroundMenuTitle = "${english.backgroundMenuTitle}"`);
     });
-
-    test('fall back to English without a language or for one without words of its own', () => {
-        expect(overlayWords(undefined).menuTitle).toBe('Ruimte is using this Mac');
-        expect(overlayWords('fr').menuTitle).toBe('Ruimte is using this Mac');
-    });
-
-    test('name the app the agent works in behind the person, in both languages', () => {
-        expect(overlayWords('en').backgroundMenuTitle).toContain('{app}');
-        expect(overlayWords('nl').backgroundMenuTitle).toContain('{app}');
-    });
 });

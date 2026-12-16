@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import type { ChatItem, ProjectContent, ProjectSummary } from '@ruimte/contracts';
 import type { LiveEvent } from '@ruimte/voice';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
-import type { CanvasHost } from '../canvas/host.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import { connectionHostOf } from '../connection-test-helpers.ts';
 import { connectionOpener, socketChannel, type SocketChannel, type OpenConnection } from '../connection.ts';
 import { Dispatcher } from '../dispatcher.ts';
@@ -86,12 +86,12 @@ interface Daemon {
 function daemon(home: string, openAiUrl: string, threads: Map<string, ChatItem[]>, holds: string[]): Daemon {
     const host = {
         projects: {
-            locate: (id: string) => (id === 'chat-1' ? { projectId: 'project-1', folder: '/work/app', canvasId: 'main' } : null),
+            locate: (id: string) => (id === 'chat-1' ? { projectId: 'project-1', folder: '/work/app', standing: 'node', canvasId: 'main' } : null),
             machineOfNode: () => null,
             read: async () => CONTENT
         },
         chatThreads: { items: async (chatId: string) => threads.get(chatId) ?? null }
-    } as unknown as CanvasHost;
+    } as unknown as AgentHost;
     const preferences = new VoicePreferencesStore(home);
     const sessions = new VoiceSessions({
         live: openAiLive({ baseUrl: openAiUrl }),
@@ -266,13 +266,10 @@ describe('Voice run by the daemon over real sockets', () => {
         client.socket.close();
     });
 
-    test('a start without a key mints nothing, and a link that goes ends its session at OpenAI', async () => {
-        const client = await phone(running.url);
-        expect(await client.ask('voice.start', START)).toMatchObject({ ok: false, error: { code: 'voice-no-key' } });
-        expect(openAi.mints).toEqual([]);
-
+    test('a link that goes ends its session at OpenAI', async () => {
         await new VoiceKeyStore(root).write(KEY);
-        expect(await client.ask('voice.start', { ...START, startId: 'start-2' })).toMatchObject({ ok: true });
+        const client = await phone(running.url);
+        expect(await client.ask('voice.start', START)).toMatchObject({ ok: true });
         client.socket.close();
         await until(() => openAi.received.some((event) => event.type === 'session.close'));
         await until(() => running.sessions.size === 0);

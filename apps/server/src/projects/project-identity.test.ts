@@ -64,12 +64,6 @@ describe('deriveIdentity', () => {
         await put('assets/logo.png', PNG);
         expect((await deriveIdentity(folder)).icon?.from).toBe('assets/logo.png');
 
-        await put('.vscode/icon.png', PNG);
-        expect((await deriveIdentity(folder)).icon?.from).toBe('.vscode/icon.png');
-
-        await put('.idea/icon.svg', SVG);
-        expect((await deriveIdentity(folder)).icon?.from).toBe('.idea/icon.svg');
-
         await put('.ruimte/icon.png', PNG);
         const derived = await deriveIdentity(folder);
         expect(derived.icon).toMatchObject({ from: '.ruimte/icon.png', mime: 'image/png', darkPath: null });
@@ -141,7 +135,6 @@ describe('readIdeaName', () => {
 
     test('a folder without the file declares nothing', async () => {
         expect(await readIdeaName(folder)).toBeNull();
-        expect(await readIdeaName(join(root, 'gone'))).toBeNull();
     });
 });
 

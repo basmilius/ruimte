@@ -8,15 +8,18 @@ import {
 } from '@adecore/agents/context';
 import { z } from 'zod';
 import type { ServerActions } from '../actions/server-actions.ts';
+import type { AgentCall, AgentHost } from '../agent-calls/host.ts';
+import { reachedPlace } from '../agent-calls/reach.ts';
 import type { AgentFiles } from '../agent-files/files.ts';
 import type { ArtifactUploads } from '../agent-files/uploads.ts';
-import type { AgentCall } from '../canvas/host.ts';
-import { reachedPlace } from '../canvas/reach.ts';
 import { countToolCall } from '../stats/usage-stats.ts';
 import { noteActivity } from '../telemetry/activity.ts';
 
-/* Who sees a tool: every caller, only an AI chat, only while computer use is on, only in a project with a database connection. */
-export type Audience = 'everyone' | 'chat' | 'computer' | 'database';
+/*
+ * Who sees a tool: every caller, only an AI chat, only while computer use is on, only in a project with a database
+ * connection, only in a project with a repository on a code host Ruimte reads.
+ */
+export type Audience = 'everyone' | 'chat' | 'computer' | 'database' | 'host';
 
 /* Who calls a tool: the caller and the daemon, and the files and uploads a tool that takes a path reads. */
 export interface ToolCaller extends AgentCall {
@@ -53,7 +56,13 @@ export interface Tool<Input extends z.ZodObject = z.ZodObject> extends CoreTool<
 /* A format a field takes as text, which `guide` prints on demand so no schema has to carry it. */
 export interface GuideTopic {
     name: string;
-    lines: readonly string[];
+    /* A topic whose lines change while the daemon runs, such as the models a catalog has now, reads them from the host at each call. */
+    lines: readonly string[] | ((host: AgentHost) => readonly string[]);
+}
+
+/* The lines a topic prints for a caller on this host. */
+export function guideLines(topic: GuideTopic, host: AgentHost): readonly string[] {
+    return typeof topic.lines === 'function' ? topic.lines(host) : topic.lines;
 }
 
 export interface Toolkit {

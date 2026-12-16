@@ -14,12 +14,9 @@ describe('when a snooze runs out', () => {
         expect(snoozeUntil('hour', now)).toBe(at(2026, 9, 24, 15, 5));
     });
 
-    test('tomorrow is nine in the morning of the next day', () => {
+    test('tomorrow is nine in the morning of the next day, and set in the night the same morning', () => {
         expect(snoozeUntil('tomorrow', at(2026, 9, 24, 14, 5))).toBe(at(2026, 9, 25, 9));
         expect(snoozeUntil('tomorrow', at(2026, 9, 30, 9))).toBe(at(2026, 10, 1, 9));
-    });
-
-    test('tomorrow set in the night wakes the same morning', () => {
         expect(snoozeUntil('tomorrow', at(2026, 9, 25, 2))).toBe(at(2026, 9, 25, 9));
     });
 });
@@ -27,19 +24,13 @@ describe('when a snooze runs out', () => {
 describe('whether a node is snoozed', () => {
     const snoozes = { 'local:t1': 1_000, 'Xk3p:t1': 5_000 };
 
-    test('holds until its moment and not a millisecond after', () => {
+    test('holds until its moment and not a millisecond after, for the node on one machine only', () => {
         expect(isSnoozed(snoozes, 'local:t1', 999)).toBe(true);
         expect(isSnoozed(snoozes, 'local:t1', 1_000)).toBe(false);
-    });
-
-    test('the snooze standing on a node is the one of its own machine', () => {
-        expect(snoozeOf(snoozes, 'local', 't1')).toBe(1_000);
-        expect(snoozeOf(snoozes, 'local', 't2')).toBeNull();
-    });
-
-    test('is about the node on one machine only', () => {
         expect(isSnoozed(snoozes, 'local:t2', 0)).toBe(false);
         expect(isSnoozed(snoozes, 'Xk3p:t1', 2_000)).toBe(true);
+        expect(snoozeOf(snoozes, 'local', 't1')).toBe(1_000);
+        expect(snoozeOf(snoozes, 'local', 't2')).toBeNull();
     });
 
     test('the next wake is the first one still ahead', () => {

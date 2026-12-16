@@ -92,13 +92,17 @@ describe('ensuring a machine is reachable', () => {
         expect(pool.log).toEqual(['create:attic', 'hold:attic', 'release:attic']);
     });
 
-    test('the first attempt that fails rejects with its reason, and lets go of the hold', async () => {
+    test('the first attempt that fails rejects with its reason and lets go of the hold, and the next call makes a new attempt', async () => {
         const pool = fakePool({ account: ['attic'] });
         const waiting = pool.links.ensure('attic');
         pool.set('attic', { status: 'closed', attempts: 1, retryAt: 1, failure: 'No network path to the machine' });
         await expect(waiting).rejects.toThrow('No network path to the machine');
         expect(pool.log).toContain('release:attic');
         expect(pool.handlers.get('attic')?.size ?? 0).toBe(0);
+        const second = pool.links.ensure('attic');
+        expect(second).not.toBe(waiting);
+        pool.set('attic', OPEN);
+        expect(await second).toBe('attic');
     });
 
     test('a close without a reason still says the machine is not answering', async () => {
@@ -139,18 +143,7 @@ describe('ensuring a machine is reachable', () => {
         await expect(pool.links.ensure('nowhere')).rejects.toThrow('not in the list or on your account');
     });
 
-    test('after a failure the next call makes a new attempt', async () => {
-        const pool = fakePool({ rows: [row('studio')] });
-        const first = pool.links.ensure('studio');
-        pool.set('studio', { status: 'closed', attempts: 1, retryAt: 1, failure: 'Gone' });
-        await expect(first).rejects.toThrow('Gone');
-        const second = pool.links.ensure('studio');
-        expect(second).not.toBe(first);
-        pool.set('studio', OPEN);
-        expect(await second).toBe('studio');
-    });
-
-    test('a caller that stops waiting ends the attempt and lets go of the hold', async () => {
+    test('a caller that stops waiting ends the attempt and lets go of the hold, and the next ask starts a new attempt', async () => {
         const pool = fakePool({ rows: [row('studio')] });
         const controller = new AbortController();
         const waiting = pool.links.ensure('studio', controller.signal);
@@ -159,6 +152,10 @@ describe('ensuring a machine is reachable', () => {
         await expect(waiting).rejects.toBeInstanceOf(MachineWaitCancelled);
         expect(pool.log).toEqual(['hold:studio', 'release:studio']);
         expect(pool.handlers.get('studio')?.size ?? 0).toBe(0);
+        const second = pool.links.ensure('studio');
+        expect(pool.log).toEqual(['hold:studio', 'release:studio', 'hold:studio']);
+        pool.set('studio', OPEN);
+        expect(await second).toBe('studio');
     });
 
     test('one caller stopping leaves the attempt to the caller that still waits', async () => {
@@ -183,18 +180,6 @@ describe('ensuring a machine is reachable', () => {
         await expect(leaving).rejects.toBeInstanceOf(MachineWaitCancelled);
         pool.set('studio', OPEN);
         expect(await pinned).toBe('studio');
-    });
-
-    test('after stopping, the next ask starts a new attempt', async () => {
-        const pool = fakePool({ rows: [row('studio')] });
-        const controller = new AbortController();
-        const first = pool.links.ensure('studio', controller.signal);
-        controller.abort();
-        await expect(first).rejects.toBeInstanceOf(MachineWaitCancelled);
-        const second = pool.links.ensure('studio');
-        expect(pool.log).toEqual(['hold:studio', 'release:studio', 'hold:studio']);
-        pool.set('studio', OPEN);
-        expect(await second).toBe('studio');
     });
 
     test('a signal that already aborted asks nothing of the pool', async () => {

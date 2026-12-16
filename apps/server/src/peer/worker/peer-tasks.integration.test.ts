@@ -175,7 +175,7 @@ test('the files of the other machine land in a worktree, and what the agent does
     await expect(peerTasks.bundleRead('machine-b', { bundleId, offset: 0, length: 100 })).rejects.toMatchObject({ code: 'bundle-missing' });
     const piece = await peerTasks.bundleRead(A, { bundleId, offset: 0, length: BYTES_CHUNK_MAX });
     expect(piece.size).toBe(reported.bundle!.size);
-    expect(Buffer.from(piece.data, 'base64').byteLength).toBe(Math.min(BYTES_CHUNK_MAX, piece.size));
+    expect(piece.bytes.byteLength).toBe(Math.min(BYTES_CHUNK_MAX, piece.size));
     // Read to its last byte, it is not offered again.
     if (piece.size <= BYTES_CHUNK_MAX) {
         await expect(peerTasks.bundleRead(A, { bundleId, offset: 0, length: 10 })).rejects.toMatchObject({ code: 'bundle-missing' });

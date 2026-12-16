@@ -51,7 +51,7 @@ function writeListedProjects(endpointId: string, storage?: KeyValueStorage | nul
     writeCachedList(endpointId, projects, storage);
 }
 
-function foldSummary(endpointId: string, summary: ProjectSummary): void {
+export function foldSummary(endpointId: string, summary: ProjectSummary): void {
     useProjectList.getState().patchProject(endpointId, summary);
     writeListedProjects(endpointId);
 }

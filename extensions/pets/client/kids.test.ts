@@ -14,8 +14,7 @@ describe('the kids of a pet', () => {
         expect(petKidMoods([], NO_PETS)).toEqual([]);
     });
 
-    test('are never more than three', () => {
-        expect(MAX_PET_KIDS).toBe(3);
+    test('are never more than the cap', () => {
         expect(
             petKidMoods(
                 ['a', 'b', 'c', 'd', 'e'].map((id) => subagent(id)),

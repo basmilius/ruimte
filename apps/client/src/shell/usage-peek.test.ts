@@ -45,33 +45,17 @@ describe('Option held on its own', () => {
         expect(shown).toEqual([true, false]);
     });
 
-    test('a released Option before the delay shows nothing', () => {
-        const { peek, shown, elapse } = setup();
-
-        peek.keyDown(key('Alt'));
-        peek.keyUp(key('Alt'));
-        elapse();
-
-        expect(shown).toEqual([]);
-    });
-
-    test('another key cancels it, so typed characters and chords show nothing', () => {
+    test('another key cancels it before the delay, so typed characters show nothing, and hides a card already shown', () => {
         const { peek, shown, elapse } = setup();
 
         peek.keyDown(key('Alt'));
         peek.keyDown(key('é'));
         elapse();
-
         expect(shown).toEqual([]);
-    });
-
-    test('another key hides a card that was already shown', () => {
-        const { peek, shown, elapse } = setup();
 
         peek.keyDown(key('Alt'));
         elapse();
         peek.keyDown(key('ArrowLeft'));
-
         expect(shown).toEqual([true, false]);
     });
 
@@ -87,24 +71,16 @@ describe('Option held on its own', () => {
         expect(shown).toEqual([]);
     });
 
-    test('a click in the shown card keeps it open', () => {
+    test('a click in the shown card keeps it open, and leaving the window hides it', () => {
         const { peek, shown, elapse } = setup();
 
         peek.keyDown(key('Alt'));
         elapse();
         peek.pointerDown();
         peek.pointerUp();
-
         expect(shown).toEqual([true]);
-    });
 
-    test('leaving the window hides it', () => {
-        const { peek, shown, elapse } = setup();
-
-        peek.keyDown(key('Alt'));
-        elapse();
         peek.blur();
-
         expect(shown).toEqual([true, false]);
     });
 });

@@ -9,6 +9,7 @@ import { SqlAnalysis } from '../database/sql-analysis.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
 import { errorText } from '../error-text.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
+import { realTimers } from '../timers.ts';
 import type { DaemonBundles } from './bundles.ts';
 import type { Later } from './later.ts';
 
@@ -68,7 +69,8 @@ export async function wireDatabases(
         listeners: {
             sqlChanged: (projectId) => later.language().host.sqlChanged(projectId),
             outsideFilesChanged: (changes) => later.language().host.outsideFilesChanged(changes)
-        }
+        },
+        timers: realTimers
     });
     return { service, connections, agents, sqlAnalysis, snapshots };
 }

@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject }
 import type { ResizeEdge } from '@/canvas-model/derived-frame';
 import { useWorldPointer } from '@/canvas/use-world-pointer';
 import { useCanvas, useCanvasCamera } from '@/state/canvas';
+import { selectedIds } from '@/state/selection';
 import { HINT_HOT } from '@/surface/canvas/port-hints';
 import { handleRail, heldHandle, RESIZE_CORNER, resizeHandle, type HandleRail, type ResizeCandidate, type ResizeHandle } from '@/surface/canvas/resize-handles';
 import { stackingOrder } from '@/surface/canvas/stacking';
@@ -15,6 +16,7 @@ const MORPH_MS = 150;
 interface Shown {
     handle: ResizeHandle;
     rail: HandleRail;
+    zoom: number;
 }
 
 const CURSOR: Record<ResizeEdge, string> = {
@@ -36,19 +38,24 @@ const CURSOR: Record<ResizeEdge, string> = {
 export function ResizeHandles({ rootRef }: { rootRef: RefObject<HTMLDivElement | null> }) {
     const nodes = useCanvas((s) => s.nodes);
     const order = useCanvas((s) => s.order);
-    const selection = useCanvas((s) => s.selection);
+    const selection = useCanvas((s) => selectedIds(s.selection));
     const hidden = useCanvas((s) => s.hidden);
-    const zoom = useCanvasCamera((s) => s.camera.zoom);
     const locked = useCanvas((s) => s.locks.resize);
     const cards = useCanvas((s) => s.derivedCards);
     const resizing = useCanvas((s) => s.resizing);
     const quiet = useCanvas((s) => (s.gesturing && s.resizing === null) || s.linkDraft !== null);
-    const point = useWorldPointer(rootRef);
+    const point = useWorldPointer(rootRef, !quiet && !locked);
+    const active = point !== null && !quiet && !locked;
+    const zoom = useCanvasCamera((s) => (active ? s.camera.zoom : 1));
     // The edge a press took, so a running resize keeps it whatever the pointer passes over.
     const [grabbed, setGrabbed] = useState<{ nodeId: string; edge: ResizeEdge } | null>(null);
 
     // Kept by hand: an effect depends on it, through `handle` and `current`.
     const candidates = useMemo<ResizeCandidate[]>(() => {
+        if (quiet || locked || resizing !== null) {
+            return [];
+        }
+
         const stacking = stackingOrder(nodes, order);
 
         return [
@@ -63,7 +70,7 @@ export function ResizeHandles({ rootRef }: { rootRef: RefObject<HTMLDivElement |
                     h,
                     group: kind === 'group',
                     stack: stacking[id] ?? 1,
-                    selected: selection.includes(id),
+                    selected: selection.has(id),
                     ...(collapsed === true ? { edges: FOLDED_EDGES } : {})
                 })),
             ...Object.entries(cards).map(([id, card]) => ({
@@ -71,11 +78,11 @@ export function ResizeHandles({ rootRef }: { rootRef: RefObject<HTMLDivElement |
                 ...card.rect,
                 group: false,
                 stack: stacking[card.owner] ?? 1,
-                selected: selection.includes(card.owner),
+                selected: selection.has(card.owner),
                 edges: card.resize?.edges ?? []
             }))
         ];
-    }, [cards, hidden, nodes, order, selection]);
+    }, [cards, hidden, locked, nodes, order, quiet, resizing, selection]);
 
     // Kept by hand: an effect depends on it, through `current`.
     const handle = useMemo(() => {
@@ -107,7 +114,7 @@ export function ResizeHandles({ rootRef }: { rootRef: RefObject<HTMLDivElement |
 
     // Kept by hand: an effect depends on it.
     const current = useMemo(
-        () => (handle === null ? null : { handle, rail: handleRail((nodes[handle.nodeId] ?? cards[handle.nodeId]?.rect)!, handle, zoom) }),
+        () => (handle === null ? null : { handle, rail: handleRail((nodes[handle.nodeId] ?? cards[handle.nodeId]?.rect)!, handle, zoom), zoom }),
         [cards, handle, nodes, zoom]
     );
 
@@ -137,7 +144,7 @@ export function ResizeHandles({ rootRef }: { rootRef: RefObject<HTMLDivElement |
             {leaving !== null && (
                 <g key={`leaving:${leaving.handle.nodeId}`} style={{ opacity: leaving.handle.strength }}>
                     <g className="opacity-0 transition-opacity duration-150 ease-out starting:opacity-100 motion-reduce:transition-none">
-                        <HandleStroke shown={leaving} zoom={zoom} morphing={false} />
+                        <HandleStroke shown={leaving} morphing={false} />
                     </g>
                 </g>
             )}
@@ -149,11 +156,11 @@ export function ResizeHandles({ rootRef }: { rootRef: RefObject<HTMLDivElement |
                 >
                     <g className="transition-opacity duration-150 ease-out starting:opacity-0 motion-reduce:transition-none">
                         {current.handle.edge.length === 2 ? (
-                            <CornerArea handle={current.handle} zoom={zoom} />
+                            <CornerArea handle={current.handle} zoom={current.zoom} />
                         ) : (
-                            <PillArea handle={current.handle} zoom={zoom} />
+                            <PillArea handle={current.handle} zoom={current.zoom} />
                         )}
-                        <HandleStroke shown={current} zoom={zoom} morphing={morphing} />
+                        <HandleStroke shown={current} morphing={morphing} />
                     </g>
                 </g>
             )}
@@ -163,8 +170,8 @@ export function ResizeHandles({ rootRef }: { rootRef: RefObject<HTMLDivElement |
 
 /* The whole rail, of which only the handle's stretch is drawn: a change of shape slides along it.
    Keyed on the zoom, or a zoom step would glide where it should jump. */
-function HandleStroke({ shown, zoom, morphing }: { shown: Shown; zoom: number; morphing: boolean }) {
-    const { handle, rail } = shown;
+function HandleStroke({ shown, morphing }: { shown: Shown; morphing: boolean }) {
+    const { handle, rail, zoom } = shown;
     return (
         <path
             key={zoom}

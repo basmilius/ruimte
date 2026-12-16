@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { join, relative, resolve, sep } from 'node:path';
-import { consoleFolderOf, type DatabaseConnection, type ProjectContent } from '@ruimte/contracts';
+import { ANSWER_TIMEOUT_MS, consoleFolderOf, type DatabaseConnection, type ProjectContent } from '@ruimte/contracts';
 import type { FileChange } from '../language/file-watch.ts';
 import type { SnapshotFacts } from '../language/sql-file-context.ts';
 import type { SessionEvent } from '../wire.ts';
@@ -87,6 +87,7 @@ class FakeSnapshots {
     forgotten: string[] = [];
     listed: SnapshotFacts[] = [];
     failing = new Set<string>();
+    held: Promise<void> | null = null;
 
     async list(): Promise<SnapshotFacts[]> {
         return this.listed;
@@ -99,6 +100,7 @@ class FakeSnapshots {
 
     async take(_projectId: string, connection: DatabaseConnection, database: string | null): Promise<SnapshotFacts> {
         this.taken.push(`${connection.id}/${database}`);
+        await this.held;
         if (this.failing.has(connection.id)) {
             throw new Error(`${connection.name} needs a password this machine does not have`);
         }
@@ -113,6 +115,7 @@ function analysisRig(connections: DatabaseConnection[] = [SHOP, LOCAL]) {
     const events: SessionEvent[] = [];
     const told: string[] = [];
     const changed: FileChange[][] = [];
+    const timers: { run: () => void; ms: number }[] = [];
     const snapshots = new FakeSnapshots();
     const access: Record<string, 'off' | 'read' | 'write'> = {};
     const analysis = new SqlAnalysis({
@@ -139,10 +142,20 @@ function analysisRig(connections: DatabaseConnection[] = [SHOP, LOCAL]) {
                 changed.push([...changes]);
             }
         },
+        timers: {
+            set: (run, ms) => {
+                const timer = { run, ms };
+                timers.push(timer);
+
+                return () => {
+                    timers.splice(timers.indexOf(timer), 1);
+                };
+            }
+        },
         warn: () => undefined
     });
     analysis.subscribe('c1', (event) => events.push(event));
-    return { analysis, events, told, changed, snapshots, access, content: () => content };
+    return { analysis, events, told, changed, snapshots, access, timers, content: () => content };
 }
 
 /* Lets the work a call left running in the background finish. */
@@ -199,6 +212,24 @@ describe('the SQL of a project', () => {
         rig.snapshots.failing.add('local');
         await expect(rig.analysis.refresh('p1', 'c1', 'local')).rejects.toThrow('Local needs a password this machine does not have');
         await expect(rig.analysis.refresh('p1', 'c1', 'gone')).rejects.toMatchObject({ code: 'unknown-connection' });
+    });
+
+    test('a refresh that reads past the wait of a client answers why, and its snapshot still lands', async () => {
+        const rig = analysisRig();
+        let release = (): void => {};
+        rig.snapshots.held = new Promise((resolve) => {
+            release = resolve;
+        });
+        const refresh = rig.analysis.refresh('p1', 'c1', 'shop');
+        await settle();
+        expect(rig.timers.map((timer) => timer.ms)).toEqual([ANSWER_TIMEOUT_MS]);
+        rig.timers[0]!.run();
+        await expect(refresh).rejects.toMatchObject({ code: 'snapshot-slow' });
+        expect(rig.timers).toEqual([]);
+
+        release();
+        await settle();
+        expect(rig.changed).toEqual([[{ path: '/home/snapshots/p1/shop/shop.json', type: 1 }]]);
     });
 
     test('a connection that left the project takes its snapshots along, and the servers hear of it', async () => {

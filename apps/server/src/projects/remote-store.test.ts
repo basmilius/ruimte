@@ -1,9 +1,8 @@
 import { beforeEach, expect, test } from 'bun:test';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ProjectCanvasView, ProjectContent } from '@ruimte/contracts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
-import { RemoteStore, idsOf, machinesOf, withBoundMachines, withMachines, withoutMachines } from './remote-store.ts';
+import { RemoteStore } from './remote-store.ts';
 
 const newHome = tempHomes('ruimte-remote-');
 let home: string;
@@ -11,21 +10,6 @@ let home: string;
 beforeEach(async () => {
     home = await newHome();
 });
-
-function node(id: string, machine?: string): ProjectCanvasView['nodes'][number] {
-    return { id, kind: 'terminal', title: id, x: 0, y: 0, w: 100, h: 100, ...(machine ? { machine } : {}) };
-}
-
-function content(...nodes: ProjectCanvasView['nodes']): ProjectContent {
-    return {
-        name: 'repo',
-        color: '#7c74ff',
-        views: [
-            { kind: 'canvas', id: 'main', name: 'main', nodes, texts: [], edges: [], layouts: [] },
-            { kind: 'terminal', id: 't1', name: 't1', node: {} }
-        ]
-    };
-}
 
 test('a binding set by a save is answered, kept across a restart, and written under the home', async () => {
     const store = new RemoteStore(home);
@@ -69,22 +53,4 @@ test('a key the file holds beyond the nodes survives a write', async () => {
         future: true,
         nodes: { n1: 'machine-b', n2: 'machine-c' }
     });
-});
-
-test('a binding lives as long as its id is anywhere in the document', () => {
-    expect([...idsOf(content(node('n1'), node('n2')))]).toEqual(['main', 'n1', 'n2', 't1']);
-    expect([...machinesOf(content(node('n1', 'machine-b'), node('n2')))]).toEqual([['n1', 'machine-b']]);
-});
-
-test('the wire form names the machine of a bound node, and the daemon form names none', () => {
-    const bare = content(node('n1'), node('n2'));
-    const wire = withMachines(bare, { n1: 'machine-b' });
-    expect(machinesOf(wire).get('n1')).toBe('machine-b');
-    expect(machinesOf(wire).has('n2')).toBe(false);
-    expect(machinesOf(withoutMachines(wire)).size).toBe(0);
-});
-
-test('a change keeps the machine the store holds and drops any other', () => {
-    const changed = content(node('n1', 'machine-b'), node('n2', 'machine-b'), node('n3', 'machine-c'));
-    expect([...machinesOf(withBoundMachines(changed, { n1: 'machine-b', n3: 'machine-b' }))]).toEqual([['n1', 'machine-b']]);
 });

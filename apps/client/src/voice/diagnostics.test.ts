@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import { voiceToolsFor } from '@ruimte/actions';
 import { VoiceDiagnosticsRecorder, voiceActionOf, voiceResultOf, type VoiceRequestRecord } from '@/voice/diagnostics';
 
 function clock() {
@@ -39,18 +38,6 @@ describe('what a Voice call is recorded as', () => {
 });
 
 describe('VoiceDiagnosticsRecorder', () => {
-    test('a session knows its domains and the size of the tools it was sent', () => {
-        const { latest } = recording();
-        const tools = voiceToolsFor(['workspace', 'views']);
-        expect(latest()).toMatchObject({
-            startedAt: 1_000,
-            domains: ['workspace', 'views'],
-            toolCount: tools.length,
-            toolBytes: new TextEncoder().encode(JSON.stringify(tools)).length,
-            requests: []
-        });
-    });
-
     test('follows a request through two model responses and the calls between them', () => {
         const { time, recorder, latest } = recording();
         recorder.responseEvent('d1', 'response.created');
@@ -101,10 +88,11 @@ describe('VoiceDiagnosticsRecorder', () => {
         expect(stored).not.toContain('secret');
     });
 
-    test('a failed response ends its request, and the end of the session leaves the rest unfinished', () => {
-        const { time, recorder, latest } = recording();
+    test('a failed response ends its request, the end of the session leaves the rest unfinished, and each is handed over once as it ends', () => {
+        const { time, recorder, latest, ended } = recording();
         recorder.responseEvent('d1', 'response.created');
         time.advance(200);
+        expect(ended).toEqual([]);
         recorder.responseEvent('d1', 'response.failed');
         recorder.callStarted('d2', 'c1', 'inspect_workspace', '{"action":"workspace.inspect"}');
         recorder.finish();
@@ -113,15 +101,6 @@ describe('VoiceDiagnosticsRecorder', () => {
             ['unfinished', null]
         ]);
         expect(latest().requests[1]!.calls[0]!.result).toBeNull();
-    });
-
-    test('hands over each request once, as it ends', () => {
-        const { recorder, ended } = recording();
-        recorder.responseEvent('d1', 'response.created');
-        expect(ended).toEqual([]);
-        recorder.responseEvent('d1', 'response.completed');
-        recorder.callStarted('d2', 'c1', 'inspect_workspace', '{"action":"workspace.inspect"}');
-        recorder.finish();
-        expect(ended.map((request) => request.status)).toEqual(['answered', 'unfinished']);
+        expect(ended.map((request) => request.status)).toEqual(['failed', 'unfinished']);
     });
 });

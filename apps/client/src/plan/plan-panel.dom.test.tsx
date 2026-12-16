@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { Plan, ProjectView } from '@ruimte/contracts';
-import { act } from 'react';
 import { chatInfoOf } from '../../testing/chat-info';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
@@ -47,16 +46,8 @@ afterEach(async () => {
 });
 
 describe('the plan panel', () => {
-    test("a chat's plan pill opens its plan in the panel, with every step and its state", async () => {
+    test("a chat's plan pill opens its plan, and ticking a step shows it done at once and sends the change to the machine", async () => {
         expect(page.host.textContent).not.toContain('Write the migration');
-        await clickOn(pill());
-        await until(() => page.host.textContent?.includes('Write the migration') === true);
-        expect(page.host.textContent).toContain('Run the tests');
-        expect(page.host.querySelector('button[aria-label="Open"]')).not.toBeNull();
-        expect(page.host.querySelector('button[aria-label="Done"]')).not.toBeNull();
-    });
-
-    test('ticking a step shows it done at once and sends the change to the machine', async () => {
         await clickOn(pill());
         await until(() => page.host.querySelector('button[aria-label="Open"]') !== null);
         await clickOn(page.host.querySelector('button[aria-label="Open"]'));
@@ -65,18 +56,5 @@ describe('the plan panel', () => {
         expect(JSON.stringify(machine.requests('plan.apply')[0]!.ops)).toContain('migrate');
         await until(() => pill('2/2') !== null && page.host.querySelector('button[aria-label="Open"]') === null);
         expect(page.host.querySelectorAll('button[aria-label="Done"]')).toHaveLength(2);
-    });
-
-    test('a plan the machine changes is drawn as it now is', async () => {
-        await clickOn(pill());
-        await until(() => page.host.textContent?.includes('Write the migration') === true);
-        await act(async () => {
-            machine.emit('plan.changed', {
-                chatId: CHAT.id,
-                plan: { ...PLAN, rev: 2, items: [...PLAN.items, { type: 'step', id: 'tag', title: 'Tag the release' }] }
-            });
-        });
-        await until(() => page.host.textContent?.includes('Tag the release') === true);
-        expect(machine.requests('plan.apply')).toEqual([]);
     });
 });

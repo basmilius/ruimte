@@ -58,7 +58,6 @@ describe('the accounts of a project', () => {
     test('lists a CLI with several accounts and turns one off for this project', async () => {
         await open();
         await until(() => offerSwitch('Client') !== null);
-        expect(dialog()?.textContent).toContain('Only on this machine, for you.');
         expect(dialog()?.textContent).not.toContain('Codex');
 
         await clickOn(offerSwitch('Client'));

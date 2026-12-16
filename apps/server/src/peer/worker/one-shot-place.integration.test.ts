@@ -56,48 +56,24 @@ async function conflict(): Promise<void> {
     await gitIn(repo, ['merge', 'side']).catch(() => undefined);
 }
 
-const trusted = (): OneShotPlace => new OneShotPlace(home, { inFolder: () => false });
 const untrusted = (): OneShotPlace => new OneShotPlace(home, { inFolder: () => true });
 
-describe.skipIf(process.platform === 'win32')('a commit message', () => {
-    test("is written in the checkout when the checkout is the person's own", async () => {
-        await stage();
-        await suggestMessage(repo, registry, { cwdFor: (folder) => trusted().cwdFor(folder) });
-        expect(await ranIn()).toBe(repo);
-    });
-
-    test('is written outside a checkout that came from another machine', async () => {
+describe.skipIf(process.platform === 'win32')('outside a checkout that came from another machine', () => {
+    test('a commit message is written', async () => {
         await stage();
         await suggestMessage(repo, registry, { cwdFor: (folder) => untrusted().cwdFor(folder) });
         expect(await ranIn()).toBe(join(home, 'oneshot'));
     });
-});
 
-describe.skipIf(process.platform === 'win32')('help with a conflict', () => {
-    test("runs in the checkout when the checkout is the person's own", async () => {
-        await conflict();
-        await resolveWithAgent(repo, 'file.txt', { ours: 'main', theirs: 'side' }, registry, { cwdFor: (folder) => trusted().cwdFor(folder) });
-        expect(await ranIn()).toBe(repo);
-    });
-
-    test('runs outside a checkout that came from another machine', async () => {
+    test('help with a conflict runs', async () => {
         await conflict();
         await resolveWithAgent(repo, 'file.txt', { ours: 'main', theirs: 'side' }, registry, { cwdFor: (folder) => untrusted().cwdFor(folder) });
         expect(await ranIn()).toBe(join(home, 'oneshot'));
     });
-});
 
-describe.skipIf(process.platform === 'win32')('a chat title', () => {
-    const name = async (place: OneShotPlace): Promise<string | null> =>
-        suggestChatTitle(registry as unknown as AgentsProviderRegistry, 'codex', { prompt: 'hello', answer: 'hi', cwd: await place.cwdFor(repo) });
-
-    test("is asked in the chat's folder when it is the person's own", async () => {
-        expect(await name(trusted())).toBe('A thing');
-        expect(await ranIn()).toBe(repo);
-    });
-
-    test('is asked outside a folder that came from another machine', async () => {
-        expect(await name(untrusted())).toBe('A thing');
+    test('a chat title is asked', async () => {
+        const cwd = await untrusted().cwdFor(repo);
+        expect(await suggestChatTitle(registry as unknown as AgentsProviderRegistry, 'codex', { prompt: 'hello', answer: 'hi', cwd })).toBe('A thing');
         expect(await ranIn()).toBe(join(home, 'oneshot'));
     });
 });

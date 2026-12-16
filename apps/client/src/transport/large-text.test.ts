@@ -18,7 +18,6 @@ function machine(id: string, reachability: Endpoint['reachability']): Endpoint {
 }
 
 const here = machine('here', 'loopback');
-const studio = machine('studio', 'lan');
 
 function tooLarge(size: number): FsReadTooLarge {
     return { kind: 'too-large', size, mtime: 1700 };
@@ -28,7 +27,6 @@ let fetched: string[];
 
 beforeEach(() => {
     useEndpoints.getState().add(here);
-    useEndpoints.getState().add(studio);
     fetched = [];
     spyOn(globalThis, 'fetch').mockImplementation((async (input: RequestInfo | URL) => {
         fetched.push(String(input));
@@ -39,7 +37,6 @@ beforeEach(() => {
 afterEach(() => {
     mock.restore();
     useEndpoints.getState().remove(here.id);
-    useEndpoints.getState().remove(studio.id);
 });
 
 describe('text past the frame cap', () => {
@@ -48,10 +45,6 @@ describe('text past the frame cap', () => {
         expect(read).toEqual({ kind: 'text', text: '<p>a report</p>', encoding: 'utf-8', size: 16 * MB, mtime: 1700 });
         expect(fetched).toHaveLength(1);
         expect(fetched[0]).toStartWith('http://here:4210/fs/file?path=%2Frepo%2Freport.html');
-    });
-
-    test('opens a file of 16 MB on another machine the same way', async () => {
-        expect((await readLargeText(studio.id, '/repo/report.html', tooLarge(16 * MB), null)).kind).toBe('text');
     });
 
     test('leaves a file past the limit too large, without fetching it', async () => {

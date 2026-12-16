@@ -1,3 +1,4 @@
+import RuimteShared
 import SwiftUI
 import UIKit
 
@@ -16,19 +17,34 @@ enum MobileSpacing {
     static let large: CGFloat = 16
     static let xLarge: CGFloat = 24
     /// The edge of a page to its cards and rows, the same on every page.
-    static let margin: CGFloat = 24
+    static let margin: CGFloat = 20
     static let cardPadding: CGFloat = 18
 }
 
 /// The fixed sizes of the design. A shape is a tile, a card or a capsule; nothing else takes a radius of its own.
+/// How long ago something happened, short enough for the right edge of a row: now, 6m, 2h, then the moment itself.
+enum MobileTime {
+    static func since(_ date: Date, now: Date = .now) -> String {
+        let seconds = now.timeIntervalSince(date)
+        if seconds < 60 { return String(localized: "now", comment: "Something happened less than a minute ago") }
+        if seconds < 3_600 { return "\(Int(seconds / 60))m" }
+        if seconds < 86_400 { return "\(Int(seconds / 3_600))h" }
+        return Format.moment(date, now: now)
+    }
+}
+
 enum MobileMetrics {
     /// A code block or a field inside a card.
     static let tileRadius: CGFloat = 10
     static let cardRadius: CGFloat = 20
-    static let rowHeight: CGFloat = 56
+    /// A row with a second line; `compactRow` for one without.
+    static let rowHeight: CGFloat = 64
+    static let compactRow: CGFloat = 50
     /// The width a row's leading glyph stands in, so the titles of a list line up.
     static let statusColumn: CGFloat = 20
     static let statusGlyph: CGFloat = 18
+    /// The widest a chat's messages and composer stand, in the middle of a wider column on an iPad.
+    static let chatColumn: CGFloat = 640
 }
 
 /// Puts the middle of a glyph or tile on the middle of the capitals of the first line beside it, for an `HStack`

@@ -19,9 +19,9 @@ struct ConnectionScreen: View {
                     Toggle("Require relay for this test", isOn: $runtime.relayOnly)
                         .onChange(of: runtime.relayOnly) { _, _ in probe.reconnect(runtime: runtime) }
                 } header: {
-                    Text("Connection test")
+                    MobileSectionTitle("Connection test")
                 }
-                Section("Account") {
+                MobileSection("Account") {
                     if let account = runtime.account {
                         LabeledContent("Signed in", value: account.login ?? account.provider.rawValue.capitalized)
                         Button("Refresh machines") { Task { await runtime.refreshMachines() } }
@@ -54,7 +54,7 @@ struct ConnectionScreen: View {
                     }
                 }
                 if runtime.account != nil {
-                    Section("Machines") {
+                    MobileSection("Machines") {
                         if runtime.machines.isEmpty {
                             Text("No machines on this account.").foregroundStyle(MobileStyle.muted)
                         }
@@ -76,7 +76,7 @@ struct ConnectionScreen: View {
                     }
                 }
                 if let machine = probe.machine {
-                    Section(machine.name) {
+                    MobileSection(machine.name) {
                         LabeledContent("Status", value: probe.status)
                         LabeledContent("Route", value: probe.route?.label ?? String(localized: "Not measured"))
                         if let elapsed = probe.elapsedMilliseconds {
@@ -91,7 +91,7 @@ struct ConnectionScreen: View {
                     }
                 }
                 if let hello = probe.hello {
-                    Section("Response") {
+                    MobileSection("Response") {
                         LabeledContent("Version", value: hello.version)
                         LabeledContent("Platform", value: hello.platform)
                         if let model = hello.model { LabeledContent("Model", value: model) }
@@ -100,14 +100,14 @@ struct ConnectionScreen: View {
                     .textSelection(.enabled)
                 }
                 if !probe.history.isEmpty {
-                    Section("Recent checks") {
+                    MobileSection("Recent checks") {
                         ForEach(Array(probe.history.enumerated()), id: \.offset) { _, entry in
                             Text(entry).font(.caption.monospaced()).textSelection(.enabled)
                         }
                     }
                 }
                 if let publicKey = runtime.key?.publicKey {
-                    Section("Device key") {
+                    MobileSection("Device key") {
                         Text(publicKey).font(.caption.monospaced()).textSelection(.enabled)
                         Text("Match this public key in the machine's Apps with access list.").font(.caption)
                             .foregroundStyle(MobileStyle.muted)

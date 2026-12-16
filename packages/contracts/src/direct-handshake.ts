@@ -1,7 +1,7 @@
 import { clientChannelMessage, daemonChannelMessage, localChannelProof } from '@ruimte/pulsar';
 import { z } from 'zod';
 import {
-    DIRECT_COMPRESSION,
+    DIRECT_COMPRESSION_OFFERED,
     DirectAcceptedFrameSchema,
     DirectChallengeFrameSchema,
     DirectProofFrameSchema,
@@ -36,7 +36,13 @@ export function parseProofFrame(json: unknown): DirectProofFrame | null {
 }
 
 export function challengeFrame(issued: Pick<DirectChallengeFrame, 'challenge' | 'daemon'>): DirectChallengeFrame {
-    return { type: 'direct.challenge', protocol: PROTOCOL_VERSION, challenge: issued.challenge, daemon: issued.daemon, compression: [DIRECT_COMPRESSION] };
+    return {
+        type: 'direct.challenge',
+        protocol: PROTOCOL_VERSION,
+        challenge: issued.challenge,
+        daemon: issued.daemon,
+        compression: [...DIRECT_COMPRESSION_OFFERED]
+    };
 }
 
 export function acceptedFrame(ticket: { ticket: string; expiresIn: number } | null): DirectAcceptedFrame {

@@ -43,13 +43,10 @@ describe('where the keyboard goes when the find bar closes', () => {
         expect(findReturnTarget(remembered, surface as unknown as HTMLElement)).toBe(remembered);
     });
 
-    test('is the last editor of the view when the bar was opened from the body', () => {
+    test('is the last editor of the view when the bar was opened from the body, or where it was has left the page', () => {
+        const gone = { isConnected: false } as unknown as HTMLElement;
         expect(findReturnTarget(body as unknown as HTMLElement, surface as unknown as HTMLElement)).toBe(editor);
         expect(findReturnTarget(null, surface as unknown as HTMLElement)).toBe(editor);
-    });
-
-    test('is the last editor of the view when where it was has left the page', () => {
-        const gone = { isConnected: false } as unknown as HTMLElement;
         expect(findReturnTarget(gone, surface as unknown as HTMLElement)).toBe(editor);
     });
 

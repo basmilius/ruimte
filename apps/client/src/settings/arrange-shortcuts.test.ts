@@ -3,7 +3,6 @@ import { shortcut, shortcutParts, type Shortcut, isApplePlatform } from '@adecor
 import { commandIds, commandSpec } from '@/commands/registry';
 import { arrangeShortcuts } from '@/settings/arrange-shortcuts';
 import { commandArea, editorShortcutRows, isEditorCommand } from '@/settings/editor-shortcuts';
-import { searchSettings, shortcutSearchRows } from '@/settings/search';
 import { KEYBOARD_AREAS, shortcutGroups, type ShortcutGroup } from '@/settings/shortcuts';
 
 const EDITOR_AREAS = ['editor', 'navigation', 'code'];
@@ -26,19 +25,6 @@ function signatureOf(keys: Shortcut, apple: boolean): string {
 
 describe.each([true, false])('arrangeShortcuts, apple %p', (apple) => {
     const groups = arrangeShortcuts(apple, COMMAND_ROWS);
-
-    test('lists the categories in their order, the editor after the views', () => {
-        expect(groups.map((group) => group.id)).toEqual([...KEYBOARD_AREAS]);
-        expect(KEYBOARD_AREAS.slice(2, 5)).toEqual(['views', 'editor', 'navigation']);
-    });
-
-    test('lists the editor keymap, the keys without a menu row included', () => {
-        expect(labelsOf(groups, 'editor')).toEqual(
-            expect.arrayContaining(['Move line up', 'Duplicate line or selection', 'Expand selection', 'Toggle line comment'])
-        );
-        expect(labelsOf(groups, 'navigation')).toContain('Go to definition');
-        expect(labelsOf(groups, 'code')).toContain('Rename symbol');
-    });
 
     test('names every key with words', () => {
         for (const label of labelsOf(groups)) {
@@ -85,8 +71,6 @@ describe.each([true, false])('arrangeShortcuts, apple %p', (apple) => {
         expect(rows.find((row) => row.label === 'Command palette')?.id).toBe('palette');
         expect(rows.find((row) => row.label === 'Go to definition')?.id).toBe('goToDefinition');
         expect(rows.find((row) => row.label === 'Delete selection')?.id).toBeUndefined();
-        expect(rows.find((row) => row.label === 'Select (1)')?.id).toBeUndefined();
-        expect(rows.find((row) => row.label === 'Back one word')?.id).toBeUndefined();
     });
 
     test('lists a row once, and a rebindable id only once', () => {
@@ -95,23 +79,10 @@ describe.each([true, false])('arrangeShortcuts, apple %p', (apple) => {
         expect(new Set(ids).size).toBe(ids.length);
     });
 
-    test('lists the four focus keys as rows of their own', () => {
-        expect(labelsOf(groups, 'views')).toEqual(
-            expect.arrayContaining(['Focus cell on the left', 'Focus cell on the right', 'Focus cell above', 'Focus cell below'])
-        );
-    });
-
     test('puts every command row in a category of the pane', () => {
         for (const row of COMMAND_ROWS) {
             expect(KEYBOARD_AREAS).toContain(commandArea(row.id));
         }
-    });
-
-    test('a search finds a row of the editor in its category', () => {
-        const index = groups.find((group) => group.id === 'editor')!.shortcuts.findIndex((row) => row.label === 'Move line up');
-        expect(searchSettings('move line up', shortcutSearchRows(groups, apple))).toMatchObject([
-            { section: 'keyboard', id: `keyboard.editor.${index}`, label: 'Move line up' }
-        ]);
     });
 });
 

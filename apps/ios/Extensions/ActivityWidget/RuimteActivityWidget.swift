@@ -25,15 +25,9 @@ struct RuimteActivityWidget: Widget {
                     .padding(.horizontal, 8).padding(.bottom, 8)
                 }
             } compactLeading: {
-                ActivityCompactIndicator(presentation: presentation)
+                ActivityMark(size: 16)
             } compactTrailing: {
-                if context.state.phase != .done && !context.isStale {
-                    ActivityTimer(startedAt: context.state.startedAt)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(context.state.phase == .needsYou ? Color.activityNeedsYou : .white)
-                        .multilineTextAlignment(.trailing).minimumScaleFactor(0.85)
-                        .frame(width: 44).padding(.trailing, 2)
-                }
+                ActivityCompactCount(presentation: presentation)
             } minimal: {
                 ActivityCompactIndicator(presentation: presentation)
             }
@@ -54,7 +48,39 @@ private struct ActivityCompactIndicator: View {
     }
 }
 
-private struct ActivityCard: View {
+/// Ruimte's mark, white as the island and the lock screen draw it.
+struct ActivityMark: View {
+    let size: CGFloat
+
+    var body: some View {
+        Image("RuimteMark").renderingMode(.template).resizable().scaledToFit()
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The right of the compact island: how many wait on you in amber, otherwise how many work, or a check once done.
+struct ActivityCompactCount: View {
+    let presentation: ActivityPresentation
+
+    var body: some View {
+        HStack(spacing: 3) {
+            LucideIcon(presentation.countIcon, size: 14)
+            if let count = presentation.count {
+                Text(verbatim: "\(count)").font(.system(size: 14, weight: .semibold)).monospacedDigit()
+            }
+        }
+        .foregroundStyle(presentation.color)
+        .padding(.trailing, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(presentation.title)
+    }
+}
+
+/// The Live Activity on the lock screen and in the expanded island: Ruimte with what waits on you, then the agents
+/// that wait or work, each opening its chat or terminal.
+struct ActivityCard: View {
     let state: PushActivityContent
     let attributes: RuimteActivityAttributes
     let stale: Bool
@@ -62,31 +88,37 @@ private struct ActivityCard: View {
     private var presentation: ActivityPresentation { .init(state: state, stale: stale) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                ActivityMark(size: 18)
+                Text(verbatim: "Ruimte").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                Spacer(minLength: 8)
+                HStack(spacing: 5) {
+                    LucideIcon(presentation.countIcon, size: 14)
+                    Text(presentation.headline).lineLimit(1)
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(presentation.color)
+            }
             if !stale, state.phase != .done, let agents = state.agents, !agents.isEmpty {
-                VStack(spacing: 4) {
+                VStack(spacing: 0) {
                     ForEach(agents, id: \.nodeId) { agent in
                         if let url = activityURL(attributes, agent: agent) {
                             // Bound link labels so the rows and footer fit inside WidgetKit's clipped presentation.
                             Link(destination: url) { ActivityAgentRow(agent: agent) }.buttonStyle(.plain).frame(
-                                height: 40)
+                                height: 30)
                         }
                     }
                 }
             } else {
-                HStack(spacing: 10) {
-                    ActivityGlyph(phase: state.phase, size: 20)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(presentation.title).font(.system(size: 16, weight: .medium)).foregroundStyle(.white)
-                        Text(presentation.subtitle).font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
-                    }
-                    Spacer(minLength: 0)
-                }.padding(.vertical, 2)
+                Text(presentation.subtitle).font(.system(size: 13)).foregroundStyle(.white.opacity(0.55))
             }
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(presentation.footer).lineLimit(1)
-                Spacer(minLength: 0)
                 Text(state.title).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 0)
+                if let more = presentation.more {
+                    Text(more).lineLimit(1)
+                }
             }
             .font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -97,6 +129,8 @@ extension PushActivityAgent {
     fileprivate var icon: LucideIconName { target == .chat ? .sparkles : .terminal }
 }
 
+/// An agent as a row: a spinner while it works or the hand while it waits, its title, and how long it has worked or
+/// that it needs you.
 private struct ActivityAgentRow: View {
     let agent: PushActivityAgent
 
@@ -104,39 +138,29 @@ private struct ActivityAgentRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            LucideIcon(agent.icon, size: 19)
-                .foregroundStyle(needsYou ? Color.activityNeedsYou : .white.opacity(0.9))
-                .frame(width: 22)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(agent.title).font(.system(size: 15, weight: .medium)).foregroundStyle(.white)
-                    .lineLimit(1).truncationMode(.tail)
-                HStack(spacing: 5) {
-                    Text(needsYou ? "Waiting for your answer" : (agent.target == .chat ? "AI chat" : "Terminal agent"))
-                        .lineLimit(1)
-                    if let startedAt = agent.startedAt {
-                        Text("·")
-                        ActivityTimer(startedAt: startedAt).frame(width: 56, alignment: .leading)
-                    }
-                }.font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
-            }
+            LucideIcon(needsYou ? .hand : .loaderCircle, size: 16)
+                .foregroundStyle(needsYou ? Color.activityNeedsYou : Color.activityRunning)
+                .frame(width: 18)
+            Text(agent.title).font(.system(size: 14)).foregroundStyle(.white)
+                .lineLimit(1).truncationMode(.tail)
             Spacer(minLength: 4)
-            if needsYou {
-                Text("Review", comment: "Button that opens a session waiting for you")
-                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(.black)
-                    .padding(.horizontal, 15).frame(height: 32)
-                    .background(Color.activityNeedsYou, in: Capsule())
-            } else {
-                ActivityStatus(text: String(localized: "Running"), color: .activityRunning, size: 12)
+            Group {
+                if needsYou {
+                    Text("Needs you").foregroundStyle(Color.activityNeedsYou)
+                } else if let startedAt = agent.startedAt {
+                    ActivityTimer(startedAt: startedAt).foregroundStyle(.white.opacity(0.5))
+                        .multilineTextAlignment(.trailing).frame(width: 56, alignment: .trailing)
+                }
             }
+            .font(.system(size: 13))
         }
-        .frame(minHeight: 35)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityHint(needsYou ? "Review this session" : "Open this session")
     }
 }
 
-private struct ActivityTimer: View {
+struct ActivityTimer: View {
     let startedAt: Int64
 
     var body: some View {
@@ -146,20 +170,7 @@ private struct ActivityTimer: View {
     }
 }
 
-private struct ActivityStatus: View {
-    let text: String
-    let color: Color
-    let size: CGFloat
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Circle().fill(color).frame(width: 6, height: 6)
-            Text(text).font(.system(size: size, weight: .medium)).foregroundStyle(color).monospacedDigit()
-        }.fixedSize()
-    }
-}
-
-private struct ActivityPresentation {
+struct ActivityPresentation {
     let state: PushActivityContent
     let stale: Bool
 
@@ -189,29 +200,31 @@ private struct ActivityPresentation {
         if state.phase == .done { return String(localized: "Your agents have finished their work.") }
         return String(localized: "Open Ruimte to see your agents.")
     }
-    var footer: String {
+    /// What the header says on the right: how many wait on you, otherwise how many work.
+    var headline: String {
         if stale { return String(localized: "Last known status") }
-        if state.phase == .done { return String(localized: "No agents running") }
-        let more = Int(max(0, working + waiting - Int64(state.agents?.count ?? 0)))
-        let running = Int(working)
-        let needing = Int(waiting)
-        if more > 0 && state.agents?.isEmpty == false {
-            return waiting > 0
-                ? String(localized: "+\(more) more · \(running) running · \(needing) needs you")
-                : String(localized: "+\(more) more · \(running) running")
-        }
-        return waiting > 0
-            ? String(localized: "\(running) running · \(needing) needs you") : String(localized: "\(running) running")
+        if state.phase == .done { return String(localized: "Work finished") }
+        if waiting > 0 { return String(localized: "\(Int(waiting)) needs you", comment: "Agents waiting on a person") }
+        return String(localized: "\(Int(working)) working")
     }
-}
-
-private struct ActivityGlyph: View {
-    let phase: PushActivityContentPhase
-    let size: CGFloat
-
-    var body: some View {
-        LucideIcon(phase == .done ? .check : phase == .needsYou ? .messageCircle : .loaderCircle, size: size)
-            .foregroundStyle(phase == .done ? Color.activityDone : phase == .needsYou ? .activityNeedsYou : .white)
+    var countIcon: LucideIconName {
+        if stale { return .clock }
+        if state.phase == .done { return .check }
+        return waiting > 0 ? .hand : .loaderCircle
+    }
+    /// The number beside the icon in the compact island; none once the work is done or the activity went stale.
+    var count: Int? {
+        guard !stale, state.phase != .done else { return nil }
+        return Int(waiting > 0 ? waiting : working)
+    }
+    /// The agents the activity counts but does not list, and what the rows leave out of the counts.
+    var more: String? {
+        guard !stale, state.phase != .done, state.agents?.isEmpty == false else { return nil }
+        let more = Int(max(0, working + waiting - Int64(state.agents?.count ?? 0)))
+        guard more > 0 else { return nil }
+        return waiting > 0
+            ? String(localized: "+\(more) more · \(Int(working)) working")
+            : String(localized: "+\(more) more")
     }
 }
 

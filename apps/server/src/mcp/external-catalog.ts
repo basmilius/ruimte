@@ -1,5 +1,5 @@
-import type { ExternalCaller } from '../canvas/external-caller.ts';
-import type { CanvasHost } from '../canvas/host.ts';
+import type { ExternalCaller } from '../agent-calls/external-caller.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import { EXTERNAL_PROJECT_TOOLS } from '../tools/external-project-tools.ts';
 import type { Tool as KitTool } from '../tools/tool.ts';
 import { listed, type InputSchema, type Tool } from './catalog.ts';
@@ -40,13 +40,13 @@ export function externalCatalog(tools: readonly Tool[]): readonly Tool[] {
  */
 export function visibleExternalTools(
     caller: ExternalCaller,
-    host: Pick<CanvasHost, 'computer'>,
+    host: Pick<AgentHost, 'computer'>,
     tools: readonly Tool[],
     extra: readonly KitTool[] = []
 ): Tool[] {
     const { tier, approvals } = caller.grant;
 
-    return [...externalCatalog(tools), ...extra.map(listed)].filter((tool) => {
+    return [...externalCatalog(tools), ...extra.map((tool) => withProject(listed(tool)))].filter((tool) => {
         if (APPROVAL_TOOLS.includes(tool.name)) {
             return approvals;
         }

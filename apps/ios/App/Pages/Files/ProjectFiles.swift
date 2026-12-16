@@ -274,13 +274,20 @@ enum FileLineChanges {
         problem = nil
     }
 
-    /// True once the machine holds the edit.
-    func save(client: any MachineRequesting, path: String) async -> Bool {
+    /// True once the machine holds the edit. `overwrite` writes over a change made on the machine since the file was
+    /// read, which a person chose after being told.
+    func save(client: any MachineRequesting, path: String, overwrite: Bool = false) async -> Bool {
         guard editing, !saving else { return false }
         saving = true
         defer { saving = false }
         let sent = text
         do {
+            if overwrite {
+                // The machine takes a write over a moved file as a new write at its fresh mtime.
+                let fresh = try await client.request(.fsRead, payload: .object(["path": .string(path)]))
+                    .decoded(as: FsReadResult.self)
+                mtime = fresh.mtime ?? mtime
+            }
             let result = try await client.request(
                 .fsWrite,
                 payload: .object(["path": .string(path), "text": .string(sent), "expectedMtime": .number(mtime)])
@@ -289,6 +296,7 @@ enum FileLineChanges {
             // Only what went out is saved; text typed while the write was under way stays an open edit.
             original = sent
             editing = text != sent
+            stale = false
             problem = nil
             return true
         } catch {

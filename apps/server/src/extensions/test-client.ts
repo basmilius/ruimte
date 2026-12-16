@@ -329,11 +329,11 @@ export function clientApi(host: TestHost) {
                 }
             });
         },
-        defineCanvasOverlay(overlay: { id: string; component: unknown; space?: 'screen' | 'canvas' }): void {
+        defineCanvasOverlay(overlay: { id: string; component: unknown; space?: 'screen' | 'canvas' | 'node' }): void {
             assertLazy(overlay, `defineCanvasOverlay ${overlay.id}`);
 
-            if (overlay.space !== undefined && overlay.space !== 'screen' && overlay.space !== 'canvas') {
-                throw new TypeError(`defineCanvasOverlay ${overlay.id}: space is screen or canvas`);
+            if (overlay.space !== undefined && overlay.space !== 'screen' && overlay.space !== 'canvas' && overlay.space !== 'node') {
+                throw new TypeError(`defineCanvasOverlay ${overlay.id}: space is screen, canvas or node`);
             }
 
             host.record('canvasOverlay', overlay);
@@ -1018,6 +1018,8 @@ export function clientApi(host: TestHost) {
                     }
                 }
             },
+            // Not a client event, so `fire` cannot reach it; `showChat` does.
+            onShow: (listener: (chat: NodeRef) => void) => host.listen('agents.onShow', listener as (payload: never) => void),
             // A chat a person can see, unless the test answers otherwise: beside the node it is about on the canvas in front, or a view of its own with none there.
             // With a `folder`, as the machine does: a view of the project there, which in a test is only the open one.
             start: (options: { prompt?: string; provider?: string; title?: string; near?: NodeRef[]; folder?: string; hidden?: boolean }) =>

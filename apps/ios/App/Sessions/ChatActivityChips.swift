@@ -98,12 +98,18 @@ struct ChatActivityChips: View {
     let openList: () -> Void
     /// Asked by the screen, like the queue: the chips sit in the composer's own hosting controller.
     @Binding var failure: ChatActivityFailure?
+    /// A background command whose output a person opened, which the screen shows in a sheet.
+    @Binding var opened: ChatBackgroundRoute?
+    /// The chat's plans, whose newest stands as a chip as the desktop's plan pill does in the chat's header.
+    var plans: PlanStore?
+    var openPlans: () -> Void = {}
 
     var body: some View {
         let subagents = model.activitySubagents
         let workflows = model.activityWorkflows
         let background = model.info?.background ?? []
-        if !subagents.isEmpty || !workflows.isEmpty || !background.isEmpty {
+        let plan = plans?.plans(for: model.chatID).first
+        if !subagents.isEmpty || !workflows.isEmpty || !background.isEmpty || plan != nil {
             HStack(spacing: 6) {
                 if !subagents.isEmpty {
                     let words = subagents.map { ChatSubagents.statusWord($0, task: task(of: $0)) }
@@ -151,6 +157,22 @@ struct ChatActivityChips: View {
                         }
                     }
                     .buttonStyle(MobileGlassButtonStyle(shape: .capsule))
+                }
+                if let plan {
+                    let unseen = plans?.unseen.contains(model.chatID) == true
+                    Button(action: openPlans) {
+                        chip(String(localized: "Plan \(plan.progress.finished)/\(plan.progress.total)")) {
+                            Image(lucide: "check-check", size: 13)
+                        }
+                        .overlay(alignment: .topTrailing) {
+                            if unseen {
+                                Circle().fill(MobileStyle.accent).frame(width: 6, height: 6).padding(4)
+                            }
+                        }
+                    }
+                    .buttonStyle(MobileGlassButtonStyle(shape: .capsule))
+                    .accessibilityValue(unseen ? String(localized: "New") : "")
+                    .accessibilityIdentifier("chat.plan.chip")
                 }
                 Spacer(minLength: 0)
             }
@@ -229,7 +251,10 @@ struct ChatActivityChips: View {
         }
     }
 
+    /// A command or monitor opens its output on a machine that reads it, where the sheet has the stop; elsewhere, and
+    /// for a wakeup, the row stops it.
     @ViewBuilder private func backgroundRows(_ tasks: [ChatInfoBackgroundItem]) -> some View {
+        let reads = ChatBackgroundOutput.offered(model.client)
         Section(ChatBackground.label(tasks)) {
             ForEach(tasks, id: \.id) { task in
                 let command = task.command ?? ""
@@ -240,14 +265,15 @@ struct ChatActivityChips: View {
                     !description.isEmpty && !command.isEmpty ? command : nil,
                     ChatBackground.time(id: task.id, startedAt: task.startedAt, now: .now),
                 ].compactMap { $0 }.joined(separator: " · ")
+                let opens = reads && ChatBackground.wakesAt(task.id) == nil
                 Button {
-                    stop(task)
+                    if opens { opened = ChatBackgroundRoute(task: task) } else { stop(task) }
                 } label: {
                     Label {
-                        Text("Stop \(title)")
+                        Text(opens ? title : String(localized: "Stop \(title)"))
                         if !detail.isEmpty { Text(detail) }
                     } icon: {
-                        // The row's kind, as the desktop's rows show it; the title says the tap stops it.
+                        // The row's kind, as the desktop's rows show it; a title with Stop says the tap stops it.
                         Image(
                             lucide: ChatBackground.icon(
                                 shell: task.kind == .shell, wakeupsOnly: ChatBackground.wakesAt(task.id) != nil),

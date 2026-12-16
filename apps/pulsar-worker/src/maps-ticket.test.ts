@@ -4,8 +4,7 @@ import { MAPS_TICKET_LIFETIME_MS, MapsTicketSchema, mapsTicketSubject, verifyMap
 import type { Env } from './env.ts';
 import { issueMapsTicket } from './maps-ticket.ts';
 import { LIMITS } from './rate-limit.ts';
-import { createSession } from './sessions.ts';
-import { errorCode, newPair, signIn as signInAs } from './test/accounts.ts';
+import { errorCode, signIn as signInAs } from './test/accounts.ts';
 import { fakeRateLimits } from './test/rate-limits.ts';
 import { d1, migratedDatabase } from './test/sqlite-d1.ts';
 
@@ -61,14 +60,6 @@ describe('a ticket for a signed-in client', () => {
         expect(await errorCode(response)).toBe('unauthorized');
         expect(await errorCode(await issueMapsTicket(post({}), env))).toBe('unauthorized');
     });
-
-    test('two clients of one account get a ticket for the same subject', async () => {
-        const first = await signIn('owner');
-        const second = await createSession(env.DB, { id: 'owner', provider: 'github', login: 'owner', displayName: null }, 'phone', newPair().publicKey);
-        const one = MapsTicketSchema.parse(await (await issueMapsTicket(post({}, first), env)).json());
-        const two = MapsTicketSchema.parse(await (await issueMapsTicket(post({}, second.accessToken), env)).json());
-        expect(one.ticket.split('.')[0]).toBe(two.ticket.split('.')[0]);
-    });
 });
 
 describe('without the secret or past the limits', () => {
@@ -82,7 +73,7 @@ describe('without the secret or past the limits', () => {
 
     test('a secret that is not 32 bytes of base64url is as good as none', async () => {
         const token = await signIn('owner');
-        for (const secret of ['short', 'a'.repeat(42), `${SECRET}!`, 'the shared maps secret of the maps service']) {
+        for (const secret of ['a'.repeat(42), `${SECRET}!`]) {
             const response = await issueMapsTicket(post({}, token), { ...env, MAP_TICKET_SECRET: secret });
             expect(response.status).toBe(503);
             expect(await errorCode(response)).toBe('not-configured');

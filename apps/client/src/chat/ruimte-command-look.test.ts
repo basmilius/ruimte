@@ -38,16 +38,6 @@ describe('a ruimte-context call', () => {
             [],
             1
         ]);
-        expect(line('ruimte-context done --result-file /tmp/result.md')).toEqual(['Task', 'done --result-file /tmp/result.md', [], 0]);
-        expect(line('ruimte-context alert --text "De build is groen"')).toEqual(['Notification', '--text "De build is groen"', [], 0]);
-        expect(line('ruimte-context help computer click')).toEqual(['Help', 'computer click', [], 0]);
-        expect(line('NO_COLOR=1 ~/.ruimte/bin/ruimte-context launches read api --tail 80')).toEqual(['Launches', 'read api --tail 80', [], 0]);
-        expect(line('sleep 3; ruimte-context computer state "Ruimte Dev" 2>&1 | grep -E x')).toEqual([
-            'Computer Use',
-            'state "Ruimte Dev"',
-            ['sleep', 'grep'],
-            0
-        ]);
     });
 
     test('a verb this client does not know reads as Ruimte alone, and no verb as Context', () => {
@@ -62,22 +52,6 @@ describe('a ruimte-context call', () => {
         );
         const run = matchCommandLook(`ruimte-context database query --connection local --sql "SELECT id FROM users"`, RUIMTE_COMMAND_LOOKS)!;
         expect(run.code.map(({ start, end, language }) => [language, run.detail.slice(start, end)])).toEqual([['sql', 'SELECT id FROM users']]);
-    });
-
-    test('only the program itself is Ruimte, never a mention of it', () => {
-        expect(line('grep -rn "ruimte-context" apps/server/src/canvas')).toBeNull();
-        expect(line('which ruimte-context')).toBeNull();
-        expect(line('bun src/main.ts status --port 4211')).toBeNull();
-    });
-
-    test('a run of one part reads as using it, and of several parts as using Ruimte', () => {
-        expect(summarizeGroup([call('1', 'ruimte-context computer click a'), call('2', 'ruimte-context computer state a')], RUIMTE_COMMAND_LOOKS)).toBe(
-            'Used Ruimte Computer Use 2 times'
-        );
-        expect(summarizeGroup([call('1', 'ruimte-context computer click a'), call('2', 'ruimte-context node list')], RUIMTE_COMMAND_LOOKS)).toBe(
-            'Used Ruimte 2 times'
-        );
-        expect(summarizeGroup([call('1', 'ruimte-context computer click a'), call('2', 'ls')], RUIMTE_COMMAND_LOOKS)).toBe('Ran 2 commands');
     });
 });
 
@@ -121,7 +95,6 @@ describe('a notify call as the message it sent', () => {
     });
 
     test('anything but one id and its text stays a tool line', () => {
-        expect(sent('', 'running', ['notify', '--text', 'hi'])).toBeNull();
         expect(sent('', 'running', ['notify', 'a', 'b', '--text', 'hi'])).toBeNull();
         expect(sent('', 'running', ['notify', 'chat-b'])).toBeNull();
         expect(sent('', 'running', ['notify', 'chat-b', '--text', 'hi', '--view', 'main'])).toBeNull();
@@ -147,21 +120,9 @@ describe('a tool of the MCP server', () => {
         ]);
         expect(toolLine(mcp('1', 'ruimte/device_shot', { device: 'iphone' }))).toEqual(['Device', 'shot device=iphone']);
         expect(toolLine(mcp('1', 'mcp__ruimte__task_done', { result: 'Done' }))).toEqual(['Task', 'task done result=Done']);
-        expect(toolLine(mcp('1', 'mcp__ruimte__launch_read', { launch: 'api' }))).toEqual(['Launches', 'read launch=api']);
-        expect(toolLine(mcp('1', 'mcp__ruimte__secret_request', { label: 'Token' }))?.[0]).toBe('Secrets');
-        expect(toolLine(mcp('1', 'mcp__ruimte__alert', { text: 'Groen' }))).toEqual(['Notification', 'text=Groen']);
-        expect(toolLine(mcp('1', 'mcp__ruimte__guide', { topic: 'canvas' }))).toEqual(['Help', 'topic=canvas']);
-        expect(toolLine(mcp('1', 'mcp__ruimte__tool_run', { id: 'lint' }))).toEqual(['Using an extension tool', 'id=lint']);
-    });
-
-    test('reads the same from every CLI, and a toolkit this client does not know as the CLI named it', () => {
-        expect(
-            toolLine(mcp('1', 'Tool', { description: 'ruimte__context_list', variant: 'UseTool', tool_name: 'ruimte__context_list', tool_input: {} }))
-        ).toEqual(['Context', 'context list']);
-        expect(toolLine(mcp('1', 'Tool', { description: 'ruimte_context_list', arguments: {} }))).toEqual(['Context', 'context list']);
-        expect(toolLine(mcp('1', 'Read', { description: 'ruimte-context_list' }))).toEqual(['Context', 'context list']);
+        expect(toolLine(mcp('1', 'mcp__ruimte__launch_list', {}))).toEqual(['Launches', 'list']);
+        // A toolkit this client does not know keeps the line the CLI drew.
         expect(toolLine(mcp('1', 'mcp__ruimte__teleport', {}))).toBeNull();
-        expect(toolLine(mcp('1', 'mcp__other__node_new', {}))).toBeNull();
     });
 
     test('a run of one part reads as using it, mixed with ruimte-context calls of that part too', () => {

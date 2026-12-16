@@ -113,12 +113,6 @@ describe('chat attach', () => {
         expect((await attach(daemon, 'chat-lead', gif, 'looks-like.png'))[0]).toContain('\timage/gif\t');
     });
 
-    test('refuses an image past the size limit', async () => {
-        const daemon = await bootWithChat();
-        const large = Buffer.concat([PNG, Buffer.alloc(10 * MIB)]);
-        expect(refusalCode(await attach(daemon, 'chat-lead', large))).toBe('attach-too-large');
-    });
-
     test('keeps images and models beyond 64 attachments, including concurrent uploads', async () => {
         const daemon = await bootWithChat();
         const ids: string[] = [];
@@ -177,6 +171,7 @@ describe('chat attach', () => {
         const largest = Math.floor((50 * MIB - 84) / 50);
         expect((await attach(daemon, 'chat-lead', binaryStl(largest), 'large.stl'))[0]).toContain('\tmodel/stl\t');
         expect(refusalCode(await attach(daemon, 'chat-lead', binaryStl(largest + 1), 'larger.stl'))).toBe('attach-too-large');
+        expect(refusalCode(await attach(daemon, 'chat-lead', Buffer.concat([PNG, Buffer.alloc(10 * MIB)])))).toBe('attach-too-large');
     });
 
     test('a terminal is told an image attaches only to an AI chat, and nothing is stored', async () => {

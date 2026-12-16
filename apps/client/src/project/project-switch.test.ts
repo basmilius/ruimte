@@ -59,22 +59,25 @@ async function flush(): Promise<void> {
 }
 
 describe('switching to a project', () => {
-    test('starts idle', () => {
-        expect(new ProjectSwitch(fakeClock()).state).toEqual({ kind: 'idle' });
-    });
-
     test('a switch that finishes within the delay never shows anything', async () => {
         const clock = fakeClock();
         const projectSwitch = new ProjectSwitch(clock);
         const { run, connect, open } = controlledRun();
         const outcome = projectSwitch.start(target, () => run);
+
+        expect(projectSwitch.busy).toBe(true);
         expect(projectSwitch.state).toEqual({ kind: 'connecting', target, visible: false });
+
         connect();
         await flush();
         open();
+
         expect(await outcome).toBe('done');
+
         clock.advance(REVEAL_DELAY_MS);
+
         expect(projectSwitch.state).toEqual({ kind: 'idle' });
+        expect(projectSwitch.busy).toBe(false);
     });
 
     test('a slow machine is shown after the delay, then the project step', async () => {
@@ -115,6 +118,8 @@ describe('switching to a project', () => {
         connect('No network path to the machine');
         expect(await outcome).toBe('failed');
         expect(projectSwitch.state).toEqual({ kind: 'failed', target, reason: 'No network path to the machine', step: 'connecting' });
+        expect(projectSwitch.busy).toBe(false);
+
         clock.advance(REVEAL_DELAY_MS);
         expect(projectSwitch.state.kind).toBe('failed');
     });

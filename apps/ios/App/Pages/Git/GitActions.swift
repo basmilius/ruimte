@@ -102,7 +102,7 @@ extension GitRepositories {
     /// One message over every repository that has something staged: one commit each, the same words.
     func commit(
         client: any MachineRequesting, targets: [GitCheckout], subject: String, body: String, stageAll: Bool,
-        push: Bool
+        push: Bool, amend: Bool = false
     ) async -> Bool {
         guard !busy, !targets.isEmpty else { return false }
         busy = true
@@ -111,9 +111,12 @@ extension GitRepositories {
             progress = nil
             step = nil
         }
+        var extra: [String: JSONValue] = [
+            "subject": .string(subject), "body": .string(body), "stageAll": .bool(stageAll),
+        ]
+        if amend { extra["amend"] = .bool(true) }
         let succeeded = await performEach(
-            client: client, targets: targets, kind: push ? "commit-push" : "commit",
-            extra: ["subject": .string(subject), "body": .string(body), "stageAll": .bool(stageAll)], counted: false)
+            client: client, targets: targets, kind: push ? "commit-push" : "commit", extra: extra, counted: false)
         await refreshAll(client: client)
         return succeeded
     }

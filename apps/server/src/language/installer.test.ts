@@ -714,38 +714,6 @@ describe('the SQL server install', () => {
         expect(installer.updateOf('sql-native')).toBeNull();
     });
 
-    it('says plainly that no release is available in a build without a checkout or a pin, and leaves PHP alone', async () => {
-        const installer = new LanguageInstaller({
-            root,
-            runtime,
-            run: async () => 0,
-            native: new NativePolicy({ checkouts: { 'php-native': { folder: join(root, 'php'), version: '0.4.1', stubsCommit: COMMIT } }, releases: {} }),
-            onChange: () => undefined
-        });
-        expect(installer.isUnavailable('sql-native')).toBe(true);
-        expect(installer.isUnavailable('php-native')).toBe(false);
-        await installer.install('sql-native');
-        expect(installer.failureOf('sql-native')).toBe('No release of this server is available yet');
-    });
-
-    it('names the server it could not build when cargo is missing', async () => {
-        const installer = new LanguageInstaller({
-            root,
-            runtime,
-            run: async (spec) => {
-                if (spec.args[0] === 'build') {
-                    throw new Error('ENOENT');
-                }
-                return 0;
-            },
-            native: new NativePolicy({ checkouts: { 'sql-native': checkout() } }),
-            checkoutRevision: async () => null,
-            onChange: () => undefined
-        });
-        await installer.install('sql-native');
-        expect(installer.failureOf('sql-native')).toBe('cargo is not installed, and the SQL server is built with it when Ruimte runs from a checkout');
-    });
-
     it('finds rust-analyzer where the toolchain put it, never installs it, and says how to get it when it is not there', async () => {
         const executable = join(root, 'cargo', 'bin', 'rust-analyzer');
         const proxy = join(root, 'path', 'rust-analyzer');

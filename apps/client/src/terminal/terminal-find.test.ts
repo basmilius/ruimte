@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { EMPTY_FIND_QUERY } from '@adecore/editor-react/models';
-import { findResultOf, searchOptionsOf, terminalFindColors } from './terminal-find';
+import { findResultOf, terminalFindColors } from './terminal-find';
 
 function tokens(values: Record<string, string>): CSSStyleDeclaration {
     return { getPropertyValue: (name: string) => values[name] ?? '' } as CSSStyleDeclaration;
@@ -34,27 +33,9 @@ describe('terminalFindColors', () => {
     });
 });
 
-describe('searchOptionsOf', () => {
-    const colors = terminalFindColors(tokens({ '--term-bg': '#000', '--find-match': '#fff', '--find-current': '#fff' }));
-
-    test('maps the three toggles, leaves a step non-incremental and carries the decorations', () => {
-        expect(searchOptionsOf({ ...EMPTY_FIND_QUERY, text: 'a', caseSensitive: true, regex: true }, colors)).toEqual({
-            caseSensitive: true,
-            wholeWord: false,
-            regex: true,
-            incremental: false,
-            decorations: colors
-        });
-    });
-});
-
 describe('findResultOf', () => {
-    test('passes the counts and turns a missing index into null', () => {
+    test('turns a missing index into null, and a count that reaches the limit is a floor, whether or not a match is current', () => {
         expect(findResultOf({ resultIndex: 2, resultCount: 5 }, 1000)).toEqual({ total: 5, current: 2, limited: false });
-        expect(findResultOf({ resultIndex: -1, resultCount: 0 }, 1000)).toEqual({ total: 0, current: null, limited: false });
-    });
-
-    test('a count that reaches the limit is a floor, whether or not a match is current', () => {
         expect(findResultOf({ resultIndex: -1, resultCount: 1000 }, 1000)).toEqual({ total: 1000, current: null, limited: true });
         expect(findResultOf({ resultIndex: 3, resultCount: 1000 }, 1000)).toEqual({ total: 1000, current: 3, limited: true });
         expect(findResultOf({ resultIndex: -1, resultCount: 999 }, 1000)).toMatchObject({ limited: false });

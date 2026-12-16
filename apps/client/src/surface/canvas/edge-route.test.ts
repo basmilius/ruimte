@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { NODE_GAP, portPoint, routeDraft, routeEdge, selfRoute, type Obstacle } from './edge-route';
+import { growObstacle, NODE_GAP, portPoint, routeDraft, routeEdge, routePreparedEdge, selfRoute, type Obstacle } from './edge-route';
 
 const box = { x: 0, y: 0, w: 100, h: 100 };
 function at(x: number, y: number): Obstacle {
@@ -38,24 +38,14 @@ describe('the sides a line runs between', () => {
         expect(far.fromSide).toBe('bottom');
         expect(far.toSide).toBe('bottom');
     });
-
-    test('put the port a gap out from the node, never on its border', () => {
-        expect(portPoint(box, 'right')).toEqual({ x: 100 + NODE_GAP, y: 50 });
-        expect(portPoint(box, 'top')).toEqual({ x: 50, y: -NODE_GAP });
-    });
 });
 
 describe('the route between two nodes', () => {
-    test('starts and ends on the ports, a gap clear of both nodes', () => {
-        const route = routeEdge(box, { x: 300, y: 0, w: 100, h: 100 });
-        expect(route.from).toEqual({ x: 109, y: 50 });
-        expect(route.to).toEqual({ x: 291, y: 50 });
-        expect(route.d).toStartWith('M 109 50');
-        expect(route.d).toEndWith('L 291 50');
-    });
-
-    test('runs straight when the ports line up, and turns twice when they do not', () => {
-        expect(turns(routeEdge(box, { x: 300, y: 0, w: 100, h: 100 }).d)).toEqual([]);
+    test('runs straight between ports a gap clear of both nodes when they line up, and turns twice when they do not', () => {
+        const straight = routeEdge(box, { x: 300, y: 0, w: 100, h: 100 });
+        expect(straight.from).toEqual({ x: 109, y: 50 });
+        expect(straight.to).toEqual({ x: 291, y: 50 });
+        expect(turns(straight.d)).toEqual([]);
         const stepped = routeEdge(box, { x: 300, y: 200, w: 100, h: 100 });
         expect(turns(stepped.d)).toEqual([
             [200, 50],
@@ -187,12 +177,9 @@ describe('a port a person drew from', () => {
         expect(held.fromSide).toBe('top');
         expect(held.from).toEqual(portPoint(box, 'top'));
         expect(held.toSide).toBe('top');
-    });
-
-    test('holds both ends when both were named', () => {
-        const held = routeEdge(box, target, [], { fromSide: 'bottom', toSide: 'bottom' });
-        expect([held.fromSide, held.toSide]).toEqual(['bottom', 'bottom']);
-        expect(held.to).toEqual(portPoint(target, 'bottom'));
+        const both = routeEdge(box, target, [], { fromSide: 'bottom', toSide: 'bottom' });
+        expect([both.fromSide, both.toSide]).toEqual(['bottom', 'bottom']);
+        expect(both.to).toEqual(portPoint(target, 'bottom'));
     });
 
     test('lets go once the other node lies wholly behind it, so the line takes the short way', () => {
@@ -253,5 +240,35 @@ describe('a line held to a height on its sides', () => {
         });
         expect(route.from).toEqual({ x: 100 + NODE_GAP, y: 20 });
         expect(route.to).toEqual({ x: 300 - NODE_GAP, y: 68 });
+    });
+});
+
+describe('pre-grown obstacles and rail determinism', () => {
+    test('routePreparedEdge matches routeEdge while skipping endpoint ids and reporting an influence box', () => {
+        const a: Obstacle = { id: 'a', x: 0, y: 0, w: 100, h: 100 };
+        const b: Obstacle = { id: 'b', x: 600, y: 0, w: 100, h: 100 };
+        const between = at(300, 0);
+        const above: Obstacle = { id: 'above', x: 200, y: -100, w: 300, h: 100 };
+        const grown = [a, b, between, above].map(growObstacle);
+
+        const prepared = routePreparedEdge(a, b, grown, a.id, b.id);
+        const cold = routeEdge(a, b, [between, above]);
+
+        expect(prepared.route).toEqual(cold);
+        expect(prepared.influence.minX).toBeLessThan(a.x);
+        expect(prepared.influence.maxX).toBeGreaterThan(b.x + b.w);
+        expect(prepared.influence.minY).toBeLessThan(above.y);
+    });
+
+    test('a far-away obstacle outside the corridor never flips an equidistant rail tie', () => {
+        const target = { x: 400, y: 200, w: 100, h: 100 };
+        // Centered at x = 250 (the preferred rail), so minX = 200 and maxX = 300 are equidistant.
+        const blocker: Obstacle = { id: 'blocker', x: 212, y: 100, w: 76, h: 100 };
+        const far: Obstacle = { id: 'far', x: 312, y: 5000, w: 100, h: 100 };
+
+        const withoutFar = routeEdge(box, target, [blocker]);
+        const withFarFirst = routeEdge(box, target, [far, blocker]);
+
+        expect(withFarFirst).toEqual(withoutFar);
     });
 });

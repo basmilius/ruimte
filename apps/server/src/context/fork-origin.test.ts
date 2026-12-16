@@ -3,6 +3,12 @@ import type { ContextSource, ProjectView } from '@ruimte/contracts';
 import type { IndexedPlace } from '../projects/project-index.ts';
 import { withForkOrigin } from './fork-origin.ts';
 
+function placed(canvasId: string | null): IndexedPlace {
+    return canvasId === null
+        ? { projectId: 'p1', folder: '/work', standing: 'view', canvasId }
+        : { projectId: 'p1', folder: '/work', standing: 'node', canvasId };
+}
+
 // `later` stand on their canvas as later chats of a design node, so no node there carries their id.
 function readers(places: Record<string, string | null>, forks: Record<string, string> = { fork: 'lead' }, later: readonly string[] = []) {
     const canvases = [...new Set(Object.values(places))].flatMap((canvasId): ProjectView[] =>
@@ -25,7 +31,7 @@ function readers(places: Record<string, string | null>, forks: Record<string, st
     return {
         forkedFrom: (id: string) => forks[id] ?? null,
         forksOf: (id: string) => Object.keys(forks).filter((fork) => forks[fork] === id),
-        locate: (id: string): IndexedPlace | null => (id in places ? { projectId: 'p1', folder: '/work', canvasId: places[id]! } : null),
+        locate: (id: string): IndexedPlace | null => (id in places ? placed(places[id]!) : null),
         titleFor: (id: string) => (id === 'lead' ? 'Lexer' : id === 'fork' ? 'Lexer (fork)' : null),
         viewsOf: () => canvases
     };
@@ -36,20 +42,14 @@ const text: ContextSource = { id: 'text-1', kind: 'text', title: 'Plan', text: '
 describe('withForkOrigin', () => {
     test('a fork that is a view reads its original, a view or a node alike', () => {
         const origin: ContextSource = { id: 'lead', kind: 'chat', title: 'Lexer' };
-        expect(withForkOrigin('fork', [], readers({ lead: null, fork: null }))).toEqual([origin]);
         expect(withForkOrigin('fork', [text], readers({ lead: 'main', fork: null }))).toEqual([text, origin]);
     });
 
-    test('an original reads its forks by the same rule, when no edge can join them', () => {
+    test('an original reads its forks by the same rule, and a node fork on its canvas is left to the edge', () => {
         const fork: ContextSource = { id: 'fork', kind: 'chat', title: 'Lexer (fork)' };
         expect(withForkOrigin('lead', [], readers({ lead: null, fork: null }))).toEqual([fork]);
-        expect(withForkOrigin('lead', [text], readers({ lead: 'main', fork: null }))).toEqual([text, fork]);
         expect(withForkOrigin('lead', [], readers({ lead: 'main', fork: 'other' }))).toEqual([fork]);
         expect(withForkOrigin('lead', [], readers({ lead: 'main', fork: 'main' }))).toEqual([]);
-    });
-
-    test('a node fork on the canvas of its original is left to the edge, whether or not it is still drawn', () => {
-        expect(withForkOrigin('fork', [], readers({ lead: 'main', fork: 'main' }))).toEqual([]);
     });
 
     test('a fork that is a later chat of a design node reads its original and is read by it, since no edge ends in it', () => {

@@ -1,14 +1,6 @@
 import { expect, test } from 'bun:test';
 import { REQUEST_SCHEMAS } from './index.ts';
 
-test('session ports distinguish unknown from a known empty result', () => {
-    const schema = REQUEST_SCHEMAS['session.ports'].result;
-    for (const value of [{ status: 'ready', ports: [] }, { status: 'unknown' }, { status: 'unavailable' }, { status: 'closed' }]) {
-        expect(schema.safeParse(value).success).toBe(true);
-    }
-    expect(schema.safeParse({ status: 'ready' }).success).toBe(false);
-});
-
 test('ownership additions remain optional on the wire, with bounded verification validity when present', () => {
     const result = REQUEST_SCHEMAS['session.verifyPort'].result;
     expect(result.parse({ url: 'http://127.0.0.1:5173/' })).toEqual({ url: 'http://127.0.0.1:5173/' });

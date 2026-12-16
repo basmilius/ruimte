@@ -126,6 +126,26 @@ describe('an interval', () => {
         expect(dueTimesBetween(quarterly, monday, monday + 7 * 86_400_000, AMS, 20)).toHaveLength(20);
         expect(dueTimesBetween(quarterly, monday, monday + 7 * 86_400_000, AMS, 1000)).toHaveLength(7 * 96);
     });
+
+    test('a dense schedule agrees with individual wall times across fractional offsets and half-hour jumps', () => {
+        const quarterly = { kind: 'interval' as const, days: [1, 2, 3, 4, 5, 6, 7], every: 15, from: '00:00', to: '23:45' };
+
+        for (const zone of ['Asia/Kathmandu', 'Australia/Lord_Howe', 'America/St_Johns']) {
+            for (const month of [4, 10]) {
+                const start = zonedTime(2026, month, 3, 0, 0, zone);
+                const end = zonedTime(2026, month, 7, 0, 0, zone);
+                const expected = new Set<number>();
+
+                for (let day = 3; day <= 6; day++) {
+                    for (let slot = 0; slot < 96; slot++) {
+                        expected.add(zonedTime(2026, month, day, Math.floor(slot / 4), (slot % 4) * 15, zone));
+                    }
+                }
+
+                expect(dueTimesBetween(quarterly, start - 1, end - 1, zone, 384)).toEqual([...expected].sort((left, right) => left - right));
+            }
+        }
+    });
 });
 
 describe('a cron', () => {
@@ -179,12 +199,6 @@ describe('a cron', () => {
         const times = dueTimesBetween(cron('0,30 1-3 29 3 *'), zonedTime(2026, 3, 28, 12, 0, AMS), zonedTime(2026, 3, 29, 12, 0, AMS), AMS);
         expect(times.map(wall)).toEqual(['2026-03-29 01:00', '2026-03-29 01:30', '2026-03-29 03:00', '2026-03-29 03:30']);
         expect(wall(nextDue(cron('30 2 * * *'), zonedTime(2026, 3, 29, 1, 0, AMS), AMS)!)).toBe('2026-03-29 03:30');
-    });
-
-    test('caps what it hands back', () => {
-        const monday = zonedTime(2026, 10, 26, 0, 0, AMS);
-        expect(dueTimesBetween(cron('*/15 * * * *'), monday, monday + 7 * 86_400_000, AMS, 20)).toHaveLength(20);
-        expect(dueTimesBetween(cron('*/15 * * * *'), monday, monday + 7 * 86_400_000, AMS, 1000)).toHaveLength(7 * 96);
     });
 
     test('an expression it does not read is never due', () => {

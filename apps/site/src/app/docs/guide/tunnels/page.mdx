@@ -82,11 +82,11 @@ A client acts as you. You choose what it may do when you approve it or create th
 | --- | --- | --- |
 | Reach | Work | Read looks at projects, canvases, tasks and files. Work also edits canvases and starts agents. Machine also runs launches, routines, browsers, devices, databases and computer use. |
 | Projects | All | With **Selected**, tick the projects in the table. The box in its head ticks them all. |
-| Highest agent mode | Supervised | A mode wider than this is refused. |
+| Highest agent mode | Supervised | The client works in this mode at most, and so does an agent it starts. In Supervised it writes to no database. |
 | Expires | Never | A credential lasts until you revoke it, unless you set an end. |
 | Approve on your behalf | Off | The client can run shell commands. See below. |
 
-A client never types into a terminal, and a terminal's prompts stay where they are. It can read every chat and terminal in the projects it reaches. It cannot make a credential, change its own reach or open the tunnels.
+A client never types into a terminal, and a terminal's prompts stay where they are. It can read every chat and terminal in the projects it reaches. At every reach it can stop a chat's turn, as the Stop button does; the chat keeps what it wrote. It cannot make a credential, change its own reach or open the tunnels.
 
 <Note tone="warning">With **Approve on your behalf** on, the client can run shell commands on this machine as you. It approves what an agent, a launch or a routine waits on, so a supervised agent no longer waits for you. A yes holds only for the command it saw.</Note>
 

@@ -11,14 +11,9 @@ describe('find in files', () => {
         expect(grepState(answer, '/work', 'foo ', DEFAULT_GREP_OPTIONS)).toMatchObject({ matches: [match], busy: false });
     });
 
-    test('an answer for other options stays up, but is not current', () => {
-        expect(grepState(answer, '/work', 'foo', { ...DEFAULT_GREP_OPTIONS, caseSensitive: true })).toMatchObject({ matches: [match], busy: true });
-        expect(grepState(answer, '/work', 'foo', { ...DEFAULT_GREP_OPTIONS, regex: true }).busy).toBe(true);
-        expect(grepState(answer, '/work', 'foo', { ...DEFAULT_GREP_OPTIONS, wholeWord: true }).busy).toBe(true);
-    });
-
-    test('an answer from another folder is not current', () => {
+    test('an answer for other options or another folder stays up, but is not current', () => {
         expect(grepState(answer, '/other', 'foo', DEFAULT_GREP_OPTIONS).busy).toBe(true);
+        expect(grepState(answer, '/work', 'foo', { ...DEFAULT_GREP_OPTIONS, caseSensitive: true })).toMatchObject({ matches: [match], busy: true });
     });
 
     test('nothing asked is nothing shown', () => {

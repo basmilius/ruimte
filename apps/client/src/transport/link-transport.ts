@@ -21,6 +21,7 @@ import type { Degraded, LinkProblem, UnreadFrame } from '@/telemetry/events';
 import type { LinkMeter, ReconnectReason } from '@/telemetry/metrics';
 import type { BytesPiece } from '../transport-api/piece';
 import { TransportError, type ConnectionState, type LiveFrameHandler, type SignalRoute, type TransportStatus } from '../transport-api/transport';
+import { inflateRaw } from './inflate';
 import type { PooledTransport } from './pool';
 import { protocolGate } from './protocol';
 
@@ -125,7 +126,8 @@ interface Pending {
     resolve(result: unknown): void;
     reject(error: TransportError): void;
     // Asked by `readBytes`, which resolves with the `BytesPiece` of a binary reply; a JSON answer is no reply to it.
-    bytes?: true;
+    // The length it asked for, which a piece never passes and so a deflated one never inflates past.
+    pieceBytes?: number;
     timer?: ReturnType<typeof setTimeout>;
 }
 
@@ -138,7 +140,7 @@ interface Pending {
 export class LinkTransport implements PooledTransport {
     private link: Link | null = null;
     // Which link the events belong to; a link that was replaced may still report, and nobody listens to it.
-    private linkToken: object | null = null;
+    private linkToken: { stopGateTimer(): void } | null = null;
     private currentConnection: ConnectionState = { status: 'connecting', attempts: 0, retryAt: null, failure: null };
     private readonly statusHandlers = new Set<(status: TransportStatus) => void>();
     private readonly eventHandlers = new Map<EventType, Set<(payload: never) => void>>();
@@ -157,6 +159,7 @@ export class LinkTransport implements PooledTransport {
     private readonly unreadReported = new Set<string>();
     private attemptStartedAt = 0;
     private nextId = 1;
+    private addressTimer: ReturnType<typeof setTimeout> | null = null;
     private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     private disposed = false;
     private address: SocketAddress;
@@ -212,15 +215,12 @@ export class LinkTransport implements PooledTransport {
         this.generation += 1;
         this.setConnection({ attempts: 0, retryAt: null, failure: null });
         this.stopReconnectTimer();
-        const link = this.link;
-        // Let go of the link before closing it, so the next attempt never waits on a close event the old link may not send.
-        this.link = null;
-        this.linkToken = null;
-        if (link) {
-            link.close();
+
+        if (this.link) {
             this.log.info('Reconnecting to the machine');
-            this.rejectPending('disconnected', i18next.t('machines:connection.closedBeforeAnswer'));
         }
+
+        this.releaseLink();
         this.meter.reconnecting('switch');
         this.connect();
     }
@@ -241,11 +241,14 @@ export class LinkTransport implements PooledTransport {
     }
 
     request<T extends RequestType>(type: T, payload: RequestMap[T]['payload']): Promise<RequestMap[T]['result']> {
-        return this.ask(type, payload, false);
+        return this.ask(type, payload);
     }
 
     readBytes(payload: BytesReadPayload): Promise<BytesPiece> {
-        return this.ask('bytes.read', { ...payload, binary: true }, true);
+        const { acceptEncoding: _ignored, ...rest } = payload;
+        const acceptEncoding = typeof DecompressionStream === 'function' ? ('deflate-raw' as const) : undefined;
+
+        return this.ask('bytes.read', { ...rest, binary: true, ...(acceptEncoding === undefined ? {} : { acceptEncoding }) }, payload.length);
     }
 
     dispose(): void {
@@ -253,7 +256,19 @@ export class LinkTransport implements PooledTransport {
         this.generation += 1;
         this.stopReconnectTimer();
         this.stopDropTimer();
-        this.link?.close();
+        this.releaseLink();
+        this.setConnection({ status: 'closed', retryAt: null, relayed: false, signaled: null, endpointInfo: undefined });
+    }
+
+    // Some links never report a close, which would leave requests without a timeout pending forever.
+    private releaseLink(): void {
+        this.stopAddressTimer();
+        const link = this.link;
+        this.link = null;
+        this.linkToken?.stopGateTimer();
+        this.linkToken = null;
+        this.rejectPending('disconnected', i18next.t('machines:connection.closedBeforeAnswer'));
+        link?.close();
     }
 
     /* The first drop of a run of failed reconnects is the one reported, once the grace passed without a link. */
@@ -303,17 +318,39 @@ export class LinkTransport implements PooledTransport {
         }
     }
 
+    private stopAddressTimer(): void {
+        if (this.addressTimer !== null) {
+            clearTimeout(this.addressTimer);
+            this.addressTimer = null;
+        }
+    }
+
+    private resolveAddress(address: SocketAddress): Promise<string> {
+        if (typeof address === 'string') {
+            return Promise.resolve(address);
+        }
+        return new Promise((resolve, reject) => {
+            this.addressTimer = setTimeout(() => {
+                reject(new Error(i18next.t('machines:connection.noAddress', { seconds: Math.round(this.addressTimeoutMs / 1000) })));
+            }, this.addressTimeoutMs);
+            address().then(resolve, reject);
+        });
+    }
+
     private connect(): void {
         if (this.disposed) {
             return;
         }
-        this.setConnection({ status: 'connecting', retryAt: null });
-        this.attemptStartedAt = this.now();
         const generation = this.generation;
-        const resolved = typeof this.address === 'string' ? Promise.resolve(this.address) : withTimeout(this.address(), this.addressTimeoutMs);
-        void resolved.then(
+        this.setConnection({ status: 'connecting', retryAt: null });
+        if (generation !== this.generation) {
+            return;
+        }
+        this.attemptStartedAt = this.now();
+        void this.resolveAddress(this.address).then(
             (url) => {
                 if (generation === this.generation && !this.disposed) {
+                    this.stopAddressTimer();
                     this.open(url);
                 }
             },
@@ -321,6 +358,7 @@ export class LinkTransport implements PooledTransport {
                 if (generation !== this.generation || this.disposed) {
                     return;
                 }
+                this.stopAddressTimer();
                 // A daemon that will not say how to reach it is a daemon that is not reachable; the backoff is the same one.
                 this.log.warn('Could not work out how to connect to the machine', e);
                 this.meter.connected({ relayed: false, signaled: null }, 'failed', this.now() - this.attemptStartedAt);
@@ -332,8 +370,6 @@ export class LinkTransport implements PooledTransport {
     }
 
     private open(url: string): void {
-        const token = {};
-        this.linkToken = token;
         let link: Link | null = null;
         let signaled: SignalRoute | null = null;
         // The path as the link last said it, which can change while the protocol check is still out.
@@ -349,14 +385,21 @@ export class LinkTransport implements PooledTransport {
                 gateTimer = null;
             }
         };
+
+        const token = { stopGateTimer };
+        this.linkToken = token;
+
         const gate = protocolGate({
             send: (data) => link?.send(data),
-            open: (features) => {
+            open: (features, info, degraded) => {
                 stopGateTimer();
                 if (this.linkToken === token) {
                     this.stopDropTimer();
                     this.meter.connected({ relayed, signaled }, 'ok', this.now() - this.attemptStartedAt);
-                    this.setConnection({ status: 'open', attempts: 0, retryAt: null, failure: null, relayed, signaled, features });
+                    if (degraded !== undefined) {
+                        this.reportDegraded({ request: 'endpoint.info' }, degraded);
+                    }
+                    this.setConnection({ status: 'open', attempts: 0, retryAt: null, failure: null, relayed, signaled, features, endpointInfo: info });
                 }
             },
             message: (data) => {
@@ -391,7 +434,11 @@ export class LinkTransport implements PooledTransport {
                     this.setConnection({ relayed });
                 }
             },
-            message: (data) => gate.received(data),
+            message: (data) => {
+                if (this.linkToken === token) {
+                    gate.received(data);
+                }
+            },
             close: (failure, code) => {
                 stopGateTimer();
                 if (this.linkToken !== token) {
@@ -419,17 +466,23 @@ export class LinkTransport implements PooledTransport {
                 }
                 // Scheduling first, so the closed status arrives with the attempt it announces.
                 this.scheduleReconnect();
-                this.setConnection({ status: 'closed', failure, relayed: false, signaled: null });
+                this.setConnection({ status: 'closed', failure, relayed: false, signaled: null, endpointInfo: undefined });
                 this.rejectPending('disconnected', i18next.t('machines:connection.closedBeforeAnswer'));
             }
         };
         const askGate = (): void => {
-            gate.opened();
             gateTimer = setTimeout(() => {
                 failedBecause = 'timeout';
                 events.close(i18next.t('machines:connection.noAnswer', { seconds: Math.round(this.gateTimeoutMs / 1000) }));
                 link?.close();
             }, this.gateTimeoutMs);
+
+            try {
+                gate.opened();
+            } catch (e) {
+                events.close(i18next.t('machines:connection.openFailed', { reason: messageOf(e) }));
+                link?.close();
+            }
         };
         try {
             link = this.openLink(url, events);
@@ -463,8 +516,9 @@ export class LinkTransport implements PooledTransport {
         }, delay);
     }
 
-    private ask<R>(type: RequestType, payload: unknown, bytes: boolean): Promise<R> {
-        if (this.status !== 'open' || !this.link) {
+    private ask<R>(type: RequestType, payload: unknown, pieceBytes?: number): Promise<R> {
+        const link = this.link;
+        if (this.status !== 'open' || !link) {
             return Promise.reject(new TransportError('not-connected', i18next.t('machines:connection.notConnected')));
         }
         const id = String(this.nextId++);
@@ -475,14 +529,14 @@ export class LinkTransport implements PooledTransport {
             callSite.name = 'RequestCallSite';
         }
 
-        const promise = new Promise<R>((resolve, reject) => {
+        return new Promise<R>((resolve, reject) => {
             const entry: Pending = {
                 type,
                 sentAt: this.now(),
                 callSite,
                 resolve: resolve as (result: unknown) => void,
                 reject,
-                ...(bytes ? { bytes: true as const } : {})
+                ...(pieceBytes === undefined ? {} : { pieceBytes })
             };
             if (!UNBOUNDED_REQUESTS.has(type)) {
                 entry.timer = setTimeout(() => {
@@ -497,9 +551,14 @@ export class LinkTransport implements PooledTransport {
                 }, this.requestTimeoutMs);
             }
             this.pending.set(id, entry);
+            try {
+                link.send(JSON.stringify({ id, type, payload }));
+            } catch (e) {
+                this.pending.delete(id);
+                clearTimeout(entry.timer);
+                reject(new TransportError('send-failed', messageOf(e), { request: type, cause: callSite }));
+            }
         });
-        this.link.send(JSON.stringify({ id, type, payload }));
-        return promise;
     }
 
     /* Hands back the request waiting on this id and forgets it, so a reply and its timeout never both settle it. */
@@ -567,7 +626,7 @@ export class LinkTransport implements PooledTransport {
             return;
         }
         const result = readFromMachine(REQUEST_SCHEMAS[entry.type].result, frame.result);
-        if (!result.success || entry.bytes) {
+        if (!result.success || entry.pieceBytes !== undefined) {
             this.reportUnread({ kind: 'bad-reply', request: entry.type });
             entry.reject(
                 new TransportError('bad-reply', i18next.t('machines:connection.badReply', { type: entry.type }), { request: entry.type, cause: entry.callSite })
@@ -585,11 +644,31 @@ export class LinkTransport implements PooledTransport {
             return;
         }
         const entry = this.pending.get(reply.id);
-        if (!entry?.bytes) {
+        if (entry?.pieceBytes === undefined) {
             return;
         }
         this.takePending(reply.id);
-        entry.resolve({ ...reply.result, bytes: reply.bytes } satisfies BytesPiece);
+        const { encoding, ...header } = reply.result;
+
+        if (encoding === undefined) {
+            entry.resolve({ ...header, bytes: reply.bytes, binary: true } satisfies BytesPiece);
+            return;
+        }
+
+        void inflateRaw(reply.bytes, entry.pieceBytes).then(
+            (bytes) => {
+                entry.resolve({ ...header, bytes, binary: true } satisfies BytesPiece);
+            },
+            () => {
+                this.reportUnread({ kind: 'bad-reply', request: entry.type });
+                entry.reject(
+                    new TransportError('bad-reply', i18next.t('machines:connection.badReply', { type: entry.type }), {
+                        request: entry.type,
+                        cause: entry.callSite
+                    })
+                );
+            }
+        );
     }
 
     private receiveLiveFrame(raw: Uint8Array): void {
@@ -661,20 +740,4 @@ function listenIn<K, H>(map: Map<K, Set<H>>, key: K, handler: H): () => void {
     return () => {
         handlers.delete(handler);
     };
-}
-
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
-    return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error(i18next.t('machines:connection.noAddress', { seconds: Math.round(timeoutMs / 1000) }))), timeoutMs);
-        promise.then(
-            (value) => {
-                clearTimeout(timer);
-                resolve(value);
-            },
-            (e: unknown) => {
-                clearTimeout(timer);
-                reject(e);
-            }
-        );
-    });
 }

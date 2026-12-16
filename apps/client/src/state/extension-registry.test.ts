@@ -19,14 +19,7 @@ describe('contribute', () => {
         useContributions.setState({ panels: [], settingsSections: [] });
     });
 
-    test('a reload replaces the contribution with the same id', () => {
-        contribute('panels', panel('First'));
-        contribute('panels', panel('Second'));
-
-        expect(useContributions.getState().panels.map((entry) => entry.label())).toEqual(['Second']);
-    });
-
-    test('taking out an old contribution leaves the one that replaced it', () => {
+    test('a reload replaces the contribution with the same id, and taking out the old one leaves its replacement', () => {
         const remove = contribute('panels', panel('First'));
 
         contribute('panels', panel('Second'));

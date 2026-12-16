@@ -1,5 +1,5 @@
 import { imageForDisplay } from '@adecore/agents-react/images';
-import type { ProjectIcon, ProjectSummary } from '@ruimte/contracts';
+import type { ByteResource, ProjectIcon, ProjectSummary } from '@ruimte/contracts';
 import { readPiece } from '@/transport-api/piece';
 import { readResource } from '@/transport/byte-transfer';
 import type { Transport } from '@/transport/index';
@@ -76,6 +76,39 @@ async function analyze(blob: Blob): Promise<IconAppearance> {
     }
 }
 
+/* What the appearance of one image is read from: the bytes a machine serves for it, and a key that changes with them. */
+export interface IconImageSource {
+    resource: Extract<ByteResource, { kind: 'projectIcon' | 'viewIcon' }>;
+    key: string;
+}
+
+/*
+ * The color and blackness of an image a machine serves, read once per transport and key, so a project's logo
+ * and a view's image are judged the same way and a list of rows asks for each image once.
+ */
+export function iconAppearance(transport: Transport, source: IconImageSource): Promise<IconAppearance> {
+    let entries = cache.get(transport);
+    if (!entries) {
+        entries = new Map();
+        cache.set(transport, entries);
+    }
+    const cached = entries.get(source.key);
+    if (cached) {
+        return cached;
+    }
+    const result = readResource((payload) => readPiece(transport, payload), source.resource, { maxBytes: 256 * 1024 })
+        .then(analyze)
+        .catch(() => {
+            entries.delete(source.key);
+            return EMPTY;
+        });
+    if (entries.size >= 128) {
+        entries.delete(entries.keys().next().value!);
+    }
+    entries.set(source.key, result);
+    return result;
+}
+
 export function projectIconAppearance(
     transport: Transport,
     project: Pick<ProjectSummary, 'projectId'> & { icon: ProjectIcon },
@@ -84,29 +117,19 @@ export function projectIconAppearance(
     if (project.icon.kind !== 'image') {
         return Promise.resolve(EMPTY);
     }
-    let entries = cache.get(transport);
-    if (!entries) {
-        entries = new Map();
-        cache.set(transport, entries);
-    }
-    const key = JSON.stringify([project.projectId, project.icon.version, theme]);
-    const cached = entries.get(key);
-    if (cached) {
-        return cached;
-    }
-    const result = readResource(
-        (payload) => readPiece(transport, payload),
-        { kind: 'projectIcon', projectId: project.projectId, theme },
-        { maxBytes: 256 * 1024 }
-    )
-        .then(analyze)
-        .catch(() => {
-            entries.delete(key);
-            return EMPTY;
-        });
-    if (entries.size >= 128) {
-        entries.delete(entries.keys().next().value!);
-    }
-    entries.set(key, result);
-    return result;
+    return iconAppearance(transport, {
+        resource: { kind: 'projectIcon', projectId: project.projectId, theme },
+        key: JSON.stringify(['projectIcon', project.projectId, project.icon.version, theme])
+    });
+}
+
+/* A view's image by the digest of the variant shown, which is its version. */
+export function viewIconAppearance(
+    transport: Transport,
+    view: { projectId: string; viewId: string; theme: 'light' | 'dark'; version: string }
+): Promise<IconAppearance> {
+    return iconAppearance(transport, {
+        resource: { kind: 'viewIcon', ...view },
+        key: JSON.stringify(['viewIcon', view.projectId, view.viewId, view.theme, view.version])
+    });
 }

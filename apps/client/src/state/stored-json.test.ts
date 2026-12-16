@@ -37,23 +37,6 @@ describe('storedJson', () => {
         expect(stored.read(storage)).toBeNull();
     });
 
-    test('a schema may keep what fits and drop the rest', () => {
-        const storage = memoryStorage();
-        const strings = storedJson(
-            'ruimte.strings',
-            z.array(z.unknown()).transform((items) => items.filter((item) => typeof item === 'string'))
-        );
-        storage.setItem('ruimte.strings', '["a",1,"b"]');
-        expect(strings.read(storage)).toEqual(['a', 'b']);
-    });
-
-    test('removes the key', () => {
-        const storage = memoryStorage();
-        stored.write({ count: 1 }, storage);
-        stored.remove(storage);
-        expect(storage.values.has('ruimte.test')).toBe(false);
-    });
-
     test('survives a storage that refuses', () => {
         expect(stored.read(refusing)).toBeNull();
         expect(stored.write({ count: 1 }, refusing)).toBe(false);

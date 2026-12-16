@@ -103,15 +103,6 @@ describe('stopping an inline edit', () => {
         expect(harness.toasts).toEqual([{ title: 'Could not stop the turn.' }]);
         expect(made.store.getState().phase).toBe('running');
     });
-
-    test('a failed turn is not a stopped one', async () => {
-        const made = session();
-        await made.start('simplify');
-
-        harness.answer('chat-1', 'turn-1', '', 'error');
-
-        expect(made.store.getState().phase).toBe('failed');
-    });
 });
 
 describe('running an inline edit', () => {

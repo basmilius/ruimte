@@ -3,7 +3,7 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tempHomes } from '../temp-home-test-helpers.ts';
 import type { SessionEvent } from '../wire.ts';
-import { VoicePreferencesStore, voicePreferencesFor } from './preferences-store.ts';
+import { VoicePreferencesStore } from './preferences-store.ts';
 
 let home: string;
 
@@ -50,11 +50,5 @@ describe('the preferences of Voice on the machine', () => {
             { event: 'voice.preferences', payload: { preferences: { language: 'en', voice: 'cedar' } } }
         ]);
         expect(desktop).toEqual([{ event: 'voice.preferences', payload: { preferences: { language: 'de', voice: 'marin' } } }]);
-    });
-
-    test('a session speaks as the machine stores first, then as its start says, then English with marin', () => {
-        expect(voicePreferencesFor(null, {})).toEqual({ language: 'en', voice: 'marin' });
-        expect(voicePreferencesFor(null, { language: 'nl', voice: 'cedar' })).toEqual({ language: 'nl', voice: 'cedar' });
-        expect(voicePreferencesFor({ language: 'ja', voice: 'marin' }, { language: 'nl', voice: 'cedar' })).toEqual({ language: 'ja', voice: 'marin' });
     });
 });

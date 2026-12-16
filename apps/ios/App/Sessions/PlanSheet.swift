@@ -56,21 +56,20 @@ struct PlanSheet: View {
                 }
             }
             .modifier(MobilePageSurface())
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let plan { actionBar(plan) }
-            }
-            .navigationTitle(chatTitle)
-            .navigationSubtitle(planPosition)
+            // Where the plan stands among the chat's plans, or its title when it is the only one, over its kind.
+            .navigationTitle(planPosition.isEmpty ? plan?.title ?? chatTitle : planPosition)
+            .navigationSubtitle(plan.map(\.kindWord) ?? "")
             .navigationBarTitleDisplayMode(.inline)
             .modifier(PlanPicker(plans: plans, selection: Binding(get: { plan?.id ?? "" }, set: { selectedID = $0 })))
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button(role: .close) { dismiss() } }
                 if let shown = activity.shown {
                     ToolbarItem(placement: .topBarTrailing) { activityButton(shown) }
                 }
                 if let plan {
                     ToolbarItem(placement: .topBarTrailing) { viewMenu(plan) }
                 }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
             }
             .alert(
                 noteRequest?.state == nil ? "Note" : "What happened?",
@@ -123,7 +122,7 @@ struct PlanSheet: View {
         let rows = plan.rows(filter: filter, collapseDone: collapseDone, collapsed: collapsed)
         return ScrollViewReader { reader in
             List {
-                PlanHeader(plan: plan).planRowChrome()
+                PlanHeader(plan: plan, filter: $filter).planRowChrome()
                 if rows.isEmpty {
                     Text(emptyText)
                         .font(.footnote)
@@ -132,7 +131,7 @@ struct PlanSheet: View {
                         .padding(.vertical, 24)
                         .planRowChrome()
                 }
-                ForEach(rows) { row in
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     switch row {
                     case .section(let group, let isCollapsed):
                         PlanSectionRow(group: group, collapsed: isCollapsed) { context.toggle(group.id) }
@@ -141,6 +140,8 @@ struct PlanSheet: View {
                         PlanTextRow(text: text).planRowChrome()
                     case .step(let step, let depth, let isCollapsed):
                         PlanStepRow(step: step, depth: depth, collapsed: isCollapsed, context: context)
+                            // A section ends without a line under its last step.
+                            .listRowSeparator(Self.endsRun(rows, at: index) ? .hidden : .visible, edges: .bottom)
                     }
                 }
                 Color.clear.frame(height: 12).planRowChrome()
@@ -153,6 +154,13 @@ struct PlanSheet: View {
                 withAnimation(reduceMotion ? nil : .default) { reader.scrollTo(request.id, anchor: .center) }
             }
         }
+    }
+
+    /// Whether the step at `index` is the last of a run of steps, before a section, a text or the end.
+    private static func endsRun(_ rows: [PlanRow], at index: Int) -> Bool {
+        guard index + 1 < rows.count else { return true }
+        if case .step = rows[index + 1] { return false }
+        return true
     }
 
     /// The ring or pause of the step the agent is on, kept out of the header so the header never moves with progress.
@@ -185,13 +193,10 @@ struct PlanSheet: View {
         }
     }
 
-    /// The view choices the desktop keeps in its overflow menu: which steps show and how much is folded.
+    /// The view choices the desktop keeps in its overflow menu, how much is folded, beside copying and sending the
+    /// results; which steps show is the bar over the list.
     private func viewMenu(_ plan: PlanDocument) -> some View {
         Menu {
-            Picker("Show", selection: $filter) {
-                ForEach(PlanFilter.allCases, id: \.self) { Text($0.label).tag($0) }
-            }
-            .pickerStyle(.inline)
             Section {
                 Toggle("Collapse done", isOn: $collapseDone)
                 Button(String(localized: "Expand all"), lucideIcon: "chevrons-up-down") {
@@ -214,18 +219,7 @@ struct PlanSheet: View {
         .accessibilityLabel("Plan actions")
     }
 
-    /// Back to the chat, or back with the steps that did not pass in its draft, which the person sends.
-    private func actionBar(_ plan: PlanDocument) -> some View {
-        HStack(spacing: 8) {
-            Button(String(localized: "Show chat")) { dismiss() }
-            Button(String(localized: "Send results")) { sendResults(plan) }
-                .disabled(plan.resultsText == nil)
-                .accessibilityHint("Puts the failed, blocked, warning and info steps in the chat's message")
-        }
-        .buttonStyle(MobileCapsuleButtonStyle(size: .large))
-        .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 12)
-    }
-
+    /// Back to the chat with the steps that did not pass in its draft, which the person sends.
     private func sendResults(_ plan: PlanDocument) {
         guard let text = plan.resultsText else { return }
         model.offerDraft(text)
@@ -306,9 +300,9 @@ private struct PlanPicker: ViewModifier {
 /// One column per row, a caret for a group and a mark for a step, so a step right under a section lines up with the
 /// section's caret and a child's column sits under its parent's title.
 private enum PlanTree {
-    static let leading: CGFloat = 12
+    static let leading = PageMetrics.margin
     static let column: CGFloat = 20
-    static let gap: CGFloat = 6
+    static let gap: CGFloat = 12
     static let indent: CGFloat = column + gap
 }
 
@@ -334,67 +328,62 @@ private struct PlanRowContext {
     let unlock: (PlanStep) -> Void
 }
 
+/// Which steps show, how far the plan is, and what the agent said of it.
 private struct PlanHeader: View {
     let plan: PlanDocument
-    @ScaledMetric(relativeTo: .body) private var titleIcon: CGFloat = 16
+    @Binding var filter: PlanFilter
 
     var body: some View {
-        let progress = plan.progress
-        VStack(alignment: .leading, spacing: 6) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(lucide: "check-check", size: titleIcon)
-                        .foregroundStyle(MobileStyle.muted)
-                        .centeredOnFirstLine(of: .body)
-                    Text(plan.title).font(.body.weight(.medium)).foregroundStyle(MobileStyle.text)
-                }
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("Show", selection: $filter) {
+                ForEach(PlanFilter.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.bottom, 4)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(plan.progressSummary.components(separatedBy: ", ").joined(separator: " · "))
+                    .font(.subheadline)
+                    .foregroundStyle(MobileStyle.muted)
+                    .monospacedDigit()
                 if let summary = plan.summary {
                     Text(PlanMarkdown.inline(summary)).font(.footnote).foregroundStyle(MobileStyle.muted)
                 }
-                Text(counters)
-                    .font(.footnote)
-                    .foregroundStyle(MobileStyle.muted)
-                    .monospacedDigit()
                 if let status = plan.status {
                     Text(status).font(.footnote).foregroundStyle(MobileStyle.text)
                 }
             }
             .accessibilityElement(children: .combine)
-            PlanProgressBar(progress: progress)
-                .padding(.top, 4)
+            PlanProgressBar(progress: plan.progress)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 12)
+        .padding(.horizontal, PageMetrics.margin)
+        .padding(.top, 4)
+        .padding(.bottom, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .bottom) { Rectangle().fill(MobileStyle.border).frame(height: 1) }
-    }
-
-    /// The kind and the counters on one line, spaced apart like the desktop header rather than joined by words.
-    private var counters: String {
-        ([plan.kind == .test ? String(localized: "Test plan") : String(localized: "Steps")]
-            + plan.progressSummary.components(separatedBy: ", "))
-            .joined(separator: "   ")
     }
 }
 
-/// Green for done or passed, amber for a warning, blue for info, red for failed and gray for skipped or blocked, over
-/// a sunken track.
+extension PlanDocument {
+    /// What kind of plan this is, under its title.
+    var kindWord: String { kind == .test ? String(localized: "Test plan") : String(localized: "Steps") }
+}
+
+/// The text color for done or passed, as the design's meter, amber for a warning, blue for info, red for failed and
+/// gray for skipped or blocked, over a sunken track.
 private struct PlanProgressBar: View {
     let progress: PlanProgress
 
     var body: some View {
         GeometryReader { proxy in
             HStack(spacing: 0) {
-                segment(progress.count(.done), MobileStyle.positive, proxy.size.width)
+                segment(progress.count(.done), MobileStyle.text, proxy.size.width)
                 segment(progress.count(.warning), MobileStyle.statusNeedsYou, proxy.size.width)
                 segment(progress.count(.info), MobileStyle.statusRunning, proxy.size.width)
                 segment(progress.count(.failed), MobileStyle.statusError, proxy.size.width)
                 segment(progress.count(.skipped) + progress.count(.blocked), MobileStyle.faint, proxy.size.width)
             }
         }
-        .frame(height: 6)
-        .background(MobileStyle.inset)
+        .frame(height: 4)
+        .background(MobileStyle.fill)
         .clipShape(Capsule())
         .accessibilityHidden(true)
     }
@@ -413,17 +402,18 @@ private struct PlanSectionRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .top, spacing: PlanTree.gap) {
+            // The caret sits tighter to its title than a step's mark, as the design's section rows do.
+            HStack(alignment: .top, spacing: 6) {
                 Image(lucide: collapsed ? "chevron-right" : "chevron-down", size: caretSize)
                     .foregroundStyle(MobileStyle.faint)
-                    .frame(width: PlanTree.column, height: lineHeight)
+                    .frame(width: caretSize, height: lineHeight)
                 Text(group.title ?? "")
-                    .font(.subheadline.weight(.medium))
+                    .font(.callout.weight(.semibold))
                     .foregroundStyle(MobileStyle.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if !group.steps.isEmpty {
-                    Text(group.progress.label)
-                        .font(.caption)
+                    Text("\(group.progress.finished) of \(group.progress.total)")
+                        .font(.footnote)
                         .foregroundStyle(MobileStyle.muted)
                         .monospacedDigit()
                         .frame(minHeight: lineHeight)
@@ -438,8 +428,8 @@ private struct PlanSectionRow: View {
             }
         }
         .padding(.leading, PlanTree.leading)
-        .padding(.trailing, 16)
-        .padding(.top, 16)
+        .padding(.trailing, PageMetrics.margin)
+        .padding(.top, 18)
         .padding(.bottom, 6)
         .contentShape(Rectangle())
         .onTapGesture(perform: toggle)
@@ -498,8 +488,8 @@ private struct PlanStepRow: View {
             .frame(width: PlanTree.column, height: lineHeight)
             VStack(alignment: .leading, spacing: 2) {
                 Text(step.title)
-                    .font(.subheadline)
-                    .foregroundStyle(step.state.isFinished ? MobileStyle.muted : MobileStyle.text)
+                    .font(.callout)
+                    .foregroundStyle(MobileStyle.text)
                 if stopped {
                     Text("\(context.agentName) stopped here").font(.caption).foregroundStyle(MobileStyle.muted)
                 }
@@ -514,11 +504,12 @@ private struct PlanStepRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             aside.frame(minHeight: lineHeight).fixedSize()
         }
         .padding(.leading, PlanTree.leading + CGFloat(depth) * PlanTree.indent)
-        .padding(.trailing, 16)
-        .padding(.vertical, 8)
+        .padding(.trailing, PageMetrics.margin)
+        .padding(.vertical, 14)
         .contentShape(Rectangle())
         .onTapGesture {
             if step.isParent { context.toggle(step.id) }
@@ -528,7 +519,8 @@ private struct PlanStepRow: View {
         .accessibilityValue(accessibilityValue)
         .modifier(PlanStepAccessibilityActions(step: step, context: context, collapsed: collapsed, maySet: maySet))
         .listRowInsets(EdgeInsets())
-        .listRowSeparator(.hidden)
+        // The hairline between two steps from where the title starts; a section's row hides the one above it.
+        .listRowSeparatorTint(MobileStyle.separator)
         .listRowBackground(rowBackground)
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
             if plan.kind == .test && maySet {
@@ -551,9 +543,9 @@ private struct PlanStepRow: View {
         .contextMenu { menu }
     }
 
+    /// Only a step just revealed lights up; the one the agent works on says so with its ring alone, as the design has it.
     private var rowBackground: Color {
-        if context.highlightedID == step.id { return MobileStyle.accent.opacity(0.2) }
-        return working ? MobileStyle.accent.opacity(0.1) : Color.clear
+        context.highlightedID == step.id ? MobileStyle.accent.opacity(0.2) : Color.clear
     }
 
     @ViewBuilder private var mark: some View {
@@ -611,33 +603,44 @@ private struct PlanStepRow: View {
         }
     }
 
+    /// Mark as, the note and Unlock, then the copies, as the design's menu of a step has them.
     @ViewBuilder private var menu: some View {
-        if !step.isParent {
-            if let info = menuInfo {
-                Section(info) { statusPicker }
-            } else {
-                statusPicker
+        if let info = menuInfo {
+            Section(info) { stepActions }
+        } else {
+            Section { stepActions }
+        }
+        Section {
+            Button(String(localized: "Copy"), lucideIcon: "copy") {
+                UIPasteboard.general.string = plan.markdown(for: step)
+            }
+            Button(String(localized: "Copy plan as Markdown"), lucideIcon: "copy") {
+                UIPasteboard.general.string = plan.markdown
             }
         }
-        Button(
-            step.note == nil ? String(localized: "Add note") : String(localized: "Edit note"), lucideIcon: "sticky-note"
-        ) { context.note(step) }
-        .disabled(context.busy.contains(step.id))
-        if plan.mayUnlock(step) {
-            Button(String(localized: "Unlock"), lucideIcon: "lock-open") { context.unlock(step) }
-        }
-        Button(String(localized: "Copy"), lucideIcon: "copy") { UIPasteboard.general.string = plan.markdown(for: step) }
     }
 
-    @ViewBuilder private var statusPicker: some View {
-        if maySet {
-            Picker("Status", selection: stateBinding) {
-                ForEach(PlanStepState.personStates, id: \.self) { state in
-                    Label(plan.word(for: state), lucideIcon: PlanMark.icon(state)).tag(state)
+    @ViewBuilder private var stepActions: some View {
+        if !step.isParent && maySet {
+                Menu {
+                    Picker("Status", selection: stateBinding) {
+                        ForEach(PlanStepState.personStates, id: \.self) { state in
+                            Label(plan.word(for: state), lucideIcon: PlanMark.icon(state)).tag(state)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    Label(String(localized: "Mark as"), lucideIcon: "list-checks")
                 }
             }
-            .pickerStyle(.inline)
-        }
+            Button(
+                step.note == nil ? String(localized: "Add note") : String(localized: "Edit note"),
+                lucideIcon: "sticky-note"
+            ) { context.note(step) }
+            .disabled(context.busy.contains(step.id))
+            if plan.mayUnlock(step) {
+                Button(String(localized: "Unlock"), lucideIcon: "lock-open") { context.unlock(step) }
+            }
     }
 
     /// Who set the step and whether only the agent checks it, which the desktop keeps in the lock's tooltip.

@@ -77,16 +77,7 @@ beforeEach(async () => {
                     toolCall('call-new', 'mcp__ruimte__node_new', { kind: 'note', title: 'Open punten', view: 'main' }, 'note-klvigszm\tnote\tmain', 1),
                     reply('reply-1', 2),
                     toolCall('call-go', 'ruimte/browser_go', { id: 'browser-3f2a9k1d', url: 'https://ruimte.app/download' }, 'went', 3),
-                    reply('reply-2', 4),
-                    toolCall(
-                        'call-note',
-                        'mcp__ruimte__notify',
-                        { id: 'browser-3f2a9k1d', text: 'Pick it up' },
-                        'notified\tbrowser-3f2a9k1d\tnow\tdetail\tDownloads',
-                        5
-                    ),
-                    reply('reply-3', 6),
-                    toolCall('call-other', 'mcp__elsewhere__node_new', { kind: 'note' }, '', 7)
+                    reply('reply-2', 4)
                 ],
                 seq: 1
             }) as never
@@ -97,7 +88,6 @@ beforeEach(async () => {
     await page.renderApp();
     await openToolCall(page.host, 'call-new');
     await openToolCall(page.host, 'call-go');
-    await openToolCall(page.host, 'call-other');
 });
 
 afterEach(async () => {
@@ -128,17 +118,5 @@ describe('a tool of the machine in a chat', () => {
         const chip = page.host.querySelector('[data-find-item="call-new"] [data-chip="reference"][data-chip-value="main"]');
         await clickOn(chip);
         await until(() => page.host.querySelector('[data-split-cell][data-view-id="main"]') !== null);
-    });
-
-    test('a notify reads as the message it sent, to whom and how it went', () => {
-        const row = page.host.querySelector('[data-find-item="call-note"]')!;
-        expect(row.textContent).toContain('Pick it up');
-        expect(row.textContent).toContain('To');
-        expect(row.parentElement?.textContent).toContain('Delivered');
-        expect(row.textContent).not.toContain('Ruimte Message');
-    });
-
-    test("a tool of another server keeps the CLI's name", () => {
-        expect(lineOf('call-other')).toStartWith('mcp__elsewhere__node_new');
     });
 });

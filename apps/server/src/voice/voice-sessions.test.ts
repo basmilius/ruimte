@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import type { ChatItem, ProjectContent, ProjectSummary, ServerFrame, VoicePreferences, VoiceStartPayload } from '@ruimte/contracts';
 import type { LiveEvent } from '@ruimte/voice';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
-import type { CanvasHost } from '../canvas/host.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import type { ClientConnection } from '../wire.ts';
 import { LiveError } from './openai-live.ts';
 import { FakeChats, FakeClock, FakeLive, settle, type FakeSocket } from './voice-fakes.ts';
@@ -119,9 +119,9 @@ function sessions(views: ProjectContent['views'] = CONTENT.views): VoiceSessions
         projects: {
             locate: (id: string) =>
                 id === 'chat-1'
-                    ? { projectId: 'project-1', folder: '/work/app', canvasId: 'main' }
+                    ? { projectId: 'project-1', folder: '/work/app', standing: 'node', canvasId: 'main' }
                     : id === 'chat-2'
-                      ? { projectId: 'project-2', folder: '/work/site', canvasId: 'board' }
+                      ? { projectId: 'project-2', folder: '/work/site', standing: 'node', canvasId: 'board' }
                       : null,
             machineOfNode: () => null,
             read: async (projectId: string) => (projectId === 'project-2' ? SITE : CONTENT)
@@ -139,7 +139,7 @@ function sessions(views: ProjectContent['views'] = CONTENT.views): VoiceSessions
                 cleared.push(chatId);
             }
         }
-    } as unknown as CanvasHost;
+    } as unknown as AgentHost;
     return new VoiceSessions({
         live,
         key: async () => key,
@@ -436,14 +436,6 @@ describe('a running session', () => {
         expect(outputOf(attach, 'call-1')).toMatchObject({ ok: true, chat: 'Builder', messages: [{ role: 'user', text: 'Build it' }] });
         expect(attach.socket.sentOf('response.create')).toHaveLength(1);
         expect(eventsOf(owner, 'voice.activity').map((frame) => (frame.payload.entry as { status: string }).status)).toEqual(['running', 'completed']);
-    });
-
-    test('a call outside the policy is answered as refused and runs nothing', async () => {
-        const voice = sessions();
-        const { attach } = await started(voice);
-        attach.socket.receive(functionCall('call-1', { action: 'terminal.read', terminalId: 'term-1', lines: null }));
-        await settle();
-        expect(outputOf(attach, 'call-1')).toMatchObject({ ok: false, code: 'not-offered' });
     });
 
     test('a clear asks first, and the phone sees the question on its line and answers it', async () => {

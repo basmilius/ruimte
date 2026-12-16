@@ -3,8 +3,6 @@ import { EMPTY_FIND_QUERY, type FindQuery } from '@adecore/editor-react/models';
 import type { TerminalViewHandle } from '@adecore/terminal';
 import type { ISearchOptions } from '@xterm/addon-search';
 import { act, useEffect } from 'react';
-import { FindBar } from '@/find/FindBar';
-import type { FindState } from '@/find/use-find';
 import { mount, until, type Mounted } from '../../testing/dom';
 import { useTerminalFind, type SearchLoader, type TerminalFind, type TerminalSearch } from './use-terminal-find';
 
@@ -43,20 +41,6 @@ class FakeSearch implements TerminalSearch {
         this.listener?.({ resultIndex, resultCount });
     }
 }
-
-const FIND = {
-    open: true,
-    query: { ...EMPTY_FIND_QUERY, text: 'a' },
-    summons: 0,
-    replaceOpen: false,
-    replaceText: '',
-    preserveCase: false,
-    setReplaceOpen: () => {},
-    setPreserveCase: () => {},
-    setReplaceText: () => {},
-    setQuery: () => {},
-    close: () => {}
-} satisfies FindState;
 
 let page: Mounted;
 let addons: FakeSearch[];
@@ -138,13 +122,6 @@ describe('find in a terminal', () => {
         await until(() => addons.length === 1);
         await act(async () => addons[0]!.report(1, 4));
         expect(latest).toMatchObject({ total: 4, current: 1, limited: false, invalid: false });
-
-        await act(async () => addons[0]!.report(3, 1000));
-        expect(latest).toMatchObject({ total: 1000, current: 3, limited: true });
-        const bar = mount();
-        await bar.render(<FindBar find={FIND} total={latest.total} current={latest.current} limited={latest.limited} onStep={() => {}} />);
-        expect(bar.host.querySelector('[data-find-bar]')?.textContent).toContain('4 / 1,000+');
-        await bar.unmount();
 
         query = EMPTY_FIND_QUERY;
         await render();

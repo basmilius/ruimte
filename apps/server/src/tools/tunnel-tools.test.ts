@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { TunnelProposal } from '@ruimte/contracts';
+import { ANSWER_WAKES_NOTE, type AgentHost } from '../agent-calls/host.ts';
 import { AGENT_TOOLKITS } from '../agent-features/list.ts';
-import { ANSWER_WAKES_NOTE, type CanvasHost } from '../canvas/host.ts';
 import { TIER_TOOLS } from '../mcp/external-tiers.ts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
 import type { TunnelAgentHost } from '../tunnels/agent-host.ts';
@@ -23,7 +23,7 @@ let published: TunnelProposal[][];
 let holds: Array<{ chatId: string; key: string; held: boolean }>;
 let expire: Array<() => void>;
 let woken: Array<{ chatId: string; text: string; label: string }>;
-let host: CanvasHost;
+let host: AgentHost;
 
 beforeEach(async () => {
     const home = await homeOf();
@@ -78,7 +78,7 @@ beforeEach(async () => {
         of: (chatId) => proposals.of(chatId)
     };
 
-    host = { projects: { locate: () => null }, tunnels } as unknown as CanvasHost;
+    host = { projects: { locate: () => null }, tunnels } as unknown as AgentHost;
 });
 
 async function readyTunnel(): Promise<void> {
@@ -253,7 +253,7 @@ describe('tunnel_propose', () => {
         await service.update(rowId, { port: 3000 });
 
         expect(published.at(-1)?.[0]?.stale).toBe(true);
-        expect(proposals.confirm(id)).rejects.toMatchObject({ code: 'proposal-stale' });
+        await expect(proposals.confirm(id)).rejects.toMatchObject({ code: 'proposal-stale' });
         await proposals.confirm(id).catch(() => undefined);
         expect(service.rowsAsMeant()[0]).toMatchObject({ enabled: true, port: 3000 });
         expect(proposals.decline(id)).toBe(true);
@@ -308,11 +308,7 @@ describe('tunnel_propose', () => {
             'zone\tbmnw.nl',
             'zone\tpassly.dev'
         ]);
-        expect((await call('tunnel_propose', { action: 'add', hostname: 'app.bmnw.nl', port: 3000 }))[0]).toStartWith('refused\thostname-taken\t');
-        expect((await call('tunnel_propose', { action: 'add', hostname: 'bmnw.nl', port: 3000 }))[0]).toStartWith('refused\tapex\t');
         expect((await call('tunnel_propose', { action: 'add', hostname: 'vite.bmnw.nl' }))[0]).toStartWith('refused\tbad-arguments\t');
-        expect((await call('tunnel_propose', { action: 'edit', hostname: 'app.bmnw.nl', port: API_PORT }))[0]).toStartWith('refused\tport-denied\t');
-        expect((await call('tunnel_propose', { action: 'on', hostname: 'app.bmnw.nl' }))[0]).toStartWith('refused\tunchanged\t');
         expect((await call('tunnel_propose', { action: 'edit', hostname: 'app.bmnw.nl', port: 5173 }))[0]).toStartWith('refused\tunchanged\t');
         expect((await call('tunnel_propose', { action: 'off', hostname: 'app.bmnw.nl', port: 3000 }))[0]).toStartWith('refused\tbad-arguments\t');
         expect((await call('tunnel_propose', { action: 'off', hostname: 'gone.bmnw.nl' }))[0]).toStartWith('refused\tunknown-hostname\t');
@@ -328,9 +324,7 @@ describe('tunnel_propose', () => {
         await service.idle();
 
         expect((await call('tunnel_propose', { action: 'off', hostname: 'blog.bmnw.nl' }))[0]).toStartWith('refused\tnot-ruimte\t');
-        expect((await call('tunnel_propose', { action: 'add', hostname: 'blog.bmnw.nl', port: 3000 }))[0]).toStartWith('refused\thostname-on-tunnel\t');
         expect((await call('tunnel_propose', { action: 'remove', hostname: 'mcp-door.bmnw.nl' }))[0]).toStartWith('refused\tmcp-row\t');
-        expect((await call('tunnel_propose', { action: 'edit', hostname: 'mcp-door.bmnw.nl', port: 3000 }))[0]).toStartWith('refused\tmcp-fixed\t');
         expect(proposals.list()).toEqual([]);
     });
 

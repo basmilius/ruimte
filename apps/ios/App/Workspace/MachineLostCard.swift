@@ -34,7 +34,7 @@ struct MachineLostCard: View {
             LucideIcon(name: "wifi-off", size: 20)
                 .foregroundStyle(MobileStyle.statusError)
                 .frame(width: 44, height: 44)
-                .background(MobileStyle.statusError.opacity(0.14), in: .circle)
+                .background(MobileStyle.fill, in: .circle)
                 .padding(.bottom, 4)
             Text("\(session.machine.name) is not answering").font(.headline).multilineTextAlignment(.center)
             if MachineLost.retrying(failedAttempts: session.failedAttempts) {

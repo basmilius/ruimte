@@ -12,8 +12,12 @@ final class DefaultsKeysTests: XCTestCase {
         XCTAssertEqual(Settings.terminalFontSize.fallback, 14.0)
         XCTAssertEqual(Settings.showHiddenFiles.name, "ruimte.ios.showHiddenFiles")
         XCTAssertFalse(Settings.showHiddenFiles.fallback)
+        XCTAssertEqual(Settings.showWhitespace.name, "ruimte.ios.showWhitespace")
+        XCTAssertTrue(Settings.showWhitespace.fallback)
         XCTAssertEqual(Settings.chatStreaming.name, "ruimte.chat.streaming")
         XCTAssertEqual(Settings.chatStreaming.fallback, .words)
+        XCTAssertEqual(Settings.canvasMinimap.name, "ruimte.ios.canvasMinimap")
+        XCTAssertFalse(Settings.canvasMinimap.fallback)
     }
 
     func testHidingToolCallsKeepsTheNameItIsStoredUnder() {

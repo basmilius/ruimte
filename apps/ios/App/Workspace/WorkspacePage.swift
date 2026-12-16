@@ -25,8 +25,10 @@ struct WorkspacePage: View {
     /// A view New view made that opens once its settings asked what it shows.
     @State private var openAfterSettings: String?
     @State private var afterSettings: AfterProjectSettings?
+    @State private var closingProject = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.voiceScene) private var voiceScene
+    @Environment(\.showRoutines) private var showRoutines
 
     init(
         navigation: WorkspaceNavigation, navigator: any ProjectNavigator, settingsLink: SettingsLink? = nil,
@@ -63,16 +65,28 @@ struct WorkspacePage: View {
                 // opened, as the push settles, made the bar drop its items for a moment and bring them back.
                 PhoneProjectList(
                     workspace: workspace, state: listState, views: listedViews,
-                    selectedID: navigation.selectedViewID, open: openView, act: act
+                    selectedID: navigation.selectedViewID, open: openView, act: act,
+                    header: workspace.isScratch ? nil : AnyView(phonePills), page: true
                 )
-                .safeAreaInset(edge: .bottom, spacing: 0) {
+                .pageBottomBar {
                     if workspace.ready && !machineLost {
-                        ProjectAddButton(workspace: workspace) {
-                            if workspace.isScratch {
+                        Spacer()
+                        // A new chat lands in the machine's Chats project, so only that project offers one; another
+                        // adds a chat as a view.
+                        if workspace.isScratch {
+                            Button {
                                 navigation.newChat = true
-                            } else {
-                                navigation.adding = true
+                            } label: {
+                                Label(String(localized: "New chat"), lucideIcon: "message-square-plus")
                             }
+                            .accessibilityIdentifier("project.newChat")
+                        } else {
+                            Button {
+                                navigation.adding = true
+                            } label: {
+                                Image(lucide: "plus").accessibilityLabel("New view")
+                            }
+                            .accessibilityIdentifier("project.newView")
                         }
                     }
                 }
@@ -186,15 +200,9 @@ struct WorkspacePage: View {
         .mobileSheet(isPresented: phoneSheet($navigation.adding), onDismiss: afterNewView) {
             NewViewSheet(workspace: workspace) { newView = $0 }
         }
-        .mobileSheet(
-            isPresented: $navigation.showingSettings,
-            onDismiss: {
-                // The next sheet or the way back waits for this one to be gone.
-                if afterSettings == .launches { navigation.showingLaunches = true }
-                if afterSettings == .leave { navigator.leave(navigation) { dismiss() } }
-                afterSettings = nil
-            }
-        ) {
+        // A sheet everywhere: the page brings its own stack and its own Close and Done, and pushed into the project's
+        // stack a second stack threw the navigation off.
+        .mobileSheet(isPresented: $navigation.showingSettings) {
             ProjectSettingsPage(workspace: workspace) {
                 afterSettings = .launches
                 navigation.showingSettings = false
@@ -203,45 +211,68 @@ struct WorkspacePage: View {
                 navigation.showingSettings = false
             }
         }
+        .onChange(of: navigation.showingSettings) { _, showing in
+            // The next page or the way back waits for this one to be gone.
+            guard !showing, let next = afterSettings else { return }
+            afterSettings = nil
+            if next == .launches { navigation.showingLaunches = true }
+            if next == .leave { navigator.leave(navigation) { dismiss() } }
+        }
         .mobileSheet(isPresented: $showDiagnostics) {
             if let runtime {
                 ClosablePage(isPresented: $showDiagnostics) { ConnectionScreen(runtime: runtime) }
             }
         }
-        .mobileSheet(isPresented: $navigation.showingUsage) {
-            ClosablePage(isPresented: $navigation.showingUsage) { MachineUsagePage(client: workspace.client) }
-        }
-        .mobileSheet(isPresented: phoneSheet($navigation.showingFiles)) {
-            ClosablePage(isPresented: $navigation.showingFiles) {
+        .modifier(
+            ProjectTool(pushed: !isSidebar, isPresented: $navigation.showingUsage) {
+                MachineUsagePage(client: workspace.client)
+            }
+        )
+        .modifier(
+            ProjectTool(pushed: true, isPresented: phoneSheet($navigation.showingFiles)) {
                 ProjectFilesPage(workspace: workspace) { id in
                     navigation.showingFiles = false
                     openView(id)
                 }
             }
-        }
-        .mobileSheet(isPresented: $showProcesses) {
-            ClosablePage(isPresented: $showProcesses) {
-                ProcessesPage(client: workspace.client, titles: workspace.nodeTitles)
+        )
+        .modifier(
+            ProjectTool(pushed: !isSidebar, isPresented: $showProcesses) {
+                ProcessesPage(
+                    client: workspace.client, titles: workspace.nodeTitles, machineName: workspace.session.machine.name
+                ) { id in
+                    showProcesses = false
+                    openView(id)
+                }
             }
-        }
-        .mobileSheet(isPresented: phoneSheet($navigation.showingGit)) {
-            ClosablePage(isPresented: $navigation.showingGit) {
-                GitPage(client: workspace.client, folder: workspace.folder, workspace: workspace)
+        )
+        .modifier(
+            ProjectTool(pushed: true, isPresented: phoneSheet($navigation.showingGit)) {
+                GitPage(client: workspace.client, folder: workspace.folder, workspace: workspace) { id in
+                    navigation.showingGit = false
+                    openView(id)
+                }
             }
-        }
-        .mobileSheet(isPresented: $navigation.showingLaunches) {
-            ClosablePage(isPresented: $navigation.showingLaunches) {
+        )
+        .modifier(
+            ProjectTool(pushed: !isSidebar, isPresented: $navigation.showingLaunches) {
                 LaunchesPage(
                     client: workspace.client, projectID: workspace.projectID, folder: workspace.folder,
                     projectName: workspace.title)
             }
-        }
-        .mobileSheet(isPresented: $navigation.showingOutput) {
-            ClosablePage(isPresented: $navigation.showingOutput) {
+        )
+        .modifier(
+            ProjectTool(pushed: !isSidebar, isPresented: $navigation.showingOutput) {
                 OutputPage(
                     context: OutputContext(workspace: workspace), projectID: workspace.projectID,
                     projectName: workspace.title)
             }
+        )
+        .alert(String(localized: "Close this project?"), isPresented: $closingProject) {
+            Button(String(localized: "Close project"), role: .destructive) { Task { await closeProject() } }
+            Button(String(localized: "Cancel"), role: .cancel) {}
+        } message: {
+            Text("Its terminals and chats stop on the machine, unless another window has it open.")
         }
         .alert(
             renamed?.kind == "subheader" ? "Name the heading" : "Rename view",
@@ -307,51 +338,78 @@ struct WorkspacePage: View {
         ToolbarItem(id: "project.menu", placement: .topBarTrailing) {
             Menu {
                 Section {
-                    if workspace.isScratch {
-                        Button(String(localized: "New chat"), lucideIcon: "message-square-plus") {
-                            navigation.newChat = true
-                        }
-                    } else {
-                        Button(String(localized: "New view"), lucideIcon: "plus") { navigation.adding = true }
-                    }
-                }
-                .disabled(!workspace.ready)
-                Section {
-                    if !workspace.isScratch {
-                        Button(String(localized: "Files"), lucideIcon: "folder") { navigation.showingFiles = true }
-                            .accessibilityIdentifier("project.files")
-                        Button(String(localized: "Git"), lucideIcon: "git-branch") { navigation.showingGit = true }
-                            .accessibilityIdentifier("project.git")
-                        Button(String(localized: "Launches"), lucideIcon: "rocket") {
-                            navigation.showingLaunches = true
-                        }
-                    }
-                    if OutputMachine.answers(workspace.client) {
-                        Button(String(localized: "Output"), lucideIcon: "package") { navigation.showingOutput = true }
-                            .accessibilityIdentifier("project.output")
-                    }
+                    Button(String(localized: "Processes"), lucideIcon: "activity") { showProcesses = true }
                     Button(String(localized: "Usage"), lucideIcon: "chart-no-axes-column") {
                         navigation.showingUsage = true
                     }
                 }
-                .disabled(!workspace.ready)
                 if !workspace.isScratch {
                     Section {
                         Button(String(localized: "Project settings"), lucideIcon: "settings-2") {
                             navigation.showingSettings = true
                         }
+                        Button(String(localized: "Close project…"), lucideIcon: "x", role: .destructive) {
+                            closingProject = true
+                        }
                     }
-                    .disabled(!workspace.ready)
                 }
             } label: {
                 Image(lucide: "ellipsis")
             }
+            .disabled(!workspace.ready)
             .accessibilityLabel("Project menu")
             .accessibilityIdentifier("project.menu")
         }
-        if let settingsLink {
-            SettingsToolbarItem(link: settingsLink)
+    }
+
+    /// Files, Git, Launches and Output under the title, as the pills the desktop's panels are on a phone.
+    private var phonePills: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: MobileSpacing.small) {
+                pill(String(localized: "Files"), icon: "folder", id: "project.files") {
+                    navigation.showingFiles = true
+                }
+                pill(gitPillTitle, icon: "git-branch", id: "project.git") { navigation.showingGit = true }
+                pill(String(localized: "Launches"), icon: "rocket", id: "project.launches") {
+                    navigation.showingLaunches = true
+                }
+                if let showRoutines {
+                    pill(String(localized: "Routines"), icon: "calendar-clock", id: "project.routines") {
+                        showRoutines(
+                            RoutineFilter(
+                                machineID: workspace.session.machine.id, projectID: workspace.projectID,
+                                name: workspace.title))
+                    }
+                }
+                if OutputMachine.answers(workspace.client) {
+                    pill(String(localized: "Output"), icon: "package", id: "project.output") {
+                        navigation.showingOutput = true
+                    }
+                }
+            }
+            .padding(.horizontal, PageMetrics.margin)
+            .padding(.vertical, MobileSpacing.xSmall)
         }
+        .disabled(!workspace.ready)
+        .listRowInsets(EdgeInsets())
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+
+    private var gitPillTitle: String {
+        guard let changed = gitLine?.changed, changed > 0 else { return String(localized: "Git") }
+        return "\(String(localized: "Git")) · \(changed.formatted())"
+    }
+
+    private func pill(_ title: String, icon: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                LucideIcon(name: icon, size: 15).foregroundStyle(MobileStyle.muted)
+                Text(verbatim: title)
+            }
+        }
+        .buttonStyle(MobileCapsuleButtonStyle())
+        .accessibilityIdentifier(id)
     }
 
     /// The mic stands in a project whose machine offers Voice, and stays to stop a session this scene runs.
@@ -369,6 +427,8 @@ struct WorkspacePage: View {
     @ViewBuilder private func viewDestination(_ id: String) -> some View {
         if let item = workspace.item(id) {
             ProjectItemPage(workspace: workspace, item: item).id(id)
+                .toolbar { NeedsYouToolbarItem(nodeID: id) }
+                .toolbar(.hidden, for: .tabBar)
         } else {
             ContentUnavailableView(String(localized: "This view was removed"), lucideIcon: "square-x")
         }
@@ -384,7 +444,7 @@ struct WorkspacePage: View {
 
     /// Once git answered, the branch with the lines that changed on it, then the machine.
     private var phoneSubtitle: String {
-        [gitLine?.branchName, gitLine?.diff, workspace.session.machine.name].compactMap { $0 }.joined(separator: " · ")
+        [workspace.session.machine.name, gitLine?.branchName].compactMap { $0 }.joined(separator: " · ")
     }
 
     private var gitLine: ProjectGitLine? {
@@ -484,9 +544,19 @@ struct WorkspacePage: View {
         navigator.open(view: id, in: navigation, animation: reduceMotion ? nil : .default)
     }
 
-    /// A sheet of the iPhone's project page; on an iPad its content has a place of its own and it never stands.
+    /// A page of the iPhone's project page; on an iPad its content has a place of its own and it never stands.
     private func phoneSheet(_ binding: Binding<Bool>) -> Binding<Bool> {
         isSidebar ? .constant(false) : binding
+    }
+
+    private func closeProject() async {
+        do {
+            _ = try await workspace.client.request(
+                .projectClose, payload: .object(["projectId": .string(workspace.projectID)]))
+            navigator.leave(navigation) { dismiss() }
+        } catch {
+            workspace.problem = error.localizedDescription
+        }
     }
 
     private func showPendingSheet() {
@@ -509,11 +579,21 @@ struct WorkspacePage: View {
         .listSectionSeparator(.hidden)
     }
 
-    /// The bar of the project in the iPad's sidebar: its menu, and a new view (a new chat in the Chats project) as a
-    /// popover from the plus.
+    /// The bar of the project in the iPad's sidebar: its menu with what the iPhone's pills open besides Files and Git,
+    /// which stand in the inspector, and a new view (a new chat in the Chats project) as a popover from the plus.
     @ToolbarContentBuilder private var sidebarToolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
+                Section {
+                    if !workspace.isScratch {
+                        Button(String(localized: "Launches"), lucideIcon: "rocket") {
+                            navigation.showingLaunches = true
+                        }
+                    }
+                    if OutputMachine.answers(workspace.client) {
+                        Button(String(localized: "Output"), lucideIcon: "package") { navigation.showingOutput = true }
+                    }
+                }
                 Button(String(localized: "Processes"), lucideIcon: "activity") { showProcesses = true }
                 Button(String(localized: "Usage"), lucideIcon: "chart-no-axes-column") {
                     navigation.showingUsage = true
@@ -553,6 +633,31 @@ struct WorkspacePage: View {
     }
 }
 
+/// A tool of a project: pushed over the iPhone's project page with the amber button on it, a sheet beside the iPad's
+/// list.
+private struct ProjectTool<Page: View>: ViewModifier {
+    let pushed: Bool
+    @Binding var isPresented: Bool
+    @ViewBuilder let page: () -> Page
+
+    func body(content: Content) -> some View {
+        if pushed {
+            content.navigationDestination(isPresented: $isPresented) {
+                page().toolbar { NeedsYouToolbarItem() }
+            }
+        } else {
+            content.mobileSheet(isPresented: $isPresented) {
+                ClosablePage(isPresented: $isPresented) { page() }
+            }
+        }
+    }
+}
+
+extension EnvironmentValues {
+    /// The routines of a project, which its Routines pill opens; nil where no page of routines stands to push.
+    @Entry var showRoutines: ((RoutineFilter?) -> Void)?
+}
+
 struct ClosablePage<Page: View>: View {
     @Binding var isPresented: Bool
     @ViewBuilder let page: Page
@@ -566,8 +671,8 @@ struct ClosablePage<Page: View>: View {
     }
 }
 
-/// A second line under an iPhone page's title: the machine of a project, or the project of a view opened elsewhere.
-private struct PhoneSubtitle: ViewModifier {
+/// A second line under a page's title: the machine of a project, or the project of a view or a panel.
+struct PhoneSubtitle: ViewModifier {
     let text: String?
 
     func body(content: Content) -> some View {
@@ -591,13 +696,20 @@ func newCanvas() -> JSONValue {
     ])
 }
 
-func newCanvasNode(kind: String, title: String, after nodes: [JSONValue], extra: [String: JSONValue] = [:]) -> JSONValue
-{
+/// A new node beside the others, or centered on `center` on the grid, the middle of what the canvas shows.
+func newCanvasNode(
+    kind: String, title: String, after nodes: [JSONValue], extra: [String: JSONValue] = [:], center: CGPoint? = nil
+) -> JSONValue {
     let right = nodes.map { $0.number("x") + $0.number("w") }.max() ?? -40
+    let width: Double = kind == "chat" ? 480 : 400
+    let height: Double = 300
+    let origin = center.map {
+        (x: CanvasEditing.snap($0.x - width / 2), y: CanvasEditing.snap($0.y - height / 2))
+    }
     var node: [String: JSONValue] = [
         "id": .string(kind + "-" + UUID().uuidString), "kind": .string(kind), "title": .string(title),
-        "titleSource": .string("user"), "x": .number(right + 40), "y": .number(0),
-        "w": .number(kind == "chat" ? 480 : 400), "h": .number(300),
+        "titleSource": .string("user"), "x": .number(origin?.x ?? right + 40), "y": .number(origin?.y ?? 0),
+        "w": .number(width), "h": .number(height),
     ]
     node.merge(extra) { _, new in new }
     return .object(node)
@@ -638,6 +750,13 @@ struct ProjectItemPage: View {
     /// Opened outside the project's list, from Now, Search or a notification, so the title names the project.
     var showsProject = false
     var projectName: String?
+    /// The canvas a node was opened from, which its title names with the project, as "Main · Ruimte".
+    var canvasName: String?
+    /// A selection or a line set on a canvas from outside its gestures, for the design harness.
+    var canvasPreset = CanvasPreset()
+    @State private var renaming = false
+    @State private var renameText = ""
+    @State private var ending = false
     @State private var ready = false
     @State private var problem: String?
     @State private var selectedMember: String?
@@ -694,18 +813,64 @@ struct ProjectItemPage: View {
             }
         }
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
-        .modifier(PhoneSubtitle(text: showsProject ? subtitle : nil))
+        .modifier(PhoneSubtitle(text: Self.ownsSubtitle.contains(current.kind) ? nil : shownSubtitle))
         .onAppear {
             workspace.session.attention.focus(item.id)
             Task { await workspace.session.markSeen(item.id) }
         }
         .onDisappear { workspace.session.attention.blur(item.id) }
         .task(id: "\(workspace.session.generation):\(workspace.ready)") { await prepare() }
+        .alert("Rename", isPresented: $renaming) {
+            TextField("Name", text: $renameText)
+            Button("Save") { Task { await rename(to: renameText) } }
+            Button("Cancel", role: .cancel) {}
+        }
+        .alert("End this terminal?", isPresented: $ending) {
+            Button("End terminal", role: .destructive) {
+                Task { await SessionEnding.endTerminals([current.id], client: workspace.client) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Its shell ends on the machine, with everything running in it. The view stays, to start it again.")
+        }
+    }
+
+    /// A view takes the name itself; a node on a canvas takes it as its title.
+    private func rename(to typed: String) async {
+        let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        let id = current.id
+        if current.isView {
+            await workspace.updateView(id) {
+                $0.setting("name", .string(name)).setting("titleSource", .string("user"))
+            }
+            return
+        }
+        await workspace.updateView(canvasHolding.stableID) { view in
+            view.setting(
+                "nodes",
+                .array(
+                    view.list("nodes").map {
+                        $0.stableID == id
+                            ? $0.setting("title", .string(name)).setting("titleSource", .string("user")) : $0
+                    }))
+        }
+    }
+
+    /// An ended shell starts over as a new session under the same id, as the desktop restarts it.
+    private func restartTerminal() async {
+        _ = try? await workspace.client.request(.sessionKill, payload: .object(["sessionId": .string(current.id)]))
+        do {
+            try await workspace.ensureSession(current)
+        } catch {
+            problem = error.localizedDescription
+        }
     }
 
     @ViewBuilder private var content: some View {
         switch current.kind {
-        case "canvas": CanvasPage(workspace: workspace, viewID: current.id)
+        case "canvas":
+            CanvasPage(workspace: workspace, viewID: current.id, subtitle: shownSubtitle, preset: canvasPreset)
         case "terminal":
             TerminalScreen(
                 client: workspace.client, sessionID: current.id, title: title, isPrepared: ready,
@@ -713,7 +878,16 @@ struct ProjectItemPage: View {
                     TerminalHeldCommand(command: command, enabled: workspace.session.connected) {
                         Task { await workspace.runHeldCommand(current.id) }
                     }
-                })
+                },
+                viewActions: TerminalViewActions(
+                    rename: {
+                        renameText = title
+                        renaming = true
+                    },
+                    restart: restartTerminal,
+                    end: { ending = true }),
+                command: workspace.rawItem(current.id).flatMap { ($0["node"] ?? $0)["command"]?.stringValue },
+                subtitle: shownSubtitle)
         case "browser":
             if current.browserOwner != nil {
                 ContentUnavailableView {
@@ -726,14 +900,23 @@ struct ProjectItemPage: View {
                     Text("Open this browser in Ruimte on the machine running the session.")
                 }
             } else {
-                BrowserPage(url: current.url ?? "")
+                BrowserPage(url: current.url ?? "", machineName: workspace.session.machine.name) {
+                    // Asked at each navigation, since the machine says what it answers only once its link is open.
+                    guard PortSite.available(on: workspace.client) else { return nil }
+                    return PortSite.of(
+                        client: workspace.client, machineID: workspace.session.machine.id,
+                        projectID: workspace.projectID)
+                }
             }
-        case "device": DeviceViewPage(client: workspace.client, reference: workspace.storedView(current.id)?.deviceReference)
+        case "device":
+            DeviceViewPage(
+                client: workspace.client, reference: workspace.storedView(current.id)?.deviceReference,
+                subtitle: shownSubtitle)
         case "file":
             FileContentPage(
                 client: workspace.client, path: absolutePath(current.path ?? ""),
                 project: FilesProject(workspace: workspace),
-                isView: current.isView)
+                isView: current.isView, projectName: projectTitle)
         case "note": NotePage(workspace: workspace, nodeID: current.id, bodyText: current.body ?? "")
         case "drawing":
             DrawingEditorPage(
@@ -797,7 +980,21 @@ struct ProjectItemPage: View {
         CanvasEditing.members(of: workspace.rawItem(current.id) ?? .null, in: canvasHolding)
     }
 
-    private var subtitle: String { workspace.ready ? workspace.title : projectName ?? workspace.title }
+    /// The project, and what kind of view this is unless it is a chat, as "Ruimte · Canvas".
+    private var subtitle: String {
+        current.kind == "chat" ? projectTitle : "\(projectTitle) · \(ProjectKinds.label(current.kind))"
+    }
+    private var projectTitle: String { workspace.ready ? workspace.title : projectName ?? workspace.title }
+
+    /// What stands under the title: the project and kind when opened from elsewhere, the canvas and project for a
+    /// node opened from its canvas.
+    private var shownSubtitle: String? {
+        showsProject ? subtitle : canvasName.map { "\($0) · \(projectTitle)" }
+    }
+
+    /// Kinds whose page says more under its title than this page knows, such as its state or address. A subtitle set
+    /// here would win over theirs, so they set it themselves.
+    private static let ownsSubtitle: Set<String> = ["canvas", "browser", "device", "file", "terminal"]
     private var title: String { current.name }
     private func absolutePath(_ path: String) -> String {
         path.hasPrefix("/") || path.hasPrefix("~") ? path : workspace.folder + "/" + path
@@ -812,134 +1009,6 @@ struct ProjectItemPage: View {
             ready = true
             problem = nil
         } catch { if !Task.isCancelled { problem = error.localizedDescription } }
-    }
-}
-
-struct AddProjectItem: View {
-    let workspace: MobileWorkspace
-    let canvasID: String?
-    @Environment(\.dismiss) private var dismiss
-    @State private var kind: String
-    @State private var name = ""
-    @State private var detail = ""
-    @State private var provider = "codex"
-    @State private var catalog: NewChatModel
-    @State private var saving = false
-
-    init(workspace: MobileWorkspace, canvasID: String?, kind: String = "chat") {
-        self.workspace = workspace
-        self.canvasID = canvasID
-        _catalog = State(initialValue: NewChatModel(client: workspace.client, machineID: workspace.session.machine.id))
-        _kind = State(initialValue: kind)
-    }
-
-    private var chatAgents: [(kind: String, name: String)] {
-        guard let providers = catalog.providers else { return [] }
-        return AgentCatalog.installedChats(providers).map { ($0.kind, $0.name) }
-    }
-
-    var body: some View {
-        NavigationStack {
-            MobileForm {
-                Picker("Kind", selection: $kind) {
-                    ForEach(canvasID == nil ? ProjectKinds.addView : ProjectKinds.addNode, id: \.self) {
-                        Text(ProjectKinds.label($0)).tag($0)
-                    }
-                }
-                TextField("Name", text: $name)
-                if kind == "browser" || kind == "file" {
-                    TextField(kind == "browser" ? "https://" : "Path on the machine", text: $detail)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
-                }
-                if kind == "note" { TextEditor(text: $detail).frame(minHeight: 140) }
-                if kind == "chat" {
-                    Picker("Agent", selection: $provider) {
-                        ForEach(chatAgents, id: \.kind) { agent in Text(agent.name).tag(agent.kind) }
-                        Text("Choose a model in the chat").tag("")
-                    }
-                }
-                if kind == "chat", !provider.isEmpty {
-                    NewChatAccountPicker(model: catalog, provider: provider, project: workspace.document)
-                }
-                if let problem = catalog.problem ?? workspace.problem {
-                    Text(problem).foregroundStyle(MobileStyle.statusError)
-                    if catalog.agents == nil { Button("Try again") { Task { await loadAgents() } } }
-                }
-            }.navigationTitle(canvasID == nil ? "Add view" : "Add node")
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Add") { Task { await add() } }.disabled(
-                            saving || !workspace.session.connected
-                                || (kind == "chat" && !provider.isEmpty && catalog.agents == nil)
-                                || ((kind == "browser" || kind == "file") && detail.isEmpty)
-                                || (kind == "chat"
-                                    && catalog.refusal(provider: provider, project: workspace.document) != nil)
-                        )
-                    }
-                }
-        }
-        .disabled(saving)
-        .task {
-            await RemotePageLifecycle.run(
-                client: workspace.client, events: [.accountsChanged],
-                load: loadAgents)
-        }
-    }
-
-    private func loadAgents() async {
-        await catalog.load()
-        if !provider.isEmpty && !chatAgents.contains(where: { $0.kind == provider }) {
-            provider = chatAgents.first?.kind ?? ""
-        }
-    }
-
-    private func add() async {
-        saving = true
-        defer { saving = false }
-        let id = kind + "-" + UUID().uuidString
-        let title = name.isEmpty ? kind.capitalized : name
-        var item: [String: JSONValue] = ["id": .string(id), "kind": .string(kind)]
-        var agent: [String: JSONValue] =
-            kind == "chat" && !provider.isEmpty
-            ? ["provider": .string(provider), "providerFixed": .bool(true)] : [:]
-        if kind == "chat", !provider.isEmpty {
-            do {
-                if let account = try await catalog.prepare(provider: provider, project: workspace.document) {
-                    agent["account"] = .string(account)
-                }
-            } catch {
-                catalog.problem = error.localizedDescription
-                return
-            }
-        }
-        if canvasID != nil {
-            item.merge(agent) { _, new in new }
-            if kind == "group" {
-                item["memberIds"] = .array([])
-                item["membersListed"] = .bool(true)
-            }
-            if kind == "note" { item["body"] = .string(detail) }
-        } else {
-            item["name"] = .string(title)
-            item["titleSource"] = .string("user")
-            if kind == "chat" || kind == "terminal" { item["node"] = .object(agent) }
-            if kind == "canvas" { for key in ["nodes", "texts", "edges", "layouts"] { item[key] = .array([]) } }
-        }
-        if kind == "browser" { item["url"] = .string(detail) }
-        if kind == "file" { item["path"] = .string(detail) }
-        let value = JSONValue.object(item)
-        if let canvasID {
-            await workspace.updateView(canvasID) { view in
-                let node = newCanvasNode(kind: kind, title: title, after: view.list("nodes"), extra: item)
-                return view.setting("nodes", .array(view.list("nodes") + [node]))
-            }
-        } else {
-            await workspace.edit { $0.setting("views", .array($0.list("views") + [value])) }
-            // A line and a heading divide the list rather than standing in it, so neither opens.
-            if !ProjectKinds.isDivider(kind) { workspace.select(id) }
-        }
-        if workspace.problem == nil { dismiss() }
     }
 }
 

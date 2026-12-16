@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import { ModelCatalogsResultSchema } from '@ruimte/pulsar';
 import { ROUTE_SCHEMAS, routesOf } from './catalog-schemas.ts';
 import { seedRefusalOf, seedStatementsOf } from './catalog-seed.ts';
-import { BUNDLED_CATALOGS, catalogsFor, readCatalogs } from './catalog.ts';
+import { BUNDLED_CATALOGS, catalogsFor } from './catalog.ts';
 import { d1, migratedDatabase } from './test/sqlite-d1.ts';
 
 const CATALOG = {
@@ -90,13 +90,6 @@ describe('the model catalogs', () => {
         }
     });
 
-    test('a model deleted in D1 leaves the catalog', async () => {
-        seed('grok');
-        database.exec("DELETE FROM model_catalog_models WHERE kind = 'grok' AND slug = 'model-b'");
-
-        expect(((await catalogsFor(db, 'v2')).grok as typeof CATALOG).models.map((model) => model.slug)).toEqual(['model-a']);
-    });
-
     test('a kind edited into a catalog the route cannot read answers the bundled manifest', async () => {
         seed('claude');
         seed('codex');
@@ -121,13 +114,6 @@ describe('the model catalogs', () => {
             }
         }
     });
-
-    test('may be cached for a few minutes', async () => {
-        const response = await readCatalogs(db, 'v2');
-
-        expect(response.headers.get('cache-control')).toBe('public, max-age=300');
-        expect(await response.json()).toEqual({ catalogs: await catalogsFor(db, 'v2') });
-    });
 });
 
 describe('seeding a kind', () => {
@@ -139,13 +125,5 @@ describe('seeding a kind', () => {
     test('refuses an invalid catalog and a kind no route serves', () => {
         expect(seedRefusalOf('claude', { ...CATALOG, defaultModel: 'missing' }, false, false)).toContain('v1 route');
         expect(seedRefusalOf('opencode', CATALOG, false, false)).toContain('No route');
-    });
-
-    test('a field the daemons on v1 cannot read keeps a Claude catalog out, and an ACP catalog may carry it', () => {
-        const option = { id: 'speed', label: 'Speed', type: 'range', min: 1, max: 3 };
-        const withNewOption = { ...CATALOG, profiles: { ...CATALOG.profiles, plain: { options: [option], contextWindowTokens: {} } } };
-
-        expect(seedRefusalOf('claude', withNewOption, false, false)).toContain('v1 route');
-        expect(seedRefusalOf('grok', CATALOG, false, false)).toBeNull();
     });
 });

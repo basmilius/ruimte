@@ -3,10 +3,10 @@ import { cancellableTimeout } from '@adecore/utils/async';
 import { Server, WebStandardStreamableHTTPServerTransport, type CallToolResult } from '@modelcontextprotocol/server';
 import type { Credential } from '@ruimte/contracts';
 import type { ServerActions } from '../actions/server-actions.ts';
+import { externalActorId, type ExternalCaller } from '../agent-calls/external-caller.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import { AgentFiles } from '../agent-files/files.ts';
 import type { ArtifactUploads } from '../agent-files/uploads.ts';
-import { externalActorId, type ExternalCaller } from '../canvas/external-caller.ts';
-import type { CanvasHost } from '../canvas/host.ts';
 import { externalPlace } from '../tools/external-reach.ts';
 import type { Tool as KitTool } from '../tools/tool.ts';
 import { VERSION } from '../version.ts';
@@ -20,7 +20,7 @@ import { callTool, refusalResult } from './mcp-route.ts';
 const EXTERNAL_TOOL_BUDGET_MS = 100_000;
 
 interface ExternalMcpDeps {
-    host: CanvasHost;
+    host: AgentHost;
     actions: ServerActions;
     /* Every tool of the daemon, which `buildCatalog` made from its features. */
     tools: readonly Tool[];

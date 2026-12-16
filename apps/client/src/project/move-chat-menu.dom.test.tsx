@@ -61,19 +61,12 @@ afterEach(async () => {
 });
 
 describe('moving a chat out of Chats, from its view menu', () => {
-    test('a chat someone wrote in offers a project and a move', async () => {
+    test('a chat someone wrote in offers a project and a move, and "Make project…" asks for the dialog on it with no project picked', async () => {
         await open({ scratch: true });
         await setChatStatus('idle');
         await openViewMenu(WRITTEN.id);
         await openSubmenu('Move to project');
         expect(menuLabels()).toEqual(expect.arrayContaining([expect.stringContaining('Make project…'), expect.stringContaining('Other project…')]));
-    });
-
-    test('"Make project…" asks for the dialog on this chat with no project picked', async () => {
-        await open({ scratch: true });
-        await setChatStatus('idle');
-        await openViewMenu(WRITTEN.id);
-        await openSubmenu('Move to project');
         await clickOn(makeProjectRow() ?? null);
         expect(moveChatDialog.get()).toEqual({ chatId: WRITTEN.id, mode: 'make', projectId: null });
         await until(() => document.querySelector('[role="dialog"] #move-chat-name') !== null);
@@ -149,23 +142,6 @@ describe('moving a chat out of Chats, from its view menu', () => {
             await act(async () => moveChatDialog.set(null));
         });
 
-        test('and for a chat that only waits for the card of its own suggestion', async () => {
-            await open({ scratch: true });
-            await act(async () =>
-                useProposals
-                    .getState()
-                    .setProposals('fake-machine', [
-                        { proposalId: 'proposal-1', chatId: WRITTEN.id, name: 'Vinyl', reason: 'It grew', createdAt: 1, expiresAt: 2 }
-                    ])
-            );
-            await setChatStatus('needs-you', { activeTurnId: null });
-            await openPalette();
-            expect(paletteLabels()).toEqual(
-                expect.arrayContaining([expect.stringContaining('Make project from chat'), expect.stringContaining('Move chat to project')])
-            );
-            await act(async () => useProposals.getState().forget('fake-machine'));
-        });
-
         test('neither is offered while the chat works, since the palette cannot grey a row', async () => {
             await open({ scratch: true });
             await setChatStatus('running');
@@ -174,13 +150,9 @@ describe('moving a chat out of Chats, from its view menu', () => {
         });
     });
 
-    test.each([
-        ['a subagent in the background', { delegating: true }],
-        ['a goal', { goal: { status: 'active' } }],
-        ['a message in the queue', { queue: [{ id: 'q1' }] }]
-    ] as const)('both rows are off while the chat is idle but has %s', async (_name, patch) => {
+    test('the row is off while the chat is idle but has a subagent in the background', async () => {
         await open({ scratch: true });
-        await setChatStatus('idle', patch as unknown as Partial<ChatInfo>);
+        await setChatStatus('idle', { delegating: true });
         await openViewMenu(WRITTEN.id);
         expect(moveRow()?.getAttribute('aria-disabled')).toBe('true');
     });

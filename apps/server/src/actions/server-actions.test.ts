@@ -2,16 +2,17 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import type { Notice } from '@adecore/agents/coordination';
 import { MAX_TITLE_LENGTH, type ActionInput } from '@ruimte/actions';
 import { NODE_SIZE, type ContextSource, type ProjectContent, type ProjectNode, type Task } from '@ruimte/contracts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import type { AgentState } from '../agents/agent-state.ts';
-import type { CanvasHost } from '../canvas/host.ts';
 import { ContextRefusal, SubagentUnreadable } from '../context/context-store.ts';
 import { PlanStore } from '../plans/plan-store.ts';
 import { ProjectError } from '../projects/project-error.ts';
+import type { IndexedPlace } from '../projects/project-index.ts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
 import { serverActionCall } from './context.ts';
 import { serverActions } from './server-actions-test-helpers.ts';
 
-const PLACE = { projectId: 'project-1', folder: '/nowhere', canvasId: 'main' };
+const PLACE: IndexedPlace = { projectId: 'project-1', folder: '/nowhere', standing: 'node', canvasId: 'main' };
 
 let content: ProjectContent;
 let made: Map<string, string>;
@@ -29,8 +30,8 @@ let home: string;
 let bound: Set<string>;
 
 /* Only what these handlers reach; anything else is a handler reaching further than it should. */
-function host(): CanvasHost {
-    const projects: Partial<CanvasHost['projects']> = {
+function host(): AgentHost {
+    const projects: Partial<AgentHost['projects']> = {
         locate: () => PLACE,
         machineOfNode: (nodeId) => (bound.has(nodeId) ? 'machine-b' : null),
         read: async () => content,
@@ -39,7 +40,7 @@ function host(): CanvasHost {
             if (conflict || (expectedRev !== undefined && expectedRev !== rev)) {
                 throw new ProjectError('rev-conflict', 'The project changed since it was read');
             }
-            const mutation = await apply(content);
+            const mutation = await apply(content, { shared: [] });
             if (mutation.content !== null) {
                 content = mutation.content;
                 rev += 1;
@@ -67,7 +68,7 @@ function host(): CanvasHost {
                 made.set(record.nodeId, record.openedBy);
             },
             madeBy: (nodeId) => made.get(nodeId) ?? null
-        } as Partial<CanvasHost['lineage']> as CanvasHost['lineage'],
+        } as Partial<AgentHost['lineage']> as AgentHost['lineage'],
         machine: { agentsDeleteAnyView: false, nodeSize: (kind) => NODE_SIZE[kind] },
         endSession: async (kind, nodeId) => {
             ended.push(`${kind}\t${nodeId}`);
@@ -77,7 +78,7 @@ function host(): CanvasHost {
                 notices.push(notice);
                 return { at: 'waiting', wake: false, detail: 'that chat is in a turn' };
             }
-        } as Partial<CanvasHost['messages']> as CanvasHost['messages'],
+        } as Partial<AgentHost['messages']> as AgentHost['messages'],
         tasks: {
             involving: (nodeId: string) => tasks.filter((task) => task.parentId === nodeId || task.childId === nodeId),
             chatState: async () => 'idle',
@@ -90,10 +91,10 @@ function host(): CanvasHost {
                 open.status = 'done';
                 return open;
             }
-        } as Partial<CanvasHost['tasks']> as CanvasHost['tasks'],
+        } as Partial<AgentHost['tasks']> as AgentHost['tasks'],
         plans,
         browsers: { drive: async () => null, shot: async () => null }
-    } as Partial<CanvasHost> as CanvasHost;
+    } as Partial<AgentHost> as AgentHost;
 }
 
 function as(caller: string, dryRun = false) {
@@ -110,7 +111,7 @@ function voice() {
 }
 
 /* `caller`'s call on a host that reads what runs in its agent nodes, and places only the nodes on main. */
-function withAgents(caller: string, agents: CanvasHost['agents']) {
+function withAgents(caller: string, agents: AgentHost['agents']) {
     return serverActionCall(
         { ...host(), projects: { ...host().projects, locate: (id: string) => (nodesOnMain().includes(id) ? PLACE : null) }, agents },
         PLACE,

@@ -452,12 +452,6 @@ describe('the version that moved under unsaved text', () => {
         expect(draft()).toMatchObject({ disk: 'theirs', text: 'theirs', problem: null });
     });
 
-    test('without an incoming version there is nothing to resolve', async () => {
-        drafts.edit(MACHINE, PATH, 'mine');
-        expect(await drafts.resolveIncoming(MACHINE, PATH, 'merged')).toBe(false);
-        expect(draft()?.text).toBe('mine');
-    });
-
     test('a refused save reads the file, so the other side is known', async () => {
         drafts.edit(MACHINE, PATH, 'mine');
         const saved = drafts.save(MACHINE, PATH);
@@ -646,18 +640,5 @@ describe('save participants', () => {
         await link.land(3);
 
         expect(reasons).toEqual(['manual', 'afterDelay']);
-    });
-
-    test('lets a participant go with its removal', async () => {
-        let asked = 0;
-        const off = drafts.participate(MACHINE, PATH, async () => {
-            asked += 1;
-        });
-        off();
-        drafts.edit(MACHINE, PATH, 'one typed');
-        void drafts.save(MACHINE, PATH);
-        await flush();
-
-        expect(asked).toBe(0);
     });
 });

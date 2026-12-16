@@ -7,12 +7,12 @@ import XCTest
 final class PhoneRouterTests: XCTestCase {
     private let target = ProjectViewTarget(machineID: "mac", projectID: "app", viewID: "canvas", itemID: "chat")
 
-    @MainActor func testAViewFromAnyTabButSearchOpensUnderNow() {
+    @MainActor func testAViewOpensOnItsOwnOverTheTabItCameFrom() {
         let router = PhoneRouter()
-        router.tab = .machines
-        router.show(target, from: .machines)
-        XCTAssertEqual(router.tab, .now)
-        XCTAssertEqual(router.path, [.view(target)])
+        router.tab = .projects
+        router.show(target, from: .projects)
+        XCTAssertEqual(router.tab, .projects)
+        XCTAssertEqual(router.path, [.view(target)], "no project stands between Projects and the view")
     }
 
     @MainActor func testSearchKeepsTheViewItOpened() {
@@ -23,18 +23,28 @@ final class PhoneRouterTests: XCTestCase {
         XCTAssertEqual(router.path, [.view(target)])
     }
 
-    @MainActor func testANotificationLandsOnNowAndAMachineOverviewOnNowItself() {
+    @MainActor func testANotificationOpensItsViewOverTheTabAndAMachineOverviewOnTheInbox() {
         let router = PhoneRouter()
         router.tab = .projects
         let chat = NotificationDestination(machineID: "mac", nodeID: "chat", target: "chat")
-        router.open(chat)
-        XCTAssertEqual(router.tab, .now)
+        router.open(chat, waits: false)
+        XCTAssertEqual(router.tab, .projects)
         XCTAssertEqual(router.path, [.notification(chat)])
 
         router.tab = .search
-        router.open(NotificationDestination(machineID: "mac", nodeID: "", target: "machine"))
-        XCTAssertEqual(router.tab, .now)
+        router.open(NotificationDestination(machineID: "mac", nodeID: "", target: "machine"), waits: false)
+        XCTAssertEqual(router.tab, .inbox)
         XCTAssertEqual(router.path, [])
+    }
+
+    @MainActor func testARequestLandsWhereThePersonWasWithNeedsYouOverIt() {
+        let router = PhoneRouter()
+        router.tab = .machines
+        router.showMachine("mac")
+        router.open(NotificationDestination(machineID: "mac", nodeID: "chat", target: "chat"), waits: true)
+        XCTAssertEqual(router.tab, .machines)
+        XCTAssertEqual(router.path, [.machine("mac")])
+        XCTAssertTrue(router.needsYou)
     }
 
     @MainActor func testANotificationOfAHiddenAgentOpensTheFirstShownChatAboveIt() async {
@@ -54,19 +64,29 @@ final class PhoneRouterTests: XCTestCase {
         XCTAssertNil(orphan)
     }
 
-    @MainActor func testARunOpensOverItsRoutineAndARoutineReplacesWhatWasPushed() {
+    @MainActor func testARunOpensOverItsRoutineAndARoutineShownAgainGoesBackToIt() {
         let router = PhoneRouter()
         let routine = ScheduledRoute.routine(RoutineTarget(machineID: "mac", projectID: "app", routineID: "deps"))
         let run = ScheduledRoute.run(
             RoutineRunTarget(
                 machineID: "mac", chatID: "chat", title: "Dependency check", due: Date(timeIntervalSince1970: 0)))
+        router.showRoutines()
         router.show(routine)
         router.show(run)
-        XCTAssertEqual(router.tab, .scheduled)
+        XCTAssertEqual(router.tab, .routines)
         XCTAssertEqual(router.path, [.scheduled(routine), .scheduled(run)])
 
         router.show(routine)
         XCTAssertEqual(router.path, [.scheduled(routine)])
+    }
+
+    @MainActor func testAProjectsRoutinesGoOnTopOfThePageThatAsked() {
+        let router = PhoneRouter()
+        let filter = RoutineFilter(machineID: "mac", projectID: "app", name: "App")
+        router.tab = .projects
+        router.showRoutines(filter)
+        XCTAssertEqual(router.tab, .projects)
+        XCTAssertEqual(router.path, [.routines(filter)])
     }
 
     @MainActor func testEveryRouteReplacesWhatWasPushedSoNothingGoesDeeperThanTwoLevels() {

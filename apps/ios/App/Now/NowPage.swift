@@ -2,42 +2,6 @@ import RuimtePulsar
 import RuimteShared
 import SwiftUI
 
-/// The iPhone's start: what waits on you, what works, what ended since you last looked and what comes up, over every
-/// machine.
-struct NowPage: View {
-    let runtime: AppRuntime
-    let now: NowModel
-    let scheduled: ScheduledModel
-    let open: (ProjectViewTarget) -> Void
-    let openProject: (ProjectViewTarget) -> Void
-    let openRoutine: (ScheduledRoute) -> Void
-    let addMachine: () -> Void
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 60)) { timeline in
-            let board = now.board
-            MobileList {
-                if runtime.machines.isEmpty {
-                    NoMachinesView(
-                        description: Text("Connect a machine to see what your agents are doing."), add: addMachine)
-                } else if !now.loaded && board.isEmpty {
-                    MobileLoadingRow(String(localized: "Connecting to your machines"))
-                        .frame(maxWidth: .infinity, minHeight: 120)
-                } else {
-                    NowSections(
-                        now: now, board: board,
-                        comingUp: NowComingUp.build(
-                            snoozed: board.snoozed, scheduled: scheduled.board(now: timeline.date)),
-                        notifies: runtime.notifications.enabled, date: timeline.date, connected: now.connected,
-                        open: open, openProject: openProject, openRoutine: openRoutine)
-                }
-            }
-        }
-        .modifier(NowWatch(now: now))
-        .onAppear { AppUsage.screen(.screenNow) }
-    }
-}
-
 /// What a page of Now keeps up while it shows: answers that settled, a pull to refresh and, for a machine that cannot
 /// say when a project changed, a read every 15 seconds.
 struct NowWatch: ViewModifier {
@@ -119,7 +83,7 @@ struct NowSections: View {
     private func card(_ entry: ProjectViewEntry) -> some View {
         NowCard(
             now: now, entry: entry,
-            subtitle: NowCard.subtitle(entry, namesMachine: board.namesMachines, at: date),
+            subtitle: NowCard.subtitle(entry),
             connected: connected(entry.target.machineID), task: now.task(for: entry.target)
         ) { open(entry.target) }
         .contextMenu { menu(entry) }
@@ -244,28 +208,32 @@ struct NowSections: View {
     }
 }
 
-/// What a long press on an entry of Now offers: open it or its project, snooze it, and answer its approval.
+/// What a long press on an entry of the Inbox offers: open it or its project, snooze it, answer its approval and mute
+/// its project.
 struct NowEntryMenu: View {
     let now: NowModel
     let entry: ProjectViewEntry
     let open: () -> Void
     let openProject: () -> Void
+    var mute: (() -> Void)?
 
     var body: some View {
         Button(
             entry.kind == "chat" ? String(localized: "Open chat") : String(localized: "Open", comment: "Opens a view"),
             lucideIcon: entry.iconName, action: open)
-        Button(String(localized: "Open project"), lucideIcon: "folder-open", action: openProject)
-        if entry.status == .needsYou {
+        Button(String(localized: "Open project"), lucideIcon: "folder", action: openProject)
+        let request = entry.kind == "chat" ? entry.requests.first : nil
+        if entry.status == .needsYou || request?.approval != nil {
             Divider()
+        }
+        if entry.status == .needsYou {
             SnoozeMenu(until: entry.snoozedUntil) {
                 now.snoozes(for: entry.target.machineID)?.snooze(entry.target.itemID, until: $0)
             } wake: {
                 now.snoozes(for: entry.target.machineID)?.clear(entry.target.itemID)
             }
         }
-        if entry.kind == "chat", let request = entry.requests.first, let approval = request.approval {
-            Divider()
+        if let request, let approval = request.approval {
             if let rule = approval.allowAlways {
                 Button(rule.label, lucideIcon: "check-check") {
                     Task { await now.approve(entry, request, decision: .allowAlways) }
@@ -277,6 +245,10 @@ struct NowEntryMenu: View {
                     now.answers.drafts[key, default: NowRequestDraft()].replying = true
                 }
             }
+        }
+        if let mute {
+            Divider()
+            Button(String(localized: "Mute this project"), lucideIcon: "bell-off", action: mute)
         }
     }
 }
@@ -305,7 +277,7 @@ struct NowWorkingRow: View {
     var body: some View {
         MobileStatusRow(
             tone: .working, symbol: entry.iconName, title: entry.title,
-            subtitle: entry.workingLine(namesMachine: namesMachine)
+            subtitle: entry.workingLine
         ) {
             if let task { TaskMark(task: task) }
             if let since = entry.workingSince {
@@ -325,7 +297,7 @@ struct NowFinishedRow: View {
 
     var body: some View {
         MobileStatusRow(
-            tone: .done, symbol: entry.iconName, title: entry.title, subtitle: entry.place(namesMachine: namesMachine)
+            tone: .done, symbol: entry.iconName, title: entry.title, subtitle: entry.place
         ) {
             if let task { TaskMark(task: task) }
             if let finishedAt = entry.finishedAt {
@@ -355,7 +327,7 @@ struct NowComingUpButton<Actions: View>: View {
                 MobileStatusRow(
                     tone: .idle, symbol: entry.iconName, title: entry.title,
                     subtitle: String(
-                        localized: "Snoozed · \(entry.place(namesMachine: namesMachine))",
+                        localized: "Snoozed · \(entry.place)",
                         comment: "A node put aside until a moment, then where it stands"),
                     value: SnoozeChoice.moment(item.at, from: date)
                 )

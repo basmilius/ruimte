@@ -9,7 +9,6 @@ import {
     oneSourceOf,
     othersOf,
     outputOf,
-    shortAddress,
     shownLaunches,
     sourceSections
 } from './model.ts';
@@ -189,10 +188,6 @@ describe('the menu', () => {
             { label: null, launches: [launches[1]] },
             { label: 'frontend', launches: [launches[0]] }
         ]);
-    });
-
-    test('an address reads without its scheme', () => {
-        expect(shortAddress('http://localhost:8000/')).toBe('localhost:8000');
     });
 });
 

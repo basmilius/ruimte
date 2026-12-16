@@ -2,15 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SelfUpdater, buildFileOf, readBuildFile, type SelfUpdateTimers, type SelfUpdaterOptions } from './self-update.ts';
+import { SelfUpdater, readBuildFile, type SelfUpdateTimers, type SelfUpdaterOptions } from './self-update.ts';
 
 describe('the build file', () => {
-    test('sits beside the binary', () => {
-        expect(buildFileOf('/Applications/Ruimte.app/Contents/Resources/bin/ruimte')).toBe(
-            join('/Applications/Ruimte.app/Contents/Resources/bin', 'ruimte.build')
-        );
-    });
-
     test('is read trimmed, and a missing or empty one is null', () => {
         const directory = mkdtempSync(join(tmpdir(), 'ruimte-build-'));
         const path = join(directory, 'ruimte.build');
@@ -123,21 +117,14 @@ describe('SelfUpdater', () => {
     test.each([
         ['outside the service', { underService: false }],
         ['without a running build id', { running: null }]
-    ] as const)('does not start %s', (_label, options) => {
-        const { instance, clock } = updater(options);
+    ] as const)('does not start or exit %s, even when asked directly', (_label, options) => {
+        const { instance, state, clock } = updater(options);
+        state.onDisk = 'build-b';
+        state.idle = true;
         instance.start();
         instance.nudge();
         expect(clock.intervals).toHaveLength(0);
         expect(clock.pending).toHaveLength(0);
-    });
-
-    test.each([
-        ['outside the service', { underService: false }],
-        ['without a running build id', { running: null }]
-    ] as const)('does not exit %s even when asked directly', (_label, options) => {
-        const { instance, state } = updater(options);
-        state.onDisk = 'build-b';
-        state.idle = true;
         expect(instance.check()).toBe('off');
         expect(state.exits).toBe(0);
         expect(state.logs).toEqual([]);

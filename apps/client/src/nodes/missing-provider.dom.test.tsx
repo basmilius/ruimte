@@ -51,9 +51,9 @@ async function open(views: unknown[], activeViewId: string, grok: ProviderInfo =
 }
 
 afterEach(async () => {
+    await page.unmount();
     // The store outlives the page, and the next file would open on these settings.
     useUi.getState().setSettings({ open: false, section: 'appearance', target: null });
-    await page.unmount();
     workspace.close();
 });
 
@@ -72,7 +72,10 @@ describe('a node whose CLI is not on its machine', () => {
 
     test('a chat view says so as well', async () => {
         await open([{ kind: 'chat', id: 'grok-chat', name: 'Grok', node: { provider: 'grok' } }], 'grok-chat');
-        await until(() => page.host.querySelector('[data-view-id="grok-chat"]')?.textContent?.includes('Grok is not installed on this machine.') === true);
+        await until(
+            () =>
+                page.host.querySelector('[data-split-cell][data-view-id="grok-chat"]')?.textContent?.includes('Grok is not installed on this machine.') === true
+        );
         expect(button('Install')).not.toBeNull();
     });
 

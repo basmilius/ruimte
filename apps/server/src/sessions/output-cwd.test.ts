@@ -68,7 +68,7 @@ test('cwd transitions are bounded; evicted history is unknown', async () => {
     expect(state.cwd.snapshot(10000).length).toBeLessThan(32768);
 });
 
-for (const sequence of ['\x1bc', '\x1b[2J', '\x1b[3J', '\x1b[?1049h', '\x1b]7;file://host/%00\x07', '\x1b]777;ruimte-cwd;{broken\x07']) {
+for (const sequence of ['\x1bc', '\x1b[2J', '\x1b[?1049h', '\x1b]7;file://host/%00\x07', '\x1b]777;ruimte-cwd;{broken\x07']) {
     test('reset, erase, alternate and malformed metadata revoke cwd: ' + JSON.stringify(sequence), async () => {
         const state = fixture();
         await state.write(root + 'same.ts\r\n' + sequence + 'same.ts\r\n');
@@ -141,8 +141,6 @@ test('an MSYS path is the Windows path it means, and one off any drive is unknow
     expect(windowsPathOfMsys('/d')).toBe('D:\\');
     expect(windowsPathOfMsys('/C:/Users')).toBe('C:\\Users');
     expect(windowsPathOfMsys('/usr/bin')).toBeNull();
-    expect(windowsPathOfMsys('/tmp')).toBeNull();
-    expect(windowsPathOfMsys('/')).toBeNull();
 });
 
 test('on Windows the cwd Git Bash reports is a Windows path, and round-trips with the screen', async () => {

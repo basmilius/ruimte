@@ -8,10 +8,10 @@ import {
     ChevronsUpDown,
     CircleStop,
     Copy,
+    CornerUpRight,
     Crosshair,
     Eraser,
     Expand,
-    ExternalLink,
     Frame,
     GitBranch,
     GitMerge,
@@ -42,6 +42,7 @@ import { BringBackItem } from '@/canvas/BringBackItem';
 import { CanvasCreateItems } from '@/canvas/CanvasMenu';
 import { formatNodeSize, makeDefaultSize } from '@/canvas/default-size';
 import { deleteSelectionAsking } from '@/canvas/delete-selection';
+import { MoveToSubmenu } from '@/canvas/MoveToSubmenu';
 import { useUnstartedTask } from '@/canvas/remote-wait';
 import { useShownChatOfNode } from '@/chat/focused-chat';
 import { ForkMenuItem } from '@/chat/ForkMenuItem';
@@ -64,7 +65,7 @@ import { useSettings } from '@/state/settings';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
 import { useViewNodes } from '@/state/view-nodes';
-import { CANVAS_SHORTCUTS } from '@/surface/canvas/shortcuts';
+import { WORKSPACE_SHORTCUTS } from '@/surface/canvas/shortcuts';
 import { RowKbd } from '@/surface/RowKbd';
 import { fireAndForget } from '@/transport-api/transport';
 import { useWorkspace } from '@/workspace/connections';
@@ -82,6 +83,8 @@ interface NodeMenuProps {
     finalFocus?: () => boolean;
     /* Where the right-click landed on a group on the canvas, so New node puts what it adds there and so in the group. */
     createAt?: () => Point;
+    /* Offers Move to, on a frame of the canvas the menu was opened on; a row of the sidebar has no pick to move. */
+    movable?: boolean;
 }
 
 /*
@@ -113,7 +116,7 @@ function NodeMenuBody(props: NodeMenuProps) {
 
 const NO_WORKFLOWS: readonly WorkflowCandidate[] = [];
 
-function NodeMenuContent({ id, viewId: targetViewId, node, onRename, snooze, createAt }: NodeMenuProps & { node: CanvasNode | undefined }) {
+function NodeMenuContent({ id, viewId: targetViewId, node, onRename, snooze, createAt, movable }: NodeMenuProps & { node: CanvasNode | undefined }) {
     const { t } = useTranslation('canvas');
     const canvasStore = useCanvasStore();
     const endpointId = useEndpointId();
@@ -401,6 +404,7 @@ function NodeMenuContent({ id, viewId: targetViewId, node, onRename, snooze, cre
                     )}
                 </ContextMenu.Popup>
             </ContextMenu.SubmenuRoot>
+            {movable === true && <MoveToSubmenu clickedId={id} />}
             {(node.kind === 'terminal' || node.kind === 'chat') && <BringBackItem node={node} />}
             {waitingTask !== null && (
                 <ContextMenu.Item onClick={() => stopWaiting(waitingTask)}>
@@ -415,12 +419,12 @@ function NodeMenuContent({ id, viewId: targetViewId, node, onRename, snooze, cre
                 />
             )}
             {node.kind === 'routine' && viewId !== null && (
-                <ContextMenu.Item onClick={() => setRunsHidden(viewId, id, !runsHidden)}>
+                <ContextMenu.Item closeOnClick={false} onClick={() => setRunsHidden(viewId, id, !runsHidden)}>
                     <ContextMenu.Check kind="checkbox" checked={!runsHidden} /> {t('menu.showRuns')}
                 </ContextMenu.Item>
             )}
             {node.kind === 'chat' && workflowSwitch !== null && (
-                <ContextMenu.Item onClick={workflowSwitch.toggle}>
+                <ContextMenu.Item closeOnClick={false} onClick={workflowSwitch.toggle}>
                     <ContextMenu.Check kind="checkbox" checked={workflowSwitch.shown} /> {t('menu.showWorkflow')}
                 </ContextMenu.Item>
             )}
@@ -441,7 +445,7 @@ function NodeMenuContent({ id, viewId: targetViewId, node, onRename, snooze, cre
             )}
             {workingFolder && (
                 <ContextMenu.Item onClick={() => void fireAndForget('fs.reveal', transport.request('fs.reveal', { path: workingFolder }))}>
-                    <Icon icon={ExternalLink} size={14} /> {t('menu.openIn', { app: fileManagerName(platform) })}
+                    <Icon icon={CornerUpRight} size={14} /> {t('menu.openIn', { app: fileManagerName(platform) })}
                 </ContextMenu.Item>
             )}
             {node.kind === 'file' && filePath !== null && <FileActionItems path={filePath} on="node" />}
@@ -453,7 +457,7 @@ function NodeMenuContent({ id, viewId: targetViewId, node, onRename, snooze, cre
                 </ContextMenu.Item>
             )}
             <ContextMenu.Item className="text-status-error" onClick={remove}>
-                <Icon icon={Trash} size={14} /> {t('common:action.delete')} <Kbd shortcut={CANVAS_SHORTCUTS.deleteSelection} />
+                <Icon icon={Trash} size={14} /> {t('common:action.delete')} <Kbd shortcut={WORKSPACE_SHORTCUTS.deleteSelection} />
             </ContextMenu.Item>
         </>
     );
@@ -484,7 +488,7 @@ function AccentSubmenu({ picked, onPick }: { picked: string | undefined; onPick(
             <ContextMenu.Popup className="flex min-w-44 flex-col overflow-hidden">
                 <ScrollArea viewportClassName="overscroll-contain">
                     {NODE_ACCENTS.map((accent) => (
-                        <ContextMenu.Item key={accent.id} onClick={() => onPick(accent.id)}>
+                        <ContextMenu.Item key={accent.id} closeOnClick={false} onClick={() => onPick(accent.id)}>
                             <ContextMenu.Check kind="radio" checked={picked === accent.id} />
                             <span className="h-3 w-3 shrink-0 rounded-full" style={{ background: accent.color }} aria-hidden />
                             <span className="grow">{accentLabel(accent.id)}</span>
@@ -492,7 +496,7 @@ function AccentSubmenu({ picked, onPick }: { picked: string | undefined; onPick(
                     ))}
                 </ScrollArea>
                 <ContextMenu.Separator />
-                <ContextMenu.Item onClick={() => onPick(null)}>
+                <ContextMenu.Item closeOnClick={false} onClick={() => onPick(null)}>
                     <ContextMenu.Check kind="radio" checked={!picked} /> {t('menu.noAccent')}
                 </ContextMenu.Item>
             </ContextMenu.Popup>
@@ -510,7 +514,7 @@ function UnknownNodeMenuItems({ onZoom, onDelete }: { onZoom(): void; onDelete()
             </ContextMenu.Item>
             <ContextMenu.Separator />
             <ContextMenu.Item className="text-status-error" onClick={onDelete}>
-                <Icon icon={Trash} size={14} /> {t('common:action.delete')} <Kbd shortcut={CANVAS_SHORTCUTS.deleteSelection} />
+                <Icon icon={Trash} size={14} /> {t('common:action.delete')} <Kbd shortcut={WORKSPACE_SHORTCUTS.deleteSelection} />
             </ContextMenu.Item>
         </>
     );

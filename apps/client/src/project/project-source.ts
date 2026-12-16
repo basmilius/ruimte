@@ -1,14 +1,25 @@
 import { isCanvasView, type ProjectView } from '@ruimte/contracts';
 import { useSyncExternalStore } from 'react';
-import { onlyCameraMoved } from '@/canvas-model/camera-slice';
 import { viewIdsIn } from '@/layout/split';
 import { defaultCanvases, type CanvasNode } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 import { memoByIdentity } from '@/state/identity-memo';
 import { nodesOfView, type NodesOfView } from '@/state/view-nodes';
 
-/* What a reader of the project's rows takes of a node: its chrome and who it talks to. A drag or a resize changes none of it. */
-const ROW_FIELDS = ['id', 'kind', 'title', 'titleSource', 'provider', 'status', 'machine', 'chats'] as const satisfies readonly (keyof CanvasNode)[];
+/* What a reader of the project's rows takes of a node: its chrome, who it talks to and what it shows. A drag or a resize changes none of it. */
+const ROW_FIELDS = [
+    'id',
+    'kind',
+    'title',
+    'titleSource',
+    'provider',
+    'status',
+    'machine',
+    'chats',
+    'viewId',
+    'path',
+    'device'
+] as const satisfies readonly (keyof CanvasNode)[];
 
 export type ProjectSourceNode = Pick<CanvasNode, (typeof ROW_FIELDS)[number]>;
 
@@ -27,7 +38,6 @@ function project(node: CanvasNode): ProjectSourceNode {
     return Object.fromEntries(ROW_FIELDS.map((field) => [field, node[field]])) as ProjectSourceNode;
 }
 
-/* Every change of a canvas store asks again, a pan included; `nodesOfView` hands back the same list then. */
 const rowNodes = memoByIdentity((nodes: readonly CanvasNode[]): readonly ProjectSourceNode[] => nodes.map(project));
 
 function sameNode(before: ProjectSourceNode | undefined, next: ProjectSourceNode): boolean {
@@ -50,7 +60,8 @@ export function sameProjectSource(before: ProjectSource, next: ProjectSource): b
     );
 }
 
-function build(): ProjectSource {
+/* The source as it stands, the same object until a row changes; for a reader that derives its own snapshot from it. */
+export function readProjectSource(): ProjectSource {
     const document = useDocument.getState();
     const nodes = Object.fromEntries(document.views.flatMap((view) => (isCanvasView(view) ? [[view.id, rowNodes(nodesOfView(view))]] : [])));
     const next: ProjectSource = {
@@ -67,10 +78,14 @@ function build(): ProjectSource {
 }
 
 export function subscribeProjectSource(listener: () => void): () => void {
-    const offDocument = useDocument.subscribe(listener);
-    // A pan or a zoom moves the camera on every frame and no row reads it.
+    const offDocument = useDocument.subscribe((state, previous) => {
+        if (state.views !== previous.views || state.layout !== previous.layout || state.activeViewId !== previous.activeViewId) {
+            listener();
+        }
+    });
+    // Chat references also read the canvas texts. Measuring the new cell changes neither list.
     const offCanvases = defaultCanvases.subscribe((_viewId, state, previous) => {
-        if (!onlyCameraMoved(state, previous)) {
+        if (state.nodes !== previous.nodes || state.order !== previous.order || state.viewId !== previous.viewId || state.texts !== previous.texts) {
             listener();
         }
     });
@@ -82,6 +97,16 @@ export function subscribeProjectSource(listener: () => void): () => void {
     };
 }
 
-export function useProjectSource(): ProjectSource {
-    return useSyncExternalStore(subscribeProjectSource, build);
+function noopSubscribe(): () => void {
+    return () => {};
+}
+
+function emptySource(): null {
+    return null;
+}
+
+export function useProjectSource(): ProjectSource;
+export function useProjectSource(enabled: boolean): ProjectSource | null;
+export function useProjectSource(enabled = true): ProjectSource | null {
+    return useSyncExternalStore(enabled ? subscribeProjectSource : noopSubscribe, enabled ? readProjectSource : emptySource);
 }

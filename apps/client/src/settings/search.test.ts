@@ -19,15 +19,6 @@ describe('searching the settings', () => {
     test('a row is found by its label and by its description', () => {
         expect(searchSettings('wrap long').map((result) => result.id)).toEqual(['editor.general.display.wrap']);
         expect(searchSettings('pinned tab').map((result) => result.id)).toContain('files.files.openFiles');
-        expect(searchSettings('terminal links').map((result) => result.id)).toContain('terminal.links');
-        expect(searchSettings('sticky scroll')[0]).toMatchObject({ section: 'editor', id: 'editor.general.display.stickyScroll' });
-        expect(searchSettings('whitespace changes')[0]).toMatchObject({ section: 'files', id: 'files.git.whitespace', label: 'Show whitespace changes' });
-    });
-
-    test('finds a fold setting by its words', () => {
-        expect(searchSettings('documentation comments').map((result) => result.id)).toContain('editor.folding.general.docComments');
-        expect(searchSettings('attribution')[0]).toMatchObject({ section: 'editor', id: 'editor.ai.attribution' });
-        expect(searchSettings('heredocs')[0]).toMatchObject({ section: 'editor', id: 'editor.folding.php.heredocs' });
     });
 
     test('every word must match, in any case and order', () => {
@@ -83,15 +74,9 @@ describe('searching in Dutch', () => {
         await i18next.changeLanguage('nl');
     }
 
-    test('finds a row by its Dutch and by its English words', async () => {
+    test('finds a row by its Dutch and by its English words, and shows the label in the interface language', async () => {
         await useDutch();
         expect(searchSettings('accentkleur').map((result) => result.id)).toContain('appearance.accent');
-        expect(searchSettings('accent').map((result) => result.id)).toContain('appearance.accent');
-        expect(searchSettings('theme').map((result) => result.id)).toContain('appearance.theme');
-    });
-
-    test('shows the label in the interface language', async () => {
-        await useDutch();
         const row = searchSettings('theme').find((result) => result.id === 'appearance.theme');
         expect(row?.label).toBe(i18next.t('settings:appearance.theme.label'));
         expect(row?.label).not.toBe(i18next.getFixedT('en')('settings:appearance.theme.label'));

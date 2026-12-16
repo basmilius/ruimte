@@ -15,7 +15,7 @@ struct ChatComposerAccessory: View {
     private var hasContent: Bool {
         (query != nil && query != dismissedQuery) || model.sendProblem != nil || model.composition.validation != nil
             || model.composition.storageProblem != nil || model.composition.problem != nil || !model.connected
-            || model.loading || model.draft.utf16.count >= 100_000
+            || model.loading || model.draft.utf16.count >= 100_000 || model.editingQueued != nil
     }
 
     var body: some View {
@@ -45,6 +45,18 @@ struct ChatComposerAccessory: View {
                 .padding(.horizontal, 12).padding(.bottom, 8)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
             }
+            if model.editingQueued != nil {
+                HStack(spacing: 8) {
+                    Label(String(localized: "Editing a queued message"), lucideIcon: "pencil", iconSize: 14)
+                        .font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Cancel") { model.cancelQueueEdit() }
+                        .buttonStyle(.mobileCapsuleSmall)
+                        .keyboardShortcut(.cancelAction)
+                        .disabled(model.queueBusy)
+                }
+                .padding(.leading, 12).padding(.trailing, 6).frame(minHeight: 44)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            }
             if let error = model.sendProblem {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(error).font(.subheadline).foregroundStyle(MobileStyle.statusError)
@@ -56,7 +68,10 @@ struct ChatComposerAccessory: View {
                                 model.sendProblem = nil
                             }
                         } else {
-                            Button("Try sending again") { Task { await model.send() } }.disabled(!model.canSend)
+                            Button(
+                                model.editingQueued == nil
+                                    ? String(localized: "Try sending again") : String(localized: "Try saving again")
+                            ) { Task { await model.send() } }.disabled(!model.canSend)
                             Button("Dismiss") { model.sendProblem = nil }
                         }
                     }.buttonStyle(.mobileCapsuleSmall).frame(minHeight: 44)

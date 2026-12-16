@@ -125,12 +125,6 @@ describe('following a prompt', () => {
         expect(completions).toHaveLength(1);
     });
 
-    test('a send that failed follows nothing', () => {
-        const voice = follower();
-        voice.expectPrompt('chat-1', NAMED).drop();
-        expect(voice.size).toBe(0);
-    });
-
     test('eight chats at once are each told by their own turn, in the order they end', () => {
         const voice = follower();
         const ids = Array.from({ length: 8 }, (_, i) => `chat-${i}`);
@@ -231,11 +225,12 @@ describe('following a start', () => {
         expect([voice.size, clock.pending, activity, completions, reports]).toEqual([0, 0, [], [], []]);
     });
 
-    test('a start that failed follows nothing and sets no clock', () => {
+    test('a start or a send that failed follows nothing and sets no clock', () => {
         const voice = follower();
         const ticket = voice.expectStart();
         ticket.drop();
         ticket.bind('chat-new', NAMED);
+        voice.expectPrompt('chat-1', NAMED).drop();
         expect([voice.size, clock.pending, activity]).toEqual([0, 0, []]);
     });
 });

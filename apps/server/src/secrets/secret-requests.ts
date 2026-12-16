@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { CodedError } from '@adecore/agents';
-import type { SecretField, SecretRequest } from '@ruimte/contracts';
+import { DEFAULT_SECRET_LIFETIME, type SecretField, type SecretLifetime, type SecretRequest } from '@ruimte/contracts';
 import { realTimers, type Timers } from '../timers.ts';
+import { SECRET_LIFETIMES } from './secret-files.ts';
 
 /*
  * How long a tool holds its call while the card is up, unless the agent asks for longer with `wait`.
@@ -40,6 +41,8 @@ export interface SecretAnswer {
     requestId: string;
     outcome: SecretOutcome;
     files: SecretFile[];
+    // How long the files stay, for a saved file card only.
+    lifetime?: SecretLifetime;
 }
 
 /* What a person typed: one value, or one per field of a card with `fields`. */
@@ -49,7 +52,7 @@ export type SecretValues = { value: string } | { values: Readonly<Record<string,
 interface SecretSink {
     has(projectId: string, target: SecretTarget): Promise<boolean>;
     /* Keeps the values where the target says; throws when it could not, and the card stays. */
-    save(projectId: string, target: SecretTarget, values: readonly { field: string | null; value: string }[]): Promise<SecretFile[]>;
+    save(projectId: string, target: SecretTarget, values: readonly { field: string | null; value: string }[], lifetime: SecretLifetime): Promise<SecretFile[]>;
 }
 
 /* What a card does to the chat that raised it. */
@@ -114,7 +117,8 @@ export function fileLines(files: readonly SecretFile[]): string[] {
 export function answerWake(
     request: Pick<SecretRequest, 'label' | 'launchName' | 'variable'>,
     outcome: 'saved' | 'declined',
-    files: readonly SecretFile[]
+    files: readonly SecretFile[],
+    lifetime: SecretLifetime = DEFAULT_SECRET_LIFETIME
 ): { text: string; label: string } {
     if (outcome === 'declined') {
         return { text: `Declined: ${request.label}. ${DECLINED_NOTE}`, label: 'Secret: declined' };
@@ -124,13 +128,24 @@ export function answerWake(
         return { text: `Saved: ${request.label}, as ${request.variable} of the launch ${request.launchName}. Its next start gets it.`, label: 'Secret: saved' };
     }
 
-    return { text: [`Saved: ${request.label}. ${FILE_NOTE}`, ...fileLines(files)].join('\n'), label: 'Secret: saved' };
+    return { text: [`Saved: ${request.label}. ${fileNote(lifetime)}`, ...fileLines(files)].join('\n'), label: 'Secret: saved' };
 }
 
 /* What a decline asks of the agent, in a wake and in a tool's answer alike. */
 export const DECLINED_NOTE = "Don't ask for it in the chat or another way; say what is blocked and go on without it.";
 
-export const FILE_NOTE = 'Read each file only inside the command that needs it, such as "$(cat <file>)"; never print it. The files go after 24 hours.';
+const LIFETIME_WORDS: Readonly<Record<SecretLifetime, string>> = {
+    day: 'The files go after 24 hours.',
+    threeDays: 'The files go after 3 days.',
+    week: 'The files go after a week.',
+    month: 'The files go after 30 days.',
+    forever: 'The files stay until somebody removes them.'
+};
+
+/* How the agent reads the files of a saved card, and how long they are there, as the person picked. */
+export function fileNote(lifetime: SecretLifetime): string {
+    return `Read each file only inside the command that needs it, such as "$(cat <file>)"; never print it. ${LIFETIME_WORDS[lifetime]}`;
+}
 
 /*
  * The cards in which an agent asks a person for a secret. One card per chat and launch variable, or per
@@ -194,9 +209,9 @@ export class SecretRequests {
 
     /*
      * A person's Save. False when the card is gone already, which tells a second client it lost the race;
-     * throws when the values are not the ones the card asks for.
+     * throws when the values are not the ones the card asks for, or a lifetime comes with a launch card.
      */
-    async save(requestId: string, answer: SecretValues): Promise<boolean> {
+    async save(requestId: string, answer: SecretValues, lifetime?: SecretLifetime): Promise<boolean> {
         const found = this.find(requestId);
 
         if (!found) {
@@ -210,10 +225,15 @@ export class SecretRequests {
             throw new CodedError('secret-values', 'This card asks for other values');
         }
 
-        const files = await this.sink.save(pending.request.projectId, pending.target, values);
+        if (lifetime !== undefined && pending.target.delivery === 'launch') {
+            throw new CodedError('secret-lifetime', 'A launch keeps its secret as long as it has the variable; only a file card takes a lifetime');
+        }
+
+        const kept = lifetime ?? DEFAULT_SECRET_LIFETIME;
+        const files = await this.sink.save(pending.request.projectId, pending.target, values, kept);
 
         // Another client may have declined while the value was written; the save still landed.
-        this.settle(key, pending, 'saved', files);
+        this.settle(key, pending, 'saved', files, pending.target.delivery === 'file' ? kept : undefined);
 
         return true;
     }
@@ -261,7 +281,7 @@ export class SecretRequests {
         return [...this.pending.entries()].find(([, pending]) => pending.request.requestId === requestId);
     }
 
-    private settle(key: string, pending: Pending, outcome: 'saved' | 'declined' | 'timed-out', files: SecretFile[]): void {
+    private settle(key: string, pending: Pending, outcome: 'saved' | 'declined' | 'timed-out', files: SecretFile[], lifetime?: SecretLifetime): void {
         if (this.pending.get(key) !== pending) {
             return;
         }
@@ -277,12 +297,12 @@ export class SecretRequests {
 
         if (pending.waiters.size > 0) {
             for (const waiter of [...pending.waiters]) {
-                waiter({ outcome, files });
+                waiter({ outcome, files, ...(lifetime === undefined ? {} : { lifetime }) });
             }
         } else if (outcome === 'timed-out') {
             this.settled.set(key, { requestId: request.requestId, outcome, files });
         } else {
-            this.chats.answered(request.nodeId, answerWake(request, outcome, files));
+            this.chats.answered(request.nodeId, answerWake(request, outcome, files, lifetime));
         }
 
         this.publish();
@@ -320,9 +340,7 @@ export class SecretRequests {
                 delivery: target.delivery,
                 ...(target.delivery === 'launch'
                     ? { launchId: target.launchId, launchName: target.launchName, variable: target.variable }
-                    : target.fields === undefined
-                      ? {}
-                      : { fields: [...target.fields] }),
+                    : { lifetimes: [...SECRET_LIFETIMES], ...(target.fields === undefined ? {} : { fields: [...target.fields] }) }),
                 label: ask.label,
                 reason: ask.reason,
                 ...(ask.placeholder === undefined ? {} : { placeholder: ask.placeholder }),

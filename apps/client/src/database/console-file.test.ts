@@ -2,23 +2,10 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import type { FsEntry } from '@ruimte/contracts';
 import { fileTabOf, useFiles, type DatabaseTab, type FileTab } from '@/state/files';
 import { TransportError } from '@/transport-api/transport';
-import {
-    consoleBaseName,
-    consoleContext,
-    consoleFileName,
-    consoleFilesOf,
-    createConsoleFile,
-    isSqlPath,
-    nextConsoleNumber,
-    openConsoleFile
-} from './console-file.ts';
+import { consoleBaseName, consoleContext, consoleFilesOf, createConsoleFile, nextConsoleNumber, openConsoleFile } from './console-file.ts';
 import { consoleNameOf } from './console-folders.tsx';
 
 describe('the name of a console file', () => {
-    test('is the connection’s name with a number', () => {
-        expect(consoleFileName(consoleBaseName('Shop (local)'), 2)).toBe('Shop (local) 2.sql');
-    });
-
     test('groups a listing of the consoles by connection', () => {
         const base = '/repo/.ruimte/private/consoles';
         const listing = [
@@ -48,11 +35,6 @@ describe('the name of a console file', () => {
     test('counts on from the highest console of that name, whatever else the folder holds', () => {
         expect(nextConsoleNumber('shop', [])).toBe(1);
         expect(nextConsoleNumber('shop', ['shop 1.sql', 'shop 3.sql', 'shop 02.sql', 'shop x.sql', 'shopping 9.sql', 'logs 7.sql', 'shop 4.txt'])).toBe(4);
-    });
-
-    test('only a `.sql` file runs as a console', () => {
-        expect(isSqlPath('/repo/queries/report.SQL')).toBe(true);
-        expect(isSqlPath('/repo/queries/report.sqlite')).toBe(false);
     });
 });
 

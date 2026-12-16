@@ -61,6 +61,8 @@ final class ScheduledModel {
 final class ScheduledFeed: MachineFeed {
     let session: SharedMachineSession
     private(set) var entries: [RoutineEntry] = []
+    /// Each project's routines file revision, which a removal writes against.
+    private var revs: [String: Int64] = [:]
     /// The machine's time zone, which every schedule is read in.
     private(set) var timeZone: TimeZone?
     /// Nil until the link opened once, false on a machine that does not answer `routine.list`.
@@ -106,6 +108,13 @@ final class ScheduledFeed: MachineFeed {
         return answer.outcome
     }
 
+    func remove(_ entry: RoutineEntry) async throws {
+        guard case .object(var values) = payload(entry) else { return }
+        values["baseRev"] = .number(Double(revs[entry.projectId] ?? 0))
+        _ = try await session.rpc.request(.routineRemove, payload: .object(values))
+        await refresh()
+    }
+
     private func send(_ request: WireRequest, _ entry: RoutineEntry) async throws {
         _ = try await session.rpc.request(request, payload: payload(entry))
         await refresh()
@@ -127,6 +136,7 @@ final class ScheduledFeed: MachineFeed {
                 .decoded(as: RoutineListResult.self)
             guard !Task.isCancelled, generation == session.generation, live.isStarted else { return }
             entries = result.routines
+            revs = result.revs
             timeZone = TimeZone(identifier: result.timeZone)
             problem = nil
         } catch {

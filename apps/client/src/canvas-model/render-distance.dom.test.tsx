@@ -63,7 +63,8 @@ afterEach(async () => {
 });
 
 describe('the render distance of a file on the canvas', () => {
-    test('shows the plate at 0.3 on standard and the editor on far, and both from 0.4 up', async () => {
+    // The zoom thresholds are render-distance.test.ts's; this holds that the setting reaches the canvas.
+    test('shows the plate at 0.3 on standard and the editor once the distance is far', async () => {
         await until(() => editor() !== null);
 
         await zoomTo(0.3);
@@ -71,12 +72,6 @@ describe('the render distance of a file on the canvas', () => {
 
         await chooseDistance('far');
         await until(() => editor() !== null && plate() === null);
-
-        await zoomTo(0.15);
-        await until(() => plate() !== null);
-
-        await chooseDistance('unlimited');
-        await until(() => editor() !== null);
     });
 
     test('keeps an unsaved edit through the switch from the editor to the plate and back', async () => {

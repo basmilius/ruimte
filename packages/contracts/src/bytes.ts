@@ -24,7 +24,15 @@ export const ByteResourceSchema = z.discriminatedUnion('kind', [
         file: z.number().int().nonnegative().max(1024)
     }),
     // A design page this machine built for `design.page`, named by the id it answered; asked only of a machine that answers that.
-    z.object({ kind: z.literal('designPage'), pageId: z.string().min(1).max(64) })
+    z.object({ kind: z.literal('designPage'), pageId: z.string().min(1).max(64) }),
+    // A view's image by the digest its document names, so a reply never answers for other bytes; asked only of a machine that answers `project.setViewImage`.
+    z.object({
+        kind: z.literal('viewIcon'),
+        projectId: z.string().min(1),
+        viewId: z.string().min(1),
+        theme: z.enum(['light', 'dark']),
+        version: z.string().regex(/^[0-9a-f]{64}$/)
+    })
 ]);
 export type ByteResource = z.infer<typeof ByteResourceSchema>;
 
@@ -37,18 +45,26 @@ export const BYTES_CHUNK_MAX = 256 * 1024;
 // The largest bundle either end writes or serves; a checkout that needs more goes through its remote.
 export const BUNDLE_MAX_BYTES = 256 * 1024 * 1024;
 
-// What a client loads whole into memory as one blob. The daemon serves a file of any size, piece by piece.
+// The default for whole reads and the cap on unpacking one archive entry. A file can be served in pieces at any size.
 export const BYTES_READ_MAX_BYTES = 32 * 1024 * 1024;
 
 // The largest 3D model an agent attaches to its chat, which a client loads whole to draw it.
 export const CHAT_MODEL_MAX_BYTES = 50 * 1024 * 1024;
+
+// Below this size deflate-raw adds overhead without meaningful wire savings.
+export const BYTES_COMPRESS_MIN_BYTES = 512;
+
+export const BytesEncodingSchema = z.literal('deflate-raw');
+export type BytesEncoding = z.infer<typeof BytesEncodingSchema>;
 
 export const BytesReadPayloadSchema = z.object({
     resource: ByteResourceSchema,
     offset: z.number().int().nonnegative(),
     length: z.number().int().positive().max(BYTES_CHUNK_MAX),
     // Asks for the piece as a binary reply (`encodeBytesReply`); a connection that cannot carry one gets base64 in JSON.
-    binary: z.boolean().optional()
+    binary: z.boolean().optional(),
+    // Compression the client can inflate on a binary reply; omitted by older clients, which always get raw bytes.
+    acceptEncoding: BytesEncodingSchema.optional()
 });
 export type BytesReadPayload = z.infer<typeof BytesReadPayloadSchema>;
 
@@ -65,11 +81,18 @@ export const BytesReadResultSchema = z.object({
 });
 export type BytesReadResult = z.infer<typeof BytesReadResultSchema>;
 
-/* A piece without its bytes, which is what a binary reply carries as JSON. */
+/* A piece without its bytes. */
 export const BytesReadHeaderSchema = BytesReadResultSchema.omit({ data: true });
 export type BytesReadHeader = z.infer<typeof BytesReadHeaderSchema>;
 
-const BytesReplyHeadSchema = z.object({ id: z.string().min(1), result: BytesReadHeaderSchema });
+/* What a binary reply carries as JSON. Only its bytes are ever compressed, so base64 in JSON has no `encoding`. */
+export const BytesReplyHeaderSchema = BytesReadHeaderSchema.extend({
+    // How the bytes after the head are compressed; never set unless the request named it in `acceptEncoding`.
+    encoding: BytesEncodingSchema.optional()
+});
+export type BytesReplyHeader = z.infer<typeof BytesReplyHeaderSchema>;
+
+const BytesReplyHeadSchema = z.object({ id: z.string().min(1), result: BytesReplyHeaderSchema });
 
 /*
  * What a URL on a client's origin may claim to be. Anything a browser would run when it is opened
@@ -81,6 +104,38 @@ const DRAWABLE = /^(image\/(png|jpeg|gif|webp|avif|heic|heif|bmp|x-icon|tiff|svg
 
 export function blobTypeFor(mime: string): string {
     return DRAWABLE.test(mime) ? mime : 'application/octet-stream';
+}
+
+const COMPRESSIBLE_MIME = new Set([
+    // Mesh coordinates and indices repeat. A piece of embedded texture only goes deflated if it shrinks.
+    'model/gltf-binary',
+    'model/stl',
+    'image/svg+xml',
+    'application/json',
+    'application/javascript',
+    'application/ecmascript',
+    'application/xml',
+    'application/xhtml+xml',
+    'application/sql',
+    'application/graphql',
+    'application/x-yaml',
+    'application/toml'
+]);
+
+/* Whether a resource's MIME type is worth deflating before sending a binary `bytes.read` reply. */
+export function isCompressibleMime(mime: string): boolean {
+    const essence = mime.split(';', 1)[0]!.trim().toLowerCase();
+    const slash = essence.indexOf('/');
+
+    if (slash <= 0 || slash === essence.length - 1) {
+        return false;
+    }
+
+    if (essence.startsWith('text/') || COMPRESSIBLE_MIME.has(essence)) {
+        return true;
+    }
+
+    return essence.endsWith('+json') || essence.endsWith('+xml');
 }
 
 // The first byte of a binary reply, so a later kind of binary frame can be told apart.
@@ -124,13 +179,13 @@ export function decodeHeadedFrame(frame: Uint8Array, kind: number): { head: unkn
  * A successful `bytes.read` as one binary message, for a request that set `binary`: a headed frame
  * whose head is `{ id, result }`, the result without `data`. An error still answers in JSON.
  */
-export function encodeBytesReply(id: string, header: BytesReadHeader, bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+export function encodeBytesReply(id: string, header: BytesReplyHeader, bytes: Uint8Array): Uint8Array<ArrayBuffer> {
     return encodeHeadedFrame(BYTES_REPLY_KIND, { id, result: header }, bytes);
 }
 
 export interface BytesReply {
     id: string;
-    result: BytesReadHeader;
+    result: BytesReplyHeader;
     bytes: Uint8Array<ArrayBuffer>;
 }
 

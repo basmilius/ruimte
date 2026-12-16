@@ -12,7 +12,8 @@ import {
     type NodeTitleSource,
     type ProjectNode,
     type ProjectView,
-    type RuntimeMode
+    type RuntimeMode,
+    withRenamedDesignChat
 } from '@ruimte/contracts';
 import { useEffect } from 'react';
 import { deleteNodesAction, deleteViewAction } from '@/action-port/person-actions';
@@ -94,13 +95,13 @@ function hostOfViewId(views: readonly ProjectView[], id: string): NodeHost | nul
         return hostOfView(view);
     }
     const host = chatHostOf(views, id);
-    return host === null ? null : { id, kind: 'chat', title: host.chat.name, ...host.chat.node, onCanvas: false };
+    return host === null ? null : { id, kind: 'chat', title: host.chat.name, titleSource: host.chat.titleSource, ...host.chat.node, onCanvas: false };
 }
 
 /* A later chat of a design node: no node of its own, but its node's canvas and frame. */
 function hostOfDesignChat(owner: ProjectNode, id: string): NodeHost | null {
     const chat = designNodeChats(owner).find((candidate) => candidate.id === id);
-    return chat === undefined ? null : { id, kind: 'chat', title: chat.name, ...chat.node, onCanvas: true };
+    return chat === undefined ? null : { id, kind: 'chat', title: chat.name, titleSource: chat.titleSource, ...chat.node, onCanvas: true };
 }
 
 function ownsChat(node: ProjectNode, id: string): boolean {
@@ -149,7 +150,25 @@ export function renameHost(id: string, title: string, source: NodeTitleSource | 
         canvas.getState().renameNode(id, title, source);
         return;
     }
+    // A later chat of a design node has no node of its own, so its name goes in its node's list of chats.
+    const owner = designNodeOwning(id);
+    const ownerCanvas = owner === undefined ? null : canvasOfNode(owner.id);
+    if (owner !== undefined && ownerCanvas !== null) {
+        const chats = withRenamedDesignChat(owner.chats ?? [], id, title, source);
+        if (chats !== null) {
+            ownerCanvas.getState().updateNode(owner.id, { chats });
+        }
+
+        return;
+    }
     useDocument.getState().renameView(id, title, source);
+}
+
+function designNodeOwning(id: string): ProjectNode | undefined {
+    return useDocument
+        .getState()
+        .views.flatMap((view) => nodesOfView(view))
+        .find((candidate) => ownsChat(candidate, id));
 }
 
 /*
@@ -178,10 +197,7 @@ export function updateHost(id: string, patch: Partial<Pick<NodeHost, 'url' | 'cw
         return;
     }
     // A later chat of a design node keeps what it carries in its node's list of chats.
-    const owner = useDocument
-        .getState()
-        .views.flatMap((view) => nodesOfView(view))
-        .find((candidate) => ownsChat(candidate, id));
+    const owner = designNodeOwning(id);
     const ownerCanvas = owner === undefined ? null : canvasOfNode(owner.id);
     if (owner !== undefined && ownerCanvas !== null) {
         const { url: _url, ...chatPatch } = patch;

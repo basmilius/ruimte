@@ -2,6 +2,7 @@ import {
     acceptedFrame,
     challengeFrame,
     DIRECT_COMPRESSION,
+    DIRECT_STREAM_COMPRESSION,
     parseProofFrame,
     PROTOCOL_VERSION,
     refusedFrame,
@@ -121,8 +122,10 @@ export function authenticateChannel(options: ChannelAuthOptions): Promise<Client
             }
             channel.send(JSON.stringify(acceptedFrame(ticket)));
             // The verdict itself goes as text, so a client reads it whatever it chose.
-            if (compression === DIRECT_COMPRESSION) {
-                channel.deflate();
+            if (compression === DIRECT_STREAM_COMPRESSION) {
+                channel.deflate(DIRECT_STREAM_COMPRESSION);
+            } else if (compression === DIRECT_COMPRESSION) {
+                channel.deflate(DIRECT_COMPRESSION);
             }
             channel.receiveWith(() => undefined, AUTHENTICATED_FRAME_CHARS);
             settle(access);

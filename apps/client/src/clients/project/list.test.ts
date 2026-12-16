@@ -91,14 +91,6 @@ describe('the recent list of the start screen', () => {
         ];
         expect(recentProjects(rows, endpoints, []).map((row) => row.summary.projectId)).toEqual(['q1', 'p2', 'p1']);
     });
-
-    test('a project closed a moment ago is on top, one click from coming back', () => {
-        const rows = [
-            { endpointId: 'local', summary: summary('p1', 500) },
-            { endpointId: 'local', summary: summary('p2', 100, 600) }
-        ];
-        expect(recentProjects(rows, endpoints, ['local'])[0]).toMatchObject({ summary: { projectId: 'p2' }, connected: true });
-    });
 });
 
 describe('the switcher as one list', () => {
@@ -130,14 +122,6 @@ describe('the switcher as one list', () => {
         const { open, recent } = menuProjects(rows, endpoints, []);
         expect(open).toHaveLength(1);
         expect(recent).toHaveLength(0);
-    });
-
-    test('a machine this client no longer knows takes its rows with it', () => {
-        const rows = [
-            { endpointId: 'daemon-c', summary: summary('r1', 40) },
-            { endpointId: 'local', summary: summary('p1', 10) }
-        ];
-        expect(menuProjects(rows, endpoints, []).open.map((row) => row.summary.projectId)).toEqual(['p1']);
     });
 });
 

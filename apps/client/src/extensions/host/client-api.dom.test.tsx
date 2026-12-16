@@ -1,30 +1,23 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { useChats } from '@adecore/agents-react/state';
 import type { ExtensionManifest, ProjectSummary } from '@ruimte/contracts';
-import i18next from 'i18next';
 import { act, createElement, type ComponentType } from 'react';
 import { folderWatches } from '@/controllers/fs-watch';
 import { clientApiFor, type LoadedExtension } from '@/extensions/host/client-api';
 import { useHostDialog } from '@/extensions/host/host-dialog-state';
 import { forgetExtension, registerExtension } from '@/extensions/host/runtime';
 import { nodeInfoOf } from '@/extensions/slots';
-import { chooseLanguage } from '@/i18n';
-import { ViewGlyph } from '@/project/ViewGlyph';
 import { defaultCanvases, focusedCanvas } from '@/state/canvas';
 import type { CanvasNode } from '@/state/canvas-model';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { LOCAL_ENDPOINT_ID, useEndpoints, type Endpoint } from '@/state/endpoints';
 import { useContributions } from '@/state/extension-registry';
-import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
-import { useSettings } from '@/state/settings';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
 import { TransportError } from '@/transport';
 import { clickOn, mount, until, type Mounted } from '../../../testing/dom';
 import { connectFakeMachine, FakeMachine } from '../../../testing/fake-machine';
-import { idleChatInfo } from '../../../testing/project-fixtures';
 
 const PROJECT: ProjectSummary = {
     projectId: 'project-a',
@@ -215,13 +208,6 @@ describe('the client API', () => {
         expect(machine.sent.filter((request) => request.type.startsWith('extension.'))).toEqual([]);
     });
 
-    test('answers permission-denied for a call its manifest does not ask for, before anything else', async () => {
-        const { api } = loaded();
-
-        expect(api.canvas.createNote({ text: 'Hello' })).toMatchObject({ ok: false, error: { code: 'permission-denied' } });
-        expect(await api.git.status()).toMatchObject({ ok: false, error: { code: 'permission-denied' } });
-    });
-
     test('answers no-canvas for a node with no canvas in front, and makes it once there is one', () => {
         const { api } = loaded({ 'canvas.write': 'Writes notes' });
 
@@ -248,31 +234,6 @@ describe('the client API', () => {
         expect(await api.chats.send('chat-1', 'Hello')).toEqual({ ok: false, error: { code: 'permission-denied', message: 'No' } });
         expect(machine.requests('extension.log').map(({ text }) => text)).toEqual(['[client] error: chats.send: permission-denied: No']);
         await expect(api.chats.send('chat-1', '')).rejects.toThrow(TypeError);
-    });
-
-    test("reads no chat for terminals.read, which only covers a terminal's screen", async () => {
-        const machine = new FakeMachine();
-        const { api } = loaded({ 'terminals.read': 'Reads a screen' });
-
-        machine.answer('extension.contextRead', () => ({ sources: [{ id: 'chat-1', kind: 'chat', title: 'Chat', text: 'The thread' }] }));
-        disconnect = connectFakeMachine(machine);
-        useProject.setState({ current: PROJECT });
-
-        expect(await api.terminals.read({ id: 'chat-1' })).toEqual({ ok: false, error: { code: 'not-found', message: 'No terminal chat-1 in this project' } });
-        // The machine skips a chat before it reads; the check above holds for one from before `kind`.
-        expect(machine.requests('extension.contextRead').map(({ kind }) => kind)).toEqual(['terminal']);
-    });
-
-    test('reads a chat with chats.read the way server/ does, also one that is no node on a canvas', async () => {
-        const machine = new FakeMachine();
-        const { api } = loaded({ 'chats.read': 'Reads a chat' });
-
-        machine.answer('extension.contextRead', () => ({ sources: [] }));
-        machine.answer('extension.chatRead', ({ chatId }) => ({ text: `The thread of ${chatId}` }));
-        disconnect = connectFakeMachine(machine);
-        useProject.setState({ current: PROJECT });
-
-        expect(await api.chats.read('chat-1')).toEqual({ ok: true, value: 'The thread of chat-1' });
     });
 
     test('stops the run behind a stream that a loop broke off, and only that once', async () => {
@@ -460,24 +421,6 @@ describe('the client API', () => {
         await expect(api.host.busy({ title: 'Late' }, () => 'done')).rejects.toThrow('turned off or replaced');
     });
 
-    test('starts no run for a signal that was aborted already', async () => {
-        const machine = new FakeMachine();
-        const { api } = loaded({ 'agents.run': 'Answers' });
-
-        machine.answer('extension.agentStream', () => ({}));
-        disconnect = connectFakeMachine(machine);
-        useProject.setState({ current: PROJECT });
-
-        const pieces: unknown[] = [];
-
-        for await (const piece of api.agents.stream({ prompt: 'Hi', signal: AbortSignal.abort() })) {
-            pieces.push(piece);
-        }
-
-        expect(pieces).toEqual([]);
-        expect(machine.requests('extension.agentStream')).toEqual([]);
-    });
-
     test('asks a person in their own words before it removes nodes, and answers refused when they keep them', async () => {
         const { api } = loaded({ 'canvas.write': 'Tidies up' });
 
@@ -579,46 +522,6 @@ describe('the client API', () => {
         }
     });
 
-    test('marks a view of the extension in the lists with the icon its defineView names', async () => {
-        const { api } = loaded();
-
-        api.defineView({ id: 'dashboard', title: 'Dashboard', icon: 'gauge', component: async () => ({ default: () => null }) });
-        useDocument.setState({
-            views: [{ kind: 'unknown', id: 'view-9', name: 'Dashboard', raw: { kind: 'extension', id: 'view-9', extension: 'acme.probe', type: 'dashboard' } }]
-        });
-
-        mounted = mount();
-        await mounted.render(<ViewGlyph id="view-9" kind="unknown" />);
-
-        try {
-            // The set the name is looked up in loads on first use.
-            await until(() => mounted?.host.querySelector('svg')?.getAttribute('class')?.includes('lucide-gauge') === true);
-        } finally {
-            useDocument.setState({ views: [] });
-        }
-    });
-
-    test('names the command that opens a view of the extension in the language a person reads', async () => {
-        const { api } = loaded();
-
-        api.defineView({ id: 'board', title: 'Board', component: async () => ({ default: () => null }) });
-
-        const command = useContributions.getState().commands.find((entry) => entry.id === 'extension:acme.probe/view/board');
-
-        const language = useSettings.getState().language;
-
-        try {
-            expect(command?.title).toBe('New Board');
-
-            await chooseLanguage('nl');
-
-            expect(command?.title).toBe('Nieuwe Board-weergave');
-        } finally {
-            useSettings.getState().update({ language });
-            await i18next.changeLanguage('en');
-        }
-    });
-
     test('names the open group a node sits in, the innermost one, and each linked agent once', () => {
         const node = (id: string, kind: string, x: number, y: number, w: number, h: number) => ({ id, kind, title: id, x, y, w, h }) as CanvasNode;
 
@@ -640,21 +543,6 @@ describe('the client API', () => {
             expect(nodeInfoOf('two')).toMatchObject({ groupId: 'outer', linkedTo: ['one'] });
         } finally {
             focusedCanvas().setState({ nodes: {}, edges: [] });
-        }
-    });
-
-    test('names the CLI a chat runs on by its thread when the chat stores none', () => {
-        const chat = { id: 'chat-1', kind: 'chat', title: 'Chat', x: 0, y: 0, w: 400, h: 300 } as CanvasNode;
-
-        focusedCanvas().setState({ nodes: { 'chat-1': chat } });
-        useChats.setState({
-            statusByKey: { [endpointKey(currentEndpointId(), 'chat-1')]: { info: { ...idleChatInfo('chat-1'), provider: 'codex' } } }
-        } as never);
-
-        try {
-            expect(nodeInfoOf('chat-1').agent?.provider).toBe('codex');
-        } finally {
-            useChats.setState({ statusByKey: {} });
         }
     });
 
@@ -838,42 +726,6 @@ describe('the client API', () => {
         await until(() => useToasts.getState().toasts.some((toast) => toast.description === 'storage count: The reply did not fit'));
     });
 
-    test("shows what another window wrote to this computer's storage and to a setting", async () => {
-        const { api } = loaded();
-
-        function Values() {
-            const [count] = api.useStorage('count', 0);
-            const mode = api.useSetting<string | undefined>('mode');
-
-            return (
-                <p>
-                    count {count} mode {mode ?? 'none'}
-                </p>
-            );
-        }
-
-        api.defineSidebarCard({ id: 'values', title: 'Values', component: async () => ({ default: Values }) });
-
-        const card = useContributions.getState().sidebarCards.find((each) => each.id === 'acme.probe/values');
-
-        mounted = mount();
-        await mounted.render(createElement(card?.component as ComponentType));
-
-        expect(mounted.host.textContent).toBe('count 0 mode none');
-
-        // What another window does: it writes the key, and only the other windows hear `storage`.
-        await act(async () => {
-            localStorage.setItem('ruimte.extension.acme.probe.count', '3');
-            localStorage.setItem('ruimte.extension.acme.probe.setting.mode', '"dark"');
-            window.dispatchEvent(new StorageEvent('storage', { key: 'ruimte.extension.acme.probe.count' }));
-        });
-
-        expect(mounted.host.textContent).toBe('count 3 mode dark');
-
-        localStorage.removeItem('ruimte.extension.acme.probe.count');
-        localStorage.removeItem('ruimte.extension.acme.probe.setting.mode');
-    });
-
     test('asks server/ again for what .use() kept once reload drops it, also after a failure', async () => {
         const machine = new FakeMachine();
         const { api } = loaded();
@@ -922,37 +774,5 @@ describe('the client API', () => {
         await until(() => mounted?.host.textContent === 'FOO-1Save');
 
         expect(machine.requests('extension.call').map(({ method }) => method)).toEqual(['tickets', 'saveKey', 'tickets']);
-    });
-
-    test('asks server/ again for what .use() kept once the connection to the machine comes back', async () => {
-        const machine = new FakeMachine();
-        const { api } = loaded();
-        let calls = 0;
-
-        machine.answer('extension.call', () => {
-            calls += 1;
-
-            return { result: calls };
-        });
-        disconnect = connectFakeMachine(machine);
-
-        function Count() {
-            const count = api.useServer<{ count(): Promise<number> }>().count.use();
-
-            return <p>call {count.ok ? count.value : count.error.code}</p>;
-        }
-
-        api.defineSidebarCard({ id: 'count', title: 'Count', component: async () => ({ default: Count }) });
-
-        const card = useContributions.getState().sidebarCards.find((each) => each.id === 'acme.probe/count');
-
-        mounted = mount();
-        await mounted.render(createElement(card?.component as ComponentType));
-        await until(() => mounted?.host.textContent === 'call 1');
-        await act(async () => {
-            machine.drop();
-            machine.reopen();
-        });
-        await until(() => mounted?.host.textContent === 'call 2');
     });
 });

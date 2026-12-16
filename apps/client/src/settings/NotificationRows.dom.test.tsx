@@ -49,15 +49,11 @@ afterEach(async () => {
 });
 
 describe('Settings > General > Notifications > Quiet hours', () => {
-    test('is off with no days or times until it is turned on', async () => {
+    test('is off with no days or times, and turned on it offers days and times and keeps what is chosen', async () => {
         await open(false);
         expect(switchOf('Quiet hours')?.getAttribute('aria-checked')).toBe('false');
         expect(timeInput('Quiet from')).toBeNull();
         expect(buttonWithText('Mon')).toBeNull();
-    });
-
-    test('turned on, it offers days and times and keeps what is chosen', async () => {
-        await open(false);
         await clickOn(switchOf('Quiet hours'));
         expect(useSettings.getState().quietHoursOn).toBe(true);
         await until(() => timeInput('Quiet from') !== null);

@@ -128,6 +128,7 @@ clientContract(async (permissions, seed = {}) => {
         slot: (action, place, extra) => host.slot(host.action(action), place, extra)?.title ?? null,
         run: (action, place, extra) => host.run(host.action(action), place, extra),
         select: (ids) => host.select(ids),
+        showChat: (id) => host.showChat(id),
         notes: () => host.canvas.notes().map(({ title, text }) => ({ title, text })),
         links: () => host.canvas.links(),
         failures: () => host.notifications.flatMap(({ text, detail }) => (detail === undefined ? [] : [{ text, detail }])),

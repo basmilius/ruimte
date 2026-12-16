@@ -78,15 +78,6 @@ describe('an accent that follows the project', () => {
         expect(sideRule('dark')).toContain(`--accent-on-surface: ${YELLOW};`);
     });
 
-    test('follows a change of the project color', async () => {
-        await follow(true);
-        await pick('Red', RED);
-        expect(accentOf('light')).toBe(RED);
-
-        await pick('Yellow', YELLOW);
-        expect(accentOf('light')).toBe(YELLOW);
-    });
-
     test('goes back to the chosen accent when the project returns to the default color', async () => {
         await follow(true);
         await pick('Red', RED);

@@ -1,4 +1,14 @@
-import type { AgentKind, AgentStatus, CanvasNodeKind, NodeTitleSource, ProjectIconChoice, ProjectSummary, ProjectViewKind, Task } from '@ruimte/contracts';
+import type {
+    AgentKind,
+    AgentStatus,
+    CanvasNodeKind,
+    NodeTitleSource,
+    ProjectIconChoice,
+    ProjectSummary,
+    ProjectViewKind,
+    Task,
+    ViewImage
+} from '@ruimte/contracts';
 import i18next from 'i18next';
 import type { NodeSort, NodeSortThen } from '@/canvas-model/node-sort';
 import type { AgentWork } from '@/state/agent-work';
@@ -46,6 +56,8 @@ export interface SidebarView {
     kind: ProjectViewKind;
     /* What a person picked for it, which outranks the mark of its kind. */
     icon: ProjectIconChoice | null;
+    /* The image a person gave it, which outranks `icon` and leaves it for when the image goes. */
+    image?: ViewImage;
     /* The CLI a chat or terminal view runs, the way a node carries one. */
     provider: AgentKind | null;
     /* A file view's file, whose own name gives the row its icon. Null for every other kind. */
@@ -60,6 +72,8 @@ export interface SidebarView {
     self: SidebarNode | null;
     /* A chat nobody wrote in yet, which has no row until its first message, even while it is on screen. */
     hidden?: boolean;
+    /* The extension that draws this chat itself: no row in the list, but a question of it waits under "Needs you". */
+    drawnBy?: string;
     /* An extension's view, which opens though its kind is `unknown`. */
     extension?: boolean;
 }
@@ -130,6 +144,8 @@ export interface SidebarProject {
     activeViewId: string | null;
     /* Every view the grid has on screen, the active one among them. */
     openViewIds: readonly string[];
+    /* The chats an extension draws in a project of another window, which the machine sends apart from `views`. */
+    drawn?: SidebarView[];
 }
 
 /* How the nodes under an open canvas are listed; absent keeps the canvas order. */
@@ -239,7 +255,7 @@ export function buildSidebar({ project, expandedIds, order }: SidebarInput): Sid
     const held = (view: SidebarView): SidebarNode[] => [...view.nodes, ...(view.self ? [view.self] : [])];
     const listed = new Set(project.views.flatMap(held).flatMap((node) => [node.id, ...(node.chats ?? []).map((chat) => chat.id)]));
 
-    for (const view of project.views.filter((candidate) => !candidate.hidden)) {
+    for (const view of [...project.views, ...(project.drawn ?? [])].filter((candidate) => !candidate.hidden || candidate.drawnBy !== undefined)) {
         for (const holder of held(view)) {
             for (const node of holder.chats ?? [holder]) {
                 if (waitsOnYou(node) || waitsThroughChild(node, listed)) {

@@ -1,21 +1,24 @@
 import { mkdir, realpath, rm } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { KeyedSerializer } from '@adecore/utils/async';
 import { fileExists } from '@adecore/utils/fs';
-import type { Worktree, WorktreeWork } from '@ruimte/contracts';
+import type { GitRepo, Worktree, WorktreeWork } from '@ruimte/contracts';
 import { homeFolder } from '@ruimte/service/home';
 import { ClientSinks } from '../client-sinks.ts';
 import type { SessionSink } from '../wire.ts';
 import { checkpointIndexFile, folderKey } from './checkpoints.ts';
 import { existingGitPaths } from './conflict.ts';
 import { parseWorktreeList, type Listed } from './refs.ts';
+import { cachedRepos } from './repo-cache.ts';
 import { GitError, READ_ONLY_GIT, git, gitOrThrow as run, runGit, toplevel, verifyRev } from './run.ts';
 import { parsePorcelain, resolveBase } from './status.ts';
 import type { WorktreeAgents } from './worktree-merge.ts';
 import { WorktreeRegister, type WorktreeRecord } from './worktree-register.ts';
+import { WorktreeSetRegister } from './worktree-set-register.ts';
+import { clearSubmodules, initSubmodules } from './worktree-submodules.ts';
 
 // Branch names carry slashes; the folder name must not.
-function safeName(branch: string): string {
+export function safeName(branch: string): string {
     return branch.replace(/[^a-zA-Z0-9._-]+/g, '-').replace(/^-+|-+$/g, '') || 'branch';
 }
 
@@ -43,7 +46,7 @@ interface RemoveOptions {
     squashedInto?: string;
 }
 
-interface WorktreeState {
+export interface WorktreeState {
     entry: Listed | null;
     /* The register key, which is the path git reported when the worktree was made. */
     key: string | null;
@@ -66,7 +69,7 @@ export function countStatus(output: string): { changed: number; untracked: numbe
     return { changed: entries.length - untracked, untracked };
 }
 
-function workSentence(branch: string, work: WorktreeWork, target: string | null): string {
+export function workSentence(branch: string, work: WorktreeWork, target: string | null): string {
     const parts = [
         `${work.changed} uncommitted ${work.changed === 1 ? 'file' : 'files'}`,
         `${work.untracked} new ${work.untracked === 1 ? 'file' : 'files'}`,
@@ -114,6 +117,8 @@ export class Worktrees {
     private readonly agents: WorktreeAgents;
     private readonly foreign: ForeignWork | undefined;
     private readonly now: () => number;
+    private readonly listRepos: (folder: string) => Promise<GitRepo[]>;
+    readonly sets: WorktreeSetRegister;
     private readonly sinks = new ClientSinks();
     // One removal at a time per repository, so two clients never inspect the same worktree against each other's half-done work.
     private readonly locks = new KeyedSerializer();
@@ -125,30 +130,89 @@ export class Worktrees {
         now: () => number = Date.now,
         // Where new checkouts go, read for each one; null keeps them beside the register.
         checkoutRoot: () => string | null = () => null,
-        foreign?: ForeignWork
+        foreign?: ForeignWork,
+        // The repositories of a project folder, as the git panel lists them.
+        listRepos: (folder: string) => Promise<GitRepo[]> = async (folder) => (await cachedRepos(folder)).repos
     ) {
+        this.listRepos = listRepos;
         this.agents = agents;
         this.foreign = foreign;
         this.checkoutRoot = checkoutRoot;
         this.root = homeFolder(home, 'worktrees');
         this.checkpointsRoot = homeFolder(home, 'checkpoints');
+        this.sets = new WorktreeSetRegister(join(this.root, 'sets'));
         this.now = now;
+    }
+
+    /* Where new checkouts go: the folder a person on the machine picked, else beside the register. */
+    checkoutFolder(): string {
+        return this.checkoutRoot() ?? this.root;
     }
 
     subscribe(clientId: string, sink: SessionSink): () => void {
         return this.sinks.subscribe(clientId, sink);
     }
 
+    /* The repositories of a project folder as the git panel lists them; empty when it holds none. */
+    async repos(folder: string): Promise<GitRepo[]> {
+        return await this.listRepos(folder).catch(() => []);
+    }
+
     /*
-     * Every worktree git lists beside the main checkout, and the paths the daemon made for the repository
-     * wherever the worktree folder was then, from one run of git and one read of the register. A check of
-     * where a write may go holds the two against each other, and asks this on every save.
+     * Every worktree git lists beside the main checkout of each repository of a folder, and the paths the daemon
+     * made for them wherever the worktree folder was then, from one run of git and one read of the register per
+     * repository. A check of where a write may go holds the two against each other, and asks this on every save.
      */
     async listedAndMade(folder: string): Promise<{ listed: string[]; made: string[] }> {
-        const { main, entries } = await this.read(folder);
-        const records = await this.registerOf(main).read();
+        const found = await this.repos(folder);
+        const repos = found.map((repo) => repo.path);
+        const outside = new Set(found.filter((repo) => repo.outside === true).map((repo) => repo.path));
+        const sets = await this.sets.read(folder);
+        const setMembers = new Set([...sets.values()].flatMap((record) => record.members.map((member) => member.path)));
+        const lists = await Promise.all(
+            (repos.length === 0 ? [folder] : repos).map(async (repo) => {
+                try {
+                    const { main, entries } = await this.read(repo);
+                    const listedPaths = entries.map((entry) => entry.path);
+                    const madePaths = [...(await this.registerOf(main).read()).keys()];
 
-        return { listed: entries.map((entry) => entry.path), made: [...records.keys()] };
+                    // A repository a person added outside the project is shared with every project that added it; only the worktrees of this folder's sets are its own.
+                    if (outside.has(repo)) {
+                        return { main, listed: listedPaths.filter((path) => setMembers.has(path)), made: madePaths.filter((path) => setMembers.has(path)) };
+                    }
+
+                    return { main, listed: listedPaths, made: madePaths };
+                } catch (error) {
+                    if (error instanceof GitError && repos.length > 0) {
+                        return null;
+                    }
+
+                    throw error;
+                }
+            })
+        );
+        const mains = new Set<string>();
+        const listed = new Set<string>();
+        const made = new Set<string>();
+
+        for (const list of lists) {
+            // A repository a person made a worktree of inside the project folder is found twice, once from each checkout.
+            if (list === null || mains.has(list.main)) {
+                continue;
+            }
+
+            mains.add(list.main);
+            list.listed.forEach((path) => listed.add(path));
+            list.made.forEach((path) => made.add(path));
+        }
+
+        // The folder a set's agent starts in is no checkout git lists, and the daemon made every one of them.
+        for (const path of sets.keys()) {
+            listed.add(path);
+            made.add(path);
+        }
+
+        return { listed: [...listed], made: [...made] };
     }
 
     /*
@@ -208,6 +272,13 @@ export class Worktrees {
         return listed;
     }
 
+    /* The top of the checkout a folder is in, and the main checkout of its repository. */
+    async checkoutOf(folder: string): Promise<{ root: string; main: string }> {
+        const [root, { main }] = await Promise.all([toplevel(folder), this.read(folder)]);
+
+        return { root, main };
+    }
+
     /* The local branches, so a new one can be named clear of them. */
     async branches(repo: string): Promise<string[]> {
         const top = await toplevel(repo);
@@ -226,13 +297,15 @@ export class Worktrees {
         branch: string,
         origin: WorktreeOrigin = { madeBy: 'client' },
         options: MakeOptions = {}
-    ): Promise<{ worktree: Worktree; created: boolean }> {
+    ): Promise<{ worktree: Worktree; created: boolean; skipped?: string[] }> {
         const { main } = await this.read(repo);
         return await this.serialize(main, async () => {
             const { entries } = await this.read(repo);
             const existing = entries.find((entry) => entry.path !== main && entry.branch === branch);
             if (existing === undefined) {
-                return { worktree: await this.make(repo, main, branch, origin, options), created: true };
+                const { worktree, skipped } = await this.make(repo, main, branch, origin, options);
+
+                return { worktree, created: true, ...(skipped.length === 0 ? {} : { skipped }) };
             }
             const record = (await this.registerOf(main).read()).get(existing.path);
             if (origin.madeBy !== 'client' && record?.nodeId !== undefined && record.nodeId !== origin.nodeId) {
@@ -251,18 +324,24 @@ export class Worktrees {
         return await this.serialize(main, async () => {
             const { entries } = await this.read(repo);
             const taken = new Set([...(await this.branches(main)), ...entries.map((entry) => basename(entry.path))]);
-            return await this.make(repo, main, freeBranch(name, taken), origin, options);
+            return (await this.make(repo, main, freeBranch(name, taken), origin, options)).worktree;
         });
     }
 
-    private async make(repo: string, main: string, branch: string, origin: WorktreeOrigin, options: MakeOptions): Promise<Worktree> {
+    private async make(
+        repo: string,
+        main: string,
+        branch: string,
+        origin: WorktreeOrigin,
+        options: MakeOptions
+    ): Promise<{ worktree: Worktree; skipped: string[] }> {
         const register = this.registerOf(main);
         const branchExists = await this.branchExists(main, branch);
         const based = options.base === undefined ? null : await this.resolveBase(repo, main, options.base, branchExists);
-        const dir = join(this.checkoutRoot() ?? this.root, folderKey(main));
+        const dir = options.path === undefined ? join(this.checkoutRoot() ?? this.root, folderKey(main)) : dirname(options.path);
         await mkdir(dir, { recursive: true, mode: 0o700 });
         // Git answers real paths, and the register is keyed on what git answers.
-        const path = join(await realpath(dir), safeName(branch));
+        const path = join(await realpath(dir), options.path === undefined ? safeName(branch) : basename(options.path));
         const fromBranch = based?.branch ?? (await git(['rev-parse', '--abbrev-ref', 'HEAD'], repo))?.trim();
         const head = based?.commit ?? (await git(['rev-parse', 'HEAD'], repo))?.trim();
         const fork = branchExists && head ? (await git(['merge-base', `refs/heads/${branch}`, head], repo))?.trim() : head;
@@ -273,7 +352,8 @@ export class Worktrees {
         }
         await options.beforeAdd?.(path, branch);
         await run(
-            [...hooks, ...(branchExists ? ['worktree', 'add', path, branch] : ['worktree', 'add', '-b', branch, path, ...(based ? [based.commit] : [])])],
+            // Run in the main checkout, so a new branch names its start: HEAD of the checkout it was made from.
+            [...hooks, ...(branchExists ? ['worktree', 'add', path, branch] : ['worktree', 'add', '-b', branch, path, ...(head ? [head] : [])])],
             main
         );
         const record: WorktreeRecord | null = fork
@@ -290,8 +370,9 @@ export class Worktrees {
         if (record) {
             await register.put(path, record);
         }
+        const skipped = await initSubmodules(await toplevel(repo), path, branch);
         this.announce(main);
-        return { path, branch, ...(record ? recordFields(record) : {}) };
+        return { worktree: { path, branch, ...(record ? recordFields(record) : {}) }, skipped };
     }
 
     /*
@@ -536,8 +617,11 @@ export class Worktrees {
         if (missing || entry === null) {
             return { work: { changed: 0, untracked: 0, ahead, ...moved }, target };
         }
+        // The other members of a worktree set inside this one are checkouts of their own, not files of it.
+        const nested = await this.sets.nestedIn(entry.path);
         const [status, operation] = await Promise.all([
-            run(['status', '--porcelain=v2', '-z', '-uall', '--ignore-submodules=all'], entry.path, READ_ONLY_GIT),
+            // A submodule with changes, or with commits its pointer does not hold yet, is work too.
+            run(['status', '--porcelain=v2', '-z', '-uall', '--', '.', ...nested.map((path) => `:(exclude)${path}`)], entry.path, READ_ONLY_GIT),
             this.operationIn(entry.path)
         ]);
         const { changed, untracked } = countStatus(status);
@@ -553,6 +637,10 @@ export class Worktrees {
     }
 
     private async removeCheckout(main: string, entry: Listed, missing: boolean, force: boolean): Promise<void> {
+        // Git refuses a worktree whose submodules hold a checkout; the count before this found no work in them.
+        if (!missing) {
+            await clearSubmodules(entry.path);
+        }
         // Without a person's force git does the last check itself, which closes the gap between the count and the removal.
         const flags = !force ? [] : entry.locked ? ['--force', '--force'] : ['--force'];
         const removed = await runGit(['worktree', 'remove', ...flags, entry.path], main);
@@ -606,6 +694,8 @@ interface MakeOptions {
     hooksOff?: boolean;
     /* Called with the folder before git makes it, so a caller can write it down before anything of it exists. */
     beforeAdd?: (path: string, branch: string) => Promise<void>;
+    /* Where the checkout goes instead of `<worktree folder>/<repo key>/<branch>`, for a member of a worktree set. */
+    path?: string;
 }
 
 function recordFields(record: WorktreeRecord): Pick<Worktree, 'from' | 'projectId' | 'nodeId' | 'madeAt'> {

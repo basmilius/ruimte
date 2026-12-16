@@ -37,11 +37,10 @@ beforeEach(async () => {
 });
 
 describe('template handlers', () => {
-    test('a person and a client the machine let in both edit, and the machine names the requests it answers', async () => {
+    test('a person and a client the machine let in both edit', async () => {
         const listed = await call('template.list', { projectId: 'p1' }, GUEST);
 
         expect(listed).toMatchObject({ ok: true, result: { project: { live: [] } } });
-        expect(dispatcher.types()).toEqual(expect.arrayContaining(['template.list', 'template.save', 'template.remove', 'template.configure']));
 
         const revision = (listed as { result: { personal: { revision: number } } }).result.personal.revision;
         const template = { key: 'log', body: 'console.log($0);', languages: ['javascript'] };

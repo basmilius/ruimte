@@ -189,6 +189,23 @@ enum GitConflictModel {
         }
     }
 
+    /// What a checkout is in the middle of, as the line under it says: "merging feat/menu".
+    static func ongoing(_ operation: String, theirs: String) -> String {
+        switch operation {
+        case "rebase": String(localized: "rebasing onto \(theirs)")
+        case "cherry-pick": String(localized: "cherry-picking \(theirs)")
+        case "revert": String(localized: "reverting \(theirs)")
+        default: String(localized: "merging \(theirs)")
+        }
+    }
+
+    /// The line under Conflicts: "Merging feat/menu", once the session knows what comes in.
+    @MainActor static func subtitle(_ session: GitConflictSession) -> String? {
+        guard let operation = session.operation, session.loaded else { return nil }
+        let line = ongoing(operation, theirs: session.theirs)
+        return line.prefix(1).uppercased() + line.dropFirst()
+    }
+
     static func continueLabel(_ operation: String) -> String {
         switch operation {
         case "rebase": String(localized: "Continue rebase")

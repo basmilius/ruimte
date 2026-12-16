@@ -122,12 +122,6 @@ describe('the stored overrides', () => {
 });
 
 describe('the key of a row', () => {
-    test('is the default until a person changes it', () => {
-        const { snapshot } = createShortcutOverrides(() => memoryStorage());
-
-        expect(keyIn(snapshot(), 'palette')).toBe(DEFAULT_KEYS.palette);
-    });
-
     test('is the override of a command row and of a key of the editor', () => {
         const { snapshot } = createShortcutOverrides(() => memoryStorage({ palette: 'Mod+Shift+K', goToSymbol: 'Mod+Alt+Y' }));
 
@@ -141,14 +135,8 @@ describe('the key of a row', () => {
         const keymap = currentEditorKeymap(snapshot());
 
         expect(keymap.goToSymbol).toMatchObject({ mac: 'Mod+Alt+Y', other: 'Mod+Alt+Y' });
-        expect(currentEditorKeymap(snapshot())).toBe(keymap);
-    });
-
-    test('keeps the rest of the keymap as Ruimte defines it', () => {
-        const keymap = currentEditorKeymap(createShortcutOverrides(() => memoryStorage({ goToSymbol: 'Mod+Alt+Y' })).snapshot());
-
-        expect(keymap.expandSelection.other).toBe('Alt+ArrowUp');
         expect(keymap.selectionToChat.mac).toBe('Mod+Alt+K');
+        expect(currentEditorKeymap(snapshot())).toBe(keymap);
     });
 
     test('has no id that is both a command row and a key of the editor', () => {

@@ -60,13 +60,8 @@ afterEach(async () => {
 });
 
 describe('the pill of a node on another machine', () => {
-    test('offers the way back when the link of that machine lapsed, which is kept under the id the machine mints', async () => {
+    test('offers the way back only for a lapse under the id the machine mints, not the key of its row, and links the machine by that id', async () => {
         expect(pill()).toBeNull();
-        await act(async () => usePeerLapse.setState({ lapsed: { [DAEMON]: true } }));
-        await until(() => pill() !== null);
-    });
-
-    test('is not marked by a lapse under the key of its row, and links the machine by its own id', async () => {
         await act(async () => usePeerLapse.setState({ lapsed: { [ROW]: true } }));
         expect(pill()).toBeNull();
 

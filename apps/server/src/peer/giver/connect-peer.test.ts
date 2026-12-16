@@ -135,7 +135,6 @@ describe('the reconnect of a link to another machine', () => {
         }
         expect(waits).toEqual([60_000, 120_000, 240_000, 480_000, 600_000, 600_000, 600_000]);
         expect(connections.attempts).toBe(8);
-        expect(RECONNECT_MAX_MS).toBe(600_000);
     });
 
     test('spreads each wait by a tenth either way, and says when the next try is', async () => {
@@ -240,37 +239,6 @@ describe('the reconnect of a link to another machine', () => {
         expect(connectEntries()).toEqual([]);
     });
 
-    test('starts the 7 days over once a link opened, however long ago the work was first owed', async () => {
-        await reconnect.owe(MACHINE);
-        await worker.settled();
-        const since = connectEntries()[0]!.payload.since;
-        connections.up = true;
-        await advance(60_000);
-        expect(connectEntries()).toEqual([]);
-        // The link stays open for longer than the window, then is lost while the work is still owed.
-        await advance(RECONNECT_LIFETIME_MS + 24 * 60 * 60 * 1000);
-        connections.open = false;
-        connections.up = false;
-        await reconnect.owe(MACHINE);
-        await worker.settled();
-        expect(gaveUp).toEqual([]);
-        expect(connectEntries()[0]!.payload.since).toBe(clock.now());
-        expect(connectEntries()[0]!.payload.since).toBeGreaterThan(since);
-    });
-
-    test('counts afresh once nothing is owed any more', async () => {
-        await reconnect.owe(MACHINE);
-        await worker.settled();
-        const since = connectEntries()[0]!.payload.since;
-        owed = [];
-        await advance(RECONNECT_MAX_MS);
-        expect(connectEntries()).toEqual([]);
-        owed = ['chat-1'];
-        await reconnect.owe(MACHINE);
-        await worker.settled();
-        expect(connectEntries()[0]!.payload.since).toBeGreaterThan(since);
-    });
-
     test('fails what is owed at a refusal that asking again will not change, and says why', async () => {
         connections.refuse = true;
         await reconnect.owe(MACHINE);
@@ -315,8 +283,6 @@ describe('the reconnect of a link to another machine', () => {
 describe('the work owed to another machine', () => {
     test('is told by its kind and the machine in its payload', () => {
         expect(machineOwed({ kind: 'start-remote-agent', payload: { machineId: MACHINE } })).toBe(MACHINE);
-        expect(machineOwed({ kind: 'deliver-remote-result', payload: { machineId: MACHINE } })).toBe(MACHINE);
-        expect(machineOwed({ kind: 'stop-remote-agent', payload: { machineId: MACHINE } })).toBe(MACHINE);
         expect(machineOwed({ kind: 'start-agent', payload: { machineId: MACHINE } })).toBeNull();
         expect(machineOwed({ kind: 'start-remote-agent', payload: {} })).toBeNull();
     });

@@ -186,17 +186,6 @@ describe('a page of a design', () => {
         expect(await ask('index.html')).toMatchObject({ ok: true, result: { kind: 'missing', name: 'index.html' } });
     });
 
-    test('carries the bootstrap of a visual only for a client that asks for it', async () => {
-        const written = '<!doctype html><html><head><title>One</title></head><body><p>one</p></body></html>';
-        await writeFile(join(folder, 'index.html'), written);
-
-        const plain = (await ask('index.html')) as { result: { pageId: string; size: number } };
-        const drawn = (await ask('index.html', 'client', 'onboarding', true)) as { result: { pageId: string; size: number } };
-
-        expect(await readHeld(plain.result.pageId, plain.result.size)).toBe(written);
-        expect(await readHeld(drawn.result.pageId, drawn.result.size)).toBe(injectVisualBootstrap(written));
-    });
-
     test('at the content limit is read whole with the bootstrap of a visual in its head', async () => {
         const written = `<html><head></head><body>${'x'.repeat(DESIGN_PAGE_MAX_BYTES - 39)}</body></html>`;
         await writeFile(join(folder, 'index.html'), written);

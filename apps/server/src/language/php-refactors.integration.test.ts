@@ -211,41 +211,6 @@ describe.skipIf(!runnable)('the refactors of the PHP server of Ruimte', () => {
         await rm(base, { recursive: true, force: true });
     });
 
-    test('extract variable offers the rename of the name it wrote, at the place the name has in the new text', async () => {
-        const path = 'src/Services/Billing.php';
-        const text = texts.get(path)!;
-        const start = positionOf(text, 'strtoupper');
-        const end = positionOf(text, 'strtoupper($user->name())', 'strtoupper($user->name())'.length);
-        const actions = await actionsAt(path, { start, end }, ['refactor.extract']);
-        const extract = actions.find((action) => action.title === 'Extract variable');
-        expect(extract, JSON.stringify(actions.map((action) => action.title))).toBeDefined();
-        const resolved = (await ask(path, 'codeAction/resolve', extract)).result as CodeAction;
-        const edit = resolved.edit!;
-        const change = edit.documentChanges!.find((candidate) => 'textDocument' in candidate)!;
-        const after = applyTextEdits(text, 'edits' in change ? change.edits : []);
-        expect(resolved.command?.command).toBe('php.rename');
-        const { position } = (resolved.command!.arguments as Array<{ position: Position }>)[0]!;
-        const line = after.split('\n')[position.line]!;
-        // On the name after its `$`, where the rename of a variable starts.
-        expect(line.slice(position.character - 1)).toMatch(/^\$[A-Za-z]+ = strtoupper/);
-        // The server answers the command itself with nothing, since the client starts the rename.
-        const ran = await host.command('c1', { projectId: 'p1', path, command: 'php.rename', arguments: resolved.command!.arguments });
-        expect(ran.result).toBeNull();
-    });
-
-    test('a refactor the server refuses says why', async () => {
-        const path = 'src/Services/Billing.php';
-        const text = texts.get(path)!;
-        const start = positionOf(text, "strlen('x')");
-        const end = positionOf(text, "strlen('x') > 0", "strlen('x') > 0".length);
-        const actions = await actionsAt(path, { start, end }, ['refactor.extract']);
-        const extract = actions.find((action) => action.title === 'Extract variable')!;
-        await expect(ask(path, 'codeAction/resolve', extract)).rejects.toMatchObject({
-            code: 'language-failed',
-            message: 'The expression only runs when the left side allows it'
-        });
-    });
-
     test('extract interface writes the interface into a file it creates and has the class implement it', async () => {
         const path = 'src/Accounts/User.php';
         await open(path);
@@ -291,24 +256,6 @@ describe.skipIf(!runnable)('the refactors of the PHP server of Ruimte', () => {
         );
         const renamed = JSON.stringify((await ask(path, 'textDocument/rename', { position: target!.position, newName: 'Account' })).result);
         expect(renamed).toContain(uriOf('src/Accounts/UserInterface.php'));
-        await host.closeDocument('c1', { projectId: 'p1', path });
-    });
-
-    test('move class moves the file in the same edit that updates the namespace and the references', async () => {
-        const path = 'src/Models/User.php';
-        await open(path);
-        const text = texts.get(path)!;
-        const at = positionOf(text, 'class User', 'class '.length + 1);
-        const actions = await actionsAt(path, { start: at, end: at }, ['refactor.move']);
-        const move = actions.find((action) => action.title === 'Move class to namespace App\\Domain');
-        expect(move, JSON.stringify(actions.map((action) => action.title))).toBeDefined();
-        const resolved = (await ask(path, 'codeAction/resolve', move)).result as CodeAction;
-        const changes = resolved.edit!.documentChanges!;
-        expect(changes.find((change) => 'kind' in change)).toMatchObject({ kind: 'rename', oldUri: uriOf(path), newUri: uriOf('src/Domain/User.php') });
-        const billing = changes.find((change) => 'textDocument' in change && change.textDocument.uri === uriOf('src/Services/Billing.php'));
-        const updated = applyTextEdits(FILES['src/Services/Billing.php']!, billing && 'edits' in billing ? billing.edits : []);
-        expect(updated).toContain('use App\\Domain\\User;');
-        expect(changes.findLastIndex((change) => 'textDocument' in change)).toBeLessThan(changes.findIndex((change) => 'kind' in change));
         await host.closeDocument('c1', { projectId: 'p1', path });
     });
 

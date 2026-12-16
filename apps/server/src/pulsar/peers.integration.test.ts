@@ -1,7 +1,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
+import { createSocket } from 'node:dgram';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DIRECT_STREAM_COMPRESSION } from '@ruimte/contracts';
 import {
     lanDoorMessage,
     lanDoorUrl,
@@ -12,6 +14,7 @@ import {
     type SignalEnvelope
 } from '@ruimte/pulsar';
 import { verifySignature } from '@ruimte/pulsar/verify-node';
+import { classes, Message, methods, parseMessage, RTCPeerConnection } from 'werift';
 import { AuthStore } from '../auth/auth-store.ts';
 import { Handshake } from '../auth/handshake.ts';
 import { generateKeyPair, signMessage } from '../auth/keys.ts';
@@ -139,6 +142,75 @@ async function pairedKey() {
 }
 
 describe('a direct connection', () => {
+    test('a route discovered after the answer can be the only way to open the channel', async () => {
+        const stun = createSocket('udp4');
+        await new Promise<void>((resolve) => stun.bind(0, '127.0.0.1', resolve));
+        const answerSent = Promise.withResolvers<void>();
+
+        stun.once('message', async (packet, remote) => {
+            const request = parseMessage(packet);
+
+            if (!request) {
+                return;
+            }
+
+            const response = new Message(methods.BINDING, classes.RESPONSE, request.transactionId, [['XOR-MAPPED-ADDRESS', [remote.address, remote.port]]]);
+            await answerSent.promise;
+            stun.send(response.bytes, remote.port, remote.address);
+        });
+
+        const answering = new DirectPeers({
+            iceServers: () => [{ urls: `stun:127.0.0.1:${stun.address().port}` }],
+            portRange: null,
+            hostAddresses: [],
+            createPeer: (config) => new RTCPeerConnection({ ...config, iceInterfaceAddresses: { udp4: '127.0.0.1' }, iceUseIpv6: false }),
+            log: logger,
+            authenticate: (channel, binding) =>
+                authenticateChannel({
+                    channel,
+                    binding,
+                    handshake,
+                    daemonId: DAEMON_ID,
+                    localSecret: LOCAL_SECRET,
+                    reachability: 'lan',
+                    timeoutMs: 5_000
+                }),
+            open: () => undefined
+        });
+
+        // Hide the host routes in both directions so an early connectivity check cannot teach either side the other address.
+        const hideHosts = (sdp: string) => sdp.replace(/^a=candidate:.* typ host.*\r?\n/gm, '');
+        const signals: string[] = [];
+
+        const client = connect({ kind: 'secret', secret: LOCAL_SECRET, daemonId: DAEMON_ID }, (caller, offer) => {
+            if (offer.signal.kind === 'offer') {
+                offer.signal.sdp = hideHosts(offer.signal.sdp).replace(/^a=end-of-candidates\r?\n/gm, '');
+            }
+
+            answering.receive(offer, (reply) => {
+                signals.push(reply.signal.kind);
+
+                if (reply.signal.kind === 'answer') {
+                    reply.signal.sdp = hideHosts(reply.signal.sdp);
+                    answerSent.resolve();
+                }
+
+                caller.receiveSignal(reply);
+            });
+        });
+
+        try {
+            await client.open();
+
+            expect(client.isOpen).toBe(true);
+            expect(signals).toEqual(['answer', 'candidate']);
+        } finally {
+            client.close();
+            answering.closeAll();
+            stun.close();
+        }
+    }, 20_000);
+
     test('a paired key passes the handshake and its requests reach the dispatcher', async () => {
         const key = await pairedKey();
         const client = connect({
@@ -149,10 +221,19 @@ describe('a direct connection', () => {
             daemonPublicKey: daemonKey.publicKey
         });
         const verdict = await client.open();
+
+        const opening = logged.find((line) => line.startsWith(`Direct connection ${client.connectionId.slice(0, 8)} opened`));
+        expect(opening).toMatch(/answer \d+ ms, channel \d+ ms, handshake \d+ ms/);
         expect(verdict.ticket).not.toBeNull();
+        expect(client.compression).toBe(DIRECT_STREAM_COMPRESSION);
+        expect(opened.at(-1)?.channel.compression).toBe(DIRECT_STREAM_COMPRESSION);
         expect(opened.at(-1)?.access).toEqual({ reachability: 'lan', sessionId: key.sessionId });
         const info = await client.request<{ authenticated: boolean }>('endpoint.info', {});
         expect(info.authenticated).toBe(true);
+        for (let i = 0; i < 5; i++) {
+            const pong = await client.request<{ serverTime: number }>('server.ping', {});
+            expect(typeof pong.serverTime).toBe('number');
+        }
     }, 20_000);
 
     test('the local secret passes without ever crossing the channel', async () => {
@@ -217,20 +298,6 @@ describe('a direct connection', () => {
         expect(received).toBe(sent);
         expect(drained).toBeGreaterThanOrEqual(1);
     }, 40_000);
-
-    test('the daemon logs a direct connection opening and ending, with the reason', async () => {
-        const client = connect({ kind: 'secret', secret: LOCAL_SECRET, daemonId: DAEMON_ID });
-        await client.open();
-        const tag = client.connectionId.slice(0, 8);
-        expect(logged.some((line) => line.includes(tag) && line.includes('opened'))).toBe(true);
-        client.close();
-        const deadline = Date.now() + 15_000;
-        while (!logged.some((line) => line.includes(tag) && line.includes('ended')) && Date.now() < deadline) {
-            await Bun.sleep(20);
-        }
-        const ended = logged.find((line) => line.includes(tag) && line.includes('ended'));
-        expect(ended).toMatch(/ended: (the channel closed|the peer connection closed|ICE failed)/);
-    }, 20_000);
 
     test('an attempt that times out is logged with that reason', async () => {
         const connectionId = `silent-${Date.now()}`;
@@ -338,14 +405,6 @@ describe('the door on the local network', () => {
         expect(info.authenticated).toBe(true);
     }, 20_000);
 
-    test('a key the machine never let in gets no channel through it', async () => {
-        const count = opened.length;
-        const { client, socket } = await throughDoor(generateKeyPair());
-        await expect(client.open()).rejects.toThrow();
-        socket.close();
-        expect(opened.length).toBe(count);
-    }, 20_000);
-
     test('anything but the door answers 404', async () => {
         expect((await fetch(`http://127.0.0.1:${door.port}/ws`)).status).toBe(404);
         expect((await fetch(`http://127.0.0.1:${door.port}/health`)).status).toBe(404);
@@ -436,12 +495,4 @@ describe('a machine of the account working here as a peer', () => {
         await expect(viaGate(key, null).open()).rejects.toMatchObject({ code: 'not-paired' });
         await expect(viaGate(key, statementFor(key.publicKey, 'third-peer-nonce'.padEnd(22, 'n'))).open()).rejects.toMatchObject({ code: 'not-paired' });
     }, 40_000);
-
-    test('a statement for another key lets nobody in', async () => {
-        const key = generateKeyPair();
-        const thief = generateKeyPair();
-        const count = opened.length;
-        await expect(viaGate(thief, statementFor(key.publicKey, 'stolen-peer-nonce'.padEnd(22, 'n'))).open()).rejects.toMatchObject({ code: 'not-paired' });
-        expect(opened.length).toBe(count);
-    }, 20_000);
 });

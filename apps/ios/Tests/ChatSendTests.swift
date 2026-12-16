@@ -153,6 +153,84 @@ import XCTest
         XCTAssertTrue(restored.deliveryUncertain)
     }
 
+    func testEditOnAMachineThatAnswersSavesTheMessageWhereItStands() async throws {
+        let queued = ChatInfoQueueItem(id: "queued", text: "Earlier", skills: ["review"], createdAt: 0)
+        model.info = queueInfo([queued, ChatInfoQueueItem(id: "next", text: "Next", createdAt: 1)])
+        model.draft = "New thought"
+        client.answered = [.chatEditQueued]
+        await model.queueAction(queued, edit: true)
+        XCTAssertTrue(client.requests.isEmpty)
+        XCTAssertEqual(model.editingQueued, "queued")
+        XCTAssertEqual(model.draft, "Earlier")
+        XCTAssertEqual(model.skills, ["review"])
+        XCTAssertEqual(model.queue.map(\.id), ["queued", "next"])
+
+        model.draft = "Later"
+        client.replies[.chatEditQueued] = .object([
+            "message": try JSONValue(encoding: ChatInfoQueueItem(id: "queued", text: "Later", createdAt: 0))
+        ])
+        await model.send()
+
+        let payload = try XCTUnwrap(client.requests.first { $0.0 == .chatEditQueued }?.1)
+        XCTAssertEqual(payload["messageId"], .string("queued"))
+        XCTAssertEqual(payload["text"], .string("Later"))
+        XCTAssertFalse(client.requests.contains { $0.0 == .chatSend })
+        XCTAssertNil(model.editingQueued)
+        XCTAssertEqual(model.draft, "New thought")
+        XCTAssertEqual(model.queue.map(\.text), ["Later", "Next"])
+        XCTAssertNil(model.sendProblem)
+    }
+
+    func testEditOfAMessageThatAlreadyWentKeepsItAboveTheDraft() async {
+        let queued = ChatInfoQueueItem(id: "queued", text: "Earlier", createdAt: 0)
+        model.info = queueInfo([queued])
+        model.draft = "New thought"
+        client.answered = [.chatEditQueued]
+        await model.queueAction(queued, edit: true)
+        model.draft = "Later"
+        client.replies[.chatEditQueued] = .object(["message": .null])
+        await model.send()
+        XCTAssertNil(model.editingQueued)
+        XCTAssertEqual(model.draft, "Later\n\nNew thought")
+        XCTAssertEqual(model.sendProblem, "Already sent. Your edit is back in the draft.")
+    }
+
+    func testFailedSaveKeepsTheEditOpen() async {
+        let queued = ChatInfoQueueItem(id: "queued", text: "Earlier", createdAt: 0)
+        model.info = queueInfo([queued])
+        client.answered = [.chatEditQueued]
+        await model.queueAction(queued, edit: true)
+        model.draft = "Later"
+        client.failure = .disconnected
+        await model.send()
+        XCTAssertEqual(model.editingQueued, "queued")
+        XCTAssertEqual(model.draft, "Later")
+        XCTAssertFalse(model.sendUncertain)
+        XCTAssertNotNil(model.sendProblem)
+        XCTAssertTrue(model.canSend)
+    }
+
+    func testCanceledEditBringsBackTheDraftAndItsFilesAfterReopening() async throws {
+        let queued = ChatInfoQueueItem(id: "queued", text: "Earlier", createdAt: 0)
+        model.info = queueInfo([queued])
+        model.draft = "New thought"
+        await model.addAttachment(data: Data("Kept".utf8), name: "kept.txt", mime: "text/plain")
+        client.answered = [.chatEditQueued]
+        await model.queueAction(queued, edit: true)
+        XCTAssertTrue(model.attachments.isEmpty)
+        await model.composition.flush()
+
+        let reopened = ChatModel(client: client, chatID: "chat", machineID: "machine", draftRoot: root)
+        reopened.connected = true
+        XCTAssertEqual(reopened.editingQueued, "queued")
+        reopened.cancelQueueEdit()
+        XCTAssertNil(reopened.editingQueued)
+        XCTAssertEqual(reopened.draft, "New thought")
+        let kept = try XCTUnwrap(reopened.attachments.first)
+        XCTAssertEqual(try Data(contentsOf: kept.url), Data("Kept".utf8))
+        await reopened.composition.flush()
+    }
+
     func testOnlyAMessageHeldForTheHourlyLimitOffersDeliverNow() throws {
         let note: JSONValue = .object([
             "from": .string("lead"), "title": .string("Lead"), "state": .string("waiting"), "limited": .bool(true),
@@ -201,16 +279,21 @@ import XCTest
     }
 }
 
-@MainActor private final class ComposerClientFake: MachineRequesting {
+@MainActor private final class ComposerClientFake: MachineRequesting, MachineFeatures {
     var requests: [(WireRequest, JSONValue)] = []
     var failure: MachineClientError?
     var holdSend = false
+    var answered: Set<WireRequest> = []
+    var replies: [WireRequest: JSONValue] = [:]
     private var pendingSend: CheckedContinuation<JSONValue, any Error>?
     private var waiting: CheckedContinuation<Void, Never>?
+
+    func answers(_ type: WireRequest) -> Bool { answered.contains(type) }
 
     func request(_ type: WireRequest, payload: JSONValue) async throws -> JSONValue {
         requests.append((type, payload))
         if let failure { throw failure }
+        if let reply = replies[type] { return reply }
         if type == .chatSend, holdSend {
             return try await withCheckedThrowingContinuation {
                 pendingSend = $0

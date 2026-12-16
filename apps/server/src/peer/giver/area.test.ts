@@ -130,21 +130,18 @@ function ask(type: string, payload: unknown): Promise<ServerFrame> {
 }
 
 describe('the checkout a project is linked to on another machine', () => {
-    test('is remembered per machine, replaced by a new link and listed', async () => {
+    test('is remembered per machine across a restart, replaced by a new link and listed', async () => {
         expect(await ask('remote.list', { projectId })).toMatchObject({ ok: true, result: { links: [] } });
         expect(await ask('remote.link', { projectId, ...LINK })).toMatchObject({ ok: true, result: LINK });
+        const fresh = new ProjectStore(join(root, 'home'), projectLinks(), projectOverlays(join(root, 'home')), new FakeWatch());
+        await fresh.remote.load();
+        expect(fresh.remote.linksOf(projectId)).toEqual([LINK]);
+
         await ask('remote.link', { projectId, ...LINK, remoteProjectId: 'remote-2' });
         await ask('remote.link', { projectId, ...LINK, machineId: 'machine-c', label: 'Mac mini' });
         expect(await ask('remote.list', { projectId })).toMatchObject({
             result: { links: [{ machineId: 'machine-b', remoteProjectId: 'remote-2' }, { machineId: 'machine-c' }] }
         });
-    });
-
-    test('survives a restart', async () => {
-        await ask('remote.link', { projectId, ...LINK });
-        const fresh = new ProjectStore(join(root, 'home'), projectLinks(), projectOverlays(join(root, 'home')), new FakeWatch());
-        await fresh.remote.load();
-        expect(fresh.remote.linksOf(projectId)).toEqual([LINK]);
     });
 
     test('is refused for a project that is not here', async () => {
@@ -192,13 +189,6 @@ describe('a peer statement handed over for another machine', () => {
             expect(await ask('remote.connect', { machineId: 'machine-b', statement: statementFor(), brokerUrl })).toMatchObject({
                 ok: false,
                 error: { code: 'bad-broker' }
-            });
-        }
-        // The wire shape already refuses anything that is no ws or wss address.
-        for (const brokerUrl of ['https://broker.example.com', 'not a url']) {
-            expect(await ask('remote.connect', { machineId: 'machine-b', statement: statementFor(), brokerUrl })).toMatchObject({
-                ok: false,
-                error: { code: 'bad-request' }
             });
         }
         expect(machines.get('machine-b')).toBeNull();

@@ -11,7 +11,7 @@ import {
     type RegisterMachinePayload
 } from '@ruimte/pulsar';
 import type { Env } from './env.ts';
-import { registerMachine, storeMachine } from './machines.ts';
+import { listMachines, registerMachine, storeMachine } from './machines.ts';
 import { issueStatement } from './statements.ts';
 import { errorCode, newPair, signIn as signInAs, signWith, type Pair } from './test/accounts.ts';
 import { fakeRateLimits } from './test/rate-limits.ts';
@@ -142,6 +142,46 @@ describe('a machine id on two accounts', () => {
     });
 });
 
+describe('machine storage', () => {
+    test('a manual registration after an automatic refusal cannot change its reason', async () => {
+        await signIn('owner');
+        const signed = { id: 'studio', name: 'Studio', icon: null, brokerUrl: null, publicKey: newPair().publicKey };
+        sqlite.query('INSERT INTO removed_machine (account_id, machine_id, removed_at) VALUES (?, ?, ?)').run('owner', signed.id, NOW);
+        const automatic = d1(sqlite);
+        automatic.batch = async <T>(statements: Parameters<typeof automatic.batch>[0]) => {
+            const result = await env.DB.batch<T>(statements);
+            expect('machine' in (await storeMachine(env.DB, 'owner', signed, true, NOW))).toBe(true);
+            return result;
+        };
+
+        const result = await storeMachine(automatic, 'owner', signed, false, NOW);
+        expect('response' in result && (await errorCode(result.response))).toBe('removed');
+        expect(sqlite.query('SELECT id FROM machine').all()).toEqual([{ id: signed.id }]);
+    });
+
+    test('an automatic registration cannot undo a removal already committed when the write starts', async () => {
+        await signIn('owner');
+        const signed = { id: 'studio', name: 'Studio', icon: null, brokerUrl: null, publicKey: newPair().publicKey };
+        sqlite.query('INSERT INTO removed_machine (account_id, machine_id, removed_at) VALUES (?, ?, ?)').run('owner', signed.id, NOW);
+        const result = await storeMachine(env.DB, 'owner', signed, false, NOW);
+
+        expect('response' in result && (await errorCode(result.response))).toBe('removed');
+        expect(sqlite.query('SELECT id FROM machine').all()).toEqual([]);
+        expect('machine' in (await storeMachine(env.DB, 'owner', signed, true, NOW))).toBe(true);
+        expect(sqlite.query('SELECT machine_id FROM removed_machine').all()).toEqual([]);
+    });
+
+    test('a malformed stored icon leaves the machine on the list', async () => {
+        const token = await signIn('owner');
+        const machine = newPair();
+        await registerMachine(post(token, registration(machine, 'studio', 'owner')), env);
+        sqlite.query('UPDATE machine SET icon = ?').run('{');
+        const response = await listMachines(post(token, {}), env);
+
+        expect(await response.json()).toMatchObject({ machines: [{ id: 'studio', icon: null }] });
+    });
+});
+
 describe('a machine key on another account', () => {
     test('a registration the machine signed for a second account is refused, under its own id and under another', async () => {
         const owner = await signIn('owner');
@@ -170,16 +210,6 @@ describe('a machine key on another account', () => {
         expect((await registerMachine(post(owner, registration(machine, 'studio', 'owner')), env)).status).toBe(200);
         expect((await registerMachine(post(colleague, registration(machine, 'studio', 'colleague')), env)).status).toBe(200);
         expect(sqlite.query('SELECT account_id FROM machine ORDER BY account_id').all()).toEqual([{ account_id: 'colleague' }, { account_id: 'owner' }]);
-    });
-
-    test('a device link for a second account is refused the same way', async () => {
-        await signIn('owner');
-        await signIn('colleague');
-        const machine = newPair();
-        const signed = { id: 'studio', name: 'Studio', icon: null, brokerUrl: null, publicKey: machine.publicKey };
-        expect('machine' in (await storeMachine(env.DB, 'owner', signed, true, NOW))).toBe(true);
-        const refused = await storeMachine(env.DB, 'colleague', signed, true, NOW);
-        expect('response' in refused && (await errorCode(refused.response))).toBe('machine-on-other-account');
     });
 
     test('two accounts registering one machine at once leave it on one of them', async () => {

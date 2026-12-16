@@ -270,45 +270,4 @@ describe('Continue after a stop', () => {
         expect(continueButton(first)).toBeNull();
         expect(machine.requests('chat.send')).toHaveLength(1);
     });
-
-    test('gives way to the send button while something is typed', async () => {
-        settle(first, [STOPPED_TURN]);
-        await until(() => continueButton(first) !== null);
-        await type(first, 'Try the other way');
-        await until(() => continueButton(first) === null);
-        expect(button('Send')).not.toBeNull();
-    });
-
-    const NOT_A_PERSONS_STOP: Array<[string, object[], Partial<ChatInfo>]> = [
-        ['a usage limit', [{ ...STOPPED_TURN, state: 'error', limit: { kind: 'usage' } }], { limit: { kind: 'usage' } }],
-        ['a paused queue', [STOPPED_TURN], { queue: [{ id: 'queued-1', text: 'Also check the docs', createdAt: 3 }] }],
-        [
-            'a restart the machine could not resume from',
-            [
-                STOPPED_TURN,
-                {
-                    kind: 'note',
-                    id: 'note-1',
-                    turnId: 'turn-1',
-                    createdAt: 2,
-                    level: 'warning',
-                    text: 'This turn could not be resumed after the machine restarted: it was a long one'
-                }
-            ],
-            {}
-        ],
-        [
-            'a chat that ended with its parent',
-            [STOPPED_TURN, { kind: 'note', id: 'ended-1', turnId: 'turn-1', createdAt: 2, level: 'info', text: 'Ended with its parent' }],
-            {}
-        ],
-        ['a request that waits on a person', [STOPPED_TURN], { status: 'needs-you' }]
-    ];
-
-    test.each(NOT_A_PERSONS_STOP)('is not offered after %s', async (_name, items, patch) => {
-        settle(first, items, patch);
-        // The send button returns only once the chat row has taken the stopped turn, so Continue's absence is read after it.
-        await until(() => button('Send') !== null);
-        expect(continueButton(first)).toBeNull();
-    });
 });

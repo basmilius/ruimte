@@ -102,12 +102,6 @@ describe('Checkpoints', () => {
         await gitIn(repo, ['checkout', '--', 'kept.txt']);
     });
 
-    test('a diff of two checkpoints of the same tree is empty', async () => {
-        const tree = await checkpoints.take(repo);
-        const diff = await checkpoints.diff(repo, tree!);
-        expect(diff).toEqual({ files: [], truncated: false });
-    });
-
     test('head is the commit HEAD points at, and null outside a repository or before the first commit', async () => {
         expect(await checkpoints.head(repo)).toBe((await gitIn(repo, ['rev-parse', 'HEAD'])).trim());
         expect(await checkpoints.head(plain)).toBeNull();

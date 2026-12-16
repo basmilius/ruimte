@@ -26,6 +26,7 @@ import { EDITOR_ASSIST_REQUEST_SCHEMAS, EDITOR_ASSIST_EVENT_SCHEMAS } from './ed
 import { EXTENSION_EVENT_SCHEMAS, EXTENSION_REQUEST_SCHEMAS } from './extension.ts';
 import { FS_REQUEST_SCHEMAS, FS_EVENT_SCHEMAS } from './fs.ts';
 import { GIT_REQUEST_SCHEMAS, GIT_EVENT_SCHEMAS } from './git.ts';
+import { HOST_REQUEST_SCHEMAS } from './host.ts';
 import { LANGUAGE_REQUEST_SCHEMAS, LANGUAGE_EVENT_SCHEMAS } from './language.ts';
 import { LAUNCHES_REQUEST_SCHEMAS, LAUNCHES_EVENT_SCHEMAS } from './launches.ts';
 import { MACHINE_SOURCE_REQUEST_SCHEMAS, MACHINE_SOURCE_EVENT_SCHEMAS } from './machine-sources.ts';
@@ -33,6 +34,7 @@ import { MACHINE_UPDATE_REQUEST_SCHEMAS, MACHINE_UPDATE_EVENT_SCHEMAS } from './
 import { NANOGPT_REQUEST_SCHEMAS } from './nanogpt.ts';
 import { PEER_REQUEST_SCHEMAS, PEER_EVENT_SCHEMAS } from './peer.ts';
 import { PLAN_HOST_REQUEST_SCHEMAS, PLAN_HOST_EVENT_SCHEMAS } from './plan-host.ts';
+import { PORT_REQUEST_SCHEMAS, PORT_EVENT_SCHEMAS } from './port.ts';
 import { PROCESSES_REQUEST_SCHEMAS, PROCESSES_EVENT_SCHEMAS } from './processes.ts';
 import { PROJECT_SIDEBAR_REQUEST_SCHEMAS, PROJECT_SIDEBAR_EVENT_SCHEMAS } from './project-sidebar.ts';
 import { PROJECT_REQUEST_SCHEMAS, PROJECT_EVENT_SCHEMAS } from './project.ts';
@@ -105,6 +107,8 @@ export * from './drawing-host.ts';
 export * from '@adecore/agent-contracts/envelope';
 export * from './fs.ts';
 export * from './git.ts';
+export * from './host.ts';
+export { applyUnifiedDiff, hydrateGitDiff, textCheck } from './unified-diff.ts';
 export * from '@adecore/agent-contracts/ids';
 export * from './language.ts';
 export * from './editor-assist.ts';
@@ -132,8 +136,20 @@ export * from './model-sniff.ts';
 export * from './nanogpt.ts';
 export * from './node-defaults.ts';
 export * from './node-title.ts';
-export { containerIds, emptyCanvasGroupIds, groupsGrownAround, groupUnder, heldIds, hiddenIds, joinGroup, joinGroupUnder } from './canvas-groups.ts';
+export {
+    canvasGroupItems,
+    containerIds,
+    emptyCanvasGroupIds,
+    groupsGrownAround,
+    groupUnder,
+    heldIds,
+    hiddenIds,
+    joinGroup,
+    joinGroupUnder,
+    withHeldIds
+} from './canvas-groups.ts';
 export * from './plan-host.ts';
+export * from './port.ts';
 export * from './processes.ts';
 export * from './provenance.ts';
 export * from './reach.ts';
@@ -233,8 +249,10 @@ export const REQUEST_SCHEMAS = {
     ...BYTES_REQUEST_SCHEMAS,
     ...ARCHIVE_REQUEST_SCHEMAS,
     ...GIT_REQUEST_SCHEMAS,
+    ...HOST_REQUEST_SCHEMAS,
     ...AUTH_REQUEST_SCHEMAS,
     ...TUNNEL_REQUEST_SCHEMAS,
+    ...PORT_REQUEST_SCHEMAS,
     ...PROCESSES_REQUEST_SCHEMAS,
     ...COMPUTER_REQUEST_SCHEMAS,
     ...SECRETS_REQUEST_SCHEMAS,
@@ -290,6 +308,7 @@ export const EVENT_SCHEMAS = {
     ...GIT_EVENT_SCHEMAS,
     ...AUTH_EVENT_SCHEMAS,
     ...TUNNEL_EVENT_SCHEMAS,
+    ...PORT_EVENT_SCHEMAS,
     ...PROCESSES_EVENT_SCHEMAS,
     ...COMPUTER_EVENT_SCHEMAS,
     ...SECRETS_EVENT_SCHEMAS,

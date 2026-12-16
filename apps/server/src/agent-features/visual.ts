@@ -9,8 +9,8 @@ interface DesignHost {
     sides(projectId: string): Promise<{ views: readonly ProjectView[]; shared: readonly string[]; agents: readonly { id: string; folder: string }[] }>;
 }
 
-declare module '../canvas/host.ts' {
-    interface CanvasHost {
+declare module '../agent-calls/host.ts' {
+    interface AgentHost {
         /* The pages the caller's own chat shows above its replies; absent on a host that keeps none. */
         visuals?: VisualHost;
         /* The designs of a project; absent on a host that reads none. */

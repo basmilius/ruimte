@@ -55,7 +55,9 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
                 incomplete.push({ label: endpoint.label, state: snapshot?.state ?? 'loading' });
             }
             for (const { summary } of projects) {
-                const views = snapshot?.projects.find((project) => project.summary.projectId === summary.projectId)?.views ?? null;
+                const listed = snapshot?.projects.find((project) => project.summary.projectId === summary.projectId);
+                const views = listed?.views ?? null;
+                const drawn = listed?.drawn ?? [];
                 const key = sidebarProjectKey(endpoint.id, summary.projectId);
                 const isActive = currentEndpointId === endpoint.id && current?.projectId === summary.projectId;
                 const state = isActive
@@ -98,7 +100,11 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
                     collapsed: collapsed.includes(key),
                     state,
                     waitingCount:
-                        state !== 'ready' ? 0 : isActive ? activeWaiting : sidebarWaitingCount(views ?? [], snapshot?.statuses ?? {}, endpoint.id, snoozes),
+                        state !== 'ready'
+                            ? 0
+                            : isActive
+                              ? activeWaiting
+                              : sidebarWaitingCount([...(views ?? []), ...drawn], snapshot?.statuses ?? {}, endpoint.id, snoozes),
                     expandedIds: isActive ? expandedIds : new Set(expandedViews[key] ?? []),
                     project: isActive
                         ? {
@@ -118,7 +124,8 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
                                   kind: design === true ? 'design' : view.kind,
                                   nodes: view.nodes.map(node),
                                   self: view.self ? node(view.self) : null
-                              }))
+                              })),
+                              drawn: drawn.map((view) => ({ ...view, nodes: [], self: view.self ? node(view.self) : null, hidden: true }))
                           }
                 });
             }

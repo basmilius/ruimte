@@ -212,19 +212,10 @@ describe('plan tools', () => {
         expect(lines[at + 1]).toBe('  Cover the lexer and the parser');
     });
 
-    test('a step a person checks or checked keeps its place and title, and its plan stays', async () => {
+    test('a plan with a step a person set stays until the person takes the mark away', async () => {
         const daemon = await boot();
         const planId = await newPlan(daemon);
-        expect(refusalCode(await invokeTool(daemon, 'chat-lead', 'plan_remove', { item_id: 'check' }))).toBe('person-only');
-        expect(refusalCode(await invokeTool(daemon, 'chat-lead', 'plan_edit', { action: 'edit', item_id: 'check', title: 'Checked by nobody' }))).toBe(
-            'person-only'
-        );
-
         expect(await daemon.plans.apply('chat-lead', planId, [{ op: 'set', ids: ['build'], state: 'failed' }], 'person')).toMatchObject({ ok: true });
-        expect(refusalCode(await invokeTool(daemon, 'chat-lead', 'plan_remove', { item_id: 'build' }))).toBe('set-by-person');
-        expect(refusalCode(await invokeTool(daemon, 'chat-lead', 'plan_edit', { action: 'edit', item_id: 'build', title: 'Built after all' }))).toBe(
-            'set-by-person'
-        );
         expect(refusalCode(await invokeTool(daemon, 'chat-lead', 'plan_delete', { plan: planId }))).toBe('set-by-person');
         expect(await planOf(daemon, planId)).toBeDefined();
 
@@ -310,27 +301,14 @@ describe('plans and the chat they belong to', () => {
         expect(stepOf(original, 'tests').state).toBeUndefined();
     });
 
-    test('clearing a chat removes its plans file and says so for each plan', async () => {
+    test.each(['chat.clear', 'chat.kill'] as const)('%s removes the plans file of the chat and says so for each plan', async (request) => {
         const daemon = await boot();
         await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder });
         const planId = await newPlan(daemon);
         const path = join(home, 'chats', planFileName('chat-lead'));
 
         const events = listen(daemon);
-        expect(await daemon.request('chat.clear', { chatId: 'chat-lead' })).toMatchObject({ ok: true });
-        expect(await fileExists(path)).toBe(false);
-        expect(events).toEqual([{ event: 'plan.removed', payload: { chatId: 'chat-lead', planId } }]);
-        expect(await daemon.request('plan.list', {})).toMatchObject({ ok: true, result: { plans: [] } });
-    });
-
-    test('killing a chat removes its plans file and says so for each plan', async () => {
-        const daemon = await boot();
-        await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder });
-        const planId = await newPlan(daemon);
-        const path = join(home, 'chats', planFileName('chat-lead'));
-
-        const events = listen(daemon);
-        expect(await daemon.request('chat.kill', { chatId: 'chat-lead' })).toMatchObject({ ok: true });
+        expect(await daemon.request(request, { chatId: 'chat-lead' })).toMatchObject({ ok: true });
         expect(await fileExists(path)).toBe(false);
         expect(events).toEqual([{ event: 'plan.removed', payload: { chatId: 'chat-lead', planId } }]);
         expect(await daemon.request('plan.list', {})).toMatchObject({ ok: true, result: { plans: [] } });

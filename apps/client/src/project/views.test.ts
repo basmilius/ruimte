@@ -78,20 +78,12 @@ describe('the same session in the other kind of view', () => {
         expect(opened?.kind === 'terminal' ? opened.node.runtimeMode : 'not a terminal').toBeUndefined();
     });
 
-    test('a terminal opens as a chat that cannot be handed to another CLI', async () => {
-        useDocument.getState().load(withChat, { activeViewId: 'shell', views: {} });
-        const id = await openSessionInKind('shell', 'chat', { provider: 'codex', resume: 'sess-2' });
-
-        const opened = useDocument.getState().views.find((view) => view.id === id);
-        expect(opened).toMatchObject({ kind: 'chat', node: { provider: 'codex', resume: 'sess-2', providerFixed: true } });
-    });
-
-    test('the account the session ran under goes along, since another account does not hold it', async () => {
+    test('a terminal opens as a chat that cannot be handed to another CLI, under the account the session ran under', async () => {
         useDocument.getState().load(withChat, { activeViewId: 'shell', views: {} });
         const id = await openSessionInKind('shell', 'chat', { provider: 'codex', resume: 'sess-2', account: 'codex_work' });
 
         const opened = useDocument.getState().views.find((view) => view.id === id);
-        expect(opened).toMatchObject({ kind: 'chat', node: { provider: 'codex', resume: 'sess-2', account: 'codex_work' } });
+        expect(opened).toMatchObject({ kind: 'chat', node: { provider: 'codex', resume: 'sess-2', providerFixed: true, account: 'codex_work' } });
     });
 
     test('a view that is gone opens nothing', async () => {

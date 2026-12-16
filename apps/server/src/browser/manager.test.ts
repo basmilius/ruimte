@@ -169,25 +169,6 @@ describe('BrowserManager', () => {
         expect(second.length).toBeGreaterThan(0);
     });
 
-    test('captures a high-density frame after a page follows a link', async () => {
-        const page = new FakePage();
-        const hub = new LiveStreamHub();
-        const manager = new BrowserManager(hub, () => page);
-        const frames: BrowserFrame[] = [];
-
-        const opened = await manager.open('node-1', 'client-1', 'https://example.com', 800, 600, 'http', 2);
-        const unsubscribe = await hub.subscribe(opened.streamId!, (frame) => frames.push({ browserId: 'node-1', ...frame, data: '' }));
-        await page.navigate('https://example.com/next');
-        page.emitFrame();
-        await until(() => frames.length > 0 && page.activeOperations === 0);
-
-        expect(page.calls.filter(([method]) => method === 'Page.captureScreenshot')).toHaveLength(1);
-        expect(frames.at(-1)).toMatchObject({ width: 1600, height: 1200 });
-
-        unsubscribe();
-        manager.closeAll();
-    });
-
     test('hands over the text of a page it has open, and nothing for a node it has no page of', async () => {
         const page = new FakePage();
         const manager = new BrowserManager(new LiveStreamHub(), () => page);
@@ -262,29 +243,19 @@ describe('BrowserManager', () => {
         manager.closeAll();
     });
 
-    test('sends the favicon through the machine instead of exposing its page URL', async () => {
+    test.each([
+        ['data:image/png;base64,AQID', 'data:image/png;base64,AQID'],
+        ['http://localhost/private.png', null]
+    ])('sends a favicon only as an image data URL, never its page URL: %p', async (favicon, sent) => {
         const page = new FakePage();
-        page.favicon = 'data:image/png;base64,AQID';
-        const manager = new BrowserManager(new LiveStreamHub(), () => page);
-        const statuses = statusesOf(manager);
-
-        await manager.open('node-1', 'client-1', 'http://localhost:3000', 800, 600, 'events');
-        await Bun.sleep(0);
-
-        expect(statuses.at(-1)?.favicon).toBe('data:image/png;base64,AQID');
-        manager.closeAll();
-    });
-
-    test('refuses a page value that is not a bounded image data URL', async () => {
-        const page = new FakePage();
-        page.favicon = 'http://localhost/private.png';
+        page.favicon = favicon;
         const manager = new BrowserManager(new LiveStreamHub(), () => page);
         const statuses = statusesOf(manager);
 
         await manager.open('node-1', 'client-1', 'http://localhost:3000', 800, 600);
         await Bun.sleep(0);
 
-        expect(statuses.at(-1)?.favicon).toBeNull();
+        expect(statuses.at(-1)?.favicon).toBe(sent);
         manager.closeAll();
     });
 

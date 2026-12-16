@@ -26,6 +26,7 @@ import { useProject } from '@/state/project';
 import type { Transport } from '@/transport-api/transport';
 import { fireAndForget, orNull } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
+import { readFileContent } from '@/transport/file-content';
 import { pool, transportFor } from '@/transport/index';
 import { useWorkspace } from '@/workspace/connections';
 import { ensureMachine } from '@/workspace/reach';
@@ -228,7 +229,7 @@ function AddToMachineForm({ request, onDone }: { request: AddToMachineRequest; o
                 source.listed.root,
                 clone,
                 {
-                    read: (path) => here.request('fs.read', { path }),
+                    read: (path) => readFileContent(here, path),
                     write: async (path, text, mode) => {
                         await there.request('fs.create', { path, kind: 'file', text, overwrite: true, mode });
                     },

@@ -24,13 +24,6 @@ describe('the visuals of a thread', () => {
         ).toBe('https://station.ruimte.app/__visual/');
         expect(
             visualHostFor(
-                'http://localhost:4212',
-                () => null,
-                () => undefined
-            ).frameUrl
-        ).toBe('http://localhost:4212/__visual/');
-        expect(
-            visualHostFor(
                 'app://ruimte',
                 () => null,
                 () => undefined

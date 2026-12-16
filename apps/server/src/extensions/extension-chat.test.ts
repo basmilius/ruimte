@@ -6,7 +6,7 @@ import { gzipSync } from 'node:zlib';
 import { ManualClock } from '@adecore/agents/testing';
 import { EXTENSION_API_VERSION, type ProjectContent } from '@ruimte/contracts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
-import type { CanvasHost } from '../canvas/host.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import { markDrawnChat } from '../projects/drawn-chat.ts';
 import { projectOverlays } from '../projects/overlays.ts';
 import { projectLinks } from '../projects/project-file-test-helpers.ts';
@@ -55,6 +55,9 @@ beforeEach(async () => {
     store.release(opened.summary.projectId);
     projectId = opened.summary.projectId;
     daemon = await bootTestDaemon({ home: join(root, 'home'), store, clock: new ManualClock() });
+
+    // These tests inspect queued starts. A first turn could otherwise write activity after teardown.
+    daemon.worker.stop();
 });
 
 afterEach(async () => {
@@ -63,7 +66,7 @@ afterEach(async () => {
     await rm(root, { recursive: true, force: true });
 });
 
-async function extensionOn(host: CanvasHost): Promise<ExtensionHost> {
+async function extensionOn(host: AgentHost): Promise<ExtensionHost> {
     const extensions = new ExtensionStore(join(root, 'home'));
     const starter = extensionChatStarter({
         host,
@@ -86,13 +89,13 @@ async function nodesOnCanvas(): Promise<string[]> {
 }
 
 describe('an extension starts a chat', () => {
-    test('on the canvas, as an AI Chat under the CLI of the machine, supervised at most', async () => {
+    test('on the canvas, as an AI Chat under the CLI of the machine, in the mode it names and with no ceiling a person has to fight', async () => {
         const extensions = await extensionOn(daemon.host);
-        const { nodeId } = await extensions.startAgent(ID, { projectId, viewId: 'main', prompt: 'Hello', title: 'Helper' });
+        const { nodeId } = await extensions.startAgent(ID, { projectId, viewId: 'main', prompt: 'Hello', title: 'Helper', mode: 'full-access' });
 
         expect(await nodesOnCanvas()).toEqual([nodeId]);
-        expect(daemon.enqueued.find((work) => work.kind === 'start-agent')).toMatchObject({
-            payload: { node: 'chat', provider: 'claude', ceiling: 'supervised' }
+        expect(daemon.outbox.owed('start-agent', nodeId)).toMatchObject({
+            payload: { node: 'chat', provider: 'claude', runtimeMode: 'full-access', ceiling: 'full-access' }
         });
     });
 
@@ -112,6 +115,7 @@ describe('an extension starts a chat', () => {
 
         expect(await nodesOnCanvas()).toEqual([]);
         expect(plansViews.find((view) => view.id === nodeId)).toMatchObject({ kind: 'chat' });
+        expect(daemon.outbox.owed('start-agent', nodeId)?.projectId).toBe(plans.summary.projectId);
         await expect(extensions.startAgent(ID, { projectId, folder: join(root, 'nowhere') })).rejects.toMatchObject({ code: 'not-found' });
     });
 
@@ -124,6 +128,7 @@ describe('an extension starts a chat', () => {
         expect(view).toMatchObject({ kind: 'chat', drawnBy: ID });
         expect(view).not.toHaveProperty('hidden');
         expect(store.index.isHiddenChat(nodeId)).toBe(false);
+        expect(daemon.outbox.owed('start-agent', nodeId)?.projectId).toBe(projectId);
     });
 
     test('makes nothing once it is turned off while the start waits in the action', async () => {
@@ -164,7 +169,7 @@ describe('an extension starts a chat', () => {
         expect(daemon.enqueued.filter((work) => work.kind === 'start-agent')).toEqual([]);
     });
 
-    test.each(['the project write', 'the lineage write', 'the prompt hold'] as const)(
+    test.each(['the project write', 'the prompt hold'] as const)(
         'takes its node away again once it is turned off during %s, with no lineage, no held prompt and no start',
         async (step) => {
             let reached = (): void => undefined;
@@ -179,12 +184,12 @@ describe('an extension starts a chat', () => {
                 await held;
                 await work;
             };
-            const { projects, lineage, starts } = daemon.host;
-            const gated: CanvasHost = {
+            const { projects, starts } = daemon.host;
+            const gated: AgentHost = {
                 ...daemon.host,
-                projects: withMethod(projects, 'mutate', (id: string, apply: Parameters<CanvasHost['projects']['mutate']>[1]) =>
+                projects: withMethod(projects, 'mutate', (id: string, apply: Parameters<AgentHost['projects']['mutate']>[1]) =>
                     projects.mutate(id, async (content) => {
-                        const mutation = await apply(content);
+                        const mutation = await apply(content, { shared: [] });
                         const { landed, result } = mutation;
                         const node = (result as { output?: { nodeId?: string } } | undefined)?.output?.nodeId;
 
@@ -193,10 +198,7 @@ describe('an extension starts a chat', () => {
                             : { ...mutation, landed: () => during(node, Promise.resolve()).then(landed) };
                     })
                 ),
-                lineage: withMethod(lineage, 'put', (record: Parameters<CanvasHost['lineage']['put']>[0]) =>
-                    step === 'the lineage write' ? during(record.nodeId, lineage.put(record)) : lineage.put(record)
-                ),
-                starts: withMethod(starts, 'holdPrompt', (...args: Parameters<CanvasHost['starts']['holdPrompt']>) =>
+                starts: withMethod(starts, 'holdPrompt', (...args: Parameters<AgentHost['starts']['holdPrompt']>) =>
                     step === 'the prompt hold' ? during(args[1], starts.holdPrompt(...args)) : starts.holdPrompt(...args)
                 )
             };
@@ -225,23 +227,6 @@ describe('an extension starts a chat', () => {
             }
         ],
         [
-            'a person replaced it with a note first',
-            'note',
-            async (nodeId: string): Promise<void> => {
-                await daemon.host.projects.mutate(projectId, (content) => ({
-                    content: {
-                        ...content,
-                        views: content.views.map((view) =>
-                            view.kind === 'canvas'
-                                ? { ...view, nodes: [{ id: nodeId, kind: 'note', title: 'Mine', x: 0, y: 0, w: 320, h: 240 }], edges: [] }
-                                : view
-                        )
-                    },
-                    result: undefined
-                }));
-            }
-        ],
-        [
             'a person gave it a color first',
             'chat',
             async (nodeId: string): Promise<void> => {
@@ -265,17 +250,17 @@ describe('an extension starts a chat', () => {
         const held = new Promise<void>((resolve) => (release = resolve));
         let nodeId = '';
         const { projects, lineage } = daemon.host;
-        const gated: CanvasHost = {
+        const gated: AgentHost = {
             ...daemon.host,
             // Once the node is written, the next change of the project is the one that takes it away again.
-            projects: withMethod(projects, 'mutate', async (id: string, apply: Parameters<CanvasHost['projects']['mutate']>[1]) => {
+            projects: withMethod(projects, 'mutate', async (id: string, apply: Parameters<AgentHost['projects']['mutate']>[1]) => {
                 if (nodeId !== '') {
                     await beforeRollback(nodeId);
                 }
 
                 return projects.mutate(id, apply);
             }),
-            lineage: withMethod(lineage, 'put', async (record: Parameters<CanvasHost['lineage']['put']>[0]) => {
+            lineage: withMethod(lineage, 'put', async (record: Parameters<AgentHost['lineage']['put']>[0]) => {
                 nodeId = record.nodeId;
                 reached();
                 await held;

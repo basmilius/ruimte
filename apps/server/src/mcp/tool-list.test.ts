@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 import type { ProjectContent } from '@ruimte/contracts';
-import type { CanvasHost } from '../canvas/host.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import { catalog } from './catalog-test-helpers.ts';
 import type { InputSchema, Tool } from './catalog.ts';
 import { visibleTools } from './mcp-route.ts';
@@ -49,16 +49,17 @@ function content(): ProjectContent {
     } as ProjectContent;
 }
 
-/* A chat sees everything there is: computer use is on and the project has a connection. A terminal has neither. */
-function host(everything: boolean): CanvasHost {
+/* A chat sees everything there is: computer use is on, the project has a connection and a repository on a code host. A terminal has none of it. */
+function host(everything: boolean): AgentHost {
     return {
         projects: {
-            locate: () => ({ projectId: 'p1', folder: '/nowhere/repo', canvasId: 'main' }),
+            locate: () => ({ projectId: 'p1', folder: '/nowhere/repo', standing: 'node', canvasId: 'main' }),
             read: async () => content()
         },
         computer: { enabled: everything },
-        databases: { list: async () => (everything ? [{ id: 'db0' }] : []) }
-    } as unknown as CanvasHost;
+        databases: { list: async () => (everything ? [{ id: 'db0' }] : []) },
+        hosts: { registry: { present: async () => everything } }
+    } as unknown as AgentHost;
 }
 
 async function current(): Promise<ToolList> {

@@ -11,6 +11,11 @@ struct NowCard: View {
     let subtitle: String
     let connected: Bool
     let task: AgentTask?
+    /// A question shows Open beside its choices and a field for an answer of its own under them, in place of Other…,
+    /// as the Needs you sheet answers it.
+    var answerField = false
+    /// The card a person came for, outlined, as a notification lands on it.
+    var highlighted = false
     let open: () -> Void
     @FocusState private var replyFocused: Bool
 
@@ -24,22 +29,19 @@ struct NowCard: View {
     private var sending: Bool { now.answers.sending.contains(key) }
     private var enabled: Bool { connected && !sending }
 
-    /// Its place and, where the request says when it came, how long it waits, as in "score-engine · 2 min".
-    static func subtitle(_ entry: ProjectViewEntry, namesMachine: Bool, at date: Date) -> String {
-        let place = entry.place(namesMachine: namesMachine)
-        if entry.status != .needsYou && entry.waitingChild != nil {
-            let child = String(localized: "Sub-agent waiting", comment: "A child agent waits on a person or on a limit")
-            return "\(place) · \(child)"
-        }
-        guard let since = entry.waitingSince else { return place }
-        let waited = Format.duration(milliseconds: date.timeIntervalSince1970 * 1000 - since)
-        return "\(place) · \(waited)"
+    /// Its project, and a waiting child agent where that is what waits.
+    static func subtitle(_ entry: ProjectViewEntry) -> String {
+        guard entry.status != .needsYou && entry.waitingChild != nil else { return entry.place }
+        let child = String(localized: "Sub-agent waiting", comment: "A child agent waits on a person or on a limit")
+        return "\(entry.place) · \(child)"
     }
 
     var body: some View {
         MobileRequestCard(
-            symbol: request?.approval == nil && request != nil ? "message-circle-question-mark" : entry.iconName,
-            title: entry.title, subtitle: subtitle,
+            symbol: entry.iconName, kind: entry.kind, provider: entry.agent?.provider,
+            title: entry.title, subtitle: subtitle, account: now.account(of: entry),
+            time: entry.waitingSince.map { MobileTime.since(Date(timeIntervalSince1970: $0 / 1000)) },
+            highlighted: highlighted,
             openHint: entry.kind == "chat"
                 ? String(localized: "Opens the chat") : String(localized: "Opens the terminal"),
             open: open
@@ -74,7 +76,10 @@ struct NowCard: View {
 
     /// The approval itself, with Deny, Reply where the CLI passes a reason on, and Allow.
     @ViewBuilder private func approvalBody(_ request: NowRequest, _ approval: NowRequest.Approval) -> some View {
-        MobileRequestHeadline(text: request.wants)
+        // A command or a change says itself; the words go only above what has neither.
+        if approval.diff == nil && approval.command == nil {
+            MobileRequestHeadline(text: request.wants)
+        }
         if let diff = approval.diff {
             MobileRequestCode(text: diff, diff: true, truncated: approval.truncated)
         } else if let command = approval.command {
@@ -90,7 +95,8 @@ struct NowCard: View {
                 sending: sending,
                 deny: { send { await now.approve(entry, request, decision: .deny) } },
                 reply: reply,
-                allow: { send { await now.approve(entry, request, decision: .allow) } }
+                allow: { send { await now.approve(entry, request, decision: .allow) } },
+                open: open
             )
             .disabled(!enabled)
         }
@@ -100,11 +106,25 @@ struct NowCard: View {
     /// of its own. A request with more questions is answered in the chat.
     @ViewBuilder private func questionBody(_ request: NowRequest) -> some View {
         if let question = request.inlineQuestion {
-            if !question.header.isEmpty && question.header != question.text {
-                Text(question.header).font(.caption).foregroundStyle(MobileStyle.muted)
-            }
             MobileRequestHeadline(text: question.text)
-            if draft.wrappedValue.replying || question.choices.isEmpty {
+            if answerField && !question.multiSelect {
+                HStack(alignment: .top, spacing: MobileSpacing.small) {
+                    MobileFlow {
+                        ForEach(question.choices, id: \.label) { choice in
+                            MobileChoiceButton(label: choice.label, hint: choice.description) {
+                                guard let answers = draft.wrappedValue.answer(question, choice: choice.label) else {
+                                    return
+                                }
+                                send { await now.answer(entry, request, with: answers) }
+                            }
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Button("Open", action: open).buttonStyle(.mobileCapsule)
+                }
+                .disabled(!enabled)
+                answerRow(question, request)
+            } else if draft.wrappedValue.replying || question.choices.isEmpty {
                 replyField(String(localized: "Your answer")) {
                     guard let answers = draft.wrappedValue.answer(question) else { return }
                     send { await now.answer(entry, request, with: answers) }
@@ -124,7 +144,7 @@ struct NowCard: View {
                             }
                         }
                     }
-                    Button("Reply…", action: startReply).buttonStyle(.mobileCapsule)
+                    Button("Other…", action: startReply).buttonStyle(.mobileCapsule)
                 }
                 .disabled(!enabled)
                 if question.multiSelect {
@@ -164,6 +184,38 @@ struct NowCard: View {
                 .disabled(!enabled || draft.wrappedValue.reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
+    }
+
+    /// An answer of one's own, sent from the keyboard or the arrow that shows once something is typed.
+    private func answerRow(_ question: NowRequest.Question, _ request: NowRequest) -> some View {
+        let typed = draft.wrappedValue.reply.trimmingCharacters(in: .whitespacesAndNewlines)
+        let submit = {
+            guard !typed.isEmpty else { return }
+            replyFocused = false
+            send { await now.answer(entry, request, with: [question.id: typed]) }
+        }
+        return HStack(spacing: MobileSpacing.small) {
+            TextField(String(localized: "Your answer"), text: draft.reply)
+                .focused($replyFocused)
+                .submitLabel(.send)
+                .onSubmit(submit)
+                .font(.subheadline)
+            if !typed.isEmpty {
+                Button(action: submit) {
+                    Image(lucide: "arrow-up", size: 16)
+                        .foregroundStyle(MobileStyle.onAccent)
+                        .frame(width: 28, height: 28)
+                        .background(MobileStyle.accent, in: .circle)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Send")
+            }
+        }
+        .padding(.leading, MobileSpacing.medium)
+        .padding(.trailing, 6)
+        .frame(minHeight: 40)
+        .background(MobileStyle.subtleFill, in: RoundedRectangle(cornerRadius: MobileMetrics.tileRadius))
+        .disabled(!enabled)
     }
 
     private func startReply() { draft.wrappedValue.replying = true }

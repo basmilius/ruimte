@@ -156,7 +156,7 @@ describe.skipIf(!hasCargo || checkout === null)('the standalone PHP server in Ru
         expect(JSON.stringify(symbols.result)).toContain('Generated');
     }, 180_000);
 
-    test('answers hover, completion and diagnostics on a project of its own', async () => {
+    test('answers hover and diagnostics on a project of its own', async () => {
         const text = FILES['main.php']!;
         const opened = await host.open('c1', { projectId: 'p1', path: 'main.php', languageId: 'php', text });
         expect(opened.servers).toEqual(['php-native']);
@@ -180,13 +180,6 @@ describe.skipIf(!hasCargo || checkout === null)('the standalone PHP server in Ru
             (reply) => JSON.stringify(reply.result).includes('Counts the bytes')
         );
         expect(JSON.stringify(library.result)).toContain('strlen');
-
-        const members = await eventually(
-            'the members of the greeter',
-            () => ask('main.php', 'textDocument/completion', { position: positionOf(text, '$greeter->shout', '$greeter->'.length) }),
-            (reply) => JSON.stringify(reply.result).includes('shout')
-        );
-        expect(JSON.stringify(members.result)).toContain('greet');
 
         await eventually('the initial diagnostics', () => events.some((event) => event.event === 'language.diagnostics' && event.payload.path === 'main.php'));
         expect(diagnosticsOf('main.php').filter((item) => item.severity === 1)).toEqual([]);

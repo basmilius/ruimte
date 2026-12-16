@@ -58,6 +58,7 @@ type LaunchErrorCode =
     | 'cwd-outside-project'
     | 'bad-cwd'
     | 'launch-held'
+    | 'launch-closed'
     | 'launch-stuck'
     | 'launch-not-a-task'
     | 'no-after-settle';

@@ -39,17 +39,11 @@ describe('parseRelease', () => {
 describe('assetUrl', () => {
     const release = parseRelease(answer)!;
 
-    test('picks the disk image for macOS, not its blockmap or the zip', () => {
+    test('picks the installer of each system, not its blockmap or the zip, and tells the Linux architectures apart', () => {
         expect(assetUrl(release, 'mac')).toEndWith('/Ruimte-0.6.0-arm64.dmg');
-    });
-
-    test('tells the Linux architectures apart', () => {
         expect(assetUrl(release, 'appimage-x64')).toEndWith('/Ruimte-0.6.0-x86_64.AppImage');
         expect(assetUrl(release, 'deb-x64')).toEndWith('/Ruimte-0.6.0-amd64.deb');
         expect(assetUrl(release, 'deb-arm64')).toEndWith('/Ruimte-0.6.0-arm64.deb');
-    });
-
-    test('picks the Windows installer, not its blockmap or the zip', () => {
         expect(assetUrl(release, 'windows')).toEndWith('/Ruimte-0.6.0-x64-setup.exe');
     });
 

@@ -66,11 +66,14 @@ describe('reloading on a stale chunk', () => {
         expect(counted.reloads).toBe(0);
     });
 
-    test('stops listening once disposed', () => {
-        const { counted, stop, fail } = page();
+    test('stops listening to chunks and failed opens once disposed', () => {
+        const opens = failedOpens();
+        const { counted, stop, fail } = page({ failedOpen: opens.subscribe });
+        expect(opens.listening()).toBe(1);
         stop();
         fail();
         expect(counted.reloads).toBe(0);
+        expect(opens.listening()).toBe(0);
     });
 });
 
@@ -95,13 +98,5 @@ describe('a failed open beside a prefetch', () => {
         fail();
         opens.fail();
         expect(counted.reloads).toBe(1);
-    });
-
-    test('disposing stops listening to failed opens', () => {
-        const opens = failedOpens();
-        const { stop } = page({ failedOpen: opens.subscribe });
-        expect(opens.listening()).toBe(1);
-        stop();
-        expect(opens.listening()).toBe(0);
     });
 });

@@ -8,5 +8,5 @@ export function connectionHostOf(
     areas: readonly Area[] = [],
     rest: Partial<Omit<ConnectionHost, 'dispatcher' | 'areas'>> = {}
 ): ConnectionHost {
-    return { dispatcher, areas, screenOf: () => false, requestKeyFrame: () => undefined, ...rest };
+    return { dispatcher, areas, screenOf: () => false, requestKeyFrame: () => undefined, resendPicture: () => undefined, ...rest };
 }

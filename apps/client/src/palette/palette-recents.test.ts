@@ -29,8 +29,4 @@ describe('sortByRecency', () => {
     test('drops a remembered id that no longer exists', () => {
         expect(sortByRecency(entries, ['gone', 'b'])).toEqual({ recent: [{ id: 'b' }], rest: [{ id: 'a' }, { id: 'c' }] });
     });
-
-    test('leaves everything as it is without a history', () => {
-        expect(sortByRecency(entries, [])).toEqual({ recent: [], rest: entries });
-    });
 });

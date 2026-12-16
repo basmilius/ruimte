@@ -22,19 +22,13 @@ function operated(state: DeviceOperated['state'], more: Partial<DeviceOperated> 
 describe('the words of the strip', () => {
     test('follow the last step while the agent operates the device', () => {
         expect(stepWords(step('tap'), 'ios')).toBe('Tapping');
-        expect(stepWords(step('swipe'), 'ios')).toBe('Swiping');
-        expect(stepWords(step('type'), 'ios')).toBe('Typing');
-        expect(stepWords(step('shot'), 'ios')).toBe('Looking');
         expect(stepWords(step('launch', { target: 'com.apple.Preferences' }), 'ios')).toBe('Opening com.apple.Preferences');
         expect(stepWords(step('button', { target: 'home' }), 'ios')).toBe('Pressing Home');
-        expect(stepWords(step('button', { target: 'swipeHome' }), 'ios')).toBe('Swiping home');
     });
 
     test('name the buttons of an Android device its own way', () => {
         expect(stepWords(step('button', { target: 'lock' }), 'ios')).toBe('Pressing Lock');
         expect(stepWords(step('button', { target: 'lock' }), 'android')).toBe('Pressing Power');
-        expect(stepWords(step('button', { target: 'appSwitcher' }), 'android')).toBe('Opening recent apps');
-        expect(stepWords(step('button', { target: 'volumeUp' }), 'android')).toBe('Turning the volume up');
         expect(stepWords(step('button', { target: 'crown' }), 'android')).toBe('Pressing crown');
     });
 

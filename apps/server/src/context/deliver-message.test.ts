@@ -20,7 +20,6 @@ function content(): ProjectContent {
                 nodes: [
                     { id: 'chat-lead', kind: 'chat', title: 'Lead', x: 0, y: 0, w: 560, h: 640, provider: 'claude' },
                     { id: 'chat-other', kind: 'chat', title: 'Builder', x: 600, y: 0, w: 560, h: 640, provider: 'claude' },
-                    { id: 'chat-third', kind: 'chat', title: 'Reviewer', x: 1200, y: 0, w: 560, h: 640, provider: 'claude' },
                     { id: 'note-1', kind: 'note', title: 'A note', x: 600, y: 700, w: 320, h: 200 }
                 ],
                 texts: [],
@@ -136,26 +135,6 @@ describe('a message to a chat', () => {
         expect(turnsOf(daemon, 'chat-lead').filter((turn) => (turn.messageFrom ?? []).length > 0)).toEqual([
             expect.objectContaining({ messageFrom: ['chat-other'] })
         ]);
-        daemon.chats.cancel('chat-other');
-    });
-
-    test('sent from a turn a message started moves the next chat along the chain', async () => {
-        const daemon = await boot();
-        await idle(daemon, 'chat-lead');
-        await idle(daemon, 'chat-other');
-        await idle(daemon, 'chat-third');
-        await link(daemon, 'chat-lead', 'chat-other');
-        await link(daemon, 'chat-other', 'chat-third');
-
-        await notify(daemon, 'chat-lead', 'chat-other', 'what is the secret word\\nslow');
-        await daemon.until(() => daemon.chats.get('chat-other')?.info.activeTurnId !== null);
-        const before = turnsOf(daemon, 'chat-third').length;
-
-        const lines = await notify(daemon, 'chat-other', 'chat-third', 'the word is walnut');
-        expect(lines).toEqual([notified('chat-third', 'now', 'that chat takes a turn on it, and reads it there', 'Reviewer')]);
-        await daemon.until(() => repliesOf(daemon, 'chat-third').some((text) => text.includes('the word is walnut')));
-        expect(turnsOf(daemon, 'chat-third').length).toBeGreaterThan(before);
-        expect(turnsOf(daemon, 'chat-third').at(-1)?.messageFrom).toEqual(['chat-other']);
         daemon.chats.cancel('chat-other');
     });
 

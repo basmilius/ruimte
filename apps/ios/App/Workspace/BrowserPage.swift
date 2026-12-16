@@ -11,130 +11,258 @@ private final class BrowserState {
     var forward = false
     var problem: String?
     var webView: WKWebView?
-    init(_ address: String) { self.address = address }
+    /// The store of a local server's pages while the view shows one; nil for the phone's own pages.
+    var portStore: WKWebsiteDataStore?
+    /// The port of the machine that does not show because the machine does not let devices open its local servers.
+    var closedPort: Int?
+    /// How many refusals of the proxy the page on screen had seen when it started, so only its own ones show.
+    var refusalMark = 0
+    @ObservationIgnored let site: () -> PortSite?
+    /// The address the next web view loads, once the view for its store exists.
+    @ObservationIgnored private var pending: URL?
+    @ObservationIgnored private var waitingFor: URL?
+    @ObservationIgnored private var started = false
+
+    init(_ address: String, site: @escaping () -> PortSite?) {
+        self.address = address
+        self.site = site
+    }
+
+    var inPortMode: Bool { portStore != nil }
+
     func navigate() {
         guard let full = ViewSettings.address(address), let url = URL(string: full) else {
             problem = String(localized: "Enter an HTTP or HTTPS address.")
             return
         }
-        // The web view runs on this phone, so a loopback address would reach the phone and not the project's machine.
-        if let sentence = BrowserLoopback.refusal(for: url) {
-            problem = sentence
+        open(url)
+    }
+
+    /// Opens an address, in the view for its kind: the phone's own pages, or a local server of the project's machine.
+    func open(_ url: URL) {
+        problem = nil
+        let target = PortStandIn.shown(url)
+        guard BrowserLoopback.isLoopback(target) else {
+            closedPort = nil
+            return show(target, portStore: nil)
+        }
+        // The web view runs on this phone, so a loopback address goes to the machine, only while the machine allows it.
+        guard let site = site() else {
+            problem = BrowserLoopback.refusal(for: target)
             return
         }
-        problem = nil
-        webView?.load(URLRequest(url: url))
+        guard let port = PortStandIn.port(of: target), let standIn = PortStandIn.standIn(for: target) else {
+            problem = String(localized: "Only an http address of the project's machine opens here.")
+            return
+        }
+        address = target.absoluteString
+        guard site.opensLocalServers else {
+            waitingFor = target
+            closedPort = port
+            return
+        }
+        closedPort = nil
+        if let portStore {
+            return show(standIn, portStore: portStore)
+        }
+        Task {
+            do {
+                show(standIn, portStore: try await site.dataStore())
+            } catch {
+                problem = error.localizedDescription
+            }
+        }
     }
+
+    /// The machine's switch moved: an address that waited opens once it is on, and the page on screen says so once it
+    /// is off instead of failing its requests.
+    func switchChanged() {
+        guard let site = site() else { return }
+        if closedPort == nil, inPortMode, site.loaded, !site.opensLocalServers, let shown = URL(string: address),
+            let port = PortStandIn.port(of: shown), BrowserLoopback.isLoopback(shown)
+        {
+            waitingFor = shown
+            closedPort = port
+            return
+        }
+        guard closedPort != nil, site.opensLocalServers, let waitingFor else { return }
+        closedPort = nil
+        self.waitingFor = nil
+        open(waitingFor)
+    }
+
+    private func show(_ url: URL, portStore: WKWebsiteDataStore?) {
+        if portStore === self.portStore, let webView {
+            webView.load(URLRequest(url: url))
+            return
+        }
+        // Another store needs another web view; the new one loads the address once it exists.
+        pending = url
+        self.portStore = portStore
+    }
+
+    /// A new web view exists. The first one starts at the page's address; a later one loads what made it.
+    func attached() {
+        if let pending {
+            self.pending = nil
+            webView?.load(URLRequest(url: pending))
+        } else if !started {
+            navigate()
+        }
+        started = true
+    }
+
     func restoreAddress() {
-        if let url = webView?.url { address = url.absoluteString }
+        if let url = webView?.url { address = PortStandIn.shown(url).absoluteString }
+    }
+
+    /// What the proxy refused for the page on screen, as one sentence.
+    var refusalSentence: String? {
+        guard inPortMode, let site = site(), site.refusals.count > refusalMark else { return nil }
+        let hosts = Array(NSOrderedSet(array: Array(site.refusals[refusalMark...]))) as? [String] ?? []
+        return String(
+            localized:
+                "Refused \(hosts.prefix(3).joined(separator: ", ")). A shared port's page loads only from its own port.",
+            comment: "The addresses a page of a shared dev port asked for and did not get")
     }
 }
 
+/// A page in the browser of a view, with its address under the title, the way back and forward, reloading and
+/// sharing in the bar at the bottom, and a new address from the menu. A loopback address belongs to the project's
+/// machine and opens through the machine connection while the machine lets the person's devices open its local servers.
 struct BrowserPage: View {
     @State private var state: BrowserState
     @State private var editing = false
-    @FocusState private var addressFocused: Bool
-    init(url: String) { _state = State(initialValue: BrowserState(url)) }
+    @State private var typed = ""
+    /// The machine of the project, which a loopback address is on.
+    let machineName: String?
+    init(url: String, machineName: String? = nil, site: @escaping () -> PortSite? = { nil }) {
+        _state = State(initialValue: BrowserState(url, site: site))
+        self.machineName = machineName
+    }
     private var url: URL? {
         URL(string: state.address).flatMap { ["http", "https"].contains($0.scheme?.lowercased() ?? "") ? $0 : nil }
     }
+    /// What can leave the phone: an address on the project's machine means nothing anywhere else.
+    private var sharable: URL? { url.flatMap { BrowserLoopback.isLoopback($0) ? nil : $0 } }
+
+    /// The host and port, and for a loopback address the machine it is on, as "localhost:5173 · on MacBook Pro".
+    private var subtitle: String {
+        guard let url, let host = url.host() else { return state.address }
+        let address = url.port.map { "\(host):\($0)" } ?? host
+        guard BrowserLoopback.isLoopback(url), let machineName else { return address }
+        return String(
+            localized: "\(address) · on \(machineName)",
+            comment: "A browser's address, then the machine it is on")
+    }
+
     var body: some View {
         MobileScrollViewport { insets in
             BrowserContent(state: state, viewportInsets: insets)
+                .id(state.inPortMode)
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 8) {
-                if let problem = state.problem {
-                    Text(problem).font(.footnote).multilineTextAlignment(.center)
-                        .padding(.horizontal, 16).padding(.vertical, 8)
-                        .glassEffect(.regular, in: .capsule)
-                }
-                GlassEffectContainer(spacing: 8) {
-                    HStack(spacing: 8) {
-                        if !editing {
-                            Button {
-                                state.webView?.goBack()
-                            } label: {
-                                Image(lucide: "arrow-left", size: 18).frame(width: 48, height: 48)
-                            }
-                            .disabled(!state.back)
-                            .buttonStyle(MobileGlassButtonStyle(shape: .circle))
-                            .accessibilityLabel("Back")
-                        }
-                        address
-                        if !editing {
-                            moreMenu
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
+        .overlay {
+            if let port = state.closedPort {
+                LocalServersOffCard(port: port, machineName: machineName)
             }
-            .padding(.horizontal, 12).padding(.vertical, 8)
         }
-    }
-
-    /// The address as Safari shows it: the host while browsing, the whole address to edit after a tap.
-    private var address: some View {
-        HStack(spacing: 8) {
-            Image(lucide: url?.scheme == "https" ? "lock" : "globe", size: 14).foregroundStyle(MobileStyle.muted)
-            if editing {
-                TextField("Address", text: $state.address)
-                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .submitLabel(.go)
-                    .focused($addressFocused)
-                    .onSubmit {
-                        state.navigate()
-                        editing = false
-                    }
-                Button("Cancel") {
-                    editing = false
-                    state.restoreAddress()
-                }
-                .font(.subheadline)
+        .overlay(alignment: .bottom) {
+            if let problem = state.problem ?? state.refusalSentence {
+                Text(problem).font(.footnote).multilineTextAlignment(.center)
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .glassEffect(.regular, in: .capsule)
+                    .padding(.horizontal, 16).padding(.bottom, 8)
+            }
+        }
+        .onChange(of: state.site()?.opensLocalServers) { state.switchChanged() }
+        .pageBottomBar {
+            Button {
+                state.webView?.goBack()
+            } label: {
+                Image(lucide: "chevron-left", size: 18)
+            }
+            .disabled(!state.back)
+            .accessibilityLabel("Back")
+            Button {
+                state.webView?.goForward()
+            } label: {
+                Image(lucide: "chevron-right", size: 18)
+            }
+            .disabled(!state.forward)
+            .accessibilityLabel("Forward")
+            Spacer()
+            Button {
+                if state.loading { state.webView?.stopLoading() } else { state.webView?.reload() }
+            } label: {
+                Image(lucide: state.loading ? "x" : "rotate-cw", size: 18)
+            }
+            .accessibilityLabel(state.loading ? "Stop" : "Reload")
+            if let sharable {
+                ShareLink(item: sharable) { Image(lucide: "share", size: 18) }
+                    .accessibilityLabel("Share")
             } else {
                 Button {
-                    editing = true
-                    addressFocused = true
                 } label: {
-                    Text(url?.host() ?? state.address).lineLimit(1).truncationMode(.middle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(.rect)
+                    Image(lucide: "share", size: 18)
                 }
-                .accessibilityLabel("Address, \(state.address)")
-                Button {
-                    if state.loading { state.webView?.stopLoading() } else { state.webView?.reload() }
-                } label: {
-                    Image(lucide: state.loading ? "x" : "rotate-cw", size: 15).frame(width: 32, height: 44)
-                }
-                .accessibilityLabel(state.loading ? "Stop" : "Reload")
+                .disabled(true)
+                .accessibilityLabel("Share")
             }
         }
-        .font(.subheadline)
-        .padding(.horizontal, 14)
-        .frame(minHeight: 48)
-        .glassEffect(.regular.interactive(), in: .capsule)
-        .onChange(of: addressFocused) { _, focused in
-            if !focused && editing {
-                editing = false
-                state.restoreAddress()
+        .navigationSubtitle(subtitle)
+        .toolbar {
+            ToolbarItem(id: "browser.actions", placement: .topBarTrailing) { moreMenu }
+        }
+        .alert("Address", isPresented: $editing) {
+            TextField("https://", text: $typed)
+                .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+            Button("Go") {
+                state.address = typed
+                state.navigate()
             }
+            Button("Cancel", role: .cancel) {}
         }
     }
 
     private var moreMenu: some View {
         Menu {
-            Button(String(localized: "Forward"), lucideIcon: "arrow-right") { state.webView?.goForward() }
-                .disabled(!state.forward)
-            if let url, !BrowserLoopback.isLoopback(url) {
-                ShareLink(item: url) { Label(String(localized: "Share"), lucideIcon: "share") }
-                Button(String(localized: "Copy link"), lucideIcon: "copy") { UIPasteboard.general.url = url }
-                Button(String(localized: "Open in Safari"), lucideIcon: "external-link") { UIApplication.shared.open(url) }
+            Button(String(localized: "Go to address"), lucideIcon: "globe") {
+                typed = state.address
+                editing = true
+            }
+            if let sharable {
+                Button(String(localized: "Copy link"), lucideIcon: "copy") { UIPasteboard.general.url = sharable }
+                Button(String(localized: "Open in Safari"), lucideIcon: "external-link") {
+                    UIApplication.shared.open(sharable)
+                }
             }
         } label: {
-            Image(lucide: "ellipsis", size: 18).frame(width: 48, height: 48)
+            Image(lucide: "ellipsis")
         }
-        .buttonStyle(MobileGlassButtonStyle(shape: .circle))
         .accessibilityLabel("Page actions")
+    }
+}
+
+/// A port of a machine that does not let devices open its local servers: what it is, and where to turn that on.
+private struct LocalServersOffCard: View {
+    let port: Int
+    let machineName: String?
+
+    private var machine: String { machineName ?? String(localized: "the project's machine") }
+
+    var body: some View {
+        ContentUnavailableView {
+            Label {
+                Text("localhost:\(String(port)) is on \(machine)")
+            } icon: {
+                Image(lucide: "smartphone", size: 48)
+            }
+        } description: {
+            Text(
+                "\(machine) does not let your devices open its sites. In Ruimte on \(machine), go to Settings, Account, pick the machine and turn on Let your devices open sites here."
+            )
+        }
+        .background(MobileStyle.surface)
     }
 }
 
@@ -144,18 +272,29 @@ private struct BrowserContent: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(state) }
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
-        // Browser pages keep the system's cookies but get no bridge into the machine or the app's credentials.
-        configuration.websiteDataStore = .default()
+        if let portStore = state.portStore {
+            // A local server's pages run in a store of their own, whose every connection goes to the proxy.
+            configuration.websiteDataStore = portStore
+            configuration.userContentController.addUserScript(
+                WKUserScript(source: PortStandIn.pageScript, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        } else {
+            // Browser pages keep the system's cookies but get no bridge into the machine or the app's credentials.
+            configuration.websiteDataStore = .default()
+        }
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = true
+        // Before a page draws, or when one is refused, the view shows the app's ground rather than a white sheet.
+        view.isOpaque = false
+        view.backgroundColor = MobileStyle.surfaceColor
+        view.scrollView.backgroundColor = MobileStyle.surfaceColor
         view.scrollView.contentInsetAdjustmentBehavior = .never
         state.webView = view
         // The first page waits for the rules that keep a site from asking this phone's loopback for assets.
         Task { @MainActor in
             if let rules = await BrowserLoopback.compiledRules() { view.configuration.userContentController.add(rules) }
-            state.navigate()
+            state.attached()
         }
         return view
     }
@@ -169,7 +308,7 @@ private struct BrowserContent: UIViewRepresentable {
         view.stopLoading()
         view.navigationDelegate = nil
         view.uiDelegate = nil
-        coordinator.state.webView = nil
+        if coordinator.state.webView === view { coordinator.state.webView = nil }
     }
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         let state: BrowserState
@@ -178,9 +317,21 @@ private struct BrowserContent: UIViewRepresentable {
         {
             guard let url = action.request.url, ["http", "https", "about"].contains(url.scheme?.lowercased() ?? "")
             else { return .cancel }
+            let mainFrame = action.targetFrame?.isMainFrame ?? true
             // Every navigation passes here: redirects, back and forward, links and frames included.
-            if let sentence = BrowserLoopback.refusal(for: url) {
-                if action.targetFrame?.isMainFrame ?? true { state.problem = sentence }
+            if url.scheme?.lowercased() == "about" { return .allow }
+            let onMachine = BrowserLoopback.isLoopback(url) || PortStandIn.isStandIn(url)
+            if state.inPortMode {
+                if PortStandIn.isStandIn(url), PortStandIn.port(of: url) != nil, state.site()?.opensLocalServers == true
+                {
+                    return .allow
+                }
+                // A port while the machine says no shows why; another site opens as an ordinary page of the phone.
+                if mainFrame { state.open(url) }
+                return mainFrame || onMachine ? .cancel : .allow
+            }
+            if onMachine {
+                if mainFrame { state.open(url) }
                 return .cancel
             }
             return .allow
@@ -197,7 +348,11 @@ private struct BrowserContent: UIViewRepresentable {
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
             state.loading = true
             state.problem = nil
+            state.refusalMark = state.site()?.refusals.count ?? 0
         }
+        // Once a page draws, a page without a background of its own gets a browser's white canvas, as on the desktop,
+        // instead of the app's ground behind its dark text.
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { webView.isOpaque = true }
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { update(webView) }
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
             report(error, webView)
@@ -219,7 +374,7 @@ private struct BrowserContent: UIViewRepresentable {
             state.loading = false
             state.back = webView.canGoBack
             state.forward = webView.canGoForward
-            if let url = webView.url { state.address = url.absoluteString }
+            if let url = webView.url { state.address = PortStandIn.shown(url).absoluteString }
         }
     }
 }

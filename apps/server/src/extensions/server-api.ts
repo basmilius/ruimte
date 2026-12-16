@@ -206,6 +206,7 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
                 prompt,
                 provider,
                 title,
+                mode,
                 hidden
             }: {
                 project?: Ref;
@@ -215,6 +216,7 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
                 prompt?: string;
                 provider?: string;
                 title?: string;
+                mode?: PublicServer.AgentMode;
                 hidden?: boolean;
             }) {
                 if ((project === undefined) === (folder === undefined)) {
@@ -233,6 +235,7 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
                         ...(prompt === undefined ? {} : { prompt }),
                         ...(provider === undefined ? {} : { provider }),
                         ...(title === undefined ? {} : { title }),
+                        ...(mode === undefined ? {} : { mode }),
                         ...(hidden === true ? { hidden: true } : {})
                     }
                 ]);

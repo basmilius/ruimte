@@ -288,6 +288,22 @@ final class ChatCommandLookTests: XCTestCase {
         XCTAssertEqual(ChatMcpCall.of(other, servers: ["ruimte"])?.output, #"{"type":"Other","output":{"OkayOutput":"x"}}"#)
     }
 
+    func testAnMcpResultShowsItsTextOnceWithoutItsMetadata() {
+        let result =
+            #"{"content":[{"type":"text","text":"one"},{"type":"image","data":"AA=="},{"type":"text","text":"two"}],"#
+            + #""structuredContent":{"n":1},"_meta":{"trace":"x"}}"#
+        XCTAssertEqual(ChatToolPresentation.resultText(result), "one\ntwo")
+        let structured = #"{"content":[],"structuredContent":{"a":"x","b":[1,0.5]}}"#
+        XCTAssertEqual(ChatToolPresentation.resultText(structured), "{\n  \"a\": \"x\",\n  \"b\": [\n    1,\n    0.5\n  ]\n}")
+        let other = [
+            #"{"content":[{"type":"text","text":"a"}],"path":"notes.json"}"#, #"{"content":"plain"}"#,
+            #"{"content":[]}"#, #"{"content":[1]}"#, "[1]", #"{"cut"#,
+        ]
+        for output in other {
+            XCTAssertEqual(ChatToolPresentation.resultText(output), output)
+        }
+    }
+
     func testAToolCallDrawsItsFieldsWithIdsAsTheirTitles() {
         let call = tool(
             "mcp__ruimte__node_new",

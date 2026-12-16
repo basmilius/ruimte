@@ -29,7 +29,9 @@ enum GitPrompt: Identifiable {
 
     var detail: String {
         switch self {
-        case .stash: String(localized: "Sets aside everything that changed, and the working tree goes back to the latest commit.")
+        case .stash:
+            String(
+                localized: "Sets aside everything that changed, and the working tree goes back to the latest commit.")
         case .createBranch: String(localized: "Branches off what is checked out now and switches to it.")
         case .renameBranch: String(localized: "Renames the branch that is checked out here.")
         case .createWorktree:
@@ -94,7 +96,7 @@ struct GitPromptSheet: View {
                         .autocorrectionDisabled(pending.needsText)
                         .textInputAutocapitalization(pending.needsText ? .never : .sentences)
                 } header: {
-                    Text(pending.fieldLabel)
+                    MobileSectionTitle(pending.fieldLabel)
                 } footer: {
                     Text(pending.detail)
                 }

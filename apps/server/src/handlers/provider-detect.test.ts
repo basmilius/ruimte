@@ -54,29 +54,21 @@ function grokOf(providers: ProviderInfo[]): boolean {
 }
 
 describe('provider.detect', () => {
-    test('probes again at most once per interval and answers from what it found in between', async () => {
+    test('probes, with the accounts and the models, again at most once per interval and answers from what it found in between', async () => {
         expect(grokOf(await detect())).toBe(false);
         const first = probes.length;
         expect(first).toBeGreaterThan(0);
+        expect([accountChecks, modelReads]).toEqual([1, 1]);
 
         grokInstalled = true;
         clock += PROVIDER_DETECT_INTERVAL_MS - 1;
         expect(grokOf(await detect())).toBe(false);
         expect(probes.length).toBe(first);
+        expect([accountChecks, modelReads]).toEqual([1, 1]);
 
         clock += 1;
         expect(grokOf(await detect())).toBe(true);
         expect(probes.length).toBe(first * 2);
-    });
-
-    test('checks the accounts and the models of the agents again whenever it probes, so a login or a new model made meanwhile shows', async () => {
-        await detect();
-        expect([accountChecks, modelReads]).toEqual([1, 1]);
-        clock += PROVIDER_DETECT_INTERVAL_MS - 1;
-        await detect();
-        expect([accountChecks, modelReads]).toEqual([1, 1]);
-        clock += 1;
-        await detect();
         expect([accountChecks, modelReads]).toEqual([2, 2]);
     });
 });

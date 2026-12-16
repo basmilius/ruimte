@@ -2,12 +2,12 @@ import { resolve } from 'node:path';
 import { AttachmentStore, BookmarkStore, ChatCore, ChatStore, ClaudeTitleReader, VisualStore } from '@adecore/agents/chat';
 import { AgentLineageStore, NoticeNotes, NoticeStore, TaskStore, restartBackgroundLimits, unshownNotes, type Clock } from '@adecore/agents/coordination';
 import { homeFolder } from '@ruimte/service/home';
+import { PendingPromptStore } from '../agent-calls/pending-prompts.ts';
 import { AgentStore } from '../agents/agent-store.ts';
 import { CodexTitleReader } from '../agents/codex-title.ts';
 import type { Area } from '../area.ts';
 import { artifactReport } from '../artifacts/artifact-report.ts';
 import { bestEffort } from '../best-effort.ts';
-import { PendingPromptStore } from '../canvas/pending-prompts.ts';
 import { ChatManager } from '../chat/chat-manager.ts';
 import { MoveJournal } from '../chat/move-journal.ts';
 import { ruimteUiSources } from '../chat/ui-sources.ts';
@@ -30,7 +30,9 @@ import { agentChatOpening } from '../outbox/start-agent.ts';
 import { restartConnectPeers } from '../peer/giver/connect-peer.ts';
 import { OneShotPlace } from '../peer/worker/one-shot-place.ts';
 import { PlanStore } from '../plans/plan-store.ts';
+import { grantedFolders } from '../projects/added-folders.ts';
 import { projectAccountChooser } from '../projects/project-accounts.ts';
+import { standsOffCanvas } from '../projects/project-index.ts';
 import { ProjectProposals } from '../projects/project-proposals.ts';
 import { referenced } from '../projects/references.ts';
 import { UntrustedFolders } from '../projects/untrusted.ts';
@@ -203,6 +205,7 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
     const bounds = agentBounds({
         commandApprovals,
         ceilingOf: (nodeId) => lineage.ceilingOf(nodeId),
+        startedBy: (nodeId) => lineage.startedBy(nodeId),
         madeByAgent: (nodeId) => lineage.madeBy(nodeId) !== null,
         folderOf,
         worktreePaths: (folder) => later.git().checkouts.paths(folder)
@@ -250,7 +253,7 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
         firstPrompt: async (sessionId) => (await prompts.take(sessionId))?.prompt ?? null,
         firstNotices: messagesFor,
         depthOf: (sessionId) => lineage.depthOf(sessionId),
-        standalone: (sessionId) => index().locate(sessionId)?.canvasId === null,
+        standalone: (sessionId) => standsOffCanvas(index().locate(sessionId)),
         computerUse: () => computer.usable,
         reachOpenProjects: () => identity.reachOpenProjects,
         commands: bounds.commands,
@@ -285,8 +288,10 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
             openedChildSource(targetId, sourceId, { startedBy: (id) => lineage.startedBy(id), agentSource: (id) => index().agentSource(id) }),
         terminalText: (sessionId) => sessions.get(sessionId)?.plainText() ?? Promise.resolve(null),
         // A chat no window read for a while is out of memory, so its record answers; reading it starts no CLI.
-        chatItems: async (chatId) => chats.get(chatId)?.thread.list() ?? (await chats.readChat(chatId))?.items ?? null,
-        chatInfo: async (chatId) => chats.get(chatId)?.info ?? (await chats.readChat(chatId))?.info ?? null,
+        chat: async (chatId) => {
+            const held = chats.get(chatId);
+            return held ? { items: held.thread.list(), info: held.info } : await chats.readChat(chatId);
+        },
         now: () => clock.now(),
         extensionNode: (extension, type, data) => later.extensions().nodeText(extension, type, data),
         browserPage: (browserId) => later.devices().browserDriver.read(browserId),
@@ -387,6 +392,23 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
             reachOpenProjects: () => identity.reachOpenProjects,
             visualReplies: () => identity.visualReplies,
             promptSuggestions: () => identity.promptSuggestions,
+            grantedFolders: (chatId, cwd) => {
+                const place = index().locate(chatId);
+                const git = later.git();
+
+                if (place === null) {
+                    return [];
+                }
+
+                const set = git.worktrees.sets.holdingKnown(cwd);
+
+                return grantedFolders(
+                    git.addedFolders.of(place.projectId),
+                    place.folder,
+                    cwd,
+                    set === null ? null : { path: set.path, members: set.record.members }
+                );
+            },
             databases: (chatId) => {
                 const folder = index().locate(chatId)?.folder;
                 return folder !== undefined && hasDatabaseConnections(folder);
@@ -402,7 +424,7 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
             },
             contextSources: (chatId) => context.list(chatId),
             reference: (chatId, id) => index().referenceBeside(chatId, id) ?? (identity.reachOpenProjects ? index().referenceElsewhere(chatId, id) : null),
-            standalone: (chatId) => index().locate(chatId)?.canvasId === null,
+            standalone: (chatId) => standsOffCanvas(index().locate(chatId)),
             inlineChat: (chatId) => index().isHiddenChat(chatId),
             design: (chatId) => index().designOf(chatId),
             turnEnded: (chatId, state) => {

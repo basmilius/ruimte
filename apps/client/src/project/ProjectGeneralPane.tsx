@@ -2,35 +2,16 @@ import { Button, ColorSwatch, FormError, Icon, IconPicker, Input, Tooltip, useAs
 import { SettingsRow, SettingsSection } from '@adecore/ui/settings';
 import { MAX_TITLE_LENGTH } from '@ruimte/actions';
 import { DEFAULT_PROJECT_COLOR, type ProjectIconChoice } from '@ruimte/contracts';
-import i18next from 'i18next';
 import { FolderSearch, ImageUp } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { accentLabel, NODE_ACCENTS } from '@/canvas-model/accents';
+import { ICON_ACCEPT, ICON_MAX_BYTES, iconMimeOf, readAsBase64 } from '@/project/icon-upload';
 import { useProjectSettingsSubject } from '@/project/project-settings-subject';
 import { ProjectGlyph } from '@/project/ProjectGlyph';
 import { useProjectIconGroups } from '@/project/use-project-icon-groups';
 import { PROJECT_ICON_KEYWORDS } from '@/surface/project-icons';
 import { submitOnEnter } from '@/surface/submit-on-enter';
-
-// The daemon rejects larger files, so the picker catches them before sending the bytes.
-const MAX_BYTES = 256 * 1024;
-const ACCEPT = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/heic,image/heif,.heic,.heif';
-
-function readAsBase64(file: File): Promise<string> {
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-
-        reader.onerror = () => reject(new Error(i18next.t('shell:projectSettings.unreadable')));
-        reader.onload = () => {
-            const result = typeof reader.result === 'string' ? reader.result : '';
-            const comma = result.indexOf(',');
-
-            resolve(comma === -1 ? '' : result.slice(comma + 1));
-        };
-        reader.readAsDataURL(file);
-    });
-}
 
 /* The name, color and icon of a project. The Chats project's name is the app's word and its folder the daemon's, so only its symbol is a person's to pick. */
 export function ProjectGeneralPane() {
@@ -48,15 +29,13 @@ export function ProjectGeneralPane() {
             return;
         }
 
-        if (file.size > MAX_BYTES) {
+        if (file.size > ICON_MAX_BYTES) {
             fail(t('projectSettings.tooLarge'));
 
             return;
         }
 
-        const mime = file.type || (/\.hei[cf]$/i.test(file.name) ? `image/${file.name.slice(-4).toLowerCase()}` : '');
-
-        await run(async () => actions.uploadIcon(mime, await readAsBase64(file)));
+        await run(async () => actions.uploadIcon(iconMimeOf(file), await readAsBase64(file)));
     };
 
     // A setting here takes effect where it is set, so the name is kept when the field is left, and an empty one goes back.
@@ -181,7 +160,7 @@ export function ProjectGeneralPane() {
             <input
                 ref={fileRef}
                 type="file"
-                accept={ACCEPT}
+                accept={ICON_ACCEPT}
                 className="hidden"
                 onChange={(event) => {
                     const file = event.target.files?.[0];

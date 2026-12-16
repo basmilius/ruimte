@@ -68,6 +68,9 @@ export async function handleLiveStreamRequest(
             controller.enqueue(LIVE_STREAM_MAGIC.slice());
             try {
                 unsubscribe = await hub.subscribe(sourceId, (frame) => {
+                    if (cancelled) {
+                        return;
+                    }
                     if (awaitingKeyFrame) {
                         if (frame.keyFrame !== true) {
                             return;

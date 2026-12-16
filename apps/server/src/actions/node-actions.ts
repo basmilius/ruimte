@@ -31,18 +31,21 @@ import {
     type ProjectNode,
     type ProjectView
 } from '@ruimte/contracts';
+import { field, orNote, referencedBy, snoozedAt, type AgentCall } from '../agent-calls/host.ts';
+import { checkCwd, checkPath } from '../agent-calls/project-paths.ts';
 import { ArtifactError } from '../artifacts/artifact-names.ts';
+import { canvasNamed } from '../canvas/canvases.ts';
 import { isChatView } from '../canvas/chat-view.ts';
-import { NEW_NODE, canvasNamed, field, orNote, referencedBy, snoozedAt, type AgentCall } from '../canvas/host.ts';
 import { anchorOf, settled, sideSpot, sizeGiven } from '../canvas/layout.ts';
 import { ownEnd } from '../canvas/links.ts';
 import { EVERY_KIND_LINE, KIND_FIELDS, REQUIRED_FIELD, kindLine, type KindField } from '../canvas/node-kinds.ts';
-import { MAX_CANVAS_NODES, NOT_A_GROUP, canvasFull, checkUrl, newId, nodeLines, nodesNamed, openingEdge } from '../canvas/nodes.ts';
-import { ownViewOf, refuseMissingNodes, refuseOwnView } from '../canvas/own-view.ts';
+import { MAX_CANVAS_NODES, NEW_NODE, NOT_A_GROUP, canvasFull, nodeLines, nodesNamed, openingEdge } from '../canvas/nodes.ts';
 import { containersOf, groupMembers, placeBeside, placeFree } from '../canvas/placement.ts';
-import { checkCwd, checkPath } from '../canvas/project-paths.ts';
 import { refuseOtherMachine } from '../canvas/remote-node.ts';
+import { newId } from '../projects/ids.ts';
 import type { IndexedPlace } from '../projects/project-index.ts';
+import { checkUrl } from '../projects/urls.ts';
+import { ownViewOf, refuseMissingNodes, refuseOwnView } from '../views/own-view.ts';
 import { hostService, agentCallOf, type ServerActionCall, type ServerActionContext } from './context.ts';
 import { machineDevice } from './device-actions.ts';
 import { entryOf, routinesOf } from './routine-actions.ts';
@@ -73,30 +76,34 @@ function deletableLines(content: ProjectContent, place: IndexedPlace, call: Agen
     });
 }
 
+/* Anything on a canvas an agent may be allowed to touch: a node, a text or a drawn line. */
+type CanvasItem = Pick<ProjectNode, 'id'>;
+
 /*
  * Who may write in a note or color a node: not the maker alone, so two agents can keep one between
  * them. A line a person drew grants it, in either direction, since a note holds no agent and a color
  * is no way into what a session runs. A chat view has no lines and touches any node of the canvas
  * it names, as a person arranging that canvas would. A later chat of a design node goes by the node's lines.
+ * A text or a drawn line of the canvas is weighed the same way, by its id.
  */
-function mayTouch(canvas: ProjectCanvasView, node: ProjectNode, call: AgentCall, chatView: boolean): boolean {
+function mayTouch(canvas: ProjectCanvasView, item: CanvasItem, call: AgentCall, chatView: boolean): boolean {
     const end = lineEndOf(canvas.nodes, call.caller);
 
     return (
         chatView ||
-        call.host.lineage.madeBy(node.id) === call.caller ||
-        canvas.edges.some((edge) => (edge.from === end && edge.to === node.id) || (edge.to === end && edge.from === node.id))
+        call.host.lineage.madeBy(item.id) === call.caller ||
+        canvas.edges.some((edge) => (edge.from === end && edge.to === item.id) || (edge.to === end && edge.from === item.id))
     );
 }
 
 /* A note a person pointed the caller at with `#` is its to write in as well, as along a line; a `#` to its canvas alone is not. */
-function mayWrite(canvas: ProjectCanvasView, node: ProjectNode, call: AgentCall, chatView: boolean): boolean {
-    return mayTouch(canvas, node, call, chatView) || referencedBy(call.host, call.caller, node.id);
+function mayWrite(canvas: ProjectCanvasView, item: CanvasItem, call: AgentCall, chatView: boolean): boolean {
+    return mayTouch(canvas, item, call, chatView) || referencedBy(call.host, call.caller, item.id);
 }
 
 /* Its own node too: how a session's node looks is that session's to say. A node pointed at with `#` counts as along a line. */
-function mayColor(canvas: ProjectCanvasView, node: ProjectNode, call: AgentCall, chatView: boolean): boolean {
-    return node.id === lineEndOf(canvas.nodes, call.caller) || mayWrite(canvas, node, call, chatView);
+export function mayColor(canvas: ProjectCanvasView, item: CanvasItem, call: AgentCall, chatView: boolean): boolean {
+    return item.id === lineEndOf(canvas.nodes, call.caller) || mayWrite(canvas, item, call, chatView);
 }
 
 /* What a refusal may offer instead: only the nodes this same call would really color. */

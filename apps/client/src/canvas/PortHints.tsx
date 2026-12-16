@@ -14,23 +14,27 @@ export function PortHints({ rootRef }: { rootRef: RefObject<HTMLDivElement | nul
     const texts = useCanvas((s) => s.texts);
     const edges = useCanvas((s) => s.edges);
     const hidden = useCanvas((s) => s.hidden);
-    const zoom = useCanvasCamera((s) => s.camera.zoom);
     // Nothing is offered while a gesture is running: a port that lights up under a node being dragged is noise.
     const quiet = useCanvas((s) => s.gesturing || s.linkDraft !== null);
-    const point = useWorldPointer(rootRef);
+    const point = useWorldPointer(rootRef, !quiet);
+    const active = point !== null && !quiet;
+    const zoom = useCanvasCamera((s) => (active ? s.camera.zoom : 1));
+
+    if (!active) {
+        return null;
+    }
 
     /* A group is a frame under its nodes, never something you draw a line from by brushing past its border,
        and a node folded to its header takes no new line until it opens again. */
     const open = Object.values(nodes).filter((node) => node.kind !== 'group' && node.collapsed !== true && !hidden.has(node.id));
-
-    const hints = point === null || quiet ? [] : portHints(open, point, HINT_REACH / zoom);
-
-    /* A side a line already leaves from has its dot drawn by that line, so this one only takes the press. */
-    const taken = quiet ? new Set<string>() : takenPorts(lineRoutes(edges, nodes, texts, hidden));
+    const hints = portHints(open, point, HINT_REACH / zoom);
 
     if (hints.length === 0) {
         return null;
     }
+
+    /* A side a line already leaves from has its dot drawn by that line, so this one only takes the press. */
+    const taken = takenPorts(lineRoutes(edges, nodes, texts, hidden));
     return (
         <svg className="pointer-events-none absolute left-0 top-0 overflow-visible" width="1" height="1">
             {hints.map((hint) => {

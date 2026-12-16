@@ -32,6 +32,15 @@ describe('a map ticket', () => {
         const unconfigured = client(() => Response.json({ error: { code: 'not-configured', message: 'No tickets yet' } }, { status: 503 }));
         const error = await unconfigured.client.mapsTicket('t').catch((e: unknown) => e);
         expect(error).toBeInstanceOf(AddressBookRequestError);
-        expect(error).toMatchObject({ code: 'not-configured', status: 503 });
+        expect(error).toMatchObject({ code: 'not-configured', status: 503, message: 'No tickets yet' });
+    });
+});
+
+describe('a machine', () => {
+    test('is named in the path with its id escaped', async () => {
+        const { client: book, calls } = client(() => new Response(null, { status: 204 }));
+        await book.deleteMachine('access-token', 'a/b c');
+        expect(calls[0]!.url).toBe('https://pulsar.test/v1/machines/a%2Fb%20c');
+        expect(new Headers(calls[0]!.init.headers).get('authorization')).toBe('Bearer access-token');
     });
 });

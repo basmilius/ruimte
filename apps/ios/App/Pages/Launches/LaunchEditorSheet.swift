@@ -121,9 +121,9 @@ struct LaunchEditorSheet: View {
             .navigationTitle(model.isNew ? "New launch" : "Edit launch")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                // Swiping the sheet away leaves the launch as it was, as the design has no Cancel.
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { Task { if await model.save() { dismiss() } } }.disabled(model.busy)
+                    Button("Done") { Task { if await model.save() { dismiss() } } }.disabled(model.busy)
                 }
             }
         }
@@ -141,18 +141,26 @@ struct LaunchEditorSheet: View {
         }
         if let shown, shown.id != model.draftID {
             Section {
-                Text("\(model.drafts.first { $0.id == shown.id }?.name ?? String(localized: "Another launch")): \(shown.problem.message)")
-                    .foregroundStyle(MobileStyle.statusError)
+                Text(
+                    "\(model.drafts.first { $0.id == shown.id }?.name ?? String(localized: "Another launch")): \(shown.problem.message)"
+                )
+                .foregroundStyle(MobileStyle.statusError)
             }
         }
         Section {
-            TextField("Name", text: $model.draft.name)
             Picker("Kind", selection: $model.draft.kind) {
                 Text("Service").tag(LaunchConfigKind.service)
                 Text("Task").tag(LaunchConfigKind.task)
                 Text("Group").tag(LaunchConfigKind.group)
             }
             .pickerStyle(.segmented)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 0, leading: MobileSpacing.small, bottom: 0, trailing: MobileSpacing.small))
+        }
+        Section {
+            Self.field("Name") {
+                TextField("Name", text: $model.draft.name)
+            }
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 if let shown, shown.id == model.draftID, shown.problem == .name {
@@ -182,6 +190,8 @@ struct LaunchEditorSheet: View {
                     .font(.caption).foregroundStyle(MobileStyle.muted)
                 }
             }
+        } header: {
+            MobileSectionTitle("When")
         } footer: {
             VStack(alignment: .leading, spacing: 4) {
                 if model.draft.shared && model.draft.hasOverlay {
@@ -205,7 +215,7 @@ struct LaunchEditorSheet: View {
                         set: { model.toggle(member: candidate.id, on: $0) }))
             }
         } header: {
-            Text("Launches")
+            MobileSectionTitle("Launches")
         } footer: {
             if let shown, shown.id == model.draftID, shown.problem == .members {
                 Text(shown.problem.message).foregroundStyle(MobileStyle.statusError)
@@ -214,38 +224,41 @@ struct LaunchEditorSheet: View {
     }
 
     @ViewBuilder private func run(_ shown: (id: String, problem: LaunchDraftProblem)?) -> some View {
-        Section("Directory") {
-            Picker("Checkout", selection: $model.root) {
+        Section {
+            Picker("Directory", selection: $model.root) {
                 ForEach(model.roots, id: \.self) { root in
                     Text(root.isEmpty ? String(localized: "Project folder") : root).tag(root)
                 }
             }
             .onChange(of: model.root) { model.moveFolder() }
-            TextField("Subfolder", text: $model.sub)
-                .font(.callout.monospaced()).textInputAutocapitalization(.never).autocorrectionDisabled()
-                .onChange(of: model.sub) { model.moveFolder() }
-        }
-        Section {
-            TextField("Command", text: $model.draft.command, axis: .vertical)
-                .font(.callout.monospaced()).textInputAutocapitalization(.never).autocorrectionDisabled()
-                .lineLimit(1...6)
-            if model.draft.kind == .service {
-                TextField("Address, such as http://localhost:8000", text: $model.draft.url)
+            Self.field("Subfolder") {
+                TextField("Subfolder", text: $model.sub, prompt: Text(verbatim: "."))
                     .font(.callout.monospaced()).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .keyboardType(.URL)
+                    .onChange(of: model.sub) { model.moveFolder() }
             }
-        } header: {
-            Text("Command")
+            Self.field("Command") {
+                TextField("Command", text: $model.draft.command, axis: .vertical)
+                    .font(.callout.monospaced()).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .lineLimit(1...6)
+            }
+            if model.draft.kind == .service {
+                Self.field("Address") {
+                    TextField("Address", text: $model.draft.url, prompt: Text(verbatim: "localhost:8000"))
+                        .font(.callout.monospaced()).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .keyboardType(.URL)
+                }
+            }
         } footer: {
             if let shown, shown.id == model.draftID, shown.problem == .command {
                 Text(shown.problem.message).foregroundStyle(MobileStyle.statusError)
             }
         }
-        Section("Environment") {
+        MobileSection("Environment") {
             ForEach($model.draft.env) { $row in
                 HStack {
-                    TextField("Name", text: $row.key).frame(maxWidth: 140)
-                    TextField("Value", text: $row.value)
+                    TextField("Name", text: $row.key).frame(maxWidth: 160)
+                    TextField("Value", text: $row.value).multilineTextAlignment(.trailing)
+                        .foregroundStyle(MobileStyle.muted)
                     Button(String(localized: "Remove \(row.key)"), lucideIcon: "x") { model.removeVariable(row.id) }
                         .labelStyle(.iconOnly).buttonStyle(.mobileIcon)
                 }
@@ -255,12 +268,21 @@ struct LaunchEditorSheet: View {
         }
     }
 
+    /// A row with its label on the left and what a person types on the right, as the design's form rows read.
+    private static func field(_ title: LocalizedStringKey, @ViewBuilder content: () -> some View) -> some View {
+        LabeledContent(title) {
+            content().multilineTextAlignment(.trailing).foregroundStyle(MobileStyle.muted)
+        }
+    }
+
     private static func kindHint(_ kind: LaunchConfigKind) -> String {
         switch kind {
         case .task: String(localized: "Runs until done, like tests or a build.")
         case .group: String(localized: "Starts the checked launches together.")
         case .service:
-            String(localized: "Keeps running, like a web server. With an address, it counts as running once the port answers.")
+            String(
+                localized:
+                    "Keeps running, like a web server. With an address, it counts as running once the port answers.")
         }
     }
 }
@@ -285,9 +307,13 @@ struct LaunchImportSheet: View {
         NavigationStack {
             MobileForm {
                 Section {
-                    Text("Ruimte saves nothing until you import. What you import counts as your approval on this machine.")
-                        .font(.caption).foregroundStyle(MobileStyle.muted)
-                    if let failure { Label(failure, lucideIcon: "triangle-alert").foregroundStyle(MobileStyle.statusError) }
+                    Text(
+                        "Ruimte saves nothing until you import. What you import counts as your approval on this machine."
+                    )
+                    .font(.caption).foregroundStyle(MobileStyle.muted)
+                    if let failure {
+                        Label(failure, lucideIcon: "triangle-alert").foregroundStyle(MobileStyle.statusError)
+                    }
                 }
                 if let offered {
                     if failed {
@@ -335,7 +361,8 @@ struct LaunchImportSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(launch.name)
-                    Text(LaunchEditing.source(suggestion)).font(.caption).foregroundStyle(MobileStyle.faint).lineLimit(1)
+                    Text(LaunchEditing.source(suggestion)).font(.caption).foregroundStyle(MobileStyle.faint).lineLimit(
+                        1)
                 }
                 if let command = launch.command {
                     Text((launch.cwd.map { "\($0) $ " } ?? "") + command).font(.caption.monospaced())

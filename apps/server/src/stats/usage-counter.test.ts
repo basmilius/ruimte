@@ -53,6 +53,9 @@ describe('the usage counter', () => {
         counter.count('projects.opened');
         clock += DAY;
         counter.count('terminals.started');
+        // A day is signed in once the machine was on an account at any moment of it.
+        counter.noteSignedIn(true);
+        counter.noteSignedIn(false);
         clock += DAY;
         counter.touch();
 
@@ -61,6 +64,7 @@ describe('the usage counter', () => {
         expect(finished[1]!.counts).toEqual({ 'projects.opened': 2 });
         expect(finished[0]!.counts).toEqual({ 'terminals.started': 1 });
         expect(finished[1]).toMatchObject({ version: '1.2.3', launcher: 'desktop', signedIn: false });
+        expect(finished[0]!.signedIn).toBe(true);
     });
 
     test('marks the first active day of a week and of a month', () => {
@@ -131,14 +135,6 @@ describe('the usage counter', () => {
         expect(broken.firstDate).toBeNull();
     });
 
-    test('a day is signed in once the machine was on an account at any moment of it', () => {
-        const counter = counterOf();
-        counter.noteSignedIn(true);
-        counter.noteSignedIn(false);
-        clock += DAY;
-        expect(counter.finished()[0]!.signedIn).toBe(true);
-    });
-
     test('keeps a bounded number of startups', () => {
         const counter = counterOf();
         for (let i = 0; i < 40; i++) {
@@ -161,16 +157,11 @@ describe('the usage counter', () => {
         expect(counter.finished()).toEqual([]);
         expect(counter.firstDate).toBe('2026-10-14');
         expect(JSON.parse(written!).days).toEqual([]);
-    });
 
-    test('a day after the counts were turned off and on again is the first of its week and month', async () => {
-        const counter = counterOf();
-        counter.touch();
-        await counter.discard();
-        clock += DAY;
+        // The day the counts come back on is the first of its week and month again.
         counter.touch();
         clock += DAY;
-        expect(counter.finished()[0]).toMatchObject({ date: '2026-10-15', firstThisWeek: true, firstThisMonth: true });
+        expect(counter.finished()[0]).toMatchObject({ date: '2026-10-16', firstThisWeek: true, firstThisMonth: true });
     });
 
     test('counts a key once a day, and again on the next day or after the counts were turned off', async () => {

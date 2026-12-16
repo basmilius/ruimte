@@ -14,6 +14,16 @@
         "privacyLaunch": "Saved on this machine as {{variable}}. Only {{launch}} gets it, never the agent",
         "privacyFile": "Kept out of chat, in a private file this agent's commands can read for 24 hours",
         "privacyFiles": "Kept out of chat, in private files this agent's commands can read for 24 hours",
+        "privacyFileKept": "Kept out of chat, in a private file this agent's commands can read",
+        "privacyFilesKept": "Kept out of chat, in private files this agent's commands can read",
+        "lifetime": {
+            "label": "Keep for",
+            "day": "Keep for 1 day",
+            "threeDays": "Keep for 3 days",
+            "week": "Keep for 1 week",
+            "month": "Keep for 1 month",
+            "forever": "Keep forever"
+        },
         "replaces": "Replaces the current value of {{variable}}.",
         "field": "Paste the secret",
         "open": "Open {{host}}",
@@ -36,6 +46,19 @@
         "remove": "Remove {{hostname}}",
         "hostHeader": "Host header {{header}}",
         "stale": "{{hostname}} changed since the agent asked. Decline this and ask again.",
+        "confirm": "Confirm",
+        "confirming": "Confirming…",
+        "decline": "Decline"
+    },
+    "mergeProposal": {
+        "merge": "Merge {{branch}} into {{into}}",
+        "squash": "Squash {{branch}} into {{into}}",
+        "rebase": "Rebase {{branch}} onto {{into}}",
+        "hooks_one": "This merge runs a hook from the repository:",
+        "hooks_other": "This merge runs {{count}} hooks from the repository:",
+        "configured": "Set in git config, runs on {{events}}",
+        "warning": "Hooks run as you, with access to everything you can reach on this machine.",
+        "stale": "A hook changed since the agent asked. Decline this and ask again.",
         "confirm": "Confirm",
         "confirming": "Confirming…",
         "decline": "Decline"

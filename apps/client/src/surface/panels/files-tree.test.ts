@@ -70,21 +70,12 @@ describe('buildTreeInput', () => {
         ['/repo/empty', []]
     ]);
 
-    test('lists what is loaded, marks what is not, and keeps an empty directory visible', () => {
-        expect(buildTreeInput(ROOT, cache, false).paths).toEqual(['src/index.ts', 'empty/', `node_modules/${LOADING_NAME}`, 'a.ts']);
-    });
-
-    test('hidden entries wait for the eye button, and nothing is asked of the daemon for them', () => {
+    test('lists what is loaded, marks what is not, keeps an empty directory visible and hidden entries for the eye button', () => {
+        expect(buildTreeInput(ROOT, cache, false)).toEqual({
+            paths: ['src/index.ts', 'empty/', `node_modules/${LOADING_NAME}`, 'a.ts'],
+            ignored: ['node_modules/']
+        });
         expect(buildTreeInput(ROOT, cache, true).paths).toContain('.env');
-        expect(buildTreeInput(ROOT, cache, false).paths).not.toContain('.env');
-    });
-
-    test('what git ignores goes to the git lane, a directory with its trailing slash', () => {
-        expect(buildTreeInput(ROOT, cache, false).ignored).toEqual(['node_modules/']);
-    });
-
-    test('an empty cache is an empty tree, not a throw', () => {
-        expect(buildTreeInput(ROOT, new Map(), false)).toEqual({ paths: [], ignored: [] });
     });
 });
 
@@ -137,15 +128,11 @@ describe('loading expanded directories', () => {
 });
 
 describe('withoutClosedBranches', () => {
-    test('a directory that was closed takes what hangs under it along', () => {
+    test('a closed directory takes what hangs under it along, and an open branch or one the tree has not heard of is left whole', () => {
         const known = new Set(['src/', 'src/state/', 'docs/']);
         expect([...withoutClosedBranches(new Set(['src/state/', 'docs/']), known)]).toEqual(['docs/']);
-    });
-
-    test('an open branch is left whole, and so is one the tree has not heard of', () => {
-        const known = new Set(['src/', 'src/state/']);
         expect([...withoutClosedBranches(new Set(['src/', 'src/state/']), known)]).toEqual(['src/', 'src/state/']);
-        expect([...withoutClosedBranches(new Set(['docs/deep/']), known)]).toEqual(['docs/deep/']);
+        expect([...withoutClosedBranches(new Set(['lib/deep/']), known)]).toEqual(['lib/deep/']);
     });
 });
 
@@ -154,9 +141,6 @@ describe('mergeExpanded', () => {
         const remembered = new Set(['src/', 'src/state/', 'docs/']);
         const known = new Set(['src/', 'docs/']);
         expect([...mergeExpanded(remembered, new Set(['src/']), known)]).toEqual(['src/', 'src/state/']);
-    });
-
-    test('a directory that opened for the first time is in the result', () => {
         expect([...mergeExpanded(new Set(), new Set(['docs/']), new Set(['docs/']))]).toEqual(['docs/']);
     });
 });
@@ -169,20 +153,17 @@ describe('compareRows', () => {
             .sort(compareRows)
             .map((row) => row.path);
 
-    test('directories first, then numbers the way a person reads them', () => {
-        expect(rows('item10.txt', 'item2.txt', 'src/')).toEqual(['src/', 'item2.txt', 'item10.txt']);
-    });
-
-    test('a directory a file names comes before every file beside it', () => {
-        expect(rows('a.ts', 'src/index.ts', 'README.md', 'docs/guide.md')).toEqual(['docs/guide.md', 'src/index.ts', 'a.ts', 'README.md']);
-    });
-
-    test('the rule holds at every level, not only the top one', () => {
-        expect(rows('src/index.ts', 'src/utils/format.ts')).toEqual(['src/utils/format.ts', 'src/index.ts']);
-    });
-
-    test('case is not a reason to split two names apart', () => {
-        expect(rows('banana.ts', 'Apple.ts', 'cherry.ts')).toEqual(['Apple.ts', 'banana.ts', 'cherry.ts']);
+    test.each([
+        ['directories first, then numbers the way a person reads them', ['item10.txt', 'item2.txt', 'src/'], ['src/', 'item2.txt', 'item10.txt']],
+        [
+            'a directory a file names comes before every file beside it',
+            ['a.ts', 'src/index.ts', 'README.md', 'docs/guide.md'],
+            ['docs/guide.md', 'src/index.ts', 'a.ts', 'README.md']
+        ],
+        ['the rule holds at every level', ['src/index.ts', 'src/utils/format.ts'], ['src/utils/format.ts', 'src/index.ts']],
+        ['case does not split two names apart', ['banana.ts', 'Apple.ts', 'cherry.ts'], ['Apple.ts', 'banana.ts', 'cherry.ts']]
+    ])('%s', (_name, paths, expected) => {
+        expect(rows(...paths)).toEqual(expected);
     });
 });
 
@@ -242,11 +223,8 @@ describe('mentionOf', () => {
 describe('a folder listed again', () => {
     const entry = (name: string, mtime = 1): FsEntry => ({ name, path: `/work/${name}`, kind: 'file', size: 1, mtime, hidden: false, ignored: false });
 
-    test('is the same while every entry still reads the same', () => {
+    test('is the same while every entry still reads the same, and differs once an entry came, went or was written', () => {
         expect(sameEntries([entry('a.ts'), entry('b.ts')], [entry('a.ts'), entry('b.ts')])).toBe(true);
-    });
-
-    test('differs once an entry came, went or was written', () => {
         expect(sameEntries([entry('a.ts')], [entry('a.ts'), entry('b.ts')])).toBe(false);
         expect(sameEntries([entry('a.ts')], [entry('b.ts')])).toBe(false);
         expect(sameEntries([entry('a.ts', 1)], [entry('a.ts', 2)])).toBe(false);

@@ -186,25 +186,21 @@ describe('a design node', () => {
         expect(openCard()!.style.height).toBe('600px');
     });
 
-    test('says where the chat will write while the folder holds no page yet', async () => {
+    test.each([
+        ['holds no page', false],
+        ['is not there', true]
+    ])('says where the chat will write while its folder %s yet', async (_name, missing) => {
+        machine.answer('fs.list', ({ path }) => {
+            if (path === FOLDER && missing) {
+                throw new TransportError('not-found', 'That folder is not there');
+            }
+            return { path, entries: [], truncated: false };
+        });
         await start([]);
         await until(() => cards().length === 1);
 
         expect(cards()[0]!.textContent).toContain('No pages yet.');
         expect(cards()[0]!.querySelector('button')).toBeNull();
-    });
-
-    test('says where the chat will write while its folder is not there yet', async () => {
-        machine.answer('fs.list', ({ path }) => {
-            if (path === FOLDER) {
-                throw new TransportError('not-found', 'That folder is not there');
-            }
-            return { path, entries: [], truncated: false };
-        });
-        await start();
-        await until(() => cards().length === 1);
-
-        expect(cards()[0]!.textContent).toContain('No pages yet.');
     });
 
     test('keeps the frame of its open page while a pan takes it far out of sight', async () => {

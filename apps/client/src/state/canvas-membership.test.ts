@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { GROUP_PADDING } from '@ruimte/contracts';
 import { carriedByGroups, createCanvasStore, patchSnapshot, type CanvasNode } from './canvas';
-import { hiddenIn, snapshotOf } from './canvas-model';
+import { droppedIntoGroups, hiddenIn, snapshotOf } from './canvas-model';
 
 function node(id: string, x: number, y: number, size: Partial<CanvasNode> = {}): CanvasNode {
     return { id, kind: 'terminal', title: id, x, y, w: 200, h: 100, ...size };
@@ -25,6 +25,28 @@ function drag(store: ReturnType<typeof createCanvasStore>, ids: string[], dx: nu
 }
 
 describe('what a drop does to the groups', () => {
+    test('a drop on a canvas without groups keeps the node table', () => {
+        const state = storeWith(node('one', 0, 0), node('two', 300, 0)).getState();
+
+        expect(droppedIntoGroups(state, ['one', 'two'])).toBe(state.nodes);
+    });
+
+    test('a drop moves each member once, in selection order, without changing the previous groups', () => {
+        const state = storeWith(
+            group('from', 0, 0, 800, 600, { memberIds: ['one', 'two', 'three'] }),
+            group('to', 1000, 0, 800, 600, { memberIds: [], membersListed: true }),
+            node('one', 1100, 100),
+            node('two', 1400, 100),
+            node('three', 140, 100)
+        ).getState();
+        const nodes = droppedIntoGroups(state, ['two', 'three', 'one', 'two']);
+
+        expect(nodes.from!.memberIds).toEqual(['three']);
+        expect(nodes.to!.memberIds).toEqual(['two', 'one']);
+        expect(state.nodes.from!.memberIds).toEqual(['one', 'two', 'three']);
+        expect(state.nodes.to!.memberIds).toEqual([]);
+    });
+
     test('a node dragged into a group joins it, and dragged out again leaves it', () => {
         const store = storeWith(group('frame', 0, 0, 800, 600), node('inside', 40, 80), node('free', 2000, 0));
 
@@ -178,6 +200,18 @@ describe('what grouping, adding and resizing do to the groups', () => {
 });
 
 describe('folding, hiding and deleting', () => {
+    test('opening a folded node brings it to the front, and folding one leaves the order alone', () => {
+        const store = storeWith(node('above', 0, 0), node('middle', 0, 140), node('below', 0, 280));
+
+        store.getState().toggleCollapse('middle');
+
+        expect(store.getState().order).toEqual(['above', 'middle', 'below']);
+
+        store.getState().toggleCollapse('middle');
+
+        expect(store.getState().order).toEqual(['above', 'below', 'middle']);
+    });
+
     test('opening and closing a group again leaves the nodes below its bar outside it', () => {
         const store = storeWith(group('frame', 0, 0, 800, 600), node('inside', 40, 80));
         store.getState().toggleCollapse('frame');

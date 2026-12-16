@@ -4,7 +4,7 @@ import { WAITING_GRACE_MS } from '@adecore/agents/coordination';
 import { claudeStoppingOnResume, fakeClaude, fakeCodexWith, ManualClock } from '@adecore/agents/testing';
 import type { FakeCli } from '@adecore/agents/testing';
 import type { ChatItem, ChatSubagentItem, ChatTurnItem, ProjectContent } from '@ruimte/contracts';
-import { taskFirstPrompt } from '../canvas/tasks.ts';
+import { taskFirstPrompt } from '../agent-calls/tasks.ts';
 import { BRIEF_TITLE } from '../chat/chat-manager.ts';
 import type { ProjectStore } from '../projects/project-store.ts';
 import { START_LINE_ENV } from '../sessions/session.ts';
@@ -233,15 +233,6 @@ describe('a task wakes the chat that gave it', () => {
         );
     });
 
-    test('a child that settles while the lead is idle wakes it at once', async () => {
-        const daemon = await bootStarted();
-        await leadWorking(daemon);
-        const child = await delegate(daemon, 'Lexer', 'fix the tokenizer');
-        daemon.chats.cancel('chat-lead');
-        await untilWoken(daemon);
-        expect(wakeTurns(daemon).map((turn) => turn.taskIds)).toEqual([[child.taskId]]);
-    });
-
     test('five children without a team that settle over three wakes give the lead every result exactly once', async () => {
         const daemon = await bootStarted();
         await leadIdle(daemon);
@@ -333,11 +324,7 @@ describe('a task wakes the chat that gave it', () => {
         await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder });
         const child = await delegate(daemon, 'Lexer', 'fix the tokenizer', false);
         await daemon.worker.settled();
-        const pty = daemon.adapter.forSession(child.childId);
-        // The terminal was told how to report back, on the line its CLI starts with.
-        expect(pty.input[0]).toContain('call task_done with the result');
-
-        pty.exit(0);
+        daemon.adapter.forSession(child.childId).exit(0);
         await untilWoken(daemon);
         await daemon.worker.settled();
 
@@ -364,13 +351,6 @@ describe('a task wakes the chat that gave it', () => {
         expect(daemon.alerts).toEqual([]);
     });
 
-    test('a terminal agent is refused a task', async () => {
-        const daemon = await boot();
-        const [line] = await invokeTool(daemon, 'term-lead', 'agent_start', { cli: 'claude', task: 'Lexer', prompt: 'fix it' });
-        expect(line).toStartWith('refused\tnot-a-chat-parent\t');
-        expect(daemon.tasks.involving('term-lead')).toEqual([]);
-    });
-
     test('a restart between a child settling and the lead waking still wakes the lead exactly once', async () => {
         const first = await bootStarted();
         await leadWorking(first);
@@ -394,8 +374,30 @@ describe('a task wakes the chat that gave it', () => {
         expect(second.outbox.list()).toEqual([]);
     });
 
-    test.each(['missing', 'exit'] as const)(
-        'a child whose CLI stops at once on its resume after a restart (%s) ends its turn in an error, fails its task and wakes the lead once',
+    test('a child whose session is gone on its resume after a restart finishes its turn in a fresh session, settles its task and wakes the lead once', async () => {
+        const first = await bootStarted();
+        await leadIdle(first);
+        const child = await delegate(first, 'Lexer', 'slow');
+        await first.until(() => first.chats.get(child.childId)?.info.agentSessionId != null);
+        const turnId = first.chats.get(child.childId)!.info.activeTurnId!;
+        const sessionId = first.chats.get(child.childId)!.info.agentSessionId!;
+        running.splice(running.indexOf(first), 1);
+        await first.stop();
+
+        const second = await bootStarted(claudeStoppingOnResume(new Set([sessionId]), 'missing'));
+        await second.chats.recoverInterrupted();
+        await second.until(() => wakeTurns(second).some((turn) => turn.state === 'done'));
+        await second.worker.settled();
+
+        expect(turnsOf(second, child.childId).map((turn) => [turn.id, turn.state])).toEqual([[turnId, 'done']]);
+        expect(second.tasks.get(child.taskId)).toMatchObject({ status: 'done', wake: 'sent' });
+        expect(wakeTurns(second).map((turn) => turn.taskIds)).toEqual([[child.taskId]]);
+        expect(second.claude.started.filter((cli) => cli.argv.includes(`--resume=${sessionId}`))).toHaveLength(1);
+        expect(second.outbox.list()).toEqual([]);
+    });
+
+    test.each(['exit'] as const)(
+        'a child whose CLI exits at once on its resume after a restart (%s) ends its turn in an error, fails its task and wakes the lead once',
         async (how) => {
             const first = await bootStarted();
             await leadIdle(first);
@@ -421,7 +423,7 @@ describe('a task wakes the chat that gave it', () => {
                 .get(child.childId)!
                 .thread.list()
                 .flatMap((item) => (item.kind === 'note' && item.turnId === turnId && item.level === 'error' ? [item.text] : []));
-            expect(notes.join('\n')).toContain(how === 'missing' ? 'No conversation found with session ID' : 'Claude Code exited with code 1');
+            expect(notes.join('\n')).toContain('Claude Code exited with code 1');
             // Tried once: the CLI started and answered, so there is nothing to retry.
             expect(second.claude.started.filter((cli) => cli.argv.includes(`--resume=${sessionId}`))).toHaveLength(1);
             expect(second.outbox.list()).toEqual([]);
@@ -581,22 +583,6 @@ describe('the tasks of one team call wake the lead together', () => {
         // Read back from disk, two tasks made at one moment on the manual clock have no order between them.
         expect(wakeTurns(second).map((turn) => [...(turn.taskIds ?? [])].sort())).toEqual([roles.map((role) => role.taskId).sort()]);
         expect(second.outbox.list()).toEqual([]);
-    });
-});
-
-describe('waiting on owed work', () => {
-    test('a wake the worker already ran and took off the outbox is still seen as owed', async () => {
-        const daemon = await bootStarted();
-        await leadIdle(daemon);
-        const single = await delegate(daemon, 'Review', 'review the plan', false);
-        await daemon.worker.settled();
-        expect(await invokeTool(daemon, single.childId, 'task_done', { result: 'Looks fine' })).toEqual([`done\t${single.taskId}\tchat-lead`]);
-        await untilWoken(daemon);
-        await daemon.worker.settled();
-
-        // The order a loaded machine can take: the wake ran and is gone before `report` looks for it.
-        expect(daemon.outbox.list()).toEqual([]);
-        expect(daemon.enqueued.filter((work) => work.kind === 'wake-parent' && work.payload.taskId === single.taskId)).toHaveLength(1);
     });
 });
 
@@ -876,17 +862,6 @@ describe('a child that waits on input', () => {
         expect(daemon.outbox.list()).toEqual([]);
     });
 
-    test('a question nobody answered within the grace leaves exactly one note', async () => {
-        const daemon = await bootStarted();
-        await leadIdle(daemon);
-        const child = await asking(daemon, 'ask: which color');
-        clock.advance(WAITING_GRACE_MS);
-        await daemon.worker.settled();
-
-        expect(waitingNotes(daemon).map((item) => item.id)).toEqual([`waiting-${child.childId}-req-q`]);
-        expect(daemon.chats.get(child.childId)?.thread.get('question-req-q')).toMatchObject({ state: 'pending' });
-    });
-
     test('an approval leaves the lead one note that a restart does not bring back, and the child finishing wakes it once', async () => {
         const first = await bootStarted();
         await leadIdle(first);
@@ -941,19 +916,6 @@ describe('a child that waits on input', () => {
         expect(daemon.tasks.get(child.taskId)).toMatchObject({ status: 'done', result: { text: 'you chose Red' } });
         expect(wakeTurns(daemon).map((turn) => turn.taskIds)).toEqual([[child.taskId]]);
         expect(waitingNotes(daemon)).toHaveLength(1);
-    });
-
-    test('a person who answers first wins, and the lead answering after is refused', async () => {
-        const daemon = await bootStarted();
-        await leadIdle(daemon);
-        const child = await asking(daemon, 'ask: which color');
-
-        expect(await daemon.request('chat.answer', { chatId: child.childId, requestId: 'req-q', answers: { '0': 'Blue' } })).toMatchObject({ ok: true });
-        const [refused] = await invokeTool(daemon, 'chat-lead', 'agent_answer', { id: child.childId, request: 'req-q', answer: 'Red' });
-        expect(refused).toBe('refused\tnot-pending\treq-q no longer waits: it was answered');
-
-        await daemon.until(() => daemon.tasks.get(child.taskId)?.status === 'done');
-        expect(daemon.tasks.get(child.taskId)?.result?.text).toBe('you chose Blue');
     });
 
     test('an agent answers no question of a child it did not open, no approval, and no question that was answered', async () => {

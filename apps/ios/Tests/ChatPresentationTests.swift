@@ -344,7 +344,7 @@ final class ChatPresentationTests: XCTestCase {
     private var settled: JSONValue { item("t1", "turn").setting("state", .string("done")) }
     private var running: JSONValue { item("t1", "turn").setting("state", .string("running")) }
 
-    func testATurnThatEndsOnARefusedCallKeepsTheAnswerBeforeItInSightWithTheCallAndItsDenial() {
+    func testATurnThatEndsOnARefusedCallKeepsTheCallAndItsDenialBelowTheAnswerAndFoldsAnAllowedOne() {
         let refusal = { (decision: String) in
             [
                 self.settled, self.item("u5", "user"), self.tool("r5"), self.reply("a5", "I will create probe.txt."),
@@ -353,7 +353,7 @@ final class ChatPresentationTests: XCTestCase {
             ]
         }
         XCTAssertEqual(entries(refusal("deny")).map(\.id), ["u5", "fold-t1", "a5", "tools-c5", "p5"])
-        XCTAssertEqual(entries(refusal("allow")).map(\.id), ["u5", "fold-t1"])
+        XCTAssertEqual(entries(refusal("allow")).map(\.id), ["u5", "fold-t1", "a5"])
     }
 
     func testAnImageThatSettlesAfterTheClosingAnswerKeepsBothVisible() {
@@ -464,21 +464,23 @@ final class ChatPresentationTests: XCTestCase {
     func testATurnTheMachineCutShortKeepsWhatItLastSaidInSight() {
         let note = item("n1", "note").setting("level", .string("warning"))
             .setting("text", .string("This turn could not be resumed after the machine restarted: the CLI is gone."))
-        let values = [
-            item("t1", "turn").setting("state", .string("aborted")), item("u1", "user"), tool("r1"), reply("a1"),
-            tool("r2"),
-        ]
-        XCTAssertEqual(entries(values + [note]).map(\.id), ["u1", "fold-t1", "a1", "tools-r2", "n1"])
-        // A person who stopped the turn stopped its answer too.
-        XCTAssertEqual(entries(values).map(\.id), ["u1", "fold-t1"])
+        let aborted = item("t1", "turn").setting("state", .string("aborted"))
+        let values = [aborted, item("u1", "user"), tool("r1"), reply("a1"), tool("r2")]
+        XCTAssertEqual(entries(values + [note]).map(\.id), ["u1", "fold-t1", "a1", "n1"])
+        XCTAssertEqual(entries(values).map(\.id), ["u1", "fold-t1", "a1"])
+        // Commentary closes no turn, but it is what a turn the machine ended last said.
+        let commentary = reply("c1", "Reading the parser first.").setting("phase", .string("commentary"))
+        let thinking = [aborted, item("u1", "user"), tool("r1"), commentary, tool("r2")]
+        XCTAssertEqual(entries(thinking + [note]).map(\.id), ["u1", "fold-t1", "c1", "n1"])
+        XCTAssertEqual(entries(thinking).map(\.id), ["u1", "fold-t1"])
     }
 
-    func testAMessageFromAnotherNodeAfterTheAnswerFoldsTheTurnWhereAPlainNoteDoesNot() {
+    func testAMessageFromAnotherNodeAfterTheAnswerFoldsWhereAPlainNoteStaysInSight() {
         let message = item("m1", "note").setting(
             "message", .object(["from": .string("chat-2"), "title": .string("Lexer"), "text": .string("Done here.")]))
         let values = [settled, item("u1", "user"), tool("r1"), reply("a1")]
         XCTAssertEqual(entries(values + [item("n1", "note")]).map(\.id), ["u1", "fold-t1", "a1", "n1"])
-        XCTAssertEqual(entries(values + [message]).map(\.id), ["u1", "fold-t1"])
+        XCTAssertEqual(entries(values + [message]).map(\.id), ["u1", "fold-t1", "a1"])
     }
 
     func testEachRunningTurnEndsOnAWorkingRowOfItsOwnUnderTheCallItRunsLast() {

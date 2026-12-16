@@ -7146,6 +7146,7 @@ function createServerApi(options) {
         prompt,
         provider,
         title,
+        mode,
         hidden
       }) {
         if (project === undefined === (folder === undefined)) {
@@ -7162,6 +7163,7 @@ function createServerApi(options) {
             ...prompt === undefined ? {} : { prompt },
             ...provider === undefined ? {} : { provider },
             ...title === undefined ? {} : { title },
+            ...mode === undefined ? {} : { mode },
             ...hidden === true ? { hidden: true } : {}
           }
         ]);
@@ -7485,10 +7487,18 @@ function groupFrame(members) {
   if (members.length === 0) {
     return null;
   }
-  const left = Math.min(...members.map((member) => member.x));
-  const top = Math.min(...members.map((member) => member.y));
-  const width = Math.max(...members.map((member) => member.x + member.w)) - left;
-  const height = Math.max(...members.map((member) => member.y + member.h)) - top;
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const member of members) {
+    left = Math.min(left, member.x);
+    top = Math.min(top, member.y);
+    right = Math.max(right, member.x + member.w);
+    bottom = Math.max(bottom, member.y + member.h);
+  }
+  const width = right - left;
+  const height = bottom - top;
   return {
     x: snap(left - GROUP_PADDING),
     y: snap(top - GROUP_PADDING - GROUP_HEADER),
@@ -9283,8 +9293,8 @@ function clientApi(host) {
     },
     defineCanvasOverlay(overlay) {
       assertLazy(overlay, `defineCanvasOverlay ${overlay.id}`);
-      if (overlay.space !== undefined && overlay.space !== "screen" && overlay.space !== "canvas") {
-        throw new TypeError(`defineCanvasOverlay ${overlay.id}: space is screen or canvas`);
+      if (overlay.space !== undefined && overlay.space !== "screen" && overlay.space !== "canvas" && overlay.space !== "node") {
+        throw new TypeError(`defineCanvasOverlay ${overlay.id}: space is screen, canvas or node`);
       }
       host.record("canvasOverlay", overlay);
     },
@@ -9824,6 +9834,7 @@ function clientApi(host) {
           }
         }
       },
+      onShow: (listener) => host.listen("agents.onShow", listener),
       start: (options) => host.settle("agents.start", [options], () => {
         host.projectId();
         return host.scripted("agents.start", [options], () => {
@@ -10030,6 +10041,7 @@ function publicHost(host, api) {
     run: (definition, place, extra) => host.run(definition, place, extra),
     menuItems: (menu, place, extra) => host.menuItems(menu, place, extra),
     fire: (name, payload) => host.deliver(name, payload),
+    showChat: (id) => host.deliver("agents.onShow", { id }),
     emit: (name, payload) => host.deliver(`server:${name}`, payload),
     select: (ids) => host.select(ids),
     setSetting(key, value) {

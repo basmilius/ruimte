@@ -6,8 +6,8 @@ import type { AgentLineageStore, NoticeStore, OutboxWorker, TaskStore } from '@a
 import type { ChatProvider, ProviderAccountsService } from '@adecore/agents/providers';
 import type { FakeCli, InProcessCli, ManualClock } from '@adecore/agents/testing';
 import type { AgentKind, ChatItem, ChatTurnItem, ProjectContent, ServerFrame } from '@ruimte/contracts';
-import type { CanvasHost } from '../canvas/host.ts';
-import type { PendingPromptStore } from '../canvas/pending-prompts.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
+import type { PendingPromptStore } from '../agent-calls/pending-prompts.ts';
 import type { ChatManager } from '../chat/chat-manager.ts';
 import type { Dispatcher } from '../dispatcher.ts';
 import type { MachineBuiltIn } from '../extensions/built-ins.ts';
@@ -64,7 +64,7 @@ export interface TestDaemon {
     peerTasks: PeerTasks;
     /* The tasks this machine gave other machines. */
     remoteTasks: RemoteTasks;
-    host: CanvasHost;
+    host: AgentHost;
     /* Every bundle the wiring made, for what a test reads that no field above names. */
     bundles: DaemonBundles;
     alerts: string[];
@@ -110,7 +110,7 @@ interface TestDaemonOptions {
     visualRender?: Pick<VisualHost, 'preview' | 'measure'>;
     /* The machines this one gives tasks to: which are linked, the link to each and the reconnect owed while one is away. */
     remote?: {
-        machines: NonNullable<CanvasHost['remote']>['machines'];
+        machines: NonNullable<AgentHost['remote']>['machines'];
         connections: RemoteTasksDeps['connections'];
         reconnect: RemoteTasksDeps['reconnect'];
     };
@@ -169,7 +169,7 @@ export async function bootTestDaemon(options: TestDaemonOptions): Promise<TestDa
         ...(options.builtIns ? { builtIns: options.builtIns } : {})
     };
     const wired = await wireDaemon({ runtime: testRuntime(home, options.hostRole === true), launcher: 'standalone', seams, shutdown: async () => undefined });
-    const { stores, agents, work, canvasHost: host, machine: machineBundle } = wired.bundles;
+    const { stores, agents, work, agentHost: host, machine: machineBundle } = wired.bundles;
     const { sessions, chats, chatManager } = agents;
     const { fakes } = seams;
 

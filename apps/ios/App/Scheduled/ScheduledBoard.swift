@@ -134,11 +134,20 @@ extension RoutineRun: Identifiable {
             }
             return String(localized: "Waits on a usage limit")
         case .done:
+            let output = version.map {
+                String(localized: "v\($0) in Output", comment: "The version a run delivered to Output")
+            }
+            if let endedAt, endedAt >= at {
+                let took = String(
+                    localized: "Finished in \(Format.elapsedShort(milliseconds: Double(endedAt - at)))",
+                    comment: "How long a run of a routine took, such as 3m")
+                return [took, output].compactMap { $0 }.joined(separator: " · ")
+            }
             if let version {
                 return String(localized: "Done, v\(version)", comment: "A run that delivered a version to Output")
             }
             return String(localized: "Done")
-        case .failed: return String(localized: "Failed")
+        case .failed: return failure ?? String(localized: "Failed")
         }
     }
 }
@@ -165,6 +174,23 @@ extension Routine {
         case .agent(let routine): routine.schedule
         case .command(let routine): routine.schedule
         case .launch(let routine): routine.schedule
+        }
+    }
+
+    var kindName: String {
+        switch self {
+        case .agent: String(localized: "Agent")
+        case .command: String(localized: "Command")
+        case .launch: String(localized: "Launch")
+        }
+    }
+
+    /// What a command or a launch runs, which its title need not say; an agent's prompt is too long for a row.
+    var runs: String? {
+        switch self {
+        case .agent: nil
+        case .command(let routine): routine.command
+        case .launch(let routine): String(localized: "Launch \(routine.launchId)", comment: "%@ is a launch's name")
         }
     }
 }

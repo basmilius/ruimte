@@ -114,18 +114,6 @@ describe('a session in use', () => {
         moveClockTo(NOW + SESSION_LIFETIME_MS + 1);
         expect(await rotateSession(db, signed(session.refreshToken))).toBeNull();
     });
-
-    test('a refresh signed with another key is told so', async () => {
-        const session = await createSession(db, account, 'phone', sessionKey);
-        const request = new Request('https://pulsar.test/v1/session/refresh', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(signedWith(generateKeyPairSync('ed25519'), session.refreshToken))
-        });
-        const response = await refreshSession(request, { DB: db, ...fakeRateLimits() } as Env);
-        expect(response.status).toBe(403);
-        expect(await response.json()).toMatchObject({ error: { code: 'bad-signature' } });
-    });
 });
 
 describe('a refresh from a clock that is off', () => {

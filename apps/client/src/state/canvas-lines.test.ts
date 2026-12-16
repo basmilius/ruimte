@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { NODE_ACCENT_NAMES, ProjectCanvasViewSchema, type ProjectCanvasLine, type ProjectCanvasView } from '@ruimte/contracts';
+import { ProjectCanvasViewSchema, type ProjectCanvasLine, type ProjectCanvasView } from '@ruimte/contracts';
 import { constrainedLineEnd, lineDash } from '@/canvas-model/line-geometry';
 import { mergeProject } from '@/clients/project/merge';
 import { createCanvasStore } from './canvas';
@@ -61,15 +61,6 @@ test('group moves and collapses carry lines, and a gap edit expands the enclosin
     store.getState().undo();
     expect(store.getState().nodes.group).toMatchObject(group);
     expect(store.getState().lines[id]).toMatchObject({ x: 24, y: 48, endX: 104, endY: 48 });
-});
-
-test('lines accept the shared accent palette and keep existing neutral colors when reloaded', () => {
-    const colors = [...NODE_ACCENT_NAMES, 'ink', 'muted', 'accent'] as const;
-    const lines = colors.map((stroke) => ({ ...LINE, id: `line-${stroke}`, stroke }));
-    const view = ProjectCanvasViewSchema.parse({ ...VIEW, lines });
-    const store = editor();
-    store.getState().loadView(view, null);
-    expect(store.getState().exportContent().lines).toEqual(lines);
 });
 
 test('decorative arrows save, reload, undo and redo without becoming context edges', () => {

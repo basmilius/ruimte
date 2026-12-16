@@ -327,7 +327,7 @@ final class MachinePageTests: XCTestCase {
         XCTAssertTrue(
             MachineReach.line(
                 connected: false, connecting: false, route: nil, latency: nil, problem: nil, lastSeen: moment
-            ).hasPrefix("Last connected"))
+            ).hasPrefix("Offline since"))
     }
 
     @MainActor func testAPingIsTimedOnlyWhileConnected() async {
@@ -462,7 +462,9 @@ final class MachinePageTests: XCTestCase {
             accounts: .unknown, now: now)
         XCTAssertEqual(
             card.lines.first?.content,
-            .bars(session: .init(label: "Session", used: 0), week: .init(label: "Weekly", used: 0.5)))
+            .bars(
+                session: .init(label: "Session", used: 0),
+                week: .init(label: "Weekly", used: 0.5, resetsAt: Date(timeIntervalSince1970: 2_000))))
     }
 
     @MainActor func testWhichAccountsShowIsDecidedBeforeTheirStateStandsInForOldNumbers() {
@@ -473,7 +475,7 @@ final class MachinePageTests: XCTestCase {
                 reading("claude", account: "off", label: "Off", windows: [window("session", "Session", 0.6)]),
                 reading("claude", account: "broken", label: "Broken", unavailable: "failed"),
                 reading("codex", unavailable: "no-subscription"),
-                reading("gemini", unavailable: "not-installed"),
+                reading("grok", unavailable: "not-installed"),
             ]),
             accounts: loaded(
                 accountList([

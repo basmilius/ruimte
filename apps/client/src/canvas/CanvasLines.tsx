@@ -1,13 +1,18 @@
-import { ColorSwatch, ContextMenu, Icon, IconButton, Menu, Surface, Tooltip } from '@adecore/ui';
+import { ColorSwatch, ContextMenu, Icon, IconButton, Kbd, Menu, Surface, Tooltip } from '@adecore/ui';
 import type { ProjectCanvasLine } from '@ruimte/contracts';
 import { Copy, FlipHorizontal2, SlidersHorizontal, Trash } from 'lucide-react';
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { accentColor, accentLabel, NODE_ACCENTS } from '@/canvas-model/accents';
 import { constrainedLineEnd, LINE_GRID, lineArrow, lineBounds, lineDash } from '@/canvas-model/line-geometry';
 import { snapPoint, toWorld, type Point } from '@/canvas-model/math';
+import { carrySelection, selectionCanLeave } from '@/canvas/move-drop';
+import { MoveToSubmenu } from '@/canvas/MoveToSubmenu';
+import { onScreen } from '@/canvas/on-screen';
 import { useCanvas, useCanvasCamera, useCanvasStore } from '@/state/canvas';
 import { DEFAULT_LINE_STYLE } from '@/state/canvas-lines-slice';
+import { selectedIds } from '@/state/selection';
+import { WORKSPACE_SHORTCUTS } from '@/surface/canvas/shortcuts';
 import { isSpaceDown } from '@/surface/canvas/space-pan';
 
 type LinePatch = Partial<Omit<ProjectCanvasLine, 'id'>>;
@@ -18,7 +23,13 @@ function worldPoint(event: { clientX: number; clientY: number }, surface: Elemen
     return toWorld(camera, { x: event.clientX - rect.left, y: event.clientY - rect.top });
 }
 
-function LinePaint({ line, selected = false, zoom = 1 }: { line: ProjectCanvasLine; selected?: boolean; zoom?: number }) {
+function isOutside(event: { clientX: number; clientY: number }, surface: Element): boolean {
+    const rect = surface.getBoundingClientRect();
+
+    return event.clientX < rect.left || event.clientY < rect.top || event.clientX > rect.right || event.clientY > rect.bottom;
+}
+
+function LinePaint({ line }: { line: ProjectCanvasLine }) {
     const from = { x: line.x, y: line.y };
     const to = { x: line.endX, y: line.endY };
     const d = `M${from.x},${from.y} L${to.x},${to.y}`;
@@ -35,12 +46,46 @@ function LinePaint({ line, selected = false, zoom = 1 }: { line: ProjectCanvasLi
     );
     return (
         <>
-            {selected && <path d={d} fill="none" stroke="var(--accent)" strokeWidth={line.strokeWidth + 6 / zoom} opacity={0.22} />}
             <path d={d} fill="none" stroke={stroke} strokeWidth={line.strokeWidth} strokeDasharray={lineDash(line)} strokeLinecap="round" />
             {line.arrowStart && arrow(from, to)}
             {line.arrowEnd && arrow(to, from)}
         </>
     );
+}
+
+/* Mounted only while a line is selected, so unselected lines stay off the camera subscription. */
+function SelectedLineHalo({ line }: { line: ProjectCanvasLine }) {
+    const zoom = useCanvasCamera((s) => s.camera.zoom);
+
+    return (
+        <path
+            d={`M${line.x},${line.y} L${line.endX},${line.endY}`}
+            fill="none"
+            stroke="var(--accent)"
+            strokeWidth={line.strokeWidth + 6 / zoom}
+            opacity={0.22}
+        />
+    );
+}
+
+/* Mounted only while a line is selected and resizable, so zoom frames never re-render `CanvasLine`. */
+function SelectedLineHandles({ line }: { line: ProjectCanvasLine }) {
+    const zoom = useCanvasCamera((s) => s.camera.zoom);
+
+    return (['start', 'end'] as const).map((end) => (
+        <circle
+            key={end}
+            data-line-handle={end}
+            cx={end === 'start' ? line.x : line.endX}
+            cy={end === 'start' ? line.y : line.endY}
+            r={5 / zoom}
+            fill="var(--surface)"
+            stroke="var(--accent)"
+            strokeWidth={1.5 / zoom}
+            className="cursor-crosshair"
+            style={{ pointerEvents: 'all' }}
+        />
+    ));
 }
 
 function LineStyleItems({ line, onChange }: { line: ProjectCanvasLine; onChange(patch: LinePatch): void }) {
@@ -109,12 +154,12 @@ function LineStyleItems({ line, onChange }: { line: ProjectCanvasLine; onChange(
     );
 }
 
-function CanvasLine({ id }: { id: string }) {
+// Kept by hand: a row of a long list.
+const CanvasLine = memo(function CanvasLine({ id }: { id: string }) {
     const { t } = useTranslation(['drawing', 'common', 'canvas']);
     const store = useCanvasStore();
     const line = useCanvas((s) => s.lines[id]);
-    const selected = useCanvas((s) => s.selection.includes(id));
-    const zoom = useCanvasCamera((s) => s.camera.zoom);
+    const selected = useCanvas((s) => selectedIds(s.selection).has(id));
     const locks = useCanvas((s) => s.locks);
     const hidden = useCanvas((s) => s.hidden.has(id));
     const drag = useRef<Drag | null>(null);
@@ -144,6 +189,61 @@ function CanvasLine({ id }: { id: string }) {
         drag.current = { at: worldPoint(event, surface, state.camera), line, handle: handle ?? 'move', moved: false };
         event.currentTarget.setPointerCapture(event.pointerId);
     };
+    /* One step of a drag: the line, or the end of it that is held, goes to where the pointer has it now. */
+    const dragTo = (held: Drag, pointer: { clientX: number; clientY: number }, straight: boolean, surface: Element): void => {
+        const state = store.getState();
+        const at = worldPoint(pointer, surface, state.camera);
+        const { x: dx, y: dy } = snapPoint({ x: at.x - held.at.x, y: at.y - held.at.y }, LINE_GRID);
+
+        if (!held.moved && Math.hypot(dx, dy) * state.camera.zoom < 3) {
+            return;
+        }
+
+        if (held.handle === 'move') {
+            state.moveSelected(dx - (state.lines[id]!.x - held.line.x), dy - (state.lines[id]!.y - held.line.y), !held.moved);
+        } else {
+            const origin = held.handle === 'start' ? { x: held.line.endX, y: held.line.endY } : { x: held.line.x, y: held.line.y };
+            const end = constrainedLineEnd(origin, at, straight);
+            state.updateLine(id, held.handle === 'start' ? { x: end.x, y: end.y } : { endX: end.x, endY: end.y }, !held.moved);
+        }
+
+        held.moved = true;
+        state.setGesturing(true);
+    };
+    /*
+     * Past the edge of the canvas a move that began on a line is carried off like one that began on a
+     * node (`canvas/move-drop.ts`): the selection goes back where it stood, and back over the canvas the
+     * line is dragged on from the point it was grabbed at.
+     */
+    const carryOff = (held: Drag, event: ReactPointerEvent<Element>): void => {
+        const element = event.currentTarget;
+        const { pointerId } = event;
+
+        drag.current = null;
+        store.getState().setGesturing(false);
+
+        if (element.hasPointerCapture(pointerId)) {
+            element.releasePointerCapture(pointerId);
+        }
+
+        store.getState().takeBackMove();
+        carrySelection(store, held.at, { pointerId, clientX: event.clientX, clientY: event.clientY }, (pointer) => {
+            const surface = element.closest('[data-canvas-surface]');
+
+            if (surface === null || drag.current !== null) {
+                return false;
+            }
+
+            const resumed: Drag = { ...held, moved: false };
+
+            drag.current = resumed;
+            element.setPointerCapture(pointerId);
+            // At once, so a release before the pointer moves again leaves the line where it was let go.
+            dragTo(resumed, pointer, false, surface);
+
+            return true;
+        });
+    };
     const move = (event: ReactPointerEvent<Element>): void => {
         const held = drag.current;
         if (!held) {
@@ -151,20 +251,12 @@ function CanvasLine({ id }: { id: string }) {
         }
         event.stopPropagation();
         const state = store.getState();
-        const at = worldPoint(event, event.currentTarget.closest('[data-canvas-surface]')!, state.camera);
-        const { x: dx, y: dy } = snapPoint({ x: at.x - held.at.x, y: at.y - held.at.y }, LINE_GRID);
-        if (!held.moved && Math.hypot(dx, dy) * state.camera.zoom < 3) {
+        const surface = event.currentTarget.closest('[data-canvas-surface]')!;
+        if (held.handle === 'move' && held.moved && isOutside(event, surface) && selectionCanLeave(state.viewId)) {
+            carryOff(held, event);
             return;
         }
-        if (held.handle === 'move') {
-            state.moveSelected(dx - (state.lines[id]!.x - held.line.x), dy - (state.lines[id]!.y - held.line.y), !held.moved);
-        } else {
-            const origin = held.handle === 'start' ? { x: held.line.endX, y: held.line.endY } : { x: held.line.x, y: held.line.y };
-            const end = constrainedLineEnd(origin, at, event.shiftKey);
-            state.updateLine(id, held.handle === 'start' ? { x: end.x, y: end.y } : { endX: end.x, endY: end.y }, !held.moved);
-        }
-        held.moved = true;
-        state.setGesturing(true);
+        dragTo(held, event, event.shiftKey, surface);
     };
     const up = (event: ReactPointerEvent<Element>): void => {
         if (!drag.current) {
@@ -192,34 +284,22 @@ function CanvasLine({ id }: { id: string }) {
                 onDoubleClick={(event) => event.stopPropagation()}
                 onContextMenu={(event) => {
                     event.stopPropagation();
-                    store.getState().select([id]);
+                    // A line in a larger pick keeps the pick, so Move to takes all of it.
+                    if (!store.getState().selection.includes(id)) {
+                        store.getState().select([id]);
+                    }
                 }}
             >
-                <LinePaint line={line} selected={selected} zoom={zoom} />
+                {selected && <SelectedLineHalo line={line} />}
+                <LinePaint line={line} />
                 <path
                     d={`M${line.x},${line.y} L${line.endX},${line.endY}`}
                     fill="none"
                     stroke="transparent"
-                    strokeWidth={Math.max(12 / zoom, line.strokeWidth)}
                     className="cursor-move"
-                    style={{ pointerEvents: 'stroke' }}
+                    style={{ pointerEvents: 'stroke', strokeWidth: `max(${onScreen(12)}, ${line.strokeWidth}px)` }}
                 />
-                {selected &&
-                    !locks.resize &&
-                    (['start', 'end'] as const).map((end) => (
-                        <circle
-                            key={end}
-                            data-line-handle={end}
-                            cx={end === 'start' ? line.x : line.endX}
-                            cy={end === 'start' ? line.y : line.endY}
-                            r={5 / zoom}
-                            fill="var(--surface)"
-                            stroke="var(--accent)"
-                            strokeWidth={1.5 / zoom}
-                            className="cursor-crosshair"
-                            style={{ pointerEvents: 'all' }}
-                        />
-                    ))}
+                {selected && !locks.resize && <SelectedLineHandles line={line} />}
             </ContextMenu.Trigger>
             <ContextMenu.Popup className="min-w-52">
                 <LineStyleItems line={line} onChange={(patch) => store.getState().updateLine(id, patch)} />
@@ -228,6 +308,8 @@ function CanvasLine({ id }: { id: string }) {
                     <Icon icon={Copy} size={14} />
                     {t('canvas:menu.duplicate')}
                 </ContextMenu.Item>
+                <MoveToSubmenu clickedId={id} />
+                <ContextMenu.Separator />
                 <ContextMenu.Item
                     className="text-status-error"
                     onClick={() => {
@@ -237,11 +319,12 @@ function CanvasLine({ id }: { id: string }) {
                 >
                     <Icon icon={Trash} size={14} />
                     {t('common:action.delete')}
+                    <Kbd shortcut={WORKSPACE_SHORTCUTS.deleteSelection} />
                 </ContextMenu.Item>
             </ContextMenu.Popup>
         </ContextMenu.Root>
     );
-}
+});
 
 export function CanvasLineLayer() {
     const lines = useCanvas((s) => s.lines);

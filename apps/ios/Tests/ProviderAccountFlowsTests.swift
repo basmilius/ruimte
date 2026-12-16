@@ -116,35 +116,6 @@ import XCTest
         XCTAssertFalse(model.needsAccountChoice(provider: "claude"))
     }
 
-    func testOnlyNewAccountsOfferLoginWhileTheMachineIsChecking() async {
-        let machine = AccountFlowMachine()
-        let model = MachineAgentsModel(client: machine)
-        for status: String? in ["checking", nil] {
-            machine.status = status
-            await model.load()
-            let account = model.agents[0].accounts.first { $0.id == "work" }!
-            XCTAssertFalse(model.canLogin(account, kind: "claude"))
-        }
-        let created = await model.create(kind: "claude", label: "New")
-        XCTAssertTrue(created)
-        let account = model.agents[0].accounts.first { $0.id == "new-account" }!
-        XCTAssertTrue(model.canLogin(account, kind: "claude"))
-        machine.statusID = "new-account"
-        machine.status = "ready"
-        await model.refresh()
-        XCTAssertFalse(model.canLogin(model.agents[0].accounts.first { $0.id == "new-account" }!, kind: "claude"))
-        machine.statusID = "work"
-        machine.status = "signed-out"
-        await model.refresh()
-        XCTAssertTrue(model.canLogin(model.agents[0].accounts.first { $0.id == "work" }!, kind: "claude"))
-        machine.status = "failed"
-        machine.silentLogins = ["claude"]
-        await model.refresh()
-        XCTAssertTrue(model.canLogin(model.agents[0].accounts.first { $0.id == "work" }!, kind: "claude"))
-        machine.features.remove("session.login")
-        XCTAssertFalse(model.canLogin(account, kind: "claude"))
-    }
-
     func testANewerAccountReadWinsWhenAnOlderReplyArrivesLast() async {
         let machine = AccountFlowMachine()
         let model = NewChatModel(client: machine, machineID: "mac")
@@ -195,84 +166,6 @@ import XCTest
         XCTAssertNil(two.account(for: "claude"))
     }
 
-    func testASaveReadsTheLatestWholeMapAndPreservesUneditedRawFields() async {
-        let machine = AccountFlowMachine()
-        let model = MachineAgentsModel(client: machine)
-        await model.load()
-        machine.accounts["added-on-desktop"] = .object(["kind": .string("claude"), "label": .string("Desktop")])
-        let before = machine.accounts["work"]!
-        let result1 = await model.save(id: "work", kind: "claude", label: " Renamed ", enabled: nil)
-        XCTAssertTrue(result1)
-        let payload = machine.sent.last { $0.0 == .accountsSave }!.1
-        XCTAssertEqual(payload["accounts"]?["added-on-desktop"], machine.accounts["added-on-desktop"])
-        XCTAssertEqual(payload["accounts"]?["work"], before.setting("label", .string("Renamed")))
-        XCTAssertEqual(machine.sent.suffix(2).map(\.0), [.accountsList, .accountsSave])
-        let result2 = await model.save(id: "work", kind: "claude", label: "", enabled: false)
-        XCTAssertTrue(result2)
-        XCTAssertNil(machine.accounts["work"]?["label"])
-        XCTAssertEqual(machine.accounts["work"]?["enabled"], .bool(false))
-        let target = ProviderAccountEditorTarget(kind: "claude", accountID: "work", label: "Renamed", enabled: false)
-        await record(
-            "account-editor-phone", view: ProviderAccountEditor(model: model, target: target, connected: true),
-            width: 390)
-        await record(
-            "account-editor-dark",
-            view: ProviderAccountEditor(model: model, target: target, connected: true).preferredColorScheme(.dark),
-            width: 390)
-        await record(
-            "account-editor-large-text",
-            view: ProviderAccountEditor(model: model, target: target, connected: true).dynamicTypeSize(.accessibility3),
-            width: 390)
-    }
-
-    func testCreateTrimsTheLabelAndNeverStartsALogin() async {
-        let machine = AccountFlowMachine()
-        let model = MachineAgentsModel(client: machine)
-        await model.load()
-        let result3 = await model.create(kind: "claude", label: " New account ")
-        XCTAssertTrue(result3)
-        XCTAssertEqual(machine.sent.last?.0, .accountsCreate)
-        XCTAssertEqual(machine.sent.last?.1, .object(["kind": .string("claude"), "label": .string("New account")]))
-        XCTAssertTrue(model.agents.first?.accounts.contains { $0.id == "new-account" } == true)
-        XCTAssertFalse(machine.sent.contains { $0.0.rawValue.hasPrefix("session.") })
-    }
-
-    func testUnsupportedOperationsSendNoMutationAndARefusedSaveKeepsTheAccount() async {
-        let machine = AccountFlowMachine()
-        let model = MachineAgentsModel(client: machine)
-        await model.load()
-        machine.features = []
-        let result4 = await model.create(kind: "claude", label: "No")
-        XCTAssertFalse(result4)
-        let result5 = await model.save(id: "work", kind: "claude", label: "No", enabled: nil)
-        XCTAssertFalse(result5)
-        await model.refresh()
-        XCTAssertFalse(
-            machine.sent.contains { [.accountsCreate, .accountsSave, .accountsRefresh].contains($0.0) })
-        machine.features = AccountFlowMachine.supported
-        machine.refuseSave = true
-        let result6 = await model.save(id: "work", kind: "claude", label: "Keep the form", enabled: nil)
-        XCTAssertFalse(result6)
-        XCTAssertEqual(model.state.problem, "Save refused")
-        XCTAssertEqual(machine.accounts["work"]?["label"], .string("Work"))
-    }
-
-    func testAnOlderPageLoadCannotReplaceASavedAccount() async {
-        let machine = AccountFlowMachine()
-        let model = MachineAgentsModel(client: machine)
-        await model.load()
-        let held = expectation(description: "Older account list held")
-        machine.holdList = true
-        machine.listHeld = { held.fulfill() }
-        let older = Task { await model.load() }
-        await fulfillment(of: [held], timeout: 1)
-        let result7 = await model.save(id: "work", kind: "claude", label: "New name", enabled: nil)
-        XCTAssertTrue(result7)
-        machine.releaseList()
-        await older.value
-        XCTAssertEqual(model.agents.first?.accounts.first { $0.id == "work" }?.name, "New name")
-    }
-
     private func record<Content: View>(_ name: String, view: Content, width: CGFloat) async {
         guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene else { return }
         let previous = scene.windows.first(where: \.isKeyWindow)
@@ -297,14 +190,6 @@ import XCTest
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
-    }
-
-    func testLabelsUseTheWireBoundAndAnEmptyRenameMeansNoLabel() throws {
-        XCTAssertEqual(try MachineAgentsModel.label(" Name ", required: true), "Name")
-        XCTAssertEqual(try MachineAgentsModel.label(" ", required: false), "")
-        XCTAssertThrowsError(try MachineAgentsModel.label(" ", required: true))
-        XCTAssertThrowsError(try MachineAgentsModel.label(String(repeating: "x", count: 81), required: false))
-        XCTAssertThrowsError(try MachineAgentsModel.label(String(repeating: "😀", count: 41), required: true))
     }
 }
 

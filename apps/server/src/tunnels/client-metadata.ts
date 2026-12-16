@@ -2,6 +2,7 @@ import { isIP } from 'node:net';
 import { z } from 'zod';
 
 const METADATA_TIMEOUT_MS = 5_000;
+const METADATA_ATTEMPT_TIMEOUT_MS = 1_000;
 export const METADATA_MAX_BYTES = 64 * 1024;
 
 /* What every failure to identify a client says, so the answer tells a caller nothing about this machine's network. */
@@ -150,9 +151,8 @@ async function boundedText(body: AsyncIterable<Uint8Array>): Promise<string> {
 
 /*
  * Fetches the Client ID Metadata Document a client names itself with. The address must be an https URL on a public host: no
- * credentials in it, no IP literal in a private range, and no name that leads to one. The name is resolved once, every answer is
- * checked, and the document is read from the first address that was checked. A redirect is never followed, the answer has a size cap
- * and a short timeout, and the document has to name that same URL as its `client_id`. Whatever goes wrong, the error is the same.
+ * credentials in it, no IP literal in a private range, and no name that leads to one. Check every answer from one lookup before
+ * connecting, so a retry cannot use an unchecked address. The document must name the same URL as its `client_id`.
  */
 export async function fetchClientMetadata(clientId: string, ports: MetadataPorts): Promise<ClientMetadata> {
     try {
@@ -171,13 +171,12 @@ async function read(clientId: string, ports: MetadataPorts): Promise<ClientMetad
 
     const hostname = url.hostname.replace(/^\[|\]$/g, '');
     const addresses = isIP(hostname) === 0 ? await ports.resolve(hostname) : [hostname];
-    const address = addresses[0];
 
-    if (address === undefined || addresses.some(isBlockedAddress)) {
+    if (addresses.length === 0 || addresses.some(isBlockedAddress)) {
         throw new ClientMetadataError();
     }
 
-    const response = await ports.get(url, address, AbortSignal.timeout(METADATA_TIMEOUT_MS));
+    const response = await getFromCheckedAddresses(url, addresses, ports);
 
     if (response.status < 200 || response.status > 299 || !(response.contentType ?? '').includes('json')) {
         throw new ClientMetadataError();
@@ -190,6 +189,32 @@ async function read(clientId: string, ports: MetadataPorts): Promise<ClientMetad
     }
 
     return { clientId, clientName: parsed.client_name, redirectUris: parsed.redirect_uris };
+}
+
+async function getFromCheckedAddresses(url: URL, addresses: string[], ports: MetadataPorts): Promise<MetadataResponse> {
+    const deadline = AbortSignal.timeout(METADATA_TIMEOUT_MS);
+
+    for (const [index, address] of addresses.entries()) {
+        deadline.throwIfAborted();
+
+        if (index === addresses.length - 1) {
+            return ports.get(url, address, deadline);
+        }
+
+        // An unreachable address must leave time for the rest. After headers, the body gets the remaining overall budget.
+        const attempt = new AbortController();
+        const timer = setTimeout(() => attempt.abort(), METADATA_ATTEMPT_TIMEOUT_MS);
+
+        try {
+            return await ports.get(url, address, AbortSignal.any([deadline, attempt.signal]));
+        } catch {
+            continue;
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    throw new ClientMetadataError();
 }
 
 /* A redirect the metadata document lists exactly; https, or http on loopback for a client that runs on the person's own machine. */

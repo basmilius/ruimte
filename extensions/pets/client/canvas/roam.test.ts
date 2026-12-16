@@ -154,17 +154,18 @@ describe('pets along the bottom of the screen', () => {
         expect(spot.x + FIGURE.w <= DOCK.left || spot.x >= DOCK.right).toBe(true);
     });
 
-    test('with reduced motion only take their place and never walk', () => {
+    test('with reduced motion only take their place, their kids beside them, and never walk', () => {
         const roam = new Roam(seeded(5));
         const ground = groundOf(WIDTH, [DOCK]);
         roam.join('a', 'working');
+        roam.follow('kid', 'a');
         roam.step(ground, true);
-        const first = roam.spot('a');
+        const first = [roam.spot('a'), roam.spot('kid')];
         for (let i = 0; i < 500; i++) {
             roam.step(ground, true);
         }
-        expect(roam.spot('a')).toEqual(first);
-        expect(first?.walking).toBe(false);
+        expect([roam.spot('a'), roam.spot('kid')]).toEqual(first);
+        expect(first.map((spot) => spot?.walking)).toEqual([false, false]);
     });
 });
 
@@ -323,29 +324,5 @@ describe('kids along the bottom of the screen', () => {
             followed.step(ground, false);
             expect(followed.spot('a')).toEqual(alone.spot('a'));
         }
-    });
-
-    test('go once their sub-agent ends', () => {
-        const roam = new Roam(seeded(3));
-        roam.join('a', 'idle');
-        roam.follow('kid', 'a');
-        roam.step(groundOf(WIDTH, []), false);
-        expect(roam.spot('kid')).not.toBeNull();
-        roam.leave('kid');
-        expect(roam.spot('kid')).toBeNull();
-    });
-
-    test('with reduced motion only take their place beside it', () => {
-        const roam = new Roam(seeded(5));
-        const ground = groundOf(WIDTH, [DOCK]);
-        roam.join('a', 'working');
-        roam.follow('kid', 'a');
-        roam.step(ground, true);
-        const first = roam.spot('kid');
-        for (let i = 0; i < 500; i++) {
-            roam.step(ground, true);
-        }
-        expect(roam.spot('kid')).toEqual(first);
-        expect(first?.walking).toBe(false);
     });
 });

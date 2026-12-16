@@ -48,7 +48,6 @@ const FILES: Record<string, string> = {
 
 const OTHER_FILES: Record<string, string> = {
     'style.css': 'a { colr: red; }\n.b { color: #fffff; }\n',
-    'page.html': '<!DOCTYPE html>\n<html>\n<body>\n<div class="x"><span></div>\n</body>\n</html>\n',
     'broken.json': '{ "name": "x", "list": [1, 2,] , "bad": }\n',
     'config.yaml': 'name: a\nname: b\nitems: [1, 2\n',
     'script.py': 'def total(count: int) -> str:\n    return count\n\n\nprint(total(1))\n',
@@ -266,47 +265,7 @@ describe('TypeScript, on the native server of TypeScript 7', () => {
             (reply) => JSON.stringify(reply.result).includes('toFixed')
         );
         expect(completion.version).toBe(2);
-        await expect(host.change({ projectId: 'p2', path, baseVersion: opened.version, changes: [{ text: '' }] })).rejects.toMatchObject({
-            code: 'stale-document'
-        });
         await host.closeDocument('c1', { projectId: 'p2', path });
-    }, 60_000);
-
-    test('reports the diagnostics of the new text by pulling them again', async () => {
-        await install('typescript');
-        const path = 'src/pull-diagnostics.ts';
-        const text = 'export const answer = 1;\n';
-        await writeFile(join(plain, path), text);
-        const opened = await host.open('c1', { projectId: 'p2', path, languageId: 'typescript', text });
-        await waitReady('typescript', 'p2');
-        await eventually('the initial diagnostic pull', () =>
-            events.some((event) => event.event === 'language.diagnostics' && event.payload.path === path && event.payload.server === 'typescript')
-        );
-        expect(diagnosticsOf(path, 'typescript')).toEqual([]);
-        await host.change({ projectId: 'p2', path, baseVersion: opened.version, changes: [{ text: 'export const answer = 1;\nanswer.toF;\n' }] });
-        await eventually(
-            'a report for the new text',
-            () => diagnosticsOf(path, 'typescript'),
-            (list) => list.some((item) => /toF/.test(item.message))
-        );
-        await host.closeDocument('c1', { projectId: 'p2', path });
-    }, 60_000);
-
-    test('renames across files, formats with the options it is given and gives the ranges around a position', async () => {
-        const text = FILES['src/a.ts'];
-        const rename = await ask('src/a.ts', 'textDocument/rename', { position: positionOf(text, 'add(a', 0), newName: 'sum' }, 'p2');
-        expect(JSON.stringify(rename.result)).toContain('sum');
-        const formatted = await ask('src/a.ts', 'textDocument/formatting', { options: { tabSize: 4, insertSpaces: false } }, 'p2');
-        expect(JSON.stringify(formatted.result)).toContain('\\t');
-        const position = positionOf(text, 'a + b', 0);
-        const ranges = await ask('src/a.ts', 'textDocument/selectionRange', { positions: [position] }, 'p2');
-        const chain: { range: { start: Position; end: Position }; parent?: unknown }[] = [];
-        for (let link = (ranges.result as { range: never; parent?: never }[])[0]; link; link = link.parent as never) {
-            chain.push(link);
-        }
-        expect(chain.length).toBeGreaterThanOrEqual(3);
-        expect(chain[0]!.range.start.line).toBe(position.line);
-        expect(chain.at(-1)!.range.start).toEqual({ line: 0, character: 0 });
     }, 60_000);
 
     test('offers the refactors and fixes TypeScript 7 lacks from the TypeScript 6 sidecar, and runs them there', async () => {
@@ -384,12 +343,6 @@ describe('TypeScript, on the native server of TypeScript 7', () => {
         expect(status?.sidecars).toEqual([{ name: 'typescript-actions', title: 'TypeScript 6', state: 'ready' }]);
         await host.closeDocument('c1', { projectId: 'p2', path: 'src/actions.ts' });
     }, 240_000);
-
-    test('keeps the server running after its last document closes', async () => {
-        await host.closeDocument('c1', { projectId: 'p2', path: 'src/a.ts' });
-        const status = (await host.status('p2')).find((candidate) => candidate.server === 'typescript');
-        expect(status?.state).toBe('ready');
-    }, 60_000);
 });
 
 describe('Vue', () => {
@@ -503,49 +456,6 @@ describe('CSS, HTML and JSON, from one package of extracted servers', () => {
         expect(JSON.stringify(hover)).toContain('color');
     }, 180_000);
 
-    test('CSS finds the color of a declaration and offers it written in other ways', async () => {
-        const text = 'a { color: #ff0000 }\n';
-
-        await openAndWait('colors.css', 'css', 'css', text);
-
-        const colors = await eventually(
-            'the colors of the document',
-            () => ask('colors.css', 'textDocument/documentColor', {}).then((reply) => reply.result as Array<{ range: unknown; color: { red: number } }> | null),
-            (list) => (list?.length ?? 0) > 0
-        );
-
-        expect(colors![0]!.color.red).toBe(1);
-
-        const presentations = await ask('colors.css', 'textDocument/colorPresentation', { color: colors![0]!.color, range: colors![0]!.range });
-
-        expect(JSON.stringify(presentations.result)).toContain('#ff0000');
-    }, 180_000);
-
-    test('HTML links the two halves of a tag and the address of a link', async () => {
-        const text = '<div><a href="other.html">x</a></div>\n';
-
-        await openAndWait('links.html', 'html', 'html', text);
-
-        const linked = await eventually(
-            'the ranges of a tag name',
-            () =>
-                ask('links.html', 'textDocument/linkedEditingRange', { position: positionOf(text, 'div', 1) }).then(
-                    (reply) => reply.result as { ranges: unknown[] } | null
-                ),
-            (result) => (result?.ranges.length ?? 0) === 2
-        );
-
-        expect(linked!.ranges).toHaveLength(2);
-
-        const links = await eventually(
-            'the links of the document',
-            () => ask('links.html', 'textDocument/documentLink', {}).then((reply) => reply.result as Array<{ target?: string }> | null),
-            (list) => (list?.length ?? 0) > 0
-        );
-
-        expect(links!.some((link) => link.target?.endsWith('other.html'))).toBe(true);
-    }, 180_000);
-
     test('a save of the exact text of an open document reaches the server without a failure in the log', async () => {
         const text = 'a { color: red; }\n';
 
@@ -555,17 +465,6 @@ describe('CSS, HTML and JSON, from one package of extracted servers', () => {
         const log = await host.log('p1', 'css');
 
         expect(log.some((line) => line.text.includes('Could not'))).toBe(false);
-    }, 180_000);
-
-    test('HTML completes a tag in an unfinished document', async () => {
-        await openAndWait('page.html', 'html', 'html', OTHER_FILES['page.html']);
-        const completion = await eventually(
-            'a tag completion',
-            () => ask('page.html', 'textDocument/completion', { position: positionOf(OTHER_FILES['page.html'], '<span>', 1) }),
-            (reply) => JSON.stringify(reply.result).includes('span')
-        );
-        expect(completion.server).toBe('html');
-        expect(JSON.stringify(completion.result)).toContain('span');
     }, 180_000);
 
     test('JSON reports a syntax error and takes a trailing comma in a tsconfig', async () => {

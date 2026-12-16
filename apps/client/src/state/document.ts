@@ -17,7 +17,8 @@ import {
     type ProjectViewLocal,
     type SplitLayout,
     type StandaloneNode,
-    type DesignChat
+    type DesignChat,
+    type ItemsMoveTarget
 } from '@ruimte/contracts';
 import { useContext } from 'react';
 import { createStore, type StoreApi } from 'zustand';
@@ -32,6 +33,7 @@ import { createDocumentNodesSlice } from '@/state/document-nodes-slice';
 import { createDocumentTabsSlice } from '@/state/document-tabs-slice';
 import { createDocumentViewsSlice } from '@/state/document-views-slice';
 import { defaultDrawings } from '@/state/drawing';
+import type { CrossMove, MovedItems } from '@/state/moved-items';
 import { CellViewContext, storeHook } from '@/state/workspace-stores';
 import type { CanvasPatch } from './canvas-model';
 
@@ -76,6 +78,11 @@ export interface DocumentState {
      * moment it leaves the file. Their sessions run on until `purgeTrash`.
      */
     trashed: TrashedView[];
+    /*
+     * The moves between canvases a person made since the project was loaded, oldest first, each with what
+     * taking it back and making it again need. Never saved; the history of each canvas names them by id.
+     */
+    crossMoves: CrossMove[];
 
     /* `loose` is what the project's panels hold of loose views (`state/panel-state.ts`), which the layout may stand in cells. */
     load(document: ProjectDocument | null, local: ProjectLocal | null, loose?: LooseStrip): void;
@@ -177,8 +184,28 @@ export interface DocumentState {
     purgeTrash(id?: string): void;
     duplicateView(id: string): string | null;
     moveView(id: string, toIndex: number): void;
-    /* Moves a node from the canvas it sits on to another canvas view, keeping its id and its session. */
-    moveNodeToView(nodeId: string, viewId: string): void;
+    /* Moves a node from the canvas it sits on to the middle of another canvas view, keeping its id and its session. Answers what the move did, as `moveItemsToView` does. */
+    moveNodeToView(nodeId: string, viewId: string): MovedItems | null;
+    /*
+     * Moves nodes, texts and lines of one canvas, with what their groups hold, to another canvas or to a new
+     * one in one write, every id and session intact, beside what the target has unless `offset` says where.
+     * Answers what the move did, for an undo; null when there is nothing to move or no such target.
+     */
+    moveItemsToView(sourceViewId: string, ids: readonly string[], target: ItemsMoveTarget, offset?: { x: number; y: number }): MovedItems | null;
+    /* Puts back what a move took, while what it touched is still as it left it; a canvas made for it goes when it is empty. */
+    restoreMovedItems(moved: MovedItems): { restored: true } | { restored: false; reason: string };
+    /*
+     * Remembers a move that stands on screen and gives each of its canvases there the step for it; a
+     * canvas in no cell is noted instead, so its undo key still finds the move once its history is empty.
+     * With `id` it is that move made again. Answers the id of the move.
+     */
+    noteCrossMove(move: Pick<CrossMove, 'moved' | 'targetName' | 'shared'>, id?: string): string;
+    /* A new move reached the file: nothing is left to redo on its canvases. */
+    noteCrossMoveLanded(id: string): void;
+    /* A move was taken back and saved: its step goes from the past to the future of each of its canvases on screen. */
+    noteCrossMoveUndone(id: string): void;
+    /* Lets go of a move that can no longer be taken back or made again: no history and no list names it after this. */
+    forgetCrossMove(id: string): void;
     /* A rename needs no editor: a canvas on no cell has the name written into the view kept here. */
     renameNodeOnView(viewId: string, nodeId: string, title: string, source?: NodeTitleSource | null): void;
     /* Changes what a standalone view carries (its folder, its page) without touching the list. */
@@ -220,6 +247,7 @@ export function createDocumentStore(peers: DocumentPeers): StoreApi<DocumentStat
             flags: {},
             accounts: {},
             trashed: [],
+            crossMoves: [],
 
             ...createDocumentContentSlice(kit),
             ...createDocumentGridSlice(kit),

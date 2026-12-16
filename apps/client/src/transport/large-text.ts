@@ -1,4 +1,4 @@
-import { BYTES_READ_MAX_BYTES, type FsReadResult, type FsReadText, type FsReadTooLarge } from '@ruimte/contracts';
+import { BYTES_READ_MAX_BYTES, type FsReadContent, type FsReadText, type FsReadTooLarge } from '@ruimte/contracts';
 import { readMachineFile } from '@/transport/machine-url';
 
 // Over loopback or in pieces that never hold up a terminal, so only what a page holds in memory limits it.
@@ -15,8 +15,8 @@ export async function readLargeText(
     path: string,
     read: FsReadTooLarge,
     previous: FsReadText | null,
-    limit: number = TEXT_MAX_BYTES
-): Promise<FsReadResult> {
+    { limit = TEXT_MAX_BYTES, signal }: { limit?: number; signal?: AbortSignal } = {}
+): Promise<FsReadContent> {
     const { mtime, size } = read;
     if (mtime === undefined || size > limit) {
         return read;
@@ -24,10 +24,12 @@ export async function readLargeText(
     if (previous !== null && previous.mtime === mtime && previous.size === size) {
         return previous;
     }
-    const bytes = await readMachineFile(endpointId, { path, mtime, size }, limit);
+    const bytes = await readMachineFile(endpointId, { path, mtime, size }, limit, signal);
+    // The bytes are pinned to this mtime and size, so they are the version the machine named.
+    const stat = { size, mtime, ...(read.version === undefined ? {} : { version: read.version }) };
     try {
-        return { kind: 'text', text: new TextDecoder('utf-8', { fatal: true }).decode(bytes), encoding: 'utf-8', size, mtime };
+        return { kind: 'text', text: new TextDecoder('utf-8', { fatal: true }).decode(bytes), encoding: 'utf-8', ...stat };
     } catch {
-        return { kind: 'binary', mime: 'application/octet-stream', size, mtime };
+        return { kind: 'binary', mime: 'application/octet-stream', ...stat };
     }
 }

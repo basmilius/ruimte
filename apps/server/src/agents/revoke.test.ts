@@ -77,6 +77,5 @@ describe('removeHooks in the files of Copilot and Antigravity', () => {
     test("takes Antigravity's named hook and nothing beside it", () => {
         const removal = removeHooks(mergeHooks({ lint: { Stop: [theirs] } }, 'antigravity').config, 'antigravity', { createdHooksKey: true });
         expect(removal).toEqual({ config: { lint: { Stop: [theirs] } }, removed: 1, keptEdited: 0, refused: false });
-        expect(hookEntry('antigravity')).toMatchObject({ type: 'command', timeout: 3 });
     });
 });

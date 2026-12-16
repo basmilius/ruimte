@@ -15,9 +15,12 @@ import { AgentIntegrationSchema, type AgentIntegration } from './agent-integrati
 import { ARTIFACT_KINDS, ArtifactKindSchema } from './artifact.ts';
 import { EndpointNameSourceSchema, ReachabilitySchema, type Reachability } from './auth.ts';
 import { DesignPageResultSchema, type DesignPageResult, type DesignPageUnknownResult } from './design.ts';
+import { MergeProposalStrategySchema, type MergeProposalStrategy } from './git.ts';
+import { HostCheckStateSchema, HostStateSchema, HostUnreachableReasonSchema, type HostCheckState, type HostState, type HostUnreachableReason } from './host.ts';
 import { KeepAwakeModeSchema, type KeepAwakeMode } from './keep-awake.ts';
 import { TerminalShellSchema, type TerminalShell } from './machine-settings.ts';
 import { MachineUpdateStatusSchema } from './machine-update.ts';
+import { PortEndReasonSchema, type PortEndReason } from './port.ts';
 import { ProjectSidebarResultSchema, ProjectSidebarViewSchema, type ProjectSidebarView } from './project-sidebar.ts';
 import { NodeTitleSourceSchema, PROJECT_ICON_NAMES, ProjectIconNameSchema, ProjectListResultSchema, ProjectNameSourceSchema } from './project.ts';
 import { PushNotifyKindSchema, type PushNotifyKind } from './push.ts';
@@ -31,8 +34,8 @@ import { VoiceActivityKindSchema, VoiceActivityStatusSchema, VoicePhaseSchema, t
  * (`readFromMachine`), and the iPhone app's generator reads the same stamps.
  */
 
-// The CLIs the iPhone app shipped knowing by name; a newer one reads as a plain word there. Frozen until the app reads the machine's providers.
-export const KNOWN_AGENT_KINDS = ['claude', 'codex', 'gemini', 'copilot', 'apple'] as const;
+// The CLIs the iPhone app knows by name; any other reads as a plain word there, as Gemini and Apple Intelligence do since they left.
+export const KNOWN_AGENT_KINDS = ['claude', 'codex', 'copilot'] as const;
 
 openValues(AgentKindSchema, 'AgentKind', { known: KNOWN_AGENT_KINDS });
 openValues(ArtifactKindSchema, 'ArtifactKind', { known: ARTIFACT_KINDS });
@@ -44,6 +47,13 @@ openValues(VoicePhaseSchema, 'VoicePhase', { words: 'strings' });
 openValues(VoiceActivityKindSchema, 'VoiceActivityKind', { words: 'strings' });
 openValues(VoiceActivityStatusSchema, 'VoiceActivityStatus', { words: 'strings' });
 openValues(TunnelProposalActionSchema, 'TunnelProposalAction', { words: 'strings' });
+// A later release may end a stream for a reason of its own.
+openValues(PortEndReasonSchema, 'PortEndReason', { words: 'strings' });
+openValues(MergeProposalStrategySchema, 'MergeProposalStrategy', { words: 'strings' });
+// A host or provider added later brings states, check words and reasons of its own.
+openValues(HostStateSchema, 'HostState', { words: 'strings' });
+openValues(HostCheckStateSchema, 'HostCheckState', { words: 'strings' });
+openValues(HostUnreachableReasonSchema, 'HostUnreachableReason', { words: 'strings' });
 
 openValues(ReachabilitySchema, 'Reachability');
 openValues(EndpointNameSourceSchema, 'EndpointNameSource');
@@ -75,8 +85,13 @@ lossyItems(AgentInfoSchema.shape.requests.unwrap());
  */
 export type MachineOpenWords = {
     AgentIntegrationState: AgentIntegration['state'];
+    HostCheckState: HostCheckState;
+    HostState: HostState;
+    HostUnreachableReason: HostUnreachableReason;
     KeepAwakeMode: KeepAwakeMode;
     MachineUpdateStatus: z.infer<typeof MachineUpdateStatusSchema>;
+    MergeProposalStrategy: MergeProposalStrategy;
+    PortEndReason: PortEndReason;
     ProjectSidebarNodeKind: ProjectSidebarView['nodes'][number]['kind'];
     ProjectSidebarViewKind: ProjectSidebarView['kind'];
     PushNotifyKind: PushNotifyKind;

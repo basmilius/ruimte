@@ -168,10 +168,11 @@ def Xform "Root" {
 });
 
 describe('parsing an STL', () => {
-    test('reads a binary STL as one mesh and stands its Z axis up', async () => {
+    test('reads a binary STL as one mesh with one neutral material and stands its Z axis up', async () => {
         const { root, animations } = await parseModel(binaryStl(), 'model/stl', '');
         expect(countGeometry(root)).toEqual({ vertices: 3, triangles: 1 });
         expect(animations).toEqual([]);
+        expect(((root as Mesh).material as MeshStandardMaterial).vertexColors).toBe(false);
         const box = new Box3().setFromObject(root);
         expect(box.max.y).toBeCloseTo(2);
         expect(box.min.z).toBeCloseTo(0);
@@ -184,9 +185,7 @@ describe('parsing an STL', () => {
         expect(new Box3().setFromObject(root).max.y).toBeCloseTo(2);
     });
 
-    test('gives a plain STL one neutral material and keeps the colors of a colored one', async () => {
-        const plain = (await parseModel(binaryStl(), 'model/stl', '')).root as Mesh;
-        expect((plain.material as MeshStandardMaterial).vertexColors).toBe(false);
+    test('keeps the colors of a colored STL', async () => {
         const colored = (await parseModel(binaryStl([1, 0, 0]), 'model/stl', '')).root as Mesh;
         expect((colored.material as MeshStandardMaterial).vertexColors).toBe(true);
         expect(colored.geometry.getAttribute('color')).toBeDefined();

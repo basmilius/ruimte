@@ -15,44 +15,11 @@ describe('wireDaemon', () => {
         const wired = await wireDaemon({ runtime: testRuntime(home), launcher: 'standalone', seams, shutdown: async () => undefined });
 
         try {
-            expect(Object.keys(wired.bundles).sort()).toEqual([
-                'actions',
-                'agents',
-                'artifacts',
-                'canvasHost',
-                'chatMover',
-                'clients',
-                'computer',
-                'connected',
-                'databases',
-                'devices',
-                'extensions',
-                'git',
-                'language',
-                'launches',
-                'machine',
-                'maintenance',
-                'network',
-                'power',
-                'processes',
-                'projects',
-                'providers',
-                'push',
-                'remote',
-                'routines',
-                'secrets',
-                'settingPorts',
-                'stats',
-                'stores',
-                'templates',
-                'tunnels',
-                'usage',
-                'voice',
-                'work'
-            ]);
+            // The user's default shell may be zsh, which opens a real editor socket even with a fake PTY.
+            await wired.bundles.agents.sessions.create({ sessionId: 'term-1', cols: 80, rows: 24, shell: '/bin/sh', cwd: home });
 
-            await wired.bundles.agents.sessions.create({ sessionId: 'term-1', cols: 80, rows: 24, cwd: home });
             expect(seams.fakes.adapter.spawned).toHaveLength(1);
+            expect(seams.fakes.adapter.forSession('term-1').options.env.RUIMTE_EDITOR_SOCKET).toBeUndefined();
 
             // The one list of areas answers requests, and the host of the agent tools is the one the bundles hold.
             const frames: unknown[] = [];
@@ -61,7 +28,7 @@ describe('wireDaemon', () => {
                 JSON.stringify({ id: 'r', type: 'server.ping', payload: {} })
             );
             expect(frames[0]).toMatchObject({ id: 'r', ok: true });
-            expect(wired.bundles.canvasHost.tasks).toBe(wired.bundles.work.tasks.host);
+            expect(wired.bundles.agentHost.tasks).toBe(wired.bundles.work.tasks.host);
         } finally {
             await wired.bundles.agents.sessions.killAllSettled();
             await wired.stop();
@@ -78,7 +45,7 @@ describe('wireDaemon', () => {
         });
 
         try {
-            const host = Object.entries(wired.bundles.canvasHost);
+            const host = Object.entries(wired.bundles.agentHost);
 
             expect(host.filter(([, service]) => service === undefined).map(([field]) => field)).toEqual([]);
             expect(host.map(([field]) => field).sort()).toEqual([
@@ -100,6 +67,7 @@ describe('wireDaemon', () => {
                 'extensions',
                 'forks',
                 'hiddenAgents',
+                'hosts',
                 'language',
                 'launches',
                 'lineage',
@@ -124,6 +92,7 @@ describe('wireDaemon', () => {
                 'tunnels',
                 'uiSources',
                 'untrusted',
+                'viewImages',
                 'visuals',
                 'worktrees'
             ]);

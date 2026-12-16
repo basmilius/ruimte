@@ -101,13 +101,9 @@ describe('quick look shell', () => {
 
     const quickLookMethods = { previewFile: async () => true, closeFilePreview: () => undefined };
 
-    test('is offered on macOS for a project on this machine', () => {
+    test('is offered on macOS for a project on this machine, and a file on another machine gets none', () => {
         withBridge({ platform: 'darwin', ...quickLookMethods });
         expect(quickLookShell('local')).not.toBeNull();
-    });
-
-    test('a file on another machine gets none', () => {
-        withBridge({ platform: 'darwin', ...quickLookMethods });
         expect(quickLookShell('abc123')).toBeNull();
     });
 

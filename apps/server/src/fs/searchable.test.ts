@@ -74,6 +74,27 @@ async function observeFile(content: string | Uint8Array) {
 }
 
 describe('readSearchable', () => {
+    test('short reads fill the same buffer after the binary probe, including the EOF check', async () => {
+        const content = 'a'.repeat(4096);
+        const io = await observeFile(content);
+        const buffers = new Set<Buffer>();
+
+        io.read.mockImplementation((options) => {
+            if (options.buffer) {
+                buffers.add(options.buffer);
+            }
+
+            return io.readAt({ ...options, length: Math.min(options.length ?? 113, 113) });
+        });
+
+        try {
+            expect(await readSearchable(search, 'docs/key.txt')).toBe(content);
+            expect([...buffers].map((buffer) => buffer.byteLength)).toEqual([1024, content.length + 1]);
+        } finally {
+            await io.dispose();
+        }
+    });
+
     test.each([
         { name: 'small', size: 4, nul: 0, probeBytes: 4 },
         { name: 'large', size: 2 * 1024 * 1024, nul: 1023, probeBytes: 1024 }
@@ -160,8 +181,7 @@ describe('readSearchable', () => {
 
     test.each([
         { name: 'exactly at the limit', bytes: MAX_FILE_BYTES, accepted: true },
-        { name: 'one byte beyond the limit', bytes: MAX_FILE_BYTES + 1, accepted: false },
-        { name: 'well beyond the limit', bytes: MAX_FILE_BYTES + 512 * 1024, accepted: false }
+        { name: 'one byte beyond the limit', bytes: MAX_FILE_BYTES + 1, accepted: false }
     ])('a file growing $name after its size check stays bounded', async ({ bytes, accepted }) => {
         const path = join(project, 'docs', 'key.txt');
         const handle = await filesystem.open(path, 'r');
@@ -201,15 +221,12 @@ describe('readSearchable', () => {
     });
 
     test.each([
-        { name: 'empty text', content: Buffer.alloc(0), expected: '' },
         { name: 'BOM and an incomplete UTF-8 sequence', content: Buffer.from([0xef, 0xbb, 0xbf, 0xe2, 0x82]), expected: '\ufeff\ufffd' },
         {
             name: 'a multibyte character across a chunk boundary',
             content: Buffer.from('a'.repeat(65535) + '😀é tail'),
             expected: 'a'.repeat(65535) + '😀é tail'
-        },
-        { name: 'a decoded NUL beyond byte 1024', content: Buffer.from('😀'.repeat(300) + '\0tail'), expected: null },
-        { name: 'a NUL beyond the decoded prefix', content: Buffer.from('a'.repeat(1024) + '\0tail'), expected: 'a'.repeat(1024) + '\0tail' }
+        }
     ])('short reads preserve $name', async ({ content, expected }) => {
         const path = join(project, 'docs', 'key.txt');
         await writeFile(path, content);

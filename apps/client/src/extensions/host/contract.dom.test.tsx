@@ -17,6 +17,7 @@ import { defaultCanvases, focusedCanvas } from '@/state/canvas';
 import type { CanvasNode } from '@/state/canvas-model';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
+import { showDrawnChat } from '@/state/drawn-chat-shows';
 import { useContributions } from '@/state/extension-registry';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
@@ -515,6 +516,7 @@ clientContract(async (permissions, seed = {}) => {
             return failed === undefined ? { ok: true, value: undefined } : { ok: false, error: { code: 'failed', message: String(failed.description) } };
         },
         select: (ids) => focusedCanvas().getState().select(ids),
+        showChat: (id) => void showDrawnChat(ID, id),
         notes: () =>
             Object.values(focusedCanvas().getState().nodes)
                 .filter((node) => node.kind === 'note' && node.id !== SEED.node.id)

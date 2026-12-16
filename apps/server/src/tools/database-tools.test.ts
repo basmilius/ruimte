@@ -3,14 +3,14 @@ import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DatabaseConnection, ProjectContent, RuntimeMode } from '@ruimte/contracts';
-import type { CanvasHost } from '../canvas/host.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import { DatabaseAccessStore } from '../database/agent-access.ts';
 import { AgentDatabases, connectionTarget } from '../database/agent-databases.ts';
 import { DatabasePasswords } from '../database/agent-passwords.ts';
 import { DatabaseService } from '../database/database-service.ts';
 import { FakeHelper, type FakeAnswer } from '../database/fake-helper.ts';
 import { MachineHome } from '../disk/machine-home.ts';
-import { toolAnswer, toolCall } from './tool-test-helpers.ts';
+import { externalToolCall, toolAnswer, toolCall } from './tool-test-helpers.ts';
 import { SHOWN_LINE } from './visual-tools.ts';
 
 const PAGE = {
@@ -70,7 +70,7 @@ let mode: RuntimeMode;
 let visualsOn: boolean;
 let published: { title: string; html: string }[];
 let script: (method: string, params: Record<string, unknown>) => FakeAnswer;
-let host: CanvasHost;
+let host: AgentHost;
 
 const CONTENT: ProjectContent = {
     name: 'repo',
@@ -124,7 +124,7 @@ beforeEach(async () => {
     published = [];
     host = {
         projects: {
-            locate: (id: string) => (id === 'chat-1' || id === 'term-1' ? { projectId: 'p1', folder, canvasId: null } : null),
+            locate: (id: string) => (id === 'chat-1' || id === 'term-1' ? { projectId: 'p1', folder, standing: 'view', canvasId: null } : null),
             read: async () => CONTENT
         },
         starts: { modeOf: () => mode },
@@ -138,7 +138,7 @@ beforeEach(async () => {
             list: async () => [],
             remove: async () => []
         }
-    } as unknown as CanvasHost;
+    } as unknown as AgentHost;
 });
 
 afterEach(async () => {
@@ -267,6 +267,29 @@ describe('database tools', () => {
         expect(released).toHaveLength(1);
     });
 
+    test('a client elsewhere writes in the mode on its credential, and never under a supervised one', async () => {
+        await agents.setAccess('p1', 'local', 'write', 'client-1', true);
+        script = (method) =>
+            method === 'execute'
+                ? { result: { results: [{ kind: 'done', sql: 'DELETE FROM orders', affected: 2, lastInsertId: null, elapsedMs: 1 }], inTransaction: false } }
+                : undefined;
+
+        const sql = { connection: 'local', sql: 'DELETE FROM orders' };
+        const elsewhere = (ceiling: RuntimeMode) => externalToolCall(host, { projectId: 'p1', folder, standing: 'outside', canvasId: null }, ceiling);
+
+        // No node carries the id of a credential, so what a node would run in says nothing about it.
+        mode = 'supervised';
+        expect((await toolAnswer('database_execute', sql, elsewhere('full-access'))).lines).toEqual([
+            'statement\t1\tDELETE FROM orders',
+            'done\t2',
+            'elapsed\t1 ms'
+        ]);
+        mode = 'full-access';
+        expect((await toolAnswer('database_execute', sql, elsewhere('supervised'))).lines[0]).toStartWith(
+            'refused\tdatabase-write-mode\tYou run in supervised'
+        );
+    });
+
     test('a statement that fails ends execute with its code and what ran before it', async () => {
         await agents.setAccess('p1', 'local', 'write', 'client-1', true);
         script = (method) =>
@@ -378,7 +401,10 @@ describe('database tools', () => {
             'connection\taway\tAway',
             'connection\tlinked\tLinked'
         ]);
-        host = { ...host, projects: { ...host.projects, locate: () => ({ projectId: 'scratch', folder: join(root, 'home', 'scratch'), canvasId: null }) } };
+        host = {
+            ...host,
+            projects: { ...host.projects, locate: () => ({ projectId: 'scratch', folder: join(root, 'home', 'scratch'), standing: 'view', canvasId: null }) }
+        };
         expect((await run('database_list'))[0]).toStartWith('refused\tdatabase-no-project\tYou are a chat in the Chats project');
     });
 });
@@ -400,6 +426,9 @@ describe('UI database access', () => {
     });
     test('a captured target must be the fingerprint, never the connection target itself', async () => {
         const grants = await agents.captureUiAccess(place());
+        expect(grants[0]!.target).toMatch(/^[a-f\d]{64}$/);
+        expect(JSON.stringify(grants)).not.toContain('127.0.0.1');
+        expect(JSON.stringify(grants)).not.toContain('written-in-the-file');
         const raw = grants.map((grant) =>
             grant.id === 'local' ? { ...grant, target: connectionTarget(connections.find((entry) => entry.id === 'local')!.config) } : grant
         );
@@ -509,11 +538,4 @@ describe('a write grant follows where the connection points', () => {
         await expect(agents.setAccess('p1', 'local', 'write', 'client-1', false)).rejects.toThrow('Only a person on this machine');
         expect(await agents.setAccess('p1', 'gone', 'off', 'client-1', false)).toEqual({ access: {} });
     });
-});
-
-test('UI access snapshots contain connection fingerprints, never target configuration', async () => {
-    const grants = await agents.captureUiAccess({ projectId: 'p1', folder });
-    expect(grants[0]!.target).toMatch(/^[a-f\d]{64}$/);
-    expect(JSON.stringify(grants)).not.toContain('127.0.0.1');
-    expect(JSON.stringify(grants)).not.toContain('written-in-the-file');
 });

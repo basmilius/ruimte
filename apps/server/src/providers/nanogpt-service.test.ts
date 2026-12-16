@@ -1,13 +1,11 @@
-import { afterEach, describe, expect, setSystemTime, test } from 'bun:test';
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { describe, expect, test } from 'bun:test';
+import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { UsageService } from '@adecore/agents/usage';
 import { tempHomes } from '../temp-home-test-helpers.ts';
 import type { ApiFetch } from './keyed-api-service.ts';
 import { NANOGPT_URL, NanoGptService } from './nanogpt-service.ts';
 
 const home = tempHomes('ruimte-nanogpt-');
-afterEach(() => setSystemTime());
 
 const MODELS = {
     data: [
@@ -58,22 +56,7 @@ describe('NanoGPT subscription', () => {
         ]);
     });
 
-    test('the key survives a restart and only the owner of the file reads it', async () => {
-        const folder = await home();
-        const first = new NanoGptService(api().request);
-        await first.load(folder);
-        await first.configure('nano-key');
-
-        const again = new NanoGptService(api().request);
-        await again.load(folder);
-        expect(again.apiKey).toBe('nano-key');
-        expect(again.status()).toMatchObject({ configured: true, models: 2 });
-        expect(await readFile(join(folder, 'nanogpt', 'credential'), 'utf8')).toBe('nano-key');
-        if (process.platform !== 'win32') {
-            expect((await stat(join(folder, 'nanogpt', 'credential'))).mode & 0o777).toBe(0o600);
-        }
-    });
-
+    // How a key is kept, removed and refreshed, and the run settings, are KeyedApiService's, held by anthropic-claude-api-service.test.ts.
     test('a rejected key is not saved and says why without the response body', async () => {
         const folder = await home();
         const service = new NanoGptService(api(401).request);
@@ -93,82 +76,6 @@ describe('NanoGPT subscription', () => {
 
         await expect(service.configure('nano-key')).rejects.toThrow('NanoGPT returned no models included in the subscription.');
         expect(service.status().configured).toBe(false);
-    });
-
-    test('disconnecting removes the key and the models', async () => {
-        const folder = await home();
-        const service = new NanoGptService(api().request);
-        await service.load(folder);
-        await service.configure('nano-key');
-
-        expect(await service.configure('')).toMatchObject({ configured: false, models: 0 });
-        expect(service.catalog.list()).toEqual([]);
-        await expect(stat(join(folder, 'nanogpt', 'credential'))).rejects.toThrow();
-
-        const again = new NanoGptService(api().request);
-        await again.load(folder);
-        expect(again.status()).toMatchObject({ configured: false, models: 0 });
-    });
-
-    test('a refresh keeps the saved key and needs one', async () => {
-        const folder = await home();
-        const { request, calls } = api();
-        const service = new NanoGptService(request);
-        await service.load(folder);
-        await expect(service.configure()).rejects.toThrow('Enter a NanoGPT API key.');
-
-        await service.configure('nano-key');
-        await service.configure();
-        expect(calls).toHaveLength(4);
-        expect(new Headers(calls[2]!.init?.headers).get('authorization')).toBe('Bearer nano-key');
-        expect(service.apiKey).toBe('nano-key');
-    });
-
-    test('a saved or removed key tells the provider list, a refused one does not', async () => {
-        const folder = await home();
-        const service = new NanoGptService(api().request);
-        await service.load(folder);
-        let changes = 0;
-        service.onChange(() => {
-            changes += 1;
-        });
-
-        await service.configure('nano-key');
-        await service.configure('');
-        expect(changes).toBe(2);
-
-        const refused = new NanoGptService(api(401).request);
-        await refused.load(folder);
-        refused.onChange(() => {
-            changes += 1;
-        });
-        await expect(refused.configure('wrong-key')).rejects.toThrow();
-        expect(changes).toBe(2);
-    });
-});
-
-describe('NanoGPT settings', () => {
-    test('start as the defaults and come back after a restart', async () => {
-        const folder = await home();
-        const first = new NanoGptService(api().request);
-        await first.load(folder);
-        expect(first.status().settings).toEqual({ autoContinue: true, roundsPerRun: 40, runs: 5 });
-
-        expect((await first.setSettings({ roundsPerRun: 25, runs: 3 })).settings).toEqual({ autoContinue: true, roundsPerRun: 25, runs: 3 });
-        const again = new NanoGptService(api().request);
-        await again.load(folder);
-        expect(again.status().settings).toEqual({ autoContinue: true, roundsPerRun: 25, runs: 3 });
-    });
-
-    test('stay inside what the wire allows, and a refused change changes nothing', async () => {
-        const folder = await home();
-        const service = new NanoGptService(api().request);
-        await service.load(folder);
-
-        await expect(service.setSettings({ roundsPerRun: 4 })).rejects.toThrow();
-        await expect(service.setSettings({ runs: 21 })).rejects.toThrow();
-        await expect(service.setSettings({ roundsPerRun: 12.5 })).rejects.toThrow();
-        expect(service.status().settings).toEqual({ autoContinue: true, roundsPerRun: 40, runs: 5 });
     });
 
     test('the models carry who made them', async () => {
@@ -243,28 +150,7 @@ describe('NanoGPT usage', () => {
         await expect(service.readPlan()).rejects.toThrow('NanoGPT reached a limit');
     });
 
-    test('a call that was logged shows on the usage page under NanoGPT, with its tokens and no price', async () => {
-        setSystemTime(Date.UTC(2026, 9, 1, 12));
-        const folder = await home();
-        const service = new NanoGptService(api().request);
-        await service.load(folder);
-        await service.logUsage({ model: 'z-ai/glm-5.3', session: 's-1', cwd: '/work', prompt: 1000, cached: 200, completion: 300, reasoning: 100 });
-
-        const usage = new UsageService({
-            home: folder,
-            allowPriceFetch: false,
-            knownProjects: async () => [],
-            roots: () => [{ provider: 'nanogpt', path: service.usageDirectory }]
-        });
-        const summary = await usage.summary({ from: '2026-10-01', to: '2026-10-01', resolution: 'day', timeZone: 'UTC' });
-        usage.stop();
-
-        expect(summary.roots).toEqual([expect.objectContaining({ provider: 'nanogpt', status: 'ok' })]);
-        expect(summary.models).toEqual([expect.objectContaining({ provider: 'nanogpt', model: 'z-ai/glm-5.3', costUsd: null })]);
-        expect(summary.models[0]!.totals).toMatchObject({ calls: 1, input: 800, cacheRead: 200, output: 300, reasoning: 100 });
-        expect(summary.sessions).toBe(1);
-    });
-
+    // What a logged call holds, cached tokens apart from input, is nanogpt-provider.test.ts.
     test('every call is announced once it is logged, to whoever follows the quota', async () => {
         const folder = await home();
         const service = new NanoGptService(api().request);
@@ -275,22 +161,5 @@ describe('NanoGPT usage', () => {
         stop();
         await service.logUsage({ model: 'tool-model', session: 's-1', cwd: '/work', prompt: 10, cached: 0, completion: 2, reasoning: 0 });
         expect(heard).toEqual(['call']);
-    });
-
-    test('a call is added to the log of its month, one line each', async () => {
-        const folder = await home();
-        const service = new NanoGptService(api().request);
-        await service.load(folder);
-        await service.logUsage({ model: 'tool-model', session: 's-1', cwd: '/work', prompt: 100, cached: 0, completion: 20, reasoning: 0 });
-        await service.logUsage({ model: 'tool-model', session: 's-1', cwd: '/work', prompt: 150, cached: 100, completion: 30, reasoning: 4 });
-
-        const [file] = await readdir(service.usageDirectory);
-        const lines = (await readFile(join(service.usageDirectory, file!), 'utf8')).trim().split('\n');
-        // The cached part of a prompt is not input as well: the second call read 100 of its 150 from the cache.
-        expect(lines.map((line) => JSON.parse(line))).toEqual([
-            expect.objectContaining({ model: 'tool-model', session: 's-1', cwd: '/work', input: 100, cacheRead: 0, cacheWrite: 0, output: 20, reasoning: 0 }),
-            expect.objectContaining({ input: 50, cacheRead: 100, cacheWrite: 0, output: 30, reasoning: 4 })
-        ]);
-        expect(typeof JSON.parse(lines[0]!).at).toBe('number');
     });
 });

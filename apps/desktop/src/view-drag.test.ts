@@ -70,17 +70,13 @@ function setup(opens = true) {
 }
 
 describe('a view dragged out of its window', () => {
-    test('opens its window under the pointer, where it lets the drag through to what lies under it', () => {
-        const { drag, dragged } = setup();
+    test('opens its window under the pointer, letting the drag through, and follows the pointer by the middle of its top band', () => {
+        const { drag, dragged, scene, tick } = setup();
 
         expect(drag.start('local:p1\u001fw1')).toBe(true);
         expect(dragged.positions).toEqual([{ x: 500 - 480, y: 300 - HELD_BELOW_TOP }]);
         expect(dragged.ignores).toBe(true);
-    });
 
-    test('follows the pointer by the middle of its top band', () => {
-        const { drag, dragged, scene, tick } = setup();
-        drag.start('local:p1\u001fw1');
         scene.cursor = { x: 640, y: 420 };
         tick();
 

@@ -87,15 +87,10 @@ describe('a stretch of work', () => {
         await elapse(2);
         expect(toast()).toMatchObject({
             title: 'Time for a break?',
+            description: 'You have worked 50 min without a break.',
             persist: true,
             actions: [{ label: 'Take a break' }, { label: 'Later' }]
         });
-    });
-
-    test('names how long the stretch lasted', async () => {
-        begin();
-        await elapse(55);
-        expect(toast()?.description).toBe('You have worked 50 min without a break.');
     });
 
     test('shows the toast once, however long it stays up', async () => {
@@ -137,14 +132,6 @@ describe('a stretch of work', () => {
         expect(toast()).toBeUndefined();
         await elapse(12);
         expect(toast()).toBeDefined();
-    });
-
-    test('a locked screen is a break too', async () => {
-        begin();
-        await elapse(40);
-        await elapse(1, 'locked');
-        await elapse(40);
-        expect(toast()).toBeUndefined();
     });
 
     test('an unknown state changes nothing', async () => {

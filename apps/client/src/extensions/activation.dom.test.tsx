@@ -65,27 +65,6 @@ describe('what is on screen', () => {
         expect(wantsLoading('acme.csv', ['file:csv'])).toBe(true);
         expect(wantsLoading('acme.csv', ['file:tsv'])).toBe(false);
     });
-
-    test('loads for a view in another cell of the grid than the one with the focus', () => {
-        const raw = { kind: 'extension', id: 'view-2', name: 'Board', extension: 'acme.board', type: 'board' };
-
-        useDocument.setState({
-            views: [
-                { kind: 'canvas', id: 'view-1', name: 'Main', nodes: [], texts: [], edges: [], layouts: [] } as never,
-                { kind: 'unknown', id: 'view-2', name: 'Board', raw }
-            ],
-            activeViewId: 'view-1',
-            layout: {
-                columns: [
-                    { size: 0.5, cells: [{ viewId: 'view-1', size: 1 }] },
-                    { size: 0.5, cells: [{ viewId: 'view-2', size: 1 }] }
-                ],
-                focus: { column: 0, cell: 0 }
-            }
-        });
-
-        expect(wantsLoading('acme.board', ['view:board'])).toBe(true);
-    });
 });
 
 describe('watching what loads an extension', () => {

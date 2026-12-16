@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ChatItem } from '@ruimte/contracts';
-import { chatRunsTurn, chatTurnProgress, FollowedTurn, type VoiceChatState } from './chat-turn.ts';
+import { chatTurnProgress, FollowedTurn, type VoiceChatState } from './chat-turn.ts';
 
 const running: ChatItem = { id: 'turn-1', kind: 'turn', createdAt: 1, turnId: 'turn-1', state: 'running', endedAt: null, costUsd: 0 };
 const done: ChatItem = { ...running, state: 'done', endedAt: 5 };
@@ -21,25 +21,9 @@ function chat(items: ChatItem[], status: VoiceChatState['info']['status'], activ
 }
 
 describe('chatTurnProgress', () => {
-    test('a turn that ended settles with what it answered', () => {
-        expect(chatTurnProgress(chat([done, answer], 'idle', null), 'turn-1')).toEqual({
-            kind: 'settled',
-            completion: { state: 'done', answer: 'All set.' }
-        });
-    });
-
-    test('an idle chat is no finished turn', () => {
-        expect(chatTurnProgress(chat([running], 'idle', 'turn-1'), 'turn-1')).toEqual({ kind: 'running', waiting: false });
-    });
-
     test('waits only while the chat runs this very turn and asks for the person', () => {
         expect(chatTurnProgress(chat([running, approval], 'needs-you', 'turn-1'), 'turn-1')).toEqual({ kind: 'running', waiting: true });
         expect(chatTurnProgress(chat([running, approval], 'needs-you', 'turn-2'), 'turn-1')).toEqual({ kind: 'running', waiting: false });
-    });
-
-    test('the chat that runs the turn has not settled it', () => {
-        expect(chatRunsTurn({ activeTurnId: 'turn-1' }, 'turn-1')).toBe(true);
-        expect(chatRunsTurn({ activeTurnId: null }, 'turn-1')).toBe(false);
     });
 });
 

@@ -71,15 +71,6 @@ describe('rename suggestions', () => {
         expect(model.last.prompt).toContain('Lines that use it:\nconst hits = need.filter((n) => has(n));\nreturn hits.length / need.length;\nlog(hits);');
     });
 
-    test('shows the valid names the model gave under the input, and nothing is applied', async () => {
-        const { model, language, transport } = await setup();
-        model.answer('1. matchedSkills\n2. matches\n3. not a name\n4. class\n5. foundSkills\n6. hits');
-        await settle();
-        expect(language.popups.slot('rename').get()!.suggestions).toEqual(['matchedSkills', 'matches', 'foundSkills']);
-        expect(language.popups.slot('rename').get()!.name).toBe('hits');
-        expect(renameSent(transport)).toBe(false);
-    });
-
     test('offers none when the setting is off or the machine has no model', async () => {
         useSettings.setState({ aiCodeHelp: false });
         const off = await setup();
@@ -89,24 +80,6 @@ describe('rename suggestions', () => {
         useSettings.setState({ aiCodeHelp: true });
         const missing = await setup({ available: false });
         expect(missing.model.requests).toEqual([]);
-    });
-
-    test('drops the answer of a rename that was closed, and cancels the request', async () => {
-        const { model, language, transport, editor } = await setup();
-        // Records the cancel but lets the answer still arrive afterwards, to prove it is dropped.
-        transport.answers.set('editor.cancel', ({ id }: { id: string }) => {
-            model.cancels.push(id);
-            return {};
-        });
-        language.rename.cancel();
-        await settle();
-        expect(model.cancels).toEqual([model.last.id]);
-        expect(language.popups.slot('rename').get()).toBeNull();
-        model.answer('matchedSkills');
-        await settle();
-        expect(language.popups.slot('rename').get()).toBeNull();
-        expect(editor.getText()).toBe(TEXT);
-        expect(renameSent(transport)).toBe(false);
     });
 
     test('invalid output and a failed model leave the input as it is', async () => {

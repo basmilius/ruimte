@@ -358,13 +358,6 @@ describe('newer language methods', () => {
 
         expect(transport.callsOf('language.request')[0].payload).toMatchObject({ method: 'textDocument/willSaveWaitUntil', params: { reason: 1 } });
     });
-
-    test("leaves the opening of a server's documents and messages to the prompts", () => {
-        const { language } = service();
-
-        expect('onShowDocument' in language).toBe(false);
-        expect('onServerMessage' in language).toBe(false);
-    });
 });
 
 describe('events', () => {

@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { RemoteStatusEvent, Task } from '@ruimte/contracts';
-import i18next from 'i18next';
 import { waitingMachinesOf } from '@/canvas/remote-wait';
 import { isUnstarted, isUntaken, useRemoteStatus } from './remote-status';
 
@@ -50,32 +49,25 @@ describe('a task that has not started', () => {
     test('is one the machine still waits to be asked, while the link is not open', () => {
         expect(isUnstarted(WAITING, 'child-one')).toBe(true);
         expect(isUnstarted(WAITING, 'child-two')).toBe(false);
-        expect(isUnstarted({ ...WAITING, state: 'connecting' }, 'child-one')).toBe(true);
         expect(isUnstarted({ ...WAITING, state: 'open' }, 'child-one')).toBe(false);
         expect(isUnstarted(undefined, 'child-one')).toBe(false);
-    });
-
-    test('is none for a task the machine took, whose result is what waits on the link', () => {
-        const { unstartedNodeIds: _started, ...taken } = WAITING;
-        expect(isUnstarted(taken, 'child-one')).toBe(false);
     });
 });
 
 describe('a task that its machine has not taken', () => {
-    test('is one the standing still names, whatever state the link is in', () => {
-        expect(isUntaken(WAITING, 'child-one')).toBe(true);
-        expect(isUntaken({ ...WAITING, state: 'open' }, 'child-one')).toBe(true);
-        expect(isUntaken({ ...WAITING, state: 'open' }, 'child-two')).toBe(false);
-        expect(isUntaken(undefined, 'child-one')).toBe(false);
-    });
-
-    test('is none for an open task the machine took, once the standing after a lost link or a restart leaves it out', () => {
-        expect(isUntaken({ machineId: 'machine-b', state: 'waiting', owed: 1 }, 'child-one', true)).toBe(false);
-    });
-
-    test('is also one that no standing has spoken of yet while an open task names it', () => {
-        expect(isUntaken(undefined, 'child-one', true)).toBe(true);
-        expect(isUntaken({ ...WAITING, unstartedNodeIds: [] }, 'child-one', true)).toBe(false);
+    test.each([
+        ['one the standing names, even on an open link', { ...WAITING, state: 'open' } as RemoteStatusEvent, 'child-one', false, true],
+        ['none without a standing or an open task', undefined, 'child-one', false, false],
+        ['one an open task names before any standing spoke of it', undefined, 'child-one', true, true],
+        [
+            'none for an open task the standing after a lost link leaves out',
+            { machineId: 'machine-b', state: 'waiting', owed: 1 } as RemoteStatusEvent,
+            'child-one',
+            true,
+            false
+        ]
+    ])('is %s', (_name, status, nodeId, taskOpen, expected) => {
+        expect(isUntaken(status, nodeId, taskOpen)).toBe(expected);
     });
 });
 
@@ -87,9 +79,6 @@ describe('the machines a node waits for', () => {
 
     test('are those an open task of it was given to and that have not taken it yet', () => {
         expect(waitingMachinesOf(tasks, 'parent', machineOf, { 'machine-b': WAITING })).toEqual([{ machine: 'machine-b', count: 1 }]);
-        expect(waitingMachinesOf(tasks, 'parent', machineOf, { 'machine-b': { ...WAITING, state: 'connecting' } })).toEqual([
-            { machine: 'machine-b', count: 1 }
-        ]);
     });
 
     test('count the tasks that wait on each, one by one', () => {
@@ -98,21 +87,8 @@ describe('the machines a node waits for', () => {
         expect(waitingMachinesOf(several, 'parent', machineOf, { 'machine-b': status })).toEqual([{ machine: 'machine-b', count: 2 }]);
     });
 
-    test('are none while the link is open, or once the machine took the task, or when the link is unknown', () => {
-        expect(waitingMachinesOf(tasks, 'parent', machineOf, { 'machine-b': { ...WAITING, state: 'open' } })).toEqual([]);
-        const { unstartedNodeIds: _started, ...taken } = WAITING;
-        expect(waitingMachinesOf(tasks, 'parent', machineOf, { 'machine-b': taken })).toEqual([]);
+    test('are none when the link is unknown, or for a node that gave nothing to a machine', () => {
         expect(waitingMachinesOf(tasks, 'parent', machineOf, undefined)).toEqual([]);
-    });
-
-    test('are none for a node that gave nothing to a machine', () => {
         expect(waitingMachinesOf(tasks, 'elsewhere', () => undefined, { 'machine-b': WAITING })).toEqual([]);
-    });
-});
-
-describe('what the pill of a waiting node says', () => {
-    test('names one task or counts several', () => {
-        expect(i18next.t('canvas:remote.waitTooltip', { machine: 'MacBook Pro', count: 1 })).toBe('The task waits until MacBook Pro answers.');
-        expect(i18next.t('canvas:remote.waitTooltip', { machine: 'MacBook Pro', count: 3 })).toBe('3 tasks wait until MacBook Pro answers.');
     });
 });

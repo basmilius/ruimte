@@ -1,5 +1,7 @@
 import {
     isCanvasView,
+    ProjectCanvasViewSchema,
+    type ProjectCanvasLine,
     type ProjectCanvasView,
     type ProjectContent,
     type ProjectFlags,
@@ -7,7 +9,7 @@ import {
     type ProjectNode,
     type ProjectView
 } from '@ruimte/contracts';
-import type { CanvasPatch } from '@/state/canvas-model';
+import type { CanvasPatch, MoveOrigin } from '@/state/canvas-model';
 
 /* What the incoming document changes on this client, in the shape the stores take it in. */
 interface DocumentChanges {
@@ -32,7 +34,7 @@ function refuse(reason: string): { ok: false; reason: string } {
  * holds went through the stores, what the daemon sent went through JSON, and only one of the two
  * can carry an `undefined`.
  */
-function same(a: unknown, b: unknown): boolean {
+export function same(a: unknown, b: unknown): boolean {
     if (a === b) {
         return true;
     }
@@ -221,6 +223,31 @@ function stackingOf(base: readonly ProjectNode[], mine: readonly ProjectNode[], 
     return merged.map((node) => (shared(node) ? byId.get(theirOrder[next++]!)! : node));
 }
 
+/*
+ * Where the other side put the nodes and drawn lines this client holds, by id. The merge keeps this
+ * client's place for those, so this is the only word the canvas gets of where the file has them.
+ */
+function placedThere(base: ProjectCanvasView, theirs: ProjectCanvasView, held: ReadonlySet<string>): Record<string, MoveOrigin> {
+    const frame = ({ x, y, w, h }: ProjectNode): MoveOrigin => ({ x, y, w, h });
+    const ends = ({ x, y, endX, endY }: ProjectCanvasLine): MoveOrigin => ({ x, y, endX, endY });
+    const placed: Record<string, MoveOrigin> = {};
+
+    for (const id of held) {
+        const node = theirs.nodes.find((there) => there.id === id);
+        const nodeWas = base.nodes.find((before) => before.id === id);
+        const line = theirs.lines?.find((there) => there.id === id);
+        const lineWas = base.lines?.find((before) => before.id === id);
+
+        if (node !== undefined && nodeWas !== undefined && !same(frame(node), frame(nodeWas))) {
+            placed[id] = frame(node);
+        } else if (line !== undefined && lineWas !== undefined && !same(ends(line), ends(lineWas))) {
+            placed[id] = ends(line);
+        }
+    }
+
+    return placed;
+}
+
 function mergeCanvas(base: ProjectCanvasView, mine: ProjectCanvasView, theirs: ProjectCanvasView, held: ReadonlySet<string>): ViewMerge {
     let layouts: ProjectLayout[] | null = null;
     if (!same(base.layouts, theirs.layouts) && !same(mine.layouts, theirs.layouts)) {
@@ -261,7 +288,7 @@ function mergeCanvas(base: ProjectCanvasView, mine: ProjectCanvasView, theirs: P
 
     const stacked = stackingOf(base.nodes, mine.nodes, theirs.nodes, nodes.elements);
     const view: ProjectCanvasView = {
-        ...mine,
+        ...withNewerKeys(mine, theirs),
         nodes: stacked,
         texts: texts.elements,
         edges: edges.elements,
@@ -285,7 +312,9 @@ function mergeCanvas(base: ProjectCanvasView, mine: ProjectCanvasView, theirs: P
         order,
         mine.nodes.map((node) => node.id)
     );
-    const changed = moved || layouts !== null || [nodes, texts, edges, lines].some((merge) => merge.put.length > 0 || merge.removed.length > 0);
+    const placed = placedThere(base, theirs, held);
+    const hasPlaced = Object.keys(placed).length > 0;
+    const changed = moved || layouts !== null || hasPlaced || [nodes, texts, edges, lines].some((merge) => merge.put.length > 0 || merge.removed.length > 0);
     const patch: CanvasPatch = {
         nodes: nodes.put,
         texts: texts.put,
@@ -293,9 +322,24 @@ function mergeCanvas(base: ProjectCanvasView, mine: ProjectCanvasView, theirs: P
         ...(lines.put.length > 0 ? { lines: lines.put } : {}),
         removed: { nodes: nodes.removed, texts: texts.removed, edges: edges.removed, ...(lines.removed.length > 0 ? { lines: lines.removed } : {}) },
         order,
-        layouts
+        layouts,
+        ...(hasPlaced ? { placedThere: placed } : {})
     };
     return { ok: true, view, patch: changed ? patch : null };
+}
+
+// The keys this version stores on a canvas. Any other one a newer Ruimte wrote, and this client never edits it.
+const CANVAS_KEYS: ReadonlySet<string> = new Set(Object.keys(ProjectCanvasViewSchema.shape));
+
+/*
+ * A canvas as this side has it, with what a newer Ruimte keeps on it as the other side has it now: a field this version
+ * does not know cannot have changed here, so theirs is right about it, one they took away included. Without this a
+ * field added after this release would go with the next save of an older client that merged a change to it.
+ */
+function withNewerKeys(mine: ProjectCanvasView, theirs: ProjectCanvasView): ProjectCanvasView {
+    const known = Object.entries(mine).filter(([key]) => CANVAS_KEYS.has(key));
+    const newer = Object.entries(theirs).filter(([key]) => !CANVAS_KEYS.has(key));
+    return Object.fromEntries([...known, ...newer]) as ProjectCanvasView;
 }
 
 /*
@@ -303,14 +347,15 @@ function mergeCanvas(base: ProjectCanvasView, mine: ProjectCanvasView, theirs: P
  * since a rename sets both. The mark of an empty chat goes with them: the daemon drops it on the first
  * message, the moment that message renames the view here.
  */
-const VIEW_LABELS: readonly (readonly string[])[] = [['name', 'titleSource'], ['icon'], ['empty']];
+// The symbol and the image are one mark: picking a symbol takes the image away, so they move and conflict together.
+const VIEW_LABELS: readonly (readonly string[])[] = [['name', 'titleSource'], ['icon', 'iconImage'], ['empty']];
 
 function fieldsOf(view: ProjectView, keys: readonly string[]): Record<string, unknown> {
     return Object.fromEntries(keys.map((key) => [key, (view as Record<string, unknown>)[key]]));
 }
 
 function withoutLabels(view: ProjectView): Record<string, unknown> {
-    const { name: _name, titleSource: _titleSource, icon: _icon, empty: _empty, ...rest } = view as Record<string, unknown>;
+    const { name: _name, titleSource: _titleSource, icon: _icon, iconImage: _iconImage, empty: _empty, ...rest } = view as Record<string, unknown>;
     return rest;
 }
 

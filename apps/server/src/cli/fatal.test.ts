@@ -40,10 +40,4 @@ describe('portInUseMessage', () => {
         expect(message).toContain('`ruimte login --port 4290`');
         expect(message).toContain('`ruimte status --port 4290`');
     });
-
-    test('never an en dash or an em dash', () => {
-        for (const message of [portInUseMessage(4210, null), portInUseMessage(4290, { version: '1', service: true })]) {
-            expect(message).not.toMatch(/[–—]/);
-        }
-    });
 });

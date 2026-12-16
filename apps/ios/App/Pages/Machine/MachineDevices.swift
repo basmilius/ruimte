@@ -16,6 +16,7 @@ struct MachineDevice: Identifiable, Equatable, Sendable {
     let canShutdown: Bool
     let canStream: Bool
     let canInput: Bool
+    let canErase: Bool
 
     init(_ device: DeviceInfo) {
         deviceID = device.deviceId
@@ -30,6 +31,7 @@ struct MachineDevice: Identifiable, Equatable, Sendable {
         canShutdown = device.capabilities.shutdown
         canStream = device.capabilities.stream
         canInput = device.capabilities.input
+        canErase = DeviceTools.canErase(device)
     }
 
     var id: String { "\(backendID):\(deviceID)" }
@@ -50,6 +52,8 @@ struct MachineDevice: Identifiable, Equatable, Sendable {
     }
 
     var active: Bool { kind == .simulator && state == .booted }
+
+    var glyph: String { name.localizedCaseInsensitiveContains("ipad") ? "tablet" : "smartphone" }
     var booted: Bool { state == .booted }
 
     var displayRuntime: String {
@@ -178,6 +182,29 @@ final class MachineDevices {
 
     func boot(_ device: MachineDevice) async { await control(device, action: .deviceBoot) }
     func shutdown(_ device: MachineDevice) async { await control(device, action: .deviceShutdown) }
+
+    /// As a device's own view erases it: a running one stops first, and a simulator starts again after, since an
+    /// emulator starts again by itself.
+    func erase(_ device: MachineDevice) async {
+        guard device.canErase, changing[device.id] == nil else { return }
+        changing[device.id] = .deviceAction
+        defer { changing[device.id] = nil }
+        do {
+            if device.booted && device.canShutdown {
+                _ = try await client.request(.deviceShutdown, payload: device.target)
+            }
+            guard case .object(var payload) = device.target else { return }
+            payload["action"] = .string("erase")
+            _ = try await client.request(.deviceAction, payload: .object(payload))
+            if device.booted && device.platform == .ios && device.canBoot {
+                _ = try await client.request(.deviceBoot, payload: device.target)
+            }
+            problem = nil
+        } catch {
+            problem = String(localized: "Could not erase \(device.name). \(error.localizedDescription)")
+        }
+        await load()
+    }
 
     private func control(_ device: MachineDevice, action: WireRequest) async {
         guard changing[device.id] == nil else { return }

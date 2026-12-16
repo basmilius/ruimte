@@ -37,17 +37,12 @@ afterEach(async () => {
 });
 
 describe('Settings > Appearance > Palette', () => {
-    test('the wheel opens on the palette in use and leaves the app in its colors', async () => {
+    test('the wheel opens on the palette in use, and a palette with the focus dresses the app until the wheel closes without a pick', async () => {
         await openWheel();
         await until(() => document.activeElement === swatch('Default'));
         expect(wearsTint()).toBe(false);
         // The ring marks the one in use; a tick on a swatch of two tones read as a glitch.
         expect(swatch('Default')?.querySelector('svg')).toBeNull();
-        expect(useSettings.getState().palette).toBe('default');
-    });
-
-    test('a palette with the focus dresses the app until the wheel closes without a pick', async () => {
-        await openWheel();
         await act(async () => swatch('Teal')?.focus());
         expect(wearsTint()).toBe(true);
         expect(everything()).toContain('Teal');

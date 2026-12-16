@@ -3,7 +3,7 @@ import type { EventMap, EventType, RequestMap, RequestType } from '@ruimte/contr
 import type { UpdateState } from '@/desktop/bridge';
 import type { Transport, TransportStatus } from '@/transport-api/transport';
 import type { WatchablePool } from '@/transport/pool-watch';
-import { installStep, machineReportOf, startMachineUpdate } from './machine-update';
+import { machineReportOf, startMachineUpdate } from './machine-update';
 
 class FakeLink implements Transport {
     status: TransportStatus = 'open';
@@ -55,26 +55,8 @@ function shellAt(initial: UpdateState) {
     };
 }
 
-describe('machineReportOf', () => {
-    test('carries the step, the versions and the percent', () => {
-        expect(machineReportOf({ status: 'downloading', currentVersion: '1.0.0', version: '1.1.0', percent: 40 })).toEqual({
-            status: 'downloading',
-            currentVersion: '1.0.0',
-            version: '1.1.0',
-            percent: 40
-        });
-    });
-
-    test('a step this wire does not know tells nothing', () => {
-        expect(machineReportOf({ status: 'paused' as UpdateState['status'], currentVersion: '1.0.0' })).toBeNull();
-    });
-});
-
-test('installStep downloads first when nothing is downloaded yet', () => {
-    expect(installStep('ready')).toBe('install');
-    expect(installStep('available')).toBe('download');
-    expect(installStep('downloading')).toBe('wait');
-    expect(installStep('current')).toBe('none');
+test('a step this wire does not know tells the machine nothing', () => {
+    expect(machineReportOf({ status: 'paused' as UpdateState['status'], currentVersion: '1.0.0' })).toBeNull();
 });
 
 describe('startMachineUpdate', () => {

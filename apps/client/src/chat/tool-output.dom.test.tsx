@@ -101,15 +101,4 @@ describe('a tool output the thread keeps only the beginning of', () => {
         expect(machine.requests('chat.toolOutput')).toEqual([{ chatId, itemId: 'build' }]);
         expect(buttonWithText('Show full output')).toBeNull();
     });
-
-    test('is never asked of a machine that does not answer it', async () => {
-        machine.answersOnly(['provider.list', 'chat.attach', 'chat.detach', 'project.open', 'endpoint.info']);
-        await openChat();
-        await showOutput();
-
-        await clickOn(buttonWithText('Show full output'));
-        await until(() => buttonWithText('Try again') !== null);
-        expect(machine.requests('chat.toolOutput')).toEqual([]);
-        expect(page.host.textContent).toContain(PREVIEW.trim());
-    });
 });

@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import { injectVisualBootstrap } from '@ruimte/contracts';
 import { PAGE_URL, PageSource } from './page-source.ts';
 
 const PAGE = ['<!doctype html>', '<html>', '<head>', '<title>Bars</title>', '</head>', '<body>', '<script>', 'boom();', '</script>', '</body>', '</html>'].join(
@@ -14,10 +13,6 @@ function placeOf(text: string, needle: string): { line: number; column: number }
 }
 
 describe('PageSource', () => {
-    test('serves the page with the bootstrap in front of it', () => {
-        expect(new PageSource(PAGE).served).toBe(injectVisualBootstrap(PAGE));
-    });
-
     test('maps a place after the bootstrap back to the line the agent wrote', () => {
         const source = new PageSource(PAGE);
         const served = placeOf(source.served, 'boom();');

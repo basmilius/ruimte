@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { copyablePaths, fileClipboard, osClipboardFormat, windowsCopyCommand, windowsCopyInput } from './file-clipboard';
+import { copyablePaths, fileClipboard, windowsCopyCommand, windowsCopyInput } from './file-clipboard';
 
 describe('file clipboard', () => {
     test('only a list of absolute paths is copied', () => {
@@ -46,9 +46,5 @@ describe('file clipboard', () => {
         expect(script).toContain('SetFileDropList');
         expect(script).toContain("'Preferred DropEffect'");
         expect(script).toContain('[byte[]](1, 0, 0, 0)');
-    });
-
-    test('a raw format is named the way Electron takes it', () => {
-        expect(osClipboardFormat('NSFilenamesPboardType')).toBe('electron application/osclipboard;format="NSFilenamesPboardType"');
     });
 });

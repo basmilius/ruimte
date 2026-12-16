@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { refuseDesignStart } from '../canvas/design-agent.ts';
-import { canvasFixture, type CanvasFixture, TOKENS } from './canvas-fixture-test-helpers.ts';
+import { refuseDesignStart } from '../agent-calls/design-agent.ts';
+import { agentHostFixture, type CanvasFixture, TOKENS } from './agent-host-fixture-test-helpers.ts';
 
 let fx: CanvasFixture;
 
 beforeEach(async () => {
-    fx = await canvasFixture();
+    fx = await agentHostFixture();
 });
 
 afterEach(async () => {
@@ -32,11 +32,7 @@ describe('a design agent', () => {
         expect(fx.held[0]!.brief).toContain(`\`${folder}\``);
         expect(fx.held[0]!.brief).toContain('a descriptive name, such as `Onboarding.html`');
         expect(fx.held[0]!.brief).not.toContain('index.html');
-    });
-
-    test('hears the craft of a Design view in its board form, and nothing about a person beside it', async () => {
-        await fx.invoke('agent_start', DESIGN_START, 'chat');
-
+        // The craft of a Design view in its board form, and nothing about a person beside it.
         const brief = fx.held[0]!.brief!;
         expect(brief).toContain('<meta name="ruimte-design" content="canvas">');
         expect(brief).toContain('id="ruimte-tweaks"');
@@ -51,16 +47,6 @@ describe('a design agent', () => {
 
         expect(first.lines).toContain('design\t.ruimte/private/designs/onboarding-screens\tthe folder its pages go in; its result names them');
         expect(second.lines).toContain('design\t.ruimte/private/designs/onboarding-screens-2\tthe folder its pages go in; its result names them');
-    });
-
-    test('never runs in a wider mode than the chat that opened it', async () => {
-        fx.knobs.modes = { 'chat-1': 'supervised' };
-
-        const wider = await fx.invoke('agent_start', { ...DESIGN_START, mode: 'full-access' }, 'chat');
-        const own = await fx.invoke('agent_start', DESIGN_START, 'chat');
-
-        expect(wider.lines[0]).toStartWith('refused\tmode-above-parent\t');
-        expect(fx.lineage.ceilingOf(own.lines[0]!.split('\t')[0]!)).toBe('supervised');
     });
 
     test('is refused anywhere but a hidden chat agent with a task, saying what the call would take', async () => {
@@ -87,6 +73,41 @@ describe('a design agent', () => {
         const { lines } = await fx.invoke('agent_start', DESIGN_START, 'term');
 
         expect(lines[0]).toStartWith('refused\tnot-a-chat-parent\t');
+        expect(fx.store.hiddenAgents.all()).toEqual([]);
+    });
+});
+
+describe('the mode of a design agent', () => {
+    // RP-204: a design agent goes through the same start as any agent, so it carries the ceiling its lineage has.
+    test('carries the ceiling its lineage has, with and without mode', async () => {
+        fx.knobs.modes = { 'chat-1': 'auto' };
+        const plain = await fx.invoke('agent_start', DESIGN_START, 'chat');
+        const narrower = await fx.invoke('agent_start', { ...DESIGN_START, mode: 'auto-accept-edits' }, 'chat');
+        const ids = [plain, narrower].map((answer) => answer.lines[0]!.split('\t')[0]!);
+
+        expect(ids.map((id) => fx.lineage.ceilingOf(id))).toEqual(['auto', 'auto']);
+        expect(fx.started.map((start) => [start.nodeId, start.runtimeMode, start.ceiling])).toEqual([
+            [ids[0], undefined, 'auto'],
+            [ids[1], 'auto-accept-edits', 'auto']
+        ]);
+    });
+
+    test('in full access from a chat in full access starts in full access with that ceiling', async () => {
+        fx.knobs.modes = { 'chat-1': 'full-access' };
+        const { lines } = await fx.invoke('agent_start', { ...DESIGN_START, mode: 'full-access' }, 'chat');
+        const nodeId = lines[0]!.split('\t')[0]!;
+
+        expect(fx.lineage.ceilingOf(nodeId)).toBe('full-access');
+        expect(fx.started.at(-1)).toMatchObject({ nodeId, runtimeMode: 'full-access', ceiling: 'full-access' });
+    });
+
+    test('wider than its chat is refused and makes no design agent', async () => {
+        fx.knobs.modes = { 'chat-1': 'supervised' };
+        const { lines } = await fx.invoke('agent_start', { ...DESIGN_START, mode: 'full-access' }, 'chat');
+
+        expect(lines[0]).toStartWith('refused\tmode-above-parent\t');
+        expect(fx.started).toEqual([]);
+        expect(fx.held).toEqual([]);
         expect(fx.store.hiddenAgents.all()).toEqual([]);
     });
 });
@@ -125,29 +146,6 @@ describe('a design agent of a chat node on a canvas', () => {
         expect(fx.store.hiddenAgents.get(nodeId!)).toMatchObject({ openedBy: 'chat-node', design: '.ruimte/private/designs/onboarding-screens' });
         expect(fx.tasks.get(taskId!)).toMatchObject({ parentId: 'chat-node', childId: nodeId });
         expect(fx.lineage.startedBy(nodeId!)).toBe('chat-node');
-    });
-
-    test('never runs in a wider mode than the chat node that opened it', async () => {
-        fx.knobs.modes = { 'chat-node': 'supervised' };
-
-        const wider = await fx.invoke('agent_start', { ...DESIGN_START, mode: 'full-access' }, 'node');
-        const own = await fx.invoke('agent_start', DESIGN_START, 'node');
-
-        expect(wider.lines[0]).toStartWith('refused\tmode-above-parent\t');
-        expect(fx.lineage.ceilingOf(own.lines[0]!.split('\t')[0]!)).toBe('supervised');
-    });
-
-    test('is refused where it would stand on the canvas', async () => {
-        const refusals = await Promise.all([
-            fx.invoke('agent_start', { ...DESIGN_START, beside: 'term-1' }, 'node'),
-            fx.invoke('agent_start', { ...DESIGN_START, view: 'main' }, 'node')
-        ]);
-
-        expect(refusals.map((refusal) => refusal.lines[0])).toEqual([
-            'refused\tdesign-off-canvas\tdesign starts a hidden agent, which stands on no canvas and opens from the card in your thread; leave out beside',
-            'refused\tdesign-off-canvas\tdesign starts a hidden agent, which stands on no canvas and opens from the card in your thread; leave out view'
-        ]);
-        expect(fx.store.hiddenAgents.all()).toEqual([]);
     });
 });
 

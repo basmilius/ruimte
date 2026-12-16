@@ -48,7 +48,7 @@ struct VoiceSettingsPage: View {
                 Section {
                     VoiceMachineRows(voice: runtime.voice, session: runtime.session(for: machine))
                 } header: {
-                    Text(machine.name)
+                    MobileSectionTitle(machine.name)
                 } footer: {
                     if machine.id == runtime.machines.last?.id {
                         VStack(alignment: .leading, spacing: 8) {

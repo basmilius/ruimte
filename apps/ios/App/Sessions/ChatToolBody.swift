@@ -266,7 +266,7 @@ private struct ChatToolOutput: View {
     @State private var whole = ChatWhole<String>()
 
     var body: some View {
-        let text = whole.value ?? ChatToolBody.output(item)
+        let text = ChatToolPresentation.resultText(whole.value ?? ChatToolBody.output(item)) ?? ""
         let failed = ChatToolPresentation.failed(item)
         // A beginning whose rest the machine keeps has no count of what it leaves out, so only the whole expands here.
         let beginning = item.outputRef != nil && whole.value == nil

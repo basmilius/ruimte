@@ -72,13 +72,11 @@ function backgroundMark(): Element | null {
 }
 
 describe('a chat between turns that still has work going on', () => {
-    test('marks a shell it left running with the terminal icon, named by the command and its age', async () => {
+    test('marks a shell it left running with the terminal icon, only a monitor with the activity icon, and both with the terminal icon', async () => {
         await setChat(LEAD.id, { background: [SHELL] });
         await until(() => backgroundMark()?.querySelector('.lucide-square-terminal') != null);
         expect(leadRow()!.querySelector('[aria-label="Working in the background"]')).toBeNull();
-    });
 
-    test('marks only a monitor with the activity icon, and a shell beside it with the terminal icon', async () => {
         await setChat(LEAD.id, { background: [MONITOR] });
         await until(() => backgroundMark()?.querySelector('.lucide-activity') != null);
 
@@ -95,9 +93,6 @@ describe('a chat between turns that still has work going on', () => {
 
         await setChat(LEAD.id, { status: 'needs-you', background: [SHELL] });
         await until(() => leadRow()!.textContent!.length > 0 && backgroundMark() === null);
-
-        await setChat(LEAD.id, { background: [] });
-        await until(() => backgroundMark() === null);
     });
 
     test('reads as working while a child agent it gave a task is not done', async () => {

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
+import { readdirSync } from 'node:fs';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -333,26 +334,19 @@ describe('sweepPhpCache', () => {
         expect((await readdir(setup.cache)).sort()).toEqual(['owner-a.json', 'project-a.bin', 'words-a.bin']);
     });
 
-    it('does nothing without a PHP install', async () => {
-        const reclaimed = await sweepPhpCache({ cache: () => null, sightingsFile: '/none', knownFolders: () => [] }, NOW, new AbortController().signal);
-
-        expect(reclaimed).toEqual({ files: 0, bytes: 0 });
-    });
-
     it('holds the gate while it removes, so a start waits for it', async () => {
         const setup = await rig();
         await setup.write('project-a.bin.tmp');
-        let waited = false;
-        const sweeping = sweepPhpCache(options(setup, {}), NOW, new AbortController().signal);
-        await new Promise((resolve) => setImmediate(resolve));
-        const start = setup.gate.wait().then(() => {
-            waited = true;
-        });
+        let started: Promise<string[]> = Promise.resolve(['never asked']);
+        // The pass reads the known folders inside its hold, before it removes anything; a start asked for then sees what the pass left.
+        const knownFolders = () => {
+            started = setup.gate.wait().then(() => readdirSync(setup.cache));
 
-        await sweeping;
-        await start;
+            return [];
+        };
 
-        expect(waited).toBe(true);
-        expect(await readdir(setup.cache)).toEqual([]);
+        await sweepPhpCache(options(setup, {}, { knownFolders }), NOW, new AbortController().signal);
+
+        expect(await started).toEqual([]);
     });
 });

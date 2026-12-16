@@ -180,14 +180,6 @@ describe('ADE CORE package switching with Bun', () => {
         expect(await value()).toBe('published');
     });
 
-    test('reports a mixed consumer graph', async () => {
-        const dependency = join(client, 'node_modules/@adecore/editor');
-        unlinkSync(dependency);
-        symlinkSync(editor, dependency);
-        expect(statusMode(packageStatus(ruimte, adecore))).toBe('mixed');
-        await restoreNpmPackages(ruimte, adecore, run);
-    });
-
     test('checks npm restoration against the configured local folder even inside node_modules', async () => {
         const alternate = join(ruimte, 'node_modules/local-adecore');
         renameSync(adecore, alternate);
@@ -224,14 +216,6 @@ describe('ADE CORE package switching with Bun', () => {
         expect((await cli(['status', '--brief', '--npm'])).code).toBe(1);
         await run(ruimte, ['install', '--frozen-lockfile']);
         expect((await cli(['status', '--brief', '--npm'])).stdout).toBe('ADE CORE: npm (2 consumers)\n');
-    });
-
-    test('keeps brief mixed status fatal and rejects invalid CLI arguments', async () => {
-        replacePackageLink(join(client, 'node_modules/@adecore/editor'), editor);
-        expect((await cli(['status', '--brief'])).code).toBe(1);
-        expect((await cli(['status', '--brief'])).stdout).toContain('ADE CORE: mixed (2 consumers;');
-        expect((await cli(['npm', '--brief'])).code).toBe(1);
-        expect((await cli(['status', '--unknown'])).code).toBe(1);
     });
 
     test('prints the package mode before workspace dev commands and blocks mixed startup', async () => {

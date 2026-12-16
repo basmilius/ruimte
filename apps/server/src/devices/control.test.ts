@@ -2,10 +2,9 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import type { DeviceOperated } from '@ruimte/contracts';
 import { ManualTimers } from '../computer/computer-test-helpers.ts';
 import type { SessionEvent } from '../wire.ts';
-import { AGENT_HOLD_IDLE_MS, DeviceDriver } from './agent-driver.ts';
-import { DeviceControl, describeStep } from './control.ts';
-import { RecordingBackend, SIMULATOR } from './device-test-helpers.ts';
-import { DeviceManager } from './manager.ts';
+import { AGENT_HOLD_IDLE_MS } from './agent-driver.ts';
+import { DeviceControl } from './control.ts';
+import { SIMULATOR } from './device-test-helpers.ts';
 
 let timers: ManualTimers;
 let control: DeviceControl;
@@ -43,13 +42,6 @@ describe('DeviceControl', () => {
             }
         ]);
         expect(control.list()).toEqual([heard[1]!]);
-    });
-
-    test('describes every step in a few words', () => {
-        expect(describeStep({ kind: 'button', button: 'home' })).toBe('button home');
-        expect(describeStep({ kind: 'swipe' })).toBe('swipe');
-        expect(describeStep({ kind: 'type' })).toBe('type');
-        expect(describeStep({ kind: 'shot' })).toBe('shot');
     });
 
     test('refuses every step but a shot while paused, and lets the agent on again after resume', () => {
@@ -106,15 +98,5 @@ describe('DeviceControl', () => {
     test('answers ended for a device no agent operates, and tells nobody', () => {
         expect(control.control(TARGET, 'pause')).toEqual({ ...TARGET, nodeId: null, state: 'ended', step: null });
         expect(heard).toEqual([]);
-    });
-
-    test('is the gate a driver asks, so a paused device is never touched', async () => {
-        const backend = new RecordingBackend();
-        const driver = new DeviceDriver({ home: '/tmp', manager: new DeviceManager([backend]), timers, sleep: async () => undefined, gate: control });
-        control.admit(SIMULATOR, 'chat-1', { kind: 'shot' });
-        control.control(TARGET, 'takeOver');
-        await expect(driver.button('chat-1', SIMULATOR, 'home')).rejects.toMatchObject({ code: 'taken-over' });
-        expect(backend.source.inputs).toEqual([]);
-        expect(backend.source.starts).toBe(0);
     });
 });

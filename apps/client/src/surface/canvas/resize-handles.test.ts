@@ -4,19 +4,17 @@ import { handleRail, heldHandle, resizeHandle, type ResizeCandidate } from '@/su
 const node: ResizeCandidate = { id: 'a', x: 0, y: 0, w: 400, h: 200, group: false, stack: 1, selected: false };
 
 describe('resizeHandle', () => {
-    test('offers nothing to a pointer out of reach', () => {
+    test('offers nothing to a pointer out of reach or inside a node, so the content keeps its pixels', () => {
         expect(resizeHandle([node], { x: 200, y: -80 }, 1)).toBeNull();
-    });
-
-    test('offers nothing to a pointer inside a node, so the content keeps its pixels', () => {
         expect(resizeHandle([node], { x: 398, y: 100 }, 1)).toBeNull();
     });
 
-    test('a pill on the nearest edge follows the pointer along it', () => {
+    test('a pill on the nearest edge follows the pointer along it and keeps its size on the screen at every zoom', () => {
         const handle = resizeHandle([node], { x: 100, y: -5 }, 1);
         expect(handle).toMatchObject({ nodeId: 'a', edge: 'n', length: 36, hot: true });
         expect(handle?.at.x).toBe(100);
         expect(handle?.at.y).toBeLessThan(0);
+        expect(resizeHandle([node], { x: 100, y: -5 }, 2)?.length).toBe(18);
     });
 
     test('leaves the middle of an edge to the port', () => {
@@ -41,10 +39,6 @@ describe('resizeHandle', () => {
     test('a short edge leaves only the corners', () => {
         const small: ResizeCandidate = { id: 'b', x: 0, y: 0, w: 100, h: 60, group: false, stack: 1, selected: false };
         expect(resizeHandle([small], { x: 106, y: 25 }, 1)?.edge).toBe('ne');
-    });
-
-    test('keeps its size on the screen at every zoom', () => {
-        expect(resizeHandle([node], { x: 100, y: -5 }, 2)?.length).toBe(18);
     });
 
     test('a pointer inside a group still reaches the node in it, and not the group', () => {
@@ -85,13 +79,5 @@ describe('handleRail', () => {
         expect(pill.length).toBe(36);
         expect(corner.from).toBeGreaterThan(pill.from + pill.length);
         expect(corner.length).toBeGreaterThan(pill.length / 2);
-    });
-
-    test('a pill sits on the rail where the pointer is', () => {
-        const rail = handleRail(node, resizeHandle([node], { x: 100, y: -5 }, 1)!, 1);
-        const radius = 12 + 7;
-        // Half the left side up, the bend, then along the top to the pill's start.
-        const top = (200 + 14) / 2 - radius + (Math.PI * radius) / 2;
-        expect(rail.from).toBeCloseTo(top + (100 - 18) - (-7 + radius));
     });
 });

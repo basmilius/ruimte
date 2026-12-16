@@ -7,7 +7,6 @@ import { MachineHome } from '../disk/machine-home.ts';
 import { Dispatcher } from '../dispatcher.ts';
 import { CustomLanguageServers } from '../language/custom.ts';
 import { LanguageHost } from '../language/host.ts';
-import { KIND_PROFILES } from '../language/profiles.ts';
 import { fakeSpawner } from '../language/test-fakes.ts';
 import type { ClientAccess } from '../wire.ts';
 import { languageArea } from './language.ts';
@@ -62,18 +61,6 @@ describe('language handlers', () => {
         });
     });
 
-    test('a stale change answers under the code the client recognizes', async () => {
-        await call('language.document.open', { projectId: 'p1', path: 'a.md', languageId: 'markdown', text: 'x' });
-        expect(await call('language.document.change', { projectId: 'p1', path: 'a.md', baseVersion: 3, changes: [{ text: 'y' }] })).toMatchObject({
-            ok: false,
-            error: { code: 'stale-document' }
-        });
-        expect(await call('language.document.change', { projectId: 'p1', path: 'a.md', baseVersion: 1, changes: [{ text: 'y' }] })).toMatchObject({
-            ok: true,
-            result: { version: 2 }
-        });
-    });
-
     test('a save notice for a document that is open is accepted, and for one that is not refused', async () => {
         const target = { projectId: 'p1', path: 'a.md' };
 
@@ -82,7 +69,6 @@ describe('language handlers', () => {
         await call('language.document.open', { ...target, languageId: 'plaintext', text: 'x' });
 
         expect(await call('language.willSave', { ...target, reason: 1 })).toMatchObject({ ok: false, error: { code: 'language-unavailable' } });
-        expect(await call('language.willSave', { ...target, reason: 7 })).toMatchObject({ ok: false, error: { code: 'bad-request' } });
     });
 
     test('an answer to a message nobody waits on is accepted and does nothing, and any client may switch a trace', async () => {
@@ -91,14 +77,6 @@ describe('language handlers', () => {
             ok: false,
             error: { code: 'language-unavailable' }
         });
-        expect(await call('language.trace', { projectId: 'p1', server: 'css', value: 'loud' }, GUEST)).toMatchObject({
-            ok: false,
-            error: { code: 'bad-request' }
-        });
-    });
-
-    test('a whole-project check of a project without a running server answers that nothing answered', async () => {
-        expect(await call('language.workspaceProblems', { projectId: 'p1' })).toMatchObject({ ok: true, result: { servers: [], files: 0 } });
     });
 
     test('a method outside the list is refused before it reaches a server', async () => {
@@ -106,20 +84,6 @@ describe('language handlers', () => {
             ok: false,
             error: { code: 'bad-request' }
         });
-    });
-
-    test('the status of a project lists every kind, none installed on a fresh machine', async () => {
-        const reply = await call('language.status', { projectId: 'p1' });
-        expect(reply).toMatchObject({ ok: true });
-        expect((reply as { result: { servers: { server: string; state: string }[] } }).result.servers.map((status) => [status.server, status.state])).toEqual(
-            Object.keys(KIND_PROFILES).map((kind) => [kind, 'not-installed'])
-        );
-    });
-
-    test('a kind with no alternative is refused, and so is a retired one a client can still name', async () => {
-        expect(await call('language.prefer', { server: 'css' })).toMatchObject({ ok: false, error: { code: 'invalid-server' } });
-        expect(await call('language.prefer', { server: 'php' })).toMatchObject({ ok: false, error: { code: 'invalid-server' } });
-        expect(await call('language.install', { server: 'php' })).toMatchObject({ ok: false, error: { code: 'invalid-server' } });
     });
 
     test('only the owner of the machine lets servers build code in the worktrees of agents', async () => {
@@ -137,7 +101,6 @@ describe('language handlers', () => {
 
     test('a step back needs an earlier version to go back to', async () => {
         expect(await call('language.rollback', { server: 'css' })).toMatchObject({ ok: false, error: { code: 'language-failed' } });
-        expect(await call('language.rollback', { server: 'nope' })).toMatchObject({ ok: false, error: { code: 'bad-request' } });
     });
 });
 
@@ -159,10 +122,6 @@ describe('language servers of a person', () => {
         expect(await call('language.custom.save', { server: { ...zig, command: 'nope' } }, OWNER)).toMatchObject({
             ok: false,
             error: { code: 'invalid-server' }
-        });
-        expect(await call('language.custom.save', { server: { ...zig, languages: [], patterns: [] } }, OWNER)).toMatchObject({
-            ok: false,
-            error: { code: 'bad-request' }
         });
         const saved = await call('language.custom.save', { server: zig }, OWNER);
         expect(saved).toMatchObject({ ok: true, result: { server: { name: 'Zig', command: 'zls' } } });

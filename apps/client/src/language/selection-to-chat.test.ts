@@ -58,11 +58,8 @@ afterEach(() => {
 });
 
 describe('the block a selection becomes', () => {
-    test('names the lines and fences the text with its language', () => {
+    test('names the lines and fences the text with its language, a single line without a range and a block without a language with a bare fence', () => {
         expect(selectionBlock(lineRangeLabel('src/score.ts', 24, 31), 'let a = 1;\n', 'ts')).toBe('src/score.ts:24-31\n```ts\nlet a = 1;\n```');
-    });
-
-    test('names a single line without a range, and a block without a language with a bare fence', () => {
         expect(lineRangeLabel('src/score.ts', 5, 5)).toBe('src/score.ts:5');
         expect(selectionBlock('build output', 'ok', null)).toBe('build output\n```\nok\n```');
     });

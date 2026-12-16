@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { MAX_OPENED_PER_CALLER } from '@ruimte/actions';
-import type { CanvasHost } from '../canvas/host.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import type { AgentForkInput, ForkOpener } from '../chat/fork.ts';
 import { toolAnswer, toolCall } from '../tools/tool-test-helpers.ts';
 
@@ -9,7 +9,7 @@ test('agent_fork sends its branch to the owned fork host under the caller ceilin
     let opened = 1;
     const host = {
         projects: {
-            locate: () => ({ projectId: 'atlas', folder: '/work/atlas', canvasId: 'main' }),
+            locate: () => ({ projectId: 'atlas', folder: '/work/atlas', standing: 'node', canvasId: 'main' }),
             machineOfNode: () => null
         },
         agents: { startedBy: () => 'lead' },
@@ -26,7 +26,7 @@ test('agent_fork sends its branch to the owned fork host under the caller ceilin
                 };
             }
         }
-    } as unknown as CanvasHost;
+    } as unknown as AgentHost;
 
     expect((await toolAnswer('agent_fork', { id: 'child', branch: 'alternative', title: 'Alternative' }, toolCall('lead', host))).lines).toEqual([
         'fork\tforked\tmain\talternative',

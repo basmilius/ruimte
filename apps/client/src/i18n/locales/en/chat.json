@@ -82,6 +82,7 @@
     },
     "offline": "This chat's machine is not connected.",
     "fullOutputOlder": "This chat's machine runs an older Ruimte and cannot show the full output.",
+    "backgroundOutputOlder": "This chat's machine runs an older Ruimte and cannot show what this command wrote.",
     "uiLink": {
         "elsewhere": "Links to a project not open in this window.",
         "invalidUrl": "Ruimte cannot open this link."

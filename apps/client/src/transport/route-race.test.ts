@@ -198,18 +198,7 @@ function linkEvents() {
 }
 
 describe('routedLink', () => {
-    test('an open link says which route its signals took', () => {
-        const [door, broker] = [fakeRoute(), fakeRoute()];
-        const link = fakeLink();
-        const { log, events } = linkEvents();
-        const { clock } = fakeClock();
-        routedLink({ machineId: 'studio', lan: [door.opener], broker: broker.opener, skips: new LanSkips(), link: link.opener, clock })('wss://b', events);
-        door.ready();
-        link.events!.open();
-        expect(log.opened).toEqual(['lan']);
-    });
-
-    test('an attempt through a door that never opened sends the next attempts to the broker for five minutes', () => {
+    test('an attempt through a door that never opened sends the next attempts to the broker for five minutes, and the link says which route it took', () => {
         let now = 0;
         const skips = new LanSkips(() => now);
         const [door, broker] = [fakeRoute(), fakeRoute()];
@@ -276,13 +265,9 @@ describe('routedLink', () => {
 describe('lanDoorUrls', () => {
     const door = { port: 4220, addresses: ['192.168.1.20', 'fd00::5'] };
 
-    test('every address the machine reported, an IPv6 one in brackets', () => {
+    test('every address the machine reported, an IPv6 one in brackets, and none in the station', () => {
         expect(lanDoorUrls(door, false)).toEqual(['ws://192.168.1.20:4220/signal', 'ws://[fd00::5]:4220/signal']);
         expect(lanDoorUrls(null, false)).toEqual([]);
-        expect(lanDoorUrls(undefined, false)).toEqual([]);
-    });
-
-    test('the station never tries a door', () => {
         expect(lanDoorUrls(door, true)).toEqual([]);
     });
 });

@@ -554,17 +554,24 @@ final class ChatPresentation {
             // A turn the machine ended mid-call has no closing answer, but what it last said is still the most a person
             // can read of it.
             let cutShort = turnItem.state == .aborted && Self.abortedByMachine(turnItem, items: items.map(\.item))
-            let answer =
-                Self.closingAnswer(workRows)
-                ?? (cutShort
-                    ? workRows.lastIndex { $0.kind == .message && $0.items.first?.item.assistantItem != nil } : nil)
-            let before = Array(workRows[..<(answer ?? workRows.count)])
-            let standing = before.filter(Self.stands)
-            let standingIDs = Set(standing.map(\.id))
+            let lastSaid =
+                cutShort ? workRows.lastIndex { $0.kind == .message && $0.items.first?.item.assistantItem != nil } : nil
+            let replies = Self.closingReplies(workRows)
+            let kept = replies.isEmpty ? (lastSaid.map { [$0] } ?? []) : replies
+            let closing = kept.first ?? workRows.count
+            let trailing = kept.last.map { Self.trailingRows(workRows[($0 + 1)...]) } ?? []
+            let keptIDs = Set(kept.map { workRows[$0].id })
+            let visible = { (row: ChatTimelineEntry) in
+                keptIDs.contains(row.id) || trailing.contains(row.id) || Self.stands(row)
+            }
+            let hidden = workRows.filter { !visible($0) }
             // With the tool lines left out, a turn that only ran tools has nothing behind its fold to open.
-            let visible = shown(before)
-            let expandable = visible.contains { !standingIDs.contains($0.id) }
-            if before.count > standing.count {
+            let expandable = !shown(hidden).isEmpty
+            let expanded = expandable && expandedTurns.contains(turnID)
+            let shows = { (row: ChatTimelineEntry) in
+                visible(row) || (expanded && !(self.hidesToolCalls && row.kind == .tools))
+            }
+            if !hidden.isEmpty {
                 let notes = conversation.filter { $0.item.noteItem != nil }
                 let tools = work.filter {
                     guard let tool = $0.item.toolItem else { return false }
@@ -575,7 +582,7 @@ final class ChatPresentation {
                 fold.expandable = expandable
                 rows.append(fold)
             }
-            rows += expandable && expandedTurns.contains(turnID) ? visible : standing
+            rows += workRows[..<closing].filter(shows)
             let edits = conversation.filter {
                 guard case .tool(let tool) = $0.item else { return false }
                 return tool.state == .done && ChatToolPresentation.changesFiles(tool.name)
@@ -585,7 +592,7 @@ final class ChatPresentation {
             if changed {
                 rows.append(ChatTimelineEntry(id: "files-\(turnID)", kind: .changedFiles, items: [turn] + edits))
             }
-            if let answer { rows += workRows[answer...] }
+            rows += workRows[closing...].filter(shows)
             if forks[turnID]?.isEmpty == false {
                 rows.append(ChatTimelineEntry(id: "forks-\(turnID)", kind: .forks, items: [turn]))
             }
@@ -655,33 +662,54 @@ final class ChatPresentation {
         if case .turn(let turn) = record.item { turn } else { nil }
     }
 
-    /// The closing answer of a settled turn, by its place in the turn's rows. A turn may end on a call the person turned
-    /// down, as an agent that stops there does: the answer before it closes the turn, and the refused call and its
-    /// denial stay in sight with it. Anything else after the last answer folds the whole turn, a message another node
-    /// sent included; only a plain note and the record of a secret card do not.
-    static func closingAnswer(_ rows: [ChatTimelineEntry]) -> Int? {
-        var refused = Set<String>()
-        for index in rows.indices.reversed() {
-            let row = rows[index]
+    // Under this many characters a closing reply reads as a wrap-up, as "Watching #3." or "The review above is complete."
+    // do. Counted in UTF-16 units, as the desktop counts.
+    private static let wrapUpLength = 200
+
+    private static func reply(_ row: ChatTimelineEntry) -> ChatAssistantItem? {
+        guard row.kind == .message, let reply = row.items.first?.item.assistantItem,
+            !reply.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, reply.phase != "commentary"
+        else { return nil }
+        return reply
+    }
+
+    private static func isWrapUp(_ reply: ChatAssistantItem) -> Bool {
+        reply.text.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count < wrapUpLength
+    }
+
+    /// The replies a settled turn keeps in sight, by their place in the turn's rows (`closingReplies`). The closing
+    /// answer is the last reply the CLI marked as the turn's final answer, else the last reply, also when housekeeping
+    /// calls came after it. A short closing reply wraps up what came before, so the last longer reply before it stays in
+    /// sight as well.
+    static func closingReplies(_ rows: [ChatTimelineEntry]) -> [Int] {
+        let replies = rows.indices.compactMap { index in reply(rows[index]).map { (index: index, reply: $0) } }
+        let finals = replies.filter { $0.reply.phase == "final_answer" }
+        let candidates = finals.isEmpty ? replies : finals
+        guard let closing = candidates.last else { return [] }
+        let answer = isWrapUp(closing.reply) ? candidates.dropLast().last { !isWrapUp($0.reply) } : nil
+        return answer.map { [$0.index, closing.index] } ?? [closing.index]
+    }
+
+    /// What stays in sight below the closing answer, by id: notes, images, and a call the person turned down with its
+    /// denial, as an agent that stops on a refusal leaves them.
+    static func trailingRows(_ rows: ArraySlice<ChatTimelineEntry>) -> Set<String> {
+        let refused = Set(
+            rows.compactMap { row -> String? in
+                guard row.kind == .message, case .approval(let approval)? = row.items.first?.item,
+                    approval.decision == .deny
+                else { return nil }
+                return approval.toolUseId
+            })
+        let stays = rows.filter { row in
             switch row.items.first?.item {
-            case .assistant? where row.kind == .message:
-                return index
-            case .approval(let approval)? where row.kind == .message && approval.decision == .deny:
-                guard let toolUseID = approval.toolUseId else { return nil }
-                refused.insert(toolUseID)
-            case .tool(let tool)? where row.kind == .tools && row.items.count == 1 && refused.contains(tool.toolUseId):
-                continue
-            case .note(let note)? where row.kind == .message && note.message == nil:
-                continue
-            case .secret? where row.kind == .message:
-                continue
-            case .tool(let tool)? where row.kind == .message && UiGeneratedImage.isGeneration(tool):
-                continue
-            default:
-                return nil
+            case .note(let note)? where row.kind == .message: note.message == nil
+            case .approval(let approval)? where row.kind == .message: approval.decision == .deny
+            case .tool(let tool)? where row.kind == .message: UiGeneratedImage.isGeneration(tool)
+            case .tool(let tool)? where row.kind == .tools: row.items.count == 1 && refused.contains(tool.toolUseId)
+            default: false
             }
         }
-        return nil
+        return Set(stays.map(\.id))
     }
 
     /// Images and sub-agents stay a turn's visible result, and a workflow may still run after its turn ended. A
@@ -721,7 +749,9 @@ final class ChatPresentation {
             case .subagent:
                 let branch = ChatSubagentBranch(item, children: children)
                 rows.append(ChatTimelineEntry(id: item.id, kind: .subagent, items: branch.records, branch: branch))
-            case .assistant(let reply) where reply.text.isEmpty && !reply.streaming: continue
+            case .assistant(let reply)
+            where reply.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !reply.streaming:
+                continue
             default:
                 if !item.item.isPending { rows.append(ChatTimelineEntry(id: item.id, kind: .message, items: [item])) }
             }
@@ -797,6 +827,58 @@ enum ChatToolPresentation {
 
     /// A call a person stopped ends in `error` too, but draws neutral and counts as no failure (`toolFailed`).
     static func failed(_ tool: ChatToolItem) -> Bool { tool.state == .error && tool.stopped != true }
+
+    private static let mcpResultKeys: Set<String> = ["content", "structuredContent", "_meta", "isError"]
+
+    /// What a call answered, out of the envelope around it (`toolResultText`): the one Grok puts around an MCP answer
+    /// (`{"type":"MCP",...,"output":{"OkayOutput":"..."}}`), or a whole MCP result an agent hands over as JSON. Any
+    /// other output stays as it is.
+    static func resultText(_ output: String?) -> String? {
+        guard let output, output.drop(while: \.isWhitespace).hasPrefix("{"),
+            let parsed = try? JSONDecoder().decode(JSONValue.self, from: Data(output.utf8)),
+            let fields = parsed.objectValue
+        else { return output }
+        if fields["type"]?.stringValue == "MCP", let inner = fields["output"]?.objectValue {
+            return inner.count == 1 ? inner.values.first?.stringValue ?? output : output
+        }
+        return mcpResultText(fields) ?? output
+    }
+
+    /// The text of an MCP `CallToolResult`, which carries its data as text and often again as `structuredContent`: the
+    /// text blocks, or the structured data when there is no text. `_meta` is for clients and never shown.
+    private static func mcpResultText(_ result: [String: JSONValue]) -> String? {
+        guard let content = result["content"]?.arrayValue, result.keys.allSatisfy(mcpResultKeys.contains) else {
+            return nil
+        }
+        let blocks = content.compactMap(\.objectValue)
+        guard blocks.count == content.count, blocks.allSatisfy({ $0["type"]?.stringValue != nil }) else { return nil }
+        let text = blocks.compactMap { $0["type"]?.stringValue == "text" ? $0["text"]?.stringValue : nil }
+            .joined(separator: "\n")
+        if !text.isEmpty { return text }
+        return result["structuredContent"].map { stringified($0, indent: "") }
+    }
+
+    /// A value as `JSON.stringify(value, null, 2)` writes it. A decoded object keeps no order, so its keys are sorted.
+    private static func stringified(_ value: JSONValue, indent: String) -> String {
+        let inner = indent + "  "
+        switch value {
+        case .object(let fields):
+            guard !fields.isEmpty else { return "{}" }
+            let lines = fields.sorted { $0.key < $1.key }.map { key, field in
+                "\(inner)\(stringified(.string(key), indent: inner)): \(stringified(field, indent: inner))"
+            }
+            return "{\n" + lines.joined(separator: ",\n") + "\n\(indent)}"
+        case .array(let values):
+            guard !values.isEmpty else { return "[]" }
+            let lines = values.map { inner + stringified($0, indent: inner) }
+            return "[\n" + lines.joined(separator: ",\n") + "\n\(indent)]"
+        case .number(let number):
+            if number.rounded() == number, abs(number) < 1e21 { return String(format: "%.0f", number) }
+            return number.isFinite ? String(number) : "null"
+        case .string, .bool, .null:
+            return (try? value.encoded()).flatMap { String(data: $0, encoding: .utf8) } ?? "null"
+        }
+    }
 
     /// What a call is about, also for one that is only asked for, as an approval names it.
     static func summary(name: String, input: JSONValue) -> String {

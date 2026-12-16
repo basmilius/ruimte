@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { CanvasHost } from '../canvas/host.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import { toolAnswer, toolCall } from './tool-test-helpers.ts';
 
 interface AgentTool {
@@ -8,9 +8,9 @@ interface AgentTool {
     parameters: unknown;
 }
 
-function hostWith(tools: AgentTool[], runs: Array<{ id: string; input: unknown }> = []): CanvasHost {
+function hostWith(tools: AgentTool[], runs: Array<{ id: string; input: unknown }> = []): AgentHost {
     return {
-        projects: { locate: () => ({ projectId: 'p1', folder: '/tmp/p1', canvasId: 'main' }) },
+        projects: { locate: () => ({ projectId: 'p1', folder: '/tmp/p1', standing: 'node', canvasId: 'main' }) },
         extensions: {
             agentTools: () => tools,
             runAgentTool: async (id: string, input: unknown) => {
@@ -19,7 +19,7 @@ function hostWith(tools: AgentTool[], runs: Array<{ id: string; input: unknown }
                 return `ran ${id}`;
             }
         }
-    } as unknown as CanvasHost;
+    } as unknown as AgentHost;
 }
 
 describe('extension tools', () => {

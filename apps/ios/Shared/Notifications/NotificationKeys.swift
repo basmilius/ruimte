@@ -11,4 +11,6 @@ enum NotificationKeys {
 enum NotificationCategory {
     static let approval = "ruimte.approval"
     static let approvalRemember = "ruimte.approval.remember"
+    /// The action that opens the app on the request, as a tap on the notification does.
+    static let open = "ruimte.open"
 }

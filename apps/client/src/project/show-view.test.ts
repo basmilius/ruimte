@@ -42,23 +42,13 @@ describe('callerName', () => {
 });
 
 describe('showViewNotice', () => {
-    test('following reports what moved and offers the way back', () => {
-        const notice = showViewNotice({ agent: 'Refactor', view: 'Board', follow: true, alreadyThere: false });
-        expect(notice.message).toBe('Refactor showed Board where you were working');
-        expect(notice.action).toBe('back');
-    });
-
-    test('with the setting off nothing moves, so the line asks instead of reporting', () => {
-        const notice = showViewNotice({ agent: 'Refactor', view: 'Board', follow: false, alreadyThere: false });
-        expect(notice.message).toBe('Refactor asked you to look at Board');
-        expect(notice.action).toBe('go');
-    });
-
-    test('the view already in front reads the same either way, and offers nothing at all', () => {
-        for (const follow of [true, false]) {
-            const notice = showViewNotice({ agent: 'Refactor', view: 'Board', follow, alreadyThere: true });
-            expect(notice.message).toBe('Refactor pointed at Board, already in view');
-            expect(notice.action).toBeNull();
-        }
+    test.each([
+        ['following reports what moved and offers the way back', true, false, 'Refactor showed Board where you were working', 'back'],
+        ['with the setting off nothing moves, so the line asks instead of reporting', false, false, 'Refactor asked you to look at Board', 'go'],
+        ['the view already in front offers nothing', true, true, 'Refactor pointed at Board, already in view', null]
+    ] as const)('%s', (_name, follow, alreadyThere, message, action) => {
+        const notice = showViewNotice({ agent: 'Refactor', view: 'Board', follow, alreadyThere });
+        expect(notice.message).toBe(message);
+        expect(notice.action).toBe(action);
     });
 });

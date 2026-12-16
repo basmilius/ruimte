@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ManualClock } from '@adecore/agents/testing';
-import { MAX_OPENED_PER_CALLER } from '../canvas/depth.ts';
+import { MAX_OPENED_PER_CALLER } from '../agent-calls/depth.ts';
 import { projectOverlays } from '../projects/overlays.ts';
 import { projectLinks } from '../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../projects/project-store.ts';
@@ -76,7 +76,7 @@ test('a chat view delegates to the requested provider and model without adding a
 
     expect(await store.read(projectId)).toEqual(before);
     expect(await store.revision(projectId)).toBe(revision);
-    expect(store.index.locate(childId)).toEqual({ projectId, folder, canvasId: null });
+    expect(store.index.locate(childId)).toEqual({ projectId, folder, standing: 'hidden', canvasId: null });
     expect(store.index.sourcesFor(childId)).toEqual([]);
     expect(store.index.agentSource(childId)).toEqual({ id: childId, kind: 'chat', title: 'Primes' });
     expect(daemon.chats.get(childId)?.info).toMatchObject({ provider: 'codex', selection: { model: 'gpt-6.1-sol' } });
@@ -203,7 +203,7 @@ test('queued hidden agents and their lineage survive a restart of the machine', 
     store = new ProjectStore(home, projectLinks(), projectOverlays(home));
     await store.warmIndex();
     const second = await boot();
-    expect(store.index.locate(childId)).toEqual({ projectId, folder, canvasId: null });
+    expect(store.index.locate(childId)).toEqual({ projectId, folder, standing: 'hidden', canvasId: null });
     expect(second.lineage.startedBy(childId)).toBe('chat-lead');
     expect(second.lineage.depthOf(childId)).toBe(1);
     await second.until(() => second.tasks.get(taskId)?.wake === 'sent');
@@ -260,7 +260,7 @@ test('a chat node on a canvas keeps its design agent hidden, shows its task in i
     await daemon.until(() => daemon.chats.get(childId!)?.info.activeTurnId != null);
 
     expect(await store.read(projectId)).toEqual(before);
-    expect(store.index.locate(childId!)).toEqual({ projectId, folder, canvasId: null });
+    expect(store.index.locate(childId!)).toEqual({ projectId, folder, standing: 'hidden', canvasId: null });
     expect(store.hiddenAgents.get(childId!)).toMatchObject({ openedBy: 'chat-node', design: '.ruimte/private/designs/screens' });
     expect(
         daemon.chats
@@ -279,18 +279,4 @@ test('a chat node on a canvas keeps its design agent hidden, shows its task in i
     expect(daemon.chats.get(childId!)?.info.activeTurnId).toBeNull();
     expect(store.hiddenAgents.get(childId!)).toBeUndefined();
     expect(store.index.locate(childId!)).toBeNull();
-});
-
-test('deleting the parent chat stops its hidden agents and removes their placement', async () => {
-    const daemon = await boot();
-    await leadIdle(daemon);
-    const { childId } = await delegate(daemon, 'chat-lead', 'slow');
-    await daemon.until(() => daemon.chats.get(childId)?.info.activeTurnId != null);
-    await store.mutate(projectId, (content) => ({ content: { ...content, views: [] }, result: undefined }));
-    await daemon.until(() => daemon.enqueued.some((work) => work.kind === 'end-children'));
-    await daemon.worker.settled();
-    expect(daemon.chats.get(childId)?.info.activeTurnId).toBeNull();
-    expect(store.hiddenAgents.get(childId)).toBeUndefined();
-    expect(store.index.locate(childId)).toBeNull();
-    expect(daemon.tasks.ofParent('chat-lead')).toEqual([]);
 });

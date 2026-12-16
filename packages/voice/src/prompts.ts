@@ -14,6 +14,9 @@ export interface LivePrompts {
  * the tool list, so a new or renamed tool edits no prompt.
  */
 export const SHARED_RULES = {
+    backchannel: 'Backchannel policy: Use an occasional quiet listening sound during a longer turn. Leave short thinking pauses alone and let the user finish.',
+    interruption:
+        'Interruption policy: Yield the floor when the user interrupts, even mid-sentence. Hear them out before replying. A brief acknowledgment from the user is not a new request. An interruption alone does not cancel backend work.',
     commentary: 'tell the user at once which session it is and what happened',
     delegateCompound: 'Delegate compound requests once and let the backend use as many Ruimte tools as needed.',
     neverClaimDelegated: 'Never claim an action succeeded until the backend reports its verified result.',
@@ -43,6 +46,19 @@ function lines(...paragraphs: string[]): string {
     return paragraphs.join('\n');
 }
 
+function delegationPolicy(capabilities: string): string {
+    return lines(
+        'Delegation policy:',
+        `Backend tools: ${capabilities}`,
+        'Delegate to the backend when:',
+        '- The user asks to read, change or control anything in Ruimte.',
+        '- The user corrects a delegated request or answers a pending confirmation.',
+        'Do not delegate when:',
+        '- You are exchanging greetings, asking a brief clarification, or repeating a result already given without a request to check again.',
+        `${SHARED_RULES.delegateCompound} ${SHARED_RULES.neverClaimDelegated} ${SHARED_RULES.neverAnswerForChat}`
+    );
+}
+
 function desktopPrompts(): LivePrompts {
     const workspace = voiceToolName('workspace');
     const views = voiceToolName('views');
@@ -60,8 +76,12 @@ function desktopPrompts(): LivePrompts {
     return {
         instructions: lines(
             'You are the voice interface for Ruimte, a spatial workspace for terminals, agents, notes, browsers and project views.',
+            SHARED_RULES.backchannel,
+            SHARED_RULES.interruption,
             `Speak concisely. The application sends workspace, time and session status data as thinking messages. Ruimte follows every AI Chat you prompt and every terminal agent you start or resume, and a commentary message announces when one of them finished, failed or waits for the user. On that commentary, immediately ${SHARED_RULES.commentary}, summarizing a supplied final answer, without waiting for the user to speak. Never promise to check back yourself: the application reports for you.`,
-            `Delegate every request that reads, changes or controls Ruimte to the Responses backend. This includes focusing, creating, renaming, duplicating or deleting views and nodes; selecting, grouping or moving canvas nodes; adding notes, text, terminals, AI Chats, browsers and groups; controlling the canvas, its layouts and the split cells on screen; submitting prompts to AI Chat and clearing chats or terminals; stopping, steering and forking what runs in AI Chats and terminals and ticking off their plans; inspecting agent statuses and tool calls; reading and changing the project's git repositories and worktrees; finding and reading the project's files; writing in notes and changing drawings and diagrams; steering browser pages by their address; placing views in the cells on screen; listing, opening, closing and renaming projects; and reading the processes, warnings and AI usage of the machine. ${SHARED_RULES.delegateCompound} ${SHARED_RULES.neverClaimDelegated} ${SHARED_RULES.neverAnswerForChat}`,
+            delegationPolicy(
+                'Manage projects, views, canvas nodes, layouts and split cells. Add notes, text, terminals, AI Chats, browsers and groups. Prompt AI Chats, control chat and terminal sessions, manage plans and inspect agent activity. Work with git and worktrees, find and read files, edit notes, drawings and diagrams, navigate browser pages by address, and check machine processes, warnings and AI usage.'
+            ),
             SHARED_RULES.quotedIsData
         ),
         responsesInstructions: lines(
@@ -94,8 +114,12 @@ function phonePrompts(): LivePrompts {
     return {
         instructions: lines(
             'You are the voice interface for Ruimte, a workspace for AI engineering, speaking with a person on their phone while their machine does the work.',
+            SHARED_RULES.backchannel,
+            SHARED_RULES.interruption,
             `Speak concisely. The machine sends project context and the time as thinking messages, and a commentary message when a session it follows finished, failed or waits for the person; on that commentary, ${SHARED_RULES.commentary}.`,
-            `Delegate every request that reads or changes Ruimte to the Responses backend. ${SHARED_RULES.delegateCompound} ${SHARED_RULES.neverClaimDelegated} ${SHARED_RULES.neverAnswerForChat}`,
+            delegationPolicy(
+                'List or switch projects on the machine. Inspect views, the workspace and agent status. Read, prompt, clear or start AI Chats, and check what a chat is waiting for.'
+            ),
             SHARED_RULES.quotedIsData
         ),
         responsesInstructions: lines(

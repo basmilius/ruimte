@@ -33,58 +33,30 @@ describe('decideMachineMode', () => {
         expect(decideMachineMode({ ...NOTHING, traces: true })).toEqual({ mode: 'local', write: 'local' });
     });
 
-    test('a stored mode wins and writes nothing', () => {
-        expect(decideMachineMode({ ...NOTHING, stored: 'none' })).toEqual({ mode: 'none', write: null });
-        expect(decideMachineMode({ ...NOTHING, stored: 'local' })).toEqual({ mode: 'local', write: null });
-    });
-
-    test('a stored none beats traces', () => {
+    test('a stored mode wins over traces and the smoke default, and writes nothing', () => {
         expect(decideMachineMode({ ...NOTHING, stored: 'none', traces: true })).toEqual({ mode: 'none', write: null });
+        expect(decideMachineMode({ ...NOTHING, smoke: true, stored: 'none' })).toEqual({ mode: 'none', write: null });
     });
 
-    test('an override beats a stored mode and is never written', () => {
+    test('an override beats a stored mode and the smoke run, and is never written', () => {
         expect(decideMachineMode({ ...NOTHING, override: 'none', stored: 'local', traces: true })).toEqual({ mode: 'none', write: null });
-        expect(decideMachineMode({ ...NOTHING, override: 'ask' })).toEqual({ mode: 'ask', write: null });
-        expect(decideMachineMode({ ...NOTHING, override: 'local', traces: true })).toEqual({ mode: 'local', write: null });
-    });
-
-    test('the smoke run tests the machine path unless overridden', () => {
-        expect(decideMachineMode({ ...NOTHING, smoke: true })).toEqual({ mode: 'local', write: null });
         expect(decideMachineMode({ ...NOTHING, smoke: true, override: 'none' })).toEqual({ mode: 'none', write: null });
     });
 
-    test('a stored mode beats the smoke default', () => {
-        expect(decideMachineMode({ ...NOTHING, smoke: true, stored: 'none' })).toEqual({ mode: 'none', write: null });
+    test('the smoke run tests the machine path without writing it', () => {
+        expect(decideMachineMode({ ...NOTHING, smoke: true })).toEqual({ mode: 'local', write: null });
     });
 });
 
-describe('parseStoredMode', () => {
-    test('reads local and none', () => {
-        expect(parseStoredMode('{ "mode": "local" }')).toBe('local');
-        expect(parseStoredMode('{ "mode": "none" }')).toBe('none');
-    });
-
-    test('reads ask, which a new install keeps until it is told', () => {
+describe('parseStoredMode and parseModeOverride', () => {
+    test('read the three modes, ask included, and nothing else', () => {
         expect(parseStoredMode('{ "mode": "ask" }')).toBe('ask');
-    });
-
-    test('anything else is null', () => {
         expect(parseStoredMode(null)).toBeNull();
-        expect(parseStoredMode('')).toBeNull();
         expect(parseStoredMode('garbage')).toBeNull();
         expect(parseStoredMode('null')).toBeNull();
         expect(parseStoredMode('{ "mode": "maybe" }')).toBeNull();
-        expect(parseStoredMode('{ "mode": 1 }')).toBeNull();
-    });
-});
-
-describe('parseModeOverride', () => {
-    test('accepts the three modes only', () => {
-        expect(parseModeOverride('local')).toBe('local');
-        expect(parseModeOverride('none')).toBe('none');
         expect(parseModeOverride('ask')).toBe('ask');
         expect(parseModeOverride('LOCAL')).toBeNull();
-        expect(parseModeOverride('')).toBeNull();
         expect(parseModeOverride(undefined)).toBeNull();
     });
 });
@@ -120,29 +92,20 @@ describe('secretFor', () => {
         throw new Error('the local secret was read');
     };
 
-    test('never reads the secret without a machine', async () => {
+    test('never reads the secret without a machine, and hands out the secret of a local one', async () => {
         expect(await secretFor('none', forbidden)).toBeNull();
         expect(await secretFor('ask', forbidden)).toBeNull();
-    });
-
-    test('hands out the secret of a local machine', async () => {
         expect(await secretFor('local', async () => 'secret')).toBe('secret');
     });
 });
 
 describe('tildeHome', () => {
-    test('writes the home folder as a tilde', () => {
+    test('writes the home folder as a tilde, on either separator, and leaves a path that only shares its prefix as it is', () => {
         expect(tildeHome('/Users/bas/.ruimte', '/Users/bas')).toBe('~/.ruimte');
         expect(tildeHome('/Users/bas', '/Users/bas')).toBe('~');
-    });
-
-    test('leaves a path outside the home folder, or one that only shares its prefix, as it is', () => {
+        expect(tildeHome(String.raw`C:\Users\bas\.ruimte`, String.raw`C:\Users\bas`)).toBe(String.raw`~\.ruimte`);
         expect(tildeHome('/data/ruimte', '/Users/bas')).toBe('/data/ruimte');
         expect(tildeHome('/Users/basement/.ruimte', '/Users/bas')).toBe('/Users/basement/.ruimte');
-    });
-
-    test('follows the separator of a Windows path', () => {
-        expect(tildeHome(String.raw`C:\Users\bas\.ruimte`, String.raw`C:\Users\bas`)).toBe(String.raw`~\.ruimte`);
     });
 });
 

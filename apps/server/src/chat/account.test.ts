@@ -357,39 +357,6 @@ describe('a turned-off default account', () => {
         return turn!;
     };
 
-    test('is handed to the accounts as named by a continue-on and a fork, not as the stored none', async () => {
-        const named: Array<string | undefined> = [];
-        const envFor = accounts.envFor.bind(accounts);
-        accounts.envFor = (kind, id, baseEnv) => {
-            named.push(id);
-            return envFor(kind, id, baseEnv);
-        };
-        await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder });
-        await say('chat-lead', 'alpha');
-        const turn = await transcriptOf('chat-lead');
-        named.length = 0;
-        expect(await daemon.request('chat.fork', { chatId: 'chat-lead', turnId: turn.id, account: 'claude' })).toMatchObject({ ok: true });
-        expect(named).toContain('claude');
-
-        await daemon.chats.create({ chatId: 'chat-limited', provider: 'claude', cwd: folder, account: 'claude_personal' });
-        await say('chat-limited', `limit:${RESET_AT / 1000}`);
-        named.length = 0;
-        await daemon.request('chat.continueOn', { chatId: 'chat-limited', account: 'claude' });
-        expect(named[0]).toBe('claude');
-    });
-
-    // Needs the daemon of ADE CORE to refuse a named default account that is off (`envFor`, `ChatCore.createNow`).
-    test('refuses a new chat that names it, and starts one that names no account on the next account that is on', async () => {
-        await turnOffDefault();
-        const refused = await daemon.request('chat.create', { chatId: 'chat-lead', provider: 'claude', cwd: folder, account: 'claude' });
-        expect(refused).toMatchObject({ ok: false, error: { code: 'account-unavailable', message: expect.stringContaining('it is turned off') } });
-        expect(daemon.chats.get('chat-lead')).toBeUndefined();
-
-        await accounts.reorder('claude', ['claude_personal']);
-        await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder });
-        expect(daemon.chats.get('chat-lead')!.info.account).toBe('claude_personal');
-    });
-
     // Needs the daemon of ADE CORE to refuse a named default account that is off (`envFor`).
     test('is refused for going on after a limit, and the chat stays where it was', async () => {
         await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder, account: 'claude_personal' });

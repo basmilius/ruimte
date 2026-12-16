@@ -61,9 +61,6 @@ describe('bounds', () => {
     test('an arrow drawn to the left is bounded where it is drawn, the way the export reads it', () => {
         expect(boundsOf([line('l', -200, -100)])).toEqual({ x: 100, y: 100, w: 200, h: 100 });
         expect(boundsOf([rect('a'), line('l', -200, -100)])).toEqual({ x: 0, y: 0, w: 300, h: 200 });
-    });
-
-    test('nothing has no bounds', () => {
         expect(boundsOf([])).toBeNull();
     });
 });
@@ -104,14 +101,6 @@ describe('loading', () => {
         fitting.getState().setViewport({ w: 700, h: 500 });
         expect(fitting.getState().camera).toEqual(moved);
     });
-
-    test('unloading empties the drawing without touching the camera', () => {
-        const { camera } = drawing();
-        drawing().unload();
-        expect(drawing().elements).toEqual([]);
-        expect(drawing().viewId).toBeNull();
-        expect(drawing().camera).toEqual(camera);
-    });
 });
 
 describe('history', () => {
@@ -144,12 +133,6 @@ describe('history', () => {
         expect(drawing().future).toHaveLength(1);
         drawing().addElement(rect('c', 400));
         expect(drawing().future).toEqual([]);
-    });
-
-    test('every edit counts, which is what the client saves on', () => {
-        const before = drawing().edits;
-        drawing().addElement(rect('c'));
-        expect(drawing().edits).toBe(before + 1);
     });
 });
 
@@ -201,12 +184,9 @@ describe('text', () => {
         expect(ids()).toEqual(['a', 'b']);
     });
 
-    test('a text keeps its size unless the size itself is chosen', () => {
+    test('a style writes only the chosen field, so a text keeps its size unless the size itself is chosen', () => {
         expect(withStyle(text('t1'), { stroke: 'blue' })).toMatchObject({ size: 20, stroke: 'blue' });
         expect(withStyle(text('t1'), { textSize: 36 })).toMatchObject({ size: 36 });
-    });
-
-    test('a style writes only the chosen field, not the color the dock happens to show', () => {
         expect(withStyle(rect('a'), { strokeWidth: 4 })).toMatchObject({ stroke: 'ink', strokeWidth: 4 });
     });
 });

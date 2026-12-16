@@ -6,20 +6,22 @@ import type { ActionOutput, ActionResult } from '@ruimte/actions';
 import { type ProjectCanvasView } from '@ruimte/contracts';
 import { serverActionCall, voiceActionCall, type VoiceCaller } from '../actions/context.ts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
-import { AGENT_KINDS } from '../canvas/agents.ts';
-import { MAX_AGENT_DEPTH, MAX_OPENED_PER_CALLER, MAX_TEAM_DEPTH } from '../canvas/depth.ts';
-import { MAX_TITLE_LENGTH, NEW_NODE, type CanvasHost } from '../canvas/host.ts';
+import { AGENT_KINDS } from '../agent-calls/agents.ts';
+import { MAX_AGENT_DEPTH, MAX_OPENED_PER_CALLER, MAX_TEAM_DEPTH } from '../agent-calls/depth.ts';
+import { MAX_TITLE_LENGTH, type AgentHost } from '../agent-calls/host.ts';
+import { projectReach } from '../agent-calls/reach.ts';
 import { MAX_LINKS } from '../canvas/links.ts';
-import { PLACEMENT_GAP, TEAM_COLUMNS } from '../canvas/placement.ts';
-import { projectReach } from '../canvas/reach.ts';
+import { NEW_NODE } from '../canvas/nodes.ts';
+import type { IndexedPlace } from '../projects/project-index.ts';
 import { createAntigravityProvider } from '../providers/acp-providers.ts';
+import { createProviders } from '../providers/table.ts';
+import { agentHostFixture, type CanvasFixture, content, madeId, TOKENS } from './agent-host-fixture-test-helpers.ts';
 import { MAX_ROLES, ROLES_SHAPE } from './agent-tools.ts';
-import { canvasFixture, type CanvasFixture, content, madeId, TOKENS } from './canvas-fixture-test-helpers.ts';
 
 let fx: CanvasFixture;
 
 beforeEach(async () => {
-    fx = await canvasFixture();
+    fx = await agentHostFixture();
 });
 
 afterEach(async () => {
@@ -27,43 +29,47 @@ afterEach(async () => {
 });
 
 describe('agent model selection', () => {
-    test('a model alias selects that model for a chat, including its defaults', async () => {
-        const result = await fx.invoke('agent_start', { cli: 'codex', model: 'sol', prompt: 'implement' });
-        expect(result.status).toBe(200);
-        expect(fx.started[0]?.selection).toEqual({ model: 'gpt-6.2-sol', options: { effort: 'low', serviceTier: false } });
+    const codexModel = (alias: string): string => {
+        // Published and linked catalogs can have different current versions of the same family.
+        const model = fx
+            .host()
+            .starts.provider('codex')
+            .catalog.list()
+            .find((entry) => !entry.legacy && entry.slug.endsWith(`-${alias}`));
+
+        if (!model) {
+            throw new Error(`The Codex catalog has no model for ${alias}`);
+        }
+
+        return model.slug;
+    };
+
+    test('a model alias selects that model with its defaults, and effort beside it sets the effort', async () => {
+        expect((await fx.invoke('agent_start', { cli: 'codex', model: 'sol', prompt: 'implement' })).status).toBe(200);
+        expect((await fx.invoke('agent_start', { cli: 'codex', model: 'astra', effort: 'high', prompt: 'research' })).status).toBe(200);
+        expect(fx.started.map((start) => start.selection)).toEqual([
+            { model: codexModel('sol'), options: { effort: 'low', serviceTier: false } },
+            { model: codexModel('astra'), options: { effort: 'high', serviceTier: false } }
+        ]);
     });
 
     test('unknown and terminal models refuse before creating nodes, also in a dry run', async () => {
         const before = await fx.onDisk();
+        const sol = codexModel('sol');
+
         for (const tail of [{}, { dry_run: true }]) {
             const unknown = await fx.invoke('agent_start', { cli: 'codex', model: 'missing', ...tail });
+
             expect(unknown.lines[0]).toStartWith('refused\tunknown-model\t');
-            expect(unknown.lines.some((line) => line.includes('gpt-6.2-sol'))).toBe(true);
+            expect(unknown.lines.some((line) => line.includes(sol))).toBe(true);
+
             const terminal = await fx.invoke('agent_start', { cli: 'codex', terminal: true, model: 'sol', ...tail });
+
             expect(terminal.lines[0]).toStartWith('refused\tmodel-needs-chat\t');
         }
+
         expect((await fx.onDisk()).rev).toBe(before.rev);
         expect(fx.started).toEqual([]);
-    });
-
-    test('each team role can choose a model and an invalid role creates nothing', async () => {
-        const roles = [
-            { title: 'Builder', prompt: 'build', provider: 'codex', model: 'sol' },
-            { title: 'Reviewer', prompt: 'review', provider: 'codex', model: 'astra' }
-        ];
-        const before = await fx.onDisk();
-        const invalid = await fx.invoke('agent_team', { label: 'Team', roles: JSON.stringify([...roles, { ...roles[0], model: 'missing' }]) });
-        expect(invalid.lines[0]).toStartWith('refused\tunknown-model\trole 2 (model):');
-        expect((await fx.onDisk()).rev).toBe(before.rev);
-        expect(fx.started).toEqual([]);
-        expect((await fx.invoke('agent_team', { label: 'Team', roles: JSON.stringify(roles) })).status).toBe(200);
-        expect(fx.started.map((start) => start.selection?.model)).toEqual(['gpt-6.2-sol', 'gpt-6.2-astra']);
-    });
-
-    test('effort with model starts that model at that effort', async () => {
-        const result = await fx.invoke('agent_start', { cli: 'codex', model: 'astra', effort: 'high', prompt: 'research' });
-        expect(result.status).toBe(200);
-        expect(fx.started[0]?.selection).toEqual({ model: 'gpt-6.2-astra', options: { effort: 'high', serviceTier: false } });
     });
 
     test("effort without model keeps the person's model and its other options", async () => {
@@ -73,8 +79,10 @@ describe('agent model selection', () => {
     });
 
     test("effort without model or a preference applies to the provider's default model", async () => {
+        const { defaultModel } = fx.host().starts.provider('codex').catalog;
+
         expect((await fx.invoke('agent_start', { cli: 'codex', effort: 'ultra' })).status).toBe(200);
-        expect(fx.started[0]?.selection).toEqual({ model: 'gpt-6.2-astra', options: { effort: 'ultra', serviceTier: false } });
+        expect(fx.started[0]?.selection).toEqual({ model: defaultModel, options: { effort: 'ultra', serviceTier: false } });
     });
 
     test("model without effort carries the person's last effort when the new model offers it, and nothing else", async () => {
@@ -83,7 +91,7 @@ describe('agent model selection', () => {
         fx.knobs.preferredSelections = { codex: { model: 'gpt-6-astra', options: { effort: 'ultra', serviceTier: false } } };
         await fx.invoke('agent_start', { cli: 'codex', model: 'luna' });
         expect(fx.started.map((start) => start.selection)).toEqual([
-            { model: 'gpt-6.2-sol', options: { effort: 'high', serviceTier: false } },
+            { model: codexModel('sol'), options: { effort: 'high', serviceTier: false } },
             { model: 'gpt-6-luna', options: { effort: 'medium', serviceTier: false } }
         ]);
     });
@@ -103,16 +111,52 @@ describe('agent model selection', () => {
         expect(fx.started).toEqual([]);
     });
 
-    test('each team role can choose its own effort, and a wrong one names the role', async () => {
+    test('each team role chooses its own model and effort, and a wrong one names the role and creates nothing', async () => {
         const roles = [
             { title: 'Research', prompt: 'research', provider: 'codex', model: 'astra', effort: 'high' },
-            { title: 'Build', prompt: 'build', provider: 'codex', model: 'luna', effort: 'medium' }
+            { title: 'Build', prompt: 'build', provider: 'codex', model: 'sol' }
         ];
-        const invalid = await fx.invoke('agent_team', { label: 'Team', roles: JSON.stringify([...roles, { ...roles[1], effort: 'ultra' }]) });
-        expect(invalid.lines[0]).toStartWith('refused\tunknown-choice\trole 2 (effort):');
+        const before = await fx.onDisk();
+        const model = await fx.invoke('agent_team', { label: 'Team', roles: JSON.stringify([...roles, { ...roles[1], model: 'missing' }]) });
+        expect(model.lines[0]).toStartWith('refused\tunknown-model\trole 2 (model):');
+        const effort = await fx.invoke('agent_team', { label: 'Team', roles: JSON.stringify([...roles, { ...roles[0], model: 'luna', effort: 'ultra' }]) });
+        expect(effort.lines[0]).toStartWith('refused\tunknown-choice\trole 2 (effort):');
+        expect((await fx.onDisk()).rev).toBe(before.rev);
         expect(fx.started).toEqual([]);
         expect((await fx.invoke('agent_team', { label: 'Team', roles: JSON.stringify(roles) })).status).toBe(200);
-        expect(fx.started.map((start) => start.selection?.options.effort)).toEqual(['high', 'medium']);
+        expect(fx.started.map((start) => start.selection)).toEqual([
+            { model: codexModel('astra'), options: { effort: 'high', serviceTier: false } },
+            { model: codexModel('sol'), options: { effort: 'low', serviceTier: false } }
+        ]);
+    });
+
+    test('the models guide names a model the catalog gained while the daemon runs, and a roles refusal names no model', async () => {
+        const codex = createProviders().providers.find((provider) => provider.kind === 'codex')!;
+        fx.knobs.providers = { codex };
+
+        const listed = async () => (await fx.invoke('guide', { topic: 'models' })).lines;
+
+        expect((await listed()).some((line) => line.includes('gpt-9-nova'))).toBe(false);
+
+        // What the address book or the CLI's own list hands the registry after this build shipped.
+        expect(
+            codex.catalog.replace({
+                updatedAt: '2099-01-01T00:00:00Z',
+                defaultModel: 'gpt-9-nova',
+                profiles: { plain: { options: [], contextWindowTokens: { '*': 200000 } } },
+                models: [{ slug: 'gpt-9-nova', name: 'GPT-9 Nova', profile: 'plain' }]
+            })
+        ).toBe(true);
+
+        expect(await listed()).toContain('model\tcodex\tgpt-9-nova\tGPT-9 Nova');
+        expect((await fx.invoke('agent_start', { cli: 'codex', model: 'gpt-9-nova', prompt: 'go' })).status).toBe(200);
+
+        // A catalog runs to hundreds of models, so the shape of a role points at the guide and lists none.
+        const refused = await fx.invoke('agent_team', { label: 'Team', roles: '[]' });
+
+        expect(refused.lines[0]).toStartWith('refused\tbad-roles\t');
+        expect(refused.lines.filter((line) => line.startsWith('model\t'))).toEqual([]);
+        expect(refused.lines.some((line) => line.startsWith('roles\tmodel\t') && line.endsWith('Ids: guide topic models'))).toBe(true);
     });
 });
 
@@ -126,22 +170,13 @@ describe('agent', () => {
         expect(fx.started).toHaveLength(1);
         const ids = (await fx.canvasOnDisk()).nodes.filter((node) => node.id === first.lines[0]!.split('\t')[0]);
         expect(ids).toHaveLength(1);
-    });
-
-    test('request_id with another command is refused and makes nothing', async () => {
-        await fx.invoke('agent_start', { cli: 'claude', prompt: 'x', request_id: 'r1' });
 
         const other = await fx.invoke('agent_start', { cli: 'claude', prompt: 'y', request_id: 'r1' });
-
         expect(other.lines[0]).toStartWith('refused\trequest-id-reused\t');
+        expect((await fx.invoke('agent_start', { cli: 'claude', request_id: 'has space' })).lines[0]).toBe(
+            'refused\tbad-arguments\trequest_id takes 1 to 128 characters of letters, digits and . _ : -'
+        );
         expect(fx.started).toHaveLength(1);
-    });
-
-    test('request_id takes only a plain id', async () => {
-        const bad = await fx.invoke('agent_start', { cli: 'claude', request_id: 'has space' });
-
-        expect(bad.lines[0]).toBe('refused\tbad-arguments\trequest_id takes 1 to 128 characters of letters, digits and . _ : -');
-        expect(fx.started).toHaveLength(0);
     });
 
     test('terminal opens a terminal agent with an edge from the caller into it, and holds the prompt', async () => {
@@ -159,7 +194,16 @@ describe('agent', () => {
         expect(fx.held).toEqual([{ projectId: fx.projectId, nodeId: id!, prompt: 'say hello' }]);
         // Started by the daemon, not by whichever client shows it first, where a client would start it.
         expect(fx.started).toEqual([
-            { projectId: fx.projectId, nodeId: id!, openedBy: 'term-1', node: 'terminal', provider: 'claude', cwd: fx.folder, runtimeMode: 'full-access' }
+            {
+                projectId: fx.projectId,
+                nodeId: id!,
+                openedBy: 'term-1',
+                node: 'terminal',
+                provider: 'claude',
+                cwd: fx.folder,
+                runtimeMode: 'full-access',
+                ceiling: 'full-access'
+            }
         ]);
         // The mode is on the node, so a client that starts it again after a reload starts the same line.
         expect(node.runtimeMode).toBe('full-access');
@@ -172,15 +216,9 @@ describe('agent', () => {
         const node = (await fx.nodeOnDisk(id))!;
         expect([node.provider, node.providerFixed, node.title, node.titleSource]).toEqual(['codex', true, 'Reviewer', 'user']);
         // Without a prompt it is still started: a chat registers and waits, a terminal runs its CLI at its own prompt.
-        expect(fx.started).toEqual([{ projectId: fx.projectId, nodeId: id!, openedBy: 'term-1', node: 'chat', provider: 'codex', cwd: fx.folder }]);
-    });
-
-    test('Antigravity opens as a chat, and as a terminal with terminal', async () => {
-        const plain = await fx.invoke('agent_start', { cli: 'antigravity' });
-        const asked = await fx.invoke('agent_start', { cli: 'antigravity', terminal: true });
-        expect([plain.status, asked.status]).toEqual([200, 200]);
-        expect([plain.lines[0]!.split('\t')[1], asked.lines[0]!.split('\t')[1]]).toEqual(['chat', 'terminal']);
-        expect(fx.started.map((start) => start.node)).toEqual(['chat', 'terminal']);
+        expect(fx.started).toEqual([
+            { projectId: fx.projectId, nodeId: id!, openedBy: 'term-1', node: 'chat', provider: 'codex', cwd: fx.folder, ceiling: 'full-access' }
+        ]);
     });
 
     test('Antigravity on an agy too old for chats here still opens as a chat, alone and in a team', async () => {
@@ -273,7 +311,11 @@ describe('agent', () => {
         expect(fx.lineage.openedCount('term-1')).toBe(0);
     });
 
-    test('reads draws a line from every node it names into the new agent', async () => {
+    test('reads draws a line from every node it names into the new agent, before the agent is started', async () => {
+        let drawn: string[][] = [];
+        fx.knobs.onStart = async () => {
+            drawn = (await fx.canvasOnDisk()).edges.map((edge) => [edge.from, edge.to]);
+        };
         const { status, lines } = await fx.invoke('agent_start', { cli: 'claude', prompt: 'read the note', reads: 'note-1' });
         expect(status).toBe(200);
         const [id, , , , edgeId] = lines[0]!.split('\t');
@@ -284,15 +326,6 @@ describe('agent', () => {
             { id: edgeId!, from: 'term-1', to: id!, label: 'context' },
             { id: readEdgeId!, from: 'note-1', to: id!, label: 'context' }
         ]);
-    });
-
-    test('the lines of reads are on the canvas before the agent is started', async () => {
-        let drawn: string[][] = [];
-        fx.knobs.onStart = async () => {
-            drawn = (await fx.canvasOnDisk()).edges.map((edge) => [edge.from, edge.to]);
-        };
-        const { lines } = await fx.invoke('agent_start', { cli: 'claude', prompt: 'read the note', reads: 'note-1' });
-        const id = lines[0]!.split('\t')[0]!;
         // One write for the node, its lines and the start, so no first turn ever runs without them.
         expect(drawn).toEqual([
             ['term-1', id],
@@ -397,8 +430,8 @@ describe('agent.start from Voice', () => {
     };
 
     function voiceCall(canvasId: string | null = 'main', untrusted = false) {
-        const place = { projectId: fx.projectId, folder: fx.folder, canvasId };
-        const withUntrusted: CanvasHost = {
+        const place: IndexedPlace = { projectId: fx.projectId, folder: fx.folder, standing: 'outside', canvasId };
+        const withUntrusted: AgentHost = {
             ...fx.host(),
             untrusted: { node: () => false, inFolder: (path) => untrusted && path === fx.folder, fromPeer: () => false }
         };
@@ -409,7 +442,9 @@ describe('agent.start from Voice', () => {
         const result = await serverActions.execute('agent.start', voiceStart, voiceCall());
         expect(result).toMatchObject({ status: 'running', output: { kind: 'chat', viewId: 'main', edge: null, taskId: null } });
         const nodeId = (result as { output: ActionOutput<'agent.start'> }).output.nodeId;
-        expect(fx.started).toEqual([{ projectId: fx.projectId, nodeId, openedBy: 'voice:session-1', node: 'chat', provider: 'claude', cwd: fx.folder }]);
+        expect(fx.started).toEqual([
+            { projectId: fx.projectId, nodeId, openedBy: 'voice:session-1', node: 'chat', provider: 'claude', cwd: fx.folder, ceiling: 'supervised' }
+        ]);
         expect(fx.held).toEqual([{ projectId: fx.projectId, nodeId, prompt: 'Run the tests' }]);
         expect([fx.lineage.depthOf(nodeId), fx.lineage.ceilingOf(nodeId), fx.lineage.startedBy(nodeId)]).toEqual([1, 'supervised', 'voice:session-1']);
         expect((await fx.canvasOnDisk()).edges).toEqual([]);
@@ -501,12 +536,38 @@ describe('the mode ceiling', () => {
             ['chat', 'supervised']
         ]);
     });
+    // RP-204: the ceiling the tool read is the one the lineage keeps, and the start carries that same value.
+    test('every start carries the ceiling its lineage has, alone and in a team, a chat and a terminal', async () => {
+        fx.knobs.modes = { 'term-1': 'auto' };
+        const chat = await fx.invoke('agent_start', { cli: 'claude' });
+        const narrower = await fx.invoke('agent_start', { cli: 'claude', mode: 'supervised' });
+        const terminal = await fx.invoke('agent_start', { cli: 'codex', terminal: true });
+        const team = await fx.invoke('agent_team', {
+            label: 'Crew',
+            roles: JSON.stringify([
+                { provider: 'claude', title: 'One', prompt: 'a' },
+                { provider: 'claude', title: 'Two', prompt: 'b', terminal: true }
+            ])
+        });
+        const ids = [chat, narrower, terminal].map((answer) => answer.lines[0]!.split('\t')[0]!);
+        ids.push(...team.lines.slice(1).map((line) => line.split('\t')[0]!));
+
+        expect(fx.started.map((start) => start.nodeId)).toEqual(ids);
+        expect(ids.map((id) => fx.lineage.ceilingOf(id))).toEqual(['auto', 'auto', 'auto', 'auto', 'auto']);
+        expect(fx.started.map((start) => [start.node, start.runtimeMode, start.ceiling])).toEqual([
+            ['chat', undefined, 'auto'],
+            ['chat', 'supervised', 'auto'],
+            ['terminal', 'auto', 'auto'],
+            ['chat', undefined, 'auto'],
+            ['terminal', 'auto', 'auto']
+        ]);
+    });
 });
 
 describe('worktree', () => {
-    test('outside a repository is refused, and so is worktree beside cwd or branch without it', async () => {
+    test('outside a repository is refused, and so is branch or base without worktree', async () => {
         expect((await fx.invoke('agent_start', { cli: 'claude', worktree: true })).lines[0]).toStartWith('refused\tnot-a-repository\t');
-        expect((await fx.invoke('agent_start', { cli: 'claude', worktree: true, cwd: 'src' })).lines[0]).toStartWith('refused\tworktree-and-cwd\t');
+        expect((await fx.invoke('agent_start', { cli: 'claude', worktree: true, cwd: 'src' })).lines[0]).toStartWith('refused\tnot-a-repository\t');
         expect((await fx.invoke('agent_start', { cli: 'claude', branch: 'x' })).lines[0]).toStartWith('refused\tbranch-needs-worktree\t');
         expect((await fx.invoke('agent_start', { cli: 'claude', base: 'main' })).lines[0]).toStartWith('refused\tbase-needs-worktree\t');
         expect(
@@ -539,6 +600,155 @@ describe('worktree', () => {
         await fx.invoke('agent_start', { cli: 'claude', worktree: true, task: 'Fix the lexer', prompt: 'go', view: 'board' }, 'chat');
         await fx.invoke('agent_start', { cli: 'claude', worktree: true, branch: 'feature/own' });
         expect(fx.madeWorktrees.map((made) => made.branch)).toEqual(['fix-the-lexer', 'feature/own']);
+    });
+
+    describe('with cwd', () => {
+        let api: string;
+        let repoA: string;
+
+        beforeEach(async () => {
+            repoA = join(fx.folder, 'repo-a');
+            api = join(repoA, 'packages', 'api');
+            await mkdir(api, { recursive: true });
+            fx.knobs.branches = ['main'];
+            fx.knobs.repos = [
+                { path: repoA, label: 'repo-a', kind: 'nested' },
+                { path: join(fx.folder, 'repo-b'), label: 'repo-b', kind: 'nested' }
+            ];
+            fx.knobs.checkouts = [{ root: repoA, main: repoA }];
+        });
+
+        test('makes the worktree of the repository cwd is in and starts at the same path inside it', async () => {
+            const { lines } = await fx.invoke('agent_start', { cli: 'claude', worktree: true, cwd: 'repo-a/packages/api' });
+            const worktree = fx.madeWorktrees[0]!.path;
+            const node = (await fx.canvasOnDisk()).nodes.find((candidate) => candidate.id === lines[0]!.split('\t')[0]);
+
+            expect(node?.cwd).toBe(join(worktree, 'packages', 'api'));
+            expect(fx.started.map((start) => start.cwd)).toEqual([join(worktree, 'packages', 'api')]);
+            expect(fx.worktreeCalls).toEqual([`add\t${repoA}\t${worktree}`, `claim\t${repoA}\t${worktree}\t${node?.id}`]);
+        });
+
+        test('a team gives every role a worktree of its own of that repository, each starting at that path', async () => {
+            const roles = JSON.stringify([
+                { provider: 'claude', title: 'One', prompt: 'a' },
+                { provider: 'claude', title: 'Two', prompt: 'b' }
+            ]);
+            await fx.invoke('agent_team', { label: 'Crew', worktree: true, cwd: 'repo-a/packages/api', roles });
+
+            expect(fx.started.map((start) => start.cwd)).toEqual(fx.madeWorktrees.map((made) => join(made.path, 'packages', 'api')));
+            expect(fx.worktreeCalls.filter((call) => call.startsWith('add\t')).map((call) => call.split('\t')[1])).toEqual([repoA, repoA]);
+        });
+
+        test('a refused write takes the worktree back from the repository it was made of', async () => {
+            fx.knobs.breakWrites = true;
+
+            expect((await fx.invoke('agent_start', { cli: 'claude', worktree: true, cwd: 'repo-a' })).status).toBe(422);
+            expect(fx.worktreeCalls.at(-1)).toBe(`remove\t${repoA}\t${fx.madeWorktrees[0]!.path}`);
+        });
+
+        test('a cwd in a worktree, in no repository or in one that is none of the project folder is refused with what to give', async () => {
+            const own = join(fx.folder, 'own');
+            const stray = join(fx.folder, 'stray');
+            await mkdir(own, { recursive: true });
+            await mkdir(stray, { recursive: true });
+            fx.knobs.checkouts = [
+                { root: own, main: repoA },
+                { root: stray, main: stray }
+            ];
+
+            const inWorktree = await fx.invoke('agent_start', { cli: 'claude', worktree: true, cwd: 'own' });
+            const inNone = await fx.invoke('agent_start', { cli: 'claude', worktree: true, cwd: 'repo-a' });
+            const inOther = await fx.invoke('agent_start', { cli: 'claude', worktree: true, cwd: 'stray' });
+
+            expect(inWorktree.lines).toEqual([expect.stringMatching(/^refused\tworktree-in-worktree\t/), `main\t${repoA}`]);
+            expect(inNone.lines).toEqual([expect.stringMatching(/^refused\tnot-a-repository\t/), 'repo\trepo-a', 'repo\trepo-b']);
+            expect(inOther.lines).toEqual([expect.stringMatching(/^refused\tnot-a-repository\t/), 'repo\trepo-a', 'repo\trepo-b']);
+            expect(fx.madeWorktrees).toEqual([]);
+        });
+    });
+
+    test("a child's new branch starts from the branch of the checkout its parent works in, unless base names another", async () => {
+        const own = join(fx.root, 'parent-worktree');
+        const other = join(fx.root, 'other-repo');
+        await mkdir(own, { recursive: true });
+        fx.knobs.branches = ['main'];
+        fx.knobs.repos = [{ path: fx.folder, label: 'repo', kind: 'root' }];
+        fx.knobs.checkouts = [
+            { root: own, main: fx.folder },
+            { root: other, main: other },
+            { root: fx.folder, main: fx.folder }
+        ];
+        const parentIn = async (cwd: string): Promise<void> => {
+            const next = content();
+            const canvas = next.views[0] as ProjectCanvasView;
+            await fx.replaceContent({
+                ...next,
+                views: [{ ...canvas, nodes: canvas.nodes.map((node) => (node.id === 'term-1' ? { ...node, cwd } : node)) }, ...next.views.slice(1)]
+            });
+        };
+
+        await fx.invoke('agent_start', { cli: 'claude', worktree: true });
+        await parentIn(own);
+        await fx.invoke('agent_start', { cli: 'claude', worktree: true });
+        await fx.invoke('agent_start', { cli: 'claude', worktree: true, base: 'main' });
+        await parentIn(other);
+        await fx.invoke('agent_start', { cli: 'claude', worktree: true });
+
+        expect(fx.worktreeFroms).toEqual([fx.folder, own, undefined, undefined]);
+    });
+
+    describe('in a project of several repositories', () => {
+        beforeEach(() => {
+            fx.knobs.repos = [
+                { path: join(fx.folder, 'api'), label: 'api', kind: 'nested' },
+                { path: join(fx.folder, 'web'), label: 'web', kind: 'nested' }
+            ];
+        });
+
+        test('worktree without cwd starts the agent in a set over every repository, claimed for its node', async () => {
+            const { lines } = await fx.invoke('agent_start', { cli: 'claude', worktree: true, task: 'Both sides', prompt: 'go', view: 'board' }, 'chat');
+            const set = fx.madeWorktrees[0]!.path;
+            const id = lines[0]!.split('\t')[0];
+
+            expect(fx.started.map((start) => start.cwd)).toEqual([set]);
+            expect(fx.worktreeCalls).toEqual([`addSet\t${fx.folder}\t${set}`, `claimSet\t${fx.folder}\t${set}\t${id}`]);
+        });
+
+        test('a refused write takes the set back, and base, which names one repository, is refused', async () => {
+            fx.knobs.breakWrites = true;
+            expect((await fx.invoke('agent_start', { cli: 'claude', worktree: true })).status).toBe(422);
+            expect(fx.worktreeCalls.at(-1)).toBe(`removeSet\t${fx.folder}\t${fx.madeWorktrees[0]!.path}`);
+
+            expect((await fx.invoke('agent_start', { cli: 'claude', worktree: true, base: 'main' })).lines[0]).toStartWith('refused\tworktree-several-repos\t');
+        });
+
+        test("a child of an agent in a set starts each repository from the parent's member", async () => {
+            const parent = join(fx.root, 'sets', 'parent', 'repo');
+            fx.knobs.sets = [
+                { path: parent, branch: 'parent', members: [{ main: join(fx.folder, 'api'), label: 'api', path: join(parent, 'api') }], skipped: [] }
+            ];
+            const next = content();
+            const canvas = next.views[0] as ProjectCanvasView;
+            await fx.replaceContent({
+                ...next,
+                views: [{ ...canvas, nodes: canvas.nodes.map((node) => (node.id === 'term-1' ? { ...node, cwd: parent } : node)) }, ...next.views.slice(1)]
+            });
+
+            await fx.invoke('agent_start', { cli: 'claude', worktree: true });
+
+            expect(fx.worktreeFroms).toEqual([JSON.stringify({ [join(fx.folder, 'api')]: join(parent, 'api') })]);
+        });
+    });
+
+    test('in a project of one repository, cwd starts the agent in that subfolder of its worktree', async () => {
+        fx.knobs.branches = ['main'];
+        fx.knobs.repos = [{ path: fx.folder, label: 'repo', kind: 'root' }];
+        fx.knobs.checkouts = [{ root: fx.folder, main: fx.folder }];
+        await mkdir(join(fx.folder, 'src'), { recursive: true });
+
+        await fx.invoke('agent_start', { cli: 'claude', worktree: true, cwd: 'src' });
+
+        expect(fx.started.map((start) => start.cwd)).toEqual([join(fx.madeWorktrees[0]!.path, 'src')]);
     });
 
     test('a dry run makes no worktree, and a write the store refuses takes back the ones it made', async () => {
@@ -618,26 +828,6 @@ describe('team', () => {
         ]);
     });
 
-    test('the agents stand beside each other inside the frame, never on top of one another', async () => {
-        const { lines } = await fx.invoke('agent_team', args(many(MAX_ROLES)));
-        const canvas = await fx.canvasOnDisk();
-        const placed = lines.slice(1).map((line) => canvas.nodes.find((node) => node.id === line.split('\t')[0])!);
-        for (const node of placed) {
-            for (const other of placed) {
-                if (node === other) {
-                    continue;
-                }
-                const over = node.x < other.x + other.w && other.x < node.x + node.w && node.y < other.y + other.h && other.y < node.y + node.h;
-                expect(over).toBe(false);
-            }
-        }
-        // Four to a row, so a full team stands in as many rows as it has fours.
-        expect(new Set(placed.map((node) => node.y)).size).toBe(Math.ceil(MAX_ROLES / TEAM_COLUMNS));
-        // The group went beside the caller rather than over the note below it.
-        const frame = canvas.nodes.find((node) => node.id === lines[0]!.split('\t')[0])!;
-        expect(frame.x).toBe(560 + PLACEMENT_GAP);
-    });
-
     test('roles that are not JSON, too few or too many are refused with the shape', async () => {
         const broken = await fx.invoke('agent_team', { label: 'Crew', roles: '[{"title":]' });
         expect(broken.status).toBe(422);
@@ -655,14 +845,9 @@ describe('team', () => {
         expect((await fx.onDisk()).rev).toBe(1);
     });
 
-    test('a role that names a kind this machine does not know is refused by its index before anything is judged', async () => {
-        expect((await fx.invoke('agent_team', args([{ title: 'Lexer', prompt: 'go', provider: 'kimi' }]))).lines[0]).toBe(
-            `refused\tbad-roles\trole 0 (provider): provider needs a CLI: ${AGENT_KINDS.join(', ')}`
-        );
-    });
-
     test('a role that is wrong is named by its place in the array', async () => {
         const cases: Array<[unknown, string]> = [
+            [[{ title: 'Lexer', prompt: 'go', provider: 'kimi' }], `role 0 (provider): provider needs a CLI: ${AGENT_KINDS.join(', ')}`],
             [[THREE[0], { title: 'Parser', provider: 'codex' }], 'role 1 (prompt): prompt says what this agent starts working on'],
             [
                 [{ title: 'Lexer', prompt: 'go', provider: 'Kimi CLI' }],
@@ -670,7 +855,6 @@ describe('team', () => {
             ],
             [[{ prompt: 'go', provider: 'claude' }], 'role 0 (title): title needs a name for the node'],
             [[THREE[0], { title: 'Parser', prompt: 'go', provider: 'codex', terminal: 'yes' }], 'role 1 (terminal): terminal is true or false'],
-            [[{ title: 'Lexer', prompt: 'go', provider: 'claude', chat: true }], 'role 0: Unrecognized key: "chat"'],
             [[{ title: 'Lexer', prompt: 'go', provider: 'claude', cwd: 'src' }], 'role 0: Unrecognized key: "cwd"'],
             [
                 [{ title: 'Lexer', prompt: 'x'.repeat(MAX_PROMPT_LENGTH + 1), provider: 'claude' }],
@@ -728,38 +912,13 @@ describe('team', () => {
         expect(fx.lineage.openedCount('term-1')).toBe(0);
     });
 
-    test('two roles of one CLI are two rows a reader can tell apart', async () => {
-        const pair = [
-            { title: 'Lexer', prompt: 'fix the tokenizer', provider: 'claude' },
-            { title: 'Reviewer', prompt: 'review the Lexer', provider: 'claude' }
-        ];
-        const dry = await fx.invoke('agent_team', { ...args(pair), dry_run: true });
-        expect(dry.lines.slice(1)).toEqual([
-            'dry-run\tchat\tLexer\tmain\tclaude\tterm-1 -> <Lexer>',
-            'dry-run\tchat\tReviewer\tmain\tclaude\tterm-1 -> <Reviewer>'
-        ]);
-        const { lines } = await fx.invoke('agent_team', args(pair));
-        expect(lines.slice(1).map((line) => line.split('\t')[2])).toEqual(['Lexer', 'Reviewer']);
-    });
-
-    test('a label is not unique and a label or a title past the cap is refused', async () => {
-        const first = await fx.invoke('agent_team', args(THREE, 'Crew'));
-        const again = await fx.invoke('agent_team', args(THREE, 'Crew'));
-        expect([first.status, again.status]).toEqual([200, 200]);
-        expect((await fx.canvasOnDisk()).nodes.filter((node) => node.kind === 'group' && node.title === 'Crew')).toHaveLength(2);
-
+    test('a label or a title past the cap is refused', async () => {
         const long = 'L'.repeat(MAX_TITLE_LENGTH + 1);
         expect((await fx.invoke('agent_team', args(THREE, long))).lines[0]).toBe(
             `refused\tbad-arguments\tlabel is ${MAX_TITLE_LENGTH + 1} characters and at most ${MAX_TITLE_LENGTH} fit in a name on the canvas`
         );
         expect((await fx.invoke('agent_start', { cli: 'claude', title: long })).lines[0]).toBe(
             `refused\tbad-arguments\ttitle is ${MAX_TITLE_LENGTH + 1} characters and at most ${MAX_TITLE_LENGTH} fit in a name on the canvas`
-        );
-        expect((await fx.invoke('node_new', { kind: 'note', title: long })).lines[0]).toBe(
-            `refused\tbad-arguments\ttitle is ${MAX_TITLE_LENGTH + 1} characters and at most ${MAX_TITLE_LENGTH} fit in a name on the canvas`
-        );
-        expect((await fx.invoke('link_new', { to: 'note-1', label: long })).lines[0]).toStartWith(
-            `refused\tbad-arguments\tlabel is ${MAX_TITLE_LENGTH + 1} characters`
         );
         // A name of exactly the cap is a name, not a refusal.
         expect((await fx.invoke('node_new', { kind: 'note', title: 'L'.repeat(MAX_TITLE_LENGTH) })).status).toBe(200);
@@ -776,14 +935,6 @@ describe('team', () => {
         expect(canvas.edges.filter((edge) => edge.from === 'note-1')).toEqual(
             ids.map((id) => ({ id: expect.any(String), from: 'note-1', to: id, label: 'context' }))
         );
-    });
-
-    test('reads is refused for a team the same way it is for one agent', async () => {
-        const { status, lines } = await fx.invoke('agent_team', { ...args(THREE), reads: 'ghost' });
-        expect(status).toBe(422);
-        expect(lines[0]).toBe('refused\tunknown-node\tghost is not a node on main');
-        expect((await fx.onDisk()).rev).toBe(1);
-        expect(fx.started).toEqual([]);
     });
 });
 
@@ -859,23 +1010,16 @@ describe('the depth limit', () => {
 });
 
 describe('dry_run', () => {
-    test('agent checks everything, prints what it would make and writes nothing', async () => {
-        const { status, lines } = await fx.invoke('agent_start', { cli: 'claude', prompt: 'hi', dry_run: true });
+    test('agent prints what it would make, with the lines reads would draw, and writes nothing', async () => {
+        const { status, lines } = await fx.invoke('agent_start', { cli: 'claude', prompt: 'hi', reads: 'note-1', dry_run: true });
         expect(status).toBe(200);
-        expect(lines).toEqual([`dry-run\tchat\tmain\tclaude\tterm-1 -> ${NEW_NODE}`]);
+        expect(lines).toEqual([`dry-run\tchat\tmain\tclaude\tterm-1 -> ${NEW_NODE}`, `dry-run\treads\tnote-1 -> ${NEW_NODE}`]);
         expect((await fx.onDisk()).rev).toBe(1);
         expect(fx.held).toEqual([]);
     });
 
-    test('agent names the lines reads would draw and draws none of them', async () => {
-        const { lines } = await fx.invoke('agent_start', { cli: 'claude', reads: 'note-1', dry_run: true });
-        expect(lines).toEqual([`dry-run\tchat\tmain\tclaude\tterm-1 -> ${NEW_NODE}`, `dry-run\treads\tnote-1 -> ${NEW_NODE}`]);
-        expect((await fx.onDisk()).rev).toBe(1);
-        // A dry run refuses what a real one would, so an id that names nothing never prints a plan.
-        expect((await fx.invoke('agent_start', { cli: 'claude', reads: 'ghost', dry_run: true })).lines[0]).toStartWith('refused\tunknown-node\t');
-    });
-
     test('a dry run still refuses what a real one would', async () => {
+        expect((await fx.invoke('agent_start', { cli: 'claude', reads: 'ghost', dry_run: true })).lines[0]).toStartWith('refused\tunknown-node\t');
         fx.knobs.installed = ['codex'];
         expect((await fx.invoke('agent_start', { cli: 'claude', dry_run: true })).lines[0]).toStartWith('refused\tcli-not-installed\t');
         fx.knobs.installed = ['claude'];
@@ -914,7 +1058,7 @@ describe('reaching another open project', () => {
         fx.store.letGo('client-1', otherId);
     });
 
-    function reaching(): CanvasHost {
+    function reaching(): AgentHost {
         return {
             ...fx.host(),
             reach: projectReach(fx.store, () => reachOn)

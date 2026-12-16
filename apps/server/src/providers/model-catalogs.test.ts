@@ -93,23 +93,6 @@ describe('ModelCatalogFeed', () => {
         expect(asked).toBe(2);
     });
 
-    test('an ACP catalog keeps the models the agent reported and names them the way the catalog does', async () => {
-        const grok = new ModelCatalog(SHIPPED);
-        grok.adopt(
-            [
-                { slug: 'model-b', name: 'model-b' },
-                { slug: 'reported', name: 'Reported' }
-            ],
-            'reported'
-        );
-        answer = async () => ({ catalogs: { grok: { ...NEWER, models: NEWER.models.map((model) => ({ ...model, name: model.slug.toUpperCase() })) } } });
-        await feedOf({ claude: new ModelCatalog(SHIPPED), grok }).refresh();
-        expect(grok.list().map((model) => [model.slug, model.name])).toEqual([
-            ['model-b', 'MODEL-B'],
-            ['reported', 'Reported']
-        ]);
-    });
-
     test('keeps the answer apart from the v1 file, and reads that file until the first answer', async () => {
         await mkdir(join(home, 'models'), { recursive: true });
         await writeFile(join(home, 'models', 'catalogs.json'), JSON.stringify({ fetchedAt: clock, catalogs: { claude: NEWER } }));

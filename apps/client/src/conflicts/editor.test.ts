@@ -27,14 +27,10 @@ function opened(patch: Partial<GitConflictResult>): { state: EditorState; file: 
 describe('a lone carriage return inside a line', () => {
     const patch = { base: 'a\nx = "1\r2"\nb\nc\n', ours: 'a\nx = "1\r2"\nb\nOURS\n', theirs: 'a\nx = "1\r2"\nb\nTHEIRS\n' };
 
-    test('is no line break, so the conflict span covers the conflict', () => {
-        const { state } = opened(patch);
+    test('is no line break, so the conflict span covers the conflict, and is written back as it was', () => {
+        const { state, file } = opened(patch);
         const conflict = state.field(spansField).find((span) => span.kind === 'conflict')!;
         expect(state.doc.sliceString(conflict.from, conflict.to)).toBe('OURS');
-    });
-
-    test('is written back as it was', () => {
-        const { state, file } = opened(patch);
         expect(contentOf(file, state.doc.toString())).toBe(patch.ours);
     });
 });

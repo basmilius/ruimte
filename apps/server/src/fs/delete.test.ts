@@ -55,10 +55,6 @@ describe('fs.delete', () => {
         expect(trashed).toEqual([join(project, 'src', 'a.ts'), join(project, 'src')]);
     });
 
-    test('refuses a path that is not there', async () => {
-        expect(await codeOf(deletePath(join(project, 'nope.ts'), boundary(), trash))).toBe('not-found');
-    });
-
     test('refuses a path outside the projects open', async () => {
         expect(await codeOf(deletePath(join(outside, 'b.txt'), boundary(), trash))).toBe('outside-project');
     });

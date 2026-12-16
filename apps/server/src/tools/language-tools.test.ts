@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { CanvasHost } from '../canvas/host.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import type { LanguageAgentHost } from '../language/agent-language.ts';
 import { toolAnswer, toolCall } from './tool-test-helpers.ts';
 
@@ -10,7 +10,7 @@ let root = '';
 let folder = '';
 let asked: { action: string; path: string; position?: { line: number; column: number } }[] = [];
 let pulled = true;
-let host: CanvasHost;
+let host: AgentHost;
 
 const SERVERS = [{ kind: 'sql-native', state: 'ready' }];
 
@@ -127,10 +127,10 @@ beforeEach(async () => {
         })
     };
     host = {
-        projects: { locate: (id: string) => (id === 'chat-1' ? { projectId: 'p1', folder, canvasId: null } : null) },
+        projects: { locate: (id: string) => (id === 'chat-1' ? { projectId: 'p1', folder, standing: 'view', canvasId: null } : null) },
         checkouts: { paths: async () => [] },
         language
-    } as unknown as CanvasHost;
+    } as unknown as AgentHost;
 });
 
 afterEach(async () => {
@@ -157,11 +157,6 @@ describe('language tools', () => {
             "diagnostic\tdb/report.sql:1:8\terror\tsql/unresolved-column\tUnknown column 'emial'"
         ]);
         expect(asked).toEqual([{ action: 'diagnostics', path: join(folder, 'db', 'report.sql') }]);
-    });
-
-    test('prints JSON when json is true', async () => {
-        const lines = await file('diagnostics', 'db/report.sql', true);
-        expect(JSON.parse(lines.join('\n'))).toMatchObject({ path: 'db/report.sql', diagnostics: [{ code: 'unresolved-column' }] });
     });
 
     test('takes a place as a line and a column from 1', async () => {

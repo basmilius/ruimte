@@ -1,4 +1,5 @@
 import RuimtePulsar
+import RuimteShared
 import RuimteTransport
 import SwiftUI
 
@@ -44,7 +45,9 @@ struct LaunchesPage: View {
             LaunchOutputPage(store: store, launchID: launchID)
         }
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
+            // A button of its own beside Needs you, as the design draws it.
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            ToolbarItem(id: "launches.add", placement: .topBarTrailing) {
                 Menu {
                     Button(String(localized: "New launch"), lucideIcon: "plus") { sheet = .edit(nil) }
                     Button(String(localized: "Find in project…"), lucideIcon: "search") { sheet = .importing }
@@ -125,7 +128,7 @@ struct LaunchesPage: View {
     @ViewBuilder private var foundSection: some View {
         let rows = found.map(LaunchEditing.foundRows) ?? []
         if !rows.isEmpty {
-            Section("Found in project") {
+            MobileSection("Found in project") {
                 ForEach(rows, id: \.id) { row in
                     Button {
                         sheet = .importing
@@ -144,36 +147,46 @@ struct LaunchesPage: View {
 
     private func row(_ view: LaunchView) -> some View {
         let launch = view.launch
-        return HStack(spacing: 10) {
-            Button {
-                output = launch.id
-            } label: {
-                HStack(spacing: 10) {
-                    LaunchStateDot(phase: view.phase)
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: 6) {
-                            Text(launch.name).fontWeight(.medium).lineLimit(1)
-                            Image(lucide: launch.shared ? "users" : "lock", size: 12).foregroundStyle(MobileStyle.faint)
-                                .accessibilityLabel(launch.shared ? "Shared with team" : "Only on this machine")
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 12) {
+                Button {
+                    output = launch.id
+                } label: {
+                    HStack(spacing: 12) {
+                        LaunchStatusIcon(phase: view.phase)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(launch.name).lineLimit(1)
+                                Image(lucide: launch.shared ? "users" : "lock", size: 12)
+                                    .foregroundStyle(MobileStyle.faint)
+                                    .accessibilityLabel(launch.shared ? "Shared with team" : "Only on this machine")
+                            }
+                            TimelineView(.periodic(from: .now, by: 30)) { context in
+                                Text(Self.subtitle(view, now: context.date.timeIntervalSince1970 * 1000))
+                                    .font(.footnote).monospacedDigit()
+                                    .foregroundStyle(MobileStyle.muted)
+                                    .lineLimit(1)
+                            }
                         }
-                        if let command = launch.command, !command.isEmpty {
-                            Text(command).font(.caption.monospaced()).foregroundStyle(MobileStyle.muted)
-                                .lineLimit(1).truncationMode(.tail)
-                        }
-                        TimelineView(.periodic(from: .now, by: 30)) { context in
-                            Text(LaunchLogic.stateLine(view, now: context.date.timeIntervalSince1970 * 1000))
-                                .font(.caption).monospacedDigit()
-                                .foregroundStyle(LaunchStateDot.color(view.phase, text: true))
-                                .lineLimit(1)
-                        }
+                        Spacer(minLength: 8)
                     }
-                    Spacer(minLength: 8)
+                    .frame(minHeight: 48)
+                    .contentShape(Rectangle())
                 }
-                .frame(minHeight: 54)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                LaunchRowAction(store: store, view: view)
             }
-            .buttonStyle(.plain)
-            LaunchButtons(store: store, view: view) { output = launch.id }
+            if view.live, let address = Self.address(view) {
+                HStack(spacing: 4) {
+                    Image(lucide: "globe", size: 11)
+                    Text(address)
+                }
+                .font(.caption.monospaced()).foregroundStyle(MobileStyle.muted)
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(MobileStyle.inset, in: Capsule())
+                .textSelection(.enabled)
+                .padding(.leading, 30)
+            }
         }
         .contextMenu {
             LaunchMenuItems(store: store, view: view)
@@ -186,6 +199,87 @@ struct LaunchesPage: View {
             Button("Edit") { sheet = .edit(launch.id) }.tint(MobileStyle.swipeAction)
         }
     }
+
+    /// Its kind and where it stands, as "Service · running · 2h"; the address it serves shows under the row.
+    static func subtitle(_ view: LaunchView, now: Double) -> String {
+        let kind =
+            switch view.launch.kind {
+            case .service: String(localized: "Service")
+            case .task: String(localized: "Task")
+            case .group: String(localized: "Group")
+            }
+        var parts = [kind]
+        switch view.phase {
+        case .running:
+            parts.append(String(localized: "running"))
+            if let started = view.status?.startedAt { parts.append(Format.elapsedShort(milliseconds: now - started)) }
+        case .held, .starting, .stopping:
+            parts.append(view.phase.label)
+        case .idle where view.launch.isGroup:
+            parts.append(String(localized: "\(view.launch.members.count) launches"))
+        case .passed:
+            parts.append(view.phase.label)
+        case .failed:
+            let code = view.status?.exit.map(String.init) ?? "?"
+            parts.append(String(localized: "exit \(code)", comment: "%@ is the exit code of a process"))
+        case .idle:
+            parts.append(view.status?.endedAt == nil ? String(localized: "not running") : String(localized: "stopped"))
+        }
+        if view.phase != .running, let ended = view.status?.endedAt {
+            parts.append(Format.elapsedShort(milliseconds: now - ended))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    static func address(_ view: LaunchView) -> String? {
+        if let url = view.status?.url ?? view.launch.url, !url.isEmpty { return LaunchLogic.shortAddress(url) }
+        return view.port.map { "localhost:\($0)" }
+    }
+}
+
+/// The one action a launch's row offers, as the design's capsule: Stop while it runs, Review while it waits for a
+/// person, Force stop while it stops, else Launch. Restart and the rest are in the row's menu.
+struct LaunchRowAction: View {
+    let store: ProjectLaunches
+    let view: LaunchView
+
+    var body: some View {
+        let name = view.launch.name
+        Group {
+            if view.phase == .stopping {
+                button(String(localized: "Force stop"), label: String(localized: "Force stop \(name)")) {
+                    await store.stop(view.launch.id, force: true)
+                }
+            } else if view.live {
+                button(String(localized: "Stop"), label: String(localized: "Stop \(name)")) {
+                    await store.stop(view.launch.id)
+                }
+            } else if view.phase == .held {
+                Button {
+                    Task { await store.press(view.launch) }
+                } label: {
+                    Text("Review")
+                }
+                .buttonStyle(.mobileCapsuleSmallProminent)
+                .accessibilityLabel("Approve and launch \(name)")
+            } else {
+                button(String(localized: "Launch"), label: String(localized: "Launch \(name)")) {
+                    await store.press(view.launch)
+                }
+            }
+        }
+        .disabled(!store.connected)
+    }
+
+    private func button(_ title: String, label: String, action: @escaping () async -> Void) -> some View {
+        Button {
+            Task { await action() }
+        } label: {
+            Text(title)
+        }
+        .buttonStyle(.mobileCapsuleSmall)
+        .accessibilityLabel(label)
+    }
 }
 
 struct LaunchStatusIcon: View {
@@ -197,8 +291,8 @@ struct LaunchStatusIcon: View {
             case .starting, .stopping:
                 Spinner(size: 14).foregroundStyle(MobileStyle.statusRunning)
             case .idle: Image(lucide: "circle", size: 15).foregroundStyle(MobileStyle.faint)
-            case .held: Image(lucide: "circle-alert", size: 15).foregroundStyle(MobileStyle.faint)
-            case .running: Image(lucide: "circle-dot", size: 15).foregroundStyle(MobileStyle.positive)
+            case .held: Image(lucide: "hand", size: 15).foregroundStyle(MobileStyle.statusNeedsYou)
+            case .running: Image(lucide: "circle-play", size: 15).foregroundStyle(MobileStyle.positive)
             case .passed: Image(lucide: "circle-check", size: 15).foregroundStyle(MobileStyle.positive)
             case .failed: Image(lucide: "circle-x", size: 15).foregroundStyle(MobileStyle.statusError)
             }
@@ -206,78 +300,6 @@ struct LaunchStatusIcon: View {
         .frame(width: 18)
         .accessibilityElement()
         .accessibilityLabel(phase.label)
-    }
-}
-
-struct LaunchStateDot: View {
-    let phase: LaunchPhase
-
-    var body: some View {
-        Circle().fill(Self.color(phase, text: false)).frame(width: 8, height: 8)
-            .frame(width: 18)
-            .accessibilityElement()
-            .accessibilityLabel(phase.label)
-    }
-
-    static func color(_ phase: LaunchPhase, text: Bool) -> Color {
-        switch phase {
-        case .running: MobileStyle.positive
-        case .starting, .stopping: MobileStyle.statusRunning
-        case .held: MobileStyle.statusNeedsYou
-        case .failed: MobileStyle.statusError
-        case .idle, .passed: text ? MobileStyle.muted : MobileStyle.faint
-        }
-    }
-}
-
-/// The output and Stop while it runs, Approve while it waits for a person, Force stop while it stops, else Launch:
-/// the desktop's buttons on a launch. Restart is in the row's menu.
-struct LaunchButtons: View {
-    let store: ProjectLaunches
-    let view: LaunchView
-    /// Nil where the output is on screen already.
-    var showOutput: (() -> Void)?
-
-    var body: some View {
-        HStack(spacing: 6) {
-            let name = view.launch.name
-            if view.phase == .stopping {
-                button("octagon-x", label: String(localized: "Force stop \(name)")) {
-                    await store.stop(view.launch.id, force: true)
-                }
-            } else if view.live {
-                if let showOutput {
-                    Button(action: showOutput) {
-                        Image(lucide: "square-terminal", size: 13)
-                    }
-                    .buttonStyle(.mobileIcon)
-                    .accessibilityLabel("Output of \(name)")
-                }
-                button("square", label: String(localized: "Stop \(name)")) { await store.stop(view.launch.id) }
-            } else if view.phase == .held {
-                Button {
-                    Task { await store.press(view.launch) }
-                } label: {
-                    Text("Approve")
-                }
-                .buttonStyle(.mobileCapsuleSmallProminent)
-                .accessibilityLabel("Approve and launch \(name)")
-            } else {
-                button("play", label: String(localized: "Launch \(name)")) { await store.press(view.launch) }
-            }
-        }
-        .foregroundStyle(MobileStyle.text)
-        .disabled(!store.connected)
-    }
-
-    private func button(_ icon: String, label: String, action: @escaping () async -> Void) -> some View {
-        Button {
-            Task { await action() }
-        } label: {
-            Image(lucide: icon, size: 13)
-        }
-        .buttonStyle(.mobileIcon)
-        .accessibilityLabel(label)
     }
 }
 
@@ -362,30 +384,41 @@ struct LaunchApprovalSheet: View {
 
     var body: some View {
         NavigationStack {
-            MobileList {
-                Text(
-                    "This launch runs on this machine only after you approve it."
-                )
-                .foregroundStyle(MobileStyle.muted)
-                ForEach(held) { entry in
-                    VStack(alignment: .leading, spacing: 2) {
-                        ForEach((entry.env ?? [:]).sorted { $0.key < $1.key }, id: \.key) { variable in
-                            Text("\(Text("\(variable.key)=").foregroundStyle(MobileStyle.faint))\(variable.value)")
+            ScrollView {
+                VStack(alignment: .leading, spacing: MobileSpacing.medium) {
+                    Text("Someone changed this launch in the shared project file. It runs only after you approve it.")
+                        .font(.subheadline)
+                        .foregroundStyle(MobileStyle.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ForEach(held) { entry in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(verbatim: entry.cwd)
+                            Text(verbatim: "$ \(entry.command)")
+                            ForEach((entry.env ?? [:]).sorted { $0.key < $1.key }, id: \.key) { variable in
+                                Text(verbatim: "\(variable.key)=\(variable.value)")
+                            }
                         }
-                        Text("\(Text("\(entry.cwd) $ ").foregroundStyle(MobileStyle.faint))\(entry.command)")
+                        .font(.footnote.monospaced())
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14)
+                        .background(MobileStyle.fill, in: RoundedRectangle(cornerRadius: MobileMetrics.tileRadius))
                     }
-                    .font(.caption.monospaced())
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-                    .background(MobileStyle.inset, in: RoundedRectangle(cornerRadius: 8))
+                    VStack(spacing: MobileSpacing.small) {
+                        Button("Launch", action: onApprove)
+                            .buttonStyle(MobileCapsuleButtonStyle(prominent: true, size: .large))
+                        Button("Cancel", action: onCancel)
+                            .buttonStyle(MobileCapsuleButtonStyle(size: .large))
+                    }
+                    .padding(.top, MobileSpacing.xSmall)
                 }
+                .padding(.horizontal, MobileSpacing.large)
+                .padding(.bottom, MobileSpacing.large)
             }
             .navigationTitle("Run a command from the project file?")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
-                ToolbarItem(placement: .confirmationAction) { Button("Launch", action: onApprove) }
+                ToolbarItem(placement: .topBarTrailing) { Button(role: .close, action: onCancel) }
             }
         }
         .presentationDetents([.medium, .large])

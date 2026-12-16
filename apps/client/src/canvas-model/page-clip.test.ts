@@ -2,11 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { disjointRects, pageClipPath } from '@/canvas-model/page-clip';
 
 describe('disjointRects', () => {
-    test('keeps one rectangle whole', () => {
-        expect(disjointRects([{ x: 10, y: 10, w: 40, h: 20 }])).toEqual([{ x: 10, y: 10, w: 40, h: 20 }]);
-    });
-
-    test('keeps two that stand apart', () => {
+    test('keeps rectangles that stand apart whole', () => {
         const rects = [
             { x: 0, y: 0, w: 10, h: 10 },
             { x: 50, y: 50, w: 10, h: 10 }
@@ -32,11 +28,8 @@ describe('disjointRects', () => {
 });
 
 describe('pageClipPath', () => {
-    test('is nothing without a hole', () => {
+    test('is nothing without a hole on the page', () => {
         expect(pageClipPath(100, 100, [])).toBeNull();
-    });
-
-    test('is nothing for a hole beside the page', () => {
         expect(pageClipPath(100, 100, [{ x: 200, y: 0, w: 50, h: 50, radius: 12 }])).toBeNull();
     });
 

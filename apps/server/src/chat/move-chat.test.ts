@@ -180,6 +180,19 @@ describe('moving a chat from Chats into a project', () => {
         expect(store.holdersOf(result.summary.projectId)).toEqual([]);
     });
 
+    test("leaves the chat's image behind, whose file stays in the folder of Chats", async () => {
+        const image = { light: { digest: 'a'.repeat(64), ext: 'png' } };
+        await store.mutate(chatsId, (content) => ({
+            content: { ...content, views: content.views.map((view) => (view.id === chatId ? { ...view, iconImage: image } : view)) },
+            result: undefined
+        }));
+        const result = await moveChat({ chatId, to: make('vinyl'), ownFiles: 'move' }, deps());
+
+        const [view] = (await store.read(result.summary.projectId)).views;
+        expect(view).toMatchObject({ kind: 'chat', id: chatId });
+        expect(view).not.toHaveProperty('iconImage');
+    });
+
     test('writes the move down while it runs and drops it once the move is whole or put back', async () => {
         const seen: number[] = [];
         await moveChat(

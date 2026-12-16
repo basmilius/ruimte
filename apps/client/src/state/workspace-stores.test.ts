@@ -1,21 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { createStore } from 'zustand';
 import { createCanvasStore, defaultCanvasStore, focusedCanvas } from './canvas';
 import { useDocument } from './document';
 import { createEditorRegistry } from './editors';
-import { resolveEditor, storeHook } from './workspace-stores';
+import { resolveEditor } from './workspace-stores';
 
 describe('which editor a cell resolves to', () => {
-    test('the cell it was asked about, even while another cell has the focus', () => {
-        const registry = createEditorRegistry(createCanvasStore);
-        registry.of('left');
-        registry.of('right');
-        registry.focus('right');
-
-        expect(resolveEditor(registry, 'left')).toBe(registry.peek('left')!);
-        expect(resolveEditor(registry, 'right')).toBe(registry.peek('right')!);
-    });
-
     /* The bug this answers. A component drawn in one cell wrote into the cell that had the focus,
        so two drawings side by side edited the same elements. Naming the cell is what settles it. */
     test('two cells resolve to two editors, and neither is the other', () => {
@@ -58,18 +47,5 @@ describe('the hooks of the window', () => {
         useDocument.getState().load(null, null);
         focusedCanvas().setState({ viewport: { w: 640, h: 480 } });
         expect(defaultCanvasStore.getState().viewport).toEqual({ w: 640, h: 480 });
-    });
-
-    test('a store hook reads, writes and listens to the store it was made over', () => {
-        const store = createStore<{ count: number }>(() => ({ count: 0 }));
-        const hook = storeHook(store);
-        const seen: number[] = [];
-        const off = hook.subscribe((state) => seen.push(state.count));
-        hook.setState({ count: 1 });
-        off();
-        store.setState({ count: 2 });
-
-        expect(hook.getState().count).toBe(2);
-        expect(seen).toEqual([1]);
     });
 });

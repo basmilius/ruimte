@@ -42,6 +42,51 @@ export interface WheelCamera<TEvent extends WheelInput> {
     dispose(): void;
 }
 
+interface PinchBatch {
+    add(factor: number, anchor: Point): void;
+    flush(): void;
+}
+
+/* A trackpad pinch fires faster than the screen draws frames; multiplying the factors into one
+   zoom per frame lands on the same scale with a single store write. */
+function createPinchBatch(apply: (factor: number, anchor: Point) => void, clock: FrameClock): PinchBatch {
+    let pendingFactor = 1;
+    let pendingAnchor: Point | null = null;
+    let frame: number | null = null;
+
+    const flush = (): void => {
+        if (frame !== null) {
+            clock.cancel(frame);
+            frame = null;
+        }
+
+        if (pendingAnchor === null) {
+            return;
+        }
+
+        const factor = pendingFactor;
+        const anchor = pendingAnchor;
+        pendingFactor = 1;
+        pendingAnchor = null;
+        apply(factor, anchor);
+    };
+
+    return {
+        add(factor, anchor) {
+            pendingFactor *= factor;
+            pendingAnchor = anchor;
+
+            if (frame === null) {
+                frame = clock.request(() => {
+                    frame = null;
+                    flush();
+                });
+            }
+        },
+        flush
+    };
+}
+
 /*
  * The wheel over a canvas, a drawing, a diagram or a design board: two fingers pan, a pinch zooms around
  * the pointer and the zoom settles on a whole percent once the fingers stop. A notch of a mouse wheel with
@@ -84,6 +129,24 @@ export function createWheelCamera<TEvent extends WheelInput>(
         }
     };
 
+    const pinch = createPinchBatch((factor, point) => {
+        store.getState().zoomAt(factor, point);
+        anchor = point;
+        zoomed = true;
+        stopSettle();
+        timer = setTimeout(() => {
+            if (zoomed) {
+                store.getState().settleZoom(anchor);
+                zoomed = false;
+            }
+        }, ZOOM_SETTLE_MS);
+    }, frames);
+
+    const flush = (): void => {
+        pan.flush();
+        pinch.flush();
+    };
+
     return {
         wheel(e, at) {
             const current = options();
@@ -94,11 +157,11 @@ export function createWheelCamera<TEvent extends WheelInput>(
                 return false;
             }
 
-            const point = at();
             const locks = current.locks?.();
 
             if (!zooming) {
                 if (locks?.pan !== true) {
+                    pinch.flush();
                     session.record(e.timeStamp);
                     current.onPan?.(true);
                     pan.add(-e.deltaX, -e.deltaY);
@@ -113,6 +176,8 @@ export function createWheelCamera<TEvent extends WheelInput>(
                 return true;
             }
 
+            const point = at();
+
             pan.flush();
             stopPanTimer();
             endPan();
@@ -121,6 +186,8 @@ export function createWheelCamera<TEvent extends WheelInput>(
             const step = wheelZoomOf(e);
 
             if (step.kind === 'notch') {
+                pinch.flush();
+                stopSettle();
                 // The glide settles once it arrives, so a settle due from an earlier pinch would only cut it short.
                 zoomed = false;
                 glide.add(step.factor, point);
@@ -129,21 +196,13 @@ export function createWheelCamera<TEvent extends WheelInput>(
             }
 
             glide.stop();
-            store.getState().zoomAt(step.factor, point);
-            anchor = point;
-            zoomed = true;
-            timer = setTimeout(() => {
-                if (zoomed) {
-                    store.getState().settleZoom(anchor);
-                    zoomed = false;
-                }
-            }, ZOOM_SETTLE_MS);
+            pinch.add(step.factor, point);
 
             return true;
         },
-        flush: pan.flush,
+        flush,
         dispose() {
-            pan.flush();
+            flush();
             glide.stop();
             stopPanTimer();
             endPan();

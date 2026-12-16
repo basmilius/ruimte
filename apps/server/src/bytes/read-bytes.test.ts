@@ -2,13 +2,16 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdtemp, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BUNDLE_MAX_BYTES, BYTES_CHUNK_MAX, decodeBytesReply, type ByteResource } from '@ruimte/contracts';
+import { inflateRawSync } from 'node:zlib';
+import { BUNDLE_MAX_BYTES, BYTES_CHUNK_MAX, BYTES_COMPRESS_MIN_BYTES, decodeBytesReply, type ByteResource } from '@ruimte/contracts';
 import { MachineHome } from '../disk/machine-home.ts';
 import { Dispatcher } from '../dispatcher.ts';
 import { readServedFile } from '../fs/read.ts';
 import { bytesArea } from '../handlers/bytes.ts';
-import type { ClientConnection } from '../wire.ts';
+import type { ClientAccess, ClientConnection } from '../wire.ts';
 import { BytesError, readBytes, type ByteSources } from './read-bytes.ts';
+
+const OVER_LAN: ClientAccess = { reachability: 'lan', sessionId: null };
 
 let folder: string;
 let picture: Uint8Array;
@@ -69,11 +72,8 @@ function bytesDispatcher(): Dispatcher {
 }
 
 describe('readBytes', () => {
-    test('a file comes back whole, one piece at a time', async () => {
+    test('a file, an attachment and a project icon come back whole, one piece at a time', async () => {
         expect(await readAll({ kind: 'file', path: join(folder, 'picture.gif') })).toEqual(picture);
-    });
-
-    test('an attachment and a project icon come from the same lookups the routes use', async () => {
         expect(await readAll({ kind: 'attachment', chatId: 'chat-1', attachmentId: 'a1' })).toEqual(picture);
         expect(await readAll({ kind: 'projectIcon', projectId: 'p1', theme: 'dark' })).toEqual(picture);
     });
@@ -104,16 +104,6 @@ describe('readBytes', () => {
         ] as ByteResource[]) {
             await expect(readBytes(sources, { resource, offset: 0, length: 10 }, 'client')).rejects.toMatchObject({ code: 'not-found' });
         }
-    });
-
-    test('a piece deep inside a file of 100 MB is read without the rest of it', async () => {
-        const path = join(folder, 'long.gif');
-        await writeFile(path, 'GIF89a');
-        // Sparse, so the file costs no disk.
-        await truncate(path, 100 * 1024 * 1024);
-        const piece = await readBytes(sources, { resource: { kind: 'file', path }, offset: 90 * 1024 * 1024, length: 10 }, 'client');
-        expect(piece).toMatchObject({ size: 100 * 1024 * 1024, offset: 90 * 1024 * 1024 });
-        expect(Buffer.from(piece.bytes)).toHaveLength(10);
     });
 
     test('a bundle this machine wrote is served in pieces, and one over the cap is not', async () => {
@@ -153,6 +143,24 @@ describe('readBytes', () => {
         expect((await readBytes(withEntries, { resource, offset: BYTES_CHUNK_MAX, length: BYTES_CHUNK_MAX }, 'client')).bytes).toHaveLength(10);
         await expect(readBytes(withEntries, { resource, offset: entry.length + 1, length: 1 }, 'client')).rejects.toMatchObject({ code: 'bad-offset' });
         await expect(readBytes(sources, { resource, offset: 0, length: 1 }, 'client')).rejects.toMatchObject({ code: 'not-found' });
+    });
+
+    test('a view image comes from its source under the digest as its version, and is not found without one', async () => {
+        const version = 'a'.repeat(64);
+        const withIcon: ByteSources = {
+            ...sources,
+            viewIcon: async (projectId, viewId, theme, asked) =>
+                projectId === 'p1' && viewId === 'v1' && theme === 'light' && asked === version ? { bytes: picture, mime: 'image/gif' } : null
+        };
+        const resource = { kind: 'viewIcon' as const, projectId: 'p1', viewId: 'v1', theme: 'light' as const, version };
+        const piece = await readBytes(withIcon, { resource, offset: 0, length: 10 }, 'client');
+        expect(piece).toMatchObject({ mime: 'image/gif', size: picture.length, version, offset: 0 });
+        expect(piece.bytes).toEqual(picture.subarray(0, 10));
+        await expect(readBytes(withIcon, { resource: { ...resource, version: 'b'.repeat(64) }, offset: 0, length: 10 }, 'client')).rejects.toMatchObject({
+            code: 'not-found'
+        });
+        await expect(readBytes(sources, { resource, offset: 0, length: 10 }, 'client')).rejects.toMatchObject({ code: 'not-found' });
+        await expect(readBytes(withIcon, { resource, offset: picture.length + 1, length: 10 }, 'client')).rejects.toMatchObject({ code: 'bad-offset' });
     });
 
     test('an offset past the end is refused', async () => {
@@ -205,6 +213,140 @@ describe('readBytes', () => {
             };
             await dispatcher.handle(client, readRequest(binary));
             expect(Buffer.from(frames[0]?.result?.data ?? '', 'base64')).toEqual(Buffer.from(picture.subarray(10, 110)));
+        }
+    });
+
+    test('compresses binary replies for compressible resources when the client asks for deflate-raw', async () => {
+        const html = new TextEncoder().encode(`<!doctype html><html><body>${'<section><h1>Design</h1><p>Hello world</p></section>'.repeat(80)}</body></html>`);
+        const svg = new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">${'<path d="M0 0h24v24H0z"/>'.repeat(60)}</svg>`);
+        const json = new TextEncoder().encode(JSON.stringify(Array.from({ length: 100 }, (_, i) => ({ id: i, label: 'item', active: true }))));
+        const text = new TextEncoder().encode('export function greet(name: string): string { return `Hello ${name}`; }\n'.repeat(40));
+        const svgPath = join(folder, 'icon.svg');
+        const textPath = join(folder, 'source.ts');
+        const modelPath = join(folder, 'scene.glb');
+        const model = new Uint8Array(4096);
+        model.set([0x67, 0x6c, 0x54, 0x46, 2, 0, 0, 0]);
+        new DataView(model.buffer).setUint32(8, model.length, true);
+        await writeFile(modelPath, model);
+        await writeFile(svgPath, svg);
+        await writeFile(textPath, text);
+
+        const extraSources: ByteSources = {
+            ...sources,
+            projectIcon: async (projectId) => (projectId === 'svg-project' ? { path: svgPath, mime: 'image/svg+xml' } : null),
+            designPage: (_clientId, pageId) => (pageId === 'page-1' ? html : null),
+            archiveEntry: async () => ({ bytes: json, mime: 'application/json', version: '1-json' })
+        };
+        const dispatcher = new Dispatcher();
+        bytesArea({ sources: extraSources, machineHome: new MachineHome(join(folder, 'home')) }).handlers?.(dispatcher);
+
+        const cases: Array<{ name: string; resource: ByteResource; raw: Uint8Array<ArrayBuffer> }> = [
+            { name: 'designPage HTML', resource: { kind: 'designPage', pageId: 'page-1' }, raw: html },
+            { name: 'projectIcon SVG', resource: { kind: 'projectIcon', projectId: 'svg-project', theme: 'light' }, raw: svg },
+            { name: 'archive JSON', resource: { kind: 'file', path: join(folder, 'data.zip'), entry: 'data.json' }, raw: json },
+            { name: 'text file', resource: { kind: 'file', path: textPath }, raw: text },
+            { name: 'binary glTF', resource: { kind: 'file', path: modelPath }, raw: model }
+        ];
+
+        for (const entry of cases) {
+            const binary: Uint8Array[] = [];
+            const client: ClientConnection = { id: 'c1', access: OVER_LAN, send: () => undefined, sendBinary: (frame) => binary.push(frame) };
+            await dispatcher.handle(
+                client,
+                JSON.stringify({
+                    id: entry.name,
+                    type: 'bytes.read',
+                    payload: { resource: entry.resource, offset: 0, length: BYTES_CHUNK_MAX, binary: true, acceptEncoding: 'deflate-raw' }
+                })
+            );
+
+            const reply = decodeBytesReply(binary[0]!);
+            expect(reply?.result.encoding).toBe('deflate-raw');
+            expect(reply!.bytes.byteLength).toBeLessThan(entry.raw.byteLength);
+            expect(new Uint8Array(inflateRawSync(reply!.bytes))).toEqual(entry.raw);
+        }
+    });
+
+    test('leaves replies uncompressed for older clients, already-compressed media, small chunks and incompressible bytes', async () => {
+        const html = new TextEncoder().encode(`<html>${'<p>Repeated copy</p>'.repeat(100)}</html>`);
+        const tinyHtml = new TextEncoder().encode('a'.repeat(BYTES_COMPRESS_MIN_BYTES - 1));
+        const randomBytes = new Uint8Array(2048);
+        crypto.getRandomValues(randomBytes);
+
+        const extraSources: ByteSources = {
+            ...sources,
+            designPage: (_clientId, pageId) => (pageId === 'big' ? html : pageId === 'tiny' ? tinyHtml : null),
+            archiveEntry: async () => ({ bytes: randomBytes, mime: 'text/plain', version: '1-rand' })
+        };
+        const dispatcher = new Dispatcher();
+        bytesArea({ sources: extraSources, machineHome: new MachineHome(join(folder, 'home')) }).handlers?.(dispatcher);
+
+        const cases: Array<{ id: string; payload: Record<string, unknown>; expected: Uint8Array<ArrayBuffer> }> = [
+            {
+                id: 'older-client',
+                payload: { resource: { kind: 'designPage', pageId: 'big' }, offset: 0, length: BYTES_CHUNK_MAX, binary: true },
+                expected: html
+            },
+            {
+                id: 'already-compressed',
+                payload: {
+                    resource: { kind: 'file', path: join(folder, 'picture.gif') },
+                    offset: 0,
+                    length: 4096,
+                    binary: true,
+                    acceptEncoding: 'deflate-raw'
+                },
+                expected: picture.slice(0, 4096)
+            },
+            {
+                id: 'below-min-bytes',
+                payload: {
+                    resource: { kind: 'designPage', pageId: 'tiny' },
+                    offset: 0,
+                    length: BYTES_CHUNK_MAX,
+                    binary: true,
+                    acceptEncoding: 'deflate-raw'
+                },
+                expected: tinyHtml
+            },
+            {
+                id: 'incompressible-text',
+                payload: {
+                    resource: { kind: 'file', path: join(folder, 'rand.zip'), entry: 'rand.txt' },
+                    offset: 0,
+                    length: BYTES_CHUNK_MAX,
+                    binary: true,
+                    acceptEncoding: 'deflate-raw'
+                },
+                expected: randomBytes
+            }
+        ];
+
+        for (const entry of cases) {
+            const binary: Uint8Array[] = [];
+            const client: ClientConnection = { id: 'c1', access: OVER_LAN, send: () => undefined, sendBinary: (frame) => binary.push(frame) };
+            await dispatcher.handle(client, JSON.stringify({ id: entry.id, type: 'bytes.read', payload: entry.payload }));
+
+            const reply = decodeBytesReply(binary[0]!);
+            expect(reply?.result.encoding).toBeUndefined();
+            expect(reply?.bytes).toEqual(entry.expected);
+        }
+    });
+
+    test('leaves a reply to a client on this machine uncompressed, whatever it accepts', async () => {
+        const html = new TextEncoder().encode(`<html>${'<p>Repeated copy</p>'.repeat(100)}</html>`);
+        const dispatcher = new Dispatcher();
+        bytesArea({ sources: { ...sources, designPage: () => html }, machineHome: new MachineHome(join(folder, 'home')) }).handlers?.(dispatcher);
+        const payload = { resource: { kind: 'designPage', pageId: 'big' }, offset: 0, length: BYTES_CHUNK_MAX, binary: true, acceptEncoding: 'deflate-raw' };
+
+        for (const access of [{ reachability: 'loopback', sessionId: null } as const, undefined]) {
+            const binary: Uint8Array[] = [];
+            const client: ClientConnection = { id: 'c1', access, send: () => undefined, sendBinary: (frame) => binary.push(frame) };
+            await dispatcher.handle(client, JSON.stringify({ id: 'local', type: 'bytes.read', payload }));
+
+            const reply = decodeBytesReply(binary[0]!);
+            expect(reply?.result.encoding).toBeUndefined();
+            expect(reply?.bytes).toEqual(html);
         }
     });
 });

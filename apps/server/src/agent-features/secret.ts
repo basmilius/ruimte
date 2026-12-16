@@ -8,8 +8,8 @@ interface SecretHost {
     ask(ask: SecretAsk, waitMs?: number): Promise<SecretAnswer>;
 }
 
-declare module '../canvas/host.ts' {
-    interface CanvasHost {
+declare module '../agent-calls/host.ts' {
+    interface AgentHost {
         /* The cards in which an agent asks a person for a secret; absent on a host that keeps none. */
         secrets?: SecretHost;
     }

@@ -11,6 +11,7 @@ import {
     SECRET_LIMITS,
     SECRET_VARIABLE_PATTERN,
     SecretDeliverySchema,
+    SecretLifetimeSchema,
     secretPageUrl,
     GitBlobResultSchema,
     GitCompareModeSchema,
@@ -63,6 +64,7 @@ import {
     routineRunFields,
     routineNamed,
     worktreeBranch,
+    worktreeRepo,
     repository,
     anyRepository,
     gitRun,
@@ -461,7 +463,8 @@ export const DEVELOPER_ACTIONS = {
         title: 'List worktrees',
         description:
             'Lists the worktrees of the project repository: the branch, the path, the nodes working in it, the branch it was made from and the work it holds.',
-        agentDescription: 'Lists the worktrees of the repository: branch, path, nodes, from, changed, new, commits',
+        agentDescription:
+            'Lists the worktrees of every repository: branch, path, nodes, from, changed, new, commits, and the repository when there are several',
         effect: 'read',
         domain: 'developer',
         actors: PERSON_VOICE_AND_AGENT,
@@ -469,6 +472,8 @@ export const DEVELOPER_ACTIONS = {
         output: z.object({
             worktrees: z.array(
                 z.object({
+                    // The repository as the git panel labels it; only when the project has several.
+                    repo: z.string().optional(),
                     branch: z.string(),
                     // Null when the folder is gone.
                     path: z.string().nullable(),
@@ -489,7 +494,7 @@ export const DEVELOPER_ACTIONS = {
         effect: 'read',
         domain: 'developer',
         actors: PERSON_VOICE_AND_AGENT,
-        input: z.object({ branch: worktreeBranch }),
+        input: z.object({ branch: worktreeBranch, repo: worktreeRepo }),
         output: z.object({
             branch: z.string(),
             from: z.string().nullable(),
@@ -528,6 +533,7 @@ export const DEVELOPER_ACTIONS = {
         actors: PERSON_VOICE_AND_AGENT,
         input: z.object({
             branch: worktreeBranch,
+            repo: worktreeRepo,
             // Putting the commits on top rewrites them, which Voice leaves to a person.
             strategy: z
                 .union([z.enum(['merge', 'squash']), z.enum(['rebase']).meta({ actors: [...PERSON_AND_AGENT] })])
@@ -559,7 +565,14 @@ export const DEVELOPER_ACTIONS = {
             conflicts: z.array(z.string()).optional(),
             removed: z.boolean().optional(),
             branchDeleted: z.boolean().optional(),
-            kept: z.string().optional()
+            kept: z.string().optional(),
+            // Nothing merged yet: below Full access an agent's merge that would run hooks waits for a person's answer on a card.
+            waiting: z
+                .object({
+                    proposalId: z.string(),
+                    hooks: z.array(z.object({ name: z.string(), events: z.array(z.string()), command: z.string().optional() }))
+                })
+                .optional()
         })
     },
     'worktree.remove': {
@@ -753,7 +766,7 @@ export const DEVELOPER_ACTIONS = {
     'secret.request': {
         title: 'Ask for a secret',
         description:
-            "Asks the person, in a private card of the caller's chat, for a secret: bound to a variable of a launch, which only that launch's process gets, or written to private files the caller's own commands read for 24 hours.",
+            "Asks the person, in a private card of the caller's chat, for a secret: bound to a variable of a launch, which only that launch's process gets, or written to private files the caller's own commands read for as long as the person picks on the card, a day unless they pick longer.",
         effect: 'external',
         domain: 'developer',
         actors: AGENT,
@@ -811,7 +824,9 @@ export const DEVELOPER_ACTIONS = {
             launchId: z.string().nullable(),
             name: z.string().nullable(),
             variable: z.string().nullable(),
-            files: z.array(z.object({ field: z.string().nullable(), path: z.string() }))
+            files: z.array(z.object({ field: z.string().nullable(), path: z.string() })),
+            // How long the files stay, as the person picked; null unless a file card was saved.
+            lifetime: SecretLifetimeSchema.nullable()
         })
     },
     /* The machine checks the request whole, so this passes it on unparsed and a grid that pages parses nothing twice. */

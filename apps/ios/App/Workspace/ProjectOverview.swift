@@ -114,7 +114,30 @@ struct ProjectMachineGroup: Identifiable {
 }
 
 enum ProjectOverview {
-    static func activity(views: [ProjectSidebarView], attention: NowAttention, snoozed: Set<String>) -> ProjectActivity {
+    /// The views of a project that move, as they stand under it in a list of projects: what waits, works or just
+    /// finished, the latest first, as the design orders them: what started working now above what waits since a while.
+    static func moving(_ id: UnifiedProjectRow.ID, board: NowBoard) -> [ProjectViewEntry] {
+        (board.needsYou + board.working + board.finished).filter {
+            $0.target.machineID == id.machineID && $0.target.projectID == id.projectID
+        }
+        .sorted { (moment($0) ?? .distantFuture) > (moment($1) ?? .distantFuture) }
+    }
+
+    static func tone(_ entry: ProjectViewEntry) -> MobileTone {
+        if entry.status == .needsYou { return .waiting }
+        return entry.status == .running || entry.delegating ? .working : .done
+    }
+
+    static func moment(_ entry: ProjectViewEntry) -> Date? {
+        if let milliseconds = entry.waitingSince ?? entry.workingSince ?? entry.finishedAt {
+            return Date(timeIntervalSince1970: milliseconds / 1000)
+        }
+        // A turn tells no client when it started, so a working row reads as now, as on the project's page.
+        return tone(entry) == .working ? .now : nil
+    }
+
+    static func activity(views: [ProjectSidebarView], attention: NowAttention, snoozed: Set<String>) -> ProjectActivity
+    {
         var activity = ProjectActivity()
         for view in views where !view.isDivider {
             activity.views += 1
@@ -146,7 +169,21 @@ enum ProjectOverview {
             }
             groups[row.machine.id]?.rows.append(overview)
         }
-        return order.compactMap { groups[$0] }
+        return order.compactMap { groups[$0] }.onlineFirst { $0.reach == .offline }
+    }
+}
+
+extension Array {
+    /// Machines that are there first, in their own order, then the ones that are offline, so one that goes away sinks
+    /// and one that comes back takes its place again.
+    func onlineFirst(offline: (Element) -> Bool) -> [Element] {
+        filter { !offline($0) } + filter(offline)
+    }
+}
+
+extension SharedMachineSession {
+    var linkState: MachineLinkState {
+        MachineLinkState(connected: connected, route: route, failedAttempts: failedAttempts, problem: problem)
     }
 }
 

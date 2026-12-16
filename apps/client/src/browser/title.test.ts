@@ -3,11 +3,11 @@ import { browserDisplayTitle } from './title';
 
 describe('browserDisplayTitle', () => {
     test('uses the client page title while the shared title is automatic', () => {
-        expect(browserDisplayTitle('Browser', 'auto', 'Documentation – Ruimte')).toBe('Documentation – Ruimte');
+        expect(browserDisplayTitle('Browser', 'auto', 'Ruimte documentation')).toBe('Ruimte documentation');
     });
 
     test('keeps a title the person chose', () => {
-        expect(browserDisplayTitle('Reference', 'user', 'Documentation – Ruimte')).toBe('Reference');
+        expect(browserDisplayTitle('Reference', 'user', 'Ruimte documentation')).toBe('Reference');
     });
 
     test('keeps the shared fallback for empty and failed pages', () => {

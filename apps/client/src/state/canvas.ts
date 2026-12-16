@@ -21,6 +21,7 @@ import {
     type Edge,
     type EdgeSides,
     type GapMove,
+    type MoveUnderWay,
     type LinkDraft,
     type Locks,
     type Snapshot,
@@ -103,6 +104,7 @@ export interface CanvasState extends CameraSlice {
     gesturing: boolean;
     panning: boolean;
     gapMove: GapMove | null;
+    moveUnderWay: MoveUnderWay | null;
     /* The group the pointer is in (`canvas/group-hover.ts`), which wears the darker tint. Transient. */
     hoverGroupId: string | null;
     /* True for the one update that swaps in another project's content, so nobody reads it as edits. */
@@ -139,6 +141,12 @@ export interface CanvasState extends CameraSlice {
     /* `first` marks the first step of a drag, the moment worth remembering for undo. */
     moveSelected(dx: number, dy: number, first?: boolean): void;
     settleMove(): void;
+    /*
+     * Puts the move under way back where it began, as if it never began: only what the move placed goes
+     * back, so a change another writer made meanwhile stays. Its step leaves the history and the redo
+     * history it emptied comes back, unless another edit made a step after it.
+     */
+    takeBackMove(): void;
     resizeNode(id: string, rect: Rect): void;
     /* Several nodes at once, as one change. */
     resizeNodes(rects: Readonly<Record<string, Rect>>): void;
@@ -179,7 +187,7 @@ export interface CanvasState extends CameraSlice {
         at?: Point
     ): string | null;
     updateExtensionNode(id: string, patch: Record<string, unknown>): void;
-    groupSelection(): string | null;
+    groupSelection(ids?: readonly string[]): string | null;
     /* Tidies the members that stand directly in a group into a grid, as one undo step; the ids of what moved, or why not. */
     arrangeGroup(id: string): { moved: string[] } | { refused: ArrangeRefusal };
     addText(at: Point): string;
@@ -277,6 +285,7 @@ export function createCanvasStore(): StoreApi<CanvasState> {
             gesturing: false,
             panning: false,
             gapMove: null,
+            moveUnderWay: null,
             hoverGroupId: null,
             loading: false,
             merging: false,

@@ -1,16 +1,17 @@
-import type { CanvasHost } from '../canvas/host.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import { agentFeature } from './agent.ts';
 import { alertFeature } from './alert.ts';
 import { artifactFeature } from './artifact.ts';
 import { browserFeature } from './browser.ts';
-import { canvasFeature } from './canvas.ts';
 import { chatFeature } from './chat.ts';
 import { computerFeature } from './computer.ts';
 import { contextFeature } from './context.ts';
+import { coreFeature } from './core.ts';
 import { databaseFeature } from './database.ts';
 import { deviceFeature } from './device.ts';
 import { toolkitsOf, type ComposedHost } from './feature.ts';
 import { flagFeature } from './flag.ts';
+import { hostFeature } from './host.ts';
 import { languageFeature } from './language.ts';
 import { launchFeature } from './launch.ts';
 import { linkFeature } from './link.ts';
@@ -37,7 +38,7 @@ import { worktreeFeature } from './worktree.ts';
  * they reach the daemon through are all read from it. A new feature is a file in this folder and a line here.
  */
 export const AGENT_FEATURES = [
-    canvasFeature,
+    coreFeature,
     nodeFeature,
     linkFeature,
     viewFeature,
@@ -45,6 +46,7 @@ export const AGENT_FEATURES = [
     languageFeature,
     operationFeature,
     worktreeFeature,
+    hostFeature,
     launchFeature,
     routineFeature,
     projectFeature,
@@ -70,7 +72,7 @@ export const AGENT_FEATURES = [
     voiceFeature
 ] as const;
 
-type MustFillHost<Filled extends CanvasHost> = Filled;
+type MustFillHost<Filled extends AgentHost> = Filled;
 
 /* Fails to compile when a field the host must have is filled by no feature. */
 export type FilledHost = MustFillHost<ComposedHost<typeof AGENT_FEATURES>>;

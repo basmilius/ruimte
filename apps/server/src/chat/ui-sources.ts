@@ -18,7 +18,7 @@ import {
 } from '@ruimte/contracts';
 import { EXTENSION_UI_SOURCE } from '@ruimte/contracts/extension-providers';
 import { z } from 'zod';
-import { checkCwd } from '../canvas/project-paths.ts';
+import { checkCwd } from '../agent-calls/project-paths.ts';
 import { EXTENSION_UI_SOURCE_ARGS, UI_SOURCE_ARGS } from '../context/ui-source-args.ts';
 import type { AgentDatabases, DatabasePlace } from '../database/agent-databases.ts';
 import { realOrNull } from '../disk/real-path.ts';

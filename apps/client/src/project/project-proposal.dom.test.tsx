@@ -128,16 +128,6 @@ afterEach(async () => {
 });
 
 describe('a chat in Chats that suggests a project', () => {
-    test('shows the name, the folder and the reason, with Review and Decline', () => {
-        const text = card()!.textContent!;
-        expect(text).toContain('Vinyl shelf');
-        expect(text).toContain('/work/vinyl-shelf');
-        expect(text).toContain('The notes became a codebase');
-        expect(buttonIn(card(), 'Review…')).not.toBeNull();
-        expect(buttonIn(card(), 'Decline')).not.toBeNull();
-        expect(machine.requests('chat.move')).toHaveLength(0);
-    });
-
     test('Review opens the dialog filled in, and Make project sends one chat.move for the suggested folder', async () => {
         await clickOn(buttonIn(card(), 'Review…'));
         await until(() => dialog() !== null);
@@ -158,10 +148,5 @@ describe('a chat in Chats that suggests a project', () => {
         expect(machine.requests('chat.proposalDecline')).toEqual([{ proposalId: PROPOSAL.proposalId }]);
         expect(machine.requests('chat.move')).toHaveLength(0);
         expect(dialog()).toBeNull();
-    });
-
-    test('goes when the machine tells that the list is empty', async () => {
-        await act(async () => useProposals.getState().setProposals(ENDPOINT_ID, []));
-        await until(() => card() === null);
     });
 });

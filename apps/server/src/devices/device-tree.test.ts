@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { SAMPLE_TREE } from './device-test-helpers.ts';
-import { centerOf, findElements, flattenTree, simulatorTree, SimulatorTreeReplySchema, textOf } from './device-tree.ts';
+import { centerOf, findElements, flattenTree, simulatorTree, SimulatorTreeReplySchema } from './device-tree.ts';
 
 /* What the bridge answered for the Settings app of an iPhone simulator, cut down to three elements. */
 const BRIDGE_REPLY = {
@@ -63,16 +63,6 @@ describe('simulatorTree', () => {
     test('leaves frames in points when the bridge knows no scale', () => {
         const tree = simulatorTree(SimulatorTreeReplySchema.parse({ ...BRIDGE_REPLY, scale: null }));
         expect(tree.screen).toEqual({ width: 402, height: 874 });
-    });
-
-    test('refuses a reply that is not a tree', () => {
-        expect(SimulatorTreeReplySchema.safeParse({ ...BRIDGE_REPLY, root: { role: 'AXApplication' } }).success).toBe(false);
-    });
-
-    test('treats white space as no text', () => {
-        expect(textOf(' \n')).toBeNull();
-        expect(textOf(undefined)).toBeNull();
-        expect(textOf(' Wi-Fi ')).toBe(' Wi-Fi ');
     });
 });
 

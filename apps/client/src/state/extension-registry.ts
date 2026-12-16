@@ -40,12 +40,23 @@ export interface CanvasLayerProps {
     z: number;
 }
 
-export interface CanvasLayerContribution {
-    id: string;
-    // On the canvas under the camera, or over it in the cell's overlay.
-    place: 'canvas' | 'screen';
-    component: ComponentType<CanvasLayerProps>;
+export interface NodeLayerProps {
+    node: { id: string };
 }
+
+export type CanvasLayerContribution =
+    | {
+          id: string;
+          // On the canvas under the camera, or over it in the cell's overlay.
+          place: 'canvas' | 'screen';
+          component: ComponentType<CanvasLayerProps>;
+      }
+    | {
+          id: string;
+          // Once per node, on the canvas at that node's height in the stack.
+          place: 'node';
+          component: ComponentType<NodeLayerProps>;
+      };
 
 export interface ExtensionSurfaceProps {
     nodeId?: string;

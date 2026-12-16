@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { EXTERNAL_TIERS, type ExternalTier } from '@ruimte/contracts';
-import { externalActorId, type ExternalCaller } from '../canvas/external-caller.ts';
-import type { CanvasHost } from '../canvas/host.ts';
+import { externalActorId, type ExternalCaller } from '../agent-calls/external-caller.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import { approvalTools, type ApprovalPorts } from '../tools/approval-tools.ts';
+import { chatStopTool, type ChatStopPorts } from '../tools/chat-stop-tool.ts';
 import { catalog } from './catalog-test-helpers.ts';
 import { listed, type InputSchema, type Tool } from './catalog.ts';
 import { visibleExternalTools } from './external-catalog.ts';
@@ -22,7 +23,7 @@ const FIXTURE_PATH = join(import.meta.dir, 'external-tool-list.fixture.json');
 const BUDGET_PATH = join(import.meta.dir, 'external-context-budget.json');
 
 // Computer use is on and every tier's tools show; the approval tools come with the box.
-const host = { computer: { enabled: true } } as unknown as CanvasHost;
+const host = { computer: { enabled: true } } as unknown as AgentHost;
 const unusedPorts = {} as ApprovalPorts;
 
 function caller(tier: ExternalTier, approvals: boolean): ExternalCaller {
@@ -36,7 +37,7 @@ function caller(tier: ExternalTier, approvals: boolean): ExternalCaller {
 }
 
 function listOf(tier: ExternalTier, approvals = false): Tool[] {
-    return visibleExternalTools(caller(tier, approvals), host, catalog(), approvalTools(unusedPorts));
+    return visibleExternalTools(caller(tier, approvals), host, catalog(), [...approvalTools(unusedPorts), chatStopTool({} as ChatStopPorts)]);
 }
 
 function shape(tool: Tool) {
@@ -97,6 +98,12 @@ test('the approval tools join a credential only with its box, whatever the tier'
     for (const tier of EXTERNAL_TIERS) {
         expect(listOf(tier).map((tool) => tool.name)).not.toContain('approval_list');
         expect(listOf(tier, true).map((tool) => tool.name)).toEqual(expect.arrayContaining(['approval_list', 'approval_answer']));
+    }
+});
+
+test('every tier may stop a chat, without the box', () => {
+    for (const tier of EXTERNAL_TIERS) {
+        expect(listOf(tier).find((tool) => tool.name === 'chat_stop')?.inputSchema).toMatchObject({ required: ['project', 'chat'] });
     }
 });
 

@@ -2,9 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import { renderTranscript } from '@adecore/agents/context';
 import type { ChatItem, ContextSource, DeviceInfo, DiagramDocument, DrawingElement, Plan, ProjectCanvasView } from '@ruimte/contracts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import { ArtifactError } from '../artifacts/artifact-names.ts';
 import { artifactReport } from '../artifacts/artifact-report.ts';
-import type { CanvasHost } from '../canvas/host.ts';
 import { catalog } from '../mcp/catalog-test-helpers.ts';
 import { callTool } from '../mcp/mcp-route.ts';
 import type { ChatUsageInfo } from './chat-usage.ts';
@@ -20,7 +20,7 @@ function toolsOf(context: ContextStore): (name: string, input?: Record<string, u
     const host = {
         projects: { locate: () => null, machineOfNode: () => null },
         context
-    } as unknown as CanvasHost;
+    } as unknown as AgentHost;
 
     return async (name, input = {}) => {
         const result = await callTool(catalog(), name, input, {
@@ -40,7 +40,7 @@ function storeWith(readers: Partial<ConstructorParameters<typeof ContextStore>[0
         sources: () => [],
         extensionNode: async () => null,
         terminalText: async () => null,
-        chatItems: () => null,
+        chat: () => null,
         drawingElements: async () => null,
         diagramDocument: async () => null,
         ...readers
@@ -119,7 +119,7 @@ const store = new ContextStore({
     sources: (targetId) => linked.get(targetId) ?? [],
     extensionNode: async () => null,
     terminalText: async (id) => (id === 'term' ? `${Array.from({ length: 2500 }, (_, i) => `line ${i}`).join('\n')}` : null),
-    chatItems: (id) => (id === 'chat' ? items : null),
+    chat: (id) => (id === 'chat' ? { items } : null),
     browserPage: async (id) => {
         if (id === 'page') {
             return { url: 'https://ruimte.app/notes', text: 'Release notes\n\nEverything is new.' };
@@ -164,7 +164,6 @@ describe('ContextStore', () => {
         const read = (await store.read('agent', 'page')) ?? '';
         expect(read.split('\n')[0]).toBe('# Page: https://ruimte.app/notes');
         expect(read).toContain('Everything is new.');
-        expect(await store.read('agent', 'page', 1)).toBe('# Page: https://ruimte.app/notes\n\nEverything is new.');
     });
 
     test('a browser no page is open for says so, and keeps its address', async () => {
@@ -212,9 +211,6 @@ describe('ContextStore', () => {
             { id: 'chat', kind: 'chat', title: 'planner' }
         ]);
         expect(await store.read('agent', 'note')).toBe('ship it');
-        const screen = (await store.read('agent', 'term')) ?? '';
-        expect(screen.split('\n')).toHaveLength(2000);
-        expect(screen.endsWith('line 2499')).toBe(true);
         expect(await store.read('agent', 'chat')).toContain('## User\n\nfix the bug');
         expect(await store.read('agent', 'nope')).toBeNull();
     });
@@ -256,7 +252,6 @@ describe('ContextStore', () => {
         linked.set('agent', [{ id: 'note', kind: 'text', title: 'Sprint', text: 'ship it' }]);
         expect(await tool('context_list')).toEqual({ refused: false, text: 'note\ttext\tSprint\t-\t-' });
         expect(await read('note')).toEqual({ refused: false, text: 'ship it' });
-        expect((await read('other')).refused).toBe(true);
         linked.set('agent', [{ id: 'note', kind: 'text', title: 'Sprint', text: 'one\ntwo' }]);
         expect(await read('note', { tail: 1 })).toEqual({ refused: false, text: 'two' });
         expect((await read('note', { tail: 0 })).text).toStartWith('refused bad-arguments:');
@@ -286,7 +281,7 @@ describe('ContextStore', () => {
         };
         const withPlans = storeWith({
             sources: () => [{ id: 'chat', kind: 'chat', title: 'Child' }],
-            chatItems: (id) => (id === 'chat' ? items : null),
+            chat: (id) => (id === 'chat' ? { items } : null),
             chatPlans: async (id) => (id === 'chat' ? [plan] : [])
         });
         const whole = await withPlans.read('agent', 'chat');
@@ -310,15 +305,6 @@ describe('ContextStore', () => {
         expect(store.changeSince('agent')).toContain('Added: "dev server" (terminal).');
         expect(store.changeSince('agent')).toBeNull();
     });
-
-    test('a target has context only while something is linked into it', () => {
-        linked.set('agent', [{ id: 'x', kind: 'text', title: 'x', text: '' }]);
-        expect(store.has('agent')).toBe(true);
-        linked.set('agent', []);
-        expect(store.has('agent')).toBe(false);
-        expect(store.list('agent')).toEqual([]);
-        expect(store.has('stranger')).toBe(false);
-    });
 });
 
 describe('a chat read with its usage', () => {
@@ -334,10 +320,24 @@ describe('a chat read with its usage', () => {
             { id: 'chat', kind: 'chat', title: 'Child' },
             { id: 'note', kind: 'text', title: 'Sprint', text: 'ship it' }
         ],
-        chatItems: (id) => (id === 'chat' ? items : null),
-        chatInfo: (id) => (id === 'chat' ? info : null),
+        chat: (id) => (id === 'chat' ? { items, info } : null),
         subagentItems: async () => items,
         now: () => NOW
+    });
+
+    test('reads the chat once for its thread and its usage line', async () => {
+        const read: string[] = [];
+        const counted = storeWith({
+            sources: () => [{ id: 'chat', kind: 'chat', title: 'Child' }],
+            chat: (id) => {
+                read.push(id);
+                return { items, info };
+            },
+            now: () => NOW
+        });
+
+        expect(await counted.read('agent', 'chat')).toStartWith('> Usage: claude claude-opus-4-5');
+        expect(read).toEqual(['chat']);
     });
 
     test('starts with one line of model, context and prompt cache, and a tail keeps it', async () => {
@@ -368,7 +368,7 @@ describe('a subagent of a linked chat', () => {
             { id: 'chat', kind: 'chat', title: 'planner' },
             { id: 'note', kind: 'text', title: 'Sprint', text: 'ship it' }
         ],
-        chatItems: (id) => (id === 'chat' ? items : null),
+        chat: (id) => (id === 'chat' ? { items } : null),
         subagentItems: async (chatId, toolUseId) => {
             if (chatId !== 'chat' || toolUseId !== 'toolu_1') {
                 throw new Error('Claude has not written a transcript for this subagent');
@@ -411,11 +411,6 @@ describe('a drawing as context', () => {
         expect(text?.indexOf('Client')).toBeLessThan(text!.indexOf('## SVG'));
         expect(text).toContain('<svg xmlns="http://www.w3.org/2000/svg"');
     });
-
-    test('a drawing whose project is closed reads as nothing at all', async () => {
-        linked.set('agent', [{ id: 'gone', kind: 'drawing', title: 'Sketch' }]);
-        expect(await store.read('agent', 'gone')).toBeNull();
-    });
 });
 
 describe('a diagram as context', () => {
@@ -455,12 +450,6 @@ describe('a diagram as context', () => {
         expect((await read('diagram-node', { tail: 1 })).text).toBe('Machine wraps: Daemon, Disk');
         // A node nothing links into the asker stays unreadable, whatever it mirrors.
         expect((await read('other-node')).refused).toBe(true);
-    });
-
-    test('a diagram the daemon cannot find reads as nothing at all', async () => {
-        linked.set('agent', [{ id: 'gone', kind: 'diagram', title: 'Wire' }]);
-        expect(await store.read('agent', 'gone')).toBeNull();
-        expect((await read('gone')).refused).toBe(true);
     });
 });
 

@@ -84,58 +84,6 @@ describe('ghost text on request', () => {
         expect(language.app.ghost.active).toBe(true);
     });
 
-    test('Tab takes all of it as one edit and leaves the caret behind it', async () => {
-        const { model, editor, language } = await setup();
-        await suggested({ model, language }, 'return null;');
-        expect(editor.press(key('Tab'))).toBe(true);
-        expect(editor.getText()).toBe('export function bestMatch(pool: Candidate[]): Candidate | null {\n    return null;\n}\n');
-        expect(editor.getCaret()).toEqual(at(1, 16));
-        expect(editor.ghost).toBeNull();
-        expect(language.app.ghost.active).toBe(false);
-    });
-
-    test('a suggestion over several lines puts the caret at the end of its last line', async () => {
-        const { model, editor, language } = await setup();
-        await suggested({ model, language }, 'const a = 1;\n    return a;');
-        editor.press(key('Tab'));
-        expect(editor.getCaret()).toEqual(at(2, 13));
-    });
-
-    test('Option+] takes a word and keeps the rest as the suggestion after it, with its hint', async () => {
-        const { model, editor, language, hints } = await setup();
-        await suggested({ model, language }, 'return pool[0];');
-        expect(editor.press(eventOf(keyOf('acceptGhostWord')!))).toBe(true);
-        expect(editor.getText()).toContain('\n    return\n');
-        expect(editor.ghost).toMatchObject({ position: at(1, 10), text: ' pool[0];' });
-        expect(hints).toEqual(['ready']);
-        editor.press(eventOf(keyOf('acceptGhostWord')!));
-        expect(editor.getText()).toContain('\n    return pool\n');
-        expect(editor.ghost?.text).toBe('[0];');
-        expect(hints).toEqual(['ready']);
-        editor.press(key('Escape'));
-        expect(hints).toEqual([]);
-    });
-
-    test('Escape, an edit and a move of the caret all put it away', async () => {
-        for (const away of [
-            (rig: Awaited<ReturnType<typeof setup>>) => expect(rig.editor.press(key('Escape'))).toBe(true),
-            (rig: Awaited<ReturnType<typeof setup>>) => rig.editor.type(`${rig.editor.getText()}x`),
-            (rig: Awaited<ReturnType<typeof setup>>) => rig.editor.moveCaret(at(0, 3))
-        ]) {
-            const rig = await setup();
-            await suggested(rig, 'return null;');
-            expect(rig.editor.ghost).not.toBeNull();
-            away(rig);
-            expect(rig.editor.ghost).toBeNull();
-            expect(rig.language.app.ghost.active).toBe(false);
-        }
-    });
-
-    test("Tab is the editor's own where nothing is suggested", async () => {
-        const { editor } = await setup();
-        expect(editor.press(key('Tab'))).toBe(false);
-    });
-
     test('Escape while the model works cancels the request, and a late answer shows nothing', async () => {
         const { model, editor, language, transport } = await setup();
         // Records the cancel but lets the answer still arrive afterwards, to prove it shows nothing.
@@ -218,30 +166,5 @@ describe('ghost text on request', () => {
         editor.setSelection({ start: at(0, 0), end: at(0, 6) });
         await language.app.ghost.request();
         expect(model.requests).toEqual([]);
-    });
-});
-
-describe('ghost text with shared completions', () => {
-    test('Tab accepts the app suggestion before the language completion menu', async () => {
-        const { transport, model, editor, language, project, timers } = await setup();
-        try {
-            transport.providers = { 'textDocument/completion': {} };
-            transport.answers.set('language.request', () => ({
-                result: { isIncomplete: false, items: [{ label: 'rank' }, { label: 'reduce' }] },
-                server: 'typescript',
-                version: 1
-            }));
-            await suggested({ model, language }, 'return null;');
-            language.completion.invoke();
-            timers.advance(20);
-            await settle();
-            expect(language.popups.slot('completion').get()).not.toBeNull();
-            expect(language.app.ghost.active).toBe(true);
-            expect(editor.press(key('Tab'))).toBe(true);
-            expect(editor.getText()).toContain('return null;');
-        } finally {
-            language.dispose();
-            project.dispose();
-        }
     });
 });

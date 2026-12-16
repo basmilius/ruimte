@@ -283,33 +283,26 @@ describe('paletteStart', () => {
     const shut = { open: false, mode: 'default', browseAt: 0 };
     const up = { open: true, mode: 'default', browseAt: 0 };
 
-    test('a store that did not move leaves the palette alone', () => {
-        expect(paletteStart(up, up)).toEqual({ changed: false, restart: false, browse: false });
-    });
-
-    test('opening plainly starts over without browsing', () => {
-        expect(paletteStart(up, shut)).toEqual({ changed: true, restart: true, browse: false });
-    });
-
-    test('opening through the browse command starts over and browses', () => {
-        expect(paletteStart({ ...up, browseAt: 1 }, shut)).toEqual({ changed: true, restart: true, browse: true });
-    });
-
-    test('the command chosen while the palette is already open still browses', () => {
-        expect(paletteStart({ ...up, browseAt: 1 }, up)).toEqual({ changed: true, restart: true, browse: true });
-    });
-
-    test('the command chosen again, while browsing, starts browsing over', () => {
-        const browsing = { ...up, browseAt: 1 };
-        expect(paletteStart({ ...up, browseAt: 2 }, browsing)).toEqual({ changed: true, restart: true, browse: true });
-    });
-
-    test('a mode that changes under an open palette starts over, but does not browse', () => {
-        expect(paletteStart({ ...up, mode: 'grep' }, up)).toEqual({ changed: true, restart: true, browse: false });
-    });
-
-    test('closing changes what was seen and starts nothing', () => {
-        expect(paletteStart(shut, up)).toEqual({ changed: true, restart: false, browse: false });
+    test.each([
+        ['a store that did not move leaves the palette alone', up, up, { changed: false, restart: false, browse: false }],
+        ['opening plainly starts over without browsing', up, shut, { changed: true, restart: true, browse: false }],
+        ['opening through the browse command starts over and browses', { ...up, browseAt: 1 }, shut, { changed: true, restart: true, browse: true }],
+        ['the command chosen while the palette is already open still browses', { ...up, browseAt: 1 }, up, { changed: true, restart: true, browse: true }],
+        [
+            'the command chosen again, while browsing, starts browsing over',
+            { ...up, browseAt: 2 },
+            { ...up, browseAt: 1 },
+            { changed: true, restart: true, browse: true }
+        ],
+        [
+            'a mode that changes under an open palette starts over, but does not browse',
+            { ...up, mode: 'grep' },
+            up,
+            { changed: true, restart: true, browse: false }
+        ],
+        ['closing changes what was seen and starts nothing', shut, up, { changed: true, restart: false, browse: false }]
+    ])('%s', (_name, next, previous, expected) => {
+        expect(paletteStart(next, previous)).toEqual(expected);
     });
 });
 

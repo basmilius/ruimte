@@ -9,8 +9,9 @@ export function GroupHover({ rootRef }: { rootRef: RefObject<HTMLDivElement | nu
     const nodes = useCanvas((s) => s.nodes);
     const order = useCanvas((s) => s.order);
     const hidden = useCanvas((s) => s.hidden);
-    const point = useWorldPointer(rootRef);
-    const id = hoveredGroup(nodes, order, hidden, point);
+    const hasGroups = order.some((id) => nodes[id]?.kind === 'group' && !hidden.has(id));
+    const point = useWorldPointer(rootRef, hasGroups);
+    const id = hasGroups ? hoveredGroup(nodes, order, hidden, point) : null;
 
     useEffect(() => {
         canvasStore.getState().setHoverGroup(id);

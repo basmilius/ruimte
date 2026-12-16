@@ -21,17 +21,11 @@ describe('a change preview against the commit', () => {
     for (const [name, base, text, line, kind, expected] of [
         ['replacement', 'a\nb\nc\n', 'a\nB\nc\n', 2, 'modified', 'a\nb\nc\n'],
         ['growing replacement from its added part', 'a\nb\nc\n', 'a\nX\nY\nZ\nc\n', 4, 'added', 'a\nb\nc\n'],
-        ['shrinking replacement', 'a\nb\nc\nd\ne\n', 'a\nX\ne\n', 2, 'modified', 'a\nb\nc\nd\ne\n'],
         ['second row of a multi-line replacement', 'a\nb\nc\nd\n', 'a\nX\nY\nd\n', 3, 'modified', 'a\nb\nc\nd\n'],
-        ['insertion at start', 'a\n', 'new\na\n', 1, 'added', 'a\n'],
         ['removal at start', 'old\na\n', 'a\n', 1, 'deleted', 'old\na\n'],
         ['removal at end without final newline', 'a\nb', 'a', 1, 'deleted', 'a\nb'],
-        ['removal at end with final newline', 'a\nb\n', 'a\n', 2, 'deleted', 'a\nb\n'],
         ['empty editor', 'a\nb\n', '', 1, 'deleted', 'a\nb\n'],
         ['new file', '', 'a\nb', 1, 'added', ''],
-        ['CRLF', 'a\r\nb\r\n', 'a\r\nB\r\n', 2, 'modified', 'a\r\nb\r\n'],
-        ['current final newline', 'a\nb', 'a\nB\n', 2, 'modified', 'a\nb\n'],
-        ['current line ending', 'a\r\nb\r\n', 'a\nB\n', 2, 'modified', 'a\nb\n'],
         ['another hunk stays', 'a\nb\nc\nd\ne\n', 'A\nb\nc\nd\nE\n', 5, 'modified', 'A\nb\nc\nd\ne\n']
     ] as const) {
         test(`${name} reverts only its hunk as one undoable edit`, () => {

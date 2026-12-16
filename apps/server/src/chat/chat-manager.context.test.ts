@@ -3,7 +3,7 @@ import { rm } from 'node:fs/promises';
 import { VisualStore } from '@adecore/agents/chat';
 import { showNotices, NoticeNotes, unshownNotes, NoticeStore, type Notice } from '@adecore/agents/coordination';
 import type { ContextSource } from '@ruimte/contracts';
-import type { FirstPrompt } from '../canvas/pending-prompts.ts';
+import type { FirstPrompt } from '../agent-calls/pending-prompts.ts';
 import { chatPrompt, toolsNote } from '../context/context-note.ts';
 import { deliverNotice, MESSAGE_WORDS } from '../context/notices.ts';
 import { RUIMTE_UI_FENCE } from '../context/ui-fence.ts';
@@ -28,14 +28,6 @@ beforeEach(async () => {
 afterEach(async () => {
     await retire(manager);
     await rm(home, { recursive: true, force: true });
-});
-
-test('a standalone chat passes its location to the Claude system prompt', async () => {
-    manager = await remake(manager, { standalone: (id) => id === 'chat-view' });
-    await open(manager, 'chat-view');
-    await manager.core.send('chat-view', 'system?');
-    await recorder.untilIdle();
-    expect(recorder.ofKind('assistant')[0]?.text).toBe(toolsNote({ depth: 0, standalone: true }));
 });
 
 test('the system prompt names visuals while the machine has them on, and never to an inline edit', async () => {

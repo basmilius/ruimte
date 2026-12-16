@@ -91,32 +91,12 @@ struct GitHistoryRows: View {
         } else if merged.rows.isEmpty && history.problem == nil {
             ContentUnavailableView(String(localized: "No commits yet"), lucideIcon: "git-commit-horizontal")
         }
-        ForEach(merged.rows) { row in
-            Button {
-                onOpen(GitDiffTarget(cwd: row.cwd, path: nil, staged: false, commit: row.commit.hash))
-            } label: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(row.commit.subject).lineLimit(2)
-                    HStack(spacing: 8) {
-                        if named {
-                            Text(row.repo).font(.caption).foregroundStyle(MobileStyle.faint).lineLimit(1)
-                        }
-                        Text(row.commit.author).font(.caption).foregroundStyle(MobileStyle.muted)
-                        Text(gitRelativeTime(row.at)).font(.caption).foregroundStyle(MobileStyle.muted)
-                        Spacer(minLength: 0)
-                        Text(row.commit.shortHash).font(.caption.monospaced()).foregroundStyle(
-                            MobileStyle.faint)
-                    }
-                }.modifier(MobileSidebarLabel(disclosure: true))
-            }
-            .modifier(MobileSidebarRow())
-            .contextMenu {
-                Button(String(localized: "Copy hash"), lucideIcon: "copy") {
-                    UIPasteboard.general.string = row.commit.hash
-                }
-                Button(String(localized: "Copy subject"), lucideIcon: "copy") {
-                    UIPasteboard.general.string = row.commit.subject
-                }
+        // A TimelineView would fold the rows into one row of the list; the history reads again on every change.
+        let now = Date.now
+        ForEach(GitPanel.historyDays(merged.rows, now: now)) { day in
+            PageSection(title: day.title, topSpace: MobileSpacing.small) { EmptyView() }.pageListRows()
+            ForEach(day.rows) { row in
+                commitRow(row, now: now)
             }
         }
         if merged.more {
@@ -130,6 +110,60 @@ struct GitHistoryRows: View {
             }.frame(maxWidth: .infinity)
         }
     }
+
+    /// The author's initial, the subject on one line, the branch that points at it, and when; the hash is a long
+    /// press away.
+    private func commitRow(_ row: GitLogRow, now: Date) -> some View {
+        Button {
+            onOpen(GitDiffTarget(cwd: row.cwd, path: nil, staged: false, commit: row.commit.hash))
+        } label: {
+            PageRow(title: row.commit.subject, subtitle: named ? row.repo : nil) {
+                Text(verbatim: String(row.commit.author.prefix(1)).uppercased())
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(MobileStyle.muted)
+                    .frame(width: 22, height: 22)
+                    .background(MobileStyle.fill, in: .circle)
+                    .frame(width: PageMetrics.glyph)
+                    .accessibilityLabel(row.commit.author)
+            } trailing: {
+                HStack(spacing: MobileSpacing.small) {
+                    if let branch = row.commit.refs.first {
+                        GitRefChip(name: branch, pushed: row.commit.remoteRefs?.isEmpty == false)
+                    }
+                    Text(verbatim: GitPanel.historyTime(row.at, now: now))
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .pageListRows()
+        .contextMenu {
+            Button(String(localized: "Copy hash"), lucideIcon: "copy") {
+                UIPasteboard.general.string = row.commit.hash
+            }
+            Button(String(localized: "Copy subject"), lucideIcon: "copy") {
+                UIPasteboard.general.string = row.commit.subject
+            }
+        }
+    }
+}
+
+/// A branch on a commit, with a cloud once the remote has it too.
+struct GitRefChip: View {
+    let name: String
+    let pushed: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if pushed {
+                LucideIcon(name: "cloud", size: 11).accessibilityLabel("On the remote")
+            }
+            Text(verbatim: name).font(.caption.monospaced()).lineLimit(1)
+        }
+        .foregroundStyle(MobileStyle.muted)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 2)
+        .background(MobileStyle.fill, in: .capsule)
+    }
 }
 
 struct GitLogPage: View {
@@ -142,7 +176,7 @@ struct GitLogPage: View {
     private var sources: [GitCheckout] { repositories.checkouts.filter { $0.path == only } }
 
     var body: some View {
-        MobileList {
+        PageList {
             GitHistoryRows(
                 client: client, history: history, named: false,
                 reload: { Task { await history.load(client: client, sources: sources) } },
@@ -154,11 +188,4 @@ struct GitLogPage: View {
         .task(id: only) { await history.load(client: client, sources: sources) }
         .refreshable { await history.load(client: client, sources: sources) }
     }
-}
-
-func gitRelativeTime(_ at: Double, now: Date = Date()) -> String {
-    let date = Date(timeIntervalSince1970: at)
-    let seconds = max(0, now.timeIntervalSince(date))
-    if seconds < 7 * 24 * 3600 { return Format.ago(milliseconds: seconds * 1000) }
-    return Format.day(date)
 }

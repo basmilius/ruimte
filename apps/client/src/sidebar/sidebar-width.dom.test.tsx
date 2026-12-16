@@ -97,18 +97,13 @@ afterEach(async () => {
 });
 
 describe('the width of the sidebar', () => {
-    test('stands at its default until a person drags it', () => {
+    test('follows a drag of its edge from its default, keeps the width for the next window, and stops where the canvas beside it would get too narrow', async () => {
         expect(shownWidth()).toBe(248);
-    });
-
-    test('follows a drag of its edge and keeps the width for the next window', async () => {
         await dragEdgeBy(72);
 
         expect(shownWidth()).toBe(320);
         expect(localStorage.getItem(WIDTH_KEY)).toBe('320');
-    });
 
-    test('stops a drag where the canvas beside it would get too narrow', async () => {
         await resizeWindow(700);
         await dragEdgeBy(2000);
 

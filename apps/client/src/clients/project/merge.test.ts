@@ -238,6 +238,48 @@ describe('what is a conflict', () => {
         expect(mergeProject(base, mine, theirs)).toEqual({ ok: false, reason: 'the view notes was renamed to "Ideas" there and to "Thoughts" here' });
     });
 
+    test('an image given there lands beside a rename here, and the symbol kept under it comes along', () => {
+        const image = { light: { digest: 'a'.repeat(64), ext: 'png' } };
+        const drawing = (patch: Partial<ProjectView> = {}): ProjectView => ({ kind: 'drawing', id: 'sketch', name: 'Sketch', ...patch }) as ProjectView;
+        const base = content([drawing({ icon: { kind: 'lucide', value: 'rocket' } })]);
+        const mine = content([drawing({ name: 'Plan', titleSource: 'user', icon: { kind: 'lucide', value: 'rocket' } })]);
+        const theirs = content([drawing({ icon: { kind: 'lucide', value: 'rocket' }, iconImage: image })]);
+
+        const merged = mergeProject(base, mine, theirs);
+
+        expect(merged.ok && merged.content.views).toEqual([
+            drawing({ name: 'Plan', titleSource: 'user', icon: { kind: 'lucide', value: 'rocket' }, iconImage: image })
+        ]);
+    });
+
+    test('a symbol picked here while an image came there is one mark changed on both sides', () => {
+        const image = { light: { digest: 'a'.repeat(64), ext: 'png' } };
+        const drawing = (patch: Partial<ProjectView> = {}): ProjectView => ({ kind: 'drawing', id: 'sketch', name: 'Sketch', ...patch }) as ProjectView;
+        const base = content([drawing()]);
+        const mine = content([drawing({ icon: { kind: 'lucide', value: 'star' } })]);
+        const theirs = content([drawing({ iconImage: image })]);
+
+        expect(mergeProject(base, mine, theirs)).toEqual({ ok: false, reason: 'the icon of the view sketch changed both here and there' });
+    });
+
+    test('a field a newer Ruimte keeps on a canvas comes over with a change there, and goes when they take it away', () => {
+        const base = content([canvas('main', { nodes: [node('a')] })]);
+        const mine = content([canvas('main', { nodes: [node('a', { x: 40 })] })]);
+        const theirs = content([canvas('main', { nodes: [node('a')], cover: { tint: 'blue' } } as Partial<ProjectCanvasView>)]);
+
+        const merged = mergeProject(base, mine, theirs);
+
+        expect(merged.ok && merged.content.views).toEqual([
+            canvas('main', { nodes: [node('a', { x: 40 })], cover: { tint: 'blue' } } as Partial<ProjectCanvasView>)
+        ]);
+        const without = mergeProject(
+            theirs,
+            { ...mine, views: [canvas('main', { nodes: [node('a', { x: 40 })], cover: { tint: 'blue' } } as Partial<ProjectCanvasView>)] },
+            base
+        );
+        expect(without.ok && without.content.views).toEqual([canvas('main', { nodes: [node('a', { x: 40 })] })]);
+    });
+
     test('an edge into a node this canvas does not have', () => {
         const base = content([canvas('main', { nodes: [node('a'), node('b')] })]);
         // The person deleted b here while the agent drew a line to it.
@@ -276,14 +318,6 @@ describe('what is a conflict', () => {
 
         expect(mergeProject(base, mine, theirs)).toEqual({ ok: false, reason: 'the arrangements of view main changed both here and there' });
     });
-
-    test('an edge here into a node deleted there', () => {
-        const base = content([canvas('main', { nodes: [node('a'), node('b')] })]);
-        const mine = content([canvas('main', { nodes: [node('a'), node('b')], edges: [{ id: 'e1', from: 'a', to: 'b' }] })]);
-        const theirs = content([canvas('main', { nodes: [node('a')] })]);
-
-        expect(mergeProject(base, mine, theirs)).toEqual({ ok: false, reason: 'the edge e1 runs to b, which this canvas does not have' });
-    });
 });
 
 describe('what another client changed on a canvas', () => {
@@ -299,12 +333,22 @@ describe('what another client changed on a canvas', () => {
         expect(patchOf(merge, 'main').nodes).toEqual([node('a', { x: 240, y: 80 })]);
     });
 
-    test('a resized node', () => {
-        const base = content([canvas('main', { nodes: [node('a')] })]);
-        const theirs = content([canvas('main', { nodes: [node('a', { w: 320, h: 200 })] })]);
+    test('a node under the hand keeps its place here, and the canvas hears where the other side put it', () => {
+        const base = content([canvas('main', { nodes: [node('a'), node('b')] })]);
+        const mine = content([canvas('main', { nodes: [node('a', { x: 80 }), node('b')] })]);
+        const theirs = content([canvas('main', { nodes: [node('a', { x: 240 }), node('b')] })]);
 
-        const merge = mergeProject(base, base, theirs);
-        expect(canvasOf(merge, 'main').nodes).toEqual([node('a', { w: 320, h: 200 })]);
+        const merge = mergeProject(base, mine, theirs, new Set(['a', 'b']));
+        expect(canvasOf(merge, 'main').nodes).toEqual([node('a', { x: 80 }), node('b')]);
+        expect(patchOf(merge, 'main')).toMatchObject({ nodes: [], placedThere: { a: { x: 240, y: 0, w: 100, h: 100 } } });
+    });
+
+    test('a node under the hand the other side left alone takes nothing in', () => {
+        const base = content([canvas('main', { nodes: [node('a'), node('b')] })]);
+        const mine = content([canvas('main', { nodes: [node('a', { x: 80 }), node('b')] })]);
+        const theirs = content([canvas('main', { nodes: [node('a'), node('b')] }), canvas('other')]);
+
+        expect(accepted(mergeProject(base, mine, theirs, new Set(['a']))).changes.canvases).toEqual({});
     });
 
     test('a retitled node keeps the frame this client gave it', () => {
@@ -483,12 +527,6 @@ describe('what a newer Ruimte wrote', () => {
         const merge = mergeProject(base, mine, theirs);
         expect(canvasOf(merge, 'main').nodes).toEqual([node('a', { x: 400 }), hologram, node('agent')]);
         expect(accepted(merge).content.views[1]).toEqual(timeline);
-    });
-
-    test('an unknown view the daemon added arrives like any other view', () => {
-        const base = content([canvas('main')]);
-        const theirs = content([canvas('main'), timeline]);
-        expect(accepted(mergeProject(base, base, theirs)).changes.views).toEqual([timeline]);
     });
 });
 

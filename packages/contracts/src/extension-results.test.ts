@@ -5,9 +5,8 @@ describe('the error codes of an extension', () => {
     test.each([
         ['forbidden', 'permission-denied'],
         ['not-connected', 'unavailable'],
-        ['timeout', 'timeout'],
+        ['answer-timed-out', 'timeout'],
         ['no-launch', 'not-found'],
-        ['unreadable', 'not-found'],
         ['outside-folder', 'outside-project'],
         ['internal', 'failed'],
         ['confirmation-declined', 'refused'],

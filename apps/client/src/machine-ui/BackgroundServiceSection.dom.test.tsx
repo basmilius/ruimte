@@ -32,18 +32,12 @@ afterEach(async () => {
 });
 
 describe('the way back to an app that only connects', () => {
-    test('is offered where the shell can switch and this app runs a machine', async () => {
-        await open('local');
-        expect(everything()).toContain('Stop using this computer as a machine');
-    });
-
-    test('is not offered by a shell that cannot switch', async () => {
-        await open(undefined);
-        expect(everything()).not.toContain('Stop using this computer as a machine');
-    });
-
-    test('is not offered where this app runs no machine', async () => {
-        await open('none');
-        expect(everything()).not.toContain('Stop using this computer as a machine');
+    test.each([
+        ['is offered where the shell can switch and this app runs a machine', 'local' as const, true],
+        ['is not offered by a shell that cannot switch', undefined, false],
+        ['is not offered where this app runs no machine', 'none' as const, false]
+    ])('%s', async (_case, machine, offered) => {
+        await open(machine);
+        expect(everything().includes('Stop using this computer as a machine')).toBe(offered);
     });
 });

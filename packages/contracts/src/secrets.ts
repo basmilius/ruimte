@@ -44,6 +44,26 @@ export function secretPageUrl(value: string): URL | null {
 export const SecretDeliverySchema = z.enum(['launch', 'file']);
 export type SecretDelivery = z.infer<typeof SecretDeliverySchema>;
 
+/*
+ * How long the commands of the asking agent can read a value a person saved to a file: a day unless the
+ * person picks another on the card, and `forever` until somebody removes the file. A launch's secret has
+ * none, since it stays with its launch.
+ */
+export const SecretLifetimeSchema = z.enum(['day', 'threeDays', 'week', 'month', 'forever']);
+export type SecretLifetime = z.infer<typeof SecretLifetimeSchema>;
+
+/* What a save that names no lifetime gets, as every save of a client from before lifetimes did. */
+export const DEFAULT_SECRET_LIFETIME: SecretLifetime = 'day';
+
+/* The lifetimes of a card this client knows, in the card's order; empty for a card that offers none. */
+export function secretLifetimesOf(request: { lifetimes?: readonly string[] | undefined }): SecretLifetime[] {
+    return (request.lifetimes ?? []).flatMap((lifetime) => {
+        const known = SecretLifetimeSchema.safeParse(lifetime);
+
+        return known.success ? [known.data] : [];
+    });
+}
+
 /* One of several values a card asks for at once, such as a user name beside its password. */
 export const SecretFieldSchema = z.object({
     name: z.string().min(1),
@@ -75,6 +95,12 @@ export const SecretRequestSchema = z.object({
     fields: z.array(SecretFieldSchema).optional(),
     // Whether the launch holds a secret under this variable already, which a save replaces.
     replaces: z.boolean(),
+    /*
+     * The lifetimes a file card offers, the first the default; absent on a launch card and on a machine
+     * from before lifetimes. Plain strings, so a lifetime a later machine adds costs an older client only
+     * that option and never the whole card; a client offers the ones it knows (`secretLifetimesOf`).
+     */
+    lifetimes: z.array(z.string()).optional(),
     createdAt: z.number(),
     // When the card goes if nobody answers; every call of the agent for the same variable moves it on.
     expiresAt: z.number()
@@ -91,7 +117,9 @@ export type SecretRequests = z.infer<typeof SecretRequestsSchema>;
 export const SecretSavePayloadSchema = z.object({
     requestId: z.string().min(1),
     value: z.string().min(1).max(SECRET_LIMITS.value).optional(),
-    values: z.record(z.string(), z.string().min(1).max(SECRET_LIMITS.value)).optional()
+    values: z.record(z.string(), z.string().min(1).max(SECRET_LIMITS.value)).optional(),
+    // For a file card only; absent is the default lifetime.
+    lifetime: SecretLifetimeSchema.optional()
 });
 export type SecretSavePayload = z.infer<typeof SecretSavePayloadSchema>;
 

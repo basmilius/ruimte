@@ -35,13 +35,6 @@ function setup() {
 }
 
 describe('a held value', () => {
-    test('shows up at once', () => {
-        const { hold, changes } = setup();
-        hold.set('fix');
-        expect(hold.get()).toBe('fix');
-        expect(changes()).toBe(1);
-    });
-
     test('keeps the last value for the hold after it went away, then lets go', () => {
         const { clock, hold, changes } = setup();
         hold.set('fix');
@@ -76,9 +69,10 @@ describe('a held value', () => {
         expect(hold.get()).toBeNull();
     });
 
-    test('an equal value notifies nobody', () => {
+    test('a value shows up at once, and an equal one notifies nobody', () => {
         const { hold, changes } = setup();
         hold.set('fix');
+        expect(hold.get()).toBe('fix');
         hold.set('fix');
         expect(changes()).toBe(1);
     });

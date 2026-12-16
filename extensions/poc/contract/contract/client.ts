@@ -7,6 +7,7 @@ import { describe, expect, test } from 'bun:test';
 import { EXTENSION_CLIENT_PERMISSIONS, EXTENSION_SLOT_NAMES, extensionActionCall } from '@ruimte/contracts/extension-client';
 import { EXTENSION_ACTIONS } from '@ruimte/contracts/extension-permissions';
 import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
+import { act } from 'react';
 import type * as Client from '../../../../packages/extension/client';
 import type * as Ui from '../../../../packages/extension/ui';
 
@@ -139,6 +140,8 @@ export interface ClientWorld {
     /* Presses an action at a place as a person would: a throw is `failed`, which a person is shown. */
     run(action: string, place: Client.SlotName, extra: object): Promise<Result<void>>;
     select(ids: string[]): void;
+    /* A person opening a chat this extension draws itself, as from "Needs you". */
+    showChat(id: string): void;
     notes(): { title: string; text: string }[];
     links(): { from: string; to: string }[];
     /* What a person was shown of a failed action: its title and why. */
@@ -531,6 +534,18 @@ export function clientContract(open: OpenClientWorld): void {
             expect(heard).toEqual([['note-1']]);
         });
 
+        test('hands the chat a person opens under Needs you to what listens, until it stops', async () => {
+            const world = await open({});
+            const shown: string[] = [];
+            const stop = world.api.agents.onShow((chat) => void shown.push(chat.id));
+
+            world.showChat('chat-1');
+            stop();
+            world.showChat('chat-2');
+
+            expect(shown).toEqual(['chat-1']);
+        });
+
         test('makes a node of its own with the size and data its definition starts with', async () => {
             const world = await open(ALL);
             const { api, createElement: h } = world;
@@ -875,10 +890,13 @@ export function clientContract(open: OpenClientWorld): void {
             const screen = await world.render(Made);
 
             expect(JSON.parse(screen.text())).toEqual({ kind: 'group', bounds: { x: -32, y: -72, width: 384, height: 304 }, selected: [group.value.id] });
-            expect(api.canvas.group([{ id: 'far-1' }])).toStrictEqual({
-                ok: false,
-                error: { code: 'refused', message: 'These nodes make no group on the canvas in front' }
+            await act(async () => {
+                expect(api.canvas.group([{ id: 'far-1' }])).toStrictEqual({
+                    ok: false,
+                    error: { code: 'refused', message: 'These nodes make no group on the canvas in front' }
+                });
             });
+            expect(JSON.parse(screen.text()).selected).toEqual([group.value.id]);
         });
 
         test('draws no line from a node to itself, and both ways between two agents', async () => {
@@ -1034,6 +1052,7 @@ export function clientContract(open: OpenClientWorld): void {
             expect(() => world.api.defineCanvasOverlay({ id: 'odd', component: async () => ({ default: () => null }), space: 'paper' as 'canvas' })).toThrow(
                 TypeError
             );
+            expect(() => world.api.defineCanvasOverlay({ id: 'per-node', component: async () => ({ default: () => null }), space: 'node' })).not.toThrow();
         });
 
         test('tells a widget beside a view of its own which view it is, and where the composer lies', async () => {
@@ -1069,10 +1088,16 @@ export function clientContract(open: OpenClientWorld): void {
 
             await world.fromOtherWindow({ storage: 'count', value: 3 });
             await screen.until(() => screen.text() === 'count 3');
-            expect(api.storage.delete('count')).toStrictEqual({ ok: true, value: undefined });
+            await act(async () => {
+                expect(api.storage.delete('count')).toStrictEqual({ ok: true, value: undefined });
+            });
+            expect(screen.text()).toBe('count 0');
             stop();
-            api.storage.set('count', 4);
+            await act(async () => {
+                api.storage.set('count', 4);
+            });
 
+            expect(screen.text()).toBe('count 4');
             expect(heard).toBe(3);
             expect(api.storage.get('count')).toBe(4);
         });

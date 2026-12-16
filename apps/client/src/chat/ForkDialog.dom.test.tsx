@@ -148,27 +148,13 @@ describe('forking a chat', () => {
 });
 
 describe('forking a chat to another machine', () => {
-    test('offers this machine first and the others next', async () => {
-        await clickOn(dialog()?.querySelector('[aria-label="Machine"]') ?? null);
-        await until(() => document.querySelector('[role="option"]') !== null);
-        expect([...document.querySelectorAll('[role="option"]')].map((option) => option.textContent)).toEqual(['This machine', 'MacBook Pro']);
-    });
-
-    test('choosing another machine drops the worktree fields and hands the turn to the checkout dialog', async () => {
+    test('Create asks this machine for the handoff before the node is saved, and seeds it as the first message', async () => {
         await pickMachine();
         await until(() => button('Choose a checkout…') !== null);
         expect(dialog()?.textContent).not.toContain('git worktree');
         await clickOn(button('Choose a checkout…'));
-
-        await until(() => dialog()?.textContent?.includes('New chat on MacBook Pro') === true);
-        expect(remoteNodeDialog.get()?.handoff).toMatchObject({ chatId: LEAD.id, turnId: 'turn-1', title: 'Lexer (fork)' });
-        expect(here.requests('chat.fork')).toEqual([]);
-    });
-
-    test('Create asks this machine for the handoff before the node is saved, and seeds it as the first message', async () => {
-        await pickMachine();
-        await clickOn(button('Choose a checkout…'));
         await until(() => dialog()?.textContent?.includes('/Users/b/ruimte') === true);
+        expect(remoteNodeDialog.get()?.handoff).toMatchObject({ chatId: LEAD.id, turnId: 'turn-1', title: 'Lexer (fork)' });
         await until(() => button('Create')?.hasAttribute('disabled') === false);
         await clickOn(button('Create'));
 
@@ -179,5 +165,6 @@ describe('forking a chat to another machine', () => {
         const made = saved.nodes.find((node) => node.machine === REMOTE)!;
         expect(made).toMatchObject({ kind: 'chat', title: 'Lexer (fork)' });
         expect(readDraft(made.id).text).toBe('HANDOFF TEXT');
+        expect(here.requests('chat.fork')).toEqual([]);
     });
 });

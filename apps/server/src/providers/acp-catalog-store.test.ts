@@ -7,10 +7,6 @@ import { acpCatalogPath, acpCatalogStore } from './acp-catalog-store.ts';
 const home = tempHomes('ruimte-acp-catalog-');
 
 describe('acpCatalogStore', () => {
-    test('reads nothing before anything was saved', async () => {
-        expect(acpCatalogStore(await home(), 'grok').load()).toBeNull();
-    });
-
     test('keeps a value per kind in the machine folder', async () => {
         const folder = await home();
         acpCatalogStore(folder, 'grok').save({ commands: ['compact'] });

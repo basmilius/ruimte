@@ -59,6 +59,19 @@ describe('projectReferables', () => {
         expect(items.find((item) => item.id === 'note-1')?.detail).toBeUndefined();
     });
 
+    test('disambiguates case-insensitive twins of the same kind, including two items on the same canvas', () => {
+        const board = {
+            ...BOARD,
+            nodes: [...(BOARD as { nodes: ProjectNode[] }).nodes, node('chat-lower', 'chat', 'research'), node('note-lower', 'note', 'research')]
+        } as ProjectView;
+        const items = projectReferables([board, ...VIEWS.slice(1)], nodesOf, textsOf, 'chat-here');
+
+        expect(items.find((item) => item.id === 'chat-lower')?.detail).toBe('Board');
+        expect(items.find((item) => item.id === 'chat-view')?.detail).toBeUndefined();
+        expect(items.find((item) => item.id === 'note-1')?.detail).toBe('Board');
+        expect(items.find((item) => item.id === 'note-lower')?.detail).toBe('Board');
+    });
+
     test('a design node is offered as a design, and a later chat of it gets the canvas its design stands on', () => {
         const design = node('design-1', 'design', 'Landing', { chats: [{ id: 'design-later', name: 'Second pass', node: {} }] });
         const board = { ...BOARD, nodes: [...(BOARD as { nodes: ProjectNode[] }).nodes, design] } as ProjectView;

@@ -1,3 +1,4 @@
+import { readChatPreferences } from '@adecore/agents-react/chat';
 import { useChats, useProvidersStore } from '@adecore/agents-react/state';
 import { ErrorBoundary } from '@adecore/ui';
 import * as format from '@adecore/ui/format';
@@ -30,7 +31,8 @@ import {
     type ExtensionManifest,
     type ExtensionResult,
     type NodeAccent,
-    type ReadRequestMap
+    type ReadRequestMap,
+    type RuntimeMode
 } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { Package, type LucideIcon } from 'lucide-react';
@@ -74,10 +76,12 @@ import { revealNode } from '@/project/views';
 import { canvasOfNode, focusedCanvas, useCanvas, useCanvasStore, type CanvasState } from '@/state/canvas';
 import { currentEndpointId, useEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
+import { onDrawnChatShow } from '@/state/drawn-chat-shows';
 import {
     contribute,
     useContributions,
     type ExtensionSurfaceProps,
+    type NodeLayerProps,
     type SettingField,
     type SettingGroup,
     type SlotEntry,
@@ -859,14 +863,22 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 }
             });
         },
-        defineCanvasOverlay(overlay: { id: string; component: LazyComponent; space?: 'screen' | 'canvas' }) {
+        defineCanvasOverlay(overlay: { id: string; component: LazyComponent | LazyComponent<NodeLayerProps>; space?: 'screen' | 'canvas' | 'node' }) {
             assertLazy(overlay, `defineCanvasOverlay ${overlay.id}`);
 
-            const Body = surfaceOf(extension, overlay) as ComponentType;
+            // The props are those of its space, which the canvas hands it: `node` for a node's layer, none otherwise.
+            const Body = surfaceOf(extension, overlay as Surface<object>) as ComponentType;
             const space = overlay.space ?? 'screen';
 
-            if (space !== 'screen' && space !== 'canvas') {
-                throw new TypeError(`defineCanvasOverlay ${overlay.id}: space is screen or canvas`);
+            if (space !== 'screen' && space !== 'canvas' && space !== 'node') {
+                throw new TypeError(`defineCanvasOverlay ${overlay.id}: space is screen, canvas or node`);
+            }
+
+            // The canvas draws the wrapper of each node, at that node's z-index (`NodeLayers`).
+            if (space === 'node') {
+                add('canvasLayers', { id: `${id}/${overlay.id}`, place: 'node', component: Body as ComponentType<NodeLayerProps> });
+
+                return;
             }
 
             add('canvasLayers', {
@@ -1636,6 +1648,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                         cwd: inProject(options.repository ?? '.'),
                         scope: 'worktree',
                         path: options.path,
+                        omitNewText: true,
                         ...(options.staged === undefined ? {} : { staged: options.staged })
                     });
 
@@ -1881,7 +1894,15 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 }
             },
             // A chat a person can see, follow and stop: on the canvas in front, or a view of its own with none there.
-            start: (options: { prompt?: string; provider?: string; title?: string; near?: { id: string }[]; folder?: string; hidden?: boolean }) =>
+            start: (options: {
+                prompt?: string;
+                provider?: string;
+                title?: string;
+                mode?: RuntimeMode;
+                near?: { id: string }[];
+                folder?: string;
+                hidden?: boolean;
+            }) =>
                 settle('agents.start', async () => {
                     const { views, activeViewId } = useDocument.getState();
                     // A chat in another project's folder is a view of that project, and one the extension draws stands on no canvas.
@@ -1896,12 +1917,30 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                         ...(options.provider === undefined ? {} : { provider: options.provider }),
                         ...(options.title === undefined ? {} : { title: options.title }),
                         ...(options.prompt === undefined ? {} : { prompt: options.prompt }),
+                        // Without a mode of the extension's own, the chat starts in the one the person picked for new chats, as a chat they open does.
+                        mode: options.mode ?? readChatPreferences().runtimeMode,
                         ...(options.folder === undefined ? {} : { folder: options.folder }),
                         ...(options.hidden === true ? { hidden: true } : {})
                     });
 
                     return { id: nodeId };
-                })
+                }),
+            // Stopped with the extension too, so a chat of one turned off opens as a view of its own again.
+            onShow(listener: (chat: { id: string }) => void): () => void {
+                const stop = onDrawnChatShow(id, (chatId) => {
+                    try {
+                        listener({ id: chatId });
+                    } catch (e) {
+                        reportFailure('agents.onShow')(e instanceof Error ? e.message : String(e));
+
+                        throw e;
+                    }
+                });
+
+                hold(stop);
+
+                return stop;
+            }
         },
         canvas: {
             createNote: (note: { title?: string; text: string; near?: { id: string }[]; color?: NodeAccent }) =>
@@ -2021,9 +2060,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 attempt('canvas.group', () => {
                     const store = canvasInFront();
 
-                    store.select(nodes.map((node) => node.id));
-
-                    const groupId = store.groupSelection();
+                    const groupId = store.groupSelection(nodes.map((node) => node.id));
 
                     if (groupId === null) {
                         throw new Refused('refused', 'These nodes make no group on the canvas in front');

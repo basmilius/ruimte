@@ -19,6 +19,13 @@ struct ChatForkPoint: Equatable {
     let counted: Bool
     let prompt: String?
 
+    /// Which turn, as the From row of the fork sheet names it.
+    var turn: String {
+        last
+            ? String(localized: "Latest turn")
+            : counted ? String(localized: "Turn \(number) of \(total)") : String(localized: "This turn")
+    }
+
     var label: String {
         let place =
             last

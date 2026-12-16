@@ -1,6 +1,6 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import type { ServerActions } from '../actions/server-actions.ts';
-import type { CanvasHost } from '../canvas/host.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import { ClientSinks } from '../client-sinks.ts';
 import type { ServerConfig } from '../config.ts';
 import { chatFolders, shotFolders } from '../disk/agent-folders.ts';
@@ -9,6 +9,7 @@ import type { Tool } from '../mcp/catalog.ts';
 import { externalCallerOf, handleExternalMcpRequest } from '../mcp/external-route.ts';
 import { deniedRuimtePorts } from '../ports/reserved-ports.ts';
 import { approvalTools } from '../tools/approval-tools.ts';
+import { chatStopTool } from '../tools/chat-stop-tool.ts';
 import { realMetadataPorts } from '../tunnels/client-metadata-real.ts';
 import { fetchClientMetadata } from '../tunnels/client-metadata.ts';
 import { FileTokenStore } from '../tunnels/cloudflare-token-store.ts';
@@ -46,7 +47,7 @@ export interface TunnelsBundle {
 
 interface TunnelsInput {
     config: ServerConfig;
-    canvasHost: CanvasHost;
+    agentHost: AgentHost;
     agents: AgentsBundle;
     projects: ProjectsBundle;
     processes: ProcessesBundle;
@@ -65,7 +66,7 @@ interface TunnelsInput {
 }
 
 export async function wireTunnels(input: TunnelsInput): Promise<TunnelsBundle> {
-    const { config, canvasHost, agents, projects, processes, artifacts, stores, launches, routines, machineId, later } = input;
+    const { config, agentHost, agents, projects, processes, artifacts, stores, launches, routines, machineId, later } = input;
     const sinks = new ClientSinks();
     let proposals: TunnelProposals | null = null;
     const changed = (): void => {
@@ -98,13 +99,20 @@ export async function wireTunnels(input: TunnelsInput): Promise<TunnelsBundle> {
         limiter,
         serve: (request, credential, client) =>
             handleExternalMcpRequest(request, externalCallerOf(credential, client), {
-                host: canvasHost,
+                host: agentHost,
                 actions: input.actions,
                 tools: input.tools,
                 uploads: artifacts.artifacts,
                 callerFolders: (caller) => chatFolders(config.home, caller),
                 shotFolders: shotFolders(config.home),
-                extraTools: approvalTools(approvalPorts({ stores, agents, projects, launches, routines }))
+                extraTools: [
+                    ...approvalTools(approvalPorts({ stores, agents, projects, launches, routines })),
+                    chatStopTool({
+                        projectOf: (chatId) => projects.store.index.locate(chatId)?.projectId ?? null,
+                        inTurn: (chatId) => (agents.chats.get(chatId)?.info.activeTurnId ?? null) !== null,
+                        stop: (chatId) => agents.chats.cancel(chatId)
+                    })
+                ]
             }),
         fetchMetadata: (clientId) => fetchClientMetadata(clientId, realMetadataPorts()),
         now: Date.now,

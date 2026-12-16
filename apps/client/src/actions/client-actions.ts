@@ -15,6 +15,7 @@ import { inspectionActions } from '@/actions/inspection-actions';
 import { launchActions, type LaunchReach } from '@/actions/launch-actions';
 import { layoutActions } from '@/actions/layout-actions';
 import { machineActions, type MachineReach } from '@/actions/machine-actions';
+import type { WholeSaving } from '@/actions/move-items-actions';
 import { chatClientOfNode, sessionClientOfNode } from '@/actions/node-machine';
 import { pageActions, type PageMachine } from '@/actions/page-actions';
 import { projectActions, type ProjectMachine } from '@/actions/project-actions';
@@ -23,7 +24,7 @@ import { resolveTarget } from '@/actions/resolve-target';
 import { checkClientRevision } from '@/actions/revision';
 import { sessionActions, sessionTitle, type SessionMachine } from '@/actions/session-actions';
 import { terminalPrepareActions } from '@/actions/terminal-prepare-actions';
-import { viewActions } from '@/actions/view-actions';
+import { viewActions, type ViewImages } from '@/actions/view-actions';
 import { designFoldersOnDisk } from '@/design/design-read';
 import { liveViewDeletion, type ViewDeletionMachine } from '@/project/view-deletion';
 import { currentEndpointId } from '@/state/current-endpoint';
@@ -31,7 +32,7 @@ import type { DocumentState } from '@/state/document';
 import { endpointKey } from '@/state/keys';
 import { endpointOfNodeId } from '@/state/node-endpoint';
 import { shownFolderOf, useProject } from '@/state/project';
-import { diagramClient, drawingClient } from '@/workspace/connections';
+import { diagramClient, drawingClient, projectClient } from '@/workspace/connections';
 
 interface ClientActionMachine {
     sendChat(chatId: string, text: string, extras: ChatSendExtras): Promise<{ queued: boolean; turnId?: string }>;
@@ -46,6 +47,9 @@ interface ClientActionMachine {
     /* The folders under `designs/` of the project on disk, as stored paths, so a new design takes a folder of its own. */
     designFolders(): Promise<readonly string[]>;
     viewDeletion: ViewDeletionMachine;
+    /* The project file, for a change saved whole or not at all. */
+    saving: WholeSaving;
+    viewImages: ViewImages;
     developer: Partial<DeveloperMachine>;
     sessions: Partial<SessionMachine>;
     content: Partial<ContentMachine>;
@@ -67,6 +71,8 @@ const LIVE_MACHINE: ClientActionMachine = {
     copyViewContent: (kind, from, to) => void (kind === 'drawing' ? drawingClient.copy(from, to) : diagramClient.copy(from, to)),
     designFolders: () => designFoldersOnDisk(currentEndpointId(), shownFolderOf(useProject.getState().current)),
     viewDeletion: liveViewDeletion,
+    saving: projectClient,
+    viewImages: projectClient,
     developer: {},
     sessions: {},
     content: {},
@@ -89,6 +95,8 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
         copyViewContent,
         designFolders,
         viewDeletion,
+        saving,
+        viewImages,
         developer,
         sessions,
         content,
@@ -117,8 +125,8 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
         ...projectActions(document, projects),
         ...machineActions(machineReach),
         ...launchActions(launches),
-        ...canvasActions(document, { providers, viewDeletion }),
-        ...viewActions(document, { providers, viewDeletion, copyViewContent, designFolders }),
+        ...canvasActions(document, { providers, viewDeletion, saving }),
+        ...viewActions(document, { providers, viewDeletion, copyViewContent, designFolders, viewImages }),
         ...layoutActions(document),
         'target.resolve': (input) => ({ output: resolveTarget(document, input) }),
         'terminal.clear': ({ terminalId }, { confirmed }) => {

@@ -3,8 +3,8 @@ import type { TemplateStore } from '../templates/template-store.ts';
 import { templateToolkit } from '../tools/template-tools.ts';
 import { defineAgentFeature } from './feature.ts';
 
-declare module '../canvas/host.ts' {
-    interface CanvasHost {
+declare module '../agent-calls/host.ts' {
+    interface AgentHost {
         /* The editor templates an agent lists and adds to; absent on a host that keeps none. */
         templates?: Pick<TemplateStore, 'listForAgent' | 'addByAgent' | 'checkAgentAdd'>;
     }

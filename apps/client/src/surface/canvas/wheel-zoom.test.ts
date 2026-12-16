@@ -3,23 +3,14 @@ import type { FrameClock } from './pan-batch';
 import { createZoomGlide, NOTCH_FACTOR, wheelZoomOf } from './wheel-zoom';
 
 describe('wheelZoomOf', () => {
-    test('a notch of a mouse wheel is a step of ten percent, in or out', () => {
-        expect(wheelZoomOf({ deltaY: -100, deltaMode: 0 })).toEqual({ kind: 'notch', factor: NOTCH_FACTOR });
-        expect(wheelZoomOf({ deltaY: 100, deltaMode: 0 })).toEqual({ kind: 'notch', factor: 1 / NOTCH_FACTOR });
-    });
-
-    test('a notch under display scaling is still one step', () => {
+    test('a notch of a mouse wheel is one step in or out, under display scaling and counted in lines too', () => {
         expect(wheelZoomOf({ deltaY: -125, deltaMode: 0 })).toEqual({ kind: 'notch', factor: NOTCH_FACTOR });
-    });
-
-    test('several notches in one event take as many steps', () => {
+        expect(wheelZoomOf({ deltaY: 100, deltaMode: 0 })).toEqual({ kind: 'notch', factor: 1 / NOTCH_FACTOR });
+        expect(wheelZoomOf({ deltaY: 3, deltaMode: 1 })).toEqual({ kind: 'notch', factor: 1 / NOTCH_FACTOR });
+        // Several notches in one event take as many steps.
         const step = wheelZoomOf({ deltaY: -300, deltaMode: 0 });
         expect(step.kind).toBe('notch');
         expect(step.factor).toBeCloseTo(NOTCH_FACTOR ** 3);
-    });
-
-    test('a wheel that counts in lines is a notch too', () => {
-        expect(wheelZoomOf({ deltaY: 3, deltaMode: 1 })).toEqual({ kind: 'notch', factor: 1 / NOTCH_FACTOR });
     });
 
     test('a pinch follows the fingers, and one coarse event cannot jump', () => {

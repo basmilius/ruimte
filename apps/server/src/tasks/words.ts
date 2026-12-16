@@ -1,5 +1,5 @@
 import type { TaskWords } from '@adecore/agents/coordination';
-import { taskBrief } from '../canvas/tasks.ts';
+import { taskBrief } from '../agent-calls/tasks.ts';
 
 /* What Ruimte's tasks say in a parent's and a child's thread, in the tools of its MCP server. */
 export const TASK_WORDS: TaskWords = {
@@ -15,5 +15,6 @@ export const TASK_WORDS: TaskWords = {
     },
     // The assignment plus the line a child opened with task also gets.
     assignment: (task) => `${task.prompt}${taskBrief(true)}`,
-    restOf: (childId) => `context_read ${childId} shows the rest once a line runs from that node into you; link_new to ${childId} draws it.`
+    restOf: (childId) => `context_read ${childId} shows the rest once a line runs from that node into you; link_new to ${childId} draws it.`,
+    followUp: 'task_new on one of these nodes gives it more work in the same chat, with what it already knows.'
 };

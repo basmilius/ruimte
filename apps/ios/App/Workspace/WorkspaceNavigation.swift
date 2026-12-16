@@ -8,7 +8,10 @@ final class WorkspaceNavigation: Hashable, Identifiable {
     var selectedViewID: String?
     /// A view to open once the project is there, such as a chat a machine just made.
     var pendingViewID: String?
-    var openedViewID: String?
+    var openedViewID: String? {
+        // A view opened from the project's list takes the tab bar along with its push.
+        willSet { if newValue != nil && openedViewID == nil { TabBarPushes.pushingPageWithoutTabBar() } }
+    }
     var adding = false
     var newChat = false
     var showingUsage = false
@@ -28,6 +31,7 @@ final class WorkspaceNavigation: Hashable, Identifiable {
 
     func show(_ sheet: ProjectSheet) {
         switch sheet {
+        case .newChat: newChat = true
         case .newView: adding = true
         case .files: showingFiles = true
         case .git: showingGit = true
@@ -41,5 +45,5 @@ final class WorkspaceNavigation: Hashable, Identifiable {
 }
 
 enum ProjectSheet: Hashable {
-    case newView, files, git, launches, settings
+    case newChat, newView, files, git, launches, settings
 }

@@ -58,15 +58,30 @@ function registerRequests(dispatcher: Dispatcher, { devices, streamingAllowed, h
         },
         { count: ['actions.device'] }
     );
-    dispatcher.register('device.open', async (payload, client) => {
-        requireStreaming();
-        const opened = await devices.open(payload.backendId, payload.platform, payload.deviceId, client.id, payload.stream, payload.formats, payload.binary);
-        // A channel that went while the device started was detached before this registered it.
-        if (client.closed) {
-            devices.detachAll(client.id);
+    dispatcher.register(
+        'device.open',
+        async (payload, client) => {
+            requireStreaming();
+            const opened = await devices.open(
+                payload.backendId,
+                payload.platform,
+                payload.deviceId,
+                client.id,
+                payload.stream,
+                payload.formats,
+                payload.binary
+            );
+            // A channel that went while the device started was detached before this registered it.
+            if (client.closed) {
+                devices.detachAll(client.id);
+            }
+            return opened;
+        },
+        {
+            // The iPhone app draws no picture that reaches it before this answer, and a still screen sends no second one.
+            replied: (payload, client) => devices.resendFrame(payload.backendId, payload.deviceId, client.id)
         }
-        return opened;
-    });
+    );
     // Detach lets a client clean up after the policy changed, so it stays open.
     dispatcher.register('device.detach', (payload, client) => {
         devices.detach(payload.backendId, payload.deviceId, client.id);

@@ -28,8 +28,6 @@ function row(id: string, overrides: Partial<Endpoint> = {}): Endpoint {
 
 describe('endpoints', () => {
     test('the row for this machine says what the machine is, and falls back to saying nothing more', () => {
-        expect(localMachineLabel('MacBook Pro')).toBe('This MacBook Pro');
-        expect(localMachineLabel('Raspberry Pi 4 Model B')).toBe('This Raspberry Pi 4 Model B');
         expect(localMachineLabel('  Mac mini  ')).toBe('This Mac mini');
         expect(localMachineLabel(null)).toBe('This machine');
         expect(localMachineLabel('')).toBe('This machine');

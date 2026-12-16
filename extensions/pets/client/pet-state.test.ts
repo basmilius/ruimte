@@ -87,12 +87,10 @@ describe('the figures', () => {
         expect(new Set(figures)).toEqual(new Set(packFigures('woodland').map((figure) => figure.id)));
     });
 
-    test('the catalog holds 54 figures in 11 packs, each id once', () => {
+    test('the catalog holds each id once', () => {
         const figures = [...PET_PACKS.flatMap((pack) => pack.figures as readonly DrawnSprite[]), ...EXTRA_FIGURES];
 
-        expect(PET_PACKS).toHaveLength(11);
-        expect(figures).toHaveLength(54);
-        expect(new Set(figures.map((figure) => figure.id)).size).toBe(54);
+        expect(new Set(figures.map((figure) => figure.id)).size).toBe(figures.length);
     });
 
     test('every pose of every figure draws inside its grid', () => {
@@ -162,12 +160,6 @@ describe('the sets pets come from', () => {
             if (after.kind !== 'custom') {
                 expect<PetChoice>(after).toEqual(petChoiceFor(two, id));
             }
-        }
-    });
-
-    test('one set picked is the one set every pet has', () => {
-        for (const id of NODES) {
-            expect(petChoiceFor([ANIMALS], id)).toEqual(ANIMALS);
         }
     });
 

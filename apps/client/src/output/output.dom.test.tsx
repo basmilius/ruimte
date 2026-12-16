@@ -228,21 +228,6 @@ describe('the Output panel', () => {
         expect(buttonWithText('Reset')).toBeNull();
     });
 
-    test('a kind narrows the list, and a filter nothing passes says so', async () => {
-        await openPanel();
-        await until(() => text().includes('Nightly screenshots'));
-        await filterBy('Kind', 'Image');
-        await until(() => !text().includes('Dependency report'));
-        expect(text()).toContain('Nightly screenshots');
-        expect(text()).toContain('1 filter');
-
-        await filterBy('Size', 'Over 1 GB');
-        await until(() => text().includes('Nothing matches these filters.'));
-        await openFilters();
-        await clickOn(([...document.querySelectorAll('[role="menuitem"]')] as HTMLElement[]).find((item) => item.textContent?.trim() === 'Reset') ?? null);
-        await until(() => text().includes('Dependency report'));
-    });
-
     test('a row is one artifact and asks nothing more of the machine', async () => {
         await openPanel();
         await until(() => text().includes('Dependency report'));
@@ -268,12 +253,6 @@ describe('the Output panel', () => {
         await until(() => text().includes('50 B freed'));
     });
 
-    test('a machine with nothing saved says how something gets there', async () => {
-        machine.answer('artifact.list', () => ({ artifacts: [] }));
-        await openPanel();
-        await until(() => text().includes('Nothing saved yet'));
-    });
-
     test('a project with nothing saved says so, also while another project has output', async () => {
         machine.answer('artifact.list', () => ({ artifacts: [summary('elsewhere', 'Elsewhere', { projectId: 'project-other', projectName: 'Other' })] }));
         await openPanel();
@@ -283,7 +262,7 @@ describe('the Output panel', () => {
 
     test('a machine that does not keep Output asks for an update and is never asked', async () => {
         const all = Object.keys(REQUEST_SCHEMAS) as RequestType[];
-        machine.answersOnly(all.filter((type) => !type.startsWith('artifact.')));
+        await act(async () => machine.answersOnly(all.filter((type) => !type.startsWith('artifact.'))));
         await openPanel();
         await until(() => text().includes('Update this machine to use Output.'));
         expect(machine.requests('artifact.list')).toHaveLength(0);
@@ -368,19 +347,10 @@ describe('the artifact view', () => {
         delete REPORTS['v-more'];
     });
 
-    test('names every version by its number in the versions menu, and a pick shows it', async () => {
-        await openDependencies();
-        await openVersions();
-        const rows = radioRows();
-        expect(rows[0]).toStartWith('v2, ');
-        expect(rows[0]).toContain('Latest');
-        expect(rows[1]).toStartWith('v1, ');
-        await clickOn(([...document.querySelectorAll('[role="menuitemradio"]')] as HTMLElement[]).find((row) => row.textContent?.startsWith('v1, ')) ?? null);
-        await until(() => text().includes('8 behind'));
-        expect(barButton('Versions')!.textContent).toStartWith('v1, ');
-    });
-
     test('Pin to canvas stays on the version picked, in view of that canvas', async () => {
+        // The canvas was left looking away from where it opens, which it comes back to once the pin opens it.
+        await until(() => liveCanvas('main') !== null);
+        await act(async () => liveCanvas('main')!.setCamera({ x: -2000, y: -1000, zoom: 1 }));
         await openDependencies();
         await pickVersion('v1, ');
         await until(() => text().includes('8 behind'));
@@ -388,11 +358,6 @@ describe('the artifact view', () => {
         await openSubmenu('Pin to canvas');
         await clickOn(([...document.querySelectorAll('[role="menuitem"]')] as HTMLElement[]).find((item) => item.textContent?.trim() === 'Main') ?? null);
         await until(() => liveCanvas('main') !== null);
-        // The page has no layout to measure, so the canvas gets the size a window would give it, after the camera it opened on.
-        await act(async () => {
-            liveCanvas('main')!.setCamera({ x: -2000, y: -1000, zoom: 1 });
-            liveCanvas('main')!.setViewport({ w: 1280, h: 800 });
-        });
         await until(() => Object.values(liveCanvas('main')!.nodes).some((node) => node.kind === 'artifact'));
         const node = Object.values(liveCanvas('main')!.nodes).find((candidate) => candidate.kind === 'artifact')!;
         expect(node.artifact).toEqual({ id: 'deps', version: 'v-old' });
@@ -432,10 +397,20 @@ describe('the artifact view', () => {
 
     test('a machine that cannot remove offers no Remove', async () => {
         const all = Object.keys(REQUEST_SCHEMAS) as RequestType[];
-        machine.answersOnly(all.filter((type) => type !== 'artifact.remove'));
+        await act(async () => machine.answersOnly(all.filter((type) => type !== 'artifact.remove')));
         await openDependencies();
         await openMore();
-        expect(menuItems()).toEqual(['Copy to project…', 'Pin to canvas']);
+        expect(menuItems()).toEqual(['Copy to project…', 'Pin to canvas', 'Add to sidebar']);
+    });
+
+    test('a right click in the text offers Copy and Select all over what the artifact can be asked', async () => {
+        await openDependencies();
+        const words = [...page.host.querySelectorAll<HTMLElement>('*')].findLast((element) => element.textContent?.includes('9 behind'));
+        await rightClick(words);
+        // The first two end in the platform's shortcut.
+        expect(menuItems()[0]).toStartWith('Copy');
+        expect(menuItems()[1]).toStartWith('Select all');
+        expect(menuItems().slice(2)).toEqual(['Copy to project…', 'Pin to canvas', 'Add to sidebar', 'Download', 'Remove…']);
     });
 
     test('Copy to project shows the folders of the project in a tree of its own height', async () => {

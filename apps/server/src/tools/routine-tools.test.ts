@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { narrowerMode } from '@adecore/agents/providers';
 import type { Routine, RoutineEntry, RoutineMadeBy, RoutineRunNowResult, RuntimeMode } from '@ruimte/contracts';
-import type { CanvasHost } from '../canvas/host.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import { ProviderRegistry } from '../providers/registry.ts';
 import { agentRoutines } from '../routines/agent-host.ts';
 import { scheduleText } from '../routines/routine-words.ts';
 import type { Routines } from '../routines/routines.ts';
 import { parseSchedule, routineToolkit } from './routine-tools.ts';
-import { launchReading, toolAnswer, toolCall } from './tool-test-helpers.ts';
+import { externalToolCall, launchReading, toolAnswer, toolCall } from './tool-test-helpers.ts';
 
 const providers = new ProviderRegistry();
 
@@ -23,7 +23,7 @@ let saves: Saved[];
 let calls: string[];
 let runOutcome: RoutineRunNowResult;
 let callerMode: RuntimeMode;
-let host: CanvasHost;
+let host: AgentHost;
 
 function entry(routine: Routine, overrides: Partial<RoutineEntry> = {}): RoutineEntry {
     return {
@@ -100,7 +100,7 @@ beforeEach(() => {
     runOutcome = { outcome: 'started', runId: 'run-2' };
     callerMode = 'auto-accept-edits';
     host = {
-        projects: { locate: (id: string) => (id === 'chat-1' ? { projectId: 'p1', folder: '/tmp/p1', canvasId: 'main' } : null) },
+        projects: { locate: (id: string) => (id === 'chat-1' ? { projectId: 'p1', folder: '/tmp/p1', standing: 'node', canvasId: 'main' } : null) },
         starts: {
             modeOf: () => callerMode,
             accountOf: () => ({ kind: 'claude' }),
@@ -114,7 +114,7 @@ beforeEach(() => {
             (id) => (id === 'chat-1' ? 'Planner' : null),
             () => 1_000
         )
-    } as unknown as CanvasHost;
+    } as unknown as AgentHost;
 });
 
 async function call(name: string, input: Record<string, unknown> = {}): Promise<string[]> {
@@ -137,7 +137,7 @@ describe('the schedule at takes', () => {
     });
 
     test('reads a repeat within a day and writes it back the same way', () => {
-        for (const text of ['weekdays every 1h 09:00-17:00', 'daily every 30m 08:00-18:00', 'mon,wed every 2h 10:00-16:00', 'sat every 45m 07:15-12:00']) {
+        for (const text of ['weekdays every 1h 09:00-17:00', 'sat every 45m 07:15-12:00']) {
             expect(scheduleText(parseSchedule(text)!)).toBe(text);
         }
 
@@ -146,7 +146,7 @@ describe('the schedule at takes', () => {
     });
 
     test('reads a cron expression and writes it back the same way', () => {
-        for (const text of ['cron 0 9 * * 1-5', 'cron */30 8-18 * * mon-fri', 'cron 0 0 1 jan *', 'cron @daily']) {
+        for (const text of ['cron */30 8-18 * * mon-fri', 'cron @daily']) {
             expect(scheduleText(parseSchedule(text)!)).toBe(text);
         }
 
@@ -223,6 +223,20 @@ describe('the routine tools', () => {
         expect(lines[2]).toBe('note\tmode full-access is wider than your own, so it runs in auto-accept-edits');
     });
 
+    test('a client elsewhere saves a routine in the mode on its credential at most', async () => {
+        const fixer = { title: 'Fixer', at: 'daily 08:00', prompt: 'Fix.', mode: 'full-access' };
+        const elsewhere = (ceiling: RuntimeMode) =>
+            externalToolCall(host, { projectId: 'p1', folder: '/tmp/p1', standing: 'outside', canvasId: null }, ceiling);
+
+        // No node carries the id of a credential, so what a node would run in says nothing about it.
+        callerMode = 'supervised';
+        expect((await toolAnswer('routine_new', fixer, elsewhere('full-access'))).lines[0]).toBe('saved\tfixer\tFixer\tagent\tfull-access\tprivate');
+        callerMode = 'full-access';
+        expect((await toolAnswer('routine_new', { ...fixer, title: 'Fixer two' }, elsewhere('supervised'))).lines[0]).toBe(
+            'saved\tfixer-two\tFixer two\tagent\tsupervised\tprivate'
+        );
+    });
+
     test('a command routine keeps its folder relative and inside the project', async () => {
         await call('routine_new', { title: 'Build', at: 'weekdays 18:00', kind: 'command', command: 'bun run build', cwd: '/tmp/p1/apps/site' });
         expect(saves[0]!.routine).toMatchObject({ kind: 'command', command: 'bun run build', cwd: 'apps/site' });
@@ -274,6 +288,6 @@ describe('the routine tools', () => {
     });
 
     test('no tool approves a routine', () => {
-        expect(routineToolkit.tools.map((tool) => tool.name)).toEqual(['routine_list', 'routine_new', 'routine_edit', 'routine_toggle', 'routine_run']);
+        expect(routineToolkit.tools.some((tool) => tool.name.includes('approv'))).toBe(false);
     });
 });

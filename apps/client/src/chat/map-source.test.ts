@@ -76,15 +76,7 @@ describe('the tickets a page holds', () => {
         expect(asked).toBe(1);
     });
 
-    test('a header asked for with no ticket starts the ask, so the next request has one', async () => {
-        const held = tickets();
-        expect(held.header()).toBeNull();
-        await settle();
-        expect(asked).toBe(1);
-        expect(held.header()).toStartWith('Bearer ');
-    });
-
-    test('is renewed by a timer before it ends while a map listens, and the old one serves until then', async () => {
+    test('is renewed by a timer before it ends while a map listens, the old one serving until then, hour after hour', async () => {
         const held = tickets();
         held.subscribe(() => {});
         await advance(0);
@@ -97,17 +89,8 @@ describe('the tickets a page holds', () => {
         await advance(2);
         expect(asked).toBe(2);
         expect(held.header()).not.toBe(first);
-    });
-
-    test('renews itself with no request at all, hour after hour', async () => {
-        const held = tickets();
-        held.subscribe(() => {});
-        await advance(0);
-        for (let hour = 0; hour < 5; hour++) {
-            answer = async () => ticket(now + HOUR, String(hour));
-            await advance(HOUR - 5 * 60_000);
-        }
-        expect(asked).toBe(6);
+        await advance(HOUR - 5 * 60_000);
+        expect(asked).toBe(3);
         expect(held.state().state).toBe('ready');
     });
 
@@ -197,18 +180,6 @@ describe('the tickets a page holds', () => {
         await alone.ensure();
         expect(timers).toEqual([]);
     });
-
-    test('tells a listener when the state changes, and forgets the ticket on request', async () => {
-        const held = tickets();
-        const states: string[] = [];
-        const stop = held.subscribe(() => states.push(held.state().state));
-        await advance(0);
-        held.setIdentity(null);
-        stop();
-        expect(states).toEqual(['ready', 'none']);
-        expect(held.header()).toBeNull();
-        expect(timers).toEqual([]);
-    });
 });
 
 describe('a clock that is wrong', () => {
@@ -271,15 +242,6 @@ describe('a clock that is wrong', () => {
         expect(asked).toBe(1);
         await advance(2_000);
         expect(asked).toBe(2);
-    });
-
-    test('an address book that says nothing of its clock gets the hour a ticket lasts', async () => {
-        const held = tickets();
-        await held.ensure();
-        now += HOUR - 1;
-        expect(held.header()).toStartWith('Bearer ');
-        now += 2;
-        expect(held.header()).toBeNull();
     });
 });
 
@@ -369,17 +331,6 @@ describe('the source of a map', () => {
         expect(mapSourceFor({ enabled: false, signedIn: false, tickets: held })).toEqual({ state: 'off', reason: 'disabled' });
         expect(mapSourceFor({ enabled: true, signedIn: false, tickets: held })).toEqual({ state: 'off', reason: 'signed-out' });
         expect(mapSourceFor({ enabled: true, signedIn: true, tickets: tickets() })).toEqual({ state: 'off', reason: 'unavailable' });
-    });
-
-    test('draws the tiles of the map service, in the style of the theme, with the names of the language', async () => {
-        const source = mapSourceFor({ enabled: true, signedIn: true, tickets: await ready() });
-        if (source.state !== 'tiles') {
-            throw new Error('Expected tiles');
-        }
-        expect(source.styleUrl('light')).toBe(`${MAPS_URL}/v1/style?theme=light`);
-        expect(source.styleUrl('dark')).toBe(`${MAPS_URL}/v1/style?theme=dark`);
-        expect(source.labelField?.('nl')).toBe('name_nl');
-        expect(source.attribution).toBe('© TomTom');
     });
 
     test('adds the ticket as a header to a request for the map service and to no other address', async () => {

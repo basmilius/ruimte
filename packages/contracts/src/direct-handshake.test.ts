@@ -36,7 +36,7 @@ describe('the frames of the handshake', () => {
     test('go over the wire as they always did, key for key', () => {
         const daemon = { id: 'daemon-1', publicKey: 'key', signature: 'signed' };
         expect(JSON.stringify(challengeFrame({ challenge: 'c', daemon }))).toBe(
-            `{"type":"direct.challenge","protocol":${PROTOCOL_VERSION},"challenge":"c","daemon":{"id":"daemon-1","publicKey":"key","signature":"signed"},"compression":["deflate-raw"]}`
+            `{"type":"direct.challenge","protocol":${PROTOCOL_VERSION},"challenge":"c","daemon":{"id":"daemon-1","publicKey":"key","signature":"signed"},"compression":["deflate-raw-stream","deflate-raw"]}`
         );
         expect(JSON.stringify(acceptedFrame({ ticket: 't', expiresIn: 60 }))).toBe('{"type":"direct.accepted","ticket":"t","expiresIn":60}');
         expect(JSON.stringify(acceptedFrame(null))).toBe('{"type":"direct.accepted","ticket":null,"expiresIn":null}');

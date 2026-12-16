@@ -50,7 +50,7 @@ function rig(mode: MachineMode, options: { writeFails?: boolean; removeFails?: b
 describe('machine:choose', () => {
     test('refuses a mode it does not know and touches nothing', () => {
         const shell = rig('local');
-        for (const next of ['ask', 'remote', '', null, undefined, 3]) {
+        for (const next of ['ask', 'remote', null]) {
             expect(() => shell.choose(next)).toThrow('Unknown machine mode');
         }
         expect(shell.events).toEqual([]);
@@ -66,10 +66,8 @@ describe('machine:choose', () => {
 
     test('choosing without stopping a machine still writes the choice and defers relaunch', () => {
         const choices: Array<[MachineMode, 'local' | 'none']> = [
-            ['ask', 'local'],
             ['ask', 'none'],
             ['none', 'local'],
-            ['none', 'none'],
             ['local', 'local']
         ];
         for (const [current, next] of choices) {

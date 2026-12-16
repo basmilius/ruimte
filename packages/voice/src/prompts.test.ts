@@ -4,6 +4,8 @@ import { livePrompts, SHARED_RULES, type LiveRunner } from './prompts.ts';
 
 const RUNNERS: LiveRunner[] = ['desktop', 'phone'];
 const RULE_PLACES: Record<keyof typeof SHARED_RULES, 'instructions' | 'responsesInstructions'> = {
+    backchannel: 'instructions',
+    interruption: 'instructions',
     commentary: 'instructions',
     delegateCompound: 'instructions',
     neverClaimDelegated: 'instructions',
@@ -43,15 +45,13 @@ describe('the prompts of a Voice session', () => {
         expect(responsesInstructions).toContain(voiceToolName('developer'));
     });
 
-    test('a phone is promised no selection, no cells and no camera', () => {
-        const { responsesInstructions } = livePrompts('phone');
+    test('a phone is promised no selection, no cells and no camera, and each runner says a missing tool in its own words', () => {
+        const phone = livePrompts('phone').responsesInstructions;
+        const desktop = livePrompts('desktop').responsesInstructions;
 
-        expect(responsesInstructions).toContain('There is no selection, no split cells and no camera on a phone');
-        expect(livePrompts('desktop').responsesInstructions).not.toContain('There is no selection');
-    });
-
-    test('says what to do when a tool is missing in the words of the runner', () => {
-        expect(livePrompts('desktop').responsesInstructions).toContain('say that it is not available here');
-        expect(livePrompts('phone').responsesInstructions).toContain('say that Voice on the phone cannot do that yet');
+        expect(phone).toContain('There is no selection, no split cells and no camera on a phone');
+        expect(desktop).not.toContain('There is no selection');
+        expect(desktop).toContain('say that it is not available here');
+        expect(phone).toContain('say that Voice on the phone cannot do that yet');
     });
 });

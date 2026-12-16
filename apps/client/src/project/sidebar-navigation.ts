@@ -1,7 +1,9 @@
+import { isDrawnChatView } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { ignoreRefusal, perform } from '@/action-port/perform';
 import { revealNode, showView } from '@/project/views';
 import { useDocument, viewOfNode } from '@/state/document';
+import { showDrawnChat } from '@/state/drawn-chat-shows';
 import { useProject } from '@/state/project';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
@@ -36,6 +38,9 @@ export const openSidebarTarget = sidebarNavigator({
         const found = view && (!target.nodeId || viewOfNode([view], nodesOfView, target.nodeId) !== null);
         if (!found) {
             useToasts.getState().show({ kind: 'error', title: i18next.t('shell:sidebar.targetGone') });
+            return;
+        }
+        if (isDrawnChatView(view) && showDrawnChat(view.drawnBy, view.id)) {
             return;
         }
         showView(target.viewId);

@@ -54,6 +54,29 @@
             ]
         },
         {
+            "name": "chat_stop",
+            "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": false
+            },
+            "fields": [
+                {
+                    "key": "chat",
+                    "type": "string",
+                    "items": null,
+                    "enum": null,
+                    "required": true
+                },
+                {
+                    "key": "project",
+                    "type": "string",
+                    "items": null,
+                    "enum": null,
+                    "required": true
+                }
+            ]
+        },
+        {
             "name": "context_read",
             "annotations": {
                 "readOnlyHint": true,
@@ -269,6 +292,13 @@
                     "items": null,
                     "enum": null,
                     "required": true
+                },
+                {
+                    "key": "repo",
+                    "type": "string",
+                    "items": null,
+                    "enum": null,
+                    "required": false
                 },
                 {
                     "key": "stat",
@@ -708,6 +738,29 @@
                     "items": null,
                     "enum": null,
                     "required": false
+                }
+            ]
+        },
+        {
+            "name": "chat_stop",
+            "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": false
+            },
+            "fields": [
+                {
+                    "key": "chat",
+                    "type": "string",
+                    "items": null,
+                    "enum": null,
+                    "required": true
+                },
+                {
+                    "key": "project",
+                    "type": "string",
+                    "items": null,
+                    "enum": null,
+                    "required": true
                 }
             ]
         },
@@ -2028,6 +2081,13 @@
                     "required": true
                 },
                 {
+                    "key": "repo",
+                    "type": "string",
+                    "items": null,
+                    "enum": null,
+                    "required": false
+                },
+                {
                     "key": "stat",
                     "type": "boolean",
                     "items": null,
@@ -2618,6 +2678,29 @@
                     "items": null,
                     "enum": null,
                     "required": false
+                }
+            ]
+        },
+        {
+            "name": "chat_stop",
+            "annotations": {
+                "readOnlyHint": false,
+                "destructiveHint": false
+            },
+            "fields": [
+                {
+                    "key": "chat",
+                    "type": "string",
+                    "items": null,
+                    "enum": null,
+                    "required": true
+                },
+                {
+                    "key": "project",
+                    "type": "string",
+                    "items": null,
+                    "enum": null,
+                    "required": true
                 }
             ]
         },
@@ -5862,6 +5945,13 @@
                     "items": null,
                     "enum": null,
                     "required": true
+                },
+                {
+                    "key": "repo",
+                    "type": "string",
+                    "items": null,
+                    "enum": null,
+                    "required": false
                 },
                 {
                     "key": "stat",

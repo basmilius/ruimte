@@ -32,12 +32,12 @@ describe('moveRefusal', () => {
         expect(moveRefusal('chat-1', deps())).toBeNull();
     });
 
-    test('refuses a chat that is not a chat view of Chats', () => {
-        expect(moveRefusal('chat-1', deps({ inChats: () => false }))).toEqual({ reason: 'not-in-chats' });
-    });
-
-    test('refuses a chat that works or waits on a person', () => {
-        expect(moveRefusal('chat-1', deps({ working: () => true }))).toEqual({ reason: 'working' });
+    test.each([
+        ['not-in-chats', { inChats: () => false }],
+        ['working', { working: () => true }],
+        ['messages', { notices: { waiting: () => [{}] } }]
+    ] as const)('refuses with %s', (reason, overrides) => {
+        expect(moveRefusal('chat-1', deps(overrides))).toEqual({ reason });
     });
 
     test('refuses a chat that opened agents, even ended ones, and one an agent opened', () => {
@@ -60,10 +60,6 @@ describe('moveRefusal', () => {
         const limit = { target: 'chat-1', kind: 'resume-limit', notBefore: 1_700_000_000_000 };
         expect(moveRefusal('chat-1', deps({ outbox: outbox(wake, limit) }))).toEqual({ reason: 'owed', at: 1_700_000_000_000 });
         expect(moveRefusal('chat-1', deps({ outbox: outbox({ ...wake, target: 'chat-2' }) }))).toBeNull();
-    });
-
-    test('refuses a chat with messages waiting', () => {
-        expect(moveRefusal('chat-1', deps({ notices: { waiting: () => [{}] } }))).toEqual({ reason: 'messages' });
     });
 
     test('names the first reason in the order of the plan', () => {

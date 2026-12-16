@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { isCanvasView, type ProjectCanvasView, type ProjectNode, type ProjectSavePayload, type ProjectView } from '@ruimte/contracts';
 import { act } from 'react';
-import { moveNodeToViewAction } from '@/action-port/person-actions';
 import { setViewShared } from '@/project/views';
+import { useDocument } from '@/state/document';
 import { useToasts } from '@/state/toasts';
 import { TransportError } from '@/transport-api/transport';
 import { windowWorkspace } from '@/workspace/window';
@@ -72,6 +72,21 @@ async function saved(): Promise<ProjectSavePayload> {
     return machine.requests('project.save').at(-1)!;
 }
 
+/* The design is back where the file has it, which leaves nothing to write, so the next save is the one of a person's next edit. */
+async function savedAfterEdit(): Promise<ProjectSavePayload> {
+    const before = machine.requests('project.save').length;
+
+    await act(async () => useDocument.getState().renameView('main', 'Mine'));
+    await act(async () =>
+        windowWorkspace()!
+            .connection.projects.flush()
+            .catch(() => undefined)
+    );
+    await until(() => machine.requests('project.save').length > before);
+
+    return machine.requests('project.save').at(-1)!;
+}
+
 function nodesOn(payload: ProjectSavePayload, canvasId: string): string[] {
     const view = payload.content.views.find((candidate) => candidate.id === canvasId);
 
@@ -84,7 +99,7 @@ describe('a save refused because a design folder is taken', () => {
         const refused = await saved();
         expect(refused.shared).toContain('landing');
 
-        const next = await saved();
+        const next = await savedAfterEdit();
 
         expect(machine.requests('project.save')).toHaveLength(2);
         expect(next.shared).not.toContain('landing');
@@ -93,11 +108,11 @@ describe('a save refused because a design folder is taken', () => {
     });
 
     test('moves a design node back to the canvas it came from', async () => {
-        await act(async () => moveNodeToViewAction('board', 'team'));
+        await act(async () => useDocument.getState().moveNodeToView('board', 'team'));
         const refused = await saved();
         expect(nodesOn(refused, 'team')).toContain('board');
 
-        const next = await saved();
+        const next = await savedAfterEdit();
 
         expect(nodesOn(next, 'main')).toEqual(['board']);
         expect(nodesOn(next, 'team')).toEqual(['team-board']);

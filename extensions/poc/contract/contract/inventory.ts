@@ -12,6 +12,7 @@ const REFUSES = 'refuses every call without its permission, before anything else
 const SLOT = 'tells a slot what is true at its place, and hands the same to run';
 const NOTE = 'writes a note beside a node and links the two, with value undefined for a link';
 const EVENT = 'hands a client event to what listens, until it stops';
+const SHOWN = 'hands the chat a person opens under Needs you to what listens, until it stops';
 const NODE = 'makes a node of its own with the size and data its definition starts with';
 const OTHER_KIND = 'reads nothing of another kind: a chat with terminals.read, a terminal with chats.read';
 const STARTS = 'starts an agent as a node on the canvas in front, and as a view of its own with no canvas there';
@@ -137,6 +138,7 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'client/call/getServer': { scenario: 'calls server/ outside a component with getServer, answering as useServer does' },
     'client/call/nodeColorValue': { scenario: 'reads a node a collapsed group hides as hidden, and its color by its accent and as it is drawn' },
     'client/call/onEvent': { scenario: EVENT, cleanup: EVENT },
+    'client/call/agents.onShow': { scenario: SHOWN, cleanup: SHOWN },
     'client/call/storage.delete': { scenario: COMPUTER },
     'client/call/storage.get': { scenario: COMPUTER },
     'client/call/storage.set': { scenario: COMPUTER },

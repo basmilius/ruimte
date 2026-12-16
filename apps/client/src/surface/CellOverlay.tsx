@@ -99,12 +99,29 @@ export function CellOverlayLayer() {
                 element.style.borderRadius = getComputedStyle(cell).borderRadius;
             }
         };
+        let queued = false;
+        let stopped = false;
+        /* A cell or a box that comes or goes says so in the middle of a commit, where measuring lays
+           out a document that is half changed. So the boxes are placed once, after the commit. */
+        const placeSoon = (): void => {
+            if (queued) {
+                return;
+            }
+            queued = true;
+            queueMicrotask(() => {
+                queued = false;
+                if (!stopped) {
+                    place();
+                }
+            });
+        };
         place();
-        const offHosts = subscribeHosts(place);
-        const offCells = subscribeCells(place);
+        const offHosts = subscribeHosts(placeSoon);
+        const offCells = subscribeCells(placeSoon);
         // A cell moves with the window as well, and a resize moves no state at all.
         window.addEventListener('resize', place);
         return () => {
+            stopped = true;
             offHosts();
             offCells();
             window.removeEventListener('resize', place);

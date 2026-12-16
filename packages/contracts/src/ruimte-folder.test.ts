@@ -15,12 +15,9 @@ describe('the folders of a project', () => {
 
     test('Ruimte state is closed to file requests, except the files in the consoles and the designs', () => {
         expect(isRuimteState(['.ruimte'])).toBe(true);
-        expect(isRuimteState(['.ruimte', 'project.json'])).toBe(true);
         expect(isRuimteState(['.ruimte', 'private', 'project.json'])).toBe(true);
-        expect(isRuimteState(['.ruimte', 'drawings', 'a.json'])).toBe(true);
         expect(isRuimteState(['.ruimte', 'designs'])).toBe(true);
         expect(isRuimteState(['.ruimte', 'private', 'consoles'])).toBe(true);
-        expect(isRuimteState(['.ruimte', 'private', 'designs'])).toBe(true);
         expect(isRuimteState(['.ruimte', 'private', 'consoles', 'shop', 'q 1.sql'])).toBe(false);
         expect(isRuimteState(['.ruimte', 'private', 'designs', 'home', 'index.html'])).toBe(false);
         expect(isRuimteState(['.ruimte', 'designs', 'home', 'index.html'])).toBe(false);

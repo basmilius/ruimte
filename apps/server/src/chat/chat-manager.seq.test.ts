@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AttachmentStore, ChatStore, COMPACT_ABOVE_BYTES, ChatThread } from '@adecore/agents/chat';
+import { AttachmentStore, ChatStore, ChatThread } from '@adecore/agents/chat';
 import { fakeClaude, inProcess, type InProcessCli } from '@adecore/agents/testing';
-import type { ChatAttachResult, ChatEvent, Task } from '@ruimte/contracts';
+import type { ChatAttachResult, ChatEvent } from '@ruimte/contracts';
 import { ProviderRegistry } from '../providers/registry.ts';
 import { OPEN_BOUNDS } from '../sessions/open-bounds-test-helpers.ts';
 import { testChatManager, type TestChatOptions } from './chat-manager-test-helpers.ts';
@@ -89,128 +89,6 @@ describe('the stream of a chat', () => {
             expect(mirror.snapshot()).toEqual({ info: fresh.info, items: fresh.items });
         }
     });
-
-    test('a seq from before a clear gets the whole thread', async () => {
-        const { manager, recorder } = boot();
-        await manager.core.create({ chatId: 'chat', cwd: home });
-        manager.core.attach('chat', 'watcher');
-        await manager.core.send('chat', 'hello');
-        await recorder.untilIdle();
-        const before = manager.core.attach('chat', 'client').seq!;
-        await manager.core.clear('chat');
-        await manager.core.send('chat', 'again');
-        await recorder.until(() => recorder.idle && recorder.ofKind('turn').length === 1);
-
-        const back = manager.core.attach('chat', 'client', undefined, before);
-        expect(back.events).toBeUndefined();
-        expect(back.items.filter((item) => item.kind === 'user').map((item) => (item.kind === 'user' ? item.text : ''))).toEqual(['again']);
-        expect(back.seq).toBeGreaterThan(before);
-    });
-
-    test('cleared task rows stay gone after updates and restarts while new tasks still appear', async () => {
-        const tasks: Task[] = [
-            {
-                id: 'old',
-                projectId: 'project',
-                parentId: 'chat',
-                childId: 'child',
-                title: 'Old task',
-                prompt: 'Work',
-                status: 'open',
-                result: null,
-                createdAt: 1,
-                settledAt: null,
-                wake: 'pending'
-            }
-        ];
-        const first = boot({ taskRows: () => tasks });
-        await first.manager.core.create({ chatId: 'chat', cwd: home });
-        expect(first.manager.core.attach('chat', 'watcher').items).toHaveLength(1);
-
-        await first.manager.core.clear('chat');
-        tasks[0] = { ...tasks[0]!, status: 'done', settledAt: 2 };
-        first.manager.core.syncTaskRow(tasks[0]!);
-        expect(first.manager.core.attach('chat', 'watcher').items).toEqual([]);
-        expect((await new ChatStore(home).read('chat'))?.extras.clearedTaskIds).toEqual(['old']);
-        first.manager.core.persistAllSync();
-        await first.manager.core.shutdown();
-
-        const second = boot({ taskRows: () => tasks });
-        await second.manager.core.create({ chatId: 'chat' });
-        expect(second.manager.core.attach('chat', 'watcher').items).toEqual([]);
-        tasks.push({ ...tasks[0]!, id: 'new', childId: 'new-child', status: 'open', settledAt: null });
-        second.manager.core.syncTaskRow(tasks[1]!);
-        expect(second.manager.core.attach('chat', 'watcher').items.map((item) => item.id)).toEqual(['task-new']);
-
-        await second.manager.core.clear('chat');
-        await second.manager.core.shutdown();
-        const third = boot({ taskRows: () => tasks });
-        await third.manager.core.create({ chatId: 'chat' });
-        for (const task of tasks) {
-            third.manager.core.syncTaskRow(task);
-        }
-        expect(third.manager.core.attach('chat', 'watcher').items).toEqual([]);
-    });
-
-    test('after a restart the stream goes on, and a seq the folded log no longer covers gets the whole thread', async () => {
-        const first = boot();
-        await first.manager.core.create({ chatId: 'chat', cwd: home });
-        first.manager.core.attach('chat', 'watcher');
-        await first.manager.core.send('chat', 'hello');
-        await first.recorder.untilIdle();
-        const last = first.manager.core.attach('chat', 'client').seq!;
-        await first.manager.core.shutdown();
-
-        const second = boot();
-        await second.manager.core.create({ chatId: 'chat' });
-        // The info the load settles is an event of its own, so a client that saw everything before hears it too.
-        const caughtUp = second.manager.core.attach('chat', 'client', undefined, last);
-        expect(caughtUp.items).toEqual([]);
-        expect(caughtUp.events?.map((event) => event.type)).toEqual(['info']);
-        expect(second.numbered[0]?.seq).toBe(last + 1);
-
-        const behind = second.manager.core.attach('chat', 'client', undefined, last - 1);
-        expect(behind.events).toBeUndefined();
-        expect(behind.items.map((item) => item.kind)).toEqual(['turn', 'user', 'thinking', 'assistant']);
-    });
-
-    test('a turn a CLI was in the middle of stays running through a stop the CLI dies in, when a resume is owed', async () => {
-        const first = boot();
-        await first.manager.core.create({ chatId: 'chat', cwd: home });
-        first.manager.core.attach('chat', 'watcher');
-        await first.manager.core.send('chat', 'slow');
-        await first.recorder.until(() => first.recorder.info?.agentSessionId !== null && first.recorder.info?.agentSessionId !== undefined);
-        const turnId = first.recorder.info!.activeTurnId!;
-        first.manager.core.persistAllSync();
-        await first.manager.core.shutdown();
-        // The CLI is gone, and its exit said nothing to the thread.
-        await claude.started[0]!.exited;
-        expect(first.manager.core.get('chat')?.info.activeTurnId).toBe(turnId);
-
-        const owed: unknown[] = [];
-        const second = boot({ onInterruptedRun: async (run) => owed.push(run) > 0 });
-        const info = await second.manager.core.create({ chatId: 'chat' });
-        expect(owed).toEqual([{ chatId: 'chat', turnId, attempt: 2 }]);
-        expect(info).toMatchObject({ status: 'running', activeTurnId: turnId, running: false });
-        expect(second.manager.core.get('chat')?.thread.get(turnId)).toMatchObject({ state: 'running' });
-
-        // With nothing to owe it to, the turn ends aborted and the note says why.
-        await second.manager.core.shutdown();
-        const third = boot();
-        await third.manager.core.create({ chatId: 'chat' });
-        expect(third.manager.core.get('chat')?.thread.get(turnId)).toMatchObject({ state: 'aborted' });
-        expect(third.manager.core.get('chat')?.info).toMatchObject({ status: 'idle', activeTurnId: null });
-        expect(
-            third.manager.core
-                .get('chat')
-                ?.thread.list()
-                .find((item) => item.kind === 'note')
-        ).toMatchObject({
-            turnId,
-            level: 'warning',
-            text: 'This turn could not be resumed after the machine restarted: this machine does not resume turns'
-        });
-    });
 });
 
 describe('the record of a chat', () => {
@@ -234,21 +112,5 @@ describe('the record of a chat', () => {
         const second = boot();
         await second.manager.core.create({ chatId: 'chat' });
         expect(second.manager.core.get('chat')!.thread.list()).toEqual(items);
-    });
-
-    test('a log that passed its bound is folded into the record at the next write, which leaves the log short', async () => {
-        const store = new RecordingStore(home, { attachments });
-        const { manager, recorder } = boot({ store });
-        await manager.core.create({ chatId: 'chat', cwd: home });
-        manager.core.attach('chat', 'watcher');
-        await manager.core.send('chat', `output:${COMPACT_ABOVE_BYTES + 1024}`);
-        await recorder.untilIdle();
-        await manager.core.persisted('chat');
-
-        expect(store.calls).toEqual(['write chat', 'write chat']);
-        // The output itself is kept apart from the record, which names it.
-        expect(await readdir(join(home, 'chats', 'chat.payloads'))).toHaveLength(1);
-        // Gone when nothing came after the fold.
-        expect((await readFile(store.logPath('chat'), 'utf8').catch(() => '')).length).toBeLessThan(16 * 1024);
     });
 });

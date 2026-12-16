@@ -1,6 +1,6 @@
 import { chatIsWorking } from '@ruimte/contracts';
+import { StartClaims } from '../agent-calls/start-claims.ts';
 import { bestEffort } from '../best-effort.ts';
-import { StartClaims } from '../canvas/start-claims.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
 import { errorText } from '../error-text.ts';
 import { HeldDesignPages } from '../fs/held-design-pages.ts';
@@ -47,7 +47,7 @@ interface ProjectsInput {
     machineHome: MachineHome;
     stores: AgentStores;
     agents: AgentsBundle;
-    seams: Pick<DaemonSeams, 'projectStore'>;
+    seams: Pick<DaemonSeams, 'projectStore' | 'clock'>;
     later: {
         launches(): LaunchesBundle;
         extensions(): ExtensionsBundle;
@@ -128,9 +128,10 @@ export async function wireProjects({ home, machineId, machineHome, stores, agent
             const session = chats.get(chatId);
 
             return session !== undefined && (session.busy || chatIsWorking(session.info));
-        }
+        },
+        now: () => seams.clock.now()
     };
-    const store = seams.projectStore({ home, links, overlays });
+    const store = seams.projectStore({ home, links, overlays, now: () => seams.clock.now() });
     await store.hiddenAgents.load();
     await store.remote.load();
     await store.peers.load();

@@ -3,10 +3,11 @@ import { ToolRefusal } from '@adecore/agents/context';
 import { isWithin } from '@adecore/utils/path';
 import type { ActionHandlers, ActionInput } from '@ruimte/actions';
 import { freeSlug, ROUTINE_LIMITS, RoutineSchema, slugOf, type Routine, type RoutineEntry, type RoutineKind } from '@ruimte/contracts';
-import { requireInstalled } from '../canvas/agents.ts';
-import { externalActorTitle } from '../canvas/external-caller.ts';
-import { field, orNote } from '../canvas/host.ts';
-import { selectionForOpening } from '../canvas/model.ts';
+import { requireInstalled } from '../agent-calls/agents.ts';
+import { externalActorTitle } from '../agent-calls/external-caller.ts';
+import { field, orNote } from '../agent-calls/host.ts';
+import { callerMode } from '../agent-calls/mode.ts';
+import { selectionForOpening } from '../agent-calls/model.ts';
 import { opensAsChat } from '../providers/table.ts';
 import type { RoutineAgentHost } from '../routines/agent-host.ts';
 import { hostService, type ServerActionContext } from './context.ts';
@@ -146,7 +147,8 @@ async function routineFrom(context: ServerActionContext, caller: string, id: str
 
 async function saved(context: ServerActionContext, caller: string, routine: Routine, shared: boolean) {
     const title = context.external === undefined ? undefined : externalActorTitle(context.external);
-    const result = await routinesOf(context).save(context.place.projectId, routine, context.host.starts.modeOf(caller), caller, shared, title);
+    const mode = callerMode({ caller, host: context.host, external: context.external });
+    const result = await routinesOf(context).save(context.place.projectId, routine, mode, caller, shared, title);
     const kept = result.routine;
     return {
         output: {

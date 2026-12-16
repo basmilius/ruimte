@@ -48,19 +48,11 @@ function setup(override: BrokerOverride, advertise: string | null = null) {
 }
 
 describe('BrokerSwitch', () => {
-    test('starts on the default broker with nothing set', async () => {
-        const { broker, relays } = setup(null);
+    test('starts on the default broker, and a changed setting stops the old relay and starts one on the new URL, or none', async () => {
+        const { broker, relays, set } = setup(null);
         expect(broker.describe()).toEqual({ brokerUrl: DEFAULT_BROKER_URL, brokerFixed: false });
-        expect(relays).toHaveLength(0);
         await broker.publish(LOCAL);
         expect(relays.map((relay) => [relay.url, relay.published])).toEqual([[DEFAULT_BROKER_URL, true]]);
-        await broker.stop();
-        expect(relays[0]!.stopped).toBe(true);
-    });
-
-    test('a changed setting stops the old relay and starts one on the new URL, or none', async () => {
-        const { broker, relays, set } = setup(null);
-        await broker.publish(LOCAL);
 
         set({ mode: 'custom', url: 'wss://mine.example.com' });
         await broker.apply();
@@ -84,6 +76,7 @@ describe('BrokerSwitch', () => {
         expect(relays.map((relay) => relay.url)).toEqual([DEFAULT_BROKER_URL, 'wss://mine.example.com', DEFAULT_BROKER_URL]);
         expect(broker.current).toBe(relays[2]!);
         await broker.stop();
+        expect(relays[2]!.stopped).toBe(true);
     });
 
     test('two quick changes leave one relay running, on the last URL', async () => {

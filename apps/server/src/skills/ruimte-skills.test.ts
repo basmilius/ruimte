@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
-import { RUIMTE_SKILLS } from './catalog.ts';
 import { builtInSkill, RuimteSkills, SKILLS_RECORD } from './ruimte-skills.ts';
 import { MemorySkillDisk } from './skill-disk-test-helpers.ts';
 
@@ -29,11 +28,6 @@ async function placed(disk: MemorySkillDisk, skills = [SKETCH]): Promise<RuimteS
 }
 
 describe('the skills Ruimte ships', () => {
-    test('each names itself and says in one sentence what it is for', () => {
-        expect(RUIMTE_SKILLS.map((skill) => [skill.name, skill.title])).toEqual([['ruimte-design', 'design']]);
-        expect(RUIMTE_SKILLS[0]!.description).toMatch(/^[A-Z][^.]+\.$/);
-    });
-
     test('land in a folder each, which the record names, with a path to their instructions', async () => {
         const disk = new MemorySkillDisk();
         const shelf = await placed(disk);

@@ -150,7 +150,8 @@ export function ProjectTabs({ dirty }: { readonly dirty: boolean }) {
                                 const machine = row.endpointId === LOCAL_ENDPOINT_ID ? null : endpoints.find((endpoint) => endpoint.id === row.endpointId);
                                 const pinned = pins.includes(key);
                                 const snapshot = machines[row.endpointId];
-                                const views = snapshot?.projects.find((project) => project.summary.projectId === summary.projectId)?.views;
+                                const listed = snapshot?.projects.find((project) => project.summary.projectId === summary.projectId);
+                                const views = listed?.views ? [...listed.views, ...(listed.drawn ?? [])] : null;
                                 const isCurrent = currentEndpointId === row.endpointId && current?.projectId === summary.projectId;
                                 return (
                                     <Tabs.Tab
@@ -207,10 +208,10 @@ export function ProjectTabs({ dirty }: { readonly dirty: boolean }) {
                                         <Icon icon={pins.includes(menuKey) ? PinOff : Pin} size={14} />{' '}
                                         {t(pins.includes(menuKey) ? 'projectMenu.unpinTab' : 'projectMenu.pinTab')}
                                     </Menu.Item>
-                                    <Menu.Item disabled={stepMove(tabs, menuKey, -1) === tabs} onClick={() => stepWindowTab(menuKey, -1)}>
+                                    <Menu.Item closeOnClick={false} disabled={stepMove(tabs, menuKey, -1) === tabs} onClick={() => stepWindowTab(menuKey, -1)}>
                                         <Icon icon={ArrowLeft} size={14} /> {t('projectMenu.moveTabLeft')}
                                     </Menu.Item>
-                                    <Menu.Item disabled={stepMove(tabs, menuKey, 1) === tabs} onClick={() => stepWindowTab(menuKey, 1)}>
+                                    <Menu.Item closeOnClick={false} disabled={stepMove(tabs, menuKey, 1) === tabs} onClick={() => stepWindowTab(menuKey, 1)}>
                                         <Icon icon={ArrowRight} size={14} /> {t('projectMenu.moveTabRight')}
                                     </Menu.Item>
                                 </>

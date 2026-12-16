@@ -6,7 +6,7 @@ import { MAX_TITLE_LENGTH } from '@ruimte/actions';
 import { notePaperOf, type CanvasNodeKind } from '@ruimte/contracts';
 import clsx from 'clsx';
 import { ChevronDown, ChevronRight, CirclePower, CircleX, Crosshair, GitBranch, Hand, Shrink, X, type LucideIcon } from 'lucide-react';
-import { memo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { memo, useDeferredValue, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { renameNodeAction } from '@/action-port/person-actions';
 import { BackgroundMark } from '@/attention/BackgroundMark';
@@ -50,6 +50,7 @@ import { useCellHasFocus } from '@/state/document';
 import { useEndpointIdOfMachine } from '@/state/endpoints';
 import { useEndpointOfNode } from '@/state/keys';
 import { useProject } from '@/state/project';
+import { selectedIds } from '@/state/selection';
 import { useChildTask } from '@/state/tasks';
 import { useToasts } from '@/state/toasts';
 import { KindIcon } from '@/surface/canvas/KindIcon';
@@ -266,7 +267,7 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
     // The delete question asks about the project's worktrees, which are the workspace's whichever machine the node runs on.
     const transport = useWorkspace()?.connection.transport ?? null;
     const node = useCanvas((s) => s.nodes[id]);
-    const selected = useCanvas((s) => s.selection.includes(id));
+    const selected = useCanvas((s) => selectedIds(s.selection).has(id));
     /* The line being drawn would land here: the node that is about to be connected says so, never the
        one the line is being pulled from. */
     const linkTarget = useCanvas((s) => s.linkDraft?.over === id);
@@ -287,6 +288,13 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
     const renderBody = useRenderZoom() || maximized;
     const sessionNode = node?.kind === 'chat' || node?.kind === 'terminal';
     const sessionLive = useHeldWhileVisible(!sessionNode || (inViewport && renderBody) || maximized || active);
+    /* A body goes live in a render after the frames, so a canvas that opens is on screen before its
+       bodies fill and a pan goes on while they do. The node a person types in does not wait, so a new
+       chat has the keyboard at once. */
+    const immediate = active || maximized;
+    const deferredLive = useDeferredValue(live, false);
+    const deferredRenderBody = useDeferredValue(renderBody, false);
+    const deferredSessionLive = useDeferredValue(sessionLive, false);
     const [renaming, setRenaming] = useState(false);
     // Where a right-click landed on a group, in the canvas's own coordinates, for what its menu adds there.
     const menuPoint = useRef<Point>({ x: 0, y: 0 });
@@ -336,7 +344,14 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
     // A newer Ruimte's node: it moves, resizes and goes away like any other, and nothing else about it is this version's to change.
     const isUnknown = node.kind === 'unknown';
     const kind = kinds.find((candidate) => candidate.id === node.kind);
-    const bodyProps = { id, live, renderBody, focused: takesKeyboard, active, sessionLive };
+    const bodyProps = {
+        id,
+        live: immediate ? live : deferredLive,
+        renderBody: immediate ? renderBody : deferredRenderBody,
+        focused: takesKeyboard,
+        active,
+        sessionLive: immediate ? sessionLive : deferredSessionLive
+    };
     const headerProps = { id, chatId, narrow: node.w < MACHINE_PILL_MIN_WIDTH, renaming };
     const collapsed = isGroup && node.collapsed === true;
     // Any other node folded to its header: its body stays mounted at the height it had, under the header and out of reach.
@@ -357,7 +372,7 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
                 data-node-active={active || maximized ? '' : undefined}
                 className={clsx(
                     // isolate: xterm's layers carry z-indexes; without a stacking context they would paint over a node added later.
-                    'absolute isolate flex flex-col overflow-hidden focus-visible:outline-none',
+                    'absolute isolate flex flex-col overflow-hidden contain-[layout_style] focus-visible:outline-none',
                     maximized ? 'origin-top-left' : 'rounded-xl border',
                     isGroup
                         ? hovered
@@ -505,7 +520,7 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
                     {kind?.controls === 'row' && <span ref={setFileControls} className="flex shrink-0 items-center gap-1.5" />}
                     {kind?.toolbar && <kind.toolbar {...headerProps} />}
                     <NodeHeaderSlot nodeId={id} />
-                    {isNote && <SlotRow place="noteToolbar" context={{ node: nodeInfoOf(id) }} />}
+                    {isNote && <SlotRow place="noteToolbar" context={() => ({ node: nodeInfoOf(id) })} />}
                     <ButtonGroup className="shrink-0">
                         {isNote && <NotePreviewLock id={id} />}
                         {maximized ? (
@@ -530,7 +545,7 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
                         data-node-body
                         className={clsx(
                             // isolate: a body's own z-indexes, like a chat's composer at z-10, stay under the size readout.
-                            'relative isolate min-h-0',
+                            'relative isolate min-h-0 contain-[layout_style_paint]',
                             folded ? 'shrink-0' : 'grow',
                             // A thread reads at the node's own 14px, over the 22px a chat gives its prose.
                             kind?.bodyClass
@@ -583,6 +598,7 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
                 id={id}
                 onRename={() => setRenaming(true)}
                 snooze={<SnoozeMenuItems endpointId={endpointId} nodeId={id} needsYou={status === 'needs-you'} />}
+                movable
                 {...(isGroup ? { createAt: () => menuPoint.current } : {})}
             />
         </ContextMenu.Root>

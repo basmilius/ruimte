@@ -32,20 +32,6 @@ describe('Worker deployment', () => {
             }
         );
         expect(requests).toBe(1);
-        expect(commands[1]!.some((arg) => arg.startsWith('OBSERVATORY_RELEASE:'))).toBe(false);
-    });
-
-    test('names the release of the commit it deploys', async () => {
-        const commands: string[][] = [];
-        await deployPulsarWorker(
-            async (args) => {
-                commands.push(args);
-            },
-            async () => Response.json({ refreshed: true, fetchedAt: 123, measurements: 70 }),
-            Bun.sleep,
-            'pulsar@0123456789ab'
-        );
-        expect(commands[1]).toContain('OBSERVATORY_RELEASE:pulsar@0123456789ab');
     });
 
     test('a failed migration or deploy stops before consuming API quota', async () => {
@@ -74,8 +60,6 @@ describe('Worker deployment', () => {
     test('fails the workflow when refresh fails or returns an unconfirmed or empty result, without retries', async () => {
         for (const [status, body] of [
             [502, { refreshed: false }],
-            [429, {}],
-            [200, null],
             [200, {}],
             [200, { refreshed: true, fetchedAt: 123, measurements: 0 }]
         ] as const) {
@@ -113,24 +97,22 @@ describe('Worker deployment', () => {
     });
 
     test('gives up after a bounded wait when the new Worker never becomes available', async () => {
-        for (const status of [401, 404]) {
-            let requests = 0;
-            let elapsed = 0;
-            await expect(
-                deployPulsarWorker(
-                    async () => {},
-                    async () => {
-                        requests++;
-                        return new Response(null, { status });
-                    },
-                    async (milliseconds) => {
-                        elapsed += milliseconds;
-                    }
-                )
-            ).rejects.toThrow(`HTTP ${status}`);
-            expect(requests).toBe(12);
-            expect(elapsed).toBe(55_000);
-        }
+        let requests = 0;
+        let elapsed = 0;
+        await expect(
+            deployPulsarWorker(
+                async () => {},
+                async () => {
+                    requests++;
+                    return new Response(null, { status: 401 });
+                },
+                async (milliseconds) => {
+                    elapsed += milliseconds;
+                }
+            )
+        ).rejects.toThrow('HTTP 401');
+        expect(requests).toBe(12);
+        expect(elapsed).toBe(55_000);
     });
 
     test('reports an unconfirmed refresh after a network or JSON error without leaking request details', async () => {

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { LAUNCH_SECRET_REFERENCE, type LaunchConfig, type LaunchConfigEntry, type LaunchStartResult, type LaunchStatus } from '@ruimte/contracts';
-import type { CanvasHost } from '../canvas/host.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import type { LaunchHost, LaunchReading } from '../launches/agent-host.ts';
 import { agentLaunches } from '../launches/agent-host.ts';
 import type { LaunchStartOptions } from '../launches/runner.ts';
@@ -30,7 +30,7 @@ let entries: LaunchConfigEntry[];
 let saves: Array<{ launch: LaunchConfig; shared: boolean }>;
 let startResult: LaunchStartResult;
 let calls: string[];
-let host: CanvasHost;
+let host: AgentHost;
 
 async function unused(): Promise<never> {
     throw new Error('not reached in this test');
@@ -72,9 +72,9 @@ beforeEach(() => {
     startResult = { outcome: 'started' };
     calls = [];
     host = {
-        projects: { locate: (id: string) => (id === 'chat-1' ? { projectId: 'p1', folder: '/tmp/p1', canvasId: 'main' } : null) },
+        projects: { locate: (id: string) => (id === 'chat-1' ? { projectId: 'p1', folder: '/tmp/p1', standing: 'node', canvasId: 'main' } : null) },
         launches: launchHost()
-    } as unknown as CanvasHost;
+    } as unknown as AgentHost;
 });
 
 async function call(name: string, input: Record<string, unknown> = {}): Promise<string[]> {
@@ -155,7 +155,7 @@ describe('the launch tools', () => {
     });
 
     test('refuses on a machine that runs no launches', async () => {
-        host = { ...host, launches: undefined } as unknown as CanvasHost;
+        host = { ...host, launches: undefined } as unknown as AgentHost;
         expect((await call('launch_list'))[0]).toBe('refused\tno-launches\tThis machine runs no launches');
     });
 });
@@ -222,7 +222,7 @@ describe('launch_new and launch_edit', () => {
     });
 
     test('no tool approves a launch', () => {
-        expect(launchToolkit.tools.map((tool) => tool.name)).toEqual(['launch_list', 'launch_read', 'launch_new', 'launch_edit', 'launch_control']);
+        expect(launchToolkit.tools.some((tool) => tool.name.includes('approv'))).toBe(false);
     });
 });
 

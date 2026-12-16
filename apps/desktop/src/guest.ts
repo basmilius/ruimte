@@ -216,7 +216,7 @@ window.addEventListener('mouseup', (event) => {
 /*
  * Cmd+[ and Cmd+] (Ctrl off macOS) with the keyboard inside the page, which never reaches the client.
  * Chrome lets a page claim them first, the way an editor outdents on Cmd+[, so a prevented press
- * stays the page's. Mirrors `CANVAS_SHORTCUTS.browserBack` in `apps/client/src/canvas/shortcuts.ts`.
+ * stays the page's. Mirrors `WORKSPACE_SHORTCUTS.browserBack` in `apps/client/src/surface/canvas/shortcuts.ts`.
  */
 window.addEventListener('keydown', (event) => {
     if (event.defaultPrevented || event.shiftKey || event.altKey || event.metaKey !== APPLE || event.ctrlKey === APPLE) {
@@ -226,6 +226,16 @@ window.addEventListener('keydown', (event) => {
         ipcRenderer.sendToHost('ruimte:navigate', event.code === 'BracketLeft' ? 'back' : 'forward');
     }
 });
+
+// DOMContentLoaded can precede a blocking stylesheet, and load can wait for slow images.
+// The initial route binding opens an empty page before the requested one.
+if (location.href !== 'about:blank') {
+    const paint = new PerformanceObserver(() => {
+        paint.disconnect();
+        ipcRenderer.sendToHost('ruimte:paint');
+    });
+    paint.observe({ type: 'paint', buffered: true });
+}
 
 /*
  * The CSS system color Chromium would paint under a page without a ground of its own. Without it such a

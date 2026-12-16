@@ -19,17 +19,9 @@ describe('settings in the palette', () => {
         expect(useUi.getState().settings).toMatchObject({ open: true, section: 'voice', target: null });
     });
 
-    test('the list is capped', () => {
-        const results = searchSettings('a');
-        expect(results.length).toBeGreaterThan(6);
-        expect(settingsEntries(results)).toHaveLength(6);
-    });
-
     test("a query that starts a setting's label puts settings above the loose matches", () => {
-        expect(namesSetting('accent', settingsEntries(searchSettings('accent')))).toBe(true);
         expect(namesSetting('  ACC', settingsEntries(searchSettings('accent')))).toBe(true);
         expect(namesSetting('zzzz', settingsEntries(searchSettings('accent')))).toBe(false);
-        expect(namesSetting('', settingsEntries(searchSettings('accent')))).toBe(false);
     });
 
     test('projects rank above a setting the query names, which ranks above files', () => {

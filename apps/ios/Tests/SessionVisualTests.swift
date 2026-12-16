@@ -235,8 +235,9 @@ final class SessionVisualTests: XCTestCase {
         }
         XCTAssertTrue(labels.contains { $0.contains("npx ruimte login") }, labels.joined(separator: " | "))
         XCTAssertTrue(labels.contains { $0.contains("account") }, labels.joined(separator: " | "))
+        XCTAssertTrue(labels.contains("Looking for new machines"), labels.joined(separator: " | "))
         let check = NativePresentationProbe.elements(in: host.view).first {
-            $0.accessibilityLabel == "Check again" && $0.accessibilityTraits.contains(.button)
+            $0.accessibilityLabel == "Done" && $0.accessibilityTraits.contains(.button)
         }
         XCTAssertNotNil(check)
         if let check {

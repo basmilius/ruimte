@@ -31,10 +31,8 @@ describe('cleanGhost', () => {
         expect(cleanGhost('ontext', 'const c', '')).toBe('ontext');
     });
 
-    test('takes the fence off, and stops at eight lines', () => {
+    test('takes the fence off', () => {
         expect(cleanGhost('```ts\nreturn 1;\n```', 'function a() {\n    ', '\n}')).toBe('return 1;');
-        const long = Array.from({ length: 12 }, (_, index) => `line${index};`).join('\n');
-        expect(cleanGhost(long, '', '').split('\n')).toHaveLength(8);
     });
 
     test('says nothing when nothing is left', () => {

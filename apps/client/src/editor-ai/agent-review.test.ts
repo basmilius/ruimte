@@ -134,17 +134,12 @@ describe('the rows of a review', () => {
         expect(rowIds(editor)).toEqual(['r1']);
     });
 
-    test('gutter mode draws the bars and no rows, and off draws nothing', async () => {
+    test('gutter mode draws the bars and no rows', async () => {
         const gutter = setup([run('r1', 2, 3)], 'gutter');
         await flush();
         expect(rowIds(gutter.editor)).toEqual([]);
         expect(gutter.editor.attributionMarks).toHaveLength(1);
-
-        const off = setup([run('r1', 2, 3)], 'off');
-        await flush();
-        expect(rowIds(off.editor)).toEqual([]);
-        expect(off.editor.attributionMarks).toEqual([]);
-        expect(off.review.store.getState().items).toEqual([]);
+        expect(gutter.review.store.getState().items).toEqual([]);
     });
 
     test('a run already kept has no row and keeps its bar', async () => {
@@ -158,6 +153,8 @@ describe('the rows of a review', () => {
         const { editor, review } = setup([run('r1', 4, 3, { before: ['gone one', 'gone two'] })]);
         await flush();
         expect((editor.widgetsByOwner.get('review') ?? []).map((row) => [row.id, row.line, row.placement])).toEqual([['r1', 3, 'above']]);
+        // Its buttons stand in that row, and after no line.
+        expect(actionLines(editor)).toEqual([]);
         expect(editor.lineHighlights).toEqual([]);
         expect(review.store.getState().items[0]).toMatchObject({ undoable: true, startLine: 4 });
     });
@@ -175,33 +172,20 @@ describe('where the buttons stand', () => {
         expect(rowIds(editor)).toEqual(['r1']);
     });
 
-    test('a removal with nothing added has the buttons in its own row and none after a line', async () => {
-        const { editor } = setup([run('r1', 4, 3, { before: ['gone'] })]);
-        await flush();
-        expect(actionLines(editor)).toEqual([]);
-        expect(rowIds(editor)).toEqual(['r1']);
-    });
-
     test('the removed lines carry the words the added lines replaced', async () => {
         const { review } = setup([run('r1', 2, 2, { before: ['two old'] })]);
         await flush();
         expect(review.store.getState().items[0]!.replaced).toEqual([[[4, 7]]]);
     });
-
-    test('the buttons go with the run when it is kept', async () => {
-        const { editor, review } = setup([run('r1', 2, 3), run('r2', 6, 6)]);
-        await flush();
-        review.keep('r1');
-        expect(actionLines(editor)).toEqual([['r2', 5]]);
-    });
 });
 
 describe('Keep', () => {
-    test('marks the run kept, takes its row away and leaves the bar', async () => {
+    test('marks the run kept, takes its row and buttons away and leaves the bar', async () => {
         const { editor, review, marked } = setup([run('r1', 2, 3), run('r2', 6, 6)]);
         await flush();
         review.keep('r1');
         expect(rowIds(editor)).toEqual(['r2']);
+        expect(actionLines(editor)).toEqual([['r2', 5]]);
         await flush();
         expect(marked).toEqual([{ ids: ['r1'], state: 'kept' }]);
         expect(rowIds(editor)).toEqual(['r2']);

@@ -1,47 +1,46 @@
 import RuimtePulsar
 import SwiftUI
 
-/// Now on an iPad, beside the sidebar: the cards that wait on you in two columns, Working and Finished side by side
-/// under them, and Coming up below. The same board and rows as the iPhone's, answered in place the same way.
+/// The Inbox on an iPad, beside the sidebar: the iPhone's one list of groups, answered in place the same way, in a
+/// column as wide as a chat's.
 struct PadNowPage: View {
     let runtime: AppRuntime
     let now: NowModel
     let scheduled: ScheduledModel
     let open: (ProjectViewTarget) -> Void
     let openProject: (ProjectViewTarget) -> Void
-    let openRoutine: (ScheduledRoute) -> Void
     let addMachine: () -> Void
 
-    private static let columns = 2
+    @State private var width: CGFloat = 0
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { timeline in
             let board = now.board
-            ScrollView {
-                VStack(alignment: .leading, spacing: MobileSpacing.xLarge) {
-                    if runtime.machines.isEmpty {
-                        NoMachinesView(
-                            description: Text("Connect a machine to see what your agents are doing."),
-                            add: addMachine)
-                    } else if !now.loaded && board.isEmpty {
-                        MobileLoadingRow(String(localized: "Connecting to your machines"))
-                            .frame(maxWidth: .infinity, minHeight: 160)
-                    } else {
-                        NowSections(
-                            now: now, board: board,
-                            comingUp: NowComingUp.build(
-                                snoozed: board.snoozed, scheduled: scheduled.board(now: timeline.date)),
-                            notifies: runtime.notifications.enabled, date: timeline.date, connected: now.connected,
-                            open: open, openProject: openProject, openRoutine: openRoutine,
-                            columns: Self.columns)
-                    }
+            if runtime.machines.isEmpty {
+                PageList {
+                    NoMachinesView(
+                        description: Text("Connect a machine to see what your agents are doing."), add: addMachine)
                 }
-                .frame(maxWidth: 980)
-                .padding(.horizontal, MobileSpacing.xLarge).padding(.vertical, MobileSpacing.large)
-                .frame(maxWidth: .infinity)
+            } else if !now.loaded && board.isEmpty {
+                PageList {
+                    MobileLoadingRow(String(localized: "Connecting to your machines"))
+                        .frame(maxWidth: .infinity, minHeight: 160)
+                }
+            } else {
+                PageList {
+                    InboxSections(
+                        runtime: runtime, now: now, board: board, routines: scheduled.board(now: timeline.date),
+                        date: timeline.date, open: open, openProject: openProject)
+                }
+                .contentMargins(.horizontal, max(0, (width - MobileMetrics.chatColumn) / 2), for: .scrollContent)
             }
         }
-        .navigationTitle("Now")
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.width
+        } action: {
+            width = $0
+        }
+        .navigationTitle(String(localized: "Inbox"))
         .navigationBarTitleDisplayMode(.inline)
         .modifier(NowWatch(now: now))
         .onAppear { AppUsage.screen(.screenNow) }

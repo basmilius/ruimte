@@ -5,21 +5,23 @@ import { memo, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { deleteNodesAction } from '@/action-port/person-actions';
 import { accentColor } from '@/canvas-model/accents';
+import { MoveToSubmenu } from '@/canvas/MoveToSubmenu';
+import { onScreen } from '@/canvas/on-screen';
 import { FONT_STACK } from '@/canvas/text-font';
 import { loadDrawingFont } from '@/drawing/fonts';
 import { SlotMenuItems } from '@/extensions/SlotSurfaces';
-import { useCanvas, useCanvasCamera, useCanvasStore } from '@/state/canvas';
-import { CANVAS_SHORTCUTS } from '@/surface/canvas/shortcuts';
+import { useCanvas, useCanvasStore } from '@/state/canvas';
+import { selectedIds } from '@/state/selection';
+import { WORKSPACE_SHORTCUTS } from '@/surface/canvas/shortcuts';
 
 // Kept by hand: a row of a long list.
 export const TextElementView = memo(function TextElementView({ id }: { id: string }) {
     const { t } = useTranslation('canvas');
     const canvasStore = useCanvasStore();
     const text = useCanvas((s) => s.texts[id]);
-    const selected = useCanvas((s) => s.selection.includes(id));
+    const selected = useCanvas((s) => selectedIds(s.selection).has(id));
     const editing = useCanvas((s) => s.editingTextId === id);
     const resizeLocked = useCanvas((s) => s.locks.resize);
-    const zoom = useCanvasCamera((s) => s.camera.zoom);
     const hidden = useCanvas((s) => s.hidden.has(id));
     const ref = useRef<HTMLDivElement>(null);
     const hand = text?.font === 'hand';
@@ -114,7 +116,7 @@ export const TextElementView = memo(function TextElementView({ id }: { id: strin
                             data-text-resize={side}
                             contentEditable={false}
                             className="absolute inset-y-0 cursor-ew-resize"
-                            style={{ [side]: -4 / zoom, width: 8 / zoom }}
+                            style={{ [side]: onScreen(-4), width: onScreen(8) }}
                             onDoubleClick={(e) => {
                                 e.stopPropagation();
                                 canvasStore.getState().styleText(id, { maxWidth: undefined });
@@ -129,9 +131,10 @@ export const TextElementView = memo(function TextElementView({ id }: { id: strin
                 <ContextMenu.Item disabled={text.text === ''} onClick={() => copyText(text.text)}>
                     <Icon icon={Copy} size={14} /> {t('text.copy')}
                 </ContextMenu.Item>
+                <MoveToSubmenu clickedId={id} />
                 <ContextMenu.Separator />
                 <ContextMenu.Item className="text-status-error" onClick={() => deleteNodesAction(canvasStore, [id])}>
-                    <Icon icon={Trash} size={14} /> {t('common:action.delete')} <Kbd shortcut={CANVAS_SHORTCUTS.deleteSelection} />
+                    <Icon icon={Trash} size={14} /> {t('common:action.delete')} <Kbd shortcut={WORKSPACE_SHORTCUTS.deleteSelection} />
                 </ContextMenu.Item>
                 <SlotMenuItems place="textMenu" context={{ text: { id } }} />
             </ContextMenu.Popup>

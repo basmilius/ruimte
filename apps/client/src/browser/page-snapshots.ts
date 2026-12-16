@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { guestDrawn } from '@/clients/browser/preview-guests';
 import { browserRegistry } from '@/clients/browser/registry';
 import { useEndpointId } from '@/state/current-endpoint';
 import { endpointKey } from '@/state/keys';
@@ -259,11 +260,7 @@ export class PageSnapshots {
     }
 }
 
-function nextFrame(): Promise<void> {
-    return new Promise((resolve) => requestAnimationFrame(() => resolve()));
-}
-
-async function shrinkToWebp(png: Uint8Array, width: number): Promise<Blob | null> {
+export async function shrinkToWebp(png: Uint8Array, width: number): Promise<Blob | null> {
     const bitmap = await createImageBitmap(new Blob([png as Uint8Array<ArrayBuffer>], { type: 'image/png' }));
     try {
         const scale = Math.min(1, width / bitmap.width);
@@ -287,10 +284,5 @@ export const pageSnapshots = new PageSnapshots({
     setTimer: (run, ms) => setTimeout(run, ms),
     clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
     now: () => Date.now(),
-    // The layer draws the page again in the next frame, and the guest hands the shell a frame of its own after that.
-    drawn: async () => {
-        for (let i = 0; i < 3; i++) {
-            await nextFrame();
-        }
-    }
+    drawn: guestDrawn
 });

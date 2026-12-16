@@ -72,6 +72,6 @@ test('switching the CLI of such a chat refuses', async () => {
 });
 
 test("the chat scope of such a machine answers no-machine rather than the active machine's chats", async () => {
-    expect(chatScopeOf(GONE).chats.inspect('chat-far')).rejects.toMatchObject({ code: 'no-machine' });
+    await expect(chatScopeOf(GONE).chats.inspect('chat-far')).rejects.toMatchObject({ code: 'no-machine' });
     expectNothingSent();
 });

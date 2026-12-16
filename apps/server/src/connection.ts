@@ -1,7 +1,7 @@
 import type { ServerWebSocket } from 'bun';
 import type { ServerFrame } from '@ruimte/contracts';
 import type { Area, ClientEnd } from './area.ts';
-import { OutputGate, SOCKET_BACKPRESSURE_LIMIT } from './backpressure.ts';
+import { OutputGate, SOCKET_BACKPRESSURE_LIMIT, type PictureStream } from './backpressure.ts';
 import { isLiveFrame, type LiveSink } from './client-sinks.ts';
 import { type Dispatcher } from './dispatcher.ts';
 import { clientClosed, clientKindOf, clientOpened } from './telemetry/reporter.ts';
@@ -14,6 +14,8 @@ export interface ConnectionHost {
     /* Hands a client the screen of a session it attached, or says it has none there. */
     screenOf(clientId: string, sessionId: string, deliver: (screen: string) => void): boolean;
     requestKeyFrame(backendId: string, deviceId: string): void;
+    /* Sends a client the picture a device or a page stands on, which it lost while its link was behind. */
+    resendPicture(clientId: string, stream: PictureStream): void;
 }
 
 export interface OpenConnection {
@@ -40,6 +42,7 @@ export function connectionOpener(host: ConnectionHost): (channel: ClientChannel,
             socket: { send: (data) => channel.send(data), getBufferedAmount: () => channel.bufferedAmount() },
             screenOf: (sessionId, deliver) => host.screenOf(clientId, sessionId, deliver),
             requestKeyFrame: ({ backendId, deviceId }) => host.requestKeyFrame(backendId, deviceId),
+            resendPicture: (stream) => host.resendPicture(clientId, stream),
             share: channel.outputShare
         });
         let closed = false;

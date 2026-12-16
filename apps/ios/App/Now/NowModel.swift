@@ -47,7 +47,7 @@ final class NowModel {
                     waitingChildren: feed.session.tasks.waitingChildren {
                         attention.statuses[$0] == .needsYou || attention.waits[$0] != nil
                     },
-                    activity: attention.activity, finishedAt: attention.finishedAt),
+                    activity: attention.activity, agents: attention.agents, finishedAt: attention.finishedAt),
                 snoozes: feed.session.snoozes.standing, denyReason: feed.denyReason)
         }
     }
@@ -104,6 +104,16 @@ final class NowModel {
     func snoozes(for machineID: String) -> MachineSnoozes? { feeds[machineID]?.session.snoozes }
 
     func connected(_ machineID: String) -> Bool { feeds[machineID]?.session.connected == true }
+
+    /// The account a chat runs on as its machine names it, once the machine said which one.
+    func account(of entry: ProjectViewEntry) -> MobileAccountTag? {
+        guard let agent = entry.agent, let session = feeds[entry.target.machineID]?.session else { return nil }
+        let id = agent.account ?? agent.provider
+        let line = MachineLimits.card(session.usageWidget).lines.first {
+            $0.kind == agent.provider && $0.accountID == id
+        }
+        return line.map { MobileAccountTag(kind: $0.kind, name: $0.name, color: $0.color) }
+    }
 
     var board: NowBoard { NowBoard.build(inputs) }
 

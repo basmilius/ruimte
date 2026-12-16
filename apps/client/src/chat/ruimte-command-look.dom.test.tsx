@@ -121,6 +121,7 @@ describe('a ruimte-context call in a chat', () => {
     test('reads as the part of Ruimte it works on, without the program and the shell around it', () => {
         expect(lineOf('call-click')).toBe('Ruimte Computer Useclick "Ruimte Dev" --element 438 --state+ head');
         expect(page.host.querySelector('[data-find-item="call-click"] .font-semibold')?.textContent).toBe('Ruimte');
+        expect(lineOf('call-plain')).toBe('Bashls -la');
     });
 
     test('draws a node and a view of the project as the reference chips of a message, the ids still behind them', () => {
@@ -134,21 +135,15 @@ describe('a ruimte-context call in a chat', () => {
         expect(hidden).toEqual(['#', 'browser-3f2a9k1d', '#', 'main']);
     });
 
-    test('a notify reads as the message it sent, to whom and how it went', () => {
+    test('a notify reads as the message it sent, to whom and how it went, and says so of a node that went', () => {
         const row = page.host.querySelector('[data-find-item="call-note"]')!;
         expect(row.textContent).toContain('Pick it up');
         expect(row.textContent).toContain('To');
         expect(row.parentElement?.textContent).toContain('Delivered');
         expect(row.textContent).not.toContain('Ruimte Message');
-    });
 
-    test('a notify to a node that went says so, and that it waits', () => {
-        const row = page.host.querySelector('[data-find-item="call-gone"]')!;
-        expect(row.textContent).toContain('Not in this project');
-        expect(row.parentElement?.textContent).toContain('Waiting for its next turn');
-    });
-
-    test('any other shell call still reads as Bash', () => {
-        expect(lineOf('call-plain')).toBe('Bashls -la');
+        const gone = page.host.querySelector('[data-find-item="call-gone"]')!;
+        expect(gone.textContent).toContain('Not in this project');
+        expect(gone.parentElement?.textContent).toContain('Waiting for its next turn');
     });
 });

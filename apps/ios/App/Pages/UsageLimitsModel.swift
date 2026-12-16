@@ -6,9 +6,6 @@ import RuimteTransport
     private(set) var client: any MachineRequesting
     private(set) var limits: UsageLimits?
     private(set) var accounts: ProviderAccountList?
-    private(set) var loginCommands: [String: String] = [:]
-    /// The CLIs whose login the machine runs without a terminal.
-    private(set) var silentLogins: Set<String> = []
     private(set) var reading = false
     private(set) var connected = false
     private(set) var problem: String?
@@ -31,8 +28,6 @@ import RuimteTransport
         self.client = client
         limits = nil
         accounts = nil
-        loginCommands = [:]
-        silentLogins = []
         problem = nil
         reading = false
         observe()
@@ -63,8 +58,6 @@ import RuimteTransport
         else { return }
         if let accounts {
             self.accounts = ProviderAccountList(accounts)
-            loginCommands = accounts.loginCommands ?? [:]
-            silentLogins = Set(accounts.silentLogins ?? [])
         }
     }
 

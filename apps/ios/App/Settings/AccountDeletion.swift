@@ -128,7 +128,7 @@ struct DeleteAccountPage: View {
                     .disabled(model.busy)
                     .accessibilityIdentifier("settings.deleteAccount.name")
             } header: {
-                Text(
+                MobileSectionTitle(
                     model.asksForWord
                         ? "This account has no name. Type \(model.confirmationName) to confirm"
                         : "Type \(model.confirmationName) to confirm")

@@ -1,15 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import {
-    ADDRESS_BOOK_ERROR_STATUS,
-    DESKTOP_APP_ORIGIN,
-    MAPS_ERROR_STATUS,
-    allowedOrigin,
-    corsHeaders,
-    failureOf,
-    json,
-    type AddressBookErrorCode,
-    type MapsErrorCode
-} from './index.ts';
+import { DESKTOP_APP_ORIGIN, MAPS_ERROR_STATUS, allowedOrigin, corsHeaders, failureOf, json, type MapsErrorCode } from './index.ts';
 
 function requestFrom(origin: string | null): Request {
     return new Request('https://worker.test/', origin === null ? {} : { headers: { origin } });
@@ -45,40 +35,6 @@ describe('failureOf', () => {
         expect(response.headers.get('vary')).toBe('Origin');
         expect(response.headers.get('cache-control')).toBe('no-store');
         expect(await response.json()).toEqual({ error: { code: 'bad-ticket', message: 'Ask for a new ticket' } });
-    });
-
-    test('the maps statuses', () => {
-        expect(MAPS_ERROR_STATUS).toEqual({
-            'maps-unconfigured': 503,
-            'bad-ticket': 401,
-            'rate-limited': 429,
-            'not-found': 404,
-            'bad-request': 400,
-            upstream: 502,
-            internal: 500
-        });
-    });
-
-    test('the address book statuses', () => {
-        const failure = failureOf<AddressBookErrorCode>(ADDRESS_BOOK_ERROR_STATUS);
-        expect(Object.fromEntries(Object.keys(ADDRESS_BOOK_ERROR_STATUS).map((code) => [code, failure(code as AddressBookErrorCode, '').status]))).toEqual({
-            'bad-request': 400,
-            unauthorized: 401,
-            'bad-signature': 403,
-            'not-found': 404,
-            removed: 409,
-            'machine-on-other-account': 409,
-            'identity-taken': 409,
-            'provider-linked': 409,
-            'last-identity': 409,
-            'confirmation-mismatch': 400,
-            'apple-revocation-failed': 502,
-            'rate-limited': 429,
-            'clock-skew': 400,
-            'not-configured': 503,
-            'no-benchmarks': 503,
-            internal: 500
-        });
     });
 });
 

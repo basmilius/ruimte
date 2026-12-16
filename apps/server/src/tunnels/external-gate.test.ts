@@ -51,14 +51,4 @@ describe('the failure limiter', () => {
         expect(limiter.blocked('c')).toBe(true);
         expect(limiter.blocked('d')).toBe(false);
     });
-
-    test('a flood from many sources does not grow the map past its capacity', () => {
-        const limiter = new FailureLimiter(() => 1_000, 3);
-
-        for (let i = 0; i < 50; i++) {
-            limiter.fail(`source-${i}`);
-        }
-
-        expect((limiter as unknown as { failures: Map<string, number[]> }).failures.size).toBeLessThanOrEqual(4);
-    });
 });

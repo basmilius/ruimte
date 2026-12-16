@@ -73,5 +73,12 @@ const BY_NAME: Record<string, string> = {
 export function languageOf(name: string): string | undefined {
     const lower = name.toLowerCase();
     const dot = lower.lastIndexOf('.');
-    return LANGUAGES[dot > 0 ? lower.slice(dot + 1) : ''] ?? BY_NAME[lower];
+    const known = LANGUAGES[dot > 0 ? lower.slice(dot + 1) : ''] ?? BY_NAME[lower];
+
+    // `.env.local` and `.env.example` end on a suffix that says which environment, not what the file holds.
+    if (known === undefined && lower.startsWith('.env.')) {
+        return 'dotenv';
+    }
+
+    return known;
 }

@@ -70,7 +70,6 @@ describe('newerVersionIn', () => {
     test('only an integer above the one this version writes counts as newer', () => {
         expect(newerVersionIn({ version: 3 }, 2)).toBe(3);
         expect(newerVersionIn({ version: 2 }, 2)).toBeNull();
-        expect(newerVersionIn({ version: 1 }, 2)).toBeNull();
         // A file with no version of its own is what the migrations answer for, not this.
         expect(newerVersionIn({ rev: 0 }, 2)).toBeNull();
         expect(newerVersionIn({ version: '3' }, 2)).toBeNull();

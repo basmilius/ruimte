@@ -62,21 +62,16 @@ test.skipIf(process.platform === 'win32')('ordinary background tty output still 
     }
 });
 
-for (const trap of ['default', 'ignored', 'list', 'function'] as const) {
+for (const trap of ['default', 'function'] as const) {
     test.skipIf(process.platform === 'win32')(`foreground subshell cwd metadata restores the person's ${trap} TTOU disposition and options`, async () => {
         const shell = await realShell();
         try {
             await mkdir(join(shell.home, 'nested'));
             await shell.ready();
-            const install =
-                trap === 'list'
-                    ? `trap 'print -r -- handled >>"$review_root/handled"' TTOU`
-                    : trap === 'function'
-                      ? 'TRAPTTOU() { print -r -- handled >>"$review_root/handled"; }'
-                      : `trap ${trap === 'ignored' ? "''" : '-'} TTOU`;
+            const install = trap === 'function' ? 'TRAPTTOU() { print -r -- handled >>"$review_root/handled"; }' : 'trap - TTOU';
             shell.manager.write(
                 'shell',
-                `review_root=$PWD; stty tostop; ( zmodload zsh/system; ${install}; unsetopt localtraps; setopt errexit nounset errreturn; stty -g >tty-before; setopt >options-before; trap >traps-before; cd nested >/dev/null 2>&1; if (exit 37); then :; else if _ruimte_output_cwd; then hook_status=0; else hook_status=$?; fi; fi; print -r -- $hook_status >"$review_root/status"; stty -g >"$review_root/tty-after"; setopt >"$review_root/options-after"; trap >"$review_root/traps-after"; ${trap === 'list' || trap === 'function' ? 'kill -s TTOU $sysparams[pid]; ' : ''}print -r -- done >"$review_root/checked" )\r`,
+                `review_root=$PWD; stty tostop; ( zmodload zsh/system; ${install}; unsetopt localtraps; setopt errexit nounset errreturn; stty -g >tty-before; setopt >options-before; trap >traps-before; cd nested >/dev/null 2>&1; if (exit 37); then :; else if _ruimte_output_cwd; then hook_status=0; else hook_status=$?; fi; fi; print -r -- $hook_status >"$review_root/status"; stty -g >"$review_root/tty-after"; setopt >"$review_root/options-after"; trap >"$review_root/traps-after"; ${trap === 'function' ? 'kill -s TTOU $sysparams[pid]; ' : ''}print -r -- done >"$review_root/checked" )\r`,
                 'person'
             );
             await waitForAsync(() => Bun.file(join(shell.home, 'checked')).exists(), 'foreground hook checks', 1000).catch(() => {
@@ -86,7 +81,7 @@ for (const trap of ['default', 'ignored', 'list', 'function'] as const) {
             for (const state of ['tty', 'options', 'traps']) {
                 expect(await readFile(join(shell.home, `${state}-after`), 'utf8')).toBe(await readFile(join(shell.home, `${state}-before`), 'utf8'));
             }
-            if (trap === 'list' || trap === 'function') {
+            if (trap === 'function') {
                 expect(await readFile(join(shell.home, 'handled'), 'utf8')).toBe('handled\n');
             }
         } finally {

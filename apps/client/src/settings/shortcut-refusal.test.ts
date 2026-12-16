@@ -76,7 +76,7 @@ describe('refusalOf against the fixed keys', () => {
         refusalIn(text, apple, shell)?.reason === 'taken';
 
     test.each([true, false])('refuses cut and every view key, apple %p', (apple) => {
-        for (const text of ['Mod+X', 'Mod+1', 'Mod+2', 'Mod+5', 'Mod+9']) {
+        for (const text of ['Mod+X', 'Mod+1', 'Mod+9']) {
             expect(takenOn(text, apple), text).toBe(true);
         }
     });

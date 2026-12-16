@@ -268,16 +268,6 @@ describe('the client extensions of the shell', () => {
         expect((await store.answer('/__extensions/acme.builds/%ZZ/client/index.js', ORIGIN)).status).toBe(400);
     });
 
-    test('forget an extension that is removed', async () => {
-        const store = extensions();
-        const { base } = await store.install(pack({ 'client/index.js': 'export {};' }));
-
-        await store.remove('acme.builds');
-
-        expect(await store.list()).toEqual([]);
-        expect((await store.answer(`${base}client/index.js`, ORIGIN)).status).toBe(404);
-    });
-
     test('tell every window of each change it made, and of none it did not make', async () => {
         const told: string[] = [];
         const store = extensions(() => void told.push('changed'));

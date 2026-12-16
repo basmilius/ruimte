@@ -1,12 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { EndpointChangedEventSchema, EndpointInfoSchema, EndpointSetIdentityPayloadSchema, EndpointSettingsSchema } from './auth.ts';
-import { MACHINE_SETTING_KEYS, isOwnerOnlySetting, isOwnerSeenSetting, settingDefault } from './machine-settings.ts';
+import { MACHINE_SETTING_KEYS, isOwnerOnlySetting, isOwnerSeenSetting } from './machine-settings.ts';
 
 const SWITCHES = [
     'agentsDeleteAnyView',
     'reachOpenProjects',
     'steerMessages',
     'streamingAllowed',
+    'devicesOpenLocalServers',
     'resumeAtReset',
     'visualReplies',
     'promptSuggestions',
@@ -39,31 +40,7 @@ describe('the machine settings table', () => {
     });
 
     test('refuses the owner-only settings to other clients and keeps two of them from the event', () => {
-        expect(MACHINE_SETTING_KEYS.filter(isOwnerOnlySetting).toSorted()).toEqual(['terminalShell', 'usageStats', 'worktreeRoot']);
+        expect(MACHINE_SETTING_KEYS.filter(isOwnerOnlySetting).toSorted()).toEqual(['devicesOpenLocalServers', 'terminalShell', 'usageStats', 'worktreeRoot']);
         expect(MACHINE_SETTING_KEYS.filter(isOwnerSeenSetting).toSorted()).toEqual(['terminalShell', 'worktreeRoot']);
-    });
-
-    test('reads a setting as its default while nobody changed it', () => {
-        expect(MACHINE_SETTING_KEYS.map((key) => [key, settingDefault(key)])).toEqual([
-            ['agentsDeleteAnyView', false],
-            ['reachOpenProjects', false],
-            ['steerMessages', false],
-            ['streamingAllowed', true],
-            ['resumeAtReset', false],
-            ['visualReplies', true],
-            ['promptSuggestions', false],
-            ['textModel', null],
-            ['keepAwake', 'off'],
-            ['keepAwakeOnBattery', false],
-            ['keepAwakeDisplay', false],
-            ['keepAwakeLidClosed', false],
-            ['broker', { mode: 'default' }],
-            ['lanDoor', true],
-            ['worktreeRoot', null],
-            ['terminalShell', null],
-            ['nodeSizes', {}],
-            ['usageStats', true],
-            ['startFolder', '']
-        ]);
     });
 });

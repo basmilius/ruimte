@@ -34,8 +34,15 @@ export interface CanvasPatch {
     removed: { nodes: string[]; texts: string[]; edges: string[]; lines?: string[] };
     /* The stacking order of the merged canvas, which is this client's unless only the other side moved it. */
     order: string[];
+    /* The order of the other kinds, from a writer that knows it: an undone move puts each back where it stood. */
+    orderOf?: { texts: string[]; lines: string[]; edges: string[] };
     /* The arrangements, when only the other side changed them; null keeps this client's. */
     layouts: ProjectLayout[] | null;
+    /*
+     * Where the other side put what this client holds under a gesture, by id. The canvas keeps its own place
+     * for those, so only a move that is taken back ends there.
+     */
+    placedThere?: Record<string, MoveOrigin>;
 }
 
 export type CanvasSet = StoreApi<CanvasState>['setState'];
@@ -122,6 +129,17 @@ export interface Snapshot {
     lines?: Record<string, ProjectCanvasLine>;
     edges: Edge[];
     layouts: ProjectLayout[];
+    /*
+     * Set on the step of a move between canvases, which both canvases hold under the same id. The step
+     * is the canvas as the move left it, so putting it back alone changes nothing: the undo and redo keys
+     * run the move's own way back or again on both canvases instead.
+     */
+    crossMove?: string;
+    /*
+     * Set on a redo step while a new move between canvases is on its way to the file: the move empties
+     * what it found to redo once it lands, and a move that does not land leaves it.
+     */
+    emptiedBy?: string;
 }
 
 export const HISTORY_LIMIT = 100;
@@ -132,6 +150,28 @@ export interface GapMove {
     carried: Record<string, string>;
     parents: { id: string; members: string[] }[];
     fixed: string[];
+}
+
+/* Where a node or a text stood, for a drawn line both of its ends, and for a node the other side placed its size too. */
+export type MoveOrigin = Point & { w?: number; h?: number; endX?: number; endY?: number };
+
+/*
+ * A move of the selection from its first step until it settles or is taken back, so that taking it
+ * back undoes that move alone. Held in the store: another writer's change goes into it as into the
+ * rest of the history (`applyExternal`).
+ */
+export interface MoveUnderWay {
+    /* The step the move put in `past`, the same object while that step is still its own. */
+    step: Snapshot;
+    /* The redo history the first step emptied. */
+    future: Snapshot[];
+    /*
+     * Where the move picked each thing up, by id: the selection and what its groups carried at the first step,
+     * and what a group took in since at the step that first carried it.
+     */
+    origins: Record<string, MoveOrigin>;
+    /* The member lists the first step wrote out, by group, for the groups that read theirs off their frame. */
+    wrote: Record<string, readonly string[]>;
 }
 
 export function center(rect: Rect): Point {
@@ -269,17 +309,42 @@ export function withMembersWritten(placement: Placement): Record<string, CanvasN
 }
 
 /*
- * The groups with `id` taken out of each one that holds it and written into `targetId`, if any. A group that held it by position writes its members out first.
- * What `id` carries leaves those groups with it: positions, and what 0.29 wrote on a fold, put a nested group's members in the group around it as well.
+ * The groups after a drop, either in the new frame made for the selection or in the smallest open group under each item.
+ * The frames stay put. Only the membership changes, so even a large selection needs just one copy of the node table.
  */
-export function movedToGroup(placement: Placement, id: string, targetId: string | null): Record<string, CanvasNode> {
+export function droppedIntoGroups(placement: Placement, ids: readonly string[], frameId?: string): Record<string, CanvasNode> {
+    const groups = Object.values(placement.nodes).filter((node) => node.kind === 'group');
+    if (groups.length === 0 || ids.length === 0) {
+        return placement.nodes;
+    }
+
     const nodes = { ...placement.nodes };
-    const carried = carriedByGroups(placement.nodes, placement.texts, [id], placement.lines);
-    for (const group of Object.values(placement.nodes)) {
-        if (group.kind !== 'group' || group.id === id) {
+    const next = { ...placement, nodes };
+    const hidden = hiddenIn(nodes, placement.texts, placement.lines);
+    for (const id of ids) {
+        const at = anchorOf(id, placement);
+        if (at === null) {
             continue;
         }
-        const members = membersOf(group, placement.nodes, placement.texts, placement.lines);
+        const carried = carriedByGroups(nodes, placement.texts, [id], placement.lines);
+        const excluded = nodes[id]?.kind === 'group' ? new Set([id, ...hidden, ...carried]) : hidden;
+        const targetId = frameId ?? groupUnder(groups, at, excluded)?.id;
+        moveMember(next, groups, id, carried, targetId);
+    }
+    return nodes;
+}
+
+/*
+ * A group that held the member by position writes its members out first.
+ * What `id` carries leaves those groups with it: positions, and what 0.29 wrote on a fold, put a nested group's members in the group around it as well.
+ */
+function moveMember({ nodes, texts, lines }: Placement, groups: CanvasNode[], id: string, carried: Set<string>, targetId: string | undefined): void {
+    for (const { id: groupId } of groups) {
+        if (groupId === id) {
+            continue;
+        }
+        const group = nodes[groupId]!;
+        const members = membersOf(group, nodes, texts, lines);
         const holds = members.includes(id);
         if (group.id === targetId) {
             if (!holds || !spellsOutMembers(group)) {
@@ -292,7 +357,6 @@ export function movedToGroup(placement: Placement, id: string, targetId: string 
             );
         }
     }
-    return nodes;
 }
 
 /* The groups after `id` was resized: an open group lets go of what no longer stands in its frame, and takes in nothing. */
@@ -306,25 +370,6 @@ export function withoutMembersOutside(placement: Placement, id: string): Record<
         return at === null || contains(group, at);
     });
     return kept.length === group.memberIds.length ? placement.nodes : { ...placement.nodes, [id]: withMemberIds(group, kept) };
-}
-
-/*
- * The groups after these ids were dropped where they stand: each joins the smallest open group under it
- * and leaves the one it was in. A group never joins itself, a group it holds or one out of sight.
- */
-export function droppedIntoGroups(placement: Placement, ids: readonly string[]): Record<string, CanvasNode> {
-    const hidden = hiddenIn(placement.nodes, placement.texts, placement.lines);
-    let nodes = placement.nodes;
-    for (const id of ids) {
-        const at = anchorOf(id, placement);
-        if (at === null) {
-            continue;
-        }
-        const excluded = new Set([id, ...hidden, ...carriedByGroups(nodes, placement.texts, [id], placement.lines)]);
-        const target = groupUnder(Object.values(nodes), at, excluded);
-        nodes = movedToGroup({ ...placement, nodes }, id, target?.id ?? null);
-    }
-    return nodes;
 }
 
 // Ids double as daemon session ids and end up in a shared file, so they must not repeat across machines.
@@ -394,6 +439,54 @@ export function patchSnapshot(snapshot: Snapshot, patch: CanvasPatch, groups: re
 
 export function remember(s: CanvasState): Pick<CanvasState, 'past' | 'future'> {
     return { past: [...s.past.slice(-(HISTORY_LIMIT - 1)), snapshotOf(s)], future: [] };
+}
+
+/*
+ * The history of a canvas once a move between canvases was made, reached the file, was taken back, was
+ * made again or was let go of. A canvas holds the step of a move once: in `past` while the move stands,
+ * in `future` while it is taken back. A move is `made` right after the canvas took it in, so the step is
+ * the canvas as the move left it and an edit made while the move is on its way to the file stands above it.
+ */
+export function crossMoveHistory(
+    s: Pick<CanvasState, 'nodes' | 'order' | 'texts' | 'edges' | 'layouts' | 'lines' | 'past' | 'future' | 'moveUnderWay'>,
+    id: string,
+    step: 'made' | 'landed' | 'undone' | 'redone' | 'dropped'
+): Pick<CanvasState, 'past' | 'future' | 'moveUnderWay'> {
+    type Redo = (steps: Snapshot[]) => Snapshot[];
+    // A move of the selection under way set the redo history aside and brings it back when it is taken back, so that one is kept the same way.
+    const setAside = (redo: Redo): MoveUnderWay | null => (s.moveUnderWay === null ? null : { ...s.moveUnderWay, future: redo(s.moveUnderWay.future) });
+
+    if (step === 'landed') {
+        // A new change that is in the file: what it found to redo goes, and what was undone since stays.
+        const left: Redo = (steps) => steps.filter((snapshot) => snapshot.emptiedBy !== id);
+
+        return { past: s.past, future: left(s.future), moveUnderWay: setAside(left) };
+    }
+
+    const past = s.past.filter((snapshot) => snapshot.crossMove !== id);
+    const future = s.future.filter((snapshot) => snapshot.crossMove !== id);
+    const held: Snapshot = { ...snapshotOf(s), crossMove: id };
+    switch (step) {
+        case 'made': {
+            // The first move on its way keeps its mark: the file takes one save at a time, so a second one cannot land before it.
+            const marked: Redo = (steps) => steps.map((snapshot) => ({ ...snapshot, emptiedBy: snapshot.emptiedBy ?? id }));
+
+            return { past: [...past.slice(-(HISTORY_LIMIT - 1)), held], future: marked(future), moveUnderWay: setAside(marked) };
+        }
+        case 'redone':
+            return { past: [...past.slice(-(HISTORY_LIMIT - 1)), held], future, moveUnderWay: s.moveUnderWay };
+        case 'undone':
+            return { past, future: [held, ...future], moveUnderWay: s.moveUnderWay };
+        case 'dropped': {
+            const unmarked: Redo = (steps) => steps.map((snapshot) => (snapshot.emptiedBy === id ? withoutEmptiedBy(snapshot) : snapshot));
+
+            return { past, future: unmarked(future), moveUnderWay: setAside(unmarked) };
+        }
+    }
+}
+
+function withoutEmptiedBy({ emptiedBy: _emptiedBy, ...snapshot }: Snapshot): Snapshot {
+    return snapshot;
 }
 
 export function maximizedNodeOf(s: Pick<CanvasState, 'maximizedId' | 'nodes' | 'hidden'>): string | null {

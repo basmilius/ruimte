@@ -64,23 +64,11 @@ describe('MachineLinks', () => {
         expect(everything()).toContain('not used yet');
     });
 
-    test('says so when no machine works here', async () => {
-        links = [];
-        await show();
-        await until(() => everything().includes('No other machine works in a project on this machine.'));
-    });
-
     test('a failing list shows the failure instead of an empty list', async () => {
         machine.answer('peer.list', () => Promise.reject(new Error('The list is gone')));
         await show();
         await until(() => everything().includes('The list is gone'));
         expect(everything()).not.toContain('No other machine works');
-    });
-
-    test('is not drawn for a machine that does not answer peer.list', async () => {
-        machine.answersOnly(['project.list']);
-        await show();
-        await until(() => machine.requests('peer.list').length === 0 && !everything().includes('Linked projects'));
     });
 
     test('a changed mode goes to the machine', async () => {

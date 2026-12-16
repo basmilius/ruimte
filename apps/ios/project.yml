@@ -165,7 +165,11 @@ targets:
   RuimteTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [Tests]
+    sources:
+      - path: Tests
+      # The design harness draws the Live Activity and the widgets as views, which only the extension builds.
+      - path: Extensions/ActivityWidget/RuimteActivityWidget.swift
+      - path: Extensions/ActivityWidget/NeedsYouWidget.swift
     dependencies:
       - target: Ruimte
       - package: LucideSwift

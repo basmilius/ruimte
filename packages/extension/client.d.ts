@@ -81,12 +81,18 @@ export function defineNode<Data = Json>(
 /**
  * Over the whole canvas, under Ruimte's own controls such as the minimap in the bottom right. It lets clicks through; set
  * `pointer-events: auto` on what takes them. With `space: 'canvas'` it draws in the canvas's own coordinates instead, over
- * every node, panned and zoomed with them, so a node's `bounds` are where it stands. Neither draws while a node is maximized.
+ * every node, panned and zoomed with them, so a node's `bounds` are where it stands. None of them draws while a node is maximized.
  * On screen, Ruimte marks what stands at the bottom of the canvas with `data-canvas-floor`: `ledge` where something may stand
  * on top, such as the dock, and `wall` where it may only walk up to, such as the minimap and a prompt card. Find them from
  * your own element with `closest('[data-canvas-overlay]')`; one that fades away says so in its opacity.
+ *
+ * With `space: 'node'` it draws once for every node a collapsed group does not hide, in the canvas's own coordinates, at
+ * that node's height in the stack: over the node and under every node in front of it. `node` names the node it is drawn
+ * for, and it unmounts when that node goes or a group hides it.
  */
-export function defineCanvasOverlay(overlay: { id: string; component: LazyComponent; space?: 'screen' | 'canvas' }): void;
+export function defineCanvasOverlay(
+    overlay: { id: string; component: LazyComponent; space?: 'screen' | 'canvas' } | { id: string; component: LazyComponent<{ node: NodeRef }>; space: 'node' }
+): void;
 /** Opens every file with these extensions in your component, with Ruimte's own view one click away. */
 export function defineFileViewer(viewer: {
     id: string;
@@ -269,6 +275,9 @@ export function useChat(id: string): ChatSummary | null;
  * its thread and its composer, by the id `agents.start` answered without a `folder`.
  */
 export function Chat(props: { id: string }): ReactElement;
+
+/** What an agent may do without asking, from asking for everything to asking for nothing. */
+export type AgentMode = 'supervised' | 'auto-accept-edits' | 'auto' | 'full-access';
 
 /** Where an agent is, the same word everywhere it shows. */
 export type AgentStatus = 'idle' | 'running' | 'needsYou' | 'stopped';
@@ -924,10 +933,25 @@ export const agents: {
     /** Needs `agents.run`. The same, in pieces as the CLI writes them. A failure is the last piece. */
     stream(options: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }): AsyncIterable<Result<{ text: string }>>;
     /**
-     * Needs `agents.start`. A chat a person sees and can stop, supervised at most: on the canvas in front, or a view of its own in the sidebar with none there.
+     * Needs `agents.start`. A chat a person sees and can stop: on the canvas in front, or a view of its own in the sidebar with none there.
+     * It starts in `mode`, or without one in the mode the person picked for new chats, and the person changes it from there.
      * With `folder` it works in the project this machine knows in that folder, as a view of that project, or answers `not-found`. With `hidden` it stays out of the sidebar, a chat of the project in front you draw yourself with {@link Chat}.
+     * While such a chat waits on the person it does stand under "Needs you", and opening it there calls {@link agents.onShow}.
      */
-    start(options: { prompt?: string; provider?: string; title?: string; near?: NodeRef[]; folder?: string; hidden?: boolean }): Promise<Result<NodeRef>>;
+    start(options: {
+        prompt?: string;
+        provider?: string;
+        title?: string;
+        mode?: AgentMode;
+        near?: NodeRef[];
+        folder?: string;
+        hidden?: boolean;
+    }): Promise<Result<NodeRef>>;
+    /**
+     * A person asks to see a chat you started with `hidden`, such as from "Needs you": bring the view that draws it in front with
+     * {@link views.open} and show that chat. Without a listener, the chat opens as a view of its own. Answers how to stop.
+     */
+    onShow(listener: (chat: NodeRef) => void): () => void;
 };
 
 /** An accent of Ruimte, which follows the theme. */

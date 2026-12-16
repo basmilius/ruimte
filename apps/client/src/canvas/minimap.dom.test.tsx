@@ -1,13 +1,16 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import type { ProjectCanvasView, ProjectNode } from '@ruimte/contracts';
 import { act } from 'react';
 import { visibleRect } from '@/canvas-model/math';
+import { Minimap } from '@/canvas/Minimap';
 import { minimapScale, minimapWorld, rectOnMap } from '@/canvas/minimap-geometry';
-import { canvasOfNode } from '@/state/canvas';
+import * as groupWaits from '@/canvas/use-group-waits';
+import { canvasOfNode, defaultCanvases } from '@/state/canvas';
 import { useSettings } from '@/state/settings';
 import { useUi } from '@/state/ui';
+import { CellViewContext } from '@/state/workspace-stores';
 import { openCanvasPage, type CanvasPage } from '../../testing/canvas-page';
-import { clickOn, until } from '../../testing/dom';
+import { clickOn, mount, until } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
 
 const PLAN: ProjectNode = { id: 'plan', kind: 'note', title: 'Plan', body: 'Ship it', x: 0, y: 0, w: 400, h: 320 };
@@ -16,7 +19,7 @@ const MAIN: ProjectCanvasView = { kind: 'canvas', id: 'main', name: 'Main', node
 const VIEWPORT = { w: 1280, h: 800 };
 
 let machine: FakeMachine;
-let canvas: CanvasPage;
+let canvas: CanvasPage | null = null;
 
 function theMap(): SVGSVGElement | null {
     return document.querySelector('svg[role="img"][aria-label="Canvas map"]');
@@ -45,7 +48,8 @@ beforeEach(() => {
 
 afterEach(async () => {
     await act(async () => useUi.getState().setSettings({ open: false }));
-    await canvas.close();
+    await canvas?.close();
+    canvas = null;
     useSettings.getState().update({ canvasMinimap: false });
 });
 
@@ -104,5 +108,66 @@ describe('the map of a canvas', () => {
         await act(async () => useSettings.getState().update({ canvasMinimap: false }));
         await until(() => theMap() === null);
         expect(store().getState().panning).toBe(false);
+    });
+
+    test('keeps a single store subscription and skips attention grouping while dragging a node', async () => {
+        const viewId = 'minimap-drag-test';
+        const isolated = defaultCanvases.of(viewId);
+        isolated.setState({
+            viewId,
+            viewport: VIEWPORT,
+            camera: { x: 0, y: 0, zoom: 1 },
+            nodes: {
+                [PLAN.id]: { ...PLAN, status: 'needs-you' },
+                [FAR.id]: FAR
+            },
+            order: [PLAN.id, FAR.id],
+            selection: [PLAN.id]
+        });
+        useSettings.getState().update({ canvasMinimap: true });
+
+        const mounted = mount();
+
+        try {
+            await mounted.render(
+                <CellViewContext value={viewId}>
+                    <Minimap />
+                </CellViewContext>
+            );
+
+            const map = mounted.host.querySelector<SVGSVGElement>('svg[role="img"][aria-label="Canvas map"]');
+            expect(map).not.toBeNull();
+            expect(map!.querySelector<SVGPathElement>(`[data-minimap-waiting="${PLAN.id}"]`)?.getAttribute('d')).toBe('M200 160h0');
+
+            const subscribeSpy = spyOn(isolated, 'subscribe');
+            const waitingSpy = spyOn(groupWaits, 'waitingShown');
+
+            await act(async () => {
+                isolated.getState().moveSelected(48, 32, true);
+                isolated.getState().moveSelected(48, 32, false);
+                isolated.getState().settleMove();
+            });
+
+            expect(subscribeSpy).not.toHaveBeenCalled();
+            expect(waitingSpy).not.toHaveBeenCalled();
+            // The waiting dot still tracks the dragged node's new center.
+            const moved = isolated.getState().nodes[PLAN.id]!;
+            expect(map!.querySelector<SVGPathElement>(`[data-minimap-waiting="${PLAN.id}"]`)?.getAttribute('d')).toBe(
+                `M${moved.x + moved.w / 2} ${moved.y + moved.h / 2}h0`
+            );
+
+            // Camera updates still repaint the frame through the single existing subscription.
+            const frameBefore = map!.querySelector('[data-minimap-frame]')!.getAttribute('x');
+            await act(async () => {
+                isolated.getState().panBy(-400, 0);
+            });
+            expect(map!.querySelector('[data-minimap-frame]')!.getAttribute('x')).not.toBe(frameBefore);
+
+            subscribeSpy.mockRestore();
+            waitingSpy.mockRestore();
+        } finally {
+            await mounted.unmount();
+            defaultCanvases.release(viewId);
+        }
     });
 });

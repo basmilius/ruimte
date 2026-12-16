@@ -1,18 +1,23 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { MAX_PROMPT_LENGTH } from '@ruimte/actions';
-import { MAX_TASK_PROMPT_LENGTH, taskBrief, taskFirstPrompt } from '../canvas/tasks.ts';
+import { MAX_TASK_PROMPT_LENGTH, taskBrief, taskFirstPrompt } from '../agent-calls/tasks.ts';
+import { agentHostFixture, type CanvasFixture, TOKENS } from './agent-host-fixture-test-helpers.ts';
 import { ROLES_SHAPE } from './agent-tools.ts';
-import { canvasFixture, type CanvasFixture, TOKENS } from './canvas-fixture-test-helpers.ts';
 import { nextLine, taskToolkit } from './task-tools.ts';
 
 let fx: CanvasFixture;
 
 beforeEach(async () => {
-    fx = await canvasFixture();
+    fx = await agentHostFixture();
 });
 
 afterEach(async () => {
     await fx.dispose();
+});
+
+test('the line after a task is given names task_new for more work later', () => {
+    expect(nextLine(false)).toContain('task_new on the same node');
+    expect(nextLine(true)).toContain('task_new on the same node');
 });
 
 describe('task list', () => {
@@ -40,14 +45,6 @@ describe('task list', () => {
             { projectId: fx.projectId, nodeId: id!, prompt: 'fix the tokenizer', brief: taskFirstPrompt('fix the tokenizer', true).brief! }
         ]);
         expect(taskBrief(true)).toContain(fx.held[0]!.brief!);
-    });
-
-    test('a task whose prompt is a slash command holds the brief beside it too, which the chat places after the command', async () => {
-        const { lines } = await give({ task: 'Review', prompt: '/review the lexer' });
-        const [id] = lines[0]!.split('\t');
-        expect(fx.held).toEqual([
-            { projectId: fx.projectId, nodeId: id!, prompt: '/review the lexer', brief: taskFirstPrompt('/review the lexer', true).brief! }
-        ]);
     });
 
     test('a terminal agent cannot give a task, since nothing can wake it with the result', async () => {

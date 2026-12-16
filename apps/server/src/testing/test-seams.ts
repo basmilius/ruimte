@@ -1,15 +1,17 @@
 import { join } from 'node:path';
+import { SYSTEM_WATCH } from '@adecore/agents';
 import { nodeSessionFs } from '@adecore/agents/chat';
 import type { Clock } from '@adecore/agents/coordination';
 import { ProviderAccountsService } from '@adecore/agents/providers';
 import { fakeClaude, fakeCodex, inProcess, type FakeCli, type InProcessCli } from '@adecore/agents/testing';
-import type { AgentKind, Worktree } from '@ruimte/contracts';
+import type { AgentKind, GitRepo, Worktree } from '@ruimte/contracts';
 import { parseServerArgs, type ServerConfig } from '../config.ts';
 import type { MachineHome } from '../disk/machine-home.ts';
 import { Checkpoints } from '../git/checkpoints.ts';
 import { Worktrees } from '../git/worktrees.ts';
 import type { OutboxWork } from '../outbox/outbox.ts';
 import { ProjectStore } from '../projects/project-store.ts';
+import { PROJECT_WRITE_IO } from '../projects/project-write.ts';
 import { FakePtyAdapter } from '../pty/fake-pty.ts';
 import type { PtyAdapter } from '../pty/pty.ts';
 import { MemorySkillDisk } from '../skills/skill-disk-test-helpers.ts';
@@ -51,6 +53,14 @@ class NoWorktrees extends Worktrees {
     }
 
     override async listedAndMade(): Promise<never> {
+        throw new Error('not a git repository');
+    }
+
+    override async repos(): Promise<GitRepo[]> {
+        return [];
+    }
+
+    override async checkoutOf(): Promise<never> {
         throw new Error('not a git repository');
     }
 
@@ -201,9 +211,11 @@ export function testSeams(choices: TestSeamChoices, overrides: Partial<DaemonSea
         git: {
             worktrees: ({ home: gitHome, agents, now, checkoutRoot, foreign }) => new NoWorktrees(gitHome, agents, now, checkoutRoot, foreign),
             checkpoints: (gitHome: string, machineHome: MachineHome) => new NoCheckpoints(gitHome, machineHome),
-            repositoryOf: async () => null
+            repositoryOf: async () => null,
+            // Reads as a machine without gh, so no test reaches GitHub.
+            gh: async () => ({ code: 128, stdout: '', stderr: 'gh could not be started' })
         },
-        projectStore: ({ home: storeHome, links, overlays }) => new ProjectStore(storeHome, links, overlays),
+        projectStore: ({ home: storeHome, links, overlays, now }) => new ProjectStore(storeHome, links, overlays, SYSTEM_WATCH, PROJECT_WRITE_IO, now),
         nameChat: async () => null,
         usage: { probe: async () => ({ unavailable: { reason: 'not-installed', message: null } }) },
         language: { run: () => Promise.reject(new Error('no toolchain in this test')), findProgram: () => [] },

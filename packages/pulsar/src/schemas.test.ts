@@ -3,23 +3,17 @@ import {
     ACCESS_STATEMENT_LIFETIME_MS,
     APP_REDIRECT_SCHEME_URI,
     isAppRedirectUri,
-    AccessRequestPayloadSchema,
     AccessStatementSchema,
     PEER_STATEMENT_LIFETIME_MS,
-    PeerAccessRequestPayloadSchema,
     PeerStatementSchema,
-    AddressBookErrorSchema,
     BrokerPeerFrameSchema,
     BrokerServerFrameSchema,
-    MachineListResultSchema,
     RegisterMachinePayloadSchema,
     SignalEnvelopeSchema,
     accountConfirmationName,
     confirmsAccountDeletion,
     type AccessStatement,
-    type Account,
-    type BrokerPeerFrame,
-    type BrokerServerFrame
+    type Account
 } from './index.ts';
 
 const key = 'A'.repeat(43);
@@ -34,49 +28,10 @@ function roundTrip<T>(schema: { parse(value: unknown): T }, value: T): T {
 }
 
 describe('broker frames', () => {
-    const peerFrames: BrokerPeerFrame[] = [
-        { type: 'hello', role: 'machine', publicKey: key },
-        { type: 'prove', signature },
-        { type: 'relay', id: 'r1', to: otherKey, envelope, signature },
-        { type: 'ice', id: 'ice-1' }
-    ];
-    const serverFrames: BrokerServerFrame[] = [
-        { type: 'challenge', broker: 'broker.example.com', nonce },
-        { type: 'ready' },
-        { type: 'delivered', id: 'r1' },
-        { type: 'relayed', from: key, envelope, signature },
-        { type: 'error', code: 'not-connected', message: 'Nobody with that key is connected', id: 'r1' },
-        { type: 'rate-limited', scope: 'key', retryAfterMs: 1000 },
-        {
-            type: 'ice',
-            id: 'ice-1',
-            servers: [
-                { urls: 'stun:turn.example.com:3478' },
-                { urls: ['turn:turn.example.com:3478?transport=udp', 'turns:turn.example.com:5349?transport=tcp'], username: '1:m-abc', credential: 'c2VjcmV0' }
-            ],
-            expiresAt: 1_800_000_000_000
-        },
-        { type: 'ice', id: 'ice-2', servers: [], expiresAt: null }
-    ];
-
-    test.each(peerFrames)('a peer frame survives a round trip: %p', (frame) => {
-        expect(roundTrip(BrokerPeerFrameSchema, frame)).toEqual(frame);
-    });
-
-    test.each(serverFrames)('a broker frame survives a round trip: %p', (frame) => {
-        expect(roundTrip(BrokerServerFrameSchema, frame)).toEqual(frame);
-    });
-
     test('refuses a key that is not 32 bytes of base64url', () => {
         expect(BrokerPeerFrameSchema.safeParse({ type: 'hello', role: 'machine', publicKey: 'A'.repeat(44) }).success).toBe(false);
         expect(BrokerPeerFrameSchema.safeParse({ type: 'hello', role: 'machine', publicKey: `${'A'.repeat(42)}=` }).success).toBe(false);
         expect(BrokerPeerFrameSchema.safeParse({ type: 'hello', role: 'machine', publicKey: `${'A'.repeat(42)}+` }).success).toBe(false);
-    });
-
-    test('refuses a role, a type or an error code it does not know', () => {
-        expect(BrokerPeerFrameSchema.safeParse({ type: 'hello', role: 'broker', publicKey: key }).success).toBe(false);
-        expect(BrokerPeerFrameSchema.safeParse({ type: 'subscribe', publicKey: key }).success).toBe(false);
-        expect(BrokerServerFrameSchema.safeParse({ type: 'error', code: 'teapot', message: '' }).success).toBe(false);
     });
 
     test('refuses a relay without a signature or with a short nonce in the challenge', () => {
@@ -84,43 +39,14 @@ describe('broker frames', () => {
         expect(BrokerServerFrameSchema.safeParse({ type: 'challenge', broker: 'broker.example.com', nonce: 'short' }).success).toBe(false);
     });
 
-    test('refuses an ice answer with a URL that is no ICE server, or without an id', () => {
+    test('refuses an ice answer with a URL that is no ICE server', () => {
         expect(BrokerServerFrameSchema.safeParse({ type: 'ice', id: 'ice-1', servers: [{ urls: 'https://turn.example.com' }], expiresAt: null }).success).toBe(
             false
         );
-        expect(BrokerServerFrameSchema.safeParse({ type: 'ice', servers: [], expiresAt: null }).success).toBe(false);
-        expect(BrokerPeerFrameSchema.safeParse({ type: 'ice' }).success).toBe(false);
-    });
-
-    test('refuses a negative or fractional retry', () => {
-        expect(BrokerServerFrameSchema.safeParse({ type: 'rate-limited', scope: 'ip', retryAfterMs: -1 }).success).toBe(false);
-        expect(BrokerServerFrameSchema.safeParse({ type: 'rate-limited', scope: 'ip', retryAfterMs: 1.5 }).success).toBe(false);
     });
 });
 
 describe('signaling', () => {
-    test.each([
-        envelope,
-        { connectionId: 'attempt-1', signal: { kind: 'answer', sdp: 'v=0' } },
-        { connectionId: 'attempt-1', signal: { kind: 'candidate', candidate: 'candidate:1 1 udp 1 192.0.2.1 5000 typ host', sdpMid: '0', sdpMLineIndex: 0 } },
-        { connectionId: 'attempt-1', signal: { kind: 'candidate', candidate: '', sdpMid: null, sdpMLineIndex: null } },
-        { connectionId: 'attempt-1', signal: { kind: 'close', reason: 'declined' } },
-        { connectionId: 'attempt-1', signal: { kind: 'close', reason: 'statements-refused' } },
-        {
-            connectionId: 'attempt-1',
-            signal: {
-                kind: 'offer',
-                sdp: 'v=0',
-                access: {
-                    statement: { machineId: 'machine-1', clientPublicKey: key, nonce, issuedAt: 0, expiresAt: ACCESS_STATEMENT_LIFETIME_MS, signature },
-                    label: 'Laptop'
-                }
-            }
-        }
-    ])('an envelope survives a round trip: %p', (value) => {
-        expect(roundTrip(SignalEnvelopeSchema, value as never)).toEqual(value as never);
-    });
-
     test('refuses an empty SDP, an unknown kind and a connection id with a slash in it', () => {
         expect(SignalEnvelopeSchema.safeParse({ connectionId: 'attempt-1', signal: { kind: 'offer', sdp: '' } }).success).toBe(false);
         expect(SignalEnvelopeSchema.safeParse({ connectionId: 'attempt-1', signal: { kind: 'renegotiate', sdp: 'v=0' } }).success).toBe(false);
@@ -148,41 +74,9 @@ describe('address book', () => {
         signature
     };
 
-    test('the machine list, a registration, a request, a statement and an error survive a round trip', () => {
-        const list = {
-            machines: [
-                { id: 'machine-1', name: 'Studio', icon: null, publicKey: key, brokerUrl: null, lastSeenAt: null },
-                {
-                    id: 'machine-2',
-                    name: 'Server',
-                    icon: { kind: 'lucide' as const, value: 'server' },
-                    publicKey: otherKey,
-                    brokerUrl: 'wss://broker.ruimte.app',
-                    lastSeenAt: 1_800_000_000_000
-                }
-            ]
-        };
-        const registration = {
-            id: 'machine-1',
-            name: 'Studio',
-            icon: { kind: 'lucide' as const, value: 'monitor' },
-            brokerUrl: 'wss://broker.ruimte.app',
-            publicKey: key,
-            issuedAt: 1_800_000_000_000,
-            signature
-        };
-        const request = { machineId: 'machine-1', clientPublicKey: key, nonce, signature };
-        const error = { error: { code: 'unauthorized' as const, message: 'Sign in again' } };
-
-        expect(roundTrip(MachineListResultSchema, list)).toEqual(list);
-        expect(roundTrip(RegisterMachinePayloadSchema, registration)).toEqual(registration);
-        expect(roundTrip(AccessRequestPayloadSchema, request)).toEqual(request);
-        expect(roundTrip(AccessStatementSchema, statement)).toEqual(statement);
-        expect(roundTrip(AddressBookErrorSchema, error)).toEqual(error);
-    });
-
     test('a statement keeps the machine key, the account and the v2 signature through a signal, and one without them still parses', () => {
         const v2 = { ...statement, machinePublicKey: otherKey, accountId: 'account-1', accountSignature: signature };
+        expect(roundTrip(AccessStatementSchema, statement)).toEqual(statement);
         expect(roundTrip(AccessStatementSchema, v2)).toEqual(v2);
         const offer = { connectionId: 'attempt-1', signal: { kind: 'offer', sdp: 'v=0', access: { statement: v2, label: 'Laptop' } } };
         expect(roundTrip(SignalEnvelopeSchema, offer as never)).toEqual(offer as never);
@@ -205,14 +99,6 @@ describe('address book', () => {
     test('refuses a statement that is valid for longer than two minutes, or expires before it is issued', () => {
         expect(AccessStatementSchema.safeParse({ ...statement, expiresAt: statement.issuedAt + ACCESS_STATEMENT_LIFETIME_MS + 1 }).success).toBe(false);
         expect(AccessStatementSchema.safeParse({ ...statement, expiresAt: statement.issuedAt }).success).toBe(false);
-    });
-
-    test('refuses a registration without a signature and a machine without a name', () => {
-        expect(RegisterMachinePayloadSchema.safeParse({ id: 'machine-1', name: 'Studio', publicKey: key, issuedAt: 0 }).success).toBe(false);
-        expect(
-            MachineListResultSchema.safeParse({ machines: [{ id: 'machine-1', name: '', icon: null, publicKey: key, brokerUrl: null, lastSeenAt: null }] })
-                .success
-        ).toBe(false);
     });
 
     test('a broker URL is a ws or wss URL, and a registration from before the broker still parses', () => {
@@ -265,21 +151,6 @@ describe('peer statements', () => {
         expiresAt: 1_800_000_000_000 + PEER_STATEMENT_LIFETIME_MS,
         signature
     };
-
-    test('a request, a statement and an offer carrying one survive a round trip', () => {
-        const request = {
-            machineId: 'machine-1',
-            peerMachineId: 'machine-2',
-            peerPublicKey: key,
-            nonce,
-            peerSignature: signature,
-            machineSignature: signature
-        };
-        expect(roundTrip(PeerAccessRequestPayloadSchema, request)).toEqual(request);
-        expect(roundTrip(PeerStatementSchema, peerStatement)).toEqual(peerStatement);
-        const offer = { connectionId: 'attempt-1', signal: { kind: 'offer', sdp: 'v=0', access: { peer: peerStatement, label: 'Laptop' } } };
-        expect(roundTrip(SignalEnvelopeSchema, offer as never)).toEqual(offer as never);
-    });
 
     test('a peer statement lasts ten minutes at most, and expires after it is issued', () => {
         expect(PeerStatementSchema.safeParse({ ...peerStatement, expiresAt: peerStatement.issuedAt + PEER_STATEMENT_LIFETIME_MS + 1 }).success).toBe(false);

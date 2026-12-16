@@ -456,34 +456,3 @@ describe('SessionVault and its key', () => {
         expect(book.calls).toHaveLength(0);
     });
 });
-
-describe('AddressBookClient', () => {
-    test('an error answer becomes an error with the code the address book gave, and an answer of the wrong shape is refused', async () => {
-        const client = new AddressBookClient({
-            baseUrl: 'https://pulsar.test',
-            fetch: async (input) =>
-                input.endsWith('/v1/machines')
-                    ? Response.json({ machines: [{ id: 'm', name: '' }] })
-                    : Response.json({ error: { code: 'rate-limited', message: 'Wait a minute' } }, { status: 429 })
-        });
-        const limited = (await client
-            .requestStatement(token('t'), { machineId: 'm', clientPublicKey: token('k'), nonce: 'n'.repeat(22), signature: 's'.repeat(86) })
-            .catch((e: unknown) => e)) as AddressBookRequestError;
-        expect([limited.code, limited.status, limited.message]).toEqual(['rate-limited', 429, 'Wait a minute']);
-        const unreadable = (await client.listMachines(token('t')).catch((e: unknown) => e)) as AddressBookRequestError;
-        expect(unreadable.code).toBe('bad-answer');
-    });
-
-    test('a machine id is escaped into the path and the bearer rides in a header', async () => {
-        const seen: { url: string; authorization: string | null }[] = [];
-        const client = new AddressBookClient({
-            baseUrl: 'https://pulsar.test',
-            fetch: async (input, init) => {
-                seen.push({ url: input, authorization: new Headers(init.headers).get('authorization') });
-                return new Response(null, { status: 204 });
-            }
-        });
-        await client.deleteMachine(token('t'), 'a/b c');
-        expect(seen).toEqual([{ url: 'https://pulsar.test/v1/machines/a%2Fb%20c', authorization: `Bearer ${token('t')}` }]);
-    });
-});

@@ -67,14 +67,10 @@ struct CanvasDock: View {
         .glassEffect(.regular.interactive(), in: .capsule)
     }
 
+    /// Opens the sheet that picks what to add, starting on a chat.
     private var addMenu: some View {
-        Menu {
-            Button(String(localized: "Chat"), lucideIcon: "message-square") { add("chat") }
-            Button(String(localized: "Terminal"), lucideIcon: "terminal") { add("terminal") }
-            Button(String(localized: "Browser"), lucideIcon: "globe") { add("browser") }
-            Button(String(localized: "File"), lucideIcon: "file-text") { add("file") }
-            Button(String(localized: "Note"), lucideIcon: "sticky-note") { add("note") }
-            Button(String(localized: "Group"), lucideIcon: "layout-grid") { add("group") }
+        Button {
+            add("chat")
         } label: {
             icon("plus")
         }

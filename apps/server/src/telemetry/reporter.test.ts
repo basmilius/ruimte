@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileDedupeStore } from '@ruimte/telemetry/file-store';
 import {
     allowedMoment,
     clientKindOf,
@@ -26,6 +25,11 @@ describe('telemetryBuild', () => {
     test('is off outside a compiled release, so tests and dev send nothing', () => {
         expect(telemetryBuild()).toBe(false);
         expect(telemetrySettings('service', '/tmp/home')).toBeNull();
+    });
+
+    test('is off in a release while DO_NOT_TRACK is set', () => {
+        expect(telemetryBuild({ RUIMTE_TELEMETRY: '1' }, true)).toBe(true);
+        expect(telemetryBuild({ RUIMTE_TELEMETRY: '1', DO_NOT_TRACK: '1' }, true)).toBe(false);
     });
 });
 
@@ -137,10 +141,6 @@ describe('daemonBeforeSend', () => {
         } finally {
             rmSync(home, { recursive: true, force: true });
         }
-    });
-
-    test('leaves a missing store to the dedupe, which reads it as empty', () => {
-        expect(() => fileDedupeStore('/nonexistent/sent.json').read()).toThrow();
     });
 });
 

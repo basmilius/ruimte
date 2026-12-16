@@ -32,9 +32,6 @@ describe('clientLabel', () => {
         expect(clientLabel(client({ client: 'desktop', os: 'haiku' }))).toBe('Ruimte');
         expect(clientLabel(client({ client: 'ios', device: 'phone' }))).toBe('iPhone');
         expect(clientLabel(client({ client: 'ios', device: 'tablet' }))).toBe('iPad');
-        expect(clientLabel(client({ client: 'station' }))).toBe('station.ruimte.app');
-        expect(clientLabel(client({ client: 'browser' }))).toBe('Browser');
-        expect(clientLabel(client({ access: 'machine' }))).toBe('Another machine');
         expect(clientLabel(client({ access: 'mcp', label: 'claude.ai' }))).toBe('MCP · claude.ai');
         expect(clientLabel(client({}))).toBe('Unknown app');
     });

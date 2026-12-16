@@ -1,5 +1,5 @@
 import { EmptySchema } from '@adecore/agent-contracts/protocol';
-import { WorktreeSchema } from '@adecore/agent-contracts/worktree';
+import { WorktreeSchema, WorktreeWorkSchema } from '@adecore/agent-contracts/worktree';
 import { z } from 'zod';
 import { AgentKindSchema } from './agent.ts';
 import { BYTES_CHUNK_MAX } from './bytes.ts';
@@ -16,7 +16,9 @@ export const WorktreeAddPayloadSchema = z.object({
 export const WorktreeAddResultSchema = z.object({
     worktree: WorktreeSchema,
     // False when the branch already had a worktree and that one was answered.
-    created: z.boolean()
+    created: z.boolean(),
+    // The submodules left empty, relative to the worktree: ones the checkout it came from never initialized or could not hand over.
+    skipped: z.array(z.string()).optional()
 });
 
 export const WorktreeListPayloadSchema = z.object({
@@ -51,6 +53,49 @@ export const GitWorktreesEventSchema = z.object({
     repo: z.string()
 });
 
+export const WorktreeSetsPayloadSchema = z.object({
+    // The project folder whose sets are asked for.
+    folder: z.string().min(1)
+});
+
+export const WorktreeSetMemberSchema = z.object({
+    // The repository as the git panel labels it, and its main checkout.
+    label: z.string(),
+    main: z.string(),
+    // The worktree of the repository inside the set.
+    path: z.string(),
+    missing: z.boolean().optional(),
+    work: WorktreeWorkSchema.optional()
+});
+export type WorktreeSetMember = z.infer<typeof WorktreeSetMemberSchema>;
+
+// One worktree folder that branches every repository of a project folder on one branch; an agent of it starts in `path`.
+export const WorktreeSetSchema = z.object({
+    path: z.string(),
+    branch: z.string(),
+    nodeId: z.string().optional(),
+    projectId: z.string().optional(),
+    members: z.array(WorktreeSetMemberSchema),
+    // The repositories left out, by label, such as one without a commit.
+    skipped: z.array(z.string())
+});
+export type WorktreeSet = z.infer<typeof WorktreeSetSchema>;
+
+export const WorktreeSetsResultSchema = z.object({
+    sets: z.array(WorktreeSetSchema)
+});
+export type WorktreeSetsResult = z.infer<typeof WorktreeSetsResultSchema>;
+
+export const WorktreeSetRemovePayloadSchema = z.object({
+    folder: z.string().min(1),
+    // The folder of the set, as `git.worktreeSets` answers it.
+    path: z.string().min(1),
+    // Removes a set whose members hold work, and the branches the daemon made with them.
+    force: z.boolean().optional(),
+    // Stops the agents working in the set first instead of refusing with `agent-working`.
+    stopAgent: z.boolean().optional()
+});
+
 // A file that is both staged and changed since is in two groups.
 export const GitFileStateSchema = z.enum(['staged', 'unstaged', 'untracked', 'conflicted']);
 export type GitFileState = z.infer<typeof GitFileStateSchema>;
@@ -75,7 +120,7 @@ export const GitOperationSchema = z.enum(['merge', 'rebase', 'cherry-pick', 'rev
 export type GitOperation = z.infer<typeof GitOperationSchema>;
 
 // A list past this is one nobody reads, and a status that carries it is one nobody wants on the wire.
-export const GIT_STATUS_MAX_FILES = 1000;
+export const GIT_STATUS_MAX_FILES = 5000;
 
 export const GitStatusSchema = z.object({
     // False when the folder is not inside a repository; everything below is then empty.
@@ -133,7 +178,9 @@ export const GitRepoSchema = z.object({
     // What the checkout calls itself (`.idea/.name`, or the name of a Ruimte project in it), for a
     // heading that reads better than its folder. Absent when it declares none; never an identity.
     name: z.string().optional(),
-    kind: GitRepoKindSchema
+    kind: GitRepoKindSchema,
+    // A repository outside the project folder a person added for its agents; its label is its folder's name.
+    outside: z.boolean().optional()
 });
 export type GitRepo = z.infer<typeof GitRepoSchema>;
 
@@ -183,7 +230,10 @@ export const GitDiffPayloadSchema = z.object({
     // Leaves changes that are whitespace alone out of the diff, counts included.
     ignoreWhitespace: z.boolean().optional(),
     // Base scope starts at this ref's merge base with HEAD; omitting a path includes every file.
-    base: z.string().min(1).optional()
+    base: z.string().min(1).optional(),
+    // `newText` repeats `oldText` but for what `diff` already says, so a client that can rebuild it asks the
+    // daemon to leave it out, and a large file's reply is about half the size.
+    omitNewText: z.boolean().optional()
 });
 
 export const GitDiffFileSchema = z.object({
@@ -230,7 +280,12 @@ export const GitDiffResultSchema = GitDiffFileSchema.extend({
     // can unfold the lines between hunks. Empty for a side the file does not exist on; both are left
     // out when a side is not text, is too large or no longer matches the patch.
     oldText: z.string().optional(),
-    newText: z.string().optional()
+    newText: z.string().optional(),
+    // Tells a `newText` the daemon left out for `omitNewText` from one it could not hand over.
+    newTextOmitted: z.boolean().optional(),
+    // The client may run another release's patch reader than the daemon that checked the patch, so it
+    // holds what it rebuilt against this (`textCheck`) and asks again for the whole reply when they differ.
+    newTextCheck: z.string().optional()
 });
 export type GitDiffResult = z.infer<typeof GitDiffResultSchema>;
 
@@ -664,6 +719,54 @@ export type WorktreeMergeResult = z.infer<typeof WorktreeMergeResultSchema>;
 
 export { WorktreeSchema, WorktreeWorkSchema, type Worktree, type WorktreeWork } from '@adecore/agent-contracts/worktree';
 
+// Its own list, apart from the payload's: a newer machine may name a strategy an older client then leaves the card out for.
+export const MERGE_PROPOSAL_STRATEGIES = ['merge', 'squash', 'rebase'] as const;
+export const MergeProposalStrategySchema = z.enum(MERGE_PROPOSAL_STRATEGIES);
+export type MergeProposalStrategy = z.infer<typeof MergeProposalStrategySchema>;
+
+/* A hook of the repository that a merge would run: a file in its hooks folder, or one git's configuration names. */
+export const MergeHookSchema = z.object({
+    // The file name, or the name of a configured hook (`hook.<name>.command`).
+    name: z.string().min(1).max(256),
+    // The events of the merge it runs on, such as `post-merge`.
+    events: z.array(z.string().min(1).max(64)).min(1).max(32),
+    // Absolute; only for a file.
+    path: z.string().max(4096).optional(),
+    // Only for a configured hook, as git's configuration gives it.
+    command: z.string().max(4096).optional()
+});
+export type MergeHook = z.infer<typeof MergeHookSchema>;
+
+/*
+ * A merge an agent asked for that would run hooks of the repository, held until a person answers the card in its chat.
+ * Below Full access an agent starts no code of the repository's on its own, and a merge runs its hooks.
+ */
+export const MergeProposalSchema = z.object({
+    proposalId: z.string().min(1).max(64),
+    // The chat that asked, by the id of its node or view.
+    chatId: z.string().min(1),
+    branch: z.string().min(1),
+    into: z.string().min(1),
+    // The checkout that has `into` out, where the merge runs.
+    target: z.string().min(1),
+    strategy: MergeProposalStrategySchema,
+    hooks: z.array(MergeHookSchema).max(64),
+    // A hook changed since the agent asked, so a confirm would run something the person never read; the card can only be declined.
+    stale: z.boolean(),
+    createdAt: z.number(),
+    // When the card goes if nobody answers.
+    expiresAt: z.number()
+});
+export type MergeProposal = z.infer<typeof MergeProposalSchema>;
+
+// Every card of the machine at once, so a client that arrives late and one that missed a settle agree.
+export const MergeProposalsSchema = z.object({ proposals: z.array(MergeProposalSchema).max(100) });
+
+export const MergeProposalAnswerPayloadSchema = z.object({ proposalId: MergeProposalSchema.shape.proposalId });
+
+// False when the card was gone already: another client was first, the chat stopped or it expired.
+export const MergeProposalAnswerResultSchema = z.object({ accepted: z.boolean() });
+
 /*
  * A checkout's state as a git bundle in this machine's bundle folder, for another machine to read with
  * `bytes.read`. `files` is the working tree as it is, uncommitted and untracked files included, as a
@@ -813,6 +916,8 @@ export const GIT_REQUEST_SCHEMAS = {
     'git.worktree-remove': { payload: WorktreeRemovePayloadSchema, result: WorktreeRemoveResultSchema },
     'git.worktree-merge': { payload: WorktreeMergePayloadSchema, result: WorktreeMergeResultSchema },
     'git.worktree-abort': { payload: GitCwdPayloadSchema, result: EmptySchema },
+    'git.worktreeSets': { payload: WorktreeSetsPayloadSchema, result: WorktreeSetsResultSchema },
+    'git.worktreeSetRemove': { payload: WorktreeSetRemovePayloadSchema, result: EmptySchema },
     'git.status': { payload: GitCwdPayloadSchema, result: GitStatusSchema },
     'git.watch': { payload: GitWatchPayloadSchema, result: GitWatchResultSchema },
     'git.unwatch': { payload: GitCwdPayloadSchema, result: EmptySchema },
@@ -842,12 +947,19 @@ export const GIT_REQUEST_SCHEMAS = {
     'git.suggestMessage': { payload: GitSuggestMessagePayloadSchema, result: GitSuggestMessageResultSchema },
     'git.bundle': { payload: GitBundlePayloadSchema, result: GitBundleResultSchema },
     'git.bundlePut': { payload: GitBundlePutPayloadSchema, result: GitBundlePutResultSchema },
-    'git.fetchBundle': { payload: GitFetchBundlePayloadSchema, result: GitFetchBundleResultSchema }
+    'git.fetchBundle': { payload: GitFetchBundlePayloadSchema, result: GitFetchBundleResultSchema },
+    // The cards of merges that wait on a person. Any client the machine let in reads, confirms and declines one, as a chat's approval.
+    'git.mergeProposals': { payload: EmptySchema, result: MergeProposalsSchema },
+    // Resolves once the hooks were read again and the merge started; the chat hears how it ended.
+    'git.mergeProposalConfirm': { payload: MergeProposalAnswerPayloadSchema, result: MergeProposalAnswerResultSchema },
+    'git.mergeProposalDecline': { payload: MergeProposalAnswerPayloadSchema, result: MergeProposalAnswerResultSchema }
 } as const;
 
 export const GIT_EVENT_SCHEMAS = {
     'git.status': GitStatusEventSchema,
     'git.changed': GitChangedEventSchema,
     'git.progress': GitProgressEventSchema,
-    'git.worktrees': GitWorktreesEventSchema
+    'git.worktrees': GitWorktreesEventSchema,
+    // Every card of a merge that waits on a person, to every client, whenever the list or a card's staleness changes.
+    'git.mergeProposals': MergeProposalsSchema
 } as const;

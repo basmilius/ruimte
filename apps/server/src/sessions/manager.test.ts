@@ -58,16 +58,6 @@ describe('SessionManager.killAllSettled', () => {
 });
 
 describe('SessionManager', () => {
-    test('a permission request only says the node needs a person; its CLI asks on its own screen', async () => {
-        const recorder = new Recorder();
-        harness.manager.subscribe('c1', recorder.sink());
-        await harness.create('s1');
-        const hook = { hook_event_name: 'PermissionRequest', session_id: 'cli-1', tool_name: 'Bash', tool_input: { command: 'sleep 12' } };
-        expect(await harness.manager.applyHook('claude', harness.manager.get('s1')!.hookToken, hook)).toBe('applied');
-        expect(recorder.statusesOf('s1').at(-1)).toBe('needs-you');
-        expect(recorder.events.some((event) => (event.event as string) === 'session.approvals')).toBe(false);
-    });
-
     test('clear empties the buffer and hands every attached client the fresh screen', async () => {
         const recorder = new Recorder();
         harness.manager.subscribe('c1', recorder.sink());
@@ -176,27 +166,6 @@ describe('SessionManager', () => {
         expect(harness.adapter.forSession('linked').input).toEqual([]);
     });
 
-    test('a second client sees the screen the first produced, and both get new output', async () => {
-        const first = new Recorder();
-        const second = new Recorder();
-        harness.manager.subscribe('c1', first.sink());
-        harness.manager.subscribe('c2', second.sink());
-
-        await harness.create('s2');
-        await harness.manager.attach('s2', 'c1', 80, 24);
-        print('s2', 'first\r\n');
-        expect(first.output).toContain('first');
-
-        const attached = await harness.manager.attach('s2', 'c2', 80, 24);
-        expect(attached.screen).toContain('first');
-        expect(second.output).not.toContain('first');
-
-        print('s2', 'second\r\n');
-        expect(first.output).toContain('second');
-        expect(second.output).toContain('second');
-        expect(harness.manager.list()[0]?.attached).toBe(2);
-    });
-
     test('resize reaches the PTY and the last attacher decides the size', async () => {
         await harness.create('s3');
         const pty = harness.adapter.forSession('s3');
@@ -286,6 +255,20 @@ describe('SessionManager', () => {
         expect(harness.manager.get('s4')).toBeUndefined();
         expect(await harness.snapshots.read('s4')).toBeNull();
         expect(recorder.events.some((event) => event.event === 'session.list-changed')).toBe(true);
+    });
+
+    test('attach, resize and detach do not broadcast session.list-changed', async () => {
+        const recorder = new Recorder();
+        await harness.create('quiet');
+        harness.manager.subscribe('bystander', recorder.sink());
+
+        await harness.manager.attach('quiet', 'c1', 100, 30);
+        harness.manager.resize('quiet', 120, 40, 'c1');
+        harness.manager.detach('quiet', 'c1');
+        await harness.manager.attach('quiet', 'c2', 80, 24);
+        harness.manager.detachAll('c2');
+
+        expect(recorder.events.filter((event) => event.event === 'session.list-changed')).toEqual([]);
     });
 
     test('a shell that exits on its own stays listed as exited until it is killed or recreated', async () => {

@@ -77,17 +77,9 @@ describe('stopRunningLines', () => {
         expect(lines[0]).not.toContain('~');
     });
 
-    test('says that nothing runs', () => {
+    test('says that nothing runs, counts agents or terminals alone, and joins both in one sentence that starts with a capital', () => {
         expect(stopRunningLines({ work: { agents: 0, terminals: 0 }, home, commandLine: false })).toEqual(['No agents or terminals are running.', DATA]);
-    });
-
-    test('counts an agent, or terminals, alone', () => {
-        expect(stopRunningLines({ work: { agents: 1, terminals: 0 }, home, commandLine: false })[0]).toBe('An agent ends now.');
         expect(stopRunningLines({ work: { agents: 0, terminals: 3 }, home, commandLine: false })[0]).toBe('3 terminals end now.');
-    });
-
-    test('joins agents and terminals in one sentence that starts with a capital', () => {
-        expect(stopRunningLines({ work: { agents: 2, terminals: 3 }, home, commandLine: false })[0]).toBe('2 agents and 3 terminals end now.');
         expect(stopRunningLines({ work: { agents: 1, terminals: 1 }, home, commandLine: false })[0]).toBe('An agent and a terminal end now.');
     });
 

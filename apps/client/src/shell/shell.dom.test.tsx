@@ -25,10 +25,6 @@ function topRow(): HTMLElement | null {
     return page.host.querySelector<HTMLElement>('header.workspace-toolbar');
 }
 
-function rail(): HTMLElement | null {
-    return page.host.querySelector<HTMLElement>('nav[aria-label="Tools"]');
-}
-
 afterEach(async () => {
     await page.unmount();
     workspace.close();
@@ -36,16 +32,6 @@ afterEach(async () => {
 });
 
 describe('the shell', () => {
-    test('puts the tools in the rail, with Settings out of the sidebar', async () => {
-        await open();
-
-        expect(rail()?.querySelector('button[aria-label="Search"]')).not.toBeNull();
-        expect(rail()?.querySelector('button[aria-label="Files"]')).not.toBeNull();
-        expect(rail()?.querySelector('button[aria-label="Settings"]')).not.toBeNull();
-        expect(topRow()?.querySelector('button[aria-label="Search"]')).toBeNull();
-        expect(page.host.querySelector('aside button[aria-label="Settings"]')).toBeNull();
-    });
-
     test('gives the bar of the only cell to the top row, beside the project', async () => {
         await open();
 

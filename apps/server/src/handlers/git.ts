@@ -27,6 +27,7 @@ import { discardPaths, stagePaths, unstagePaths } from '../git/stage.ts';
 import type { GitStatusWatcher } from '../git/status-watcher.ts';
 import { mergeBaseWith } from '../git/status.ts';
 import type { WorktreeMerge } from '../git/worktree-merge.ts';
+import type { WorktreeSets } from '../git/worktree-sets.ts';
 import type { Worktrees } from '../git/worktrees.ts';
 import type { OneShotPlace } from '../peer/worker/one-shot-place.ts';
 import type { ProviderRegistry } from '../providers/registry.ts';
@@ -35,6 +36,7 @@ import { sendEvent, type ClientConnection } from '../wire.ts';
 
 export interface GitDeps {
     worktrees: Worktrees;
+    sets: WorktreeSets;
     merges: WorktreeMerge;
     statuses: GitStatusWatcher;
     providers: ProviderRegistry;
@@ -86,7 +88,8 @@ export function gitArea(deps: GitDeps): Area {
 }
 
 function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
-    const { worktrees, merges, statuses, providers, machineHome, bundles, checkpoints, folderOf, untrusted, untrustFolder, oneShotPlace, textModels } = deps;
+    const { worktrees, sets, merges, statuses, providers, machineHome, bundles, checkpoints, folderOf, untrusted, untrustFolder, oneShotPlace, textModels } =
+        deps;
     // A checkout may hold the home, so what runs over all of it leaves the machine's state out and keeps the open folders.
     const leftOut: LeftOut = (top) => machineHome.stateWithin(top);
     const actions = new GitActions(leftOut);
@@ -142,14 +145,29 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
         return {};
     });
 
+    dispatcher.register('git.worktreeSets', async (payload) => {
+        await refuse(payload.folder);
+
+        return { sets: await sets.list(payload.folder, true) };
+    });
+
+    dispatcher.register('git.worktreeSetRemove', async (payload) => {
+        await refuse(payload.folder, payload.path);
+        await sets.remove(payload.folder, payload.path, {
+            ...(payload.force === undefined ? {} : { force: payload.force }),
+            ...(payload.stopAgent === undefined ? {} : { stopAgent: payload.stopAgent })
+        });
+
+        return {};
+    });
+
     dispatcher.register('git.status', async (payload) => {
         await refuse(payload.cwd);
         return await statuses.status(payload.cwd);
     });
 
     dispatcher.register('git.watch', async (payload, client) => {
-        await refuse(payload.cwd);
-        await statuses.watch(client.id, payload.cwd);
+        await statuses.watch(client.id, payload.cwd, refuse(payload.cwd));
         if (client.closed) {
             statuses.detachAll(client.id);
             return {};
@@ -179,6 +197,7 @@ function registerRequests(dispatcher: Dispatcher, deps: GitDeps): void {
             scope: payload.scope,
             staged: payload.staged ?? false,
             ignoreWhitespace: payload.ignoreWhitespace ?? false,
+            ...(payload.omitNewText === true ? { omitNewText: true } : {}),
             ...(payload.commit ? { commit: payload.commit } : {})
         };
         // Only a diff against the base reads the merge base, and finding it costs git runs.

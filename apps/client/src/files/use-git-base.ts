@@ -31,7 +31,8 @@ export function useGitBase(path: string, disk: string): string | null {
         }
         let alive = true;
         const relative = relativeTo(root, path);
-        const read = (staged: boolean) => orNull('git.diff', transport.request('git.diff', { cwd: root, path: relative, scope: 'worktree', staged }));
+        const read = (staged: boolean) =>
+            orNull('git.diff', transport.request('git.diff', { cwd: root, path: relative, scope: 'worktree', staged, omitNewText: true }));
         // The commit's text is the old side of the staged diff when something is staged, else the index's is.
         void Promise.all([read(true), read(false)]).then(([staged, unstaged]) => {
             if (!alive) {

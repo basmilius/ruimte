@@ -7,11 +7,20 @@ import {
     type ChatApprovalItem,
     type ChatQuestionItem,
     type ComputerApproval,
+    type MergeProposal,
     type ProjectProposal,
     type SecretRequest,
     type TunnelProposal
 } from '@ruimte/contracts';
-import { computerPrompt, proposalPrompt, ruimtePayloadOf, secretPrompt, tunnelProposalPrompt, waitingPrompt } from '@/prompts/ruimte-prompts';
+import {
+    computerPrompt,
+    mergeProposalPrompt,
+    proposalPrompt,
+    ruimtePayloadOf,
+    secretPrompt,
+    tunnelProposalPrompt,
+    waitingPrompt
+} from '@/prompts/ruimte-prompts';
 import type { CanvasNode } from '@/state/canvas';
 import { endpointKey, endpointOfNode } from '@/state/keys';
 import { nodeStatus, type SessionsByKey } from '@/state/sessions';
@@ -44,6 +53,8 @@ export interface CanvasPromptsInput {
     proposals?: readonly ProjectProposal[];
     /* The suggestions of agents to change a hostname of a machine's tunnel, the same way. */
     tunnelProposals?: readonly TunnelProposal[];
+    /* The merges of agents that wait for a person to let them run the repository's hooks, the same way. */
+    mergeProposals?: readonly MergeProposal[];
     /* When each waiting terminal was first seen waiting, by session key, as the previous call returned it. */
     waitingSince: ReadonlyMap<string, number>;
     /* The snoozes that stand; a prompt whose owner is snoozed goes to `snoozed`, out of the stack. */
@@ -73,6 +84,7 @@ export function canvasPrompts({
     secrets = [],
     proposals = [],
     tunnelProposals = [],
+    mergeProposals = [],
     waitingSince,
     snoozes = {}
 }: CanvasPromptsInput): CanvasPrompts {
@@ -128,6 +140,11 @@ export function canvasPrompts({
                     add(node, { kind: 'host', nodeId: node.id, prompt: tunnelProposalPrompt(machine, node.id, proposal) }, provider, 'chat');
                 }
             }
+            for (const proposal of mergeProposals) {
+                if (proposal.chatId === node.id) {
+                    add(node, { kind: 'host', nodeId: node.id, prompt: mergeProposalPrompt(machine, node.id, proposal) }, provider, 'chat');
+                }
+            }
             for (const item of standingRequestsOf(chats[key])) {
                 add(node, { kind: 'chat', nodeId: node.id, item }, provider, 'chat');
             }
@@ -180,7 +197,7 @@ export function canvasPrompts({
  * client on each change; the thread only one attached to it, so a chat whose node went out of view (a
  * collapsed group, a closed cell) keeps whatever waited when it detached, answered or not.
  */
-export function standingRequestsOf(chat: ChatState | undefined): Array<ChatApprovalItem | ChatQuestionItem> {
+export function standingRequestsOf(chat: ChatState | undefined): ReadonlyArray<ChatApprovalItem | ChatQuestionItem> {
     const requests = waitingRequestsOf(chat);
     if (chat === undefined || requests.length === 0) {
         return requests;

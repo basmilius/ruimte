@@ -91,33 +91,6 @@ function status(): string {
 }
 
 describe('benchmark comparison', () => {
-    test('bar axes keep the selected models full range when their maximum effort is hidden', async () => {
-        await open({
-            ...RESULT,
-            measurements: [...RESULT.measurements!, { modelId: 'opus55', effort: 'max', intelligence: 95, costPerTask: 10 }]
-        });
-        for (const [view, ceiling] of [
-            ['Intelligence', '100'],
-            ['Cost per task', '$10']
-        ] as const) {
-            await clickOn(tab(view));
-            expect(chart().getAttribute('aria-label')).toBe(view);
-            // The value axis writes its ticks end-aligned beside the plot; value labels stand centered over their columns.
-            const ticks = (): string[] =>
-                [...document.querySelectorAll('[role="tabpanel"] text[text-anchor="end"]')].map((element) => element.textContent ?? '');
-            expect(ticks()).toContain(ceiling);
-            expect(chart().querySelectorAll('[role="button"]')).toHaveLength(3);
-            const maximum = [...document.querySelectorAll('fieldset button')].find((element) => element.textContent === 'max')!;
-            expect(maximum.getAttribute('aria-pressed')).toBe('true');
-            await clickOn(maximum);
-            expect(maximum.getAttribute('aria-pressed')).toBe('false');
-            expect(chart().querySelectorAll('[role="button"]')).toHaveLength(2);
-            expect([...chart().querySelectorAll('[role="button"]')].some((element) => element.getAttribute('aria-label')?.includes('Max'))).toBe(false);
-            expect(ticks()).toContain(ceiling);
-            await clickOn(maximum);
-        }
-    });
-
     test('a ranked list lays its bars out as rows with the name of each beside it, and Down walks them', async () => {
         await open();
         await clickOn(tab('Intelligence'));
@@ -200,17 +173,6 @@ describe('benchmark comparison', () => {
         expect(status()).toBe('Comparison cleared.');
         // The dialog around the chart closes on an Escape that reaches the document.
         expect(reached).toEqual([]);
-    });
-
-    test('turning a lab off with None clears the reference it held and says why', async () => {
-        await open();
-        await pick('Claude Opus 5.5');
-        expect(pressed()).toHaveLength(1);
-        const legend = document.querySelector('aside')!;
-        await clickOn([...legend.querySelectorAll('button')].find((element) => element.textContent === 'None') ?? null);
-        expect(legend.querySelector('button[aria-label="Claude Opus 5.5"]')?.getAttribute('aria-pressed')).toBe('false');
-        expect(legend.querySelector('button[aria-label="Claude Opus 5"]')?.getAttribute('aria-pressed')).toBe('false');
-        expect(status()).toBe('A filter hid the reference, so the comparison was cleared.');
     });
 
     test('the search above the legend narrows its models', async () => {

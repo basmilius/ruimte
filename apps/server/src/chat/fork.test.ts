@@ -35,7 +35,7 @@ const forkProviders = new ProviderRegistry();
 function inMemoryCanvas(initial: ProjectContent) {
     let document = initial;
     const mutate: ChatForkDeps['mutate'] = async (_projectId, apply) => {
-        const mutation = await apply(document);
+        const mutation = await apply(document, { shared: [] });
         document = mutation.content ?? document;
         await mutation.landed?.();
         return mutation.result;
@@ -93,6 +93,7 @@ describe('forking a Claude chat', () => {
         const record = (await new ChatStore(home).read(nodeId))!;
         expect(record.info).toMatchObject({ chatId: nodeId, provider: 'claude', forkOf: { chatId: 'chat-lead', turnId: turns[1]!.id }, activeTurnId: null });
         expect(record.info.agentSessionId).toBe(info.agentSessionId);
+        expect(record.historyOwed).toBeUndefined();
         const expected = itemsThrough(leadItems, turns[1]!.id);
         expect(record.items.slice(0, -1).map((item) => item.id)).toEqual(expected.map((item) => item.id));
         expect(turnsOf(record.items).map((turn) => turn.id)).toEqual([turns[0]!.id, turns[1]!.id]);
@@ -242,6 +243,7 @@ describe('forking a Claude chat', () => {
         });
         expect(turnsOf(record.items).map((turn) => turn.id)).toEqual(turns.map((turn) => turn.id));
         expect(record.preambles).toHaveLength(1);
+        expect(record.historyOwed).toBe(true);
         expect(record.preambles[0]).toStartWith('Ruimte: you take over a conversation that ran with Claude Code in node chat-lead ("Lexer")');
         expect(record.preambles[0]).toContain('What follows is all of it, as text.');
         expect(record.items.at(-1)).toMatchObject({
@@ -348,7 +350,7 @@ describe('forkChat', () => {
                 runtimeMode: 'full-access',
                 contextWindow: 200
             }),
-            locate: () => ({ projectId: 'p1', folder: '/work', canvasId: 'main' }),
+            locate: () => ({ projectId: 'p1', folder: '/work', standing: 'node', canvasId: 'main' }),
             titleFor: () => 'Lexer',
             read: canvas.read,
             mutate: canvas.mutate,
@@ -363,6 +365,7 @@ describe('forkChat', () => {
                 asked.codex.push(input.at);
                 return 'thread-2';
             },
+            forkSession: async () => null,
             branchesOf: async () => null,
             addWorktree: async () => Promise.reject(new Error('no worktrees here')),
             treeExists: async () => false,
@@ -407,10 +410,60 @@ describe('forkChat', () => {
         await expect(forkChat(deps, { chatId: 'chat-lead', turnId: 'turn-1' })).rejects.toMatchObject({ code: 'chat-unsupported' });
     });
 
-    test('the bookmarks go along on the messages up to the cut and no further', async () => {
+    test('a chat on an agent that copies its session forks into that copy after its last turn', async () => {
+        const items = [turn('turn-1'), user('user-1', 'turn-1'), turn('turn-2'), user('user-2', 'turn-2')];
+        const { deps, asked } = stub({ info: info('grok'), items });
+        const copied: string[] = [];
+        const forking: ChatForkDeps = {
+            ...deps,
+            installed: async () => ['grok'],
+            forkSession: async ({ source, cwd }) => {
+                copied.push(`${source.agentSessionId} in ${cwd}`);
+                return 'session-copy';
+            }
+        };
+
+        const fork = await forkChat(forking, { chatId: 'chat-lead', turnId: 'turn-2' });
+
+        expect(copied).toEqual(['session-1 in /work']);
+        expect(fork.info).toMatchObject({ provider: 'grok', agentSessionId: 'session-copy' });
+        // The agent has the conversation itself, so nothing of it goes along as text.
+        expect(asked.written[0]?.preambles[0]).not.toContain('user-1');
+    });
+
+    test('a chat on such an agent forks as text from an earlier turn, and where the agent copies no session', async () => {
+        const items = [turn('turn-1'), user('user-1', 'turn-1'), turn('turn-2'), user('user-2', 'turn-2')];
+        const { deps, asked } = stub({ info: info('grok'), items });
+        let copies = 0;
+        const forking: ChatForkDeps = {
+            ...deps,
+            installed: async () => ['grok'],
+            forkSession: async () => {
+                copies++;
+                return null;
+            }
+        };
+
+        const earlier = await forkChat(forking, { chatId: 'chat-lead', turnId: 'turn-1' });
+
+        // A session copies whole or not at all, so an earlier cut never asks for one.
+        expect(copies).toBe(0);
+        expect(earlier.info).toMatchObject({ provider: 'grok', agentSessionId: null });
+        expect(asked.written[0]?.preambles[0]).toContain('user-1');
+        expect(asked.written[0]?.items.at(-1)).toMatchObject({ kind: 'note', text: expect.stringContaining('continued with Grok. ') });
+
+        const last = await forkChat(forking, { chatId: 'chat-lead', turnId: 'turn-2' });
+
+        expect(copies).toBe(1);
+        expect(last.info.agentSessionId).toBeNull();
+        expect(asked.written[1]?.preambles[0]).toContain('user-2');
+    });
+
+    test('the sidecars are copied once, from the original to the fork, with the bookmarks up to the cut and no further', async () => {
         const items = [turn('turn-1', { lastUuid: 'u-1' }), user('user-1', 'turn-1'), turn('turn-2', { lastUuid: 'u-2' }), user('user-2', 'turn-2')];
         const { deps, asked } = stub({ info: info('claude'), items });
-        await forkChat(deps, { chatId: 'chat-lead', turnId: 'turn-1' });
+        const result = await forkChat(deps, { chatId: 'chat-lead', turnId: 'turn-1' });
+        expect(asked.sidecars.map(({ from, to }) => [from, to])).toEqual([['chat-lead', result.info.chatId]]);
         const { kept } = asked.sidecars[0]!;
         expect(items.filter((item) => kept.item(item.id)).map((item) => item.id)).toEqual(['turn-1', 'user-1']);
     });
@@ -452,12 +505,6 @@ describe('forkChat', () => {
                 .filter((candidate) => kept.visual(candidate))
                 .map((candidate) => candidate.id)
         ).toEqual(['in-turn', 'before']);
-    });
-
-    test('the sidecars of the original are copied once, from the original to the fork', async () => {
-        const { deps, asked } = stub({ info: info('claude'), items: [turn('turn-1', { lastUuid: 'u-1' })] });
-        const result = await forkChat(deps, { chatId: 'chat-lead', turnId: 'turn-1' });
-        expect(asked.sidecars.map(({ from, to }) => [from, to])).toEqual([['chat-lead', result.info.chatId]]);
     });
 
     test('a fork into another CLI reads as much of the conversation as the window of its model allows', async () => {
@@ -539,7 +586,14 @@ describe('forkChat', () => {
         expect(asked.written[0]!.preambles[0]).toContain('forked from node chat-lead');
 
         const onCanvas = await forkChat(
-            { ...onDocument, locate: (id) => ({ projectId: 'p1', folder: '/work', canvasId: id === 'chat-lead' ? null : 'main' }) },
+            {
+                ...onDocument,
+                locate: (id) => ({
+                    projectId: 'p1',
+                    folder: '/work',
+                    ...(id === 'chat-lead' ? { standing: 'view', canvasId: null } : { standing: 'node', canvasId: 'main' })
+                })
+            },
             { chatId: 'chat-lead', turnId: 'turn-1', viewId: 'main' }
         );
         expect(onCanvas).toMatchObject({ viewId: 'main', edgeId: null });
@@ -572,7 +626,13 @@ describe('forkChat', () => {
                 ]
             });
             const fork = await forkChat(
-                { ...deps, ...inWorktree, read: canvas.read, mutate: canvas.mutate, locate: () => ({ projectId: 'p1', folder: '/work', canvasId: null }) },
+                {
+                    ...deps,
+                    ...inWorktree,
+                    read: canvas.read,
+                    mutate: canvas.mutate,
+                    locate: () => ({ projectId: 'p1', folder: '/work', standing: 'view', canvasId: null })
+                },
                 { chatId: 'chat-header', turnId: 'turn-1', worktree: {} }
             );
             expect(fork).toMatchObject({ viewId: 'site', edgeId: null });
@@ -729,7 +789,7 @@ describe('forking a Codex chat', () => {
             starts: { installedAgents: async () => ['claude', 'codex'], provider: (kind) => forkProviders.get(kind) },
             machine: { nodeSize: (kind) => NODE_SIZE[kind] },
             projects: {
-                locate: () => ({ projectId: 'p1', folder: home, canvasId: 'main' }),
+                locate: () => ({ projectId: 'p1', folder: home, standing: 'node', canvasId: 'main' }),
                 read: canvas.read,
                 mutate: canvas.mutate
             }

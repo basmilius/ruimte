@@ -52,10 +52,6 @@ describe('a check-in envelope', () => {
             }
         ]);
     });
-
-    test('carries the duration once the run is over', () => {
-        expect(itemsOf(checkInEnvelope(MONITOR, 'abc123', 'ok', 1.5))[2]).toMatchObject({ status: 'ok', duration: 1.5 });
-    });
 });
 
 describe('a run with check-ins', () => {

@@ -28,8 +28,11 @@ export async function refreshAgentModels(providers: RefreshableProviders, accoun
         installed.map((info) => {
             const provider = providers.get(info.kind);
 
-            // An account check with a login command opens the same session, so it keeps those models recent by itself.
-            if (provider.refreshModels === undefined || (provider.home?.loginCommand !== undefined && provider.askAccount !== undefined)) {
+            // An account check with a login command, the CLI's own or one the agent named, opens the same session, so it
+            // keeps those models recent by itself.
+            const login = provider.home?.loginCommand ?? provider.signInCommand?.();
+
+            if (provider.refreshModels === undefined || (login !== undefined && provider.askAccount !== undefined)) {
                 return Promise.resolve();
             }
 

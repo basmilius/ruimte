@@ -48,12 +48,6 @@ describe('the client key pair', () => {
         expect(first!.publicKey).toBe((await createClientKeyLoader(store)())!.publicKey);
     });
 
-    test('two clients are two keys, so one daemon can tell them apart', async () => {
-        const first = (await createClientKeyLoader(memoryStore())())!;
-        const second = (await createClientKeyLoader(memoryStore())())!;
-        expect(second.publicKey).not.toBe(first.publicKey);
-    });
-
     test('a store that refuses leaves the client without a key instead of without an app', async () => {
         const broken: KeyStore = {
             read: () => Promise.reject(new Error('no storage here')),

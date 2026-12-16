@@ -196,17 +196,11 @@ describe('runServiceAction', () => {
         expect(err[0]).toContain('needs the compiled binary');
     });
 
-    test('install on Linux explains lingering and never enables it', async () => {
-        const { deps, manager, out } = setup({ linger: false });
+    test.each([false, true])('install on Linux with lingering %p explains it only when off, and never enables it', async (linger) => {
+        const { deps, manager, out } = setup({ linger });
         expect(await runServiceAction('install', LINUX, deps)).toBe(0);
-        expect(out).toContain('  loginctl enable-linger bas');
+        expect(out.includes('  loginctl enable-linger bas')).toBe(!linger);
         expect(manager.steps).not.toContain('enable-linger');
-    });
-
-    test('install says nothing about lingering when it is on', async () => {
-        const { deps, out } = setup({ linger: true });
-        await runServiceAction('install', LINUX, deps);
-        expect(out.some((line) => line.includes('enable-linger'))).toBe(false);
     });
 
     test('uninstall stops the service and removes the definition and the copy', async () => {

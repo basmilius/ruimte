@@ -15,15 +15,10 @@ describe('edgeLines', () => {
         expect(lines[0]!.ids).toEqual(['e1', 'e2']);
     });
 
-    test('one direction stays one line with one id', () => {
-        const lines = edgeLines([edge('e1', 'a', 'b')]);
-        expect(lines[0]!.back).toBeNull();
-        expect(lines[0]!.ids).toEqual(['e1']);
-    });
-
     test('keeps the order of the edges and leaves the unpaired ones alone', () => {
         const lines = edgeLines([edge('e1', 'a', 'b'), edge('e2', 'b', 'c'), edge('e3', 'b', 'a'), edge('e4', 'c', 'd')]);
         expect(lines.map((line) => line.ids)).toEqual([['e1', 'e3'], ['e2'], ['e4']]);
+        expect(lines[1]!.back).toBeNull();
     });
 
     test('a name on either direction names the line, and the first one wins', () => {
@@ -65,19 +60,11 @@ describe('what an edge aims at', () => {
     });
 });
 
-describe('whether a line may be drawn', () => {
+test('a line may not run onto itself or twice the same way, and the way back is a line of its own', () => {
     const edges = [edge('e1', 'a', 'b')];
-
-    test('is no for a node onto itself and for a second line the same way round', () => {
-        expect(canLink(edges, 'a', 'c')).toBe(true);
-        expect(canLink(edges, 'a', 'a')).toBe(false);
-        expect(canLink(edges, 'a', 'b')).toBe(false);
-    });
-
-    test('the way back is a line of its own, and a third between the same two is not', () => {
-        expect(canLink(edges, 'b', 'a')).toBe(true);
-        const pair = [...edges, edge('e2', 'b', 'a')];
-        expect(canLink(pair, 'b', 'a')).toBe(false);
-        expect(canLink(pair, 'a', 'b')).toBe(false);
-    });
+    expect(canLink(edges, 'a', 'c')).toBe(true);
+    expect(canLink(edges, 'a', 'a')).toBe(false);
+    expect(canLink(edges, 'a', 'b')).toBe(false);
+    expect(canLink(edges, 'b', 'a')).toBe(true);
+    expect(canLink([...edges, edge('e2', 'b', 'a')], 'b', 'a')).toBe(false);
 });

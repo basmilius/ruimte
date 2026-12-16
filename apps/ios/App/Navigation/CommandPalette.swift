@@ -81,6 +81,18 @@ struct PaletteCommand: Identifiable, Equatable {
 }
 
 enum PaletteCommands {
+    /// What the iPhone's Search offers before anything is typed: a new chat, a terminal in the first open project,
+    /// opening a folder and the other appearance, each once.
+    static func actions(_ commands: [PaletteCommand]) -> [PaletteCommand] {
+        let picks: [(PaletteCommand) -> Bool] = [
+            { if case .newChat = $0.action { true } else { false } },
+            { if case .project(_, .newTerminal) = $0.action { true } else { false } },
+            { if case .openFolder = $0.action { true } else { false } },
+            { if case .appearance = $0.action { true } else { false } },
+        ]
+        return picks.compactMap { pick in commands.first(where: pick) }
+    }
+
     /// What the palette offers before anything is typed.
     static func featured(_ commands: [PaletteCommand]) -> [PaletteCommand] {
         commands.filter {

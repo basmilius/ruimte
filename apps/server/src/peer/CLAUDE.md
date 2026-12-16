@@ -19,7 +19,7 @@ One protocol (`peer.*`, `remote.*`, bundle chunks, outbox lanes) between two mac
 - The dispatcher (`apps/server/src/dispatcher.ts`) refuses a peer everything outside `{ peer: true }` as `forbidden` before parsing, and `register` throws on `owner` with `peer`. Add a request only after asking what a lying machine could do with it. `endpoint.info` names only the peer requests.
 - Every `peer.*` request starts with `requirePeerLinks` (`peer-not-linked`).
 - The artifact requests read only the Output of the linked project (another project's is `not-found`), read-only, in pieces of at most `PEER_ARTIFACT_PIECE_BYTES` (256 KiB). Nothing here writes on a peer's word.
-- Another machine's answers are read with the request's schema (`giver/peer-reply.ts`), and a result text is cut to `MAX_RESULT_LENGTH`.
+- Another machine's answers are read with the request's schema (`giver/peer-reply.ts`), and a result text is cut to `MAX_RESULT_LENGTH`. A piece it answers in binary (`peer.bundleRead`, `peer.artifactRead` with `binary`) is read with the schema of its head (`decodePeerPieceReply`), which keeps only `size` and `offset`, and a frame that does not fit closes the link.
 
 ## Tasks a peer gives
 

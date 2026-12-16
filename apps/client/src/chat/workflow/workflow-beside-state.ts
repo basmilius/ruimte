@@ -94,6 +94,32 @@ export function pruneWorkflowBeside(key: string, workflowIds: readonly string[])
     });
 }
 
+/*
+ * Where the column of workflow cards beside a node ends, in world units, so other cards beside the same node stand
+ * under it; absent while it draws none.
+ */
+const useColumnEndStore = create<{ byKey: Readonly<Record<string, number>> }>(() => ({ byKey: {} }));
+
+export function useWorkflowColumnEnd(key: string): number | null {
+    return useColumnEndStore((s) => s.byKey[key] ?? null);
+}
+
+export function setWorkflowColumnEnd(key: string, end: number | null): void {
+    useColumnEndStore.setState((s) => {
+        if ((s.byKey[key] ?? null) === end) {
+            return s;
+        }
+
+        if (end !== null) {
+            return { byKey: { ...s.byKey, [key]: end } };
+        }
+
+        const { [key]: _gone, ...rest } = s.byKey;
+
+        return { byKey: rest };
+    });
+}
+
 export function forgetWorkflowBeside(matches: (key: string) => boolean): void {
     useBesideStore.setState((s) => {
         const kept = Object.entries(s.byKey).filter(([key]) => !matches(key));

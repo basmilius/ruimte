@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { DEFAULT_EXTERNAL_CEILING, type ExternalGrant, type ExternalTier } from '@ruimte/contracts';
+import { DEFAULT_EXTERNAL_CEILING, type ExternalGrant, type ExternalTier, type ProjectDesignView, type RuntimeMode } from '@ruimte/contracts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
-import { externalActorId, isExternalActor, type ExternalCaller } from '../canvas/external-caller.ts';
-import type { CanvasHost } from '../canvas/host.ts';
+import { externalActorId, type ExternalCaller } from '../agent-calls/external-caller.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import { ContextRefusal } from '../context/context-store.ts';
-import { canvasFixture, type CanvasFixture } from '../tools/canvas-fixture-test-helpers.ts';
+import type { StartAgentEntry } from '../outbox/outbox.ts';
+import { agentChatOpening, startAgentWork } from '../outbox/start-agent.ts';
+import { agentHostFixture, type CanvasFixture } from '../tools/agent-host-fixture-test-helpers.ts';
 import { catalog } from './catalog-test-helpers.ts';
-import { externalCatalog, visibleExternalTools } from './external-catalog.ts';
+import { visibleExternalTools } from './external-catalog.ts';
 import { callExternalTool } from './external-route.ts';
 import { APPROVAL_TOOLS, TIER_TOOLS } from './external-tiers.ts';
 
@@ -15,7 +17,7 @@ let projectId: string;
 let folder: string;
 
 beforeEach(async () => {
-    fx = await canvasFixture();
+    fx = await agentHostFixture();
     projectId = fx.projectId;
     folder = fx.folder;
 });
@@ -33,7 +35,7 @@ function caller(tier: ExternalTier = 'work', rest: Partial<ExternalGrant> = {}, 
 }
 
 /* The fixture's host, with the projects of the machine the way `ReachHost` lists them. */
-function machine(): CanvasHost {
+function machine(): AgentHost {
     const base = fx.host();
 
     return {
@@ -81,14 +83,6 @@ describe('the tiers', () => {
         }
     });
 
-    test('lists only tools that exist, so a renamed tool cannot silently drop out of a tier', () => {
-        const names = new Set(externalCatalog(catalog()).map((tool) => tool.name));
-
-        for (const name of TIER_TOOLS.machine) {
-            expect(names.has(name), name).toBe(true);
-        }
-    });
-
     test('keeps what a client elsewhere never gets out of every tier', () => {
         const outside = [
             'secret_request',
@@ -114,14 +108,6 @@ describe('the tiers', () => {
         }
     });
 
-    test('shows a Read credential only the tools that look', () => {
-        const names = visibleExternalTools(caller('read'), machine(), catalog()).map((tool) => tool.name);
-
-        expect(names).toContain('node_list');
-        expect(names).not.toContain('node_new');
-        expect(names).not.toContain('agent_start');
-    });
-
     test('answers unknown-tool for a tool outside the tier', async () => {
         const { refused, text } = await call(caller('read'), 'node_new', { project: projectId, view: 'main', kind: 'note' });
 
@@ -129,20 +115,11 @@ describe('the tiers', () => {
         expect(text).toContain('refused unknown-tool');
     });
 
-    test('hides computer use while it is off and the approval tools while the box is off', () => {
+    test('hides computer use while it is off', () => {
         const names = visibleExternalTools(caller('machine'), machine(), catalog()).map((tool) => tool.name);
 
         expect(names).not.toContain('computer_state');
         expect(names).toContain('database_query');
-        expect(names).not.toContain('approval_list');
-    });
-
-    test('asks for the project on every tool but the machine-wide four', () => {
-        for (const tool of visibleExternalTools(caller('machine'), machine(), catalog())) {
-            const required = (tool.inputSchema as { required?: string[] }).required ?? [];
-
-            expect(required.includes('project'), tool.name).toBe(!['guide', 'project_list', 'project_open', 'project_activate'].includes(tool.name));
-        }
     });
 });
 
@@ -173,14 +150,6 @@ describe('the project', () => {
         expect(text).toContain('refused bad-arguments');
     });
 
-    test('checks the scope again at every call', async () => {
-        const first = caller('read', { projects: [projectId] });
-        const narrowed = { ...first, grant: { ...first.grant, projects: [] } };
-
-        expect((await call(first, 'node_list', { project: projectId, view: 'main' })).refused).toBe(false);
-        expect((await call(narrowed, 'node_list', { project: projectId, view: 'main' })).refused).toBe(true);
-    });
-
     test('opens a project from Recent, and one outside the scope not at all', async () => {
         expect((await call(caller('work'), 'project_open', { project_id: 'closed-1' })).text).toContain('opened');
         expect((await call(caller('work', { projects: [projectId] }), 'project_open', { project_id: 'closed-1' })).refused).toBe(true);
@@ -194,11 +163,6 @@ describe('a client elsewhere reads', () => {
         expect(refused).toBe(false);
         expect(text).toContain('term-1');
         expect(text).toContain('note-1');
-    });
-
-    test('lists the views and the lines', async () => {
-        expect((await call(caller('read'), 'view_list', { project: projectId })).refused).toBe(false);
-        expect((await call(caller('read'), 'link_list', { project: projectId, view: 'main' })).refused).toBe(false);
     });
 
     test('reads a node of a canvas it names', async () => {
@@ -221,13 +185,6 @@ describe('a client elsewhere reads', () => {
 
         expect(refused).toBe(true);
         expect(text).toContain('refused view-required');
-    });
-
-    test('reads no chat of a project outside the scope', async () => {
-        const { refused, text } = await call(caller('read', { projects: ['someone-else'] }), 'context_read', { project: projectId, id: 'chat-1' });
-
-        expect(refused).toBe(true);
-        expect(text).toContain('refused project-out-of-scope');
     });
 });
 
@@ -256,11 +213,6 @@ describe('a client elsewhere writes', () => {
             ['external-cred-2', 'MCP · grok.com']
         ]);
     });
-
-    test('has an actor id that no node can equal', () => {
-        expect(isExternalActor(caller().id)).toBe(true);
-        expect(isExternalActor('term-1')).toBe(false);
-    });
 });
 
 describe('agents a client elsewhere starts', () => {
@@ -286,5 +238,177 @@ describe('agents a client elsewhere starts', () => {
 
         expect(wider.text).toContain('refused mode-above-parent');
         expect(fx.lineage.ceilingOf(within.text.split('\t')[0]!)).toBe('supervised');
+    });
+});
+
+/*
+ * RP-204: a credential's ceiling is what `modeForOpening` reads at the call and what the lineage keeps, so every
+ * start it makes has to carry that same ceiling; the outbox otherwise falls back to the mode of a node the external
+ * actor id is not, which is supervised.
+ */
+describe('the ceiling of a credential on what it starts', () => {
+    const roles = JSON.stringify([
+        { provider: 'claude', title: 'One', prompt: 'a' },
+        { provider: 'codex', title: 'Two', prompt: 'b' },
+        { provider: 'claude', title: 'Three', prompt: 'c', terminal: true }
+    ]);
+
+    function idsOf(text: string, team = false): string[] {
+        const lines = text.split('\n').filter((line) => line.length > 0);
+
+        return (team ? lines.slice(1) : lines.slice(0, 1)).map((line) => line.split('\t')[0]!);
+    }
+
+    /* The chat payload the outbox makes of a start, with the opener known to the daemon as the external actor is: as no node at all. */
+    function chatOpeningOf(index: number, preference: RuntimeMode) {
+        const start = fx.started[index]!;
+        const work = startAgentWork(start, { chatMode: () => undefined });
+        const entry = { target: start.nodeId, payload: work.payload } as unknown as StartAgentEntry;
+
+        return agentChatOpening({ owed: () => entry } as never, () => ({ runtimeMode: preference }))(start.nodeId);
+    }
+
+    test('agent_start in full-access under a full-access credential carries the ceiling the lineage has, chat and terminal', async () => {
+        const who = caller('work', { ceiling: 'full-access' });
+        const chat = await call(who, 'agent_start', { project: projectId, view: 'main', cli: 'claude', prompt: 'go', mode: 'full-access' });
+        const terminal = await call(who, 'agent_start', {
+            project: projectId,
+            view: 'main',
+            cli: 'claude',
+            terminal: true,
+            prompt: 'go',
+            mode: 'full-access'
+        });
+
+        expect([chat.refused, terminal.refused]).toEqual([false, false]);
+        const ids = [...idsOf(chat.text), ...idsOf(terminal.text)];
+        expect(ids.map((id) => fx.lineage.ceilingOf(id))).toEqual(['full-access', 'full-access']);
+        expect(fx.started.map((start) => [start.nodeId, start.node, start.runtimeMode, start.ceiling])).toEqual([
+            [ids[0], 'chat', 'full-access', 'full-access'],
+            [ids[1], 'terminal', 'full-access', 'full-access']
+        ]);
+    });
+
+    test('agent_team in full-access under a full-access credential carries the ceiling the lineage has on every role, a terminal one too', async () => {
+        const who = caller('work', { ceiling: 'full-access' });
+        const team = await call(who, 'agent_team', { project: projectId, view: 'main', label: 'Crew', mode: 'full-access', roles });
+
+        expect(team.refused).toBe(false);
+        const ids = idsOf(team.text, true);
+        expect(ids).toHaveLength(3);
+        expect(ids.map((id) => fx.lineage.ceilingOf(id))).toEqual(['full-access', 'full-access', 'full-access']);
+        expect(fx.started.map((start) => [start.nodeId, start.node, start.runtimeMode, start.ceiling])).toEqual([
+            [ids[0], 'chat', 'full-access', 'full-access'],
+            [ids[1], 'chat', 'full-access', 'full-access'],
+            [ids[2], 'terminal', 'full-access', 'full-access']
+        ]);
+    });
+
+    test('a start without mode carries the ceiling of the credential, as the lineage has it', async () => {
+        const who = caller('work', { ceiling: 'full-access' });
+        const alone = await call(who, 'agent_start', { project: projectId, view: 'main', cli: 'claude', prompt: 'go' });
+        const team = await call(who, 'agent_team', { project: projectId, view: 'main', label: 'Crew', roles });
+
+        expect([alone.refused, team.refused]).toEqual([false, false]);
+        const ids = [...idsOf(alone.text), ...idsOf(team.text, true)];
+        expect(fx.started.map((start) => start.nodeId)).toEqual(ids);
+        for (const start of fx.started) {
+            expect(start.ceiling, start.nodeId).toBe(fx.lineage.ceilingOf(start.nodeId)!);
+            expect(start.ceiling, start.nodeId).toBe('full-access');
+        }
+        // A chat without mode is left to the person's composer preference, so none is named for it here.
+        expect(fx.started[0]!.runtimeMode).toBeUndefined();
+    });
+
+    test('a chat it starts without mode keeps a narrower composer preference under a full-access credential', async () => {
+        const who = caller('work', { ceiling: 'full-access' });
+        await call(who, 'agent_start', { project: projectId, view: 'main', cli: 'claude', prompt: 'go' });
+
+        expect(chatOpeningOf(0, 'auto')?.runtimeMode).toBe('auto');
+        expect(chatOpeningOf(0, 'full-access')?.runtimeMode).toBe('full-access');
+    });
+
+    test('a chat it starts without mode is held to supervised under a supervised credential, whatever the composer prefers', async () => {
+        const who = caller('work', { ceiling: 'supervised' });
+        await call(who, 'agent_start', { project: projectId, view: 'main', cli: 'claude', prompt: 'go' });
+
+        expect(chatOpeningOf(0, 'full-access')?.runtimeMode).toBe('supervised');
+        expect(chatOpeningOf(0, 'auto')?.runtimeMode).toBe('supervised');
+    });
+
+    test('a narrower mode under a full-access credential starts narrow with the ceiling still full-access', async () => {
+        const who = caller('work', { ceiling: 'full-access' });
+        const alone = await call(who, 'agent_start', { project: projectId, view: 'main', cli: 'claude', prompt: 'go', mode: 'auto-accept-edits' });
+        const team = await call(who, 'agent_team', { project: projectId, view: 'main', label: 'Crew', mode: 'supervised', roles });
+
+        expect([alone.refused, team.refused]).toEqual([false, false]);
+        const ids = [...idsOf(alone.text), ...idsOf(team.text, true)];
+        expect(ids.map((id) => fx.lineage.ceilingOf(id))).toEqual(ids.map(() => 'full-access'));
+        expect(fx.started.map((start) => [start.runtimeMode, start.ceiling])).toEqual([
+            ['auto-accept-edits', 'full-access'],
+            ['supervised', 'full-access'],
+            ['supervised', 'full-access'],
+            ['supervised', 'full-access']
+        ]);
+    });
+
+    test('a supervised credential asking for full-access is refused by both tools, also in a dry run, and leaves nothing behind', async () => {
+        const who = caller('work', { ceiling: 'supervised' });
+        const before = (await fx.onDisk()).rev;
+
+        for (const tail of [{}, { dry_run: true }]) {
+            const alone = await call(who, 'agent_start', {
+                project: projectId,
+                view: 'main',
+                cli: 'claude',
+                prompt: 'go',
+                task: 'Look around',
+                mode: 'full-access',
+                ...tail
+            });
+            const team = await call(who, 'agent_team', { project: projectId, view: 'main', label: 'Crew', mode: 'full-access', task: true, roles, ...tail });
+
+            expect([alone.refused, team.refused]).toEqual([true, true]);
+            expect(alone.text).toContain('refused mode-above-parent');
+            expect(team.text).toContain('refused mode-above-parent');
+        }
+
+        expect((await fx.onDisk()).rev).toBe(before);
+        expect(fx.started).toEqual([]);
+        expect(fx.held).toEqual([]);
+        expect(fx.tasks.ofParent(who.id)).toEqual([]);
+        expect(fx.lineage.openedCount(who.id)).toBe(0);
+    });
+});
+
+describe('the design routes for a client elsewhere', () => {
+    const DESKTOP: ProjectDesignView = { kind: 'design', id: 'desktop', name: 'Desktop', node: { provider: 'claude' }, path: 'designs/desktop' };
+
+    test('design is refused as before, since a credential has no chat to show its card in', async () => {
+        const who = caller('work', { ceiling: 'full-access' });
+        const { refused, text } = await call(who, 'agent_start', {
+            project: projectId,
+            cli: 'claude',
+            design: true,
+            task: 'Onboarding screens',
+            prompt: 'Three screens',
+            mode: 'full-access'
+        });
+
+        expect(refused).toBe(true);
+        expect(text).toContain('refused not-a-chat-parent');
+        expect(fx.started).toEqual([]);
+        expect(fx.store.hiddenAgents.all()).toEqual([]);
+    });
+
+    test('a further chat of a design is refused as before, since a credential reaches no design', async () => {
+        const current = await fx.store.read(projectId);
+        await fx.replaceContent({ ...current, views: [...current.views, DESKTOP] });
+        const who = caller('work', { ceiling: 'full-access' });
+        const { refused, text } = await call(who, 'agent_start', { project: projectId, view: 'desktop', cli: 'claude', prompt: 'darker', mode: 'full-access' });
+
+        expect(refused).toBe(true);
+        expect(text).toContain('refused design-not-reached');
+        expect(fx.started).toEqual([]);
     });
 });

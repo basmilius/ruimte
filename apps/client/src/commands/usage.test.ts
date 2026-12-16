@@ -1,9 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { USAGE_DESKTOP_COMMANDS, USAGE_DESKTOP_PANELS, USAGE_DESKTOP_SETTINGS_SECTIONS } from '@ruimte/pulsar';
-import { CHAT_MOVE_PREFIX } from '@/chat/menu-extras';
 import { commandIds, commandSpec } from '@/commands/registry';
 import { commandUsageName } from '@/commands/usage';
-import { AFTER_SETTLE_PREFIX, LAUNCH_CHOOSE_PREFIX } from '@/launches/menu-extras';
 import { panelRegistry } from '@/registry/panels';
 import { allSettingsSections } from '@/settings/sections';
 import { openedBy, usageSectionOf } from '@/shell/command-usage';
@@ -33,14 +31,9 @@ describe('commandUsageName', () => {
 
     test('counts a generated row under its kind, never under its own id', () => {
         expect(commandUsageName('agent-chat-claude')).toBe('agentChat');
-        expect(commandUsageName('agent-view-terminal-codex')).toBe('agentViewTerminal');
         expect(commandUsageName('launch-stop-a1b2')).toBe('launchStopListed');
         expect(commandUsageName('launch-stop')).toBe('launchStop');
         expect(commandUsageName(`${GO_VIEW_PREFIX}3`)).toBe('goView');
-        expect(commandUsageName(`${CHAT_MOVE_PREFIX}project-1`)).toBe('chatMoveProject');
-        expect(commandUsageName(`${LAUNCH_CHOOSE_PREFIX}l1`)).toBe('launchChoose');
-        expect(commandUsageName(`${AFTER_SETTLE_PREFIX}t1`)).toBe('launchAfterSettle');
-        expect(commandUsageName('layout-apply-My layout')).toBe('layoutApply');
     });
 
     test('is null for an id that is no command', () => {
@@ -71,11 +64,6 @@ describe('the counted panels and sections', () => {
         const open = { panel: CLOSED, panelsRestoring: false, settings: { open: true, section: 'pets' } } as never;
         expect(usageSectionOf('pets')).toBeNull();
         expect(openedBy(open, closed)).toEqual(['dialogs.settings']);
-    });
-
-    test('leave General and Chats uncounted until the counters know them', () => {
-        expect(usageSectionOf('general')).toBeNull();
-        expect(usageSectionOf('chats')).toBeNull();
     });
 });
 

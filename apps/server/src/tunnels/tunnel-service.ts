@@ -190,6 +190,11 @@ export class TunnelService {
     private failure: string | null = null;
     private installFailed = false;
     private child: { process: CloudflaredProcess; lines: string[]; stopping: boolean } | null = null;
+    /*
+     * A child stopped before it held a connection, so the next one goes over HTTP/2. Where UDP is blocked, the first
+     * QUIC registration fails and `cloudflared` exits before its own fallback to HTTP/2 runs.
+     */
+    private overHttp2 = false;
     private binary: string | null = null;
     private pending: Promise<void> = Promise.resolve();
     private stopped = false;
@@ -1927,17 +1932,19 @@ export class TunnelService {
         }
 
         const lines: string[] = [];
+        let registered = false;
         const process = this.ports.runner.start(
             binary,
             ['tunnel', '--no-autoupdate', 'run'],
             (line) => {
+                registered ||= line.includes('Registered tunnel connection');
                 lines.push(this.masked(line, runToken));
 
                 if (lines.length > 20) {
                     lines.shift();
                 }
             },
-            { TUNNEL_TOKEN: runToken }
+            { TUNNEL_TOKEN: runToken, ...(this.overHttp2 ? { TUNNEL_TRANSPORT_PROTOCOL: 'http2' } : {}) }
         );
         const child = { process, lines, stopping: false };
         this.child = child;
@@ -1950,6 +1957,7 @@ export class TunnelService {
             this.child = null;
 
             if (!child.stopping) {
+                this.overHttp2 ||= !registered;
                 this.failure = sentenceOf(lines, `cloudflared stopped with code ${code}`);
                 this.ports.log(`Tunnels: ${this.failure}`);
                 this.announce();

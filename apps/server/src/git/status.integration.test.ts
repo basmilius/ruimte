@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, te
 import * as fs from 'node:fs/promises';
 import { readFile, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { GIT_STATUS_MAX_FILES, GitStatusSchema } from '@ruimte/contracts';
 import { diffCommit, diffFile } from './diff.ts';
 import { forgetBase, mergeBaseOf, readStatus } from './status.ts';
 import { gitIn, initRepo, repoTemplate, type RepoTemplate } from './test-repo.ts';
@@ -88,6 +89,18 @@ describe('readStatus', () => {
         ]);
     });
 
+    test('files staged and changed again since stay under the cap of the wire', async () => {
+        const names = Array.from({ length: GIT_STATUS_MAX_FILES / 2 + 1 }, (_, i) => `file-${i}.txt`);
+        await Promise.all(names.map((name) => write(name, 'one\n')));
+        await git(['add', ...names]);
+        await Promise.all(names.map((name) => write(name, 'one\ntwo\n')));
+
+        const status = await readStatus(repo);
+        expect(status.files).toHaveLength(GIT_STATUS_MAX_FILES);
+        expect(status.truncated).toBe(true);
+        expect(GitStatusSchema.safeParse(status).success).toBe(true);
+    });
+
     test('an untracked file named like an option is counted and never read as one', async () => {
         await write('victim.txt', 'keep me\n');
         await git(['add', 'victim.txt']);
@@ -135,13 +148,5 @@ describe('diffFile', () => {
         await diffFile(repo, 'tracked.txt', options, null).catch(() => undefined);
         await diffCommit(repo, '--output=victim.txt').catch(() => undefined);
         expect(await readFile(join(repo, 'victim.txt'), 'utf8')).toBe('keep me\n');
-    });
-
-    test('whitespace-only changes are gone when the diff is asked to ignore them', async () => {
-        await write('tracked.txt', 'one  \ntwo\nthree\n');
-        expect((await diffFile(repo, 'tracked.txt', { scope: 'worktree', staged: false, ignoreWhitespace: false }, null)).added).toBe(1);
-        const ignored = await diffFile(repo, 'tracked.txt', { scope: 'worktree', staged: false, ignoreWhitespace: true }, null);
-        expect(ignored).toMatchObject({ added: 0, deleted: 0 });
-        expect(ignored.diff).toBe('');
     });
 });

@@ -6,15 +6,17 @@ import {
     mapDesignChats,
     sessionKindOfView,
     withNodeAsView,
-    withNodeOnView,
+    withItemsOnView,
     withViewAsNode,
     type ProjectCanvasView,
     type ProjectView,
     type SplitLayout
 } from '@ruimte/contracts';
 import { activateTab, closeTab, locateView, replaceViewId } from '@/layout/split';
+import { crossMoveHistory, nextId } from '@/state/canvas-model';
 import type { DocumentState } from '@/state/document';
 import { centerOfView, withRenamedNode, type DocumentKit } from '@/state/document-model';
+import { canvasPatchBetween, movedItemsOf, withMovedItemsBack, type CrossMove, type MovedItems } from '@/state/moved-items';
 import { defaultNodeSize, machineNodeSizes } from '@/state/node-size';
 
 /*
@@ -46,27 +48,165 @@ function canvasHolding(views: readonly ProjectView[], nodeId: string): ProjectCa
     return views.filter(isCanvasView).find((view) => view.nodes.some((node) => node.id === nodeId));
 }
 
+function canvasIn(views: readonly ProjectView[], viewId: string): ProjectCanvasView | null {
+    const view = views.find((candidate) => candidate.id === viewId);
+    return view && isCanvasView(view) ? view : null;
+}
+
+/*
+ * The canvases on screen among `viewIds` take in what changed on them as another writer's change,
+ * in the order given. Their history stays, without what left, and their cameras stay where they are.
+ * Never a load: that would empty the history and, for a moment, drop every node of the canvas.
+ */
+function takeIntoEditors(peers: DocumentKit['peers'], before: readonly ProjectView[], after: readonly ProjectView[], viewIds: readonly string[]): void {
+    for (const viewId of viewIds) {
+        const editor = peers.canvases.peek(viewId);
+        const was = canvasIn(before, viewId);
+        const now = canvasIn(after, viewId);
+        if (editor && editor.getState().viewId === viewId && was !== null && now !== null) {
+            editor.getState().applyExternal(canvasPatchBetween(was, now));
+        }
+    }
+}
+
+/* The history of a canvas on screen takes a step of a move between canvases; false for a canvas in no cell, which has no history. */
+function stepInHistory(peers: DocumentKit['peers'], viewId: string, id: string, step: Parameters<typeof crossMoveHistory>[2]): boolean {
+    const editor = peers.canvases.peek(viewId);
+    if (!editor || editor.getState().viewId !== viewId) {
+        return false;
+    }
+    editor.setState(crossMoveHistory(editor.getState(), id, step));
+    return true;
+}
+
+/* Whether a canvas on screen has the step of a move in its past. */
+function holdsStep(peers: DocumentKit['peers'], viewId: string, id: string): boolean {
+    const editor = peers.canvases.peek(viewId);
+
+    return editor !== null && editor.getState().viewId === viewId && editor.getState().past.some((step) => step.crossMove === id);
+}
+
+function canvasesOf(move: CrossMove): string[] {
+    return [move.moved.sourceViewId, move.moved.targetViewId];
+}
+
+/* The moves without the ones taken back that no future names any more (a newer change cleared it): those can never be made again. */
+function stillRedoable(peers: DocumentKit['peers'], moves: readonly CrossMove[]): CrossMove[] {
+    const redoable = new Set(peers.canvases.live().flatMap(([, editor]) => editor.getState().future.flatMap((step) => step.crossMove ?? [])));
+
+    return moves.filter((move) => !move.undone || redoable.has(move.id));
+}
+
 export function createDocumentNodesSlice({
     set,
     get,
     peers,
     commit,
     write
-}: DocumentKit): Pick<DocumentState, 'moveNodeToView' | 'renameNodeOnView' | 'updateStandalone' | 'openAsView' | 'putOnCanvas'> {
+}: DocumentKit): Pick<
+    DocumentState,
+    | 'moveNodeToView'
+    | 'moveItemsToView'
+    | 'restoreMovedItems'
+    | 'noteCrossMove'
+    | 'noteCrossMoveLanded'
+    | 'noteCrossMoveUndone'
+    | 'forgetCrossMove'
+    | 'renameNodeOnView'
+    | 'updateStandalone'
+    | 'openAsView'
+    | 'putOnCanvas'
+> {
+    /*
+     * One write of the whole list, then the editors: the target takes the items before the source lets
+     * them go. The project reads a canvas on screen from its editor, so an id is never missing from both
+     * and nothing that watches the nodes reads a moved session as closed.
+     */
+    const moveItemsToView: DocumentState['moveItemsToView'] = (sourceViewId, ids, target, offset) => {
+        const views = get().exportViews();
+        const move = withItemsOnView(views, sourceViewId, ids, target, offset);
+        const moved = move === null ? null : movedItemsOf(views, move);
+        if (move === null || moved === null) {
+            return null;
+        }
+        write(move.views);
+        takeIntoEditors(peers, views, move.views, [move.targetViewId, sourceViewId]);
+        return moved;
+    };
+
     return {
         moveNodeToView(nodeId, viewId) {
             const state = get();
-            const views = state.exportViews();
-            const source = canvasHolding(views, nodeId);
-            const size = source?.nodes.find((candidate) => candidate.id === nodeId);
-            const moved = withNodeOnView(views, nodeId, viewId, centerOfView(viewId, state.viewLocal[viewId], size ?? { w: 0, h: 0 }, peers) ?? undefined);
-            if (moved === null || !source) {
+            const source = canvasHolding(state.exportViews(), nodeId);
+            const node = source?.nodes.find((candidate) => candidate.id === nodeId);
+            if (!source || !node) {
+                return null;
+            }
+
+            const at = centerOfView(viewId, state.viewLocal[viewId], node, peers);
+
+            return moveItemsToView(source.id, [nodeId], { viewId }, at === null ? { x: 0, y: 0 } : { x: at.x - node.x, y: at.y - node.y });
+        },
+
+        moveItemsToView,
+
+        restoreMovedItems(moved: MovedItems) {
+            const views = get().exportViews();
+            const back = withMovedItemsBack(views, moved);
+            if ('stale' in back) {
+                return { restored: false, reason: back.stale };
+            }
+            write(back.views);
+            // The way there, reversed: the source takes the items back before the target lets them go.
+            takeIntoEditors(peers, views, back.views, [moved.sourceViewId, moved.targetViewId]);
+            // A canvas made for the move goes with it, unless something else was put on it since.
+            if (moved.created && back.empty) {
+                get().deleteView(moved.targetViewId);
+            }
+            return { restored: true };
+        },
+
+        noteCrossMove(made, id) {
+            const again = id === undefined ? undefined : get().crossMoves.find((move) => move.id === id);
+            const move: CrossMove = { ...made, id: again?.id ?? nextId('move'), undone: false, unheld: [] };
+            move.unheld = canvasesOf(move).filter((viewId) => !stepInHistory(peers, viewId, move.id, again === undefined ? 'made' : 'redone'));
+            // The newest move is last, also one made again: it is the first its canvases take back.
+            set((state) => ({ crossMoves: [...stillRedoable(peers, state.crossMoves).filter((known) => known.id !== move.id), move] }));
+            return move.id;
+        },
+
+        noteCrossMoveLanded(id) {
+            const move = get().crossMoves.find((known) => known.id === id);
+            if (move === undefined) {
                 return;
             }
-            write(moved.views);
-            reloadShownCanvas(peers, moved.views, source.id);
-            // A target on screen holds its nodes in its editor, which would write the canvas back without this one.
-            reloadShownCanvas(peers, moved.views, viewId);
+            for (const viewId of canvasesOf(move)) {
+                stepInHistory(peers, viewId, id, 'landed');
+            }
+            // A canvas that left its cell while the save was out took its step along, so it is noted like one that never stood in a cell.
+            const unheld = canvasesOf(move).filter((viewId) => !holdsStep(peers, viewId, id));
+            set((state) => ({ crossMoves: stillRedoable(peers, state.crossMoves).map((known) => (known.id === id ? { ...known, unheld } : known)) }));
+        },
+
+        noteCrossMoveUndone(id) {
+            const move = get().crossMoves.find((known) => known.id === id);
+            if (move === undefined) {
+                return;
+            }
+            for (const viewId of canvasesOf(move)) {
+                stepInHistory(peers, viewId, id, 'undone');
+            }
+            set((state) => ({ crossMoves: state.crossMoves.map((known) => (known.id === id ? { ...known, undone: true, unheld: [] } : known)) }));
+        },
+
+        forgetCrossMove(id) {
+            // Every canvas on screen, since a step may outlive the note of its move.
+            for (const [viewId] of peers.canvases.live()) {
+                stepInHistory(peers, viewId, id, 'dropped');
+            }
+            if (get().crossMoves.some((known) => known.id === id)) {
+                set((state) => ({ crossMoves: state.crossMoves.filter((known) => known.id !== id) }));
+            }
         },
 
         renameNodeOnView(viewId, nodeId, title, source = 'user') {

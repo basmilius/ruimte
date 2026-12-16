@@ -176,24 +176,17 @@ describe('a task given to an agent that is already open', () => {
         expect(daemon.tasks.involving(childId)).toHaveLength(1);
     });
 
-    test('is refused for an agent the caller did not open, whichever lines run between them', async () => {
+    test('is refused for an agent the caller did not open, whichever lines run between them, and for a node that runs no agent', async () => {
         const daemon = await boot();
         await leadIdle(daemon);
         await invokeTool(daemon, 'chat-lead', 'link_new', { to: 'chat-other' });
 
         const refused = await invokeTool(daemon, 'chat-lead', 'task_new', { id: 'chat-other', prompt: 'check the note' });
         expect(refused[0]).toBe('refused\tnot-yours\tchat-other is not a node you opened; a task only goes to an agent you opened yourself');
-        expect(daemon.tasks.involving('chat-other')).toEqual([]);
+        const note = await invokeTool(daemon, 'chat-lead', 'task_new', { id: 'note-1', prompt: 'check the note' });
+        expect(note[0]).toBe('refused\tnot-an-agent\tnote-1 is a note node; only a terminal or a chat has an agent that could take a task');
+        expect([...daemon.tasks.involving('chat-other'), ...daemon.tasks.involving('note-1')]).toEqual([]);
         expect(daemon.outbox.list()).toEqual([]);
-    });
-
-    test('is refused for a node that runs no agent at all', async () => {
-        const daemon = await boot();
-        await leadIdle(daemon);
-
-        const refused = await invokeTool(daemon, 'chat-lead', 'task_new', { id: 'note-1', prompt: 'check the note' });
-        expect(refused[0]).toBe('refused\tnot-an-agent\tnote-1 is a note node; only a terminal or a chat has an agent that could take a task');
-        expect(daemon.tasks.involving('note-1')).toEqual([]);
     });
 
     test('is refused for a terminal it opened, since nothing is typed into a shell', async () => {

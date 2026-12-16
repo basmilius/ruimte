@@ -3,6 +3,7 @@ import { RuntimeModeSchema } from '@adecore/agent-contracts/model';
 import { EmptySchema } from '@adecore/agent-contracts/protocol';
 import { z } from 'zod';
 import { ARTIFACT_LIMITS, ArtifactIdSchema, ArtifactVersionIdSchema, ArtifactListResultSchema, ArtifactGetResultSchema } from './artifact.ts';
+import { decodeHeadedFrame, encodeHeadedFrame } from './bytes.ts';
 import { GitBundlePutPayloadSchema, GitBundlePutResultSchema, GitBundleResultSchema } from './git.ts';
 import { ProjectEdgeSchema, ProjectNodeSchema } from './project.ts';
 
@@ -138,7 +139,9 @@ export const PeerBundleReadPayloadSchema = z.object({
         .number()
         .int()
         .positive()
-        .max(256 * 1024)
+        .max(256 * 1024),
+    // Asks for the piece as a binary reply (`encodePeerPieceReply`); an older peer or one without binary framing answers with base64 JSON.
+    binary: z.boolean().optional()
 });
 export type PeerBundleReadPayload = z.infer<typeof PeerBundleReadPayloadSchema>;
 
@@ -177,7 +180,9 @@ export const PeerArtifactReadPayloadSchema = z.object({
         .nonnegative()
         .max(ARTIFACT_LIMITS.filesPerVersion - 1),
     offset: z.number().int().nonnegative(),
-    length: z.number().int().positive().max(PEER_ARTIFACT_PIECE_BYTES)
+    length: z.number().int().positive().max(PEER_ARTIFACT_PIECE_BYTES),
+    // Asks for the piece as a binary reply (`encodePeerPieceReply`); an older peer or one without binary framing answers with base64 JSON.
+    binary: z.boolean().optional()
 });
 
 export const PeerArtifactReadResultSchema = z.object({
@@ -188,6 +193,59 @@ export const PeerArtifactReadResultSchema = z.object({
     data: z.string().max(Math.ceil(PEER_ARTIFACT_PIECE_BYTES / 3) * 4)
 });
 export type PeerArtifactReadResult = z.infer<typeof PeerArtifactReadResultSchema>;
+
+// First byte of a binary `peer.bundleRead` or `peer.artifactRead` reply.
+export const PEER_PIECE_REPLY_KIND = 3;
+
+// The largest binary peer piece reply a peer reads: one piece and room for its header.
+export const PEER_PIECE_REPLY_MAX_BYTES = PEER_ARTIFACT_PIECE_BYTES + 16 * 1024;
+
+/* A peer piece reply without its bytes, carried as the JSON head of a binary reply. */
+export const PeerPieceHeaderSchema = z.object({
+    size: z.number().int().nonnegative(),
+    offset: z.number().int().nonnegative()
+});
+export type PeerPieceHeader = z.infer<typeof PeerPieceHeaderSchema>;
+
+const PeerPieceReplyHeadSchema = z.object({
+    id: z.string().min(1),
+    result: PeerPieceHeaderSchema
+});
+
+export interface PeerPieceReply {
+    id: string;
+    result: PeerPieceHeader;
+    bytes: Uint8Array<ArrayBuffer>;
+}
+
+export function encodePeerPieceReply(id: string, header: PeerPieceHeader, bytes: Uint8Array): Uint8Array<ArrayBuffer> {
+    return encodeHeadedFrame(PEER_PIECE_REPLY_KIND, { id, result: header }, bytes);
+}
+
+/* A binary peer piece reply read back, or null for a frame that is malformed, oversized or of another kind. */
+export function decodePeerPieceReply(frame: Uint8Array): PeerPieceReply | null {
+    if (frame.byteLength > PEER_PIECE_REPLY_MAX_BYTES) {
+        return null;
+    }
+
+    const decoded = decodeHeadedFrame(frame, PEER_PIECE_REPLY_KIND);
+
+    if (decoded === null || decoded.bytes.byteLength > PEER_ARTIFACT_PIECE_BYTES) {
+        return null;
+    }
+
+    const head = PeerPieceReplyHeadSchema.safeParse(decoded.head);
+
+    if (!head.success) {
+        return null;
+    }
+
+    return {
+        id: head.data.id,
+        result: { size: head.data.result.size, offset: head.data.result.offset },
+        bytes: decoded.bytes
+    };
+}
 
 export const PEER_REQUEST_SCHEMAS = {
     // Any client may link, change and unlink: only a person reaches these, an agent has no socket.

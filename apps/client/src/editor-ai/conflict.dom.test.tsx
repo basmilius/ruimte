@@ -62,17 +62,12 @@ afterEach(async () => {
 });
 
 describe('a file that moved on disk under unsaved text', () => {
-    test('shows both sides of the line they both changed, and writes nothing on its own', async () => {
+    test('shows both sides of the line they both changed, and keeping theirs takes the other line, which leaves nothing to write', async () => {
         await changeOnBothSides();
 
         expect(page.host.textContent).toContain('Another program');
-        expect(button('Keep theirs')).not.toBeNull();
         expect(button('Keep both')).not.toBeNull();
         expect(machine.requests('fs.write')).toEqual([]);
-    });
-
-    test('keeping theirs takes the other line, which leaves nothing to write', async () => {
-        await changeOnBothSides();
 
         await clickOn(button('Keep theirs'));
         await until(() => button('Keep yours') === null);

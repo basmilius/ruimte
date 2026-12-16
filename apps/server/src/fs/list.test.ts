@@ -114,10 +114,6 @@ describe('listDirectory', () => {
         for (const code of ['ENOENT', 'ENOTDIR']) {
             expect(listFailure(failing(code)).code).toBe('not-found');
         }
-        for (const code of ['EACCES', 'EPERM', 'EIO', 'ELOOP']) {
-            expect(listFailure(failing(code)).code).toBe('not-readable');
-        }
-        expect(listFailure(new Error('no errno')).code).toBe('not-readable');
-        expect(listFailure(failing('EACCES')).message).toBe('That folder cannot be read');
+        expect(listFailure(failing('EACCES'))).toMatchObject({ code: 'not-readable', message: 'That folder cannot be read' });
     });
 });

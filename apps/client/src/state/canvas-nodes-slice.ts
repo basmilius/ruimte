@@ -12,7 +12,6 @@ import {
     GROUP_HEADER_PX,
     hiddenIn,
     membersOf,
-    movedToGroup,
     nextId,
     remember,
     type CanvasGet,
@@ -182,9 +181,10 @@ export function createCanvasNodesSlice(
             }));
             return id;
         },
-        groupSelection() {
+        groupSelection(ids) {
             const { nodes, texts, lines, selection } = get();
-            const framed = selection.map((id) => nodes[id]).filter((node): node is CanvasNode => Boolean(node) && node!.kind !== 'group');
+            const membersToGroup = ids ?? selection;
+            const framed = membersToGroup.map((id) => nodes[id]).filter((node): node is CanvasNode => Boolean(node) && node!.kind !== 'group');
             // The same frame the daemon's `node group` action draws, so the two ways to group cannot drift.
             const frame = groupFrame(framed);
             if (!frame) {
@@ -192,21 +192,19 @@ export function createCanvasNodesSlice(
             }
             const id = nextId('group');
             // What a selected group holds stays in it, and that group comes along as a member.
-            const carried = new Set(selection.flatMap((selected) => [...carriedByGroups(nodes, texts, [selected], lines)]));
+            const carried = new Set(membersToGroup.flatMap((selected) => [...carriedByGroups(nodes, texts, [selected], lines)]));
             const inFrame = (selected: string): boolean => {
                 const at = anchorOf(selected, { nodes, texts, lines });
                 return at !== null && contains(frame, at);
             };
 
-            const members = selection.filter((selected) => !carried.has(selected) && inFrame(selected));
-            let placed = {
+            const members = membersToGroup.filter((selected) => !carried.has(selected) && inFrame(selected));
+            const placed = {
                 nodes: { ...nodes, [id]: withMemberIds({ id, kind: 'group', title: DEFAULT_TITLES.group, ...frame } as CanvasNode, []) },
                 texts,
                 lines
             };
-            for (const member of members) {
-                placed = { ...placed, nodes: movedToGroup(placed, member, id) };
-            }
+            placed.nodes = droppedIntoGroups(placed, members, id);
             set((s) => ({ nodes: droppedIntoGroups(placed, [id]), order: [...s.order, id], selection: [id], ...remember(s) }));
             return id;
         },
@@ -293,8 +291,16 @@ export function createCanvasNodesSlice(
                 const folded: CanvasNode = group.collapsed
                     ? { ...group, collapsed: undefined, h: group.expandedHeight ?? group.h, expandedHeight: undefined }
                     : { ...group, collapsed: true, expandedHeight: group.h, h: COLLAPSED_NODE_PX };
+                // Opened, it comes to the front, so a neighbor later in the order and that neighbor's pet do not lie over what it shows.
+                const order = folded.collapsed ? s.order : [...s.order.filter((entry) => entry !== id), id];
                 // A folded body is out of reach, so it gives up the keyboard.
-                set({ nodes: { ...s.nodes, [id]: folded }, bodyFocusId: folded.collapsed && s.bodyFocusId === id ? null : s.bodyFocusId, ...remember(s) });
+                set({
+                    nodes: { ...s.nodes, [id]: folded },
+                    order,
+                    bodyFocusId: folded.collapsed && s.bodyFocusId === id ? null : s.bodyFocusId,
+                    ...remember(s)
+                });
+
                 return;
             }
             // What it holds stays as it is either way, so opening it over other nodes never takes them in.

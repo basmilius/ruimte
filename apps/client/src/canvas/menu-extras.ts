@@ -1,4 +1,4 @@
-import { only, submenu, t } from '@/commands/menu-builders';
+import { only, separator, submenu, t } from '@/commands/menu-builders';
 import type { MenuExtra } from '@/commands/menu-extras';
 
 export const CANVAS_MENU_EXTRAS: readonly MenuExtra[] = [
@@ -8,12 +8,12 @@ export const CANVAS_MENU_EXTRAS: readonly MenuExtra[] = [
         order: 40,
         build: (context, command) =>
             only(
-                context.moveTargets.length > 0,
-                submenu(
-                    'move-to',
-                    t('moveTo'),
-                    context.moveTargets.map((target) => command(`view-move-${target.id}`, target.name))
-                )
+                context.moveCount > 0,
+                submenu('move-to', t('moveTo', { count: context.moveCount }), [
+                    command('view-move-new', t('moveToNewCanvas')),
+                    separator,
+                    ...context.moveTargets.map((target) => command(`view-move-${target.id}`, target.name))
+                ])
             )
     },
     {

@@ -17,7 +17,6 @@
         "usage": "Usage",
         "openInAnotherCell": ", open in another cell",
         "shared": "Shared with team",
-        "doubleClick": "dbl-click",
         "activeProject": "Active",
         "waitingCount": "{{count}} waiting",
         "promptLoading": "Reading what it asks…",
@@ -186,7 +185,17 @@
     },
     "viewIcon": {
         "pickedHere": "Picked here",
-        "defaultForKind": "Default for its kind"
+        "defaultForKind": "Default for its kind",
+        "image": "An image"
+    },
+    "viewImage": {
+        "choose": "Choose image…",
+        "remove": "Remove image",
+        "tooLarge": "That image is larger than 256 KB",
+        "failed": "Could not change the image",
+        "changed": "New image for \"{{name}}\"",
+        "removed": "Removed the image of \"{{name}}\"",
+        "undoRefused": "Could not put the image back"
     },
     "viewSettings": {
         "title": "View settings",
@@ -227,6 +236,10 @@
     },
     "rail": {
         "label": "Tools"
+    },
+    "nodeDrag": {
+        "items_one": "{{count}} item",
+        "items_other": "{{count}} items"
     },
     "viewWindows": {
         "toNewWindow": "Move to new window",
@@ -271,7 +284,8 @@
         "start": "Start",
         "starting": "Starting…",
         "failed": "Could not start the chat",
-        "noCanvas": "Open a canvas to put the chat on."
+        "noCanvas": "Open a canvas to put the chat on.",
+        "severalRepos": "This folder holds several repositories. To work in a worktree of each, ask a chat to start an agent in a worktree. Every repository then branches from the branch it is on."
     },
     "cellToolbar": {
         "view": "View",
@@ -408,7 +422,7 @@
         "moveTab": "Move tab",
         "cell": "Cell",
         "conversation": "Conversation",
-        "openIn": "Open in {{app}}"
+        "openIn": "Reveal in {{app}}"
     },
     "share": {
         "start": "Share with team",
@@ -472,7 +486,7 @@
     },
     "projectMenu": {
         "folderGone": "That folder is gone",
-        "openIn": "Open in {{app}}",
+        "openIn": "Reveal in {{app}}",
         "projectSettings": "Project settings…",
         "closeProject": "Close project",
         "projects": "Projects",
@@ -515,7 +529,21 @@
         "soundsAsInSettings": "As in Settings ({{pack}})",
         "defaultAccount": "Default account for {{provider}} in this project",
         "machineDefault": "Machine default ({{account}})",
-        "offerAccount": "Offer {{account}} in this project"
+        "offerAccount": "Offer {{account}} in this project",
+        "repositories": {
+            "label": "Repositories",
+            "description": "Repositories outside this folder that its agents may work in.",
+            "added": "Added repositories",
+            "addedNote": "Agents in this project may read and change these. An agent in a worktree gets a worktree of each instead.",
+            "add": "Add folder…",
+            "addOne": "Add",
+            "none": "No repositories added.",
+            "onlyOnMachine": "Only the app on the machine itself can change this list.",
+            "suggested": "Suggested",
+            "suggestedNote": "Folders a workspace file of this project names.",
+            "failed": "Could not change the repositories of this project",
+            "unsupported": "Update Ruimte on this machine to add repositories."
+        }
     },
     "linkMachine": {
         "title": "Link machine with code",
@@ -568,7 +596,11 @@
         "removed": "Removed worktree {{branch}}",
         "failed": "Could not remove the worktree",
         "didNotWork": "That did not work.",
-        "mergeFirst": "Merge first…"
+        "mergeFirst": "Merge first…",
+        "setTitle": "Remove worktree {{branch}}?",
+        "setClean_one": "Nothing is lost. This removes the worktree in {{count}} repository.",
+        "setClean_other": "Nothing is lost. This removes the worktrees in all {{count}} repositories.",
+        "setHolding": "{{work}}. Removing it loses that work and its branches."
     },
     "fork": {
         "title": "Fork conversation",
@@ -644,7 +676,13 @@
         "stashAndRetry": "Stash and retry",
         "stashFailed": "Could not stash",
         "targetBranch": "Target branch",
-        "notCheckedOut": "{{branch}} is not checked out anywhere."
+        "notCheckedOut": "{{branch}} is not checked out anywhere.",
+        "setTitle": "Merge {{branch}}",
+        "setRepositories": "Repositories",
+        "setOrder": "Ruimte merges them one at a time, top to bottom. A conflict stops the ones after it.",
+        "mergingIn": "Merging {{branch}} in {{repo}}",
+        "mergingFailedIn": "Could not merge {{branch}} in {{repo}}",
+        "notMerged": "Not merged: {{repos}}."
     },
     "chats": {
         "name": "Chats",
@@ -687,7 +725,8 @@
             "chat": "New {{name}} chat view",
             "terminal": "New {{name}} terminal view"
         },
-        "moveNodeTo": "Move node to {{view}}",
+        "moveTo": "Move to {{view}}",
+        "moveToNewCanvas": "Move to new canvas…",
         "applyLayout": "Apply layout: {{name}}",
         "deleteLayout": "Delete layout: {{name}}",
         "hints": {
@@ -698,7 +737,9 @@
             "usage": "Cost, tokens and plan limits",
             "remote": "Machines and account",
             "toggleFlag": "Selected nodes, or this view",
-            "nothingWaits": "Nothing needs you"
+            "nothingWaits": "Nothing needs you",
+            "items_one": "{{count}} item",
+            "items_other": "{{count}} items"
         },
         "commands": {
             "openFolder": "Open folder as project",
@@ -1072,7 +1113,9 @@
         "newAgent": "Add Agent",
         "groupSelection": "Group Selection",
         "openAsView": "Open as View",
-        "moveTo": "Move Node To",
+        "moveTo_one": "Move to",
+        "moveTo_other": "Move {{count}} items to",
+        "moveToNewCanvas": "New canvas…",
         "lockAll": "Lock Everything",
         "unlockAll": "Unlock Everything",
         "layouts": "Layouts",

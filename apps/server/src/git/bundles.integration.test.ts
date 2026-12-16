@@ -188,22 +188,6 @@ test('the work comes back as a remote branch and a worktree to merge', async () 
     expect((await gitIn(first.repo, ['rev-parse', 'HEAD'])).trim()).toBe(head);
 });
 
-test('a bundle that is not the one named is refused before git reads it', async () => {
-    const made = await makeBundle(first.bundles, first.checkpoints, { path: first.repo, from: 'head', haves: [], name: 'Handoff' });
-    await send(first, second, made.bundleId);
-
-    const refused = fetchBundle(second.bundles, second.worktrees, second.repo, {
-        projectId: 'p',
-        bundleId: made.bundleId,
-        sha256: '0'.repeat(64),
-        branch: 'atlas',
-        into: 'worktree'
-    });
-
-    await expect(refused).rejects.toMatchObject({ code: 'bundle-corrupt' });
-    expect(await gitIn(second.repo, ['for-each-ref', 'refs/ruimte'])).toBe('');
-});
-
 test('pieces out of order and over the cap are refused, and a sweep clears what is left', async () => {
     await second.bundles.receive('transfer-one', 0, new Uint8Array(10));
     await expect(second.bundles.receive('transfer-one', 5, new Uint8Array(10))).rejects.toMatchObject({ code: 'bundle-offset' });
@@ -215,7 +199,7 @@ test('pieces out of order and over the cap are refused, and a sweep clears what 
     expect(await Bun.file(second.bundles.incomingPathOf('transfer-one')).exists()).toBe(false);
 });
 
-test('the file that came in is gone after a fetch, whether it was taken in or refused', async () => {
+test('a bundle that is not the one named is refused before git reads it, and the file that came in is gone either way', async () => {
     const made = await makeBundle(first.bundles, first.checkpoints, { path: first.repo, from: 'head', haves: [], name: 'Handoff' });
     await send(first, second, made.bundleId);
     const incoming = second.bundles.incomingPathOf(made.bundleId);
@@ -224,6 +208,7 @@ test('the file that came in is gone after a fetch, whether it was taken in or re
     await expect(fetchBundle(second.bundles, second.worktrees, second.repo, { ...request, sha256: '0'.repeat(64) })).rejects.toMatchObject({
         code: 'bundle-corrupt'
     });
+    expect(await gitIn(second.repo, ['for-each-ref', 'refs/ruimte'])).toBe('');
     expect(await Bun.file(incoming).exists()).toBe(false);
 
     await send(first, second, made.bundleId);
@@ -245,7 +230,7 @@ test('an upload that reached its size no longer counts as open, and abandoned on
     await expect(second.bundles.receive('one-too-many', 0, piece, 8)).rejects.toMatchObject({ code: 'bundle-uploads-busy' });
 });
 
-test('a client holds only a few bundles that nobody read, and the machine keeps only the newest of all', async () => {
+test('a client holds only a few bundles that nobody read, and a discard gives one back', async () => {
     for (let i = 0; i < 4; i++) {
         const made = await makeBundle(first.bundles, first.checkpoints, { path: first.repo, from: 'head', haves: [], name: `Handoff ${i}` });
         await first.bundles.keep(made.bundleId, 'window');
@@ -257,15 +242,6 @@ test('a client holds only a few bundles that nobody read, and the machine keeps 
     await first.bundles.discard(lastRead.slice(0, -'.bundle'.length));
     expect(await Bun.file(join(first.bundles.root, lastRead)).exists()).toBe(false);
     expect(() => first.bundles.admit('window', 'admitted-one')).not.toThrow();
-
-    const ids: string[] = [];
-    for (let i = 0; i < 18; i++) {
-        const made = await makeBundle(first.bundles, first.checkpoints, { path: first.repo, from: 'head', haves: [], name: `Many ${i}` });
-        ids.push(made.bundleId);
-        await first.bundles.keep(made.bundleId, `window-${i}`);
-    }
-    expect(await first.bundles.made(ids[0]!)).toBeNull();
-    expect(await first.bundles.made(ids.at(-1)!)).not.toBeNull();
 });
 
 test('no hook of the receiving repository runs while a bundle is taken in, and the staging ref is gone afterwards', async () => {

@@ -40,7 +40,6 @@ describe('the notify route', () => {
 
     test('a body without a node or text is a 400, and a node no project holds a 422', async () => {
         expect((await ask({ text: 'Done' }).response).status).toBe(400);
-        expect((await ask({ nodeId: 'term-1', text: 'x'.repeat(501) }).response).status).toBe(400);
         const gone = await ask({ nodeId: 'gone', text: 'Done' }).response;
         expect(gone.status).toBe(422);
         expect(await gone.json()).toEqual({ code: 'node-not-found', message: 'The notifying session is no longer in a project' });

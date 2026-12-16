@@ -72,11 +72,6 @@ describe('whereItems', () => {
         expect(items.map((item) => item.id)).toEqual(['branch']);
     });
 
-    test('the main checkout on the default branch on another machine names only the machine', () => {
-        expect(whereItems({ others: [], status: CHECKOUT, machine: 'Mac mini', onCanvas: false, t }).map((item) => item.id)).toEqual(['machine']);
-        expect(whereItems({ others: [], status: CHECKOUT, machine: 'Mac mini', onCanvas: true, t })).toEqual([]);
-    });
-
     test('outside a repository there is no branch, only the machine', () => {
         const items = whereItems({ others: [], status: { ...CHECKOUT, repo: false, branch: null }, machine: 'Mac mini', onCanvas: false, t });
         expect(items.map((item) => item.id)).toEqual(['machine']);

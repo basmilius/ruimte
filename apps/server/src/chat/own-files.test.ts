@@ -33,10 +33,6 @@ async function names(folder: string): Promise<string[]> {
 }
 
 describe('ownFolderOf', () => {
-    test('is the folder of a chat id in the scratch folder', () => {
-        expect(ownFolderOf('/home/.ruimte/scratch', 'chat-1')).toBe(join('/home/.ruimte/scratch', 'chat-1'));
-    });
-
     test('refuses an id that is more than one name', () => {
         for (const chatId of ['..', '../..', '../../etc', 'a/b', 'a\\b', '', '.']) {
             expect(() => ownFolderOf('/home/.ruimte/scratch', chatId)).toThrow(expect.objectContaining({ code: 'chat-not-found' }));

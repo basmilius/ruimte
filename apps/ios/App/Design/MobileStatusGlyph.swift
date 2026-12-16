@@ -44,7 +44,7 @@ enum MobileTone: CaseIterable {
 }
 
 /// The subject's glyph in the color of its state, bare, in a column of one width so the titles of a list line up.
-/// Working leaps as the spinner whatever the subject. Its label is the state, for a row that reads it out beside its
+/// Working leaps as the spinner, waiting is the hand and done the check, whatever the subject. Its label is the state, for a row that reads it out beside its
 /// title. In an `HStack` on `.firstTextBaseline`, add `centeredOnFirstLine(of:)` so it sits on the first line.
 struct MobileStatusGlyph: View {
     let tone: MobileTone
@@ -57,12 +57,58 @@ struct MobileStatusGlyph: View {
             if tone == .working {
                 Spinner(size: glyph.rounded())
             } else {
-                LucideIcon(name: symbol ?? tone.symbol, size: glyph)
+                LucideIcon(name: tone == .waiting || tone == .done ? tone.symbol : symbol ?? tone.symbol, size: glyph)
             }
         }
         .foregroundStyle(tone.color)
         .frame(width: column)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(tone.label)
+    }
+}
+
+/// A view's own mark at the start of its row or card, which a person knows it by, so it never gives way to a state:
+/// the icon picked for it, otherwise the mark of the CLI an agent runs, otherwise the glyph of its kind. Muted like
+/// the glyphs of the other views; the state stands at the row's end in a `MobileStateMark`.
+struct ViewGlyph: View {
+    let kind: String
+    /// The icon picked for the view or the glyph of its kind, as `WorkspaceViewIcon.name` resolves it.
+    let icon: String
+    var provider: String?
+    /// The image the view wears; the mark above stands in while it loads and when it cannot be read.
+    var artwork: ViewArtworkReference?
+    @ScaledMetric(relativeTo: .subheadline) private var column = MobileMetrics.statusColumn
+    @ScaledMetric(relativeTo: .subheadline) private var glyph = MobileMetrics.statusGlyph
+
+    var body: some View {
+        ViewMark(artwork: artwork, size: glyph) {
+            if let provider, kind == "chat" || kind == "terminal", icon == ProjectKinds.row(kind)?.icon {
+                ProviderMark(provider: provider, size: glyph, tint: MobileStyle.muted)
+            } else {
+                LucideIcon(name: icon, size: glyph).foregroundStyle(MobileStyle.muted)
+            }
+        }
+        .frame(width: column)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The state at the end of a row, after the view's own icon, as the desktop's sidebar marks a row: a dot in the
+/// waiting color, the spinner while it works, a dot in the accent color for what ended unseen, nothing at rest.
+struct MobileStateMark: View {
+    let tone: MobileTone
+
+    var body: some View {
+        switch tone {
+        case .waiting: dot(MobileStyle.statusNeedsYou)
+        case .working, .voice: Spinner(size: 12, label: tone.label).foregroundStyle(MobileStyle.statusRunning)
+        case .done: dot(MobileStyle.accent)
+        case .error: dot(MobileStyle.statusError)
+        case .idle: EmptyView()
+        }
+    }
+
+    private func dot(_ color: Color) -> some View {
+        Circle().fill(color).frame(width: 6, height: 6).accessibilityLabel(tone.label)
     }
 }

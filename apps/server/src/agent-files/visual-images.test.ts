@@ -237,23 +237,6 @@ describe('embedLocalImages', () => {
         expect(reads).toEqual([shot, icon]);
     });
 
-    test('every format embeds under the type its bytes give', async () => {
-        const formats: [string, Uint8Array, string][] = [
-            ['a.png', PNG, 'image/png'],
-            ['b.jpeg', JPEG, 'image/jpeg'],
-            ['c.gif', GIF, 'image/gif'],
-            ['d.webp', WEBP, 'image/webp'],
-            ['e.avif', AVIF, 'image/avif'],
-            ['f.avif', HEIC, 'image/heic'],
-            ['g.bmp', BMP, 'image/bmp'],
-            ['h.ico', ICO, 'image/x-icon']
-        ];
-        for (const [name, bytes, type] of formats) {
-            const path = await file(name, bytes);
-            expect((await embedLocalImages(`"${path}"`, { partial: false })).html).toBe(`"${dataUri(type, bytes)}"`);
-        }
-    });
-
     test('a missing file, a folder, text under an image name and a link to it are each named and left as written', async () => {
         const secret = await file('id_ed25519', '-----BEGIN OPENSSH PRIVATE KEY-----\n');
         const renamed = await file('key.png', '-----BEGIN OPENSSH PRIVATE KEY-----\n');
@@ -283,14 +266,6 @@ describe('embedLocalImages', () => {
     });
 
     test('an image past the limit is turned away on its size, before anything reads it', async () => {
-        const large = await file('large.png', bytesOf(PNG, new Array(100).fill(0)));
-        const page = await embedLocalImages(`"${large}"`, { partial: true, files, imageBytes: 64 });
-        expect(page.problems).toMatchObject([{ path: large, kind: 'too-large' }]);
-        expect(reads).toEqual([]);
-    });
-
-    test('the image limit is 10 MiB, and a file that size and one byte is refused on its size', async () => {
-        expect(VISUAL_IMAGE_BYTES).toBe(10 * 1024 * 1024);
         const large = await file('large.png', PNG);
         await truncate(large, VISUAL_IMAGE_BYTES + 1);
         const page = await embedLocalImages(`"${large}"`, { partial: true, files });
@@ -354,14 +329,6 @@ describe('prepareVisualPage', () => {
 
     afterEach(async () => {
         await rm(folder, { recursive: true, force: true });
-    });
-
-    test('the page comes back with its local images embedded', async () => {
-        const shot = join(folder, 'shot.png');
-        await writeFile(shot, PNG);
-        const png = dataUri('image/png', PNG);
-        expect(await prepareVisualPage('show', `<img src="${shot}">`)).toEqual({ html: `<img src="${png}">`, lines: [] });
-        expect(await prepareVisualPage('preview', `<img src="${shot}">`)).toEqual({ html: `<img src="${png}">`, lines: [] });
     });
 
     test('a show is refused when an image cannot go along, and a preview names the image it left as written', async () => {

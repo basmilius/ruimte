@@ -110,6 +110,6 @@ describe('a call', () => {
     test('treats a record that is gone as deleted', async () => {
         const { send } = answering(404, { success: false, errors: [{ message: 'Record does not exist' }] });
 
-        expect(new CloudflareApi(TOKEN, send).deleteRecord('z', 'r', 'a.example.com')).resolves.toBeUndefined();
+        await expect(new CloudflareApi(TOKEN, send).deleteRecord('z', 'r', 'a.example.com')).resolves.toBeUndefined();
     });
 });

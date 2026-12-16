@@ -120,12 +120,20 @@ struct ChatThinkingRow: View {
                         let duration = Format.elapsedShort(
                             milliseconds: (item.endedAt ?? item.createdAt) - item.createdAt)
                         let preview = ChatThought.preview(item.text)
+                        let stopped = item.stopped == true
                         if preview.isEmpty {
-                            Text("Thought for \(duration)").lineLimit(1)
+                            Text(stopped ? "Stopped thinking after \(duration)" : "Thought for \(duration)").lineLimit(1)
                         } else {
                             Text(expanded ? String(localized: "Thought") : preview).lineLimit(1)
                             Spacer(minLength: 0)
-                            Text(duration).monospacedDigit().foregroundStyle(MobileStyle.faint).fixedSize()
+                            Group {
+                                if stopped {
+                                    Text("Stopped after \(duration)")
+                                } else {
+                                    Text(duration)
+                                }
+                            }
+                            .monospacedDigit().foregroundStyle(MobileStyle.faint).fixedSize()
                         }
                         Image(lucide: expanded ? "chevron-down" : "chevron-right", size: 12)
                     }

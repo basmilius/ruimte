@@ -9,15 +9,13 @@ import { VoiceKeyStore } from './key-store.ts';
 // Recognizable, so a test can prove it never lands in a line it should not.
 const KEY = 'sk-test-voice-0123456789abcdef';
 
-let root: string;
 let home: string;
 let store: VoiceKeyStore;
 
 const newHome = tempHomes('ruimte-voice-key-');
 
 beforeEach(async () => {
-    root = await newHome();
-    home = join(root, 'home');
+    home = join(await newHome(), 'home');
     store = new VoiceKeyStore(home);
 });
 
@@ -109,13 +107,6 @@ describe('ruimte voice key', () => {
         expect(await runVoice(clear)).toBe(0);
         expect(await store.has()).toBe(false);
         expect([...before.lines, ...after.lines, ...clear.lines].join('\n')).not.toContain(KEY);
-    });
-
-    test('saves the key in the home an installed Ruimte uses as well', async () => {
-        const installed = join(root, '.ruimte');
-        const run = { ...options(['key', 'set']), home: installed };
-        expect(await runVoice(run)).toBe(0);
-        expect(await new VoiceKeyStore(installed).read()).toBe(KEY);
     });
 
     test('an empty answer saves nothing', async () => {

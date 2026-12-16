@@ -28,35 +28,19 @@ function summary(projectId: string, available = true, closedAt: number | null = 
     };
 }
 
-test('a paired machine without open projects is not part of the sidebar selection', () => {
-    const rows = sidebarSelection([{ endpointId: 'mac', summary: summary('Skills') }], [endpoint('mac'), endpoint('vps')], null);
-    expect(rows.map((row) => row.endpointId)).toEqual(['mac']);
-});
-
-test('closed and unavailable projects are excluded exactly like the project menu', () => {
+test('open projects of every known machine take part, and closed, unavailable or unknown-machine ones do not', () => {
     const rows = sidebarSelection(
         [
             { endpointId: 'mac', summary: summary('Skills') },
             { endpointId: 'mac', summary: summary('Ruimte Rust', false) },
-            { endpointId: 'vps', summary: summary('Closed', true, 123) }
-        ],
-        [endpoint('mac'), endpoint('vps')],
-        null
-    );
-    expect(rows.map((row) => row.summary.projectId)).toEqual(['Skills']);
-});
-
-test('an open project on another machine participates, while an unknown machine does not', () => {
-    const rows = sidebarSelection(
-        [
-            { endpointId: 'mac', summary: summary('Skills') },
+            { endpointId: 'vps', summary: summary('Closed', true, 123) },
             { endpointId: 'vps', summary: summary('Website') },
             { endpointId: 'removed', summary: summary('Old') }
         ],
         [endpoint('mac'), endpoint('vps')],
         null
     );
-    expect(rows.map((row) => row.endpointId)).toEqual(['mac', 'vps']);
+    expect(rows.map((row) => row.summary.projectId)).toEqual(['Skills', 'Website']);
 });
 
 test('the active project remains visible until its project-list response arrives', () => {

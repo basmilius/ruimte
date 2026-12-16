@@ -81,6 +81,8 @@ describe('deliverNotice', () => {
         const deps = targets({ terminal: () => ({ agent: null, notice: (text) => printed.push(text) }) });
         const delivery = await deliverNotice(store, deps, left('the build is green'));
         expect(delivery.at).toBe('now');
+        // The sender reads this at the one moment it decides whether to wait, so every road out says it.
+        expect(delivery.detail).toEndWith(`; ${NO_REPLY_NOTICE}`);
         expect(printed[0]).toStartWith('Ruimte: node term-1 ("shell")');
         expect(store.waiting('term-2')).toEqual([]);
     });
@@ -137,23 +139,5 @@ describe('deliverNotice', () => {
             )
         });
         expect(store.waiting('chat-2')).toHaveLength(1);
-    });
-
-    /* The sender reads this line at the one moment it decides whether to wait, so every road out says it. */
-    test('every answer tells the sender not to wait, and what brings a result back', async () => {
-        const deliveries = [
-            await deliverNotice(store, targets({ chat: async () => 'idle' }), left('the build is green', 'chat-2')),
-            await deliverNotice(store, targets({ chat: async () => 'running' }), left('and the tests', 'chat-3')),
-            await deliverNotice(store, targets({ chat: async () => 'idle', mayWake: () => false }), left('and the docs', 'chat-4')),
-            await deliverNotice(store, targets(), left('and the types', 'chat-5')),
-            await deliverNotice(store, targets({ terminal: () => ({ agent: null, notice: () => {} }) }), left('and the lint', 'term-9')),
-            await deliverNotice(store, targets({ terminal: () => ({ agent: agent('claude'), notice: () => {} }) }), left('and the rest', 'term-8'))
-        ];
-        for (const delivery of deliveries) {
-            expect(delivery.detail).toEndWith(`; ${NO_REPLY_NOTICE}`);
-        }
-        expect(NO_REPLY_NOTICE).toBe(
-            'do not wait on it or poll it: an answer reaches you only as a message of its own, which wakes you, so ask for one and end your turn; task_new is what brings a result back'
-        );
     });
 });

@@ -1,4 +1,5 @@
 import type { Area } from '../area.ts';
+import { forgetRepos } from '../git/repo-cache.ts';
 import { accountsArea } from '../handlers/accounts.ts';
 import { activityArea } from '../handlers/activity.ts';
 import { agentRegistryArea } from '../handlers/agent-registry.ts';
@@ -26,8 +27,11 @@ import { gitArea } from '../handlers/git.ts';
 import { languageArea } from '../handlers/language.ts';
 import { launchesArea } from '../handlers/launches.ts';
 import { machineSourcesArea } from '../handlers/machine-sources.ts';
+import { mergeProposalsArea } from '../handlers/merge-proposals.ts';
 import { planArea } from '../handlers/plan.ts';
+import { portsArea } from '../handlers/ports.ts';
 import { processesArea } from '../handlers/processes.ts';
+import { projectFoldersArea } from '../handlers/project-folders.ts';
 import { proposalsArea } from '../handlers/project-proposals.ts';
 import { projectArea } from '../handlers/project.ts';
 import { provenanceArea } from '../handlers/provenance.ts';
@@ -91,7 +95,7 @@ import { errorReportsLifecycle, usageCountsLifecycle } from './usage-stats.ts';
 export function daemonAreas(input: AreaInput, later: AreaLater): Area[] {
     const { runtime, machine, stores, providers, agents, projects, templates, artifacts, databases, work, launches, routines, devices } = input;
     const { usage, processes, language, push, voice, power, network, computer, extensions, stats, maintenance } = input;
-    const { connected, tunnels } = input;
+    const { connected, tunnels, ports } = input;
     const store = projects.store;
     const streamingAllowed = (): boolean => machine.identity.streamingAllowed;
 
@@ -111,6 +115,7 @@ export function daemonAreas(input: AreaInput, later: AreaLater): Area[] {
                 connected.externalChanged();
             }
         }),
+        portsArea({ streams: ports.streams }),
         clientArea({ connected, auth: machine.auth, external: () => tunnels.credentials.active() }),
         maintenanceLifecycle(maintenance),
         extensionsArea({ host: extensions.host, ...extensions.handlerDeps(), readChat: extensions.readChat }),
@@ -132,6 +137,7 @@ export function daemonAreas(input: AreaInput, later: AreaLater): Area[] {
         skillArea({ skills: () => agents.skills.list() }),
         activityArea({ activity: work.activity }),
         gitArea(gitDeps(input)),
+        mergeProposalsArea({ proposals: input.git.mergeProposals }),
         agentWorkLifecycle(work, stores.outbox),
         agentsLifecycle(agents),
         usageCountsLifecycle(stats),
@@ -156,6 +162,7 @@ export function daemonAreas(input: AreaInput, later: AreaLater): Area[] {
         devicesLifecycle(devices),
         deviceArea({ devices: devices.devices, control: devices.deviceControl, watch: devices.deviceWatch, streamingAllowed, home: runtime.config.home }),
         projectArea(projectDeps(input)),
+        projectFoldersArea({ folders: input.git.addedFolders, folderOf: (projectId) => store.index.folderOf(projectId), changed: () => forgetRepos() }),
         drawingArea({ store: projects.drawings }),
         diagramArea({ store: projects.diagrams }),
         launchesArea({ store: launches.store, runner: launches.runner }),

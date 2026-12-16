@@ -11,34 +11,14 @@ describe('the process table', () => {
 });
 
 describe('an app that runs shells', () => {
-    test('is one whose own child has a terminal of its own', () => {
-        const rows: ProcessRow[] = [
-            { pid: 100, ppid: 1, tty: null },
-            { pid: 101, ppid: 100, tty: 'ttys001' }
-        ];
-        expect(runsShells(100, rows)).toBe(true);
-    });
-
-    test('is one whose shells run under a pty host of its own, down to three levels', () => {
-        const rows: ProcessRow[] = [
+    test('is one whose shells run under a pty host of its own down to three levels, and not deeper', () => {
+        const hosts: ProcessRow[] = [
             { pid: 200, ppid: 1, tty: null },
             { pid: 201, ppid: 200, tty: null },
-            { pid: 202, ppid: 201, tty: null },
-            { pid: 203, ppid: 202, tty: 'ttys002' }
+            { pid: 202, ppid: 201, tty: null }
         ];
-        expect(runsShells(200, rows)).toBe(true);
-        expect(runsShells(200, rows.slice(0, 3))).toBe(false);
-    });
-
-    test('is not one whose only terminal sits deeper than three levels', () => {
-        const rows: ProcessRow[] = [
-            { pid: 200, ppid: 1, tty: null },
-            { pid: 201, ppid: 200, tty: null },
-            { pid: 202, ppid: 201, tty: null },
-            { pid: 203, ppid: 202, tty: null },
-            { pid: 204, ppid: 203, tty: 'ttys002' }
-        ];
-        expect(runsShells(200, rows)).toBe(false);
+        expect(runsShells(200, [...hosts, { pid: 203, ppid: 202, tty: 'ttys002' }])).toBe(true);
+        expect(runsShells(200, [...hosts, { pid: 203, ppid: 202, tty: null }, { pid: 204, ppid: 203, tty: 'ttys002' }])).toBe(false);
     });
 
     test('is not one started from a shell whose children share that shell’s terminal', () => {
@@ -60,15 +40,8 @@ describe('an app that runs shells', () => {
 });
 
 describe('a known terminal', () => {
-    test('is one of the terminal apps by its bundle id, whatever its case', () => {
-        for (const bundleId of ['com.apple.Terminal', 'com.googlecode.iterm2', 'com.mitchellh.ghostty', 'net.kovidgoyal.kitty', 'dev.warp.Warp-Stable']) {
-            expect(isKnownTerminal(bundleId)).toBe(true);
-        }
+    test('is one of the terminal apps by its bundle id, whatever its case, and not an app that merely has a terminal in its name', () => {
         expect(isKnownTerminal('COM.APPLE.TERMINAL')).toBe(true);
-    });
-
-    test('is not an app that merely has a terminal in its name', () => {
-        expect(isKnownTerminal('com.apple.TextEdit')).toBe(false);
         expect(isKnownTerminal('com.example.terminal-notes')).toBe(false);
     });
 });

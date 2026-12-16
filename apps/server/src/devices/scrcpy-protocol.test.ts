@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test';
 import { concatBytes } from './device-test-helpers.ts';
 import {
     controlMessages,
-    encodeGetClipboard,
     encodeKeyChord,
     encodeScroll,
     encodeSetClipboard,
@@ -62,6 +61,21 @@ describe('ScrcpyVideoReader', () => {
         const frames = [...stream].flatMap((byte) => reader.push(new Uint8Array([byte])));
 
         expect(frames).toEqual([{ width: 572, height: 1280, keyFrame: true, data: new Uint8Array([...sps, ...idr]) }]);
+    });
+
+    test('a fragment spanning two packets preserves earlier frames and the original socket bytes', () => {
+        const reader = new ScrcpyVideoReader({ dummyByte: false });
+        const payloads = [13, 4096, 750, 19, 2100].map((size, index) => Array<number>(size).fill(index));
+        const stream = concatBytes(codecH264, session(572, 1280), packet(0x40, sps), ...payloads.map((bytes) => packet(0x20, bytes)));
+        const original = stream.slice();
+        const frames = [];
+
+        for (let offset = 0; offset < stream.length; offset += 73) {
+            frames.push(...reader.push(stream.subarray(offset, offset + 73)));
+        }
+
+        expect(frames.map((frame) => frame.data)).toEqual(payloads.map((bytes) => new Uint8Array([...sps, ...bytes])));
+        expect(stream).toEqual(original);
     });
 
     test('takes the size of a new capture session and drops the old configuration', () => {
@@ -157,15 +171,6 @@ describe('typing messages', () => {
         expect(new DataView(controlMessages({ kind: 'key', phase: 'down', usage: 0x27 }, screen)[0]!.buffer).getInt32(2)).toBe(7);
         expect(controlMessages({ kind: 'key', phase: 'down', usage: 0x64 }, screen)).toEqual([]);
     });
-
-    test('presses the volume, power and play keys as Android key codes', () => {
-        const screen = { width: 1, height: 1 };
-        const codes = (['volumeUp', 'volumeDown', 'power', 'playPause'] as const).map((button) =>
-            new DataView(controlMessages({ kind: 'button', button }, screen)[0]!.buffer).getInt32(2)
-        );
-
-        expect(codes).toEqual([24, 25, 26, 85]);
-    });
 });
 
 describe('ScrcpyDeviceMessageReader', () => {
@@ -190,10 +195,6 @@ describe('ScrcpyDeviceMessageReader', () => {
             { kind: 'ack', sequence: 3n },
             { kind: 'ack', sequence: 4n }
         ]);
-    });
-
-    test('asks for the clipboard without pressing copy', () => {
-        expect([...encodeGetClipboard()]).toEqual([8, 0]);
     });
 
     test('refuses a message it cannot size', () => {

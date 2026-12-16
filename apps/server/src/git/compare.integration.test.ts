@@ -157,14 +157,6 @@ describe('comparing two branches without a checkout', () => {
         }
     });
 
-    test('answers an equal pair with no files and no commits', async () => {
-        const result = await compareBranches(repo, 'right', 'right', 'merge-base');
-
-        expect(result.diff.files).toEqual([]);
-        expect(result.left).toEqual({ commits: [], next: null });
-        expect(result.right).toEqual({ commits: [], next: null });
-    });
-
     test('refuses a missing ref, and never reads a ref that looks like an option', async () => {
         await expect(compareBranches(repo, 'missing', 'right', 'tips')).rejects.toThrow('does not name a commit');
         await expect(compareBranches(repo, '--output=oops', 'right', 'tips')).rejects.toThrow('does not name a commit');

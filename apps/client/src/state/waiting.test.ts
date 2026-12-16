@@ -131,18 +131,15 @@ describe('the next wait', () => {
         { id: 'c', since: 300 }
     ];
 
-    test('starts with the oldest and walks on, around to the start', () => {
+    test('starts with the oldest and walks on, around to the start, and is nothing while nothing waits', () => {
         expect(nextWaiting(order, null)).toEqual(order[0]!);
         expect(nextWaiting(order, order[0]!)).toEqual(order[1]!);
         expect(nextWaiting(order, order[2]!)).toEqual(order[0]!);
+        expect(nextWaiting([], order[0]!)).toBeNull();
     });
 
     test('goes on from where an answered one stood rather than back to the oldest', () => {
         expect(nextWaiting([order[0]!, order[2]!], order[1]!)).toEqual(order[2]!);
         expect(nextWaiting([order[0]!], order[1]!)).toEqual(order[0]!);
-    });
-
-    test('is nothing while nothing waits', () => {
-        expect(nextWaiting([], order[0]!)).toBeNull();
     });
 });

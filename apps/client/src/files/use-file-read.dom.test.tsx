@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { act } from 'react';
 import { folderWatches } from '@/controllers/fs-watch';
 import type { HeldWatch } from '@/controllers/held-watches';
+import { TransportError } from '@/transport-api/transport';
 import { ConnectionProvider } from '@/workspace/ConnectionProvider';
 import { windowWorkspace } from '@/workspace/window';
 import { mount, until, type Mounted } from '../../testing/dom';
@@ -128,4 +129,70 @@ test('an older machine with only a root directory hint refreshes a nested editor
     await until(() => page.host.querySelector('output')?.textContent === 'fresh');
     await act(async () => machine.emit('fs.changed', { root: '/watch-test', paths: ['/watch-test'] }));
     await until(() => machine.requests('fs.read').length === 2);
+});
+
+test('a re-read names the version it holds and keeps its text on unchanged', async () => {
+    let file: { text: string; size: number; mtime: number; version?: string } = { text: 'v1', size: 2, mtime: 100, version: 'first' };
+    machine.answer('fs.read', (payload) => {
+        if (payload.knownVersion !== undefined && payload.knownVersion === file.version) {
+            return { kind: 'unchanged' as const, mtime: file.mtime, size: file.size };
+        }
+        return { kind: 'text' as const, encoding: 'utf-8' as const, ...file };
+    });
+
+    await render('/watch-test/src/file.txt');
+    await act(async () => gates[0]!.resolve());
+    await until(() => page.host.querySelector('output')?.textContent === 'v1');
+    expect(machine.requests('fs.read')).toEqual([{ path: '/watch-test/src/file.txt' }]);
+
+    await act(async () => machine.emit('fs.changed', { root: '/watch-test', paths: ['/watch-test/src'] }));
+    await until(() => machine.requests('fs.read').length === 2);
+    expect(machine.requests('fs.read')[1]).toEqual({ path: '/watch-test/src/file.txt', knownVersion: 'first' });
+    expect(page.host.querySelector('output')?.textContent).toBe('v1');
+
+    // Same size and mtime, and no version: the machine read it moments after it changed.
+    file = { text: 'v2', size: 2, mtime: 100 };
+    await act(async () => machine.emit('fs.changed', { root: '/watch-test', paths: ['/watch-test/src'] }));
+    await until(() => page.host.querySelector('output')?.textContent === 'v2');
+    expect(machine.requests('fs.read')[2]).toEqual({ path: '/watch-test/src/file.txt', knownVersion: 'first' });
+
+    await act(async () => machine.emit('fs.changed', { root: '/watch-test', paths: ['/watch-test/src'] }));
+    await until(() => machine.requests('fs.read').length === 4);
+    expect(machine.requests('fs.read')[3]).toEqual({ path: '/watch-test/src/file.txt' });
+});
+
+test('a read text stays through a dropped link and is asked for by its version after the reconnect', async () => {
+    let dropRead!: () => void;
+    machine.answer('fs.read', (payload) => {
+        if (payload.knownVersion === undefined) {
+            return { kind: 'text' as const, encoding: 'utf-8' as const, text: 'v1', size: 2, mtime: 100, version: 'first' };
+        }
+
+        if (machine.requests('fs.read').length === 2) {
+            return new Promise<never>((_resolve, reject) => {
+                dropRead = () => reject(new TransportError('disconnected', 'The connection closed before the machine answered'));
+            });
+        }
+
+        return { kind: 'unchanged' as const, mtime: 100, size: 2 };
+    });
+
+    await render('/watch-test/src/file.txt');
+    await act(async () => gates[0]!.resolve());
+    await until(() => page.host.querySelector('output')?.textContent === 'v1');
+    await act(async () => machine.emit('fs.changed', { root: '/watch-test', paths: ['/watch-test/src'] }));
+    await until(() => machine.requests('fs.read').length === 2);
+
+    await act(async () => {
+        machine.drop();
+        dropRead();
+    });
+    expect(page.host.querySelector('output')?.textContent).toBe('v1');
+
+    await act(async () => machine.reopen());
+    await act(async () => gates.at(-1)!.resolve());
+    await until(() => machine.requests('fs.read').length === 3);
+
+    expect(machine.requests('fs.read')[2]).toEqual({ path: '/watch-test/src/file.txt', knownVersion: 'first' });
+    expect(page.host.querySelector('output')?.textContent).toBe('v1');
 });

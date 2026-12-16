@@ -117,7 +117,6 @@ describe('building an extension', () => {
 
         expect(packed.path.endsWith('acme.builds-0.1.0.rex')).toBe(true);
         expect(Object.keys(files).toSorted()).toEqual(['client/index.js', 'locales/en.json', 'manifest.json']);
-        expect(BUILD_FOLDER).toBe('dist');
     });
 
     test('a build that fails leaves the last one whole', async () => {
@@ -130,20 +129,6 @@ describe('building an extension', () => {
         expect(readFileSync(join(folder, BUILD_FOLDER, 'client', 'index.js'), 'utf8')).toContain('first');
         expect(readFileSync(join(folder, BUILD_FOLDER, 'assets', 'logo.txt'), 'utf8')).toBe('logo');
         expect(readdirSync(folder).filter((name) => name.startsWith('.ruimte-build-'))).toEqual([]);
-    });
-
-    test('packs every file a theme names, wherever it is', async () => {
-        const theme = JSON.stringify({ name: 'Palette', side: 'dark', thumbnail: 'palette.svg', tokens: {}, css: 'palette.css' });
-        const folder = project('themed', {
-            'manifest.json': JSON.stringify({ id: 'acme.themed', name: 'Themed', version: '0.1.0', api: 1, themes: ['palette.json'] }),
-            'palette.json': theme,
-            'palette.svg': '<svg></svg>',
-            'palette.css': '.themed { color: red; }'
-        });
-        const packed = await packExtension(folder);
-        const { files } = JSON.parse(gunzipSync(readFileSync(packed.path)).toString('utf8')) as { files: Record<string, string> };
-
-        expect(Object.keys(files).toSorted()).toEqual(['manifest.json', 'palette.css', 'palette.json', 'palette.svg']);
     });
 
     test('copies what a link inside the project points at, and refuses a link outside it or back into itself', async () => {

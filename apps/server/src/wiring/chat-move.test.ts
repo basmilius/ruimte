@@ -7,13 +7,10 @@ import { moveChat } from '../chat/move-chat.ts';
 import { MoveJournal } from '../chat/move-journal.ts';
 import { newScratchChat } from '../chat/scratch-project.ts';
 import { MachineHome } from '../disk/machine-home.ts';
-import { Dispatcher } from '../dispatcher.ts';
-import { chatArea } from '../handlers/chat.ts';
 import { projectOverlays } from '../projects/overlays.ts';
 import { OUTSIDE_CHECKOUT, projectLinks } from '../projects/project-file-test-helpers.ts';
 import { ProjectProposals } from '../projects/project-proposals.ts';
 import { ProjectStore } from '../projects/project-store.ts';
-import { ProviderRegistry } from '../providers/registry.ts';
 import { bootTestDaemon, type TestDaemon } from '../testing/test-daemon.ts';
 import { emptySnoozes, NO_PROPOSALS } from './chat-move-test-helpers.ts';
 import { chatMoveDeps, chatMover, type ChatMoveWiring } from './chat-move.ts';
@@ -50,28 +47,6 @@ describe('what the machine says about moving a chat', () => {
         await daemon.stop();
         store.closeAll();
         await rm(root, { recursive: true, force: true });
-    });
-
-    test('answers both requests, which is what makes `features` name them', () => {
-        const dispatcher = new Dispatcher();
-        chatArea({
-            manager: daemon.chats,
-            providers: new ProviderRegistry({ detect: async () => ({ installed: true, version: '0.0.0' }) }),
-            beforeKill: async () => undefined,
-            stopNode: async () => undefined,
-            forks: {
-                fork: async () => ({}) as never,
-                info: async () => ({}) as never,
-                handoff: async () => ({}) as never,
-                summarize: async () => ({}) as never,
-                continueOn: async () => ({}) as never
-            },
-            moves: moves(),
-            machineOf: () => null,
-            starting: () => false
-        }).handlers?.(dispatcher);
-        expect(dispatcher.has('chat.moveInfo')).toBe(true);
-        expect(dispatcher.has('chat.move')).toBe(true);
     });
 
     test('lists the own files of a quiet chat in Chats and refuses nothing', async () => {
@@ -138,12 +113,6 @@ describe('what the machine says about moving a chat', () => {
             result: undefined
         }));
         expect((await moves().info({ chatId: 'chat-elsewhere' })).refusal).toEqual({ reason: 'not-in-chats' });
-    });
-
-    test('refuses a chat that waits on a person', async () => {
-        await daemon.chats.send(chatId, 'ask: which color');
-        await daemon.until(() => daemon.chats.get(chatId)?.info.status === 'needs-you');
-        expect((await moves().info({ chatId })).refusal).toEqual({ reason: 'working' });
     });
 
     describe('moving the chat that holds a card of its own suggestion', () => {

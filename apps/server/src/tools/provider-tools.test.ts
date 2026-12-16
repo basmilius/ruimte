@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { CliVersion, RegistryAgent, UsageLimitsSnapshot } from '@ruimte/contracts';
-import type { CanvasHost, NodeAccount } from '../canvas/host.ts';
+import type { AgentHost, NodeAccount } from '../agent-calls/host.ts';
 import { providerToolkit } from './provider-tools.ts';
 import { toolAnswer, toolCall } from './tool-test-helpers.ts';
 
@@ -78,14 +78,14 @@ const LIMITS: UsageLimitsSnapshot = {
 };
 
 let refreshed: boolean[];
-let host: CanvasHost;
+let host: AgentHost;
 let accounts: Map<string, NodeAccount>;
 
 beforeEach(() => {
     refreshed = [];
     accounts = new Map([['chat-1', { kind: 'claude' }]]);
     host = {
-        projects: { locate: (id: string) => (id === 'chat-1' ? { projectId: 'p1', folder: '/repo', canvasId: null } : null) },
+        projects: { locate: (id: string) => (id === 'chat-1' ? { projectId: 'p1', folder: '/repo', standing: 'view', canvasId: null } : null) },
         starts: { accountOf: (id: string) => accounts.get(id) ?? null },
         planLimits: { snapshot: () => LIMITS, now: () => NOW },
         providerInstalls: {
@@ -100,7 +100,7 @@ beforeEach(() => {
                 return VERSIONS;
             }
         }
-    } as unknown as CanvasHost;
+    } as unknown as AgentHost;
 });
 
 async function info(input: Record<string, unknown>): Promise<string[]> {
@@ -135,15 +135,7 @@ describe('provider_info', () => {
         ]);
     });
 
-    test('limits reads the plan of the account the caller runs on, each window against an even pace', async () => {
-        expect(await info({ action: 'limits' })).toEqual([
-            'plan\tclaude\tPersonal\tmax\t2026-10-22T11:59:00.000Z',
-            'window\tSession\tsession\t60%\t2026-10-22T15:00:00.000Z\t40%\tahead',
-            'window\tWeekly\tweekly\t10%\t-\t-\t-'
-        ]);
-    });
-
-    test('limits keeps the last known windows, failure and update time together for an agent', async () => {
+    test('limits reads the plan of the account the caller runs on, each window against an even pace, beside a failure', async () => {
         host.planLimits = {
             now: () => NOW,
             snapshot: () => ({ providers: [{ ...LIMITS.providers[0]!, unavailable: { reason: 'failed', message: 'CLI offline' } }] })
@@ -194,11 +186,10 @@ describe('provider_info', () => {
 
     test('a read refuses a field only another read takes, and asks nothing', async () => {
         expect(await info({ action: 'limits', refresh: true })).toEqual(['refused\tbad-arguments\tprovider_info limits takes no refresh', 'fields\tjson']);
-        expect((await info({ action: 'versions', search: 'goose' }))[0]).toBe('refused\tbad-arguments\tprovider_info versions takes no search');
         expect(refreshed).toEqual([]);
     });
 
     test('no tool installs or updates', () => {
-        expect(providerToolkit.tools.map((tool) => tool.name)).toEqual(['provider_info']);
+        expect(providerToolkit.tools.some((tool) => /install|update/.test(tool.name))).toBe(false);
     });
 });

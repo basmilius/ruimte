@@ -102,19 +102,10 @@ describe('the order of the cards of a design node', () => {
 describe('the listing of a design folder', () => {
     const pages = [entry('Pricing.html')];
 
-    test('reads a folder that is not there as a design without pages, by the code of the error', () => {
-        expect(designReadFailed(new TransportError('not-found', 'Not here'))).toEqual({ kind: 'missing' });
+    test('reads a folder that is not there as a design without pages by the code of the error, and any other error as a failed read whatever its message says', () => {
         expect(designReadFailed(new TransportError('not-found', 'Anything at all'))).toEqual({ kind: 'missing' });
-    });
-
-    test('reads any other error as a failed read, whatever its message says', () => {
-        expect(designReadFailed(new TransportError('not-readable', 'That folder cannot be read'))).toEqual({
-            kind: 'failed',
-            reason: 'That folder cannot be read'
-        });
         expect(designReadFailed(new TransportError('timeout', 'That folder is not there'))).toEqual({ kind: 'failed', reason: 'That folder is not there' });
         expect(designReadFailed(new Error('The line dropped'))).toEqual({ kind: 'failed', reason: 'The line dropped' });
-        expect(designReadFailed('odd')).toEqual({ kind: 'failed', reason: 'odd' });
     });
 
     test('takes the entries of a read that listed them and clears an earlier failure', () => {

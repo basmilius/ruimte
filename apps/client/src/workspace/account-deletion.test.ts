@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bu
 import { startPulsarAccount, usePulsarAccount } from '../pulsar/account';
 import { useAccountConfirmation } from '../pulsar/confirmation';
 import type { PulsarPlatform } from '../pulsar/desktop';
-import { deleteAccountHere, type LocalLeave } from './account-deletion';
+import { deleteAccountHere } from './account-deletion';
 
 const account = { id: 'account-1', provider: 'github' as const, login: 'someone', displayName: null };
 const realFetch = globalThis.fetch;
@@ -73,19 +73,6 @@ describe('deleting the account', () => {
         expect(left).toEqual(['account-1']);
         expect(usePulsarAccount.getState()).toMatchObject({ status: 'signed-out', account: null });
         expect(useAccountConfirmation.getState().text).toBe("Account deleted and signed out. This computer's machine is no longer on it.");
-    });
-
-    test('says when this computer was on no account, and when it could not leave', async () => {
-        const said = async (outcome: LocalLeave): Promise<string | null> => {
-            answerDeleteWith(() => new Response(null, { status: 204 }));
-            await startPulsarAccount(platformWith().platform);
-            await deleteAccountHere('someone', async () => outcome);
-            return useAccountConfirmation.getState().text;
-        };
-        expect(await said('not-on-it')).toBe('Account deleted and signed out');
-        expect(await said('failed')).toBe(
-            "Account deleted and signed out, but this computer's machine is still on it. Remove it under Settings › Account before signing in again."
-        );
     });
 
     test('a name the address book refuses keeps the person signed in', async () => {

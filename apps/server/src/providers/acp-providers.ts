@@ -14,9 +14,9 @@ import { withRuimteMcp } from '../ruimte-mcp.ts';
 // How the daemon names itself to every ACP agent it starts.
 export const RUIMTE_ACP_CLIENT: AcpClientInfo = { name: 'ruimte', title: 'Ruimte', version: '0.1.0' };
 
-/* Every built-in ACP agent names Ruimte and loads Ruimte's MCP server in its chats. */
+/* Every built-in ACP agent names Ruimte, loads Ruimte's MCP server in its chats and has chats that fork (`chat/fork.ts`). */
 function ruimteChats(catalogStore: AcpCatalogStore | undefined): AcpVendorOptions {
-    return { client: RUIMTE_ACP_CLIENT, launch: withRuimteMcp, ...(catalogStore === undefined ? {} : { catalogStore }) };
+    return { client: RUIMTE_ACP_CLIENT, launch: withRuimteMcp, forks: true, ...(catalogStore === undefined ? {} : { catalogStore }) };
 }
 
 export function createGrokProvider(catalogStore?: AcpCatalogStore): ChatProvider {

@@ -41,10 +41,6 @@ describe('fileOf', () => {
         expect(file.whole).toBe(true);
         expect(file.blocks).toEqual([]);
     });
-
-    test('a file one side deleted is a whole choice as well', () => {
-        expect(fileOf(answer({ kind: 'deleted-by-them', theirs: null })).whole).toBe(true);
-    });
 });
 
 describe('contentOf', () => {
@@ -67,10 +63,7 @@ describe('draftWith', () => {
         expect(openInDraft(draft)).toEqual([]);
         const span = draft.spans.find((entry) => entry.block === 1)!;
         expect(draft.text.slice(span.from, span.to)).toBe('merged two\n');
-    });
-
-    test('a file nobody answered still counts its conflicts', () => {
-        expect(openInDraft(draftWith(fileOf(answer()), new Map()))).toEqual([1]);
+        expect(openInDraft(draftWith(file, new Map()))).toEqual([1]);
     });
 });
 
@@ -135,15 +128,9 @@ describe('usableBlocks', () => {
     const file = fileOf(answer());
     const real = fingerprint(file.blocks[1]!);
 
-    test('takes the proposals written for the stretch that is there', () => {
+    test('takes the proposals written for the stretch that is there, and none for another version or a stretch that never conflicted', () => {
         expect(usableBlocks(file, [{ index: 1, fingerprint: real, lines: ['merged'] }])).toEqual([{ index: 1, lines: ['merged'] }]);
-    });
-
-    test('drops a proposal written for another version of the file', () => {
         expect(usableBlocks(file, [{ index: 1, fingerprint: 'deadbeef', lines: ['merged'] }])).toEqual([]);
-    });
-
-    test('drops a proposal for a stretch that never conflicted', () => {
         expect(usableBlocks(file, [{ index: 0, fingerprint: fingerprint(file.blocks[0]!), lines: ['merged'] }])).toEqual([]);
     });
 });
@@ -152,14 +139,11 @@ describe('nextConflict', () => {
     const blocks = splitBlocks(splitLines('a\nb\nc\nd\ne\n'), splitLines('ours a\nb\nc\nd\nours e\n'), splitLines('theirs a\nb\nc\nd\ntheirs e\n'));
     const indexes = blocks.flatMap((block, index) => (block.kind === 'conflict' ? [index] : []));
 
-    test('walks forward and wraps around', () => {
+    test('walks forward and back, wrapping around', () => {
         expect(indexes.length).toBe(2);
         expect(nextConflict(indexes, null, 1)).toBe(indexes[0]!);
         expect(nextConflict(indexes, indexes[0]!, 1)).toBe(indexes[1]!);
         expect(nextConflict(indexes, indexes[1]!, 1)).toBe(indexes[0]!);
-    });
-
-    test('walks back the same way', () => {
         expect(nextConflict(indexes, indexes[0]!, -1)).toBe(indexes[1]!);
         expect(nextConflict([], null, 1)).toBeNull();
     });

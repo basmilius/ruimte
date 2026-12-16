@@ -57,26 +57,36 @@ for (const kind of ['drawing', 'diagram'] as const) {
             await rm(root, { recursive: true, force: true });
         });
 
-        for (const observed of [false, true]) {
-            for (const replacement of ['newer', 'invalid', 'unreadable'] as const) {
-                test(`refuses ${replacement} bytes ${observed ? 'after' : 'before'} the watcher reads them`, async () => {
-                    const file = viewFilePathOf(path, kind, 'view', []);
-                    const document = JSON.parse(await readFile(file, 'utf8'));
-                    const text =
-                        replacement === 'newer'
-                            ? JSON.stringify({ ...document, version: 2, future: 'keep' })
-                            : replacement === 'invalid'
-                              ? JSON.stringify({ version: 1, rev: 7 })
-                              : '{ unfinished';
-                    await writeFile(file, text);
-                    if (observed) {
-                        watch.on(dirname(file)).emit('view.json');
-                        await watch.settle();
-                    }
-                    await expect(save(1, 'mine')).rejects.toMatchObject({ code: replacement === 'unreadable' ? 'rev-conflict' : `${kind}-invalid` });
-                    expect(await readFile(file, 'utf8')).toBe(text);
-                });
-            }
+        // The base class is the same for both kinds, so its rules run once, on drawings.
+        if (kind === 'diagram') {
+            test('a released shared diagram keeps its file and revision for agent reads and writes', async () => {
+                await projects.save(projectId, 1, content, ['view']);
+                projects.release(projectId);
+                expect((await diagrams.read(projectId, 'view'))?.nodes.map((node) => node.id)).toEqual(['old']);
+                expect(await diagrams.write(projectId, 'view', graph('new'))).toBe(2);
+                expect(await stat(viewFilePathOf(path, kind, 'view', [])).catch(() => null)).toBeNull();
+                await projects.openProject({ projectId });
+                expect(await idsOf()).toEqual(['new']);
+            });
+            return;
+        }
+
+        for (const replacement of ['newer', 'invalid', 'unreadable'] as const) {
+            test(`refuses ${replacement} bytes the watcher read, and leaves them`, async () => {
+                const file = viewFilePathOf(path, kind, 'view', []);
+                const document = JSON.parse(await readFile(file, 'utf8'));
+                const text =
+                    replacement === 'newer'
+                        ? JSON.stringify({ ...document, version: 2, future: 'keep' })
+                        : replacement === 'invalid'
+                          ? JSON.stringify({ version: 1, rev: 7 })
+                          : '{ unfinished';
+                await writeFile(file, text);
+                watch.on(dirname(file)).emit('view.json');
+                await watch.settle();
+                await expect(save(1, 'mine')).rejects.toMatchObject({ code: replacement === 'unreadable' ? 'rev-conflict' : `${kind}-invalid` });
+                expect(await readFile(file, 'utf8')).toBe(text);
+            });
         }
         test('a missing file can be restored at the existing revision', async () => {
             const file = viewFilePathOf(path, kind, 'view', []);
@@ -135,28 +145,15 @@ for (const kind of ['drawing', 'diagram'] as const) {
             expect(await idsOf()).toEqual(['old']);
             expect(await projects.revision(projectId)).toBe(1);
         });
-
-        if (kind === 'diagram') {
-            test('a released shared diagram keeps its file and revision for agent reads and writes', async () => {
-                await projects.save(projectId, 1, content, ['view']);
-                projects.release(projectId);
-                expect((await diagrams.read(projectId, 'view'))?.nodes.map((node) => node.id)).toEqual(['old']);
-                expect(await diagrams.write(projectId, 'view', graph('new'))).toBe(2);
-                expect(await stat(viewFilePathOf(path, kind, 'view', [])).catch(() => null)).toBeNull();
-                await projects.openProject({ projectId });
-                expect(await idsOf()).toEqual(['new']);
-            });
-        } else {
-            test('context follows the editor through sharing and making private, and refuses broken bytes', async () => {
-                for (const shared of [[], ['view'], []]) {
-                    await projects.save(projectId, await projects.revision(projectId), content, shared);
-                    expect((await drawings.elementsOf('view'))?.map((element) => element.id)).toEqual(await idsOf());
-                }
-                const file = viewFilePathOf(path, kind, 'view', []);
-                await writeFile(file, '{ unfinished');
-                await expect(drawings.elementsOf('view')).rejects.toMatchObject({ code: 'drawing-invalid' });
-                expect(await readFile(file, 'utf8')).toBe('{ unfinished');
-            });
-        }
+        test('context follows the editor through sharing and making private, and refuses broken bytes', async () => {
+            for (const shared of [[], ['view'], []]) {
+                await projects.save(projectId, await projects.revision(projectId), content, shared);
+                expect((await drawings.elementsOf('view'))?.map((element) => element.id)).toEqual(await idsOf());
+            }
+            const file = viewFilePathOf(path, kind, 'view', []);
+            await writeFile(file, '{ unfinished');
+            await expect(drawings.elementsOf('view')).rejects.toMatchObject({ code: 'drawing-invalid' });
+            expect(await readFile(file, 'utf8')).toBe('{ unfinished');
+        });
     });
 }

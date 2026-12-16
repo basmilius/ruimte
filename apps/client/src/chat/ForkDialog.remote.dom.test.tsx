@@ -135,15 +135,6 @@ async function pickMachine(): Promise<void> {
 }
 
 describe('forking a chat that runs on another machine', () => {
-    test('reads the chat and its turn on that machine, and offers a transcript of it here', async () => {
-        await until(() => button('Fork')?.hasAttribute('disabled') === false);
-
-        expect(forkDialog.get()).toEqual({ chatId: LEAD.id, turnId: 'turn-1', machine: REMOTE });
-        expect(dialog()?.textContent).toContain('A new chat node here starts from a transcript of this one');
-        expect(dialog()?.textContent).not.toContain('git worktree');
-        expect(here.requests('chat.forkInfo')).toEqual([]);
-    });
-
     test('the fork button in its thread names that machine too', async () => {
         await act(async () => forkDialog.set(null));
         await act(async () => CHAT_HOST.fork!(LEAD.id, 'turn-1'));
@@ -153,6 +144,10 @@ describe('forking a chat that runs on another machine', () => {
 
     test('Fork here asks that machine for the transcript and seeds a chat node on this machine with it', async () => {
         await until(() => button('Fork')?.hasAttribute('disabled') === false);
+        expect(forkDialog.get()).toEqual({ chatId: LEAD.id, turnId: 'turn-1', machine: REMOTE });
+        expect(dialog()?.textContent).toContain('A new chat node here starts from a transcript of this one');
+        expect(dialog()?.textContent).not.toContain('git worktree');
+        expect(here.requests('chat.forkInfo')).toEqual([]);
         await clickOn(button('Fork'));
         await until(() => dialog() === null);
 

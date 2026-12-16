@@ -4,89 +4,99 @@ import RuimteTransport
 import SwiftUI
 import UIKit
 
+/// What a terminal's view does beyond its screen: renaming it, starting its command again once it ended, and ending
+/// it while the view stays.
+struct TerminalViewActions {
+    let rename: () -> Void
+    let restart: () async -> Void
+    let end: () -> Void
+}
+
 struct TerminalScreen: View {
     @State private var model: TerminalModel
     @AppStorage(Settings.terminalFontSize) private var fontSize
     @AppStorage(Settings.appearance) private var theme
+    @AppStorage(Settings.terminalKeyBarHidden) private var keyBarHidden
     @State private var clearing = false
     @State private var keyboardShown = false
     let title: String
     /// False while the session is still being made, so the page stands with its bar before the screen attaches.
     let isPrepared: Bool
     let held: TerminalHeldCommand?
+    /// Only the screen, for a page that holds a terminal's output under its own title, menu and bar: a launch's.
+    let screenOnly: Bool
+    let viewActions: TerminalViewActions?
+    /// What runs in it, which leads the line under the title; without one the page's own subtitle does.
+    let command: String?
+    let subtitle: String?
 
     init(
         client: any MachineRequesting, sessionID: String, title: String, isPrepared: Bool = true,
-        held: TerminalHeldCommand? = nil
+        held: TerminalHeldCommand? = nil, screenOnly: Bool = false, viewActions: TerminalViewActions? = nil,
+        command: String? = nil, subtitle: String? = nil
     ) {
         _model = State(initialValue: TerminalModel(client: client, sessionID: sessionID))
         self.title = title
         self.isPrepared = isPrepared
         self.held = held
+        self.screenOnly = screenOnly
+        self.viewActions = viewActions
+        self.command = command
+        self.subtitle = subtitle
+    }
+
+    /// The command or the page's subtitle, then whether the shell runs, as "bun dev · running".
+    private var shownSubtitle: String? {
+        let lead = command.flatMap { $0.isEmpty ? nil : $0 } ?? subtitle
+        let state =
+            model.exited
+            ? String(localized: "exited", comment: "A terminal whose shell ended")
+            : isPrepared && model.connected && !model.loading ? String(localized: "running") : nil
+        let parts = [lead, state].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     var body: some View {
         VStack(spacing: 0) {
             if let error = model.error { SessionErrorBanner(message: error) { model.attach() } }
             NativeTerminal(model: model, fontSize: fontSize, theme: theme)
-                .padding(.horizontal, 12).padding(.top, 12)
-                .background(MobileStyle.surface)
+                .padding(.horizontal, 14).padding(.top, 14)
+                .background(MobileStyle.inset)
+                // A page of its own holds the screen as a card; a launch's page draws the card around it.
+                .clipShape(RoundedRectangle(cornerRadius: screenOnly ? 0 : MobileMetrics.cardRadius))
+                .padding(.horizontal, screenOnly ? 0 : 12).padding(.top, screenOnly ? 0 : 6)
                 .overlay {
                     if model.loading { MobileLoadingRow(String(localized: "Loading terminal…")) }
                 }
+                // An ended shell says so under the title, where it covers no output; only a lost link floats here.
                 .overlay(alignment: .top) {
-                    if isPrepared && (model.exited || !model.connected) {
-                        MobileStatus(
-                            title: model.exited ? String(localized: "Exited") : String(localized: "Reconnecting"),
-                            color: model.exited ? MobileStyle.muted : MobileStyle.statusNeedsYou
-                        )
-                        .padding(.horizontal, 14).padding(.vertical, 8)
-                        .glassEffect(.regular, in: .capsule)
-                        .padding(.top, 8)
+                    if isPrepared && !model.exited && !model.connected {
+                        MobileStatus(title: String(localized: "Reconnecting"), color: MobileStyle.statusNeedsYou)
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .glassEffect(.regular, in: .capsule)
+                            .padding(.top, 8)
                     }
                 }
         }
         .background(MobileStyle.surface)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            GlassEffectContainer(spacing: 8) {
-                VStack(spacing: 8) {
-                    if let held {
-                        TerminalHeldPrompt(held: held)
-                    }
-                    TerminalKeyBar(model: model, keyboardShown: keyboardShown)
-                        .disabled(!model.usable)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            .padding(.horizontal, 12).padding(.vertical, 8)
-        }
-        .navigationTitle(title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(id: "terminal.actions", placement: .topBarTrailing) {
-                Menu {
-                    Section("Font size") {
-                        ForEach([10.0, 12, 13, 14, 16, 18, 20], id: \.self) { size in
-                            Button("\(Int(size)) pt") { fontSize = size }
+            if !screenOnly {
+                GlassEffectContainer(spacing: 8) {
+                    VStack(spacing: 8) {
+                        if let held {
+                            TerminalHeldPrompt(held: held)
+                        }
+                        if !keyBarHidden {
+                            TerminalKeyBar(model: model, keyboardShown: keyboardShown)
+                                .disabled(!model.usable)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
-                    Picker("Theme", selection: $theme) {
-                        Text("System").tag("system")
-                        Text("Light").tag("light")
-                        Text("Dark").tag("dark")
-                    }
-                    Section("Following the machine's \(model.cols) × \(model.rows)") {
-                        Button(String(localized: "Reload screen"), lucideIcon: "refresh-cw") { model.attach() }
-                        Button(String(localized: "Clear scrollback"), lucideIcon: "eraser") { clearing = true }
-                            .keyboardShortcut("k", modifiers: .command)
-                            .disabled(!model.usable)
-                    }
-                } label: {
-                    Image(lucide: "ellipsis")
                 }
-                .accessibilityLabel("Terminal actions")
+                .padding(.horizontal, 12).padding(.vertical, 8)
             }
         }
+        .modifier(TerminalChrome(title: title, subtitle: shownSubtitle, shown: !screenOnly) { actions })
         .onAppear { if isPrepared { model.start() } }
         .onChange(of: isPrepared) { _, prepared in if prepared { model.start() } }
         .onDisappear { model.stop() }
@@ -103,6 +113,94 @@ struct TerminalScreen: View {
             Text("This clears the terminal scrollback on every device.")
         }
         .onAppear { AppUsage.screen(.screenTerminal) }
+    }
+
+    private var actions: some View {
+        Menu {
+            Section {
+                if let viewActions {
+                    Button(String(localized: "Rename"), lucideIcon: "square-pen", action: viewActions.rename)
+                }
+                Button(String(localized: "Copy all output"), lucideIcon: "copy") {
+                    UIPasteboard.general.string = model.bufferText?()
+                }
+                .disabled(model.loading)
+                Button(
+                    String(
+                        localized: "terminal.clear", defaultValue: "Clear", comment: "Clears a terminal's scrollback"),
+                    lucideIcon: "eraser"
+                ) { clearing = true }
+                .keyboardShortcut("k", modifiers: .command)
+                .disabled(!model.usable)
+                if let viewActions {
+                    // Only an ended shell starts over, as on the desktop.
+                    Button(String(localized: "Restart command"), lucideIcon: "rotate-cw") {
+                        Task {
+                            await viewActions.restart()
+                            model.attach()
+                        }
+                    }
+                    .disabled(!model.exited || !model.connected)
+                }
+            }
+            Section("Following the machine's \(model.cols) × \(model.rows)") {
+                Button(
+                    keyBarHidden ? String(localized: "Show key bar") : String(localized: "Hide key bar"),
+                    lucideIcon: "keyboard"
+                ) {
+                    keyBarHidden.toggle()
+                }
+                Menu {
+                    ForEach([10.0, 12, 13, 14, 16, 18, 20], id: \.self) { size in
+                        Button("\(Int(size)) pt") { fontSize = size }
+                    }
+                } label: {
+                    Label(String(localized: "Font size"), lucideIcon: "a-large-small")
+                }
+                Picker(selection: $theme) {
+                    Text("System").tag("system")
+                    Text("Light").tag("light")
+                    Text("Dark").tag("dark")
+                } label: {
+                    Label(String(localized: "Theme"), lucideIcon: "sun-moon")
+                }
+                .pickerStyle(.menu)
+                Button(String(localized: "Reload screen"), lucideIcon: "refresh-cw") { model.attach() }
+            }
+            if let viewActions {
+                Section {
+                    Button(String(localized: "End terminal…"), lucideIcon: "circle-stop", role: .destructive) {
+                        viewActions.end()
+                    }
+                    .disabled(model.exited)
+                }
+            }
+        } label: {
+            Image(lucide: "ellipsis")
+        }
+        .accessibilityLabel("Terminal actions")
+    }
+}
+
+/// A terminal page's title and its menu, left to the page around a screen that shows output alone.
+private struct TerminalChrome<Actions: View>: ViewModifier {
+    let title: String
+    let subtitle: String?
+    let shown: Bool
+    @ViewBuilder var actions: Actions
+
+    func body(content: Content) -> some View {
+        if shown {
+            content
+                .navigationTitle(title)
+                .modifier(PhoneSubtitle(text: subtitle))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(id: "terminal.actions", placement: .topBarTrailing) { actions }
+                }
+        } else {
+            content
+        }
     }
 }
 
@@ -128,6 +226,10 @@ private struct NativeTerminal: UIViewRepresentable {
         model.resizeDisplay = { [weak container] cols, rows in container?.setDimensions(cols: cols, rows: rows) }
         model.applicationCursor = { [weak container] in container?.terminal.getTerminal().applicationCursor ?? false }
         model.toggleKeyboard = { [weak container] in container?.toggleKeyboard() }
+        model.bufferText = { [weak container] in
+            guard let data = container?.terminal.getTerminal().getBufferAsData() else { return "" }
+            return String(decoding: data, as: UTF8.self)
+        }
         model.flushOutput()
     }
 
@@ -201,9 +303,9 @@ final class TerminalContainer: UIScrollView {
         if chosenTheme != theme {
             chosenTheme = theme
             overrideUserInterfaceStyle = theme == "dark" ? .dark : theme == "light" ? .light : .unspecified
-            terminal.nativeBackgroundColor = MobileStyle.surfaceColor
+            terminal.nativeBackgroundColor = MobileStyle.insetColor
             terminal.nativeForegroundColor = MobileStyle.textColor
-            backgroundColor = MobileStyle.surfaceColor
+            backgroundColor = MobileStyle.insetColor
         }
     }
 

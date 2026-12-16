@@ -3,11 +3,11 @@ import { REFERENCE_ICONS, type Referable, type ReferableKind, type Referables } 
 import {
     designNodeChats,
     isCanvasView,
+    isChatNode,
     isDesignView,
     isDividerView,
     isExternalActor,
     isUnlistedView,
-    nodeChats,
     UNKNOWN_KIND,
     type ProjectNode,
     type ProjectReferablesResult,
@@ -15,20 +15,26 @@ import {
     type ProjectView
 } from '@ruimte/contracts';
 import { Plug } from 'lucide-react';
+import { useRef, useSyncExternalStore } from 'react';
 import { useReachedProjects, useReachedReferables } from '@/chat/reached-referables';
 import { useExtensionReferables } from '@/extensions/chat-references';
 import { useChatDrawers } from '@/extensions/drawn-chats';
 import { openProject } from '@/project/open';
+import { readProjectSource, subscribeProjectSource, type ProjectSource } from '@/project/project-source';
 import { revealNode, showView } from '@/project/views';
-import { liveCanvas } from '@/state/canvas';
+import { liveCanvas, type TextElement } from '@/state/canvas';
 import { useDocument } from '@/state/document';
+import { memoByIdentity } from '@/state/identity-memo';
 import { isThisMachine } from '@/state/local-machine';
 import { useProject } from '@/state/project';
 import { useServers } from '@/state/server';
 import { useUi } from '@/state/ui';
-import { useViewNodes, type NodesOfView } from '@/state/view-nodes';
+import type { NodesOfView } from '@/state/view-nodes';
 
 type ReachedProject = ProjectReferablesResult['projects'][number];
+
+/* What a `#` reads of a node. The project source hands over each of these, and a drag or a resize changes none. */
+type ReferableNode = Pick<ProjectNode, 'id' | 'kind' | 'title' | 'viewId' | 'path' | 'device' | 'machine' | 'chats'>;
 
 /* A reader of a canvas view's texts, handed in so a test can pass its own. */
 type TextsOfView = (view: ProjectView) => readonly ProjectText[];
@@ -42,7 +48,7 @@ function textName(text: string): string {
  * A node as a `#` reaches it, or null for one no verb reaches: a group, a node with nothing to read,
  * one on another machine. A node showing a drawing or a diagram stands for that view.
  */
-function nodeReferable(node: Pick<ProjectNode, 'id' | 'kind' | 'title' | 'viewId' | 'path' | 'device' | 'machine'>): Omit<Referable, 'group'> | null {
+function nodeReferable(node: ReferableNode): Omit<Referable, 'group'> | null {
     if (node.machine !== undefined) {
         return null;
     }
@@ -64,6 +70,15 @@ function nodeReferable(node: Pick<ProjectNode, 'id' | 'kind' | 'title' | 'viewId
         default:
             return null;
     }
+}
+
+/* True for the chat or design node whose chat this is, a later chat of a design included. */
+function holdsChat(node: ReferableNode, chatId: string): boolean {
+    if (!isChatNode(node)) {
+        return false;
+    }
+
+    return node.id === chatId || (node.kind === 'design' && designNodeChats(node).some((chat) => chat.id === chatId));
 }
 
 const VIEW_KINDS: ReadonlySet<string> = new Set<ReferableKind>([
@@ -104,15 +119,13 @@ function laterDesignChats(view: ProjectView): Referable[] {
  */
 export function projectReferables(
     views: readonly ProjectView[],
-    nodesOf: NodesOfView<ProjectNode>,
+    nodesOf: NodesOfView<ReferableNode>,
     textsOf: TextsOfView,
     chatId: string,
     draws?: (extensionId: string) => boolean
 ): Referable[] {
     // A later chat of a design node is no node of its own, so the canvas is the one its design stands on.
-    const canvas = views.find(
-        (view) => isCanvasView(view) && !isUnlistedView(view) && nodesOf(view).some((node) => nodeChats(node).some((chat) => chat.id === chatId))
-    );
+    const canvas = views.find((view) => isCanvasView(view) && !isUnlistedView(view) && nodesOf(view).some((node) => holdsChat(node, chatId)));
     const onCanvas: Referable[] =
         canvas === undefined
             ? []
@@ -146,9 +159,22 @@ export function projectReferables(
     // A node showing a drawing or a diagram has the id of that view, which is offered once, as a view.
     const viewIds = new Set(views.map((view) => view.id));
     const items = [...onCanvas, ...offered.filter((item) => !taken.has(item.id) && (item.trail === undefined || !viewIds.has(item.id)))];
-    const twins = (item: Referable): boolean =>
-        items.some((other) => other !== item && other.kind === item.kind && other.name.toLowerCase() === item.name.toLowerCase());
-    return items.map((item) => (canvas !== undefined && item.group === 'canvas' && twins(item) ? { ...item, detail: canvas.name } : item));
+
+    if (canvas === undefined) {
+        return items;
+    }
+
+    const labelCounts = new Map<string, number>();
+
+    for (const item of items) {
+        const key = `${item.kind}\0${item.name.toLowerCase()}`;
+
+        labelCounts.set(key, (labelCounts.get(key) ?? 0) + 1);
+    }
+
+    return items.map((item) =>
+        item.group === 'canvas' && (labelCounts.get(`${item.kind}\0${item.name.toLowerCase()}`) ?? 0) > 1 ? { ...item, detail: canvas.name } : item
+    );
 }
 
 /*
@@ -195,13 +221,29 @@ export function withReachedProjects(
     ];
 }
 
+const NO_TEXTS: readonly ProjectText[] = [];
+
+/* One list per state of an editor's texts, so the list is a new one only once a text changed. */
+const liveTexts = memoByIdentity((texts: Record<string, TextElement>): readonly ProjectText[] => Object.values(texts));
+
 /* The texts of a canvas view: what its editor holds while it is on screen, else what the document has. */
 function textsOfView(view: ProjectView): readonly ProjectText[] {
     if (!isCanvasView(view)) {
-        return [];
+        return NO_TEXTS;
     }
+
     const live = liveCanvas(view.id);
-    return live === null || live.viewId !== view.id ? view.texts : Object.values(live.texts);
+
+    return live === null || live.viewId !== view.id ? view.texts : liveTexts(live.texts);
+}
+
+/* A `#` reads a text's id and body alone, and moving any node hands a canvas a new record of its texts. */
+function sameTexts(before: readonly ProjectText[], next: readonly ProjectText[] | undefined): boolean {
+    if (before === next) {
+        return true;
+    }
+
+    return next !== undefined && before.length === next.length && before.every((text, at) => text.id === next[at]!.id && text.text === next[at]!.text);
 }
 
 function sameReferables(before: readonly Referable[], next: readonly Referable[]): boolean {
@@ -209,6 +251,7 @@ function sameReferables(before: readonly Referable[], next: readonly Referable[]
         before.length === next.length &&
         before.every((item, i) => {
             const other = next[i]!;
+
             return (
                 item.id === other.id &&
                 item.name === other.name &&
@@ -219,6 +262,47 @@ function sameReferables(before: readonly Referable[], next: readonly Referable[]
             );
         })
     );
+}
+
+interface ReferablesRead {
+    readonly source: ProjectSource;
+    readonly texts: readonly (readonly ProjectText[])[];
+    readonly chatId: string;
+    readonly draws: (extensionId: string) => boolean;
+    readonly items: readonly Referable[];
+}
+
+/*
+ * The project's referables, read again only once a row of the project or a text changed: a canvas
+ * tells every frame of a drag, which changes neither. A change that leaves every item as it was,
+ * such as a node's status, hands back the list a composer already has.
+ */
+function useProjectReferables(chatId: string, draws: (extensionId: string) => boolean): readonly Referable[] {
+    const last = useRef<ReferablesRead | null>(null);
+    const snapshot = (): readonly Referable[] => {
+        const source = readProjectSource();
+        const texts = source.views.map(textsOfView);
+        const known = last.current;
+
+        if (
+            known !== null &&
+            known.source === source &&
+            known.chatId === chatId &&
+            known.draws === draws &&
+            known.texts.every((list, at) => sameTexts(list, texts[at]))
+        ) {
+            return known.items;
+        }
+
+        const next = projectReferables(source.views, source.nodesOf, textsOfView, chatId, draws);
+        const items = known !== null && sameReferables(known.items, next) ? known.items : next;
+
+        last.current = { source, texts, chatId, draws, items };
+
+        return items;
+    };
+
+    return useSyncExternalStore(subscribeProjectSource, snapshot);
 }
 
 /* A chip's click: a view opens, a node is zoomed to on its canvas, which comes to the front first. */
@@ -257,7 +341,7 @@ export function outsideReference(endpointId: string, id: string): OutsideReferen
 /* The open project's views and nodes for a chat's `#`; a machine from before `viewReferences` is offered its chats only. */
 export function useReferables(endpointId: string, chatId: string): Referables {
     const draws = useChatDrawers();
-    const items = useViewNodes((views, nodesOf) => projectReferables(views, nodesOf, textsOfView, chatId, draws), sameReferables);
+    const items = useProjectReferables(chatId, draws);
     const chatsOnly = useServers((s) => s.byEndpoint[endpointId]?.viewReferences !== true);
     const own = useProject((s) => s.current);
     const reached = useReachedProjects(endpointId);

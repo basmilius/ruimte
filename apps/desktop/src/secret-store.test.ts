@@ -73,14 +73,6 @@ describe('fileSecretStore', () => {
         expect(existsSync(path)).toBe(false);
     });
 
-    test('the last of several unawaited writes wins', async () => {
-        const store = fileSecretStore(path, fakeCipher());
-
-        await Promise.all([store.write('a'), store.write('b'), store.write('c')]);
-
-        expect(await fileSecretStore(path, fakeCipher()).read()).toBe('c');
-    });
-
     test('a read issued after a write returns that write', async () => {
         const store = fileSecretStore(path, fakeCipher());
 

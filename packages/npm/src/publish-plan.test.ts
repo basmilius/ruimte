@@ -106,16 +106,12 @@ describe('latestFromView', () => {
 });
 
 describe('publishedFromView', () => {
-    test('a version npm prints is published', () => {
-        expect(publishedFromView('0.2.0', { code: 0, stdout: '0.2.0\n', stderr: '' })).toBe(true);
-    });
-
-    test('a package without that version prints nothing', () => {
-        expect(publishedFromView('0.2.0', { code: 0, stdout: '', stderr: '' })).toBe(false);
-    });
-
-    test('a package that does not exist yet is E404', () => {
-        expect(publishedFromView('0.2.0', { code: 1, stdout: '', stderr: 'npm error code E404\nnpm error 404 Not Found' })).toBe(false);
+    test.each([
+        ['a version npm prints is published', { code: 0, stdout: '0.2.0\n', stderr: '' }, true],
+        ['a package without that version prints nothing', { code: 0, stdout: '', stderr: '' }, false],
+        ['a package that does not exist yet is E404', { code: 1, stdout: '', stderr: 'npm error code E404\nnpm error 404 Not Found' }, false]
+    ])('%s', (_name, view, published) => {
+        expect(publishedFromView('0.2.0', view)).toBe(published);
     });
 
     test('any other failure is no answer', () => {

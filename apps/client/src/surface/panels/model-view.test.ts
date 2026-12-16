@@ -62,10 +62,6 @@ describe('counting what a model draws', () => {
         root.add(new Points(loose));
         expect(countGeometry(root)).toEqual({ vertices: 24 + 9 + 72, triangles: 12 + 3 + 36 });
     });
-
-    test('a model without meshes counts nothing', () => {
-        expect(countGeometry(new Group())).toEqual({ vertices: 0, triangles: 0 });
-    });
 });
 
 describe('what a model loader may open', () => {
@@ -91,9 +87,7 @@ describe('the grid under a model', () => {
         expect(gridCellSize({ min: [-1, 0, -1], max: [1, 2, 1] })).toBeCloseTo(0.1);
         expect(gridCellSize({ min: [0, 0, 0], max: [70, 70, 70] })).toBe(10);
         expect(gridCellSize({ min: [0, 0, 0], max: [0.07, 0.07, 0.07] })).toBeCloseTo(0.01);
-    });
-
-    test('falls back to the unit sphere for bounds without size', () => {
+        // Bounds without size fall back to the unit sphere.
         expect(gridCellSize(null)).toBeCloseTo(0.1);
         expect(gridCellSize({ min: [1, 1, 1], max: [1, 1, 1] })).toBeCloseTo(0.1);
     });

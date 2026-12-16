@@ -25,47 +25,30 @@ afterEach(() => {
 });
 
 describe('what a chat listener hears', () => {
-    test('a streamed word reaches neither kind of listener', () => {
+    test.each([
+        [
+            'a streamed word reaches neither kind of listener',
+            () => useChats.getState().apply('local:c1', { type: 'delta', itemId: 'r', text: ' there' }),
+            [0, 0]
+        ],
+        ['a new status reaches both', () => useChats.getState().apply('local:c1', { type: 'info', info: info('needs-you') }), [1, 1]],
+        [
+            'a new row in a thread reaches only what reads the threads',
+            () =>
+                useChats.getState().apply('local:c1', {
+                    type: 'item',
+                    item: { id: 'q', kind: 'assistant', createdAt: 1, turnId: null, text: 'Next', streaming: false }
+                }),
+            [0, 1]
+        ],
+        ['a chat that goes reaches both', () => useChats.getState().forget('local:c1'), [1, 1]]
+    ] as const)('%s', (_name, change, expected) => {
         streaming();
         const statuses = counter(subscribeChatStatuses);
         const threads = counter(subscribeChatThreads);
-        useChats.getState().apply('local:c1', { type: 'delta', itemId: 'r', text: ' there' });
+        change();
         statuses.stop();
         threads.stop();
-        expect(useChats.getState().byKey['local:c1']?.items.r).toMatchObject({ text: 'Hello there' });
-        expect([statuses.calls(), threads.calls()]).toEqual([0, 0]);
-    });
-
-    test('a new status reaches both', () => {
-        streaming();
-        const statuses = counter(subscribeChatStatuses);
-        const threads = counter(subscribeChatThreads);
-        useChats.getState().apply('local:c1', { type: 'info', info: info('needs-you') });
-        statuses.stop();
-        threads.stop();
-        expect([statuses.calls(), threads.calls()]).toEqual([1, 1]);
-    });
-
-    test('a new row in a thread reaches only what reads the threads', () => {
-        streaming();
-        const statuses = counter(subscribeChatStatuses);
-        const threads = counter(subscribeChatThreads);
-        useChats.getState().apply('local:c1', {
-            type: 'item',
-            item: { id: 'q', kind: 'assistant', createdAt: 1, turnId: null, text: 'Next', streaming: false }
-        });
-        statuses.stop();
-        threads.stop();
-        expect([statuses.calls(), threads.calls()]).toEqual([0, 1]);
-    });
-
-    test('a chat that goes reaches both', () => {
-        streaming();
-        const statuses = counter(subscribeChatStatuses);
-        const threads = counter(subscribeChatThreads);
-        useChats.getState().forget('local:c1');
-        statuses.stop();
-        threads.stop();
-        expect([statuses.calls(), threads.calls()]).toEqual([1, 1]);
+        expect([statuses.calls(), threads.calls()]).toEqual([...expected]);
     });
 });

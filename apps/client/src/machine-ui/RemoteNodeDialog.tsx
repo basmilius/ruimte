@@ -1,4 +1,4 @@
-import { EMPTY_DRAFT, rememberChatSelection, writeDraft } from '@adecore/agents-react/chat';
+import { EMPTY_DRAFT, writeDraft } from '@adecore/agents-react/chat';
 import { Button, Dialog, ErrorBoundary, FieldHint, FormError, Icon, Select, Skeleton, Switch, messageOf, useNow } from '@adecore/ui';
 import { formatBytes } from '@adecore/ui/format';
 import type { DeviceInfo, ProjectNode } from '@ruimte/contracts';
@@ -6,6 +6,7 @@ import type { TFunction } from 'i18next';
 import { Server } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { openChatWith } from '@/action-port/chat-opening';
 import { deleteNodesAction } from '@/action-port/person-actions';
 import { linkToPeerOrMark } from '@/clients/project/peer-linker';
 import { remoteMirrorsOf } from '@/clients/project/remote-mirror';
@@ -302,9 +303,6 @@ function RemoteNodeForm({
                     if (canvas === null) {
                         return null;
                     }
-                    if (start !== null && start.provider !== null && start.selection !== null && kind === 'chat') {
-                        rememberChatSelection(start.provider, start.selection);
-                    }
                     const nodeId = canvas.getState().addNode(kind, request.at ?? { x: 0, y: 0 }, {
                         machine: request.machineId,
                         cwd: cwd ?? candidate.folder,
@@ -315,6 +313,17 @@ function RemoteNodeForm({
                     // Seeded, never sent: the person reads it and writes the first message, as for a fork on this machine.
                     if (nodeId !== null && handoffText !== null) {
                         writeDraft(nodeId, { ...EMPTY_DRAFT, text: handoffText });
+                    }
+                    // The model picked here is this chat's; the default of the settings stays. A handoff on another CLI keeps that CLI's own.
+                    if (
+                        nodeId !== null &&
+                        kind === 'chat' &&
+                        start !== null &&
+                        start.provider !== null &&
+                        start.selection !== null &&
+                        (request.handoff?.provider ?? start.provider) === start.provider
+                    ) {
+                        openChatWith(machineEndpointId, nodeId, { model: { provider: start.provider, selection: start.selection } });
                     }
                     return nodeId;
                 },

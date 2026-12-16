@@ -1,17 +1,29 @@
 import Foundation
 import Observation
 
+/// Inbox, Projects, Routines and Machines, and Search in a circle of its own.
 enum PhoneTab: Hashable {
-    case now, projects, scheduled, machines, search
+    case inbox, projects, routines, machines, search
 
     var title: String {
         switch self {
-        case .now: String(localized: "Now")
+        case .inbox: String(localized: "Inbox")
         case .projects: String(localized: "Projects")
-        case .scheduled: String(localized: "Routines")
+        case .routines: String(localized: "Routines")
         case .machines: String(localized: "Machines")
         case .search: String(localized: "Search")
         }
+    }
+}
+
+/// The routines of one project, as its Routines pill opens them.
+struct RoutineFilter: Hashable {
+    let machineID: String
+    let projectID: String
+    let name: String
+
+    func holds(_ item: ScheduledItem) -> Bool {
+        item.machineID == machineID && item.entry.projectId == projectID
     }
 }
 
@@ -24,8 +36,14 @@ enum PhoneRoute: Hashable {
     case recentProjects
     case machine(String)
     case file(ProjectFileTarget)
-    /// A routine or one of its runs, over Scheduled.
+    /// The routines of one project.
+    case routines(RoutineFilter)
+    /// A routine or one of its runs.
     case scheduled(ScheduledRoute)
+
+    var isProject: Bool {
+        if case .project = self { true } else { false }
+    }
 }
 
 /// A file of a project, by where it is on its machine.
@@ -36,15 +54,39 @@ struct ProjectFileTarget: Hashable {
     let path: String
 }
 
-/// Where the iPhone stands: the tab under the stack and the pages pushed over it. Nothing goes deeper than two
-/// levels, so a project opened from a machine goes to Projects and a view opened from Now stays under Now.
+/// Where the iPhone stands: the tab under the stack and the pages pushed over it. A project opened from a machine goes
+/// to Projects and a view opened from the Inbox stays under the Inbox.
 ///
 /// Every route is a value of `path`, which the stack only shortens once a pop settles; a swipe back the person takes
 /// back leaves it as it was, so nothing here clears a route on a page's disappearance.
 @MainActor @Observable
 final class PhoneRouter {
-    var tab = PhoneTab.now
-    var path: [PhoneRoute] = []
+    var tab = PhoneTab.inbox {
+        // Search raises its field itself, in place of the tab bar; raised from here, it opens in the bar at the top.
+        didSet {
+            if tab != .search { searching = false }
+        }
+    }
+    var path: [PhoneRoute] = [] {
+        // A page pushed over a tab hides the tab bar as it slides in; a project keeps it under its views' list.
+        willSet {
+            if newValue.count >= path.count, let top = newValue.last, top != path.last, !top.isProject {
+                TabBarPushes.pushingPageWithoutTabBar()
+            }
+        }
+    }
+    /// Needs you over whatever page shows, the place a notification about a request lands.
+    var needsYou = false {
+        didSet {
+            if !needsYou { needsYouFocus = nil }
+        }
+    }
+    /// The node whose request a notification landed on, first and outlined in Needs you.
+    var needsYouFocus: String?
+    /// What the Search tab's field holds; the tab view carries the field, so the query lives here.
+    var searchQuery = ""
+    /// Whether that field is up, which it is the moment Search is the tab: focused, with the keyboard out.
+    var searching = false
 
     /// The project open over Projects.
     var project: WorkspaceNavigation? {
@@ -67,16 +109,37 @@ final class PhoneRouter {
         path = [.file(file)]
     }
 
-    /// Shows a view outside its project's list. Search keeps it over its own field; every other tab hands it to Now.
+    /// Shows a view on its own over the tab it was opened from, without its project under it, so back goes straight
+    /// to that tab.
     func show(_ target: ProjectViewTarget, from origin: PhoneTab) {
-        tab = origin == .search ? .search : .now
+        tab = origin
         path = [.view(target)]
     }
 
-    /// A notification lands on Now: its chat or terminal on top, or for a machine's overview Now itself.
-    func open(_ notification: NotificationDestination) {
-        tab = .now
-        path = notification.opensMachine ? [] : [.notification(notification)]
+    /// A notification about a request lands where the person was, with Needs you over it. One about a machine opens
+    /// the Inbox, and any other its chat or terminal on its own over the tab the person was on.
+    func open(_ notification: NotificationDestination, waits: Bool) {
+        if waits {
+            needsYou = true
+            needsYouFocus = notification.nodeID
+            return
+        }
+        if notification.opensMachine {
+            tab = .inbox
+            path = []
+        } else {
+            path = [.notification(notification)]
+        }
+    }
+
+    /// Every routine on its tab, or one project's on top of the page that asked.
+    func showRoutines(_ filter: RoutineFilter? = nil) {
+        guard let filter else {
+            tab = .routines
+            path = []
+            return
+        }
+        path.append(.routines(filter))
     }
 
     func showRecentProjects() {
@@ -87,13 +150,12 @@ final class PhoneRouter {
         path = [.machine(id)]
     }
 
-    /// A run opened from a routine goes on top of it, the one place Scheduled goes two levels deep.
+    /// A routine or a run goes on top of the page it was opened from, or back to where the stack already shows it.
     func show(_ route: ScheduledRoute) {
-        tab = .scheduled
-        if case .run = route, case .scheduled(.routine) = path.first {
-            path = [path[0], .scheduled(route)]
+        if let index = path.firstIndex(of: .scheduled(route)) {
+            path = Array(path[...index])
         } else {
-            path = [.scheduled(route)]
+            path.append(.scheduled(route))
         }
     }
 }

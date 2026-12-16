@@ -11,13 +11,15 @@ struct ScheduledPage: View {
     let model: ScheduledModel
     let open: (ScheduledRoute) -> Void
     let addMachine: () -> Void
+    /// One project's routines, as its Routines pill opens them; nil for every routine.
+    var filter: RoutineFilter?
     @State private var resuming = Set<String>()
     @State private var notice: RoutineNotice?
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { timeline in
             let board = model.board(now: timeline.date)
-            MobileList {
+            PageList {
                 if runtime.machines.isEmpty {
                     NoMachinesView(description: Text("Connect a machine to see its routines."), add: addMachine)
                 } else if !board.answered {
@@ -27,10 +29,9 @@ struct ScheduledPage: View {
                         String(localized: "No routines"), lucideIcon: "clock",
                         description: Text("Routines you set up on a machine show up here."))
                 } else {
-                    ScheduledSections(
-                        now: now, board: board, date: timeline.date, namesMachines: runtime.machines.count > 1,
-                        resuming: resuming, connected: now.connected, entry: now.entry(for:),
-                        timeZone: { model.feed($0)?.timeZone }, open: open, resume: resume)
+                    RoutineAgendaList(
+                        board: board, date: timeline.date, namesMachines: runtime.machines.count > 1, open: open,
+                        filter: filter)
                 }
                 if board.answered, !board.outdated.isEmpty {
                     Text("Update Ruimte on \(board.outdated.formatted(.list(type: .and))) to see its routines here.")
@@ -38,6 +39,10 @@ struct ScheduledPage: View {
                 }
             }
         }
+        .navigationTitle(String(localized: "Routines"))
+        // As the tab the title stands large; pushed for one project it names that project under it.
+        .navigationSubtitle(filter?.name ?? "")
+        .navigationBarTitleDisplayMode(filter == nil ? .large : .inline)
         .refreshable { await model.refresh() }
         .modifier(ScheduledWatch(runtime: runtime, model: model))
         .routineNotice($notice)

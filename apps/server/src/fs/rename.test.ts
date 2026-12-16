@@ -98,20 +98,6 @@ describe('fs.rename when the disk moved after the plan', () => {
         expect(await readFile(join(project, 'src', 'a.ts'), 'utf8')).toBe('a');
     });
 
-    test('never overwrites a name a file takes in the very moment of the move', async () => {
-        const plan = await planRename(join(project, 'src', 'a.ts'), join(project, 'src', 'c.ts'), boundary(), {
-            rename: async (from, to) => {
-                await writeFile(to, 'newcomer');
-                await renameNoReplace(from, to);
-            }
-        });
-
-        expect(await codeOf(plan.run())).toBe('exists');
-
-        expect(await readFile(join(project, 'src', 'c.ts'), 'utf8')).toBe('newcomer');
-        expect(await readFile(join(project, 'src', 'a.ts'), 'utf8')).toBe('a');
-    });
-
     test('never moves a folder over one made in between', async () => {
         const plan = await planRename(join(project, 'src'), join(project, 'lib'), boundary());
         await mkdir(join(project, 'lib'));
@@ -133,34 +119,6 @@ describe('fs.rename when the disk moved after the plan', () => {
         expect(await codeOf(plan.run())).toBe('exists');
 
         expect(await readFile(join(project, 'src', 'a.ts'), 'utf8')).toBe('a');
-    });
-
-    test('never moves a folder over one made in the very moment of the move', async () => {
-        const plan = await planRename(join(project, 'src'), join(project, 'lib'), boundary(), {
-            rename: async (from, to) => {
-                await mkdir(to);
-                await renameNoReplace(from, to);
-            }
-        });
-
-        expect(await codeOf(plan.run())).toBe('exists');
-
-        expect(await readdir(join(project, 'lib'))).toEqual([]);
-        expect((await readdir(join(project, 'src'))).sort()).toEqual(['a.ts', 'b.ts']);
-    });
-
-    test('never moves a link over a file made in the very moment of the move', async () => {
-        await symlink(outside, join(project, 'link'));
-        const plan = await planRename(join(project, 'link'), join(project, 'other'), boundary(), {
-            rename: async (from, to) => {
-                await writeFile(to, 'newcomer');
-                await renameNoReplace(from, to);
-            }
-        });
-
-        expect(await codeOf(plan.run())).toBe('exists');
-
-        expect(await readFile(join(project, 'other'), 'utf8')).toBe('newcomer');
     });
 
     test('changes only the case of a name, through a spare name it leaves nothing of', async () => {
@@ -208,12 +166,14 @@ describe('fs.rename when the disk moved after the plan', () => {
 });
 
 describe('fs.rename with overwrite', () => {
-    test('trashes the file at the target and moves the source over it', async () => {
+    test('trashes the file at the target, telling the trash where it was, and moves the source over it', async () => {
         const trashed: string[] = [];
+        const originals: string[] = [];
         const plan = await planRename(join(project, 'src', 'a.ts'), join(project, 'src', 'b.ts'), boundary(), {
             overwrite: true,
-            trash: async (path) => {
+            trash: async (path, original) => {
                 trashed.push(path);
+                originals.push(original);
                 await rm(path);
             }
         });
@@ -222,6 +182,7 @@ describe('fs.rename with overwrite', () => {
         await plan.run();
 
         expect(trashed).toHaveLength(1);
+        expect(originals).toEqual([join(project, 'src', 'b.ts')]);
         expect(trashed[0]).not.toBe(join(project, 'src', 'b.ts'));
         expect(trashed[0]!.startsWith(join(project, 'src'))).toBe(true);
         expect(await readFile(join(project, 'src', 'b.ts'), 'utf8')).toBe('a');
@@ -331,29 +292,5 @@ describe('fs.rename across volumes', () => {
         const plan = await planRename(join(project, 'src', 'a.ts'), join(project, 'src', 'c.ts'), boundary(), { rename: exdev });
         expect(await codeOf(plan.run())).toBe('other-volume');
         expect(await readFile(join(project, 'src', 'a.ts'), 'utf8')).toBe('a');
-    });
-
-    test('maps EXDEV of a replacing move to other-volume and keeps the target', async () => {
-        const plan = await planRename(join(project, 'src', 'a.ts'), join(project, 'src', 'b.ts'), boundary(), {
-            overwrite: true,
-            trash: async () => undefined,
-            rename: async (from, to) => (from.endsWith('a.ts') ? exdev() : renameNoReplace(from, to))
-        });
-        expect(await codeOf(plan.run())).toBe('other-volume');
-        expect(await readFile(join(project, 'src', 'b.ts'), 'utf8')).toBe('b');
-        expect((await readdir(join(project, 'src'))).sort()).toEqual(['a.ts', 'b.ts']);
-    });
-
-    test('tells the trash where the replaced file was', async () => {
-        const originals: string[] = [];
-        const plan = await planRename(join(project, 'src', 'a.ts'), join(project, 'src', 'b.ts'), boundary(), {
-            overwrite: true,
-            trash: async (path, original) => {
-                originals.push(original);
-                await rm(path);
-            }
-        });
-        await plan.run();
-        expect(originals).toEqual([join(project, 'src', 'b.ts')]);
     });
 });

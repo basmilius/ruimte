@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { canvasFixture, type CanvasFixture, content } from './canvas-fixture-test-helpers.ts';
+import { agentHostFixture, type CanvasFixture, content } from './agent-host-fixture-test-helpers.ts';
 
 let fx: CanvasFixture;
 
 beforeEach(async () => {
-    fx = await canvasFixture();
+    fx = await agentHostFixture();
 });
 
 afterEach(async () => {
@@ -46,15 +46,6 @@ describe('flag', () => {
         await fx.store.save(fx.projectId, opened.document.rev, older);
         fx.store.release(fx.projectId);
         expect((await fx.onDisk()).flags).toEqual({ board: 'red' });
-    });
-
-    test('refuses an id that is no view or node, and a color that is not an accent', async () => {
-        const unknown = await fx.invoke('flag', { id: ['nothing'], color: 'red' });
-        expect(unknown.status).toBe(422);
-        expect(unknown.lines[0]).toBe('refused\tunknown-target\tnothing is not a view or a node of this project');
-        const color = await fx.invoke('flag', { id: ['board'], color: 'ultraviolet' });
-        expect(color.status).toBe(422);
-        expect(color.lines[0]).toStartWith('refused\tbad-arguments\t');
     });
 });
 

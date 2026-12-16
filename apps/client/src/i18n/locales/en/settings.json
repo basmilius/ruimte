@@ -952,6 +952,7 @@
         "browserKeeps": "Your browser keeps this key. Press another.",
         "extensionUses": "An extension uses this key too. Ruimte's shortcut runs first.",
         "reset": "Reset {{name}} to its default",
+        "resetItem": "Reset",
         "resetTaken": "{{name}} already uses this key. Change that shortcut first.",
         "restoreDefaults": "Restore defaults",
         "restoreTitle": "Restore the default shortcuts?",
@@ -1111,6 +1112,8 @@
             "more": "More for {{hostname}}",
             "copy": "Copy address",
             "open": "Open",
+            "turnOn": "Turn on",
+            "turnOff": "Turn off",
             "comeBack": "On after restart",
             "edit": "Edit",
             "remove": "Remove",
@@ -1726,6 +1729,11 @@
             "selectLabel": "Connection service for {{machine}}",
             "urlLabel": "Address of the connection service for {{machine}}"
         },
+        "newClient": {
+            "title": "{{client}} connected to {{machine}}",
+            "description": "A new device on your account. Not yours? Revoke it under Access.",
+            "open": "Open Access"
+        },
         "lanDoor": {
             "label": "Local network",
             "search": "Lets a device on the same network connect to the machine directly.",
@@ -1827,6 +1835,11 @@
             "label": "Browser and device streaming",
             "description": "Lets this machine show browser pages and device screens in apps that cannot show them themselves.",
             "toggle": "Allow browser and device streaming from {{machine}}"
+        },
+        "localServers": {
+            "label": "Let your devices open sites here",
+            "description": "Your phone or another computer opens a site that runs on this machine, such as one you are building.",
+            "toggle": "Let your devices open sites on {{machine}}"
         },
         "usageStats": {
             "label": "Share anonymous statistics",

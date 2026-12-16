@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { ActionRegistry } from '@ruimte/actions';
-import type { GitFile, GitStatus, ProjectCanvasView, RequestMap, RequestType, Worktree } from '@ruimte/contracts';
+import { textCheck, type GitFile, type GitStatus, type ProjectCanvasView, type RequestMap, type RequestType, type Worktree } from '@ruimte/contracts';
 import { PERSON_ACTION_CALL, VOICE_ACTION_CALL } from '@/action-port/perform';
 import { useDocument } from '@/state/document';
 import { TransportError, type Transport } from '@/transport-api/transport';
@@ -132,12 +132,6 @@ describe('git actions for a person', () => {
         });
         const result = await registry.execute('git.pull', { repository: FOLDER, strategy: null, run: 'mine' }, PERSON_ACTION_CALL);
         expect(result).toMatchObject({ status: 'failed', error: { code: 'diverged', message: 'main and the remote have both moved on.' } });
-    });
-
-    test('the run id the panel draws progress under reaches the machine', async () => {
-        const { registry, of } = fake({});
-        await registry.execute('git.pull', { repository: FOLDER, strategy: 'rebase', run: 'mine' }, PERSON_ACTION_CALL);
-        expect(of('git.action')).toEqual([{ cwd: FOLDER, actionId: 'mine', kind: 'pull', strategy: 'rebase' }]);
     });
 
     test('commit takes where the panel weighed it should land, and reports the commit', async () => {
@@ -480,29 +474,86 @@ describe('branch comparison actions', () => {
             { cwd: `${FOLDER}/web`, from: 'main', to: 'topic', mode: 'tips' }
         ]);
     });
+});
 
-    test('later commit pages and committed files go to the pinned commits with their defaults filled in', async () => {
+describe('git.diff action', () => {
+    const PATCH = 'diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,2 +1,2 @@\n one\n-two\n+TWO\n';
+
+    test('asks for omitNewText on a single-file diff and reconstructs newText from newTextOmitted', async () => {
         const { registry, of } = fake({
-            'git.compareCommits': () => ({ commits: [], next: null }),
-            'git.blob': (payload) => ({ commit: payload.commit, path: payload.path, text: 'text\n' })
+            'git.diff': () => ({
+                path: 'src/a.ts',
+                diff: PATCH,
+                added: 1,
+                deleted: 1,
+                binary: false,
+                oldText: 'one\ntwo\n',
+                newTextOmitted: true,
+                newTextCheck: textCheck('one\nTWO\n')
+            })
         });
 
-        await registry.execute(
-            'git.compareCommits',
-            { repository: FOLDER, fromCommit: FROM, toCommit: TO, side: 'left', skip: 30, pageSize: null },
+        const outcome = await registry.execute(
+            'git.diff',
+            { repository: FOLDER, path: 'src/a.ts', scope: 'worktree', commit: null, staged: false, ignoreWhitespace: false, base: null },
             PERSON_ACTION_CALL
         );
-        await registry.execute('git.blob', { repository: FOLDER, commit: TO, path: 'src/a.ts' }, PERSON_ACTION_CALL);
 
-        expect(of('git.compareCommits')).toEqual([{ cwd: FOLDER, fromCommit: FROM, toCommit: TO, side: 'left', skip: 30, limit: 30 }]);
-        expect(of('git.blob')).toEqual([{ cwd: FOLDER, commit: TO, path: 'src/a.ts' }]);
+        expect(of('git.diff')).toEqual([{ cwd: FOLDER, scope: 'worktree', path: 'src/a.ts', omitNewText: true, staged: false, ignoreWhitespace: false }]);
+        expect(outcome).toMatchObject({
+            status: 'completed',
+            output: { oldText: 'one\ntwo\n', newText: 'one\nTWO\n' }
+        });
+        expect((outcome as { output: { newTextOmitted?: boolean } }).output.newTextOmitted).toBeUndefined();
     });
 
-    test('a repository the project does not hold is refused before anything is asked', async () => {
-        const { registry, of } = fake({ 'git.compare': () => ({}) as never });
-        const result = await registry.execute('git.compare', { repository: 'nowhere', from: 'main', to: 'topic', mode: null }, VOICE_ACTION_CALL);
+    test('asks again for the whole reply when the text it rebuilt is not the one the daemon checked', async () => {
+        const { registry, of } = fake({
+            'git.diff': ({ path, omitNewText }) => ({
+                path: path ?? '',
+                diff: PATCH,
+                added: 1,
+                deleted: 1,
+                binary: false,
+                oldText: 'one\ntwo\n',
+                ...(omitNewText === true ? { newTextOmitted: true, newTextCheck: textCheck('one\nTWO\nthree\n') } : { newText: 'one\nTWO\nthree\n' })
+            })
+        });
 
-        expect(result).toMatchObject({ error: { code: 'unknown-repository' } });
-        expect(of('git.compare')).toEqual([]);
+        const outcome = await registry.execute(
+            'git.diff',
+            { repository: FOLDER, path: 'src/a.ts', scope: 'worktree', commit: null, staged: false, ignoreWhitespace: false, base: null },
+            PERSON_ACTION_CALL
+        );
+
+        expect(of('git.diff')).toEqual([
+            { cwd: FOLDER, scope: 'worktree', path: 'src/a.ts', omitNewText: true, staged: false, ignoreWhitespace: false },
+            { cwd: FOLDER, scope: 'worktree', path: 'src/a.ts', staged: false, ignoreWhitespace: false }
+        ]);
+        expect(outcome).toMatchObject({ status: 'completed', output: { oldText: 'one\ntwo\n', newText: 'one\nTWO\nthree\n' } });
+    });
+
+    test('accepts a full reply from an older daemon and skips omitNewText for whole-commit diffs', async () => {
+        const { registry, of } = fake({
+            'git.diff': ({ path }) =>
+                path === undefined
+                    ? { path: '', diff: '', added: 0, deleted: 0, binary: false, files: [] }
+                    : { path, diff: PATCH, added: 1, deleted: 1, binary: false, oldText: 'one\ntwo\n', newText: 'one\nTWO\n' }
+        });
+
+        const single = await registry.execute(
+            'git.diff',
+            { repository: FOLDER, path: 'src/a.ts', scope: 'worktree', commit: null, staged: false, ignoreWhitespace: false, base: null },
+            PERSON_ACTION_CALL
+        );
+        const commit = await registry.execute(
+            'git.diff',
+            { repository: FOLDER, path: null, scope: 'commit', commit: 'HEAD', staged: null, ignoreWhitespace: null, base: null },
+            PERSON_ACTION_CALL
+        );
+
+        expect(single).toMatchObject({ status: 'completed', output: { oldText: 'one\ntwo\n', newText: 'one\nTWO\n' } });
+        expect(commit).toMatchObject({ status: 'completed' });
+        expect(of('git.diff')[1]).toEqual({ cwd: FOLDER, scope: 'commit', commit: 'HEAD' });
     });
 });

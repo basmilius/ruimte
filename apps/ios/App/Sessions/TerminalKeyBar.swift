@@ -25,6 +25,10 @@ enum TerminalKeys {
     static func arrow(up: Bool, applicationCursor: Bool) -> String {
         escape + (applicationCursor ? "O" : "[") + (up ? "A" : "B")
     }
+
+    static func arrow(right: Bool, applicationCursor: Bool) -> String {
+        escape + (applicationCursor ? "O" : "[") + (right ? "C" : "D")
+    }
 }
 
 /// A command from the project file that waits above the terminal until a person on this machine approves it.
@@ -67,7 +71,7 @@ struct TerminalKeyBar: View {
     let keyboardShown: Bool
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 0) {
             key("esc", label: String(localized: "Escape", comment: "The Escape key")) {
                 model.write(TerminalKeys.escape)
             }
@@ -87,6 +91,12 @@ struct TerminalKeyBar: View {
             key(lucide: "arrow-down", label: String(localized: "Down", comment: "The down arrow key")) {
                 model.arrow(up: false)
             }
+            key(lucide: "arrow-left", label: String(localized: "Left", comment: "The left arrow key")) {
+                model.arrow(right: false)
+            }
+            key(lucide: "arrow-right", label: String(localized: "Right", comment: "The right arrow key")) {
+                model.arrow(right: true)
+            }
             key(
                 lucide: keyboardShown ? "keyboard-off" : "keyboard",
                 label: keyboardShown ? String(localized: "Hide keyboard") : String(localized: "Keyboard")
@@ -104,7 +114,7 @@ struct TerminalKeyBar: View {
 
     private func key(lucide icon: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(lucide: icon, size: 17).frame(minWidth: 44, minHeight: 44).contentShape(.rect)
+            Image(lucide: icon, size: 17).frame(minWidth: 40, maxWidth: .infinity, minHeight: 44).contentShape(.rect)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -113,7 +123,7 @@ struct TerminalKeyBar: View {
     private func keyFace(_ title: String) -> some View {
         Text(title).font(.system(.subheadline, design: .monospaced).weight(.medium))
             .padding(.horizontal, 6)
-            .frame(minWidth: 44, minHeight: 44)
+            .frame(minWidth: 40, maxWidth: .infinity, minHeight: 44)
             .contentShape(.rect)
     }
 }

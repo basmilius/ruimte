@@ -1,12 +1,13 @@
 import { CodedError } from '@adecore/agents';
 import { DEFAULT_TITLES, isCanvasView, type ProjectContent, type ProjectNode, type ProjectView } from '@ruimte/contracts';
 import { z } from 'zod';
-import type { ProjectHost } from '../canvas/host.ts';
-import { MAX_CANVAS_NODES, newId } from '../canvas/nodes.ts';
+import type { ProjectHost } from '../agent-calls/host.ts';
+import { checkCwd } from '../agent-calls/project-paths.ts';
+import { MAX_CANVAS_NODES } from '../canvas/nodes.ts';
 import { placeBeside, placeFree } from '../canvas/placement.ts';
-import { checkCwd } from '../canvas/project-paths.ts';
-import { MAX_PROJECT_VIEWS } from '../canvas/views.ts';
 import { JsonFileStore } from '../json-file-store.ts';
+import { newId } from '../projects/ids.ts';
+import { MAX_PROJECT_VIEWS } from '../views/views.ts';
 import { ExtensionRefusal } from './refusal.ts';
 
 const EntrySchema = z.object({

@@ -5,7 +5,7 @@ import type { ExternalTier } from '@ruimte/contracts';
  * someone adds its name here. Outside every tier: `secret_request`, `task_done`, `context_list`, `chat_attach`, `visual_*`,
  * the `plan_*` tools (they act on the plans of the chat that calls, and a client elsewhere is no chat), `worktree_merge`
  * (the daemon merges only for an agent, and a person merges from the git panel) and every tool
- * whose input is a path on the machine (`artifact_publish`, `device_install`, `device_media`, `language_*`, `template_new`).
+ * whose input is a path on the machine (`artifact_publish`, `device_install`, `device_media`, `language_*`, `template_new`, `view_image`).
  */
 
 const READ: readonly string[] = [
@@ -99,10 +99,13 @@ const MACHINE: readonly string[] = [
 /* The tools the box on a credential adds, whatever its tier. */
 export const APPROVAL_TOOLS: readonly string[] = ['approval_list', 'approval_answer'];
 
+/* What every credential has, by Bas's choice: stopping a chat's turn, which only ever interrupts and never ends a process. */
+const ALWAYS: readonly string[] = ['chat_stop'];
+
 export const TIER_TOOLS: Readonly<Record<ExternalTier, readonly string[]>> = {
-    read: READ,
-    work: [...READ, ...WORK],
-    machine: [...READ, ...WORK, ...MACHINE]
+    read: [...READ, ...ALWAYS],
+    work: [...READ, ...WORK, ...ALWAYS],
+    machine: [...READ, ...WORK, ...MACHINE, ...ALWAYS]
 };
 
 /* Tools that take no `project`: they work on the machine, not in a project. */

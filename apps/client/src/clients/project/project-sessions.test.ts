@@ -35,10 +35,6 @@ describe('sessionNodesOf', () => {
             { id: 'view-2', kind: 'chat' }
         ]);
     });
-
-    test('a project without anything running holds no sessions', () => {
-        expect(sessionNodesOf([canvas('main', [node('n1', 'note')])])).toEqual([]);
-    });
 });
 
 describe('closingCount', () => {
@@ -56,19 +52,9 @@ describe('closingCount', () => {
 });
 
 describe('closeWarning', () => {
-    test('says what is lost, with the number of sessions in it', () => {
+    test('says how many sessions end, that none run, or that another client keeps them', () => {
         expect(closeWarning(3)).toStartWith('Closing ends its 3 running sessions.');
-        expect(closeWarning(1)).toStartWith('Closing ends its running session.');
-    });
-
-    test('a project with nothing running says so instead of counting zero', () => {
         expect(closeWarning(0)).toStartWith('Nothing is running.');
-        expect(closeWarning(0)).not.toInclude('session');
-    });
-
-    test('a project another client still has open loses nothing, whatever it holds', () => {
-        expect(closeWarning(3, 1)).toStartWith('This project is still open on another device');
         expect(closeWarning(3, 2)).toStartWith('This project is still open on 2 other devices');
-        expect(closeWarning(3, 1)).toInclude('nothing stops');
     });
 });

@@ -14,7 +14,7 @@ import { sha256 } from '../disk/hash.ts';
 import type { ProgressSink } from './actions.ts';
 import { parseNumstat } from './diff.ts';
 import { nativePath } from './native-path.ts';
-import { git, runGit, runGitBytes, streamGit, toplevel, GitError, type GitResult } from './run.ts';
+import { git, gitDirsOf, runGit, runGitBytes, streamGit, toplevel, GitError, type GitResult } from './run.ts';
 
 // A side larger than this is one nobody merges line by line; the file is then a choice between whole sides.
 const MAX_SIDE_BYTES = 1024 * 1024;
@@ -46,15 +46,16 @@ export async function gitPath(cwd: string, name: string): Promise<string | null>
     return (await exists(path)) ? path : null;
 }
 
-/* Which of these files of git's own exist for this checkout, asked of git in one call. */
+/*
+ * Which of these files of git's own exist for this checkout. Each is one a checkout keeps in its own git folder
+ * (MERGE_HEAD, a rebase's folder, SQUASH_MSG), so a status read stats them there without starting git.
+ */
 export async function existingGitPaths(cwd: string, names: readonly string[]): Promise<Set<string>> {
-    const printed = (await git(['rev-parse', ...names.flatMap((name) => ['--git-path', name])], cwd))?.split('\n') ?? [];
-    const found = await Promise.all(
-        names.map(async (_name, i) => {
-            const path = printed[i]?.trim();
-            return path ? await exists(gitPathOf(cwd, path)) : false;
-        })
-    );
+    const dirs = await gitDirsOf(cwd);
+    if (dirs === null) {
+        return new Set();
+    }
+    const found = await Promise.all(names.map((name) => exists(join(dirs.own, name))));
     return new Set(names.filter((_name, i) => found[i]));
 }
 
@@ -266,8 +267,15 @@ export async function readConflict(cwd: string, path: string): Promise<GitConfli
 export async function resolveConflict(payload: GitResolvePayload): Promise<number> {
     const root = await toplevel(payload.cwd);
     const { path } = payload;
-    if ((await stagesOf(root, path)).get(path) === undefined) {
+    const stages = (await stagesOf(root, path)).get(path);
+    if (stages === undefined) {
         throw new GitError('git-failed', `${path} is not waiting on a merge anymore.`);
+    }
+    // `checkout --ours` leaves a submodule pointer unmerged, so the side's commit goes into the index itself; the submodule's checkout stays.
+    const pointer = payload.take === 'ours' || payload.take === 'theirs' ? stages.get(payload.take === 'ours' ? 2 : 3) : undefined;
+    if (pointer?.mode === '160000') {
+        await mustRun(['update-index', '--cacheinfo', `160000,${pointer.object},${path}`], root, `git update-index ${path} failed`);
+        return (await conflictedFiles(root)).length;
     }
     if (payload.hash !== undefined && (await workingDigest(root, path)) !== payload.hash) {
         throw new GitError('git-failed', `${path} changed on disk while it was being resolved.`);

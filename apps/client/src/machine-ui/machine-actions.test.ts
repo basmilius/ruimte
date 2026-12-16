@@ -70,10 +70,11 @@ describe('machineDialogModel', () => {
         expect(machineDialogModel({ ...accountOnly, machine: machine('attic', null) }, signedIn).canOpen).toBe(false);
     });
 
-    test('this machine is never forgotten, and is the one that can go back on the account', () => {
+    test('this machine is never forgotten, is the one that can go back on the account, and the only one with a Direct to turn off', () => {
         const model = machineDialogModel(here, { ...signedIn, removedMachineIds: ['home'] });
         expect(model.canForget).toBe(false);
         expect(model.canAddToAccountAgain).toBe(true);
+        expect(model.direct).toBe(true);
     });
 
     test('this machine on an account offers to leave it, which replaces removing it from the list', () => {
@@ -88,11 +89,6 @@ describe('machineDialogModel', () => {
         expect(silent.canLeaveAccount).toBe(false);
         expect(silent.canRemoveFromAccount).toBe(true);
         expect(machineDialogModel(opened, { ...signedIn, machineAccount: 'account-1' }).canLeaveAccount).toBe(false);
-    });
-
-    test('only this machine has a Direct to turn off', () => {
-        expect(machineDialogModel(opened, signedIn).direct).toBe(false);
-        expect(machineDialogModel(here, signedIn).direct).toBe(true);
     });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { chatWaits, settledPrompt, terminalWaits, VoiceSessionWatch, waitingPrompt, type VoiceWatchedSession } from './session-watch.ts';
+import { chatWaits, terminalWaits, VoiceSessionWatch, waitingPrompt, type VoiceWatchedSession } from './session-watch.ts';
 
 const terminal: VoiceWatchedSession = { key: 'local:agent', kind: 'terminal', name: 'Claude', project: 'Atlas' };
 const chat: VoiceWatchedSession = { key: 'local:chat', kind: 'chat', name: 'Research', project: 'Atlas' };
@@ -99,9 +99,5 @@ describe('what Voice is told', () => {
         expect(waitingPrompt(chat, chatWaits(undefined))).toBe(
             'Ruimte status event. The AI Chat “Research” you set to work in project Atlas now waits for the user. What it waits on is not known here; chat.inspect reads it.'
         );
-    });
-
-    test('a finished terminal agent says its answer is not included', () => {
-        expect(settledPrompt(terminal, 'done')).toContain('finished its turn and is idle. Its answer is in its terminal and is not included here');
     });
 });

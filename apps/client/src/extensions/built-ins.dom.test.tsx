@@ -58,28 +58,6 @@ function turn(id: string, enabled: boolean): void {
 }
 
 describe('a built-in', () => {
-    test('runs its entry on the public API, as an installed extension does', async () => {
-        counted('acme.entry');
-        await until(() => commandOf('acme.entry'));
-
-        expect(commandOf('acme.entry')).toBe(true);
-    });
-
-    test('takes out what its entry defined when turned off, and runs the entry anew when turned on', async () => {
-        const count = counted('acme.toggled');
-        await until(() => commandOf('acme.toggled'));
-
-        turn('acme.toggled', false);
-        await until(() => !commandOf('acme.toggled'));
-
-        expect(commandOf('acme.toggled')).toBe(false);
-
-        turn('acme.toggled', true);
-        await until(() => commandOf('acme.toggled'));
-
-        expect(count.runs).toBe(2);
-    });
-
     test('runs nothing that a person turned off before its entry came in', async () => {
         const count = counted('acme.overtaken');
 

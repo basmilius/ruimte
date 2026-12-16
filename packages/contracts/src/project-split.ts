@@ -3,6 +3,7 @@ import { mayReplaceTitle } from './node-title.ts';
 import { liveFlags } from './project-flags.ts';
 import {
     EMPTY_PRIVATE_FILE,
+    designNodeChats,
     mapDesignChats,
     PROJECT_PRIVATE_VERSION,
     PROJECT_VERSION,
@@ -185,16 +186,20 @@ function withoutSessionTitles(view: ProjectView, overlay: Record<string, Project
         next = {
             ...view,
             nodes: view.nodes.map((node: ProjectNode) => {
+                const withChats = node.chats === undefined ? node : { ...node, chats: withoutChatTitles(node.chats, hold) };
                 const title = defaultTitleOf(node.kind);
                 if (node.titleSource !== 'auto' || title === null) {
-                    return node;
+                    return withChats;
                 }
                 hold(node.id, { title: node.title });
-                const stripped = { ...node, title };
+                const stripped = { ...withChats, title };
                 delete stripped.titleSource;
                 return stripped;
             })
         };
+    }
+    if (isDesignView(next) && next.chats !== undefined) {
+        next = { ...next, chats: withoutChatTitles(next.chats, hold) };
     }
     const name = defaultTitleOf(next.kind);
     if (!('titleSource' in next) || next.titleSource !== 'auto' || name === null) {
@@ -206,16 +211,46 @@ function withoutSessionTitles(view: ProjectView, overlay: Record<string, Project
     return stripped;
 }
 
+/* A later chat of a design that a session named travels under the name of its kind, as a node does; its own name stays here. */
+function withoutChatTitles(chats: readonly Record<string, unknown>[], hold: (id: string, entry: ProjectNodeOverlay) => void): Record<string, unknown>[] {
+    const named = new Set(
+        designNodeChats({ chats })
+            .filter((chat) => chat.titleSource === 'auto')
+            .map((chat) => chat.id)
+    );
+
+    return chats.map((raw) => {
+        if (typeof raw.id !== 'string' || !named.has(raw.id)) {
+            return raw;
+        }
+        hold(raw.id, { name: raw.name as string });
+        const { titleSource: _auto, ...rest } = raw;
+
+        return { ...rest, name: DEFAULT_TITLES.chat };
+    });
+}
+
+function withChatTitles(chats: readonly Record<string, unknown>[], overlay: Record<string, ProjectNodeOverlay>): Record<string, unknown>[] {
+    return mapDesignChats(chats, (chat) => {
+        const name = overlay[chat.id]?.name;
+        return name === undefined || !mayReplaceTitle(chat.titleSource) ? chat : { ...chat, name, titleSource: 'auto' };
+    });
+}
+
 function withSessionTitles(view: ProjectView, overlay: Record<string, ProjectNodeOverlay>): ProjectView {
     let next = view;
     if (isCanvasView(view)) {
         next = {
             ...view,
             nodes: view.nodes.map((node: ProjectNode) => {
+                const withChats = node.chats === undefined ? node : { ...node, chats: withChatTitles(node.chats, overlay) };
                 const title = overlay[node.id]?.title;
-                return title === undefined || !mayReplaceTitle(node.titleSource) ? node : { ...node, title, titleSource: 'auto' as const };
+                return title === undefined || !mayReplaceTitle(node.titleSource) ? withChats : { ...withChats, title, titleSource: 'auto' as const };
             })
         };
+    }
+    if (isDesignView(next) && next.chats !== undefined) {
+        next = { ...next, chats: withChatTitles(next.chats, overlay) };
     }
     const name = overlay[next.id]?.name;
     if (name === undefined || ('titleSource' in next && !mayReplaceTitle(next.titleSource))) {

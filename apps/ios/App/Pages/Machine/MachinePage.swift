@@ -11,27 +11,43 @@ struct MachinePage: View {
     let runtime: AppRuntime
     var settingsLink: SettingsLink?
     @State private var lease: MachineNavigationLease?
+    @State private var filesTrail = FilesTrail()
     @State private var projects: MachineProjectList
     @State private var devices: MachineDevices
     @State private var destination: Destination?
     @State private var openingFolder = false
     @State private var naming = false
     @State private var access = false
+    @State private var diagnostics = false
+    @State private var removing = false
+    @State private var removal: String?
     @State private var confirming: MachineWork?
+    @Environment(\.dismiss) private var dismiss
+    @State private var agents: MachineAgentsModel
+    @State private var newClients: MachineNewClients
 
-    private enum Destination: Hashable { case projects, files, devices, processes, usage, agents }
+    private enum Destination: Hashable {
+        case projects, files, devices, processes, usage, storage, agents
+        case account(kind: String, id: String)
+    }
 
     init(session: SharedMachineSession, runtime: AppRuntime, settingsLink: SettingsLink? = nil) {
         self.session = session
         self.runtime = runtime
         self.settingsLink = settingsLink
         _projects = State(initialValue: MachineProjectList(session: session))
+        _agents = State(initialValue: MachineAgentsModel(client: session.rpc))
+        _newClients = State(initialValue: MachineNewClients(client: session.rpc, machineID: session.machine.id))
         let endpoint = session.endpoint
         _devices = State(
             initialValue: MachineDevices(client: session.rpc) { endpoint.info?.platform })
     }
 
     private var endpoint: MachineEndpoint { session.endpoint }
+    /// Output is newer than the oldest machine the app talks to.
+    private var keepsOutput: Bool {
+        session.connected && (session.rpc as? MachineFeatures)?.answers(.artifactStorage) == true
+    }
     private var name: String { endpoint.label ?? session.machine.name }
 
     var body: some View {
@@ -44,12 +60,34 @@ struct MachinePage: View {
                 .modifier(MachinePageRow())
                 .listRowInsets(NowSections.cardInsets)
             }
+            ForEach(newClients.fresh) { client in
+                MachineNewClientBanner(client: client, machine: name) {
+                    newClients.dismiss()
+                    access = true
+                }
+                .modifier(MachinePageRow())
+                .listRowInsets(NowSections.cardInsets)
+            }
             if let problem = endpoint.problem ?? session.problem {
                 MachineProblemRow(problem: problem, reconnect: session.connected ? nil : { session.reconnect() })
                     .listRowInsets(NowSections.cardInsets)
             }
-            MobileRowGroup(items: MachineLink.allCases) { link in
-                linkRow(link)
+            pills
+            let accounts = session.connected ? MachineLimits.card(session.usageWidget).lines : []
+            if !accounts.isEmpty {
+                MobileSectionHeader(title: String(localized: "Accounts")).padding(.top, MobileSpacing.large)
+                MobileRowGroup(items: accounts) { line in
+                    Button {
+                        destination = .account(kind: line.kind, id: line.accountID)
+                    } label: {
+                        PageRow(title: line.name, subtitle: line.subtitle, muted: line.signedOut) {
+                            ProviderMark(provider: line.kind, accountColor: line.color, size: 20)
+                        } trailing: {
+                            PageChevron()
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
             }
             MobileSectionHeader(title: String(localized: "On this machine")).padding(.top, MobileSpacing.large)
             MobileRowGroup(items: settingRows, glyphs: false) { setting in
@@ -57,36 +95,59 @@ struct MachinePage: View {
             }
         }
         .navigationTitle(name)
+        .modifier(PhoneSubtitle(text: MobileDevice.isPad ? nil : endpoint.version.map { "Ruimte \($0)" }))
+        .navigationBarTitleDisplayMode(MobileDevice.isPad ? .automatic : .inline)
         .navigationDestination(item: $destination) { destination in
             switch destination {
             case .projects: MachineProjectsPage(session: session, list: projects)
-            case .files: MachineFilesPage(client: session.rpc, path: "~")
+            case .files: MachineFilesPage(client: session.rpc, path: "~").environment(\.filesTrail, filesTrail)
             case .devices: MachineDevicesPage(session: session, devices: devices, projects: projects)
-            case .processes: ProcessesPage(client: session.rpc)
+            case .processes: ProcessesPage(client: session.rpc, machineName: name)
             case .usage: MachineUsagePage(client: session.rpc, machineName: name, machines: usageMachines)
+            case .storage: MachineStoragePage(session: session, machineName: name, projects: projects.listed)
             case .agents: MachineAgentsPage(session: session)
+            case .account(let kind, let id):
+                MachineAccountPage(session: session, model: agents, kind: kind, accountID: id)
             }
         }
+        // An iPhone's bar keeps room for the name: Open folder goes in the menu, and settings stay on the tabs' pages.
         .toolbar {
-            ToolbarItem(id: "machine.openFolder", placement: .topBarTrailing) {
-                Button(String(localized: "Open folder"), lucideIcon: "folder-open") { openingFolder = true }.disabled(!session.connected)
+            if MobileDevice.isPad {
+                ToolbarItem(id: "machine.openFolder", placement: .topBarTrailing) {
+                    Button(String(localized: "Open folder"), lucideIcon: "folder-open") { openingFolder = true }
+                        .disabled(!session.connected)
+                }
             }
             ToolbarItem(id: "machine.menu", placement: .topBarTrailing) {
                 Menu {
-                    if MobileDevice.isPad {
-                        Button(String(localized: "Machine settings"), lucideIcon: "pencil") { naming = true }
-                    } else {
-                        Button(String(localized: "Name and icon"), lucideIcon: "pencil") { naming = true }
-                        Button(String(localized: "Apps with access"), lucideIcon: "key-round") { access = true }
+                    Group {
+                        if MobileDevice.isPad {
+                            Button(String(localized: "Machine settings"), lucideIcon: "pencil") { naming = true }
+                        } else {
+                            Button(String(localized: "Name and icon"), lucideIcon: "square-pen") { naming = true }
+                            Button(String(localized: "Access"), lucideIcon: "key-round") { access = true }
+                            Button(String(localized: "Open folder as project…"), lucideIcon: "folder-open") {
+                                openingFolder = true
+                            }
+                        }
                     }
+                    .disabled(!session.connected)
                     Divider()
                     Button(String(localized: "Reconnect"), lucideIcon: "refresh-cw") { session.reconnect() }
+                    Button(String(localized: "Connection diagnostics"), lucideIcon: "stethoscope") {
+                        diagnostics = true
+                    }
+                    if runtime.account != nil {
+                        Divider()
+                        Button(String(localized: "Remove from account…"), lucideIcon: "unlink", role: .destructive) {
+                            removing = true
+                        }
+                    }
                 } label: {
                     Image(lucide: "ellipsis").accessibilityLabel("Machine")
                 }
-                .disabled(!session.connected)
             }
-            if let settingsLink {
+            if MobileDevice.isPad, let settingsLink {
                 SettingsToolbarItem(link: settingsLink)
             }
         }
@@ -126,7 +187,36 @@ struct MachinePage: View {
                 access: MobileDevice.isPad ? (session: session, runtime: runtime) : nil)
         }
         .mobileSheet(isPresented: $access) { MachineAccessSheet(session: session, runtime: runtime, name: name) }
-        .onAppear { AppUsage.screen(.screenMachine) }
+        .mobileSheet(isPresented: $diagnostics) { ConnectionScreen(runtime: runtime) }
+        .alert("Remove \(name) from your account?", isPresented: $removing) {
+            Button("Remove", role: .destructive) { Task { await remove() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(
+                "Your devices lose it. The machine keeps running with its projects, and signing in there adds it again."
+            )
+        }
+        .alert(
+            "Could not remove \(name)", isPresented: Binding(get: { removal != nil }, set: { if !$0 { removal = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(verbatim: removal ?? "")
+        }
+        .onAppear {
+            AppUsage.screen(.screenMachine)
+            newClients.start()
+        }
+        .onDisappear { newClients.stop() }
+    }
+
+    private func remove() async {
+        do {
+            try await runtime.removeFromAccount(session.machine.id)
+            dismiss()
+        } catch {
+            removal = error.localizedDescription
+        }
     }
 
     private var header: some View {
@@ -136,7 +226,8 @@ struct MachinePage: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 MobileStatus(title: reach, color: session.connected ? MobileStyle.positive : MobileStyle.faint)
-                if let version = endpoint.version {
+                // On an iPhone the version stands under the page's title.
+                if MobileDevice.isPad, let version = endpoint.version {
                     Text("Ruimte \(version)").font(.caption).foregroundStyle(MobileStyle.muted)
                 }
             }
@@ -144,8 +235,52 @@ struct MachinePage: View {
         .modifier(MachinePageRow())
     }
 
+    /// The machine's tools: pills under the title on an iPhone, as a project's are, and rows beside the iPad's list.
+    @ViewBuilder private var pills: some View {
+        if MobileDevice.isPad {
+            MobileRowGroup(items: MachineLink.allCases) { link in
+                linkRow(link)
+            }
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: MobileSpacing.small) {
+                    pill(
+                        String(localized: "Projects"), icon: "folders",
+                        count: projects.listed.isEmpty ? nil : projects.listed.count
+                    ) { destination = .projects }
+                    pill(String(localized: "Files"), icon: "folder") { destination = .files }
+                        .disabled(!session.connected)
+                    pill(String(localized: "Devices"), icon: "tablet-smartphone", count: devices.runningCount) {
+                        destination = .devices
+                    }
+                    pill(String(localized: "Processes"), icon: "activity") { destination = .processes }
+                    pill(String(localized: "Usage"), icon: "chart-no-axes-column") { destination = .usage }
+                    if keepsOutput {
+                        pill(String(localized: "Storage"), icon: "hard-drive") { destination = .storage }
+                    }
+                }
+                .padding(.horizontal, PageMetrics.margin)
+                .padding(.vertical, MobileSpacing.xSmall)
+            }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+        }
+    }
+
+    /// A count above zero follows the name, as the project page's Git pill counts its changes.
+    private func pill(_ title: String, icon: String, count: Int? = nil, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                LucideIcon(name: icon, size: 15).foregroundStyle(MobileStyle.muted)
+                Text(verbatim: count.map { $0 > 0 ? "\(title) · \($0.formatted())" : title } ?? title)
+            }
+        }
+        .buttonStyle(MobileCapsuleButtonStyle())
+    }
+
     private enum MachineLink: CaseIterable, Identifiable {
-        case projects, files, devices, processes, usage
+        case projects, files, devices, processes, usage, storage
 
         var id: Self { self }
     }
@@ -173,6 +308,10 @@ struct MachinePage: View {
             row(String(localized: "Processes"), icon: "activity") { destination = .processes }
         case .usage:
             usageRow
+        case .storage:
+            if keepsOutput {
+                row(String(localized: "Storage"), icon: "hard-drive") { destination = .storage }
+            }
         }
     }
 
@@ -249,7 +388,8 @@ struct MachinePage: View {
 
     private var devicesValue: String? {
         if !endpoint.streamingAllowed || devices.streamingOff { return String(localized: "Streaming off") }
-        return devices.runningCount > 0 ? String(localized: "\(devices.runningCount) running", comment: "Devices running") : nil
+        return devices.runningCount > 0
+            ? String(localized: "\(devices.runningCount) running", comment: "Devices running") : nil
     }
 
     private var usageMachines: [UsageMachine] {
@@ -259,14 +399,9 @@ struct MachinePage: View {
         }
     }
 
+    /// The bars stand on Machines and in Usage itself, not here.
     private var usageRow: some View {
-        Button {
-            destination = .usage
-        } label: {
-            MachineLinkLabel(
-                title: String(localized: "Usage"), icon: "chart-no-axes-column", limits: .card(session.usageWidget))
-        }
-        .buttonStyle(.plain)
+        row(String(localized: "Usage"), icon: "chart-no-axes-column") { destination = .usage }
     }
 
     @ViewBuilder private func keepAwakeRow(_ setting: MachineSetting) -> some View {
@@ -472,8 +607,7 @@ struct MachineLimitRow: View {
 
     private var name: some View {
         HStack(spacing: 6) {
-            ChatProviderMark(provider: line.kind, size: markSize).foregroundStyle(MobileStyle.muted)
-            if line.named { AccountDot(color: line.color, size: 7) }
+            ProviderMark(provider: line.kind, accountColor: line.color, size: markSize)
             Text(line.name).lineLimit(1).truncationMode(.tail)
         }
     }

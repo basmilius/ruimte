@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { buildIdentityOf, isIdle, isLocalProof, localProofOf, machineWorkOf } from './machine-http.ts';
+import { buildIdentityOf, isLocalProof, localProofOf, machineWorkOf } from './machine-http.ts';
 
 describe('buildIdentityOf', () => {
     test('reads the version and the build', () => {
@@ -20,14 +20,6 @@ describe('machineWorkOf', () => {
         expect(machineWorkOf({ terminals: 1, agents: 2 })).toEqual({ terminals: 1, agents: 2 });
         expect(machineWorkOf({ terminals: -1, agents: 2 })).toBeNull();
         expect(machineWorkOf('Not found')).toBeNull();
-    });
-});
-
-describe('isIdle', () => {
-    test('is idle only with nothing running at all', () => {
-        expect(isIdle({ terminals: 0, agents: 0 })).toBe(true);
-        expect(isIdle({ terminals: 1, agents: 0 })).toBe(false);
-        expect(isIdle({ terminals: 0, agents: 1 })).toBe(false);
     });
 });
 

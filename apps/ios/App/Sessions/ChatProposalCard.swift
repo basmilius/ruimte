@@ -9,20 +9,33 @@ enum TunnelChange: String {
     case add, on, off, edit, remove
 }
 
+/// How a merge card's merge comes together, as `MERGE_PROPOSAL_STRATEGIES` in the contracts. A card of a newer machine
+/// with another word stays out, as on the desktop.
+enum MergeStrategy: String {
+    case merge, squash, rebase
+}
+
 /// A card in a chat where its agent asks the person something only a person decides.
 enum ChatProposal: Equatable, Identifiable {
     case project(ProjectProposal)
     case tunnel(TunnelProposal, TunnelChange)
+    case merge(MergeProposal, MergeStrategy)
 
     init?(tunnel proposal: TunnelProposal) {
         guard let change = TunnelChange(rawValue: proposal.action) else { return nil }
         self = .tunnel(proposal, change)
     }
 
+    init?(merge proposal: MergeProposal) {
+        guard let strategy = MergeStrategy(rawValue: proposal.strategy) else { return nil }
+        self = .merge(proposal, strategy)
+    }
+
     var id: String {
         switch self {
         case .project(let proposal): "project:\(proposal.proposalId)"
         case .tunnel(let proposal, _): "tunnel:\(proposal.proposalId)"
+        case .merge(let proposal, _): "merge:\(proposal.proposalId)"
         }
     }
 
@@ -30,13 +43,28 @@ enum ChatProposal: Equatable, Identifiable {
         switch self {
         case .project(let proposal): proposal.createdAt
         case .tunnel(let proposal, _): proposal.createdAt
+        case .merge(let proposal, _): proposal.createdAt
         }
     }
 
     var heading: String {
-        guard case .tunnel(let proposal, let change) = self else {
+        switch self {
+        case .project:
             return String(localized: "This chat suggests a project")
+        case .merge(let proposal, let strategy):
+            let branch = proposal.branch
+            let into = proposal.into
+            switch strategy {
+            case .merge: return String(localized: "Merge \(branch) into \(into)")
+            case .squash: return String(localized: "Squash \(branch) into \(into)")
+            case .rebase: return String(localized: "Rebase \(branch) onto \(into)")
+            }
+        case .tunnel(let proposal, let change):
+            return Self.tunnelHeading(proposal, change: change)
         }
+    }
+
+    private static func tunnelHeading(_ proposal: TunnelProposal, change: TunnelChange) -> String {
         let host = proposal.hostname
         let port = proposal.port.map(String.init) ?? ""
         switch change {
@@ -50,7 +78,11 @@ enum ChatProposal: Equatable, Identifiable {
     }
 
     var icon: String {
-        if case .project = self { "folder-plus" } else { "globe" }
+        switch self {
+        case .project: "folder-plus"
+        case .tunnel: "globe"
+        case .merge: "git-merge"
+        }
     }
 
     func request(_ answer: ChatProposalAnswer) -> (request: WireRequest, payload: JSONValue)? {
@@ -63,6 +95,10 @@ enum ChatProposal: Equatable, Identifiable {
             (.tunnelProposalDecline, .object(["proposalId": .string(proposal.proposalId)]))
         case (.tunnel(let proposal, _), .confirm):
             (.tunnelProposalConfirm, .object(["proposalId": .string(proposal.proposalId)]))
+        case (.merge(let proposal, _), .decline):
+            (.gitMergeProposalDecline, .object(["proposalId": .string(proposal.proposalId)]))
+        case (.merge(let proposal, _), .confirm):
+            (.gitMergeProposalConfirm, .object(["proposalId": .string(proposal.proposalId)]))
         }
     }
 
@@ -84,6 +120,9 @@ enum ChatProposal: Equatable, Identifiable {
                 return ChatProposalActions(declines: true, confirms: false, note: nil)
             }
             return ChatProposalActions(declines: true, confirms: answers(.tunnelProposalConfirm), note: nil)
+        case .merge(let proposal, _):
+            return ChatProposalActions(
+                declines: true, confirms: !proposal.stale && answers(.gitMergeProposalConfirm), note: nil)
         }
     }
 }
@@ -261,6 +300,38 @@ private struct ChatProposalCard: View {
                 if proposal.stale {
                     Text("\(proposal.hostname) changed since the agent asked. Decline this and ask again.")
                         .font(.caption).foregroundStyle(MobileStyle.statusNeedsYou)
+                }
+            }
+        case .merge(let proposal, _):
+            VStack(alignment: .leading, spacing: 6) {
+                Text(proposal.target).font(.system(.caption, design: .monospaced)).foregroundStyle(MobileStyle.muted)
+                    .textSelection(.enabled)
+                Text("This merge runs \(proposal.hooks.count) hooks from the repository:")
+                    .font(.footnote).foregroundStyle(MobileStyle.text)
+                ForEach(Array(proposal.hooks.enumerated()), id: \.offset) { _, hook in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(hook.name).font(.system(.caption, design: .monospaced)).foregroundStyle(MobileStyle.text)
+                        if let command = hook.command {
+                            Text("Set in git config, runs on \(hook.events.joined(separator: ", "))")
+                                .font(.caption).foregroundStyle(MobileStyle.muted)
+                            Text(command).font(.system(.caption, design: .monospaced))
+                                .foregroundStyle(MobileStyle.muted).textSelection(.enabled)
+                        } else if let path = hook.path {
+                            Text(path).font(.system(.caption, design: .monospaced))
+                                .foregroundStyle(MobileStyle.muted).textSelection(.enabled)
+                        }
+                    }
+                }
+                if proposal.stale {
+                    Text("A hook changed since the agent asked. Decline this and ask again.")
+                        .font(.caption).foregroundStyle(MobileStyle.statusNeedsYou)
+                } else {
+                    Label {
+                        Text("Hooks run as you, with access to everything you can reach on this machine.")
+                    } icon: {
+                        Image(lucide: "triangle-alert", size: 12)
+                    }
+                    .font(.caption).foregroundStyle(MobileStyle.statusNeedsYou)
                 }
             }
         }

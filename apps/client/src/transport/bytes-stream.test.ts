@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { BYTES_CHUNK_MAX } from '@ruimte/contracts';
 import type { BytesPiece } from '../transport-api/piece';
-import { STREAM_PIECE_BYTES, answerRange, bytesStreamUrl, parseRange, type PieceQuestion, type RangeRequest } from './bytes-stream';
+import { answerRange, bytesStreamUrl, parseRange, type PieceQuestion, type RangeRequest } from './bytes-stream';
 
 const MTIME = 1_700_000_000_123;
 
@@ -57,10 +57,6 @@ describe('parseRange', () => {
 });
 
 describe('answerRange', () => {
-    test('asks for pieces as large as the wire allows', () => {
-        expect(STREAM_PIECE_BYTES).toBe(BYTES_CHUNK_MAX);
-    });
-
     test('an open range is answered up to the window, with the headers a player seeks by', async () => {
         const size = BYTES_CHUNK_MAX * 4;
         const daemon = machine(size);
@@ -151,23 +147,13 @@ describe('answerRange', () => {
         expect(daemon.asked).toHaveLength(asked);
     });
 
-    test('a navigation never gets an answer from the machine', async () => {
+    test('a navigation, another method than GET or a URL without the file never gets an answer from the machine', async () => {
         const daemon = machine(1000);
-        const response = await answerRange(request(1000, null, { mode: 'navigate' }), daemon.ask);
-        expect(response.status).toBe(400);
-        expect(daemon.asked).toHaveLength(0);
-    });
-
-    test('only GET is answered', async () => {
-        const daemon = machine(1000);
+        expect((await answerRange(request(1000, null, { mode: 'navigate' }), daemon.ask)).status).toBe(400);
         expect((await answerRange(request(1000, null, { method: 'POST' }), daemon.ask)).status).toBe(405);
+        const bare = { url: 'https://app.test/machine-bytes/file?machine=m1', method: 'GET', mode: 'no-cors', range: null } as const;
+        expect((await answerRange(bare, daemon.ask)).status).toBe(400);
         expect(daemon.asked).toHaveLength(0);
-    });
-
-    test('a URL without the file is 400', async () => {
-        const daemon = machine(1000);
-        const response = await answerRange({ url: 'https://app.test/machine-bytes/file?machine=m1', method: 'GET', mode: 'no-cors', range: null }, daemon.ask);
-        expect(response.status).toBe(400);
     });
 
     test('a type a browser would run is served as a download, and every answer is guarded', async () => {

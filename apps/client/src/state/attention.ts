@@ -1,6 +1,7 @@
 import { useChats, type ChatStatuses } from '@adecore/agents-react/state';
 import type { AgentStatus, ProjectSidebarView } from '@ruimte/contracts';
 import { create } from 'zustand';
+import { onlyCameraMoved } from '@/canvas-model/camera-slice';
 import { desktop } from '@/desktop/bridge';
 import { nodeWorking } from '@/state/agent-work';
 import { subscribeCanvases } from '@/state/canvas';
@@ -9,7 +10,7 @@ import { waitsThroughChild } from '@/state/delegation';
 import { useDocument } from '@/state/document';
 import { nodesInSight, seenNodes } from '@/state/in-sight';
 import { endpointKey, endpointOfNode } from '@/state/keys';
-import { seePushNotifications, subscribePushAttention, unreadOnMachine } from '@/state/push-attention';
+import { hasUnreadPushNotifications, seePushNotifications, subscribePushAttention, unreadOnMachine } from '@/state/push-attention';
 import { nodeStatus, useSessions, type SessionsByKey, type StatusOf } from '@/state/sessions';
 import { snoozeOf, useSnoozes, type Snoozes } from '@/state/snooze';
 import { useTasks, type TasksById } from '@/state/tasks';
@@ -275,7 +276,14 @@ export function startAttentionWatch(): () => void {
 
     const offSessions = useSessions.subscribe(pass);
     const offChats = subscribeChatStatuses(pass);
-    const offCanvases = subscribeCanvases(schedule);
+    const offCanvases = subscribeCanvases((_viewId, state, previous) => {
+        // Panning or zooming can only clear an existing mark or unread push notification; skip the pass when there are none.
+        if (onlyCameraMoved(state, previous) && Object.keys(useAttention.getState().unseen).length === 0 && !hasUnreadPushNotifications()) {
+            return;
+        }
+
+        schedule();
+    });
     const offDocument = useDocument.subscribe(schedule);
     const offPushAttention = subscribePushAttention(pass);
     const offSnoozes = useSnoozes.subscribe(pass);

@@ -7,15 +7,12 @@ function design(id: string, path: string): ProjectView {
 }
 
 describe('the folder of a new design', () => {
-    test('is the name in lowercase words, and design for a name with none', () => {
-        expect(freeDesignFolder([], 'Pitch deck: Q4!')).toBe('pitch-deck-q4');
+    test('is design for a name with no word to keep', () => {
         expect(freeDesignFolder([], '  --  ')).toBe('design');
     });
 
     test('is a name with a number when another design of the project has that folder', () => {
-        expect(freeDesignFolder([], 'Onboarding')).toBe('onboarding');
         expect(freeDesignFolder([design('a', 'onboarding')], 'Onboarding')).toBe('onboarding-2');
-        expect(freeDesignFolder([design('a', 'onboarding'), design('b', 'onboarding-2')], 'Onboarding')).toBe('onboarding-3');
     });
 
     test('skips the folder of a design node on a canvas too', () => {

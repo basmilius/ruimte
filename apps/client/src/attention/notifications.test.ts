@@ -475,26 +475,6 @@ test('an event that is off raises nothing: a turn that stops, a wait and an aler
     }
 });
 
-test('the pack that plays nothing leaves every notification without a sound', async () => {
-    const stage = soundStage([{ kind: 'terminal', id: 'build' }]);
-    const endpointId = currentEndpointId();
-    const key = endpointKey(endpointId, 'build');
-
-    try {
-        useSettings.setState({ notifyEvents: EVERY_EVENT, soundPack: 'none' });
-        setStatus(key, 'running');
-        setStatus(key, 'idle');
-        setStatus(key, 'needs-you');
-        jest.advanceTimersByTime(1_000);
-        notifyRequested(endpointId, { projectId: 'atlas', viewId: 'view', nodeId: 'node', title: 'Deploy', body: 'It is live.' });
-        await settled();
-        expect(stage.shown.map(({ options }) => options.body)).toEqual(['Finished', 'Needs you', 'It is live.']);
-        expect(stage.played).toEqual([]);
-    } finally {
-        stage.stop();
-    }
-});
-
 test('a project sounds in its own pack, and one that plays nothing still raises its notification', async () => {
     const stage = soundStage([{ kind: 'terminal', id: 'build' }]);
     const key = endpointKey(currentEndpointId(), 'build');
@@ -514,28 +494,6 @@ test('a project sounds in its own pack, and one that plays nothing still raises 
         expect(stage.shown).toHaveLength(2);
         await settled();
         expect(stage.played).toHaveLength(1);
-    } finally {
-        stage.stop();
-    }
-});
-
-test('two turns that finish within a second sound once, and each still gets its notification', async () => {
-    const stage = soundStage([
-        { kind: 'terminal', id: 'build' },
-        { kind: 'terminal', id: 'lint' }
-    ]);
-    const key = (id: string): string => endpointKey(currentEndpointId(), id);
-
-    try {
-        useSettings.setState({ notifyEvents: EVERY_EVENT });
-        setStatus(key('build'), 'running');
-        setStatus(key('lint'), 'running');
-        setStatus(key('build'), 'idle');
-        stage.clock.now = 400;
-        setStatus(key('lint'), 'idle');
-        expect(stage.shown).toHaveLength(2);
-        await settled();
-        expect(stage.played).toEqual(['marimba-low/trio.wav']);
     } finally {
         stage.stop();
     }

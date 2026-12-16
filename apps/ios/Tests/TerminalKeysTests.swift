@@ -23,5 +23,7 @@ import Testing
         #expect(TerminalKeys.arrow(up: true, applicationCursor: false) == "\u{1b}[A")
         #expect(TerminalKeys.arrow(up: false, applicationCursor: false) == "\u{1b}[B")
         #expect(TerminalKeys.arrow(up: true, applicationCursor: true) == "\u{1b}OA")
+        #expect(TerminalKeys.arrow(right: true, applicationCursor: false) == "\u{1b}[C")
+        #expect(TerminalKeys.arrow(right: false, applicationCursor: true) == "\u{1b}OD")
     }
 }

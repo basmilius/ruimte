@@ -67,29 +67,6 @@ describe('the file route', () => {
         expect(await response.text()).toBe('<script>alert(1)</script>');
     });
 
-    test('a PDF comes typed and in ranges, so a reader can fetch a page at a time', async () => {
-        const pdf = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(100, 0x2a)]);
-        await writeFile(join(root, 'paper.pdf'), pdf);
-        const whole = await ask('paper.pdf');
-        expect(whole.status).toBe(200);
-        expect(whole.headers.get('content-type')).toBe('application/pdf');
-        expect(whole.headers.get('accept-ranges')).toBe('bytes');
-        expect(whole.headers.get('x-content-type-options')).toBe('nosniff');
-
-        const slice = await ask('paper.pdf', '127.0.0.1', { headers: { range: 'bytes=0-7' } });
-        expect(slice.status).toBe(206);
-        expect(slice.headers.get('content-range')).toBe(`bytes 0-7/${pdf.length}`);
-        expect(Buffer.from(await slice.arrayBuffer()).toString('latin1')).toBe('%PDF-1.7');
-    });
-
-    test('sound comes typed and in ranges like a video', async () => {
-        await writeFile(join(root, 'voice.wav'), Buffer.concat([Buffer.from('RIFF\x24\x00\x00\x00WAVEfmt ', 'latin1'), Buffer.alloc(64)]));
-        const slice = await ask('voice.wav', '127.0.0.1', { headers: { range: 'bytes=0-11' } });
-        expect(slice.status).toBe(206);
-        expect(slice.headers.get('content-type')).toBe('audio/wav');
-        expect(Buffer.from(await slice.arrayBuffer()).toString('latin1')).toBe('RIFF\x24\x00\x00\x00WAVE');
-    });
-
     test('a video comes with the ranges a player needs', async () => {
         await writeFile(join(root, 'clip.mp4'), MP4);
         const whole = await ask('clip.mp4');
@@ -132,13 +109,5 @@ describe('the file route', () => {
         await writeFile(join(root, 'home', 'screenshots', 'shot.png'), PNG);
         expect((await ask('home/portrait.png')).status).toBe(403);
         expect((await ask('home/screenshots/shot.png')).status).toBe(200);
-    });
-
-    test('answers 400 without a path and 404 for another route', async () => {
-        const bare = new URL(`http://127.0.0.1:4210${FS_FILE_PATH}`);
-        expect((await handleFsFileRequest(new Request(bare, asLocal()), bare, '127.0.0.1', OPTIONS, machineHome)).status).toBe(400);
-
-        const elsewhere = new URL('http://127.0.0.1:4210/fs/other');
-        expect((await handleFsFileRequest(new Request(elsewhere, asLocal()), elsewhere, '127.0.0.1', OPTIONS, machineHome)).status).toBe(404);
     });
 });

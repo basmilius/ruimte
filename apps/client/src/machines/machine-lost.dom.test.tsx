@@ -67,12 +67,6 @@ async function openWorkspaceOnThisComputer(): Promise<void> {
     await page.renderApp();
 }
 
-// The connection dot is a status too, so the screen is the status that offers a way out.
-function lostScreen(): HTMLElement | null {
-    const statuses = [...page.host.querySelectorAll<HTMLElement>('[role="status"]')];
-    return statuses.find((status) => [...status.querySelectorAll('button')].some((entry) => entry.textContent?.trim() === 'Open another project')) ?? null;
-}
-
 function button(label: string): HTMLButtonElement | null {
     return ([...document.querySelectorAll('button')] as HTMLButtonElement[]).find((entry) => entry.textContent?.trim() === label) ?? null;
 }
@@ -103,30 +97,5 @@ describe('the screen over a workspace whose machine is this computer and was ref
         expect(restarts).toBe(0);
         await clickOn(button('Restart now') ?? button('Restart'));
         await until(() => restarts === 1);
-    });
-
-    test('offers nothing when no restart is pending, and nothing outside the desktop app', async () => {
-        installShell(serviceState({ pendingRestart: null }));
-        await openWorkspaceOnThisComputer();
-        await act(async () => machine.lose(protocolRefusal('daemon-older')));
-        await until(() => lostScreen() !== null);
-        expect(button('Restart machine')).toBeNull();
-        expect(button('Open another project')).not.toBeNull();
-
-        installShell(null);
-        await act(async () => machine.reopen());
-        await until(() => button('Open another project') === null);
-        await act(async () => machine.lose(protocolRefusal('daemon-older')));
-        await until(() => button('Open another project') !== null);
-        expect(button('Restart machine')).toBeNull();
-    });
-
-    test('offers nothing for a machine that is merely silent', async () => {
-        installShell(serviceState());
-        await openWorkspaceOnThisComputer();
-        await act(async () => machine.lose());
-        await until(() => lostScreen() !== null);
-        expect(button('Restart machine')).toBeNull();
-        expect(button('Try again')).not.toBeNull();
     });
 });

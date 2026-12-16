@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import type { ExternalGrant, ProjectContent, RuntimeMode } from '@ruimte/contracts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
-import { externalActorId, type ExternalCaller } from '../canvas/external-caller.ts';
-import type { CanvasHost } from '../canvas/host.ts';
+import { externalActorId, type ExternalCaller } from '../agent-calls/external-caller.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import { catalog } from '../mcp/catalog-test-helpers.ts';
 import { visibleExternalTools } from '../mcp/external-catalog.ts';
 import { callExternalTool } from '../mcp/external-route.ts';
@@ -36,7 +36,7 @@ const host = {
         ],
         recent: async () => []
     }
-} as unknown as CanvasHost;
+} as unknown as AgentHost;
 
 interface Calls {
     chat: string[];
@@ -160,6 +160,9 @@ describe('with the box on', () => {
         for (const kind of ['chat', 'command', 'launch', 'routine', 'mode']) {
             expect(text).toContain(`\t${kind}\tp1\t`);
         }
+        // A held command or a launch is listed in words that say it runs a shell command, and which one.
+        expect(text).toContain('A terminal holds the shell command npm run dev');
+        expect(text).toContain('Approving lets it run the shell command bun dev in /nowhere/p1');
     });
 
     test('lists only the projects of its scope', async () => {
@@ -189,13 +192,6 @@ describe('with the box on', () => {
         expect(given.calls.commands).toEqual(['term-1/npm run dev']);
         expect(given.calls.launches).toEqual(['p1/serve/bun dev']);
         expect(given.calls.routines).toEqual(['p1/morning/abc/true']);
-    });
-
-    test('lists the command a held command or a launch would run, in words that say it runs a shell command', async () => {
-        const { text } = await run(caller(), 'approval_list', {});
-
-        expect(text).toContain('A terminal holds the shell command npm run dev');
-        expect(text).toContain('Approving lets it run the shell command bun dev in /nowhere/p1');
     });
 
     test('approves a held command and a launch only as listed, and refuses once either changed', async () => {

@@ -45,7 +45,8 @@ public struct AddressBookClient: SessionAPI, NativeAppleAPI, AccountAPI, Sendabl
                 let (data, response) = try await Self.networkSession.data(for: request)
                 guard let response = response as? HTTPURLResponse else {
                     throw AddressBookRequestError(
-                        code: "bad-answer", status: 0, message: String(localized: "Your account did not answer. Try again.", bundle: .module))
+                        code: "bad-answer", status: 0,
+                        message: String(localized: "Your account did not answer. Try again.", bundle: .module))
                 }
                 return (data, response)
             }
@@ -93,6 +94,12 @@ public struct AddressBookClient: SessionAPI, NativeAppleAPI, AccountAPI, Sendabl
         try await call("GET", path: "/v1/machines", token: accessToken)
     }
 
+    /// Takes a machine off the account. The machine itself keeps running and keeps its projects.
+    public func deleteMachine(accessToken: String, machineID: String) async throws {
+        let id = machineID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(["/"])) ?? machineID
+        _ = try await response("DELETE", path: "/v1/machines/\(id)", token: accessToken)
+    }
+
     public func requestStatement(accessToken: String, payload: AccessRequestPayload) async throws -> AccessStatement {
         try await call("POST", path: "/v1/statements", token: accessToken, body: JSONEncoder().encode(payload))
     }
@@ -111,7 +118,8 @@ public struct AddressBookClient: SessionAPI, NativeAppleAPI, AccountAPI, Sendabl
         guard statement.machineId == machineID, statement.clientPublicKey == key.publicKey, statement.nonce == nonce
         else {
             throw AddressBookRequestError(
-                code: "bad-answer", status: 200, message: String(localized: "Your account sent an unexpected answer. Try again.", bundle: .module))
+                code: "bad-answer", status: 200,
+                message: String(localized: "Your account sent an unexpected answer. Try again.", bundle: .module))
         }
         return SignalAccess(statement: statement, label: boundedDeviceLabel(label))
     }
@@ -136,7 +144,8 @@ public struct AddressBookClient: SessionAPI, NativeAppleAPI, AccountAPI, Sendabl
             url.password == nil
         else {
             throw AddressBookRequestError(
-                code: "bad-request", status: 0, message: String(localized: "The address book needs an HTTPS address.", bundle: .module))
+                code: "bad-request", status: 0,
+                message: String(localized: "The address book needs an HTTPS address.", bundle: .module))
         }
         var request = URLRequest(url: url)
         request.httpMethod = method
@@ -161,7 +170,9 @@ public struct AddressBookClient: SessionAPI, NativeAppleAPI, AccountAPI, Sendabl
         } catch let error as AddressBookRequestError {
             throw error
         } catch {
-            throw AddressBookRequestError(code: "network", status: 0, message: String(localized: "Could not reach your account.", bundle: .module))
+            throw AddressBookRequestError(
+                code: "network", status: 0, message: String(localized: "Could not reach your account.", bundle: .module)
+            )
         }
         guard (200..<300).contains(response.statusCode) else {
             if let failure = try? JSONDecoder().decode(AddressBookError.self, from: data) {

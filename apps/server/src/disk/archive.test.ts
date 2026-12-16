@@ -3,7 +3,7 @@ import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { tempHomes } from '../temp-home-test-helpers.ts';
-import { extractEntries, extractZipFile, isSingleFileFormat, readArchive, readSingleFile } from './archive.ts';
+import { extractEntries, extractZipFile, readArchive, readSingleFile } from './archive.ts';
 import { tarGz, zip, type FixtureFile } from './test-archives.ts';
 
 let folder = '';
@@ -33,15 +33,6 @@ describe('single-file releases', () => {
             expect(new TextDecoder().decode(entries[0]!.data)).toBe('#!/bin/sh\n');
             expect(entries[0]!.mode).toBe(0o755);
         }
-    });
-
-    it('tells the formats that are one file from those that are not', () => {
-        expect([isSingleFileFormat('raw'), isSingleFileFormat('gz'), isSingleFileFormat('tar.gz'), isSingleFileFormat('zip')]).toEqual([
-            true,
-            true,
-            false,
-            false
-        ]);
     });
 });
 

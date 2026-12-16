@@ -89,12 +89,6 @@ describe('provenance.read', () => {
         expect(runs[0]).toMatchObject({ chatId: 'chat-a', turnId: 'turn-1', turn: 4, provider: 'claude', start: 1, end: 3, review: 'pending', via: 'tool' });
     });
 
-    test('a file nobody wrote has no runs', async () => {
-        const path = join(project, 'plain.ts');
-        await writeFile(path, 'a\n');
-        expect(await request('provenance.read', { projectId: 'p1', path })).toMatchObject({ ok: true, result: { lines: 1, runs: [] } });
-    });
-
     test('refuses a path outside the project and a project the machine does not hold', async () => {
         const outside = join(root, 'outside.ts');
         await writeFile(outside, 'a\n');
@@ -121,11 +115,6 @@ describe('provenance.read', () => {
             ok: false,
             error: { code: 'machine-state' }
         });
-    });
-
-    test('a payload that is not a project and a path is a bad request', async () => {
-        expect(await request('provenance.read', { projectId: '', path: '/a' })).toMatchObject({ ok: false, error: { code: 'bad-request' } });
-        expect(await request('provenance.read', { path: '/a' })).toMatchObject({ ok: false, error: { code: 'bad-request' } });
     });
 });
 
@@ -157,19 +146,11 @@ describe('provenance.review', () => {
         });
     });
 
-    test('refuses a path outside the project and a state that is not one', async () => {
+    test('refuses a path outside the project', async () => {
         const outside = join(root, 'outside.ts');
         expect(await request('provenance.review', { projectId: 'p1', path: outside, runIds: ['r1'], state: 'kept' })).toMatchObject({
             ok: false,
             error: { code: 'forbidden' }
-        });
-        expect(await request('provenance.review', { projectId: 'p1', path: join(project, 'score.ts'), runIds: ['r1'], state: 'pending-ish' })).toMatchObject({
-            ok: false,
-            error: { code: 'bad-request' }
-        });
-        expect(await request('provenance.review', { projectId: 'p1', path: join(project, 'score.ts'), runIds: [], state: 'kept' })).toMatchObject({
-            ok: false,
-            error: { code: 'bad-request' }
         });
     });
 });

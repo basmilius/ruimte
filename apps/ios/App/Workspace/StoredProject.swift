@@ -83,6 +83,24 @@ extension StoredView: Identifiable {
         }
     }
 
+    /// The image a person gave the view over its mark; a separator, a subheader and an unknown kind carry none.
+    var iconImage: ViewImage? {
+        switch self {
+        case .canvas(let view): view.iconImage.map(ViewImage.init)
+        case .chat(let view): view.iconImage.map(ViewImage.init)
+        case .terminal(let view): view.iconImage.map(ViewImage.init)
+        case .browser(let view): view.iconImage.map(ViewImage.init)
+        case .device(let view): view.iconImage.map(ViewImage.init)
+        case .drawing(let view): view.iconImage.map(ViewImage.init)
+        case .diagram(let view): view.iconImage.map(ViewImage.init)
+        case .file(let view): view.iconImage.map(ViewImage.init)
+        case .database(let view): view.iconImage.map(ViewImage.init)
+        case .artifact(let view): view.iconImage.map(ViewImage.init)
+        case .design(let view): view.iconImage.map(ViewImage.init)
+        case .separator, .subheader, .unknown: nil
+        }
+    }
+
     var isDivider: Bool {
         switch self {
         case .separator, .subheader: true
@@ -107,6 +125,83 @@ extension JSONValue {
     var storedView: StoredView? { try? decoded(as: StoredView.self) }
 }
 
+/// A view's image by content, as `iconImage` holds it: the digest names the bytes, so it is also their version.
+struct ViewImage: Hashable, Sendable {
+    struct Variant: Hashable, Sendable {
+        let digest: String
+        let ext: String
+    }
+
+    let light: Variant
+    let dark: Variant?
+
+    init(light: Variant, dark: Variant? = nil) {
+        self.light = light
+        self.dark = dark
+    }
+
+    /// Every kind of view has a generated type of its own for the same shape, so one initializer reads them all.
+    init<Image: ViewImageWire>(_ wire: Image) {
+        light = Variant(digest: wire.light.digest, ext: wire.light.ext)
+        dark = wire.dark.map { Variant(digest: $0.digest, ext: $0.ext) }
+    }
+
+    /// The variant a theme shows: the dark one where there is one, else the light one, as the machine serves it.
+    func variant(dark wantsDark: Bool) -> (theme: String, variant: Variant) {
+        if wantsDark, let dark { return ("dark", dark) }
+        return ("light", light)
+    }
+}
+
+protocol ViewImageVariantWire {
+    var digest: String { get }
+    var ext: String { get }
+}
+
+protocol ViewImageWire {
+    associatedtype Light: ViewImageVariantWire
+    associatedtype Dark: ViewImageVariantWire
+    var light: Light { get }
+    var dark: Dark? { get }
+}
+
+extension ProjectSidebarViewImage: ViewImageWire {}
+extension ProjectSidebarViewImageLight: ViewImageVariantWire {}
+extension ProjectSidebarViewImageDark: ViewImageVariantWire {}
+extension StoredCanvasViewIconImage: ViewImageWire {}
+extension StoredCanvasViewIconImageLight: ViewImageVariantWire {}
+extension StoredCanvasViewIconImageDark: ViewImageVariantWire {}
+extension StoredChatViewIconImage: ViewImageWire {}
+extension StoredChatViewIconImageLight: ViewImageVariantWire {}
+extension StoredChatViewIconImageDark: ViewImageVariantWire {}
+extension StoredTerminalViewIconImage: ViewImageWire {}
+extension StoredTerminalViewIconImageLight: ViewImageVariantWire {}
+extension StoredTerminalViewIconImageDark: ViewImageVariantWire {}
+extension StoredBrowserViewIconImage: ViewImageWire {}
+extension StoredBrowserViewIconImageLight: ViewImageVariantWire {}
+extension StoredBrowserViewIconImageDark: ViewImageVariantWire {}
+extension StoredDeviceViewIconImage: ViewImageWire {}
+extension StoredDeviceViewIconImageLight: ViewImageVariantWire {}
+extension StoredDeviceViewIconImageDark: ViewImageVariantWire {}
+extension StoredDrawingViewIconImage: ViewImageWire {}
+extension StoredDrawingViewIconImageLight: ViewImageVariantWire {}
+extension StoredDrawingViewIconImageDark: ViewImageVariantWire {}
+extension StoredDiagramViewIconImage: ViewImageWire {}
+extension StoredDiagramViewIconImageLight: ViewImageVariantWire {}
+extension StoredDiagramViewIconImageDark: ViewImageVariantWire {}
+extension StoredFileViewIconImage: ViewImageWire {}
+extension StoredFileViewIconImageLight: ViewImageVariantWire {}
+extension StoredFileViewIconImageDark: ViewImageVariantWire {}
+extension StoredDatabaseViewIconImage: ViewImageWire {}
+extension StoredDatabaseViewIconImageLight: ViewImageVariantWire {}
+extension StoredDatabaseViewIconImageDark: ViewImageVariantWire {}
+extension StoredArtifactViewIconImage: ViewImageWire {}
+extension StoredArtifactViewIconImageLight: ViewImageVariantWire {}
+extension StoredArtifactViewIconImageDark: ViewImageVariantWire {}
+extension StoredDesignViewIconImage: ViewImageWire {}
+extension StoredDesignViewIconImageLight: ViewImageVariantWire {}
+extension StoredDesignViewIconImageDark: ViewImageVariantWire {}
+
 extension [JSONValue] {
     /// The views a screen reads; a view that does not read leaves the others in place.
     var storedViews: [StoredView] { compactMap(\.storedView) }
@@ -125,6 +220,8 @@ struct ProjectItem: Identifiable, Hashable {
     let isView: Bool
     let name: String
     let icon: String?
+    /// The image the view wears over `icon`; a node carries none.
+    let image: ViewImage?
     let provider: String?
     let url: String?
     let path: String?
@@ -144,6 +241,7 @@ struct ProjectItem: Identifiable, Hashable {
         isView = true
         name = view.name
         icon = view.icon.flatMap { $0.kind == "lucide" ? $0.value : nil }
+        image = view.iconImage
         nodes = view.nodes.map(ProjectItem.init)
         viewId = nil
         body = nil
@@ -229,6 +327,7 @@ struct ProjectItem: Identifiable, Hashable {
         isView = false
         name = node.title
         icon = nil
+        image = nil
         provider = node.provider
         url = node.url
         path = node.path
@@ -249,6 +348,7 @@ struct ProjectItem: Identifiable, Hashable {
         isView = true
         name = view.name
         icon = view.icon?.value
+        image = view.image.map(ViewImage.init)
         provider = view.provider
         url = nil
         path = view.path
@@ -268,6 +368,7 @@ struct ProjectItem: Identifiable, Hashable {
         isView = false
         name = node.title
         icon = nil
+        image = nil
         provider = node.provider
         url = nil
         path = nil
@@ -284,6 +385,12 @@ struct ProjectItem: Identifiable, Hashable {
     var isDivider: Bool { ProjectKinds.isDivider(kind) }
 
     var title: String { name.isEmpty ? ProjectKinds.label(kind) : name }
+
+    /// The image this view wears, read from `place`; nil for a node, a kind this app cannot read and a view without one.
+    func artwork(in place: ViewArtworkPlace?) -> ViewArtworkReference? {
+        guard isView, kind != "unknown" else { return nil }
+        return place?.reference(viewID: id, image: image)
+    }
 }
 
 extension JSONValue {

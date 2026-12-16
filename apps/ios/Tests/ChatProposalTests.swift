@@ -209,6 +209,61 @@ final class ChatProposalTests: XCTestCase {
         XCTAssertEqual(answers.cards, [tunnelCard])
     }
 
+    private func merge(_ id: String, strategy: String = "merge", stale: Bool = false, createdAt: Double = 3) -> JSONValue {
+        .object([
+            "proposalId": .string(id), "chatId": .string("chat"), "branch": .string("lexer"), "into": .string("main"),
+            "target": .string("/Users/person/repo"), "strategy": .string(strategy),
+            "hooks": .array([
+                .object([
+                    "name": .string("post-merge"), "events": .array([.string("post-merge")]),
+                    "path": .string("/Users/person/repo/.git/hooks/post-merge"),
+                ]),
+                .object([
+                    "name": .string("lint"), "events": .array([.string("post-merge")]),
+                    "command": .string("npx lint"),
+                ]),
+            ]),
+            "stale": .bool(stale), "createdAt": .number(createdAt), "expiresAt": .number(createdAt + 600),
+        ])
+    }
+
+    func testTheStoreKeepsTheMergeCardsItCanNameAndThePhoneAnswersThem() async throws {
+        let machine = ProposalMachine(answering: [
+            .gitMergeProposals, .gitMergeProposalConfirm, .gitMergeProposalDecline,
+        ])
+        machine.lists[.gitMergeProposals] = .object([
+            "proposals": .array([merge("m1"), merge("m2", strategy: "octopus")])
+        ])
+        machine.replies[.gitMergeProposalConfirm] = .object(["accepted": .bool(true)])
+        let store = ProposalStore(client: machine)
+        let read = expectation(description: "The merge list reaches the store")
+        withObservationTracking {
+            _ = store.merges
+        } onChange: {
+            read.fulfill()
+        }
+        store.start()
+        defer { store.stop() }
+        await fulfillment(of: [read], timeout: 1)
+
+        let cards = store.cards(for: "chat")
+        XCTAssertEqual(cards.map(\.id), ["merge:m1"], "a strategy this app cannot name stays out")
+        let card = try XCTUnwrap(cards.first)
+        XCTAssertEqual(card.heading, "Merge lexer into main")
+        XCTAssertEqual(card.actions(answers: machine.answers), ChatProposalActions(declines: true, confirms: true, note: nil))
+
+        let stale = try XCTUnwrap(ChatProposal(merge: merge("m3", stale: true).decoded(as: MergeProposal.self)))
+        XCTAssertEqual(stale.actions(answers: machine.answers), ChatProposalActions(declines: true, confirms: false, note: nil))
+
+        let answers = ChatProposalAnswers()
+        answers.update(cards)
+        await answers.answer(card, .confirm, client: machine)
+
+        XCTAssertEqual(machine.sent.last?.0, .gitMergeProposalConfirm)
+        XCTAssertEqual(machine.sent.last?.1, .object(["proposalId": .string("m1")]))
+        XCTAssertTrue(answers.cards.isEmpty)
+    }
+
     func testHeadingsFollowTheChange() throws {
         XCTAssertEqual(try card(tunnel("t", action: "add")).heading, "Add app.example.com → port 5173")
         XCTAssertEqual(try card(tunnel("t", action: "on", kind: "mcp")).heading, "Turn on app.example.com → Ruimte MCP")

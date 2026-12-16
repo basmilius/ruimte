@@ -124,7 +124,7 @@ struct ChatRunSettings: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            MobileForm {
                 if let error = model.settingsProblem {
                     Section { Text(error).foregroundStyle(MobileStyle.statusError) }
                 }
@@ -161,7 +161,7 @@ struct ChatRunSettings: View {
                         }
                     }
                 } header: {
-                    Text("Model, effort, permissions")
+                    MobileSectionTitle("Model, effort, permissions")
                 } footer: {
                     Text(
                         mode == "full-access"
@@ -208,7 +208,7 @@ struct ChatRunSettings: View {
                 .disabled(locked || account.id == current)
             }
         } header: {
-            Text("Account")
+            MobileSectionTitle("Account")
         } footer: {
             Text("A new chat of \(usageProviderName(kind)) on this machine starts under the account you pick.")
         }
@@ -216,7 +216,7 @@ struct ChatRunSettings: View {
     }
 
     private func contextSection(_ usage: ChatContextUsage) -> some View {
-        Section("Context") {
+        MobileSection("Context") {
             HStack {
                 if usage.pending {
                     Text("Size known after the next reply").foregroundStyle(MobileStyle.muted)

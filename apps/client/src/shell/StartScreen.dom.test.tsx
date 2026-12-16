@@ -82,20 +82,17 @@ describe('the start screen of an app that runs no machine', () => {
             expect(button('Open folder')?.disabled).toBe(false);
             expect(text()).not.toContain('from this app');
         } finally {
+            await page.unmount();
             release();
         }
     });
 
-    test('signed in it lists the machines of the account and no row for this computer', async () => {
+    test('signed in it lists the machines of the account and no row for this computer, and a new chat asks which machine', async () => {
         await act(async () => signIn([STUDIO, ATTIC]));
         await until(() => text().includes('Studio'));
         expect(text()).toContain('Attic');
         expect(text()).not.toContain('This machine');
-    });
 
-    test('a new chat asks which machine, as it does on the station', async () => {
-        await act(async () => signIn([STUDIO, ATTIC]));
-        await until(() => text().includes('Studio'));
         await clickOn(button('New chat'));
         expect(useUi.getState().paletteBrowseFor).toBe('chat');
         expect(useUi.getState().paletteOpen).toBe(true);

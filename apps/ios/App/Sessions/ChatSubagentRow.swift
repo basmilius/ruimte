@@ -292,27 +292,14 @@ struct ChatAgentMark: View {
     }
 }
 
-/// A CLI's mark, as the desktop's `AgentIcon` draws it. A CLI without one here, such as one only a newer machine
-/// knows, or none at all, gets the generic agent icon instead of another CLI's mark.
+/// A CLI's mark in a chat, in the color of the account it runs on where the chat knows it, else the CLI's own.
 struct ChatProviderMark: View {
     let provider: String
     var size: CGFloat = 14
+    /// The account's color, nil where the chat does not know the account.
+    var tint: Color?
 
     var body: some View {
-        if let asset = Self.assets[provider] {
-            Image(asset)
-                .renderingMode(.template).resizable().scaledToFit()
-                .frame(width: size, height: size)
-                .accessibilityLabel(AgentDirectory.shared.name(provider))
-        } else {
-            Image(lucide: "bot", size: size)
-        }
+        ProviderMark(provider: provider, size: size, tint: tint)
     }
-
-    // The Claude API's mark keeps its even-odd holes in its SVG, so the label shows through.
-    private static let assets = [
-        "claude": "ClaudeMark",
-        "codex": "CodexMark",
-        "anthropic-claude-api": "ClaudeApiMark",
-    ]
 }

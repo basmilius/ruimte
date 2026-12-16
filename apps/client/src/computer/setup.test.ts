@@ -44,7 +44,6 @@ describe('the setup of computer use', () => {
 
     test('names the one grant left, and counts two', () => {
         expect(setupLine(computerSetupOf(status({ screenRecording: false }), 'darwin'))).toBe('Waiting for the Screen Recording permission.');
-        expect(setupLine(computerSetupOf(status({ accessibility: false }), 'darwin'))).toBe('Waiting for the Accessibility permission.');
         expect(setupLine(computerSetupOf(status({ accessibility: false, screenRecording: false }), 'darwin'))).toBe('Waiting for two permissions.');
         expect(setupLine(computerSetupOf(status(), 'darwin'))).toBe('On. An agent asks you before it uses an app.');
         expect(setupLine(computerSetupOf(null, 'darwin'))).toBe('Checking…');

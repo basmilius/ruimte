@@ -41,7 +41,9 @@ struct AppHome: View {
 
     var body: some View {
         Group {
-            if onboardingStep == .notifications {
+            if onboardingStep == .machine {
+                MachineStepPage(runtime: runtime, onboarding: onboarding)
+            } else if onboardingStep == .notifications {
                 notificationStep
             } else if usesSidebar {
                 PadHome(
@@ -80,7 +82,11 @@ struct AppHome: View {
             now.reconcile(runtime: runtime)
         }
         .onChange(of: now.entries) { _, entries in
-            if now.loaded { ProjectWidgetRecorder.record(entries) }
+            if now.loaded {
+                ProjectWidgetRecorder.record(entries)
+                NotificationSounds.recordNodes(
+                    entries.map { ($0.target.machineID, $0.target.itemID, $0.target.projectID) })
+            }
         }
         .task(id: runtime.attentionKeys) { await runtime.notifications.syncBadge(liveKeys: runtime.attentionKeys) }
         .onOpenURL { url in
@@ -105,7 +111,10 @@ struct AppHome: View {
             if MobileDevice.isPad {
                 padRouter.open(destination)
             } else {
-                router.open(destination)
+                let waits = now.board.needsYou.contains {
+                    $0.target.machineID == destination.machineID && $0.target.itemID == destination.nodeID
+                }
+                router.open(destination, waits: waits)
             }
             runtime.notifications.destination = nil
         }
@@ -128,8 +137,7 @@ struct AppHome: View {
     private var usesSidebar: Bool { MobileDevice.isPad && hasWorkspace }
 
     private var notificationStep: some View {
-        NotificationStepPage(
-            coordinator: runtime.notifications, onboarding: onboarding, machines: runtime.machines.map(\.name))
+        NotificationStepPage(coordinator: runtime.notifications, onboarding: onboarding)
     }
 
     private func openWorkspace(_ workspace: MobileWorkspace, view: String?) {

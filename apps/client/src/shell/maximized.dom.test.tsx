@@ -33,7 +33,7 @@ afterEach(async () => {
 });
 
 describe('a maximized cell', () => {
-    test('says how many cells it hides in its own bar, over none of its body', async () => {
+    test('says how many cells it hides in its own bar, over none of its body, and puts the split back when the indicator is pressed', async () => {
         await act(async () => useDocument.getState().toggleMaximized());
         await until(() => indicator() !== null);
         const cell = page.host.querySelector('[data-split-cell][data-maximized]')!;
@@ -41,11 +41,7 @@ describe('a maximized cell', () => {
         expect(indicator()!.closest('.split-cell-body')).toBeNull();
         expect(indicator()!.textContent).toContain('1 cell hidden');
         expect(indicator()!.querySelector('kbd')).not.toBeNull();
-    });
 
-    test('puts the split back when the indicator is pressed', async () => {
-        await act(async () => useDocument.getState().toggleMaximized());
-        await until(() => indicator() !== null);
         await clickOn(indicator());
         await until(() => useDocument.getState().maximized === null);
         expect(indicator()).toBeNull();

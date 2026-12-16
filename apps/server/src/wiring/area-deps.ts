@@ -27,6 +27,7 @@ import type { PeerLinksDeps } from '../peer/worker/area-links.ts';
 import { workEndedByInstall } from '../power/machine-update.ts';
 import { trustedStatementKeys } from '../pulsar/statement.ts';
 import { PrepareTerminal, shellSyntax } from '../sessions/prepare-terminal.ts';
+import { realTimers } from '../timers.ts';
 import { VERSION } from '../version.ts';
 import type { DaemonBundles } from './bundles.ts';
 import type { Later } from './later.ts';
@@ -89,7 +90,8 @@ export function sessionDeps({ agents, providers, stores, projects }: AreaInput):
         manager: agents.sessions,
         beforeKill: (sessionId) => stores.lifecycle.emit('closed', sessionId),
         logins: {
-            commandOf: (kind) => providers.providers.get(kind).home?.loginCommand,
+            // A CLI's own login command, or the sign-in an agent from the registry named for itself once it ran.
+            commandOf: (kind) => providers.providers.get(kind).home?.loginCommand ?? providers.providers.get(kind).signInCommand?.(),
             nameOf: providers.nameOfCli
         },
         machineOf: (nodeId) => projects.store.machineOfNode(nodeId)
@@ -97,12 +99,12 @@ export function sessionDeps({ agents, providers, stores, projects }: AreaInput):
 }
 
 export function chatDeps(input: AreaInput): ChatDeps {
-    const { agents, providers, stores, projects, work, git, canvasHost, chatMover } = input;
+    const { agents, providers, stores, projects, work, git, agentHost, chatMover } = input;
     const { chats, chatManager } = agents;
     const store = projects.store;
     const forkDeps = chatForkDeps({
         chats: chatManager,
-        host: canvasHost,
+        host: agentHost,
         titleFor: (id) => store.index.titleFor(id),
         lineage: stores.lineage,
         worktrees: git.worktrees,
@@ -271,7 +273,13 @@ export function remoteDeps({ runtime, machine, stores, projects, work, remote }:
 }
 
 export function fsDeps(input: AreaInput): FsDeps {
-    return { watcher: input.git.folders, boundaryOf: boundaryOf(input), machineHome: input.machine.machineHome, language: input.language.host };
+    return {
+        watcher: input.git.folders,
+        boundaryOf: boundaryOf(input),
+        machineHome: input.machine.machineHome,
+        language: input.language.host,
+        timers: realTimers
+    };
 }
 
 export function archiveDeps(input: AreaInput): ArchiveDeps {
@@ -283,6 +291,7 @@ export function bytesDeps({ agents, projects, git, artifacts, machine }: AreaInp
         sources: {
             attachment: (chatId, id) => agents.chatManager.findAttachment(chatId, id),
             projectIcon: (projectId, theme) => projects.store.iconFile(projectId, theme),
+            viewIcon: (projectId, viewId, theme, version) => projects.store.viewIconBytes(projectId, viewId, theme, version),
             file: readServedFile,
             archiveEntry: readArchiveEntry,
             bundle: (id) => git.bundles.made(id),
@@ -317,6 +326,7 @@ export function gitDeps({ machine, providers, projects, git, agents }: AreaInput
 
     return {
         worktrees: git.worktrees,
+        sets: git.sets,
         merges: git.merges,
         statuses: git.statuses,
         providers: providers.providers,

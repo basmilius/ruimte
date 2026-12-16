@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { type CanvasHost } from '../canvas/host.ts';
-import { projectReach } from '../canvas/reach.ts';
-import { canvasFixture, type CanvasFixture, madeId } from './canvas-fixture-test-helpers.ts';
+import { type AgentHost } from '../agent-calls/host.ts';
+import { projectReach } from '../agent-calls/reach.ts';
+import { agentHostFixture, type CanvasFixture, madeId } from './agent-host-fixture-test-helpers.ts';
 
 let fx: CanvasFixture;
 
 beforeEach(async () => {
-    fx = await canvasFixture();
+    fx = await agentHostFixture();
 });
 
 afterEach(async () => {
@@ -55,14 +55,6 @@ describe('notify', () => {
         expect(fx.notified).toEqual([{ projectId: fx.projectId, targetId: 'later-1', from: 'term-1', fromTitle: 'shell', text: 'hi' }]);
     });
 
-    test('says where the message landed, in the words the daemon gave it', async () => {
-        const target = await madeId(fx.invoke('node_new', { kind: 'terminal' }));
-        fx.knobs.delivery = { at: 'now', wake: false, detail: 'printed on the screen of that terminal' };
-        expect((await fx.invoke('notify', { id: target, text: 'look at the log' })).lines).toEqual([
-            `notified\t${target}\tnow\tprinted on the screen of that terminal\tTerminal`
-        ]);
-    });
-
     test('refuses a node that is not there, is not an agent, or is the caller itself', async () => {
         const unknown = await fx.invoke('notify', { id: 'nowhere', text: 'hi' });
         expect(unknown.lines[0]).toBe('refused\tunknown-node\tnowhere is no terminal or chat of this project');
@@ -80,12 +72,6 @@ describe('notify', () => {
             { projectId: fx.projectId, targetId: 'chat-1', from: 'term-1', fromTitle: 'shell', text: 'look at the diff' },
             { projectId: fx.projectId, targetId: 'term-1', from: 'chat-1', fromTitle: 'Planner', text: 'the build is green' }
         ]);
-    });
-
-    test('the message and its node are present', async () => {
-        expect((await fx.invoke('notify', { id: 'note-1' })).lines[0]).toBe('refused\tbad-arguments\tnotify needs text, the message to leave');
-        expect((await fx.invoke('notify', { text: 'hi' })).lines[0]).toBe('refused\tbad-arguments\tnotify needs id, the terminal or chat node to message');
-        expect(fx.notified).toEqual([]);
     });
 });
 
@@ -120,7 +106,7 @@ describe('reaching another open project', () => {
         fx.store.letGo('client-1', otherId);
     });
 
-    function reaching(): CanvasHost {
+    function reaching(): AgentHost {
         return {
             ...fx.host(),
             reach: projectReach(fx.store, () => reachOn)

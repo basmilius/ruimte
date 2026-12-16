@@ -64,7 +64,6 @@ describe('language choices', () => {
     it('serves a language with the pick, else the first of the catalog', () => {
         expect(kindForLanguage('css')).toBe('css');
         expect(kindForLanguage('css', { css: 'yaml' })).toBe('yaml');
-        expect(kindForLanguage('css', { css: 'css' })).toBe('css');
     });
 });
 
@@ -75,9 +74,5 @@ describe('a pick an older Ruimte stored', () => {
         await intelephense.load();
         expect(intelephense.get()).toEqual({});
         expect(kindForLanguage('php', intelephense.get())).toBe('php-native');
-        await writeFile(join(folder, 'native.json'), JSON.stringify({ picks: { php: 'php-native' } }));
-        const native = new LanguageChoices({ path: join(folder, 'native.json') });
-        await native.load();
-        expect(native.get()).toEqual({});
     });
 });

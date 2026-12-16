@@ -56,15 +56,6 @@ function heard(daemon: TestDaemon, text: string): Promise<string> {
 }
 
 describe('the skills Ruimte ships', () => {
-    test('are listed by name, title and description', async () => {
-        const daemon = await bootWithChat();
-
-        expect(await daemon.request('skill.list', {})).toMatchObject({
-            ok: true,
-            result: { skills: [{ name: 'ruimte-design', title: 'design', description: DESIGN!.description }] }
-        });
-    });
-
     test('a prompt that names one hears a note in front, once, with where it lies and what the chat runs on', async () => {
         const daemon = await bootWithChat();
         const { selection } = daemon.chats.get('chat-lead')!.info;

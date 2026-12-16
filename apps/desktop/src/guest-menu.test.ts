@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { contextMenuPayload, editableMenuTemplate, guestActionAllowed } from './guest-menu';
+import { contextMenuPayload, editableMenuTemplate, editMenuPayload, guestActionAllowed } from './guest-menu';
 
 function params(overrides: Partial<Electron.ContextMenuParams> = {}): Electron.ContextMenuParams {
     return {
@@ -47,12 +47,32 @@ describe('guestActionAllowed', () => {
         expect(guestActionAllowed('open-external', 'preview')).toBe(false);
         expect(guestActionAllowed('inspect', 'preview')).toBe(false);
     });
+
+    test("a page of another machine's local server never leaves for the system browser", () => {
+        expect(guestActionAllowed('open-external', 'machine')).toBe(false);
+        expect(guestActionAllowed('inspect', 'machine')).toBe(true);
+        expect(guestActionAllowed('open-external', 'browser')).toBe(true);
+    });
+});
+
+test("the payload of a machine's page says its links stay in Ruimte, and of any other page says nothing", () => {
+    expect(contextMenuPayload(7, 'browser', params({}), false)).toMatchObject({ external: false });
+    expect(contextMenuPayload(7, 'browser', params({}))).not.toHaveProperty('external');
 });
 
 test('an editable field of a shared page has no web search', () => {
     const template = editableMenuTemplate(params({ selectionText: 'x' }), 'darwin', { replaceMisspelling: () => undefined, lookUp: () => undefined });
 
     expect(template.map((item) => item.label).filter(Boolean)).toEqual(['Look Up "x"']);
+});
+
+test('a field of the client carries what it can do, at most five spelling guesses and a look up on macOS only', () => {
+    const clicked = params({ selectionText: 'wrold', dictionarySuggestions: ['a', 'b', 'c', 'd', 'e', 'f'] });
+    const payload = editMenuPayload(clicked, 'darwin');
+
+    expect(payload).toMatchObject({ x: 4, y: 8, selectionText: 'wrold', suggestions: ['a', 'b', 'c', 'd', 'e'], lookUp: true });
+    expect(payload.can).toEqual({ undo: true, redo: false, cut: true, copy: true, paste: true, delete: true, selectAll: true });
+    expect(editMenuPayload(clicked, 'linux').lookUp).toBe(false);
 });
 
 test('the payload carries where the click landed and the four flags the client draws', () => {

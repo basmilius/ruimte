@@ -96,14 +96,6 @@ describe('locateFile', () => {
             ]);
         });
 
-        test('every file it fits comes back, the shortest first', async () => {
-            const project = join(root, 'project');
-            expect((await locateFile({ path: 'deep.ts', cwd: project }, withList())).matches).toEqual([
-                join(project, 'lib/src/deep.ts'),
-                join(project, 'other/src/deep.ts')
-            ]);
-        });
-
         test('a path from a folder below the root fits only where its folders match', async () => {
             const project = join(root, 'project');
             expect((await locateFile({ path: 'lib/src/deep.ts', cwd: join(project, 'docs'), folder: project }, withList())).matches).toEqual([

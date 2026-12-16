@@ -1,4 +1,5 @@
-import { encodeLiveFrame, type DeviceFrame, type LiveFrame, type ServerFrame, type SessionOutputEvent } from '@ruimte/contracts';
+import { ANSWER_TIMEOUT_MS, encodeLiveFrame, type DeviceFrame, type LiveFrame, type ServerFrame, type SessionOutputEvent } from '@ruimte/contracts';
+import type { Timers } from './timers.ts';
 
 // A client that is this far behind is not going to catch up by having more frames queued for it;
 // its terminal output is dropped from here on and repaired with a screen instead.
@@ -19,6 +20,9 @@ export interface BackpressuredSocket {
 }
 
 export type DeviceStream = Pick<DeviceFrame, 'backendId' | 'deviceId'>;
+
+/* A stream of whole pictures: a device that sends no video, or a page. */
+export type PictureStream = DeviceStream | { browserId: string };
 
 /*
  * How a channel that carries less than a terminal prints shares itself between sessions: once it holds
@@ -48,6 +52,8 @@ interface OutputGateOptions {
     screenOf(sessionId: string, deliver: (screen: string) => void): boolean;
     /* A video stream this client lost frames of decodes again only from a key frame. */
     requestKeyFrame?(stream: DeviceStream): void;
+    /* A picture stream sends only what changed, so the picture this client lost is asked for again. */
+    resendPicture?(stream: PictureStream): void;
     highWaterMark?: number;
     lowWaterMark?: number;
     /* Without one, every frame goes to the socket in the order it was sent. */
@@ -62,12 +68,16 @@ function deviceFrameOf(frame: ServerFrame): DeviceFrame | null {
     return 'event' in frame && frame.event === 'device.frame' ? (frame.payload as DeviceFrame) : null;
 }
 
-function replaceableFrame(frame: ServerFrame): boolean {
-    return 'event' in frame && frame.event === 'browser.frame';
+function browserFrameOf(frame: ServerFrame): { browserId: string } | null {
+    return 'event' in frame && frame.event === 'browser.frame' ? (frame.payload as { browserId: string }) : null;
 }
 
 function deviceStreamKey(stream: DeviceStream): string {
     return JSON.stringify([stream.backendId, stream.deviceId]);
+}
+
+function pictureStreamKey(stream: PictureStream): string {
+    return 'browserId' in stream ? JSON.stringify([stream.browserId]) : deviceStreamKey(stream);
 }
 
 /* The session an event other than output is about, so it never overtakes that session's waiting output. */
@@ -83,7 +93,8 @@ function eventSessionId(frame: ServerFrame): string | null {
 function sliceEnd(data: string, start: number, sliceChars: number): number {
     const end = Math.min(start + sliceChars, data.length);
     const code = data.charCodeAt(end - 1);
-    return end < data.length && end - start > 1 && code >= 0xd800 && code <= 0xdbff ? end - 1 : end;
+
+    return end < data.length && code >= 0xd800 && code <= 0xdbff ? end - 1 : end;
 }
 
 function outputFrame(sessionId: string, data: string): string {
@@ -92,8 +103,8 @@ function outputFrame(sessionId: string, data: string): string {
 
 /*
  * Drops terminal output and live frames above the socket's high-water mark to bound memory. Once
- * drained, each affected session receives a fresh screen before streaming resumes, and each video
- * stream that lost a frame asks for a key frame.
+ * drained, each affected session receives a fresh screen before streaming resumes, each video
+ * stream that lost a frame asks for a key frame and each picture stream for its picture.
  *
  * With a share, a busy terminal cannot hold back another: its output waits here, in a queue of its
  * own, while replies and every other frame still go at once. An event about a session waits behind
@@ -103,6 +114,7 @@ export class OutputGate {
     private readonly socket: BackpressuredSocket;
     private readonly screenOf: OutputGateOptions['screenOf'];
     private readonly requestKeyFrame: OutputGateOptions['requestKeyFrame'] | null;
+    private readonly resendPicture: OutputGateOptions['resendPicture'] | null;
     private readonly highWaterMark: number;
     private readonly lowWaterMark: number;
     private paused = false;
@@ -111,6 +123,8 @@ export class OutputGate {
     private readonly stale = new Set<string>();
     // Video streams that lost a frame; nothing but a key frame gets through until one does.
     private readonly awaitingKeyFrame = new Map<string, DeviceStream>();
+    // Picture streams whose last frame never left; an unchanged screen sends no other.
+    private readonly lostPictures = new Map<string, PictureStream>();
     private readonly share: OutputShare | null;
     // In the order they get their next turn.
     private readonly queues = new Map<string, SessionQueue>();
@@ -119,6 +133,7 @@ export class OutputGate {
         this.socket = options.socket;
         this.screenOf = options.screenOf;
         this.requestKeyFrame = options.requestKeyFrame ?? null;
+        this.resendPicture = options.resendPicture ?? null;
         this.highWaterMark = options.highWaterMark ?? HIGH_WATER_MARK;
         this.lowWaterMark = options.lowWaterMark ?? LOW_WATER_MARK;
         this.share = options.share ?? null;
@@ -140,11 +155,17 @@ export class OutputGate {
             this.sendDeviceFrame(device, () => frame);
             return;
         }
-        if (replaceableFrame(frame) && this.behind()) {
-            this.paused = true;
+        const browser = browserFrameOf(frame);
+        if (browser !== null) {
+            this.sendPicture({ browserId: browser.browserId }, () => frame);
             return;
         }
         const output = outputOf(frame);
+
+        if (output?.data === '') {
+            return;
+        }
+
         const sessionId = output?.sessionId ?? null;
         if (sessionId !== null && (this.paused || this.stale.has(sessionId))) {
             this.markStale(sessionId);
@@ -175,11 +196,7 @@ export class OutputGate {
             this.sendDeviceFrame(live.payload, () => encodeLiveFrame(live));
             return;
         }
-        if (this.behind()) {
-            this.paused = true;
-            return;
-        }
-        this.write(encodeLiveFrame(live), null);
+        this.sendPicture({ browserId: live.payload.browserId }, () => encodeLiveFrame(live));
     }
 
     /* A binary reply is never dropped, as no reply is. */
@@ -199,6 +216,7 @@ export class OutputGate {
             }
         }
         this.pump();
+        this.resendPictures();
         if (this.stale.size > 0) {
             void this.resync();
         }
@@ -214,17 +232,43 @@ export class OutputGate {
         if (this.awaitingKeyFrame.has(key) && device.keyFrame !== true) {
             return;
         }
-        const video = device.keyFrame !== undefined;
+        if (device.keyFrame === undefined) {
+            this.sendPicture({ backendId: device.backendId, deviceId: device.deviceId }, frame);
+            return;
+        }
         if (this.behind()) {
             this.paused = true;
-            if (video) {
-                this.awaitingKeyFrame.set(key, { backendId: device.backendId, deviceId: device.deviceId });
-            }
+            this.awaitingKeyFrame.set(key, { backendId: device.backendId, deviceId: device.deviceId });
             return;
         }
         this.awaitingKeyFrame.delete(key);
-        if (this.write(frame(), null) === 0 && video) {
+        if (this.write(frame(), null) === 0) {
             this.awaitingKeyFrame.set(key, { backendId: device.backendId, deviceId: device.deviceId });
+        }
+    }
+
+    private sendPicture(stream: PictureStream, frame: () => ServerFrame | Uint8Array): void {
+        const key = pictureStreamKey(stream);
+        if (this.behind()) {
+            this.paused = true;
+            this.lostPictures.set(key, stream);
+            return;
+        }
+        this.lostPictures.delete(key);
+        if (this.write(frame(), null) === 0) {
+            this.lostPictures.set(key, stream);
+        }
+    }
+
+    /* A picture that is dropped again on its way out is marked again, for the next drain. */
+    private resendPictures(): void {
+        if (this.paused || this.lostPictures.size === 0) {
+            return;
+        }
+        const lost = [...this.lostPictures.values()];
+        this.lostPictures.clear();
+        for (const stream of lost) {
+            this.resendPicture?.(stream);
         }
     }
 
@@ -281,7 +325,8 @@ export class OutputGate {
             last.data += data.slice(0, start);
         }
         while (start < data.length) {
-            const end = sliceEnd(data, start, share.sliceChars);
+            // A fresh slice must always fit at least one whole character.
+            const end = sliceEnd(data, start, Math.max(2, share.sliceChars));
             queue.entries.push({ kind: 'output', data: data.slice(start, end) });
             start = end;
         }
@@ -336,5 +381,131 @@ export class OutputGate {
             this.paused = true;
         }
         return status;
+    }
+}
+
+/* What a turn needs of a client: how much its channel holds, and when it has room again. */
+export interface TurnClient {
+    readonly id: string;
+    readonly closed?: boolean;
+    bufferedAmount?(): number;
+    onDrain?(listener: () => void): () => void;
+}
+
+interface Waiter {
+    begin(): void;
+    release(): void;
+}
+
+interface ClientLine {
+    readonly id: string;
+    bufferedAmount(): number;
+    readonly stopDrain: () => void;
+    /* Turns that began and whose reply is not on the channel yet. More than one only once a wait ran out. */
+    begun: number;
+    readonly waiting: Waiter[];
+}
+
+/*
+ * Lets a client's large replies begin one at a time, each once the reply before it is on the channel and
+ * the channel holds less than the high-water mark. Begun all at once, they would fill the queue past the
+ * limit at which Bun closes the socket. A reply is never dropped, only begun later, and one that waited
+ * `ANSWER_TIMEOUT_MS` begins anyway, so the client hears the machine rather than its own timeout.
+ */
+export class ReplyTurns {
+    private readonly timers: Timers;
+    private readonly lines = new Map<string, ClientLine>();
+
+    constructor(timers: Timers) {
+        this.timers = timers;
+    }
+
+    /* Settles when the turn begins. A turn that began ends with `done` once its reply was sent. */
+    take(client: TurnClient): Promise<void> {
+        const line = this.lines.get(client.id) ?? this.lineOf(client);
+
+        if (line === null) {
+            return Promise.resolve();
+        }
+
+        return new Promise<void>((settle) => {
+            const waiter: Waiter = {
+                begin: () => {
+                    stopTimer();
+                    line.begun += 1;
+                    settle();
+                },
+                release: () => {
+                    stopTimer();
+                    settle();
+                }
+            };
+            const stopTimer = this.timers.set(() => {
+                line.waiting.splice(line.waiting.indexOf(waiter), 1);
+                line.begun += 1;
+                settle();
+            }, ANSWER_TIMEOUT_MS);
+
+            line.waiting.push(waiter);
+            this.advance(line);
+        });
+    }
+
+    done(clientId: string): void {
+        const line = this.lines.get(clientId);
+
+        if (line === undefined) {
+            return;
+        }
+
+        line.begun = Math.max(0, line.begun - 1);
+        this.advance(line);
+    }
+
+    /* The channel closed: what waits begins at once, for a reply that goes nowhere, and nothing of the client stays. */
+    drop(clientId: string): void {
+        const line = this.lines.get(clientId);
+
+        if (line === undefined) {
+            return;
+        }
+
+        this.close(line);
+
+        for (const waiter of line.waiting.splice(0)) {
+            waiter.release();
+        }
+    }
+
+    // A channel that cannot say how full it is takes any frame, and a closed one has no queue to fill.
+    private lineOf(client: TurnClient): ClientLine | null {
+        const bufferedAmount = client.bufferedAmount?.bind(client);
+        const onDrain = client.onDrain?.bind(client);
+
+        if (bufferedAmount === undefined || onDrain === undefined || client.closed === true) {
+            return null;
+        }
+
+        const line: ClientLine = { id: client.id, bufferedAmount, stopDrain: onDrain(() => this.advance(line)), begun: 0, waiting: [] };
+
+        this.lines.set(client.id, line);
+
+        return line;
+    }
+
+    /* Looked at again after every reply and every drain, so one drain lets one turn begin and not all of them. */
+    private advance(line: ClientLine): void {
+        if (line.begun === 0 && line.bufferedAmount() < HIGH_WATER_MARK) {
+            line.waiting.shift()?.begin();
+        }
+
+        if (line.begun === 0 && line.waiting.length === 0) {
+            this.close(line);
+        }
+    }
+
+    private close(line: ClientLine): void {
+        line.stopDrain();
+        this.lines.delete(line.id);
     }
 }

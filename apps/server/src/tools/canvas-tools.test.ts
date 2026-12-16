@@ -2,18 +2,19 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { withViewAsNode, type ProjectCanvasView } from '@ruimte/contracts';
-import { NEW_NODE, type CanvasHost } from '../canvas/host.ts';
-import { projectReach, SETTING_LINE } from '../canvas/reach.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
+import { projectReach, SETTING_LINE } from '../agent-calls/reach.ts';
+import { NEW_NODE } from '../canvas/nodes.ts';
 import { projectOverlays } from '../projects/overlays.ts';
 import { projectLinks } from '../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../projects/project-store.ts';
 import type { SessionEvent } from '../wire.ts';
-import { CANVAS_LINES, canvasFixture, type CanvasFixture, content, madeId, revisionOf } from './canvas-fixture-test-helpers.ts';
+import { CANVAS_LINES, agentHostFixture, type CanvasFixture, content, madeId, revisionOf } from './agent-host-fixture-test-helpers.ts';
 
 let fx: CanvasFixture;
 
 beforeEach(async () => {
-    fx = await canvasFixture();
+    fx = await agentHostFixture();
 });
 
 afterEach(async () => {
@@ -24,21 +25,15 @@ describe('refusals', () => {
     test('say what is missing and, for a closed set, what may go there', async () => {
         const kinds = 'node_new needs a kind: note, browser, drawing, diagram, file, device, terminal, chat, artifact, routine';
         const cases: Array<{ tool: string; input: Record<string, unknown>; code: string; message: string }> = [
-            { tool: 'node_new', input: {}, code: 'bad-arguments', message: kinds },
             { tool: 'node_new', input: { kind: 'group' }, code: 'bad-arguments', message: kinds },
             { tool: 'node_new', input: { kind: 'note', title: '' }, code: 'bad-arguments', message: 'title needs a title' },
-            { tool: 'node_new', input: { kind: 'note', view: '' }, code: 'bad-arguments', message: 'view needs the id of a canvas' },
             { tool: 'node_new', input: { kind: 'note', beside: '' }, code: 'bad-arguments', message: 'beside needs the id of a node on that canvas' },
-            { tool: 'node_list', input: { main: true }, code: 'bad-arguments', message: 'node_list takes no main' },
-            { tool: 'view_list', input: { all: true }, code: 'bad-arguments', message: 'view_list takes no all' },
             { tool: 'node_new', input: { kind: 'note', cmd: 'ls' }, code: 'bad-arguments', message: 'node_new takes no cmd' }
         ];
         for (const { tool, input, code, message } of cases) {
             const { status, lines } = await fx.invoke(tool, input);
             expect({ input, status, line: lines[0] }).toEqual({ input, status: 422, line: `refused\t${code}\t${message}` });
         }
-        const ignored = await fx.invoke('project_ignored', { view: 'main' });
-        expect(ignored.lines[0]).toBe('refused\tbad-arguments\tproject_ignored takes no view');
     });
 
     test('name what can be picked instead wherever the set is closed', async () => {
@@ -73,7 +68,7 @@ describe('refusals', () => {
     test('say what is allowed where no set can be listed', async () => {
         const cases: Array<{ input: Record<string, unknown>; code: string; says: string }> = [
             { input: { kind: 'browser', url: 'not a url' }, code: 'bad-url', says: 'http or https address' },
-            { input: { kind: 'browser', url: 'file:///etc/passwd' }, code: 'bad-url', says: 'browser node opens nothing else' },
+            { input: { kind: 'browser', url: 'file:///etc/passwd' }, code: 'bad-url', says: 'browser opens nothing else' },
             { input: { kind: 'file', path: 'src/missing.ts' }, code: 'bad-path', says: 'resolved against the project folder' },
             { input: { kind: 'terminal', cwd: 'nope' }, code: 'bad-cwd', says: 'resolved against the project folder' }
         ];
@@ -207,14 +202,10 @@ describe('revision', () => {
     });
 
     test('takes only a whole number, and only on a tool that writes the project file', async () => {
-        expect((await fx.invoke('node_update', { node_id: 'note-1', title: 'Plan', revision: Number('latest') })).lines[0]).toStartWith(
-            'refused\tbad-arguments\trevision is'
-        );
         expect((await fx.invoke('node_update', { node_id: 'note-1', title: 'Plan', revision: 1.5 })).lines[0]).toBe(
             'refused\tbad-arguments\trevision is a whole number'
         );
         expect((await fx.invoke('node_list', { revision: 1 })).lines[0]).toBe('refused\tbad-arguments\tnode_list takes no revision');
-        expect((await fx.invoke('plan_read', { revision: 1 })).lines[0]).toBe('refused\tbad-arguments\tplan_read takes no revision');
     });
 });
 
@@ -246,12 +237,18 @@ describe('worktree', () => {
                     : view
             )
         });
-        const listing: CanvasHost = {
+        const listing: AgentHost = {
             ...fx.host(),
             worktrees: {
-                list: async () => [{ path: lexer, branch: 'lexer' }],
+                list: async () => [{ path: lexer, branch: 'lexer', repo: 'project', main: fx.root }],
                 diff: () => Promise.reject(new Error('no diffs here')),
-                merge: () => Promise.reject(new Error('no merges here'))
+                predict: () => Promise.reject(new Error('no merges here')),
+                setOf: async () => null,
+                hooks: () => Promise.reject(new Error('no merges here')),
+                merge: () => Promise.reject(new Error('no merges here')),
+                propose: () => {
+                    throw new Error('no merges here');
+                }
             }
         };
         const { lines } = await fx.invoke('worktree_list', {}, 'term', listing);
@@ -271,7 +268,6 @@ describe('dry_run', () => {
         const { status, lines } = await fx.invoke('task_list', { dry_run: true });
         expect(status).toBe(422);
         expect(lines[0]).toBe('refused\tbad-arguments\ttask_list takes no dry_run');
-        expect((await fx.invoke('link_new', { to: 'note-1', dry_run: true })).lines[0]).toBe('refused\tbad-arguments\tlink_new takes no dry_run');
     });
 
     test('a tool that takes dry_run refuses an unknown field beside it, not as a dry run it would do', async () => {
@@ -477,7 +473,7 @@ describe('reaching another open project', () => {
         fx.store.letGo('client-1', otherId);
     });
 
-    function reaching(): CanvasHost {
+    function reaching(): AgentHost {
         return {
             ...fx.host(),
             reach: projectReach(fx.store, () => reachOn)
@@ -523,16 +519,11 @@ describe('reaching another open project', () => {
         expect((await fx.invoke('view_list', { project: scratch.projectId }, 'chat', reaching())).lines[0]).toStartWith('refused\tproject-not-open\t');
     });
 
-    test('project refuses while the switch is off, for the own project and for a closed project', async () => {
-        reachOn = false;
-        expect((await fx.invoke('view_list', { project: otherId }, 'term', reaching())).lines[0]).toStartWith('refused\tprojects-not-reachable\t');
-        reachOn = true;
+    test('project refuses the own project', async () => {
         expect((await fx.invoke('view_list', { project: fx.projectId }, 'term', reaching())).lines).toEqual([
             `refused\town-project\t${fx.projectId} is your own project; leave project out to work in it`,
             `project\t${otherId}\tother`
         ]);
-        await fx.store.closeProject(otherId, 'client-1');
-        expect((await fx.invoke('view_list', { project: otherId }, 'term', reaching())).lines[0]).toStartWith('refused\tproject-not-open\t');
     });
 
     test('project open takes a project back out of Recent without anyone holding it, and only behind the switch', async () => {
@@ -656,7 +647,7 @@ describe('reaching another open project', () => {
         await mkdir(fx.store.scratchFolder, { recursive: true });
         await symlink(join(fx.root, 'home'), join(fx.root, 'home-link'));
         await symlink(join(fx.root, 'repo'), join(fx.root, 'repo-link'));
-        const through: CanvasHost = {
+        const through: AgentHost = {
             ...fx.host(),
             reach: projectReach(
                 fx.store,

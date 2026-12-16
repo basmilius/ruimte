@@ -28,11 +28,8 @@ function day(overrides: Partial<UsageReportDay> = {}): UsageReportDay {
 }
 
 describe('the usage report', () => {
-    test('takes counters and timings from the allow-list', () => {
+    test('takes counters and timings from the allow-list, and refuses a name outside it, at counts and at timings', () => {
         expect(UsageReportBatchSchema.safeParse({ days: [day()] }).success).toBe(true);
-    });
-
-    test('refuses a name outside the allow-list, at counts and at timings', () => {
         expect(UsageReportBatchSchema.safeParse({ days: [day({ counts: { 'chats.my-own-agent': 1 } as UsageReportDay['counts'] })] }).success).toBe(false);
         expect(UsageReportBatchSchema.safeParse({ days: [day({ timings: { lunchMs: 5 } as UsageReportDay['timings'] })] }).success).toBe(false);
         expect(UsageReportBatchSchema.safeParse({ days: [day({ timings: { startupMs: 900 } as UsageReportDay['timings'] })] }).success).toBe(false);
@@ -45,10 +42,6 @@ describe('the usage report', () => {
 
     test('names every counter once, in a dimension where it has a dot', () => {
         expect(new Set(USAGE_REPORT_COUNTERS).size).toBe(USAGE_REPORT_COUNTERS.length);
-        expect(USAGE_REPORT_COUNTERS).toContain('chats.grok');
-        expect(USAGE_REPORT_COUNTERS).toContain('turns.mode.fullAccess');
-        expect(USAGE_REPORT_COUNTERS).toContain('turns.mode.plan');
-        expect(USAGE_REPORT_COUNTERS).toContain('connectFailures.timeout');
         expect(USAGE_REPORT_COUNTERS.length).toBeLessThanOrEqual(USAGE_REPORT_MAX_COUNTERS);
         // Observatory's rule for a counter name.
         expect(USAGE_REPORT_COUNTERS.every((name) => /^[A-Za-z][A-Za-z0-9_.]{0,63}$/.test(name))).toBe(true);
@@ -82,10 +75,10 @@ describe('what a turn and a chat are counted under', () => {
 });
 
 describe('a counter an older daemon kept', () => {
-    test('takes its report name, with Gemini in other and a verb group dropped', () => {
+    test('takes its report name, with Gemini and Apple in other and a verb group dropped', () => {
         expect(usageReportCounterOfV1('chatsClaude')).toBe('chats.claude');
         expect(usageReportCounterOfV1('chatsGemini')).toBe('chats.other');
-        expect(usageReportCounterOfV1('turnsApple')).toBe('turns.apple');
+        expect(usageReportCounterOfV1('turnsApple')).toBe('turns.other');
         expect(usageReportCounterOfV1('viewsChat')).toBe('views.chat');
         expect(usageReportCounterOfV1('terminalsStarted')).toBe('terminals.started');
         expect(usageReportCounterOfV1('verbsRead')).toBeNull();

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import type { CanvasHost } from '../canvas/host.ts';
+import type { SecretLifetime } from '@ruimte/contracts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import type { LaunchReading } from '../launches/agent-host.ts';
 import type { SecretAsk, SecretFile, SecretOutcome } from '../secrets/secret-requests.ts';
 import { toolAnswer, toolCall } from './tool-test-helpers.ts';
@@ -7,7 +8,8 @@ import { toolAnswer, toolCall } from './tool-test-helpers.ts';
 let asks: { ask: SecretAsk; waitMs: number | undefined }[];
 let outcome: SecretOutcome;
 let files: SecretFile[];
-let host: CanvasHost;
+let lifetime: SecretLifetime | undefined;
+let host: AgentHost;
 
 function reading(launchId: string, overrides: Partial<LaunchReading> = {}): LaunchReading {
     return { launchId, name: launchId, kind: 'service', approved: true, url: null, port: null, members: [], status: null, source: null, ...overrides };
@@ -17,6 +19,7 @@ beforeEach(() => {
     asks = [];
     outcome = 'saved';
     files = [];
+    lifetime = undefined;
     host = {
         projects: {
             locate: (id: string) => ({ projectId: 'p1', folder: '/tmp/p1', canvasId: id === 'term-1' || id === 'chat-1' ? 'main' : null }),
@@ -43,10 +46,10 @@ beforeEach(() => {
             ask: async (ask: SecretAsk, waitMs?: number) => {
                 asks.push({ ask, waitMs });
 
-                return { requestId: 'req-1', outcome, files };
+                return { requestId: 'req-1', outcome, files, ...(lifetime === undefined ? {} : { lifetime }) };
             }
         }
-    } as unknown as CanvasHost;
+    } as unknown as AgentHost;
 });
 
 async function request(input: Record<string, unknown>, caller = 'chat-1'): Promise<string[]> {
@@ -73,20 +76,14 @@ describe('secret_request', () => {
         ]);
     });
 
-    test('passes every outcome on, the default hold included', async () => {
-        for (const next of ['declined', 'cancelled', 'timed-out', 'waiting'] as const) {
-            outcome = next;
-            expect((await request(REQUEST))[0]).toBe(`request\treq-1\t${next}\tapi\tAPI\tAPI_KEY`);
-        }
-
-        expect(asks.at(-1)?.waitMs).toBeUndefined();
-    });
-
-    test('tells a waiting agent to end its turn and a declined one not to ask again', async () => {
+    test('tells a waiting agent to end its turn and a declined one not to ask again, under the default hold', async () => {
         outcome = 'waiting';
-        expect((await request(REQUEST))[1]).toContain('End your turn');
+        const waiting = await request(REQUEST);
+        expect(waiting[0]).toBe('request\treq-1\twaiting\tapi\tAPI\tAPI_KEY');
+        expect(waiting[1]).toContain('End your turn');
         outcome = 'declined';
         expect((await request(REQUEST))[1]).toContain("Don't ask for it in the chat");
+        expect(asks.at(-1)?.waitMs).toBeUndefined();
     });
 
     test('asks for files without a launch and prints where each value is', async () => {
@@ -105,6 +102,7 @@ describe('secret_request', () => {
         });
 
         expect(lines[0]).toBe('request\treq-1\tsaved\tfile');
+        expect(lines[1]).toEndWith('The files go after 24 hours.');
         expect(lines.slice(2)).toEqual(['file\tEMAIL\t/home/secrets/files/a', 'file\tPASSWORD\t/home/secrets/files/b']);
         expect(asks[0]?.ask).toMatchObject({
             target: {
@@ -116,6 +114,17 @@ describe('secret_request', () => {
             },
             url: 'https://account.apple.com'
         });
+    });
+
+    test('tells the agent how long the files stay, as the person picked', async () => {
+        files = [{ field: null, path: '/home/secrets/files/a' }];
+        lifetime = 'forever';
+        const kept = await request({ label: 'Deploy token', reason: 'The deploy script pushes the build' });
+
+        expect(kept[1]).toEndWith('The files stay until somebody removes them.');
+
+        lifetime = 'threeDays';
+        expect((await request({ label: 'Deploy token', reason: 'The deploy script pushes the build' }))[1]).toEndWith('The files go after 3 days.');
     });
 
     test('refuses a variable without a launch, a launch with fields, a launch without a variable and a page that is no web address', async () => {

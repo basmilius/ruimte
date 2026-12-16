@@ -95,7 +95,6 @@ import XCTest
         await loading.value
         XCTAssertEqual(model.limits, machine.snapshot)
         XCTAssertEqual(model.accounts?.entries.map(\.id), ["work"])
-        XCTAssertEqual(model.loginCommands["claude"], "claude auth login")
     }
 
     func testASuccessfulSnapshotClearsAnEarlierRefreshError() async {

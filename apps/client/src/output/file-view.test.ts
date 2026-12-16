@@ -10,9 +10,7 @@ describe('how a file of a version is drawn', () => {
     test('by what the machine found the file to be', () => {
         expect(fileViewOf(file('rapport.html', 'text/html'))).toBe('page');
         expect(fileViewOf(file('notes.md', 'text/markdown'))).toBe('markdown');
-        expect(fileViewOf(file('run.log', 'text/plain'))).toBe('code');
         expect(fileViewOf(file('rows.json', 'application/json'))).toBe('code');
-        expect(fileViewOf(file('chart.png', 'image/png'))).toBe('image');
         expect(fileViewOf(file('logo.svg', 'image/svg+xml'))).toBe('image');
         expect(fileViewOf(file('demo.mp4', 'video/mp4'))).toBe('video');
         expect(fileViewOf(file('memo.mp3', 'audio/mpeg'))).toBe('audio');

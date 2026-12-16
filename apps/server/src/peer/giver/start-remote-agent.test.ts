@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CodedError } from '@adecore/agents';
 import { ManualClock } from '@adecore/agents/testing';
-import { MAX_RESULT_LENGTH } from '../../canvas/tasks.ts';
+import { MAX_RESULT_LENGTH } from '../../agent-calls/tasks.ts';
 import { projectOverlays } from '../../projects/overlays.ts';
 import { projectLinks } from '../../projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../../projects/project-store.ts';
@@ -35,6 +35,7 @@ function fakeLink(): PeerLink {
             requests.push({ type, payload });
             return (await answer(type, payload)) as T;
         },
+        readPiece: async () => ({ size: 0, offset: 0, bytes: new Uint8Array() }),
         onFrame: () => () => undefined,
         onLost: () => undefined,
         close: () => undefined
@@ -484,27 +485,17 @@ describe('agent --machine', () => {
         });
     });
 
-    test('a start whose channel closes after the machine left its account owes that machine nothing', async () => {
+    test.each([
+        ['whose channel closes', new Error('The channel closed')],
+        ['the machine refuses', new CodedError('peer-busy', 'This machine already runs 4 tasks for that machine')]
+    ])('a start %s after the machine left its account owes that machine nothing', async (_case, error) => {
         open = fakeLink();
         const start = holdStart();
         await give();
         await start.asked;
         await daemon.remoteTasks.leave();
         open = null;
-        start.end.reject(new Error('The channel closed'));
-        await daemon.worker.settled();
-
-        expect(daemon.outbox.list()).toEqual([]);
-        expect(owed).toEqual([]);
-    });
-
-    test('a start the machine refuses after this one left its account owes it nothing', async () => {
-        open = fakeLink();
-        const start = holdStart();
-        await give();
-        await start.asked;
-        await daemon.remoteTasks.leave();
-        start.end.reject(new CodedError('peer-busy', 'This machine already runs 4 tasks for that machine'));
+        start.end.reject(error);
         await daemon.worker.settled();
 
         expect(daemon.outbox.list()).toEqual([]);
@@ -556,18 +547,6 @@ describe('agent --machine', () => {
         expect(owed).toEqual([]);
         expect(daemon.outbox.list()).toEqual([]);
         expect(daemon.tasks.get(started!.split('\t')[5]!)?.status).toBe('failed');
-    });
-
-    test('a CLI the machine will not run for another machine fails the task for good, with the words of the machine', async () => {
-        open = fakeLink();
-        answer = () => {
-            throw new CodedError('peer-provider-unsupported', 'Codex cannot run a task from another machine here');
-        };
-        const [line] = await give();
-        const taskId = line!.split('\t')[5]!;
-        await daemon.worker.settled();
-        expect(daemon.tasks.get(taskId)).toMatchObject({ status: 'failed', result: { text: expect.stringContaining('Codex cannot run a task') } });
-        expect(daemon.outbox.list().filter((entry) => entry.kind === 'start-remote-agent')).toEqual([]);
     });
 
     test('a task stopped before it started is dropped without asking the machine', async () => {

@@ -16,18 +16,14 @@ import {
 } from '@ruimte/contracts';
 import { z } from 'zod';
 import { COLOR_LINES } from '../actions/node-actions.ts';
-import { field, placeOf, requiredField, titleField } from '../canvas/host.ts';
+import { field, placeOf, requiredField, titleField } from '../agent-calls/host.ts';
+import { OFF_CANVAS, OPENING_OFF_CANVAS } from '../canvas/canvases.ts';
 import { JSON_NODE_KINDS, NODE_NEW_KINDS, kindLine } from '../canvas/node-kinds.ts';
 import { idList } from '../canvas/nodes.ts';
 import { ARRANGE_LAYOUTS, type ArrangeLayout } from '../canvas/placement.ts';
 import { canvasIdFor, defineActionTool, pointedCanvas, runAction } from './action-tool.ts';
 import { ONE_WRITE, idsInput, jsonBatch, oneWrite } from './batch.ts';
 import { defineTool, defineToolkit, PROJECT_INPUT, REVISION_INPUT, VIEW_INPUT } from './tool.ts';
-
-const OFF_CANVAS = 'This session is not on a canvas; name one with view';
-
-const OPENING_OFF_CANVAS =
-    'A node opens on a canvas; name which one with view (view_list lists them). A line only joins two nodes of one canvas, so the edge column shows -';
 
 const KIND_MESSAGE = `node_new needs a kind: ${NODE_NEW_KINDS.join(', ')}`;
 
@@ -419,6 +415,48 @@ const nodeGroup = defineActionTool('node', {
     }
 });
 
+/*
+ * Moves nodes to another canvas of the project, as a person's Move to does: ids and sessions stay, a
+ * group takes what it holds, and the canvas they stand on is found when view is left out.
+ */
+const nodeMove = defineActionTool('node', {
+    name: 'node_move',
+    action: 'canvas.moveToView',
+    description: 'Moves nodes to another canvas, sessions kept.',
+    input: z.object({
+        nodes: requiredField(NODES_NEEDED),
+        to: z.string({ error: 'to needs the id of a canvas' }).min(1, 'to needs the id of a canvas').describe('The canvas they go to'),
+        view: VIEW_INPUT,
+        drop_lines: z.boolean({ error: 'drop_lines is true or false' }).optional().describe('Removes lines to what stays'),
+        dry_run: z.boolean({ error: 'dry_run is true or false' }).optional()
+    }),
+    async run(input, call) {
+        const ids = idList(input.nodes, 'nodes');
+        const place = placeOf(call);
+        let viewId = input.view;
+        if (viewId === undefined) {
+            const content = await call.host.projects.read(place.projectId);
+            const holding = content.views
+                .filter(isCanvasView)
+                .find((view) => [...view.nodes, ...view.texts, ...(view.lines ?? [])].some((item) => item.id === ids[0]));
+            viewId = holding?.id ?? (await canvasIdFor(call, place, undefined, OFF_CANVAS));
+        }
+        const moved = await runAction(
+            call,
+            'canvas.moveToView',
+            { viewId, ids, targetViewId: input.to, newViewName: null, dropLines: input.drop_lines ?? null },
+            input.dry_run === true
+        );
+        const dropped = Object.values(moved.droppedEdges).reduce((sum, count) => sum + count, 0);
+
+        return [
+            [input.dry_run === true ? 'would move' : 'moved', moved.viewId, moved.targetViewId, field(moved.target), String(moved.movedIds.length)].join('\t'),
+            ...moved.movedIds.map((id) => `item\t${id}`),
+            ...(dropped > 0 ? [`lines\t${dropped}\tremoved`] : [])
+        ];
+    }
+});
+
 const DEFAULT_LAYOUT: ArrangeLayout = 'grid';
 
 const nodeArrange = defineActionTool('node', {
@@ -536,7 +574,7 @@ const LAYOUT_GUIDE = [
 
 export const nodeToolkit = defineToolkit(
     'node',
-    [nodeList, nodeNew, nodeEdit, nodeUpdate, nodeDelete, nodeGroup, nodeArrange, nodeLayout],
+    [nodeList, nodeNew, nodeEdit, nodeUpdate, nodeDelete, nodeGroup, nodeArrange, nodeLayout, nodeMove],
     [
         { name: 'nodes', lines: NODES_GUIDE },
         { name: 'notes', lines: NOTES_GUIDE },

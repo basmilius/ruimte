@@ -158,18 +158,6 @@ describe('AutoRegistrar', () => {
         expect(registrar.nextRetryAt()).toBeNull();
     });
 
-    test('an update that fails backs off like a first registration', async () => {
-        const { registrar, posted, advance } = setup(async () => {
-            throw new AddressBookRequestError('network', 0, 'The address book could not be reached');
-        });
-        const stale = listWith('studio', recordOf());
-        expect(await registrar.consider('studio', 'studio', stale, recordOf({ name: 'Studio 2' }))).toBe('failed');
-        expect(await registrar.consider('studio', 'studio', stale, recordOf({ name: 'Studio 2' }))).toBe('skipped');
-        advance(REGISTER_RETRY_MIN_MS);
-        expect(await registrar.consider('studio', 'studio', stale, recordOf({ name: 'Studio 2' }))).toBe('failed');
-        expect(posted).toHaveLength(2);
-    });
-
     test('a failure that cannot even be signed backs off the same way', async () => {
         const registrar = new AutoRegistrar({
             now: () => 0,

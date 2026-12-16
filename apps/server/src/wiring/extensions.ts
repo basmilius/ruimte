@@ -71,7 +71,7 @@ type ExtensionsLater = Later<
         | 'databases'
         | 'artifacts'
         | 'language'
-        | 'canvasHost'
+        | 'agentHost'
         | 'actions'
         | 'git'
         | 'machine'
@@ -115,7 +115,7 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
     };
     const startChat = (...args: Parameters<ReturnType<typeof extensionChatStarter>>) =>
         extensionChatStarter({
-            host: later.canvasHost(),
+            host: later.agentHost(),
             actions: later.actions(),
             folderOf: (projectId) => index().folderOf(projectId),
             projectOfFolder: (folder) => index().projectOfFolder(folder),
@@ -134,11 +134,11 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
     };
     const openTerminal = (...args: Parameters<ReturnType<typeof extensionTerminalOpener>>) =>
         extensionTerminalOpener({
-            projects: later.canvasHost().projects,
+            projects: later.agentHost().projects,
             terminals,
             folderOf: (projectId) => index().folderOf(projectId),
             worktreePaths,
-            nodeSize: (kind) => later.canvasHost().machine.nodeSize(kind),
+            nodeSize: (kind) => later.agentHost().machine.nodeSize(kind),
             // Its client attaches to this session once it draws the node, and fits it to that node then.
             start: async (nodeId, cwd) => {
                 await later.agents().sessions.create({ sessionId: nodeId, cwd, ...HEADLESS_TERMINAL });
@@ -206,7 +206,7 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
         startChat: async (...args) => startChat(...args),
         runAction: async (id, projectId, action, input) => {
             const folder = folderOfProject(projectId);
-            const call = extensionActionCall(later.canvasHost(), { projectId, folder, canvasId: null }, id);
+            const call = extensionActionCall(later.agentHost(), { projectId, folder, standing: 'outside', canvasId: null }, id);
 
             return runMachineAction(
                 action,

@@ -21,7 +21,6 @@ let diagrams: DiagramStore;
 let projectId: string;
 let failAt: number;
 let operations: number;
-let afterOperation: boolean;
 let duringWrite: (() => Promise<void>) | null;
 let duringAt: number;
 const content: ProjectContent = {
@@ -40,20 +39,16 @@ beforeEach(async () => {
     await mkdir(folder);
     failAt = 0;
     operations = 0;
-    afterOperation = false;
     duringWrite = null;
     duringAt = 3;
     const step = async (work: () => Promise<void>): Promise<void> => {
         operations += 1;
-        if (failAt === operations && !afterOperation) {
+        if (failAt === operations) {
             throw new Error('Injected write failure');
         }
         await work();
         if (operations === duringAt && duringWrite) {
             await duringWrite();
-        }
-        if (failAt === operations && afterOperation) {
-            throw new Error('Injected write failure');
         }
     };
     const io: ProjectWriteIO = {
@@ -80,28 +75,26 @@ afterEach(async () => {
 });
 
 describe('durable project saves', () => {
-    for (const after of [false, true]) {
-        for (let stage = 1; stage <= 8; stage++) {
-            test(`recovers after restarting ${after ? 'after' : 'before'} filesystem operation ${stage}`, async () => {
-                const path = documentPathInFolder(folder);
-                const drawing = await readFile(viewFilePathOf(path, 'drawing', 'sketch', []));
-                const diagram = await readFile(viewFilePathOf(path, 'diagram', 'flow', []));
-                failAt = stage;
-                afterOperation = after;
-                await expect(projects.save(projectId, 1, { ...content, name: 'saved' }, ['sketch', 'flow'])).rejects.toThrow('Injected');
-                projects.closeAll();
-                projects = new ProjectStore(home, projectLinks(), projectOverlays(home), new FakeWatch());
-                const opened = await projects.openProject({ projectId });
-                const landed = after || stage > 1;
-                expect(opened.document.rev).toBe(landed ? 2 : 1);
-                expect(opened.document.name).toBe(landed ? 'saved' : 'repo');
-                expect(opened.document.views.map((view) => view.id)).toEqual(['sketch', 'flow']);
-                expect(opened.document.shared).toEqual(landed ? ['sketch', 'flow'] : []);
-                expect(await readFile(viewFilePathOf(path, 'drawing', 'sketch', opened.document.shared ?? []))).toEqual(drawing);
-                expect(await readFile(viewFilePathOf(path, 'diagram', 'flow', opened.document.shared ?? []))).toEqual(diagram);
-                expect(await stat(pendingWritePathOf(path)).catch(() => null)).toBeNull();
-            });
-        }
+    // A failure right after an operation is the same state as one right before the next, so only the before side runs.
+    for (let stage = 1; stage <= 8; stage++) {
+        test(`recovers after restarting before filesystem operation ${stage}`, async () => {
+            const path = documentPathInFolder(folder);
+            const drawing = await readFile(viewFilePathOf(path, 'drawing', 'sketch', []));
+            const diagram = await readFile(viewFilePathOf(path, 'diagram', 'flow', []));
+            failAt = stage;
+            await expect(projects.save(projectId, 1, { ...content, name: 'saved' }, ['sketch', 'flow'])).rejects.toThrow('Injected');
+            projects.closeAll();
+            projects = new ProjectStore(home, projectLinks(), projectOverlays(home), new FakeWatch());
+            const opened = await projects.openProject({ projectId });
+            const landed = stage > 1;
+            expect(opened.document.rev).toBe(landed ? 2 : 1);
+            expect(opened.document.name).toBe(landed ? 'saved' : 'repo');
+            expect(opened.document.views.map((view) => view.id)).toEqual(['sketch', 'flow']);
+            expect(opened.document.shared).toEqual(landed ? ['sketch', 'flow'] : []);
+            expect(await readFile(viewFilePathOf(path, 'drawing', 'sketch', opened.document.shared ?? []))).toEqual(drawing);
+            expect(await readFile(viewFilePathOf(path, 'diagram', 'flow', opened.document.shared ?? []))).toEqual(diagram);
+            expect(await stat(pendingWritePathOf(path)).catch(() => null)).toBeNull();
+        });
     }
     test('a save that landed but did not finish takes the binding of its gone node along once recovered', async () => {
         const node = { id: 'n1', kind: 'terminal' as const, title: 'shell', x: 0, y: 0, w: 560, h: 360, machine: 'machine-b' };

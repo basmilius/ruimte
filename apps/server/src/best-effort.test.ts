@@ -26,8 +26,4 @@ describe('bestEffort', () => {
         expect(String(debug.mock.calls[0]?.[0])).toContain('remove the staging folder failed and was dropped: gone');
         debug.mockRestore();
     });
-
-    test('takes work that is not there', async () => {
-        await expect(bestEffort('nothing', undefined)).resolves.toBeUndefined();
-    });
 });

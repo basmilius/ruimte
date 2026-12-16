@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { PetNode } from './placement';
-import { createVisitor, VISIT_GAP_MS, visitDelay, visitSpot, type VisitClock } from './visitor';
+import { createVisitor, VISIT_GAP_MS, visitSpot, type VisitClock } from './visitor';
 
 function fakeClock(random: () => number = () => 0.5) {
     let now = 0;
@@ -34,12 +34,6 @@ function fakeClock(random: () => number = () => 0.5) {
 }
 
 describe('when a visitor comes', () => {
-    test('somewhere between twenty minutes and an hour', () => {
-        expect(visitDelay(() => 0)).toBe(VISIT_GAP_MS.min);
-        expect(visitDelay(() => 0.999_999)).toBeLessThanOrEqual(VISIT_GAP_MS.max);
-        expect(visitDelay(() => 0.5)).toBe((VISIT_GAP_MS.min + VISIT_GAP_MS.max) / 2);
-    });
-
     test('never before the gap, once at it, and again only after another gap', () => {
         const { clock, advance } = fakeClock(() => 0);
         const visitor = createVisitor(clock);

@@ -3,8 +3,8 @@ import type { Artifacts } from '../artifacts/artifacts.ts';
 import { artifactToolkit } from '../tools/artifact-tools.ts';
 import { defineAgentFeature } from './feature.ts';
 
-declare module '../canvas/host.ts' {
-    interface CanvasHost {
+declare module '../agent-calls/host.ts' {
+    interface AgentHost {
         /* The Output of the caller's project, where results that should stay are kept; absent on a host that keeps none. */
         artifacts?: Pick<Artifacts, 'publish' | 'list' | 'read'>;
     }

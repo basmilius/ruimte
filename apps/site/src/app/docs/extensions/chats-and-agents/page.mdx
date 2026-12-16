@@ -100,7 +100,9 @@ if (sources.ok) {
 
 The agent runs in the project folder, on the person's own CLI and plan.
 
-`agents.start` starts a chat a person sees and can stop, supervised at most. It lands beside `near` on the canvas in front, or as a view of its own when no canvas is open, and answers the chat's node. It needs `agents.start`.
+`agents.start` starts a chat a person sees and can stop. It lands beside `near` on the canvas in front, or as a view of its own when no canvas is open, and answers the chat's node. It needs `agents.start`.
+
+The chat starts in the mode the person picked for new chats. Give it a `mode` to start it in another one, such as `auto` for a chat that edits files on its own. The person can change the mode in the chat afterward, and the chat keeps it.
 
 Give it a `folder` to start the chat in another project on the machine, such as the repository your extension reads. The chat becomes a view of that project and works in its folder. A folder the machine knows no project in answers `not-found`.
 
@@ -109,6 +111,17 @@ Give it a `folder` to start the chat in another project on the machine, such as 
 `Chat` draws a chat of the project in front inside your panel, view or node: its thread and its composer, as Ruimte draws them. Give it the id `agents.start` answered. It needs `agents.start`, since it opens the chat again when it is not running.
 
 Start it with `hidden: true` to keep it out of the sidebar. It stays in the project and keeps running, but only your surface shows it, so keep its id to show it again.
+
+When a hidden chat waits on the person, it still shows under "Needs you". Opening it there calls `agents.onShow` with the chat. Bring your view in front with `views.open` and show that chat. Without a listener, Ruimte opens the chat as a view of its own.
+
+```ts
+import { agents, views } from '@ruimte/extension/client';
+
+agents.onShow((chat) => {
+    views.open(inboxView);
+    showChat(chat.id);
+});
+```
 
 ```tsx
 import { agents, Chat } from '@ruimte/extension/client';

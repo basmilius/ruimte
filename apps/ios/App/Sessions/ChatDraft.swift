@@ -37,6 +37,24 @@ struct ChatDraftRecord: Codable, Equatable, Sendable {
     /// Views and nodes picked with `#`, apart from `chats` since every machine takes a chat. Optional, so a draft
     /// saved before it still reads.
     var references: [ChatDraftReference]?
+    /// Saved with the draft, so what the composer held before an edit outlives the app.
+    var editing: ChatQueueEditing?
+}
+
+/// A queued message the composer holds while a person edits it where it stands, and what the composer held before,
+/// which comes back once the edit is saved or canceled. A class, since a record cannot hold a record by value.
+final class ChatQueueEditing: Codable, Equatable, Sendable {
+    let messageID: String
+    let before: ChatDraftRecord
+
+    init(messageID: String, before: ChatDraftRecord) {
+        self.messageID = messageID
+        self.before = before
+    }
+
+    static func == (lhs: ChatQueueEditing, rhs: ChatQueueEditing) -> Bool {
+        lhs.messageID == rhs.messageID && lhs.before == rhs.before
+    }
 }
 
 enum ChatDraftLimits {
@@ -104,7 +122,7 @@ actor ChatDraftFiles {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try JSONEncoder().encode(record).write(to: directory.appendingPathComponent("draft.json"), options: .atomic)
         savedRevision = revision
-        held = Set(record.uploads.map(\.id))
+        held = Set((record.uploads + (record.editing?.before.uploads ?? [])).map(\.id))
         staged.subtract(held)
         for entry in (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil))
             ?? []
@@ -197,6 +215,7 @@ final class ChatComposition {
     var uploads: [ChatUpload] { didSet { changed() } }
     var selection: NSRange { didSet { if selection != oldValue { changed() } } }
     var deliveryUncertain: Bool { didSet { changed() } }
+    private(set) var editing: ChatQueueEditing? { didSet { changed() } }
     var imports: [ChatDraftImport] = []
     var problem: String?
     private(set) var storageProblem: String?
@@ -224,10 +243,9 @@ final class ChatComposition {
         chats = record.chats
         references = record.references ?? []
         deliveryUncertain = record.deliveryUncertain
+        editing = record.editing
         uploads = record.uploads.map(files.upload)
-        let location = min(max(0, record.caret), (record.text as NSString).length)
-        selection = NSRange(
-            location: location, length: min(max(0, record.selectedLength), (record.text as NSString).length - location))
+        selection = Self.selection(of: record)
         if uploads.contains(where: { !FileManager.default.fileExists(atPath: $0.url.path) }) {
             problem = String(localized: "A saved attachment is missing. Remove it and attach it again before sending.")
         }
@@ -252,7 +270,7 @@ final class ChatComposition {
         ChatDraftRecord(
             text: text, mentions: mentions, skills: skills, chats: chats,
             uploads: uploads.map(\.descriptor), caret: selection.location, selectedLength: selection.length,
-            deliveryUncertain: deliveryUncertain, references: references)
+            deliveryUncertain: deliveryUncertain, references: references, editing: editing)
     }
 
     /// Every pick a `#` in the text may stand for, chats first.
@@ -346,10 +364,61 @@ final class ChatComposition {
         {
             throw DraftFailure(problem)
         }
-        let taken = ChatDraftSyntax.spelling(
-            incoming.chats + (incoming.references ?? []),
-            in: ChatDraftSyntax.draftText(incoming.text, skills: incoming.skills))
-        text = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? taken : taken + "\n\n" + text
+        var taken = incoming
+        taken.text = Self.spelled(incoming)
+        prepend(taken, uploads: added)
+    }
+
+    /// Puts a queued message in the composer to edit where it stands. Going from one queued message to another keeps
+    /// what the composer held before the first.
+    func beginEdit(_ messageID: String, message incoming: ChatDraftRecord, uploads added: [ChatUpload]) {
+        var current = record
+        current.editing = nil
+        current.deliveryUncertain = false
+        let before = editing?.before ?? current
+        text = Self.spelled(incoming)
+        mentions = incoming.mentions
+        skills = incoming.skills
+        chats = incoming.chats
+        references = incoming.references ?? []
+        uploads = added
+        selection = NSRange(location: (text as NSString).length, length: 0)
+        editing = ChatQueueEditing(messageID: messageID, before: before)
+    }
+
+    /// Brings back what the composer held before the edit, under the edit when that could not be saved.
+    func endEdit(keepingEdit: Bool) {
+        guard let before = editing?.before else { return }
+        let edit = record
+        let editUploads = uploads
+        text = before.text
+        mentions = before.mentions
+        skills = before.skills
+        chats = before.chats
+        references = before.references ?? []
+        uploads = before.uploads.map(files.upload)
+        selection = Self.selection(of: before)
+        editing = nil
+        if keepingEdit { prepend(edit, uploads: editUploads) }
+    }
+
+    /// The text of a message as the machine holds it, with the chips spelled as the composer shows them.
+    private static func spelled(_ message: ChatDraftRecord) -> String {
+        ChatDraftSyntax.spelling(
+            message.chats + (message.references ?? []),
+            in: ChatDraftSyntax.draftText(message.text, skills: message.skills))
+    }
+
+    private static func selection(of record: ChatDraftRecord) -> NSRange {
+        let length = (record.text as NSString).length
+        let location = min(max(0, record.caret), length)
+        return NSRange(location: location, length: min(max(0, record.selectedLength), length - location))
+    }
+
+    private func prepend(_ incoming: ChatDraftRecord, uploads added: [ChatUpload]) {
+        text =
+            text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? incoming.text : incoming.text + "\n\n" + text
         mentions = Array(Set(incoming.mentions + mentions)).sorted()
         skills = Array(Set(incoming.skills + skills)).sorted()
         chats = Self.merged(incoming.chats, before: chats)

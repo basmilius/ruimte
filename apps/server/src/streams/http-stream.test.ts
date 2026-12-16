@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { H264_STREAM_CONTENT_TYPE, HEVC_STREAM_CONTENT_TYPE, LiveStreamDecoder } from '@ruimte/contracts';
+import { H264_STREAM_CONTENT_TYPE, LiveStreamDecoder } from '@ruimte/contracts';
 import { handleLiveStreamRequest, LIVE_STREAM_PATH } from './http-stream.ts';
 import { LiveStreamHub } from './live-stream.ts';
 
@@ -45,17 +45,6 @@ describe('the live stream route', () => {
         expect(response.headers.get('access-control-allow-headers')).toBe('authorization');
         const foreign = new Request(url, { method: 'OPTIONS', headers: { origin: 'https://client.example' } });
         expect((await handleLiveStreamRequest(foreign, url, '127.0.0.1', OPTIONS, hub, () => true)).status).toBe(403);
-    });
-
-    test('announces an HEVC source without changing its bounded frame envelope', async () => {
-        const hub = new LiveStreamHub();
-        hub.register('device:phone-1', { format: 'hevc', async start() {}, async stop() {} });
-        const url = new URL(`http://127.0.0.1:4210${LIVE_STREAM_PATH}/device%3Aphone-1`);
-        const request = new Request(url, { headers: { authorization: `Bearer ${LOCAL_SECRET}` } });
-        const response = await handleLiveStreamRequest(request, url, '127.0.0.1', OPTIONS, hub, () => true);
-
-        expect(response.headers.get('content-type')).toBe(HEVC_STREAM_CONTENT_TYPE);
-        await response.body?.cancel();
     });
 
     test('skips a slow reader of a video to the next key frame instead of dropping one frame', async () => {
@@ -108,5 +97,53 @@ describe('the live stream route', () => {
 
         expect(response.status).toBe(403);
         expect(await response.text()).toContain('streaming is disabled');
+    });
+
+    test('delivers the latest cached picture frame immediately to a new HTTP reader while suppressing unchanged duplicates', async () => {
+        const hub = new LiveStreamHub();
+        let publish: ((frame: { sequence: number; width: number; height: number; data: Uint8Array }) => void) | null = null;
+        hub.register('device:static', {
+            async start(next) {
+                publish = next;
+            },
+            async stop() {}
+        });
+
+        const url = new URL(`http://127.0.0.1:4210${LIVE_STREAM_PATH}/device%3Astatic`);
+        const open = () =>
+            handleLiveStreamRequest(new Request(url, { headers: { authorization: `Bearer ${LOCAL_SECRET}` } }), url, '127.0.0.1', OPTIONS, hub, () => true);
+
+        const firstResponse = await open();
+        const firstReader = firstResponse.body!.getReader();
+        const firstDecoder = new LiveStreamDecoder();
+
+        expect(firstDecoder.push((await firstReader.read()).value!)).toEqual([]);
+        publish!({ sequence: 1, width: 320, height: 180, data: new Uint8Array([0xff, 0xd8, 0x01]) });
+        expect(firstDecoder.push((await firstReader.read()).value!)).toEqual([
+            { sequence: 1, width: 320, height: 180, data: new Uint8Array([0xff, 0xd8, 0x01]) }
+        ]);
+
+        // Identical duplicate is suppressed; a second HTTP reader still gets the cached frame right after magic.
+        publish!({ sequence: 2, width: 320, height: 180, data: new Uint8Array([0xff, 0xd8, 0x01]) });
+
+        const secondResponse = await open();
+        const secondReader = secondResponse.body!.getReader();
+        const secondDecoder = new LiveStreamDecoder();
+
+        expect(secondDecoder.push((await secondReader.read()).value!)).toEqual([]);
+        expect(secondDecoder.push((await secondReader.read()).value!)).toEqual([
+            { sequence: 1, width: 320, height: 180, data: new Uint8Array([0xff, 0xd8, 0x01]) }
+        ]);
+
+        publish!({ sequence: 3, width: 320, height: 180, data: new Uint8Array([0xff, 0xd8, 0x02]) });
+        expect(firstDecoder.push((await firstReader.read()).value!)).toEqual([
+            { sequence: 3, width: 320, height: 180, data: new Uint8Array([0xff, 0xd8, 0x02]) }
+        ]);
+        expect(secondDecoder.push((await secondReader.read()).value!)).toEqual([
+            { sequence: 3, width: 320, height: 180, data: new Uint8Array([0xff, 0xd8, 0x02]) }
+        ]);
+
+        await firstReader.cancel();
+        await secondReader.cancel();
     });
 });

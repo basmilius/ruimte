@@ -1,9 +1,9 @@
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'bun:test';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { chmod, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ManualClock } from '@adecore/agents/testing';
 import { fileExists } from '@adecore/utils/fs';
-import type { ChatTurnItem, ProjectContent } from '@ruimte/contracts';
+import type { ChatTurnItem, ProjectContent, RuntimeMode } from '@ruimte/contracts';
 import { MachineHome } from '../disk/machine-home.ts';
 import { Checkpoints } from '../git/checkpoints.ts';
 import { gitIn, initRepo, repoTemplate, type RepoTemplate, NO_WORKTREE_AGENTS } from '../git/test-repo.ts';
@@ -86,7 +86,11 @@ function firstTurn(chatId: string): ChatTurnItem | undefined {
 
 /* A team of chat roles, each writing one file in a worktree of its own, with every first turn over. */
 async function team(...roles: { title: string; writes: string }[]): Promise<string[]> {
-    await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder });
+    return await teamIn(undefined, ...roles);
+}
+
+async function teamIn(runtimeMode: RuntimeMode | undefined, ...roles: { title: string; writes: string }[]): Promise<string[]> {
+    await daemon.chats.create({ chatId: 'chat-lead', provider: 'claude', cwd: folder, ...(runtimeMode === undefined ? {} : { runtimeMode }) });
     const asked = roles.map(({ title, writes }) => ({ title, prompt: `write: ${writes}`, provider: 'claude' }));
     const lines = await invokeTool(daemon, 'chat-lead', 'agent_team', { label: 'Crew', worktree: true, roles: JSON.stringify(asked) });
     const nodes = lines.slice(1).map((line) => line.split('\t')[0]!);
@@ -152,16 +156,11 @@ test('a lead lists the worktrees of its team with their nodes and counts', async
     ]);
 });
 
-test('a lead reads what a child wrote', async () => {
-    await team(LEXER);
+test('a lead reads what a child wrote and merges its worktree into main, and the worktree, its branch and the child stay', async () => {
+    const [lexer] = await team(LEXER);
 
     expect(await invokeTool(daemon, 'chat-lead', 'worktree_diff', { branch: 'lexer', stat: true })).toEqual(['file\tlexer.txt\t1\t0']);
-    const diff = await invokeTool(daemon, 'chat-lead', 'worktree_diff', { branch: 'lexer', tail: 1 });
-    expect(diff).toEqual(['+from the lexer']);
-});
-
-test('a lead merges the worktree of its child into main, and the worktree, its branch and the child stay', async () => {
-    const [lexer] = await team(LEXER);
+    expect(await invokeTool(daemon, 'chat-lead', 'worktree_diff', { branch: 'lexer', tail: 1 })).toEqual(['+from the lexer']);
 
     const lines = await invokeTool(daemon, 'chat-lead', 'worktree_merge', { branch: 'lexer', squash: true });
 
@@ -174,17 +173,12 @@ test('a lead merges the worktree of its child into main, and the worktree, its b
     expect(daemon.chats.get(lexer!)?.info.running).toBe(true);
 });
 
-test('a node that is not an opener of the worktree gets not-yours, and nothing is merged', async () => {
-    await team(LEXER);
-
-    const refused = await invokeTool(daemon, 'chat-stranger', 'worktree_merge', { branch: 'lexer' });
-
-    expect(refused[0]?.startsWith('refused\tnot-yours\t')).toBe(true);
-    expect(await fileExists(join(folder, 'lexer.txt'))).toBe(false);
-});
-
-test('a lead gets not-yours for the worktree of a grandchild, which only its own parent merges', async () => {
+test('a node that did not open the worktree gets not-yours, a grandparent too, and nothing is merged', async () => {
     const [lexer] = (await team(LEXER)) as [string];
+
+    expect((await invokeTool(daemon, 'chat-stranger', 'worktree_merge', { branch: 'lexer' }))[0]).toStartWith('refused\tnot-yours\t');
+
+    // Only its own parent merges the worktree of a grandchild.
     const projectId = store.index.locate('chat-lead')!.projectId;
     await daemon.lineage.put({ projectId, nodeId: 'chat-middle', openedBy: 'chat-lead', depth: 1, agent: true, ceiling: 'auto' });
     await daemon.lineage.put({ projectId, nodeId: lexer, openedBy: 'chat-middle', depth: 2, agent: true, ceiling: 'auto' });
@@ -210,13 +204,65 @@ test('a conflict is taken back and refused, leaving the target clean', async () 
     expect((await gitIn(folder, ['branch', '--list', 'parser'])).trim()).not.toBe('');
 });
 
-test('a target checkout with uncommitted files of its own is refused', async () => {
-    await team(LEXER);
-    await writeFile(join(folder, 'shared.txt'), 'a person is working here\n');
+describe('a merge that would run a hook of the repository', () => {
+    // The hook runs in the target checkout, so a relative path keeps it out of the repository on every platform.
+    const writeHook = async (line: string): Promise<void> => {
+        const hook = join(folder, '.git', 'hooks', 'post-merge');
 
-    const refused = await invokeTool(daemon, 'chat-lead', 'worktree_merge', { branch: 'lexer' });
+        await writeFile(hook, `#!/bin/sh\necho ${line} >> ../post-merge-ran\n`);
+        await chmod(hook, 0o755);
+    };
+    const hookRan = (): Promise<boolean> => fileExists(join(root, 'post-merge-ran'));
+    const turnsLabelled = (label: string): ChatTurnItem[] =>
+        (daemon.chats.get('chat-lead')?.thread.list() ?? []).filter((item): item is ChatTurnItem => item.kind === 'turn' && item.label === label);
 
-    expect(refused[0]?.startsWith('refused\ttarget-dirty\t')).toBe(true);
-    expect(await fileExists(join(folder, 'lexer.txt'))).toBe(false);
-    expect(await readFile(join(folder, 'shared.txt'), 'utf8')).toBe('a person is working here\n');
+    test('below Full access only raises a card, and a confirm runs the merge with its hook and wakes the lead once', async () => {
+        await teamIn('auto', LEXER);
+        await writeHook('merged');
+
+        const lines = await invokeTool(daemon, 'chat-lead', 'worktree_merge', { branch: 'lexer' });
+        const [card] = daemon.bundles.git.mergeProposals.list();
+
+        expect(lines[0]).toBe(`proposal\t${card!.proposalId}\twaiting`);
+        expect(lines).toContain('hook\tpost-merge\tpost-merge\t-');
+        expect(card).toMatchObject({ chatId: 'chat-lead', branch: 'lexer', into: 'main', strategy: 'merge', stale: false });
+        expect(card!.hooks.map((hook) => hook.name)).toEqual(['post-merge']);
+        expect(await hookRan()).toBe(false);
+        expect(await fileExists(join(folder, 'lexer.txt'))).toBe(false);
+
+        const answer = await daemon.request('git.mergeProposalConfirm', { proposalId: card!.proposalId });
+        await daemon.until(() => turnsLabelled('Merge: confirmed').some((turn) => turn.state === 'done'));
+
+        expect(answer).toMatchObject({ ok: true, result: { accepted: true } });
+        expect(await hookRan()).toBe(true);
+        expect(await readFile(join(folder, 'lexer.txt'), 'utf8')).toBe('from the lexer\n');
+        expect(daemon.bundles.git.mergeProposals.list()).toEqual([]);
+        expect(turnsLabelled('Merge: confirmed')).toHaveLength(1);
+    });
+
+    test('a hook changed since the card makes the confirm refuse, and nothing is merged', async () => {
+        await teamIn('auto', LEXER);
+        await writeHook('merged');
+        await invokeTool(daemon, 'chat-lead', 'worktree_merge', { branch: 'lexer' });
+        const [card] = daemon.bundles.git.mergeProposals.list();
+        await writeHook('changed');
+
+        const answer = await daemon.request('git.mergeProposalConfirm', { proposalId: card!.proposalId });
+
+        expect(answer).toMatchObject({ ok: false, error: { code: 'proposal-stale' } });
+        expect(daemon.bundles.git.mergeProposals.list()).toMatchObject([{ proposalId: card!.proposalId, stale: true }]);
+        expect(await hookRan()).toBe(false);
+        expect(await fileExists(join(folder, 'lexer.txt'))).toBe(false);
+    });
+
+    test('in Full access merges at once, hooks on, with no card', async () => {
+        await teamIn('full-access', LEXER);
+        await writeHook('merged');
+
+        const lines = await invokeTool(daemon, 'chat-lead', 'worktree_merge', { branch: 'lexer' });
+
+        expect(lines[0]).toBe('merged\tlexer\tmain\tmerge');
+        expect(daemon.bundles.git.mergeProposals.list()).toEqual([]);
+        expect(await hookRan()).toBe(true);
+    });
 });

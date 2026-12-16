@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { CodedError } from '@adecore/agents';
 import {
+    ANSWER_TIMEOUT_MS,
     bindingDatabaseOf,
     choiceFor,
     consoleFolderOf,
@@ -21,10 +22,11 @@ import type { FileChange } from '../language/file-watch.ts';
 import type { ProjectSqlSettings } from '../language/profiles.ts';
 import type { SnapshotFacts, SqlFileContext } from '../language/sql-file-context.ts';
 import type { ProjectMutation } from '../projects/project-store.ts';
+import type { Timers } from '../timers.ts';
 import type { SessionSink } from '../wire.ts';
 import type { SchemaSnapshots, SnapshotTarget } from './schema-snapshots.ts';
 
-type SqlAnalysisErrorCode = 'project-not-found' | 'unknown-connection' | 'bad-path' | 'snapshot-failed';
+type SqlAnalysisErrorCode = 'project-not-found' | 'unknown-connection' | 'bad-path' | 'snapshot-failed' | 'snapshot-slow';
 
 class SqlAnalysisError extends CodedError<SqlAnalysisErrorCode> {}
 
@@ -115,6 +117,7 @@ interface SqlAnalysisOptions {
     snapshots: SchemaSnapshots;
     access: { levelOf(projectId: string, connection: DatabaseConnection): Promise<DatabaseAgentAccess> };
     listeners: SqlListeners;
+    timers: Timers;
     /* Where a snapshot taken in the background that failed is told; the console by default. */
     warn?: (line: string) => void;
 }
@@ -212,9 +215,34 @@ export class SqlAnalysis {
                 }
             }
         }
-        const failures = await this.takeAll(projectId, connections, [...targets.values()], existing);
+        const failures = await this.answerWithin(this.takeAll(projectId, connections, [...targets.values()], existing));
         if (failures.length > 0 && failures.length === targets.size) {
             throw new SqlAnalysisError('snapshot-failed', failures[0]!);
+        }
+    }
+
+    /*
+     * A snapshot may read for longer than a client waits on its answer. The reading goes on after this
+     * gives up waiting, and tells the language servers once it is done, so only the answer comes early.
+     */
+    private async answerWithin<T>(work: Promise<T>): Promise<T> {
+        work.catch((error: unknown) => this.warn(`Taking schema snapshots failed: ${errorText(error)}`));
+        let cancel = (): void => {};
+        const late = new Promise<never>((_resolve, reject) => {
+            cancel = this.options.timers.set(() => {
+                reject(
+                    new SqlAnalysisError(
+                        'snapshot-slow',
+                        `Reading the schemas takes longer than ${ANSWER_TIMEOUT_MS / 1000} s; the editor picks them up once they are read`
+                    )
+                );
+            }, ANSWER_TIMEOUT_MS);
+        });
+
+        try {
+            return await Promise.race([work, late]);
+        } finally {
+            cancel();
         }
     }
 

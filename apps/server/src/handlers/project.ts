@@ -87,6 +87,8 @@ function registerRequests(dispatcher: Dispatcher, { store, scratch, inline, reac
 
     dispatcher.register('project.setIcon', async (payload) => ({ summary: await store.setIcon(payload) }));
 
+    dispatcher.register('project.setViewImage', (payload) => store.setViewImage(payload));
+
     dispatcher.register('project.setIdentity', async (payload) => ({ summary: await store.setIdentity(payload) }));
 
     dispatcher.register('project.setAccounts', async (payload) => ({ accounts: await setProjectAccounts(store, payload) }));

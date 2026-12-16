@@ -129,6 +129,41 @@ import UIKit
         try await Self.render(sheet(elsewhere.voice, scene: "B"), name: "11-runs-in-another-window")
     }
 
+    private nonisolated static let designFolder = ProcessInfo.processInfo.environment["RUIMTE_DESIGN_SNAPSHOTS"]
+
+    /// The conversation of the design: a question, Voice's answer, and the chat it opened.
+    @Test(.enabled(if: designFolder != nil)) func theDesignsConversation() async throws {
+        let stage = Self.stage()
+        let place = VoiceTarget(
+            machineID: "machine", projectID: "ruimte", projectName: "Ruimte", machineName: "MacBook Pro")
+        await stage.voice.start(scene: "A", target: place, client: stage.machine)
+        stage.machine.emit(
+            .voiceStatus,
+            .object([
+                "sessionId": .string("session-1"), "sceneId": .string("A"), "seq": .number(1),
+                "phase": .string("active"),
+            ]))
+        stage.media.onEvent?(
+            .caption(LiveCaption(speaker: .person, delta: "What needs me right now?", startMs: 1_000, endMs: 3_000)))
+        stage.media.onEvent?(
+            .caption(
+                LiveCaption(
+                    speaker: .model,
+                    delta:
+                        "Two things. Release notes wants to run bun run check, and Retention job asks whether to keep error events for 30 or 90 days.",
+                    startMs: 5_000, endMs: 9_000)))
+        stage.machine.emit(
+            .voiceActivity,
+            .object([
+                "sessionId": .string("session-1"), "sceneId": .string("A"), "seq": .number(2),
+                "entry": .object([
+                    "id": .string("open"), "at": .number(1), "kind": .string("chat"), "status": .string("completed"),
+                    "label": .string("Opened Release notes"), "detail": .string(""),
+                ]),
+            ]))
+        try await Self.render(sheet(stage.voice, place: place), name: "I6", into: Self.designFolder)
+    }
+
     /// The band alone at the sheet's width, still, so a frame compares with the desktop's at the same moment. The live
     /// frames are generated voices measured through the coordinator, 32 ms apart, as the sheet measures them.
     @Test(.enabled(if: folder != nil)) func theBandFrames() async throws {
@@ -197,7 +232,7 @@ import UIKit
     /// Draws `view` in a window of its own over the app, presented as a sheet unless `presented` is false.
     private static func render(
         _ view: some View, name: String, dark: Bool = true, presented: Bool = true,
-        typeSize: DynamicTypeSize = .large
+        typeSize: DynamicTypeSize = .large, into folder: String? = VoiceSheetSnapshots.folder
     ) async throws {
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
@@ -217,7 +252,7 @@ import UIKit
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
         window.isHidden = true
-        let folder = URL(fileURLWithPath: try #require(Self.folder), isDirectory: true)
+        let folder = URL(fileURLWithPath: try #require(folder), isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try #require(image.pngData()).write(to: folder.appendingPathComponent("\(name).png"))
     }

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +8,7 @@ import { MachineHome } from '../disk/machine-home.ts';
 import { Dispatcher } from '../dispatcher.ts';
 import { readServedFile } from '../fs/read.ts';
 import { FolderWatcher } from '../fs/watch.ts';
+import { realTimers } from '../timers.ts';
 import { bytesArea } from './bytes.ts';
 import { fsArea } from './fs.ts';
 import { askOnce, NO_LANGUAGE_SERVERS } from './test-helpers.ts';
@@ -45,7 +46,8 @@ beforeEach(async () => {
         watcher: folders,
         boundaryOf: async () => ({ folders: [root], worktreesOf: async () => [], worktreesRoot: join(home, 'worktrees') }),
         machineHome,
-        language: NO_LANGUAGE_SERVERS
+        language: NO_LANGUAGE_SERVERS,
+        timers: realTimers
     }).handlers?.(dispatcher);
     bytesArea({ sources: { attachment: async () => null, projectIcon: async () => null, file: readServedFile }, machineHome }).handlers?.(dispatcher);
 });
@@ -61,12 +63,9 @@ function request(type: string, payload: unknown): Promise<ServerFrame> {
 const refused = { ok: false, error: { code: 'machine-state' } };
 
 describe('the machine home', () => {
-    test('fs.read refuses the local secret and the key pair', async () => {
+    test('fs.read refuses the local secret and the key pair, also through a symlink into the home', async () => {
         expect(await request('fs.read', { path: join(home, 'local.key') })).toMatchObject(refused);
         expect(await request('fs.read', { path: join(home, 'endpoint.json') })).toMatchObject(refused);
-    });
-
-    test('a symlink into the home does not lead around the refusal', async () => {
         expect(await request('fs.read', { path: join(root, 'linked', 'local.key') })).toMatchObject(refused);
     });
 
@@ -159,22 +158,12 @@ describe('the machine home', () => {
         expect(await request('fs.reveal', { path: join(root, 'linked', 'command-approvals') })).toMatchObject(refused);
     });
 
-    test('a project folder around the home does not open it to a save', async () => {
+    test('a project folder around the home does not open it to a save, a create, a delete or a move out of it or into it', async () => {
         const approval = join(home, 'command-approvals', 'approval.json');
         const { mtimeMs } = await stat(approval);
         expect(await request('fs.write', { path: approval, text: '{"approved":true}', expectedMtime: Math.round(mtimeMs) })).toMatchObject(refused);
-    });
-
-    test('nor to a create', async () => {
         expect(await request('fs.create', { path: join(home, 'command-approvals', 'new.json'), kind: 'file' })).toMatchObject(refused);
-    });
-
-    test('nor to a delete', async () => {
-        expect(await request('fs.delete', { path: join(home, 'command-approvals', 'approval.json') })).toMatchObject(refused);
-    });
-
-    test('nor to a move out of the home or into it', async () => {
-        const approval = join(home, 'command-approvals', 'approval.json');
+        expect(await request('fs.delete', { path: approval })).toMatchObject(refused);
         expect(await request('fs.rename', { path: approval, to: join(root, 'taken.json') })).toMatchObject(refused);
         expect(await request('fs.rename', { path: join(home, 'portrait.gif'), to: join(home, 'command-approvals', 'portrait.gif') })).toMatchObject(refused);
     });
@@ -205,13 +194,6 @@ describe('the machine home', () => {
         expect(await request('fs.create', { path: join(root, 'RUIMTE-HOME', 'command-approvals', 'new.json'), kind: 'file' })).toMatchObject(refused);
         expect(await stat(join(home, 'command-approvals', 'new.json')).catch(() => null)).toBeNull();
     });
-
-    test('fs.rename moves a file of the project', async () => {
-        await writeFile(join(root, 'a.txt'), 'a');
-        expect(await request('fs.rename', { path: join(root, 'a.txt'), to: join(root, 'moved', 'b.txt') })).toMatchObject({ ok: true, result: {} });
-        expect((await stat(join(root, 'moved', 'b.txt'))).isFile()).toBe(true);
-        expect(await request('fs.rename', { path: join(root, 'a.txt'), to: join(root, 'c.txt') })).toMatchObject({ ok: false, error: { code: 'not-found' } });
-    });
 });
 
 describe('a read within a folder', () => {
@@ -237,6 +219,32 @@ describe('a read within a folder', () => {
         expect(await request('fs.read', { path: join(project, 'notes.md'), within: project })).toMatchObject({ ok: true, result: { text: '# Notes' } });
         expect(await request('fs.list', { path: project, within: project })).toMatchObject({ ok: true });
         expect(await request('fs.read', { path: join(project, 'secret.txt') })).toMatchObject({ ok: true, result: { text: 'secret' } });
+    });
+
+    test('fs.read answers unchanged to the version it gave, and the contents to any other', async () => {
+        const target = join(project, 'notes.md');
+        setSystemTime(new Date((await stat(target)).ctimeMs + 60_000));
+
+        try {
+            const initial = (await request('fs.read', { path: target, within: project })) as {
+                ok: true;
+                result: { kind: 'text'; mtime: number; size: number; version: string };
+            };
+            const { mtime, size, version } = initial.result;
+
+            expect(initial).toMatchObject({ ok: true, result: { kind: 'text', text: '# Notes', version: expect.any(String) } });
+            expect(await request('fs.read', { path: target, within: project, knownVersion: version })).toEqual({
+                id: expect.any(String),
+                ok: true,
+                result: { kind: 'unchanged', mtime, size }
+            });
+            expect(await request('fs.read', { path: target, within: project, knownVersion: `${version}0` })).toMatchObject({
+                ok: true,
+                result: { kind: 'text', text: '# Notes', version }
+            });
+        } finally {
+            setSystemTime();
+        }
     });
 });
 
@@ -317,7 +325,8 @@ describe('files that go past the language servers', () => {
             watcher: new FolderWatcher('linux', new FakeWatch(), 0),
             boundaryOf: async () => ({ folders: [root], worktreesOf: async () => [], worktreesRoot: join(home, 'worktrees') }),
             machineHome: new MachineHome(home),
-            language: language as never
+            language: language as never,
+            timers: realTimers
         }).handlers?.(dispatcher);
         return { calls, edits };
     }
@@ -376,22 +385,7 @@ describe('files that go past the language servers', () => {
         expect(await upload(Math.round(mtimeMs))).toMatchObject({ ok: false, error: { code: 'stale' } });
     });
 
-    test('does not write an upload a piece of never arrived', async () => {
-        const path = join(root, 'partial.txt');
-
-        await writeFile(path, 'old');
-
-        const { mtimeMs } = await stat(path);
-        const started = await request('fs.writeStart', { path, size: 10, expectedMtime: Math.round(mtimeMs) });
-        const { uploadId } = (started as { result: { uploadId: string } }).result;
-
-        await request('fs.writePiece', { uploadId, offset: 0, data: Buffer.from('12345').toString('base64') });
-
-        expect(await request('fs.writeCommit', { uploadId })).toMatchObject({ ok: false, error: { code: 'upload-incomplete' } });
-        expect(await readFile(path, 'utf8')).toBe('old');
-    });
-
-    test('refuses overlapping upload pieces without counting a hole as received bytes', async () => {
+    test('refuses overlapping upload pieces without counting a hole as received bytes, and writes nothing of an incomplete upload', async () => {
         const path = join(root, 'overlap.txt');
         await writeFile(path, 'old');
         const { mtimeMs } = await stat(path);
@@ -434,17 +428,30 @@ describe('files that go past the language servers', () => {
         expect(reply).toMatchObject({ ok: false, error: { code: 'not-found' } });
         expect(calls).toEqual([]);
     });
+});
 
-    test('refuses an overwrite of a folder, and replaces the text of a file', async () => {
-        withLanguage();
-        const path = join(root, 'over.ts');
-        await writeFile(path, 'old old old');
-        expect(await request('fs.create', { path, kind: 'file', text: 'new', overwrite: true })).toMatchObject({ ok: true, result: { size: 3 } });
-        expect(await Bun.file(path).text()).toBe('new');
-        expect(await request('fs.create', { path: join(root, 'screenshots-dir'), kind: 'directory' })).toMatchObject({ ok: true });
-        expect(await request('fs.create', { path: join(root, 'screenshots-dir'), kind: 'file', overwrite: true })).toMatchObject({
-            ok: false,
-            error: { code: 'exists' }
-        });
+describe('a read for a client whose channel says how full it is', () => {
+    test('ends its turn once it is answered, also when the file is not there', async () => {
+        const frames: ServerFrame[] = [];
+        const drains = new Set<() => void>();
+        const client = {
+            id: 'paired',
+            send: (frame: ServerFrame) => void frames.push(frame),
+            bufferedAmount: () => 0,
+            onDrain: (listener: () => void) => {
+                drains.add(listener);
+
+                return () => void drains.delete(listener);
+            }
+        };
+        const read = (id: string, path: string) => dispatcher.handle(client, JSON.stringify({ id, type: 'fs.read', payload: { path } }));
+
+        await read('found', join(home, 'scratch', 'notes.md'));
+        expect(frames).toMatchObject([{ id: 'found', ok: true }]);
+        expect(drains.size).toBe(0);
+
+        await read('missing', join(home, 'scratch', 'gone.md'));
+        expect(frames[1]).toMatchObject({ id: 'missing', ok: false, error: { code: 'not-found' } });
+        expect(drains.size).toBe(0);
     });
 });

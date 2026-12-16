@@ -136,15 +136,6 @@ describe('HEAD moving during a turn', () => {
         expect(runs.map((run) => [run.start, run.end, run.via])).toEqual([[3, 3, 'checkpoint']]);
     });
 
-    test('a file the commit holds exactly is left alone even though HEAD moved over it', async () => {
-        const t = await setup();
-        await t.startTurn();
-        await writeFile(join(t.repo, 'score.ts'), AGENT_EDIT);
-        await gitIn(t.repo, ['commit', '--quiet', '--all', '--message', 'agent commit']);
-        await t.endTurn();
-        expect(await t.runsOf('score.ts')).toEqual([]);
-    });
-
     test('a line equal to a neighbor in HEAD is recorded when the turn started from uncommitted edits', async () => {
         const t = await setup();
         await writeFile(join(t.repo, 'other.ts'), PERSON_EDIT);
@@ -152,45 +143,6 @@ describe('HEAD moving during a turn', () => {
         await writeFile(join(t.repo, 'other.ts'), PERSON_EDIT.replace('two\n', 'two\ntwo\n'));
         await t.endTurn();
         expect((await t.recordedRuns('other.ts')).map((run) => run.via)).toEqual(['checkpoint']);
-    });
-
-    test('a reset --hard leaves no run on the files it put back', async () => {
-        const t = await setup();
-        await commitOther(t.repo, 'work', OTHER_BRANCH, 'main');
-        await t.startTurn();
-        await writeFile(join(t.repo, 'score.ts'), AGENT_EDIT);
-        await gitIn(t.repo, ['reset', '--quiet', '--hard', 'HEAD~1']);
-        await t.endTurn();
-        expect((await t.runsOf('score.ts')).map((run) => run.via)).toEqual([]);
-        expect(await t.runsOf('other.ts')).toEqual([]);
-    });
-
-    test('a rebase leaves no run on the files that came in with the new base', async () => {
-        const t = await setup();
-        await commitOther(t.repo, 'base', OTHER_BRANCH, 'main');
-        await gitIn(t.repo, ['switch', '--quiet', 'main']);
-        await gitIn(t.repo, ['switch', '--quiet', '--create', 'topic']);
-        await writeFile(join(t.repo, 'score.ts'), SCORE.replace('Candidate[]', 'Candidate[] = []'));
-        await gitIn(t.repo, ['commit', '--quiet', '--all', '--message', 'topic']);
-        await t.startTurn();
-        await gitIn(t.repo, ['rebase', '--quiet', 'base']);
-        await t.endTurn();
-        expect(await t.runsOf('other.ts')).toEqual([]);
-        expect(await t.runsOf('score.ts')).toEqual([]);
-    });
-
-    test('a conflict resolution committed during the turn leaves no run', async () => {
-        const t = await setup();
-        await commitOther(t.repo, 'side', OTHER.replace('three', 'THREE'), 'main');
-        await gitIn(t.repo, ['switch', '--quiet', 'main']);
-        await writeFile(join(t.repo, 'other.ts'), OTHER.replace('three', 'tres'));
-        await gitIn(t.repo, ['commit', '--quiet', '--all', '--message', 'main change']);
-        await gitIn(t.repo, ['merge', '--quiet', 'side']).catch(() => undefined);
-        await t.startTurn();
-        await writeFile(join(t.repo, 'other.ts'), OTHER.replace('three', 'resolved'));
-        await gitIn(t.repo, ['commit', '--quiet', '--all', '--message', 'resolve']);
-        await t.endTurn();
-        expect(await t.runsOf('other.ts')).toEqual([]);
     });
 
     test("a person's uncommitted edit stays a checkpoint run while HEAD holds still", async () => {

@@ -3743,9 +3743,7 @@ public struct RuimteActivityAttributes: Codable, Sendable, Equatable {
 public enum AgentKind: String, CaseIterable, Codable, Sendable, Equatable {
     case `claude` = "claude"
     case `codex` = "codex"
-    case `gemini` = "gemini"
     case `copilot` = "copilot"
-    case `apple` = "apple"
 }
 
 public enum AgentStatus: String, CaseIterable, Codable, Sendable, Equatable {
@@ -4914,8 +4912,9 @@ public struct ChatThinkingItem: Codable, Sendable, Equatable {
     public let `text`: String
     public let `streaming`: Bool
     public let `endedAt`: Double?
+    public let `stopped`: Bool?
 
-    public init(`id`: String, `createdAt`: Double, `turnId`: String?, `kind`: String = "thinking", `text`: String, `streaming`: Bool, `endedAt`: Double?) {
+    public init(`id`: String, `createdAt`: Double, `turnId`: String?, `kind`: String = "thinking", `text`: String, `streaming`: Bool, `endedAt`: Double?, `stopped`: Bool? = nil) {
         self.`id` = `id`
         self.`createdAt` = `createdAt`
         self.`turnId` = `turnId`
@@ -4923,6 +4922,7 @@ public struct ChatThinkingItem: Codable, Sendable, Equatable {
         self.`text` = `text`
         self.`streaming` = `streaming`
         self.`endedAt` = `endedAt`
+        self.`stopped` = `stopped`
     }
 
     public init(from decoder: Decoder) throws {
@@ -4934,6 +4934,7 @@ public struct ChatThinkingItem: Codable, Sendable, Equatable {
         `text` = try container.decode(String.self, forKey: .`text`)
         `streaming` = try container.decode(Bool.self, forKey: .`streaming`)
         `endedAt` = try container.decode(Double?.self, forKey: .`endedAt`)
+        `stopped` = try container.decodeIfPresent(Bool.self, forKey: .`stopped`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -4945,6 +4946,7 @@ public struct ChatThinkingItem: Codable, Sendable, Equatable {
         try container.encode(`text`, forKey: .`text`)
         try container.encode(`streaming`, forKey: .`streaming`)
         try container.encode(`endedAt`, forKey: .`endedAt`)
+        try container.encodeIfPresent(`stopped`, forKey: .`stopped`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -4955,6 +4957,7 @@ public struct ChatThinkingItem: Codable, Sendable, Equatable {
         case `text` = "text"
         case `streaming` = "streaming"
         case `endedAt` = "endedAt"
+        case `stopped` = "stopped"
     }
 }
 
@@ -8342,6 +8345,7 @@ public struct EndpointInfo: Codable, Sendable, Equatable {
     public let `reachOpenProjects`: Bool?
     public let `steerMessages`: Bool?
     public let `streamingAllowed`: Bool?
+    public let `devicesOpenLocalServers`: Bool?
     public let `resumeAtReset`: Bool?
     public let `visualReplies`: Bool?
     public let `promptSuggestions`: Bool?
@@ -8377,7 +8381,7 @@ public struct EndpointInfo: Codable, Sendable, Equatable {
     public let `features`: [String]?
     public let `viewReferences`: Bool?
 
-    public init(`id`: String, `label`: String, `nameSource`: EndpointNameSource? = nil, `icon`: Presence<MachineIcon> = .missing, `agentsDeleteAnyView`: Bool? = nil, `reachOpenProjects`: Bool? = nil, `steerMessages`: Bool? = nil, `streamingAllowed`: Bool? = nil, `resumeAtReset`: Bool? = nil, `visualReplies`: Bool? = nil, `promptSuggestions`: Bool? = nil, `textModel`: Presence<EndpointInfoTextModel> = .missing, `keepAwake`: KeepAwakeMode? = nil, `keepAwakeOnBattery`: Bool? = nil, `keepAwakeDisplay`: Bool? = nil, `keepAwakeLidClosed`: Bool? = nil, `broker`: EndpointBroker? = nil, `lanDoor`: Bool? = nil, `worktreeRoot`: Presence<String> = .missing, `terminalShell`: EndpointTerminalShell? = nil, `nodeSizes`: [String: EndpointNodeSize]? = nil, `usageStats`: Bool? = nil, `startFolder`: String? = nil, `keepAwakeAvailable`: Bool? = nil, `keepAwakeLidAvailable`: Bool? = nil, `keepAwakeLidRule`: Bool? = nil, `update`: EndpointUpdate? = nil, `platform`: String, `version`: String, `protocol`: Int64? = nil, `reachability`: EndpointInfoReachability, `authenticated`: Bool, `publicKey`: String? = nil, `brokerUrl`: Presence<String> = .missing, `brokerFixed`: Bool? = nil, `lan`: Presence<LanDoor> = .missing, `lanDoorFixed`: Bool? = nil, `accountId`: Presence<String> = .missing, `agentIntegrations`: EndpointAgentIntegrations? = nil, `gitBashMissing`: Bool? = nil, `features`: [String]? = nil, `viewReferences`: Bool? = nil) {
+    public init(`id`: String, `label`: String, `nameSource`: EndpointNameSource? = nil, `icon`: Presence<MachineIcon> = .missing, `agentsDeleteAnyView`: Bool? = nil, `reachOpenProjects`: Bool? = nil, `steerMessages`: Bool? = nil, `streamingAllowed`: Bool? = nil, `devicesOpenLocalServers`: Bool? = nil, `resumeAtReset`: Bool? = nil, `visualReplies`: Bool? = nil, `promptSuggestions`: Bool? = nil, `textModel`: Presence<EndpointInfoTextModel> = .missing, `keepAwake`: KeepAwakeMode? = nil, `keepAwakeOnBattery`: Bool? = nil, `keepAwakeDisplay`: Bool? = nil, `keepAwakeLidClosed`: Bool? = nil, `broker`: EndpointBroker? = nil, `lanDoor`: Bool? = nil, `worktreeRoot`: Presence<String> = .missing, `terminalShell`: EndpointTerminalShell? = nil, `nodeSizes`: [String: EndpointNodeSize]? = nil, `usageStats`: Bool? = nil, `startFolder`: String? = nil, `keepAwakeAvailable`: Bool? = nil, `keepAwakeLidAvailable`: Bool? = nil, `keepAwakeLidRule`: Bool? = nil, `update`: EndpointUpdate? = nil, `platform`: String, `version`: String, `protocol`: Int64? = nil, `reachability`: EndpointInfoReachability, `authenticated`: Bool, `publicKey`: String? = nil, `brokerUrl`: Presence<String> = .missing, `brokerFixed`: Bool? = nil, `lan`: Presence<LanDoor> = .missing, `lanDoorFixed`: Bool? = nil, `accountId`: Presence<String> = .missing, `agentIntegrations`: EndpointAgentIntegrations? = nil, `gitBashMissing`: Bool? = nil, `features`: [String]? = nil, `viewReferences`: Bool? = nil) {
         self.`id` = `id`
         self.`label` = `label`
         self.`nameSource` = `nameSource`
@@ -8386,6 +8390,7 @@ public struct EndpointInfo: Codable, Sendable, Equatable {
         self.`reachOpenProjects` = `reachOpenProjects`
         self.`steerMessages` = `steerMessages`
         self.`streamingAllowed` = `streamingAllowed`
+        self.`devicesOpenLocalServers` = `devicesOpenLocalServers`
         self.`resumeAtReset` = `resumeAtReset`
         self.`visualReplies` = `visualReplies`
         self.`promptSuggestions` = `promptSuggestions`
@@ -8432,6 +8437,7 @@ public struct EndpointInfo: Codable, Sendable, Equatable {
         `reachOpenProjects` = try container.decodeIfPresent(Bool.self, forKey: .`reachOpenProjects`)
         `steerMessages` = try container.decodeIfPresent(Bool.self, forKey: .`steerMessages`)
         `streamingAllowed` = try container.decodeIfPresent(Bool.self, forKey: .`streamingAllowed`)
+        `devicesOpenLocalServers` = try container.decodeIfPresent(Bool.self, forKey: .`devicesOpenLocalServers`)
         `resumeAtReset` = try container.decodeIfPresent(Bool.self, forKey: .`resumeAtReset`)
         `visualReplies` = try container.decodeIfPresent(Bool.self, forKey: .`visualReplies`)
         `promptSuggestions` = try container.decodeIfPresent(Bool.self, forKey: .`promptSuggestions`)
@@ -8482,6 +8488,7 @@ public struct EndpointInfo: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`reachOpenProjects`, forKey: .`reachOpenProjects`)
         try container.encodeIfPresent(`steerMessages`, forKey: .`steerMessages`)
         try container.encodeIfPresent(`streamingAllowed`, forKey: .`streamingAllowed`)
+        try container.encodeIfPresent(`devicesOpenLocalServers`, forKey: .`devicesOpenLocalServers`)
         try container.encodeIfPresent(`resumeAtReset`, forKey: .`resumeAtReset`)
         try container.encodeIfPresent(`visualReplies`, forKey: .`visualReplies`)
         try container.encodeIfPresent(`promptSuggestions`, forKey: .`promptSuggestions`)
@@ -8547,6 +8554,7 @@ public struct EndpointInfo: Codable, Sendable, Equatable {
         case `reachOpenProjects` = "reachOpenProjects"
         case `steerMessages` = "steerMessages"
         case `streamingAllowed` = "streamingAllowed"
+        case `devicesOpenLocalServers` = "devicesOpenLocalServers"
         case `resumeAtReset` = "resumeAtReset"
         case `visualReplies` = "visualReplies"
         case `promptSuggestions` = "promptSuggestions"
@@ -9064,6 +9072,7 @@ public struct EndpointChangedEvent: Codable, Sendable, Equatable {
     public let `reachOpenProjects`: Bool?
     public let `steerMessages`: Bool?
     public let `streamingAllowed`: Bool?
+    public let `devicesOpenLocalServers`: Bool?
     public let `resumeAtReset`: Bool?
     public let `visualReplies`: Bool?
     public let `promptSuggestions`: Bool?
@@ -9084,7 +9093,7 @@ public struct EndpointChangedEvent: Codable, Sendable, Equatable {
     public let `lanDoorFixed`: Bool?
     public let `agentIntegrations`: EndpointAgentIntegrations?
 
-    public init(`id`: String, `label`: String, `nameSource`: EndpointNameSource, `icon`: MachineIcon?, `agentsDeleteAnyView`: Bool? = nil, `reachOpenProjects`: Bool? = nil, `steerMessages`: Bool? = nil, `streamingAllowed`: Bool? = nil, `resumeAtReset`: Bool? = nil, `visualReplies`: Bool? = nil, `promptSuggestions`: Bool? = nil, `textModel`: Presence<EndpointChangedEventTextModel> = .missing, `keepAwake`: KeepAwakeMode? = nil, `keepAwakeOnBattery`: Bool? = nil, `keepAwakeDisplay`: Bool? = nil, `keepAwakeLidClosed`: Bool? = nil, `broker`: EndpointBroker? = nil, `lanDoor`: Bool? = nil, `nodeSizes`: [String: EndpointNodeSize]? = nil, `usageStats`: Bool? = nil, `startFolder`: String? = nil, `keepAwakeLidRule`: Bool? = nil, `brokerUrl`: Presence<String> = .missing, `brokerFixed`: Bool? = nil, `lan`: Presence<LanDoor> = .missing, `lanDoorFixed`: Bool? = nil, `agentIntegrations`: EndpointAgentIntegrations? = nil) {
+    public init(`id`: String, `label`: String, `nameSource`: EndpointNameSource, `icon`: MachineIcon?, `agentsDeleteAnyView`: Bool? = nil, `reachOpenProjects`: Bool? = nil, `steerMessages`: Bool? = nil, `streamingAllowed`: Bool? = nil, `devicesOpenLocalServers`: Bool? = nil, `resumeAtReset`: Bool? = nil, `visualReplies`: Bool? = nil, `promptSuggestions`: Bool? = nil, `textModel`: Presence<EndpointChangedEventTextModel> = .missing, `keepAwake`: KeepAwakeMode? = nil, `keepAwakeOnBattery`: Bool? = nil, `keepAwakeDisplay`: Bool? = nil, `keepAwakeLidClosed`: Bool? = nil, `broker`: EndpointBroker? = nil, `lanDoor`: Bool? = nil, `nodeSizes`: [String: EndpointNodeSize]? = nil, `usageStats`: Bool? = nil, `startFolder`: String? = nil, `keepAwakeLidRule`: Bool? = nil, `brokerUrl`: Presence<String> = .missing, `brokerFixed`: Bool? = nil, `lan`: Presence<LanDoor> = .missing, `lanDoorFixed`: Bool? = nil, `agentIntegrations`: EndpointAgentIntegrations? = nil) {
         self.`id` = `id`
         self.`label` = `label`
         self.`nameSource` = `nameSource`
@@ -9093,6 +9102,7 @@ public struct EndpointChangedEvent: Codable, Sendable, Equatable {
         self.`reachOpenProjects` = `reachOpenProjects`
         self.`steerMessages` = `steerMessages`
         self.`streamingAllowed` = `streamingAllowed`
+        self.`devicesOpenLocalServers` = `devicesOpenLocalServers`
         self.`resumeAtReset` = `resumeAtReset`
         self.`visualReplies` = `visualReplies`
         self.`promptSuggestions` = `promptSuggestions`
@@ -9124,6 +9134,7 @@ public struct EndpointChangedEvent: Codable, Sendable, Equatable {
         `reachOpenProjects` = try container.decodeIfPresent(Bool.self, forKey: .`reachOpenProjects`)
         `steerMessages` = try container.decodeIfPresent(Bool.self, forKey: .`steerMessages`)
         `streamingAllowed` = try container.decodeIfPresent(Bool.self, forKey: .`streamingAllowed`)
+        `devicesOpenLocalServers` = try container.decodeIfPresent(Bool.self, forKey: .`devicesOpenLocalServers`)
         `resumeAtReset` = try container.decodeIfPresent(Bool.self, forKey: .`resumeAtReset`)
         `visualReplies` = try container.decodeIfPresent(Bool.self, forKey: .`visualReplies`)
         `promptSuggestions` = try container.decodeIfPresent(Bool.self, forKey: .`promptSuggestions`)
@@ -9155,6 +9166,7 @@ public struct EndpointChangedEvent: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`reachOpenProjects`, forKey: .`reachOpenProjects`)
         try container.encodeIfPresent(`steerMessages`, forKey: .`steerMessages`)
         try container.encodeIfPresent(`streamingAllowed`, forKey: .`streamingAllowed`)
+        try container.encodeIfPresent(`devicesOpenLocalServers`, forKey: .`devicesOpenLocalServers`)
         try container.encodeIfPresent(`resumeAtReset`, forKey: .`resumeAtReset`)
         try container.encodeIfPresent(`visualReplies`, forKey: .`visualReplies`)
         try container.encodeIfPresent(`promptSuggestions`, forKey: .`promptSuggestions`)
@@ -9197,6 +9209,7 @@ public struct EndpointChangedEvent: Codable, Sendable, Equatable {
         case `reachOpenProjects` = "reachOpenProjects"
         case `steerMessages` = "steerMessages"
         case `streamingAllowed` = "streamingAllowed"
+        case `devicesOpenLocalServers` = "devicesOpenLocalServers"
         case `resumeAtReset` = "resumeAtReset"
         case `visualReplies` = "visualReplies"
         case `promptSuggestions` = "promptSuggestions"
@@ -10516,12 +10529,14 @@ public struct GitRepo: Codable, Sendable, Equatable {
     public let `label`: String
     public let `name`: String?
     public let `kind`: GitRepoKind
+    public let `outside`: Bool?
 
-    public init(`path`: String, `label`: String, `name`: String? = nil, `kind`: GitRepoKind) {
+    public init(`path`: String, `label`: String, `name`: String? = nil, `kind`: GitRepoKind, `outside`: Bool? = nil) {
         self.`path` = `path`
         self.`label` = `label`
         self.`name` = `name`
         self.`kind` = `kind`
+        self.`outside` = `outside`
     }
 
     public init(from decoder: Decoder) throws {
@@ -10530,6 +10545,7 @@ public struct GitRepo: Codable, Sendable, Equatable {
         `label` = try container.decode(String.self, forKey: .`label`)
         `name` = try container.decodeIfPresent(String.self, forKey: .`name`)
         `kind` = try container.decode(GitRepoKind.self, forKey: .`kind`)
+        `outside` = try container.decodeIfPresent(Bool.self, forKey: .`outside`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -10538,6 +10554,7 @@ public struct GitRepo: Codable, Sendable, Equatable {
         try container.encode(`label`, forKey: .`label`)
         try container.encodeIfPresent(`name`, forKey: .`name`)
         try container.encode(`kind`, forKey: .`kind`)
+        try container.encodeIfPresent(`outside`, forKey: .`outside`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -10545,6 +10562,7 @@ public struct GitRepo: Codable, Sendable, Equatable {
         case `label` = "label"
         case `name` = "name"
         case `kind` = "kind"
+        case `outside` = "outside"
     }
 }
 
@@ -10710,27 +10728,32 @@ public struct WorktreeWork: Codable, Sendable, Equatable {
 public struct WorktreeAddResult: Codable, Sendable, Equatable {
     public let `worktree`: Worktree
     public let `created`: Bool
+    public let `skipped`: [String]?
 
-    public init(`worktree`: Worktree, `created`: Bool) {
+    public init(`worktree`: Worktree, `created`: Bool, `skipped`: [String]? = nil) {
         self.`worktree` = `worktree`
         self.`created` = `created`
+        self.`skipped` = `skipped`
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         `worktree` = try container.decode(Worktree.self, forKey: .`worktree`)
         `created` = try container.decode(Bool.self, forKey: .`created`)
+        `skipped` = try container.decodeIfPresent([String].self, forKey: .`skipped`)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(`worktree`, forKey: .`worktree`)
         try container.encode(`created`, forKey: .`created`)
+        try container.encodeIfPresent(`skipped`, forKey: .`skipped`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `worktree` = "worktree"
         case `created` = "created"
+        case `skipped` = "skipped"
     }
 }
 
@@ -13120,6 +13143,7 @@ public enum FsReadResult: Codable, Sendable, Equatable {
     case `text`(FsTextRead)
     case `binary`(FsBinaryRead)
     case `tooLarge`(FsTooLargeRead)
+    case `unchanged`(FsUnchangedRead)
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: Tag.self)
@@ -13127,6 +13151,7 @@ public enum FsReadResult: Codable, Sendable, Equatable {
         case "text": self = .`text`(try FsTextRead(from: decoder))
         case "binary": self = .`binary`(try FsBinaryRead(from: decoder))
         case "too-large": self = .`tooLarge`(try FsTooLargeRead(from: decoder))
+        case "unchanged": self = .`unchanged`(try FsUnchangedRead(from: decoder))
         default: throw WireValidationError.invalid("Unknown FsReadResult tag")
         }
     }
@@ -13136,6 +13161,7 @@ public enum FsReadResult: Codable, Sendable, Equatable {
         case .`text`(let value): try value.encode(to: encoder)
         case .`binary`(let value): try value.encode(to: encoder)
         case .`tooLarge`(let value): try value.encode(to: encoder)
+        case .`unchanged`(let value): try value.encode(to: encoder)
         }
     }
 
@@ -13149,14 +13175,16 @@ public struct FsTextRead: Codable, Sendable, Equatable {
     public let `size`: Double
     public let `mtime`: Double
     public let `language`: String?
+    public let `version`: String?
 
-    public init(`kind`: String = "text", `text`: String, `encoding`: String = "utf-8", `size`: Double, `mtime`: Double, `language`: String? = nil) {
+    public init(`kind`: String = "text", `text`: String, `encoding`: String = "utf-8", `size`: Double, `mtime`: Double, `language`: String? = nil, `version`: String? = nil) {
         self.`kind` = `kind`
         self.`text` = `text`
         self.`encoding` = `encoding`
         self.`size` = `size`
         self.`mtime` = `mtime`
         self.`language` = `language`
+        self.`version` = `version`
     }
 
     public init(from decoder: Decoder) throws {
@@ -13167,6 +13195,7 @@ public struct FsTextRead: Codable, Sendable, Equatable {
         `size` = try container.decode(Double.self, forKey: .`size`)
         `mtime` = try container.decode(Double.self, forKey: .`mtime`)
         `language` = try container.decodeIfPresent(String.self, forKey: .`language`)
+        `version` = try container.decodeIfPresent(String.self, forKey: .`version`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -13177,6 +13206,7 @@ public struct FsTextRead: Codable, Sendable, Equatable {
         try container.encode(`size`, forKey: .`size`)
         try container.encode(`mtime`, forKey: .`mtime`)
         try container.encodeIfPresent(`language`, forKey: .`language`)
+        try container.encodeIfPresent(`version`, forKey: .`version`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -13186,6 +13216,7 @@ public struct FsTextRead: Codable, Sendable, Equatable {
         case `size` = "size"
         case `mtime` = "mtime"
         case `language` = "language"
+        case `version` = "version"
     }
 }
 
@@ -13194,12 +13225,14 @@ public struct FsBinaryRead: Codable, Sendable, Equatable {
     public let `mime`: String
     public let `size`: Double
     public let `mtime`: Double
+    public let `version`: String?
 
-    public init(`kind`: String = "binary", `mime`: String, `size`: Double, `mtime`: Double) {
+    public init(`kind`: String = "binary", `mime`: String, `size`: Double, `mtime`: Double, `version`: String? = nil) {
         self.`kind` = `kind`
         self.`mime` = `mime`
         self.`size` = `size`
         self.`mtime` = `mtime`
+        self.`version` = `version`
     }
 
     public init(from decoder: Decoder) throws {
@@ -13208,6 +13241,7 @@ public struct FsBinaryRead: Codable, Sendable, Equatable {
         `mime` = try container.decode(String.self, forKey: .`mime`)
         `size` = try container.decode(Double.self, forKey: .`size`)
         `mtime` = try container.decode(Double.self, forKey: .`mtime`)
+        `version` = try container.decodeIfPresent(String.self, forKey: .`version`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -13216,6 +13250,7 @@ public struct FsBinaryRead: Codable, Sendable, Equatable {
         try container.encode(`mime`, forKey: .`mime`)
         try container.encode(`size`, forKey: .`size`)
         try container.encode(`mtime`, forKey: .`mtime`)
+        try container.encodeIfPresent(`version`, forKey: .`version`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -13223,6 +13258,7 @@ public struct FsBinaryRead: Codable, Sendable, Equatable {
         case `mime` = "mime"
         case `size` = "size"
         case `mtime` = "mtime"
+        case `version` = "version"
     }
 }
 
@@ -13230,8 +13266,45 @@ public struct FsTooLargeRead: Codable, Sendable, Equatable {
     public let `kind`: String
     public let `size`: Double
     public let `mtime`: Double?
+    public let `version`: String?
 
-    public init(`kind`: String = "too-large", `size`: Double, `mtime`: Double? = nil) {
+    public init(`kind`: String = "too-large", `size`: Double, `mtime`: Double? = nil, `version`: String? = nil) {
+        self.`kind` = `kind`
+        self.`size` = `size`
+        self.`mtime` = `mtime`
+        self.`version` = `version`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `kind` = try container.decode(String.self, forKey: .`kind`)
+        `size` = try container.decode(Double.self, forKey: .`size`)
+        `mtime` = try container.decodeIfPresent(Double.self, forKey: .`mtime`)
+        `version` = try container.decodeIfPresent(String.self, forKey: .`version`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`kind`, forKey: .`kind`)
+        try container.encode(`size`, forKey: .`size`)
+        try container.encodeIfPresent(`mtime`, forKey: .`mtime`)
+        try container.encodeIfPresent(`version`, forKey: .`version`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `kind` = "kind"
+        case `size` = "size"
+        case `mtime` = "mtime"
+        case `version` = "version"
+    }
+}
+
+public struct FsUnchangedRead: Codable, Sendable, Equatable {
+    public let `kind`: String
+    public let `size`: Double
+    public let `mtime`: Double
+
+    public init(`kind`: String = "unchanged", `size`: Double, `mtime`: Double) {
         self.`kind` = `kind`
         self.`size` = `size`
         self.`mtime` = `mtime`
@@ -13241,14 +13314,14 @@ public struct FsTooLargeRead: Codable, Sendable, Equatable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         `kind` = try container.decode(String.self, forKey: .`kind`)
         `size` = try container.decode(Double.self, forKey: .`size`)
-        `mtime` = try container.decodeIfPresent(Double.self, forKey: .`mtime`)
+        `mtime` = try container.decode(Double.self, forKey: .`mtime`)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(`kind`, forKey: .`kind`)
         try container.encode(`size`, forKey: .`size`)
-        try container.encodeIfPresent(`mtime`, forKey: .`mtime`)
+        try container.encode(`mtime`, forKey: .`mtime`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -13646,8 +13719,10 @@ public struct GitDiffResult: Codable, Sendable, Equatable {
     public let `commit`: GitCommit?
     public let `oldText`: String?
     public let `newText`: String?
+    public let `newTextOmitted`: Bool?
+    public let `newTextCheck`: String?
 
-    public init(`path`: String, `diff`: String, `added`: Int64, `deleted`: Int64, `binary`: Bool, `omitted`: GitDiffOmitted? = nil, `kind`: GitDiffKind? = nil, `files`: [GitDiffFile]? = nil, `truncated`: Bool? = nil, `commit`: GitCommit? = nil, `oldText`: String? = nil, `newText`: String? = nil) {
+    public init(`path`: String, `diff`: String, `added`: Int64, `deleted`: Int64, `binary`: Bool, `omitted`: GitDiffOmitted? = nil, `kind`: GitDiffKind? = nil, `files`: [GitDiffFile]? = nil, `truncated`: Bool? = nil, `commit`: GitCommit? = nil, `oldText`: String? = nil, `newText`: String? = nil, `newTextOmitted`: Bool? = nil, `newTextCheck`: String? = nil) {
         self.`path` = `path`
         self.`diff` = `diff`
         self.`added` = `added`
@@ -13660,6 +13735,8 @@ public struct GitDiffResult: Codable, Sendable, Equatable {
         self.`commit` = `commit`
         self.`oldText` = `oldText`
         self.`newText` = `newText`
+        self.`newTextOmitted` = `newTextOmitted`
+        self.`newTextCheck` = `newTextCheck`
     }
 
     public init(from decoder: Decoder) throws {
@@ -13676,6 +13753,8 @@ public struct GitDiffResult: Codable, Sendable, Equatable {
         `commit` = try container.decodeIfPresent(GitCommit.self, forKey: .`commit`)
         `oldText` = try container.decodeIfPresent(String.self, forKey: .`oldText`)
         `newText` = try container.decodeIfPresent(String.self, forKey: .`newText`)
+        `newTextOmitted` = try container.decodeIfPresent(Bool.self, forKey: .`newTextOmitted`)
+        `newTextCheck` = try container.decodeIfPresent(String.self, forKey: .`newTextCheck`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -13692,6 +13771,8 @@ public struct GitDiffResult: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`commit`, forKey: .`commit`)
         try container.encodeIfPresent(`oldText`, forKey: .`oldText`)
         try container.encodeIfPresent(`newText`, forKey: .`newText`)
+        try container.encodeIfPresent(`newTextOmitted`, forKey: .`newTextOmitted`)
+        try container.encodeIfPresent(`newTextCheck`, forKey: .`newTextCheck`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -13707,6 +13788,8 @@ public struct GitDiffResult: Codable, Sendable, Equatable {
         case `commit` = "commit"
         case `oldText` = "oldText"
         case `newText` = "newText"
+        case `newTextOmitted` = "newTextOmitted"
+        case `newTextCheck` = "newTextCheck"
     }
 }
 
@@ -14676,23 +14759,28 @@ public enum DeviceFrameEventFormat: String, CaseIterable, Codable, Sendable, Equ
 
 public struct ChatListResult: Codable, Sendable, Equatable {
     public let `chats`: [ChatInfo]
+    public let `sendsOnce`: Bool?
 
-    public init(`chats`: [ChatInfo]) {
+    public init(`chats`: [ChatInfo], `sendsOnce`: Bool? = nil) {
         self.`chats` = `chats`
+        self.`sendsOnce` = `sendsOnce`
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         `chats` = try container.decodeLossy([ChatInfo].self, forKey: .`chats`)
+        `sendsOnce` = try container.decodeIfPresent(Bool.self, forKey: .`sendsOnce`)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(`chats`, forKey: .`chats`)
+        try container.encodeIfPresent(`sendsOnce`, forKey: .`sendsOnce`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `chats` = "chats"
+        case `sendsOnce` = "sendsOnce"
     }
 }
 
@@ -17153,27 +17241,32 @@ public struct ProjectSidebarResult: Codable, Sendable, Equatable {
 public struct ProjectSidebarEntry: Codable, Sendable, Equatable {
     public let `summary`: ProjectSummary
     public let `views`: [ProjectSidebarView]?
+    public let `drawn`: [ProjectSidebarView]?
 
-    public init(`summary`: ProjectSummary, `views`: [ProjectSidebarView]?) {
+    public init(`summary`: ProjectSummary, `views`: [ProjectSidebarView]?, `drawn`: [ProjectSidebarView]? = nil) {
         self.`summary` = `summary`
         self.`views` = `views`
+        self.`drawn` = `drawn`
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         `summary` = try container.decode(ProjectSummary.self, forKey: .`summary`)
         `views` = try container.decode([ProjectSidebarView]?.self, forKey: .`views`)
+        `drawn` = try container.decodeIfPresent([ProjectSidebarView].self, forKey: .`drawn`)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(`summary`, forKey: .`summary`)
         try container.encode(`views`, forKey: .`views`)
+        try container.encodeIfPresent(`drawn`, forKey: .`drawn`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `summary` = "summary"
         case `views` = "views"
+        case `drawn` = "drawn"
     }
 }
 
@@ -17183,6 +17276,7 @@ public struct ProjectSidebarView: Codable, Sendable, Equatable {
     public let `titleSource`: ProjectSidebarViewTitleSource?
     public let `kind`: ProjectSidebarViewKind
     public let `icon`: MachineIcon?
+    public let `image`: ProjectSidebarViewImage?
     public let `provider`: String?
     public let `path`: String?
     public let `shared`: Bool
@@ -17190,13 +17284,15 @@ public struct ProjectSidebarView: Codable, Sendable, Equatable {
     public let `nodes`: [ProjectSidebarNode]
     public let `itself`: ProjectSidebarNode?
     public let `design`: Bool?
+    public let `drawnBy`: String?
 
-    public init(`id`: String, `name`: String, `titleSource`: ProjectSidebarViewTitleSource? = nil, `kind`: ProjectSidebarViewKind, `icon`: MachineIcon?, `provider`: String?, `path`: String?, `shared`: Bool, `flag`: String? = nil, `nodes`: [ProjectSidebarNode], `itself`: ProjectSidebarNode?, `design`: Bool? = nil) {
+    public init(`id`: String, `name`: String, `titleSource`: ProjectSidebarViewTitleSource? = nil, `kind`: ProjectSidebarViewKind, `icon`: MachineIcon?, `image`: ProjectSidebarViewImage? = nil, `provider`: String?, `path`: String?, `shared`: Bool, `flag`: String? = nil, `nodes`: [ProjectSidebarNode], `itself`: ProjectSidebarNode?, `design`: Bool? = nil, `drawnBy`: String? = nil) {
         self.`id` = `id`
         self.`name` = `name`
         self.`titleSource` = `titleSource`
         self.`kind` = `kind`
         self.`icon` = `icon`
+        self.`image` = `image`
         self.`provider` = `provider`
         self.`path` = `path`
         self.`shared` = `shared`
@@ -17204,6 +17300,7 @@ public struct ProjectSidebarView: Codable, Sendable, Equatable {
         self.`nodes` = `nodes`
         self.`itself` = `itself`
         self.`design` = `design`
+        self.`drawnBy` = `drawnBy`
     }
 
     public init(from decoder: Decoder) throws {
@@ -17213,6 +17310,7 @@ public struct ProjectSidebarView: Codable, Sendable, Equatable {
         `titleSource` = try container.decodeIfPresent(ProjectSidebarViewTitleSource.self, forKey: .`titleSource`)
         `kind` = try container.decode(ProjectSidebarViewKind.self, forKey: .`kind`)
         `icon` = try container.decode(MachineIcon?.self, forKey: .`icon`)
+        `image` = try container.decodeIfPresent(ProjectSidebarViewImage.self, forKey: .`image`)
         `provider` = try container.decode(String?.self, forKey: .`provider`)
         `path` = try container.decode(String?.self, forKey: .`path`)
         `shared` = try container.decode(Bool.self, forKey: .`shared`)
@@ -17220,6 +17318,7 @@ public struct ProjectSidebarView: Codable, Sendable, Equatable {
         `nodes` = try container.decode([ProjectSidebarNode].self, forKey: .`nodes`)
         `itself` = try container.decode(ProjectSidebarNode?.self, forKey: .`itself`)
         `design` = try container.decodeIfPresent(Bool.self, forKey: .`design`)
+        `drawnBy` = try container.decodeIfPresent(String.self, forKey: .`drawnBy`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -17229,6 +17328,7 @@ public struct ProjectSidebarView: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`titleSource`, forKey: .`titleSource`)
         try container.encode(`kind`, forKey: .`kind`)
         try container.encode(`icon`, forKey: .`icon`)
+        try container.encodeIfPresent(`image`, forKey: .`image`)
         try container.encode(`provider`, forKey: .`provider`)
         try container.encode(`path`, forKey: .`path`)
         try container.encode(`shared`, forKey: .`shared`)
@@ -17236,6 +17336,7 @@ public struct ProjectSidebarView: Codable, Sendable, Equatable {
         try container.encode(`nodes`, forKey: .`nodes`)
         try container.encode(`itself`, forKey: .`itself`)
         try container.encodeIfPresent(`design`, forKey: .`design`)
+        try container.encodeIfPresent(`drawnBy`, forKey: .`drawnBy`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -17244,6 +17345,7 @@ public struct ProjectSidebarView: Codable, Sendable, Equatable {
         case `titleSource` = "titleSource"
         case `kind` = "kind"
         case `icon` = "icon"
+        case `image` = "image"
         case `provider` = "provider"
         case `path` = "path"
         case `shared` = "shared"
@@ -17251,6 +17353,7 @@ public struct ProjectSidebarView: Codable, Sendable, Equatable {
         case `nodes` = "nodes"
         case `itself` = "self"
         case `design` = "design"
+        case `drawnBy` = "drawnBy"
     }
 }
 
@@ -17342,6 +17445,87 @@ public enum ProjectSidebarViewKind: RawRepresentable, Codable, Sendable, Equatab
     public func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
         try container.encode(rawValue)
+    }
+}
+
+public struct ProjectSidebarViewImage: Codable, Sendable, Equatable {
+    public let `light`: ProjectSidebarViewImageLight
+    public let `dark`: ProjectSidebarViewImageDark?
+
+    public init(`light`: ProjectSidebarViewImageLight, `dark`: ProjectSidebarViewImageDark? = nil) {
+        self.`light` = `light`
+        self.`dark` = `dark`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `light` = try container.decode(ProjectSidebarViewImageLight.self, forKey: .`light`)
+        `dark` = try container.decodeIfPresent(ProjectSidebarViewImageDark.self, forKey: .`dark`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`light`, forKey: .`light`)
+        try container.encodeIfPresent(`dark`, forKey: .`dark`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `light` = "light"
+        case `dark` = "dark"
+    }
+}
+
+public struct ProjectSidebarViewImageLight: Codable, Sendable, Equatable {
+    public let `digest`: String
+    public let `ext`: String
+
+    public init(`digest`: String, `ext`: String) {
+        self.`digest` = `digest`
+        self.`ext` = `ext`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `digest` = try container.decode(String.self, forKey: .`digest`)
+        `ext` = try container.decode(String.self, forKey: .`ext`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`digest`, forKey: .`digest`)
+        try container.encode(`ext`, forKey: .`ext`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `digest` = "digest"
+        case `ext` = "ext"
+    }
+}
+
+public struct ProjectSidebarViewImageDark: Codable, Sendable, Equatable {
+    public let `digest`: String
+    public let `ext`: String
+
+    public init(`digest`: String, `ext`: String) {
+        self.`digest` = `digest`
+        self.`ext` = `ext`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `digest` = try container.decode(String.self, forKey: .`digest`)
+        `ext` = try container.decode(String.self, forKey: .`ext`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`digest`, forKey: .`digest`)
+        try container.encode(`ext`, forKey: .`ext`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `digest` = "digest"
+        case `ext` = "ext"
     }
 }
 
@@ -17470,27 +17654,32 @@ public enum ProjectSidebarNodeKind: RawRepresentable, Codable, Sendable, Equatab
 public struct ProjectSummaryEvent: Codable, Sendable, Equatable {
     public let `summary`: ProjectSummary
     public let `views`: [ProjectSidebarView]?
+    public let `drawn`: [ProjectSidebarView]?
 
-    public init(`summary`: ProjectSummary, `views`: [ProjectSidebarView]? = nil) {
+    public init(`summary`: ProjectSummary, `views`: [ProjectSidebarView]? = nil, `drawn`: [ProjectSidebarView]? = nil) {
         self.`summary` = `summary`
         self.`views` = `views`
+        self.`drawn` = `drawn`
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         `summary` = try container.decode(ProjectSummary.self, forKey: .`summary`)
         `views` = try container.decodeIfPresent([ProjectSidebarView].self, forKey: .`views`)
+        `drawn` = try container.decodeIfPresent([ProjectSidebarView].self, forKey: .`drawn`)
     }
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(`summary`, forKey: .`summary`)
         try container.encodeIfPresent(`views`, forKey: .`views`)
+        try container.encodeIfPresent(`drawn`, forKey: .`drawn`)
     }
 
     private enum CodingKeys: String, CodingKey {
         case `summary` = "summary"
         case `views` = "views"
+        case `drawn` = "drawn"
     }
 }
 
@@ -17730,7 +17919,7 @@ public struct ProjectProposal: Codable, Sendable, Equatable {
     }
 }
 
-public struct TunnelProposals: Codable, Sendable, Equatable {
+public struct MergeProposals: Codable, Sendable, Equatable {
     public let `proposals`: JSONValue
 
     public init(`proposals`: JSONValue) {
@@ -17751,6 +17940,8 @@ public struct TunnelProposals: Codable, Sendable, Equatable {
         case `proposals` = "proposals"
     }
 }
+
+public typealias TunnelProposals = MergeProposals
 
 public struct TunnelProposal: Codable, Sendable, Equatable {
     public let `proposalId`: String
@@ -17866,6 +18057,110 @@ public struct TunnelOrigin: Codable, Sendable, Equatable {
     }
 }
 
+public struct MergeProposal: Codable, Sendable, Equatable {
+    public let `proposalId`: String
+    public let `chatId`: String
+    public let `branch`: String
+    public let `into`: String
+    public let `target`: String
+    public let `strategy`: String
+    public let `hooks`: [MergeHook]
+    public let `stale`: Bool
+    public let `createdAt`: Double
+    public let `expiresAt`: Double
+
+    public init(`proposalId`: String, `chatId`: String, `branch`: String, `into`: String, `target`: String, `strategy`: String, `hooks`: [MergeHook], `stale`: Bool, `createdAt`: Double, `expiresAt`: Double) {
+        self.`proposalId` = `proposalId`
+        self.`chatId` = `chatId`
+        self.`branch` = `branch`
+        self.`into` = `into`
+        self.`target` = `target`
+        self.`strategy` = `strategy`
+        self.`hooks` = `hooks`
+        self.`stale` = `stale`
+        self.`createdAt` = `createdAt`
+        self.`expiresAt` = `expiresAt`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `proposalId` = try container.decode(String.self, forKey: .`proposalId`)
+        `chatId` = try container.decode(String.self, forKey: .`chatId`)
+        `branch` = try container.decode(String.self, forKey: .`branch`)
+        `into` = try container.decode(String.self, forKey: .`into`)
+        `target` = try container.decode(String.self, forKey: .`target`)
+        `strategy` = try container.decode(String.self, forKey: .`strategy`)
+        `hooks` = try container.decode([MergeHook].self, forKey: .`hooks`)
+        `stale` = try container.decode(Bool.self, forKey: .`stale`)
+        `createdAt` = try container.decode(Double.self, forKey: .`createdAt`)
+        `expiresAt` = try container.decode(Double.self, forKey: .`expiresAt`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`proposalId`, forKey: .`proposalId`)
+        try container.encode(`chatId`, forKey: .`chatId`)
+        try container.encode(`branch`, forKey: .`branch`)
+        try container.encode(`into`, forKey: .`into`)
+        try container.encode(`target`, forKey: .`target`)
+        try container.encode(`strategy`, forKey: .`strategy`)
+        try container.encode(`hooks`, forKey: .`hooks`)
+        try container.encode(`stale`, forKey: .`stale`)
+        try container.encode(`createdAt`, forKey: .`createdAt`)
+        try container.encode(`expiresAt`, forKey: .`expiresAt`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `proposalId` = "proposalId"
+        case `chatId` = "chatId"
+        case `branch` = "branch"
+        case `into` = "into"
+        case `target` = "target"
+        case `strategy` = "strategy"
+        case `hooks` = "hooks"
+        case `stale` = "stale"
+        case `createdAt` = "createdAt"
+        case `expiresAt` = "expiresAt"
+    }
+}
+
+public struct MergeHook: Codable, Sendable, Equatable {
+    public let `name`: String
+    public let `events`: [String]
+    public let `path`: String?
+    public let `command`: String?
+
+    public init(`name`: String, `events`: [String], `path`: String? = nil, `command`: String? = nil) {
+        self.`name` = `name`
+        self.`events` = `events`
+        self.`path` = `path`
+        self.`command` = `command`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `name` = try container.decode(String.self, forKey: .`name`)
+        `events` = try container.decode([String].self, forKey: .`events`)
+        `path` = try container.decodeIfPresent(String.self, forKey: .`path`)
+        `command` = try container.decodeIfPresent(String.self, forKey: .`command`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`name`, forKey: .`name`)
+        try container.encode(`events`, forKey: .`events`)
+        try container.encodeIfPresent(`path`, forKey: .`path`)
+        try container.encodeIfPresent(`command`, forKey: .`command`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `name` = "name"
+        case `events` = "events"
+        case `path` = "path"
+        case `command` = "command"
+    }
+}
+
 public struct SecretRequests: Codable, Sendable, Equatable {
     public let `requests`: JSONValue
 
@@ -17902,10 +18197,11 @@ public struct SecretRequest: Codable, Sendable, Equatable {
     public let `url`: String?
     public let `fields`: [SecretField]?
     public let `replaces`: Bool
+    public let `lifetimes`: [String]?
     public let `createdAt`: Double
     public let `expiresAt`: Double
 
-    public init(`requestId`: String, `nodeId`: String, `projectId`: String, `delivery`: SecretRequestDelivery? = nil, `launchId`: String? = nil, `launchName`: String? = nil, `variable`: String? = nil, `label`: String, `reason`: String, `placeholder`: String? = nil, `url`: String? = nil, `fields`: [SecretField]? = nil, `replaces`: Bool, `createdAt`: Double, `expiresAt`: Double) {
+    public init(`requestId`: String, `nodeId`: String, `projectId`: String, `delivery`: SecretRequestDelivery? = nil, `launchId`: String? = nil, `launchName`: String? = nil, `variable`: String? = nil, `label`: String, `reason`: String, `placeholder`: String? = nil, `url`: String? = nil, `fields`: [SecretField]? = nil, `replaces`: Bool, `lifetimes`: [String]? = nil, `createdAt`: Double, `expiresAt`: Double) {
         self.`requestId` = `requestId`
         self.`nodeId` = `nodeId`
         self.`projectId` = `projectId`
@@ -17919,6 +18215,7 @@ public struct SecretRequest: Codable, Sendable, Equatable {
         self.`url` = `url`
         self.`fields` = `fields`
         self.`replaces` = `replaces`
+        self.`lifetimes` = `lifetimes`
         self.`createdAt` = `createdAt`
         self.`expiresAt` = `expiresAt`
     }
@@ -17938,6 +18235,7 @@ public struct SecretRequest: Codable, Sendable, Equatable {
         `url` = try container.decodeIfPresent(String.self, forKey: .`url`)
         `fields` = try container.decodeIfPresent([SecretField].self, forKey: .`fields`)
         `replaces` = try container.decode(Bool.self, forKey: .`replaces`)
+        `lifetimes` = try container.decodeIfPresent([String].self, forKey: .`lifetimes`)
         `createdAt` = try container.decode(Double.self, forKey: .`createdAt`)
         `expiresAt` = try container.decode(Double.self, forKey: .`expiresAt`)
     }
@@ -17957,6 +18255,7 @@ public struct SecretRequest: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`url`, forKey: .`url`)
         try container.encodeIfPresent(`fields`, forKey: .`fields`)
         try container.encode(`replaces`, forKey: .`replaces`)
+        try container.encodeIfPresent(`lifetimes`, forKey: .`lifetimes`)
         try container.encode(`createdAt`, forKey: .`createdAt`)
         try container.encode(`expiresAt`, forKey: .`expiresAt`)
     }
@@ -17975,6 +18274,7 @@ public struct SecretRequest: Codable, Sendable, Equatable {
         case `url` = "url"
         case `fields` = "fields"
         case `replaces` = "replaces"
+        case `lifetimes` = "lifetimes"
         case `createdAt` = "createdAt"
         case `expiresAt` = "expiresAt"
     }
@@ -18269,8 +18569,9 @@ public struct StoredCanvasView: Codable, Sendable, Equatable {
     public let `layouts`: [StoredCanvasViewLayoutsItem]
     public let `lines`: [StoredCanvasViewLinesItem]?
     public let `hidden`: Bool?
+    public let `iconImage`: StoredCanvasViewIconImage?
 
-    public init(`id`: String, `name`: String, `titleSource`: StoredCanvasViewTitleSource? = nil, `icon`: MachineIcon? = nil, `createdBy`: String? = nil, `kind`: String = "canvas", `nodes`: [StoredNode], `texts`: [StoredCanvasViewTextsItem], `edges`: [StoredCanvasViewEdgesItem], `layouts`: [StoredCanvasViewLayoutsItem], `lines`: [StoredCanvasViewLinesItem]? = nil, `hidden`: Bool? = nil) {
+    public init(`id`: String, `name`: String, `titleSource`: StoredCanvasViewTitleSource? = nil, `icon`: MachineIcon? = nil, `createdBy`: String? = nil, `kind`: String = "canvas", `nodes`: [StoredNode], `texts`: [StoredCanvasViewTextsItem], `edges`: [StoredCanvasViewEdgesItem], `layouts`: [StoredCanvasViewLayoutsItem], `lines`: [StoredCanvasViewLinesItem]? = nil, `hidden`: Bool? = nil, `iconImage`: StoredCanvasViewIconImage? = nil) {
         self.`id` = `id`
         self.`name` = `name`
         self.`titleSource` = `titleSource`
@@ -18283,6 +18584,7 @@ public struct StoredCanvasView: Codable, Sendable, Equatable {
         self.`layouts` = `layouts`
         self.`lines` = `lines`
         self.`hidden` = `hidden`
+        self.`iconImage` = `iconImage`
     }
 
     public init(from decoder: Decoder) throws {
@@ -18299,6 +18601,7 @@ public struct StoredCanvasView: Codable, Sendable, Equatable {
         `layouts` = try container.decodeIfPresent([StoredCanvasViewLayoutsItem].self, forKey: .`layouts`) ?? []
         `lines` = try container.decodeIfPresent([StoredCanvasViewLinesItem].self, forKey: .`lines`)
         `hidden` = try container.decodeIfPresent(Bool.self, forKey: .`hidden`)
+        `iconImage` = try container.decodeIfPresent(StoredCanvasViewIconImage.self, forKey: .`iconImage`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -18315,6 +18618,7 @@ public struct StoredCanvasView: Codable, Sendable, Equatable {
         try container.encode(`layouts`, forKey: .`layouts`)
         try container.encodeIfPresent(`lines`, forKey: .`lines`)
         try container.encodeIfPresent(`hidden`, forKey: .`hidden`)
+        try container.encodeIfPresent(`iconImage`, forKey: .`iconImage`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -18330,6 +18634,7 @@ public struct StoredCanvasView: Codable, Sendable, Equatable {
         case `layouts` = "layouts"
         case `lines` = "lines"
         case `hidden` = "hidden"
+        case `iconImage` = "iconImage"
     }
 }
 
@@ -19064,6 +19369,87 @@ public enum StoredCanvasViewLinesItemStrokeStyle: String, CaseIterable, Codable,
     case `dotted` = "dotted"
 }
 
+public struct StoredCanvasViewIconImage: Codable, Sendable, Equatable {
+    public let `light`: StoredCanvasViewIconImageLight
+    public let `dark`: StoredCanvasViewIconImageDark?
+
+    public init(`light`: StoredCanvasViewIconImageLight, `dark`: StoredCanvasViewIconImageDark? = nil) {
+        self.`light` = `light`
+        self.`dark` = `dark`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `light` = try container.decode(StoredCanvasViewIconImageLight.self, forKey: .`light`)
+        `dark` = try container.decodeIfPresent(StoredCanvasViewIconImageDark.self, forKey: .`dark`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`light`, forKey: .`light`)
+        try container.encodeIfPresent(`dark`, forKey: .`dark`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `light` = "light"
+        case `dark` = "dark"
+    }
+}
+
+public struct StoredCanvasViewIconImageLight: Codable, Sendable, Equatable {
+    public let `digest`: String
+    public let `ext`: String
+
+    public init(`digest`: String, `ext`: String) {
+        self.`digest` = `digest`
+        self.`ext` = `ext`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `digest` = try container.decode(String.self, forKey: .`digest`)
+        `ext` = try container.decode(String.self, forKey: .`ext`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`digest`, forKey: .`digest`)
+        try container.encode(`ext`, forKey: .`ext`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `digest` = "digest"
+        case `ext` = "ext"
+    }
+}
+
+public struct StoredCanvasViewIconImageDark: Codable, Sendable, Equatable {
+    public let `digest`: String
+    public let `ext`: String
+
+    public init(`digest`: String, `ext`: String) {
+        self.`digest` = `digest`
+        self.`ext` = `ext`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `digest` = try container.decode(String.self, forKey: .`digest`)
+        `ext` = try container.decode(String.self, forKey: .`ext`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`digest`, forKey: .`digest`)
+        try container.encode(`ext`, forKey: .`ext`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `digest` = "digest"
+        case `ext` = "ext"
+    }
+}
+
 public struct StoredChatView: Codable, Sendable, Equatable {
     public let `id`: String
     public let `name`: String
@@ -19075,8 +19461,9 @@ public struct StoredChatView: Codable, Sendable, Equatable {
     public let `empty`: Bool?
     public let `hidden`: Bool?
     public let `drawnBy`: String?
+    public let `iconImage`: StoredChatViewIconImage?
 
-    public init(`id`: String, `name`: String, `titleSource`: StoredChatViewTitleSource? = nil, `icon`: MachineIcon? = nil, `createdBy`: String? = nil, `kind`: String = "chat", `node`: StoredChatViewNode, `empty`: Bool? = nil, `hidden`: Bool? = nil, `drawnBy`: String? = nil) {
+    public init(`id`: String, `name`: String, `titleSource`: StoredChatViewTitleSource? = nil, `icon`: MachineIcon? = nil, `createdBy`: String? = nil, `kind`: String = "chat", `node`: StoredChatViewNode, `empty`: Bool? = nil, `hidden`: Bool? = nil, `drawnBy`: String? = nil, `iconImage`: StoredChatViewIconImage? = nil) {
         self.`id` = `id`
         self.`name` = `name`
         self.`titleSource` = `titleSource`
@@ -19087,6 +19474,7 @@ public struct StoredChatView: Codable, Sendable, Equatable {
         self.`empty` = `empty`
         self.`hidden` = `hidden`
         self.`drawnBy` = `drawnBy`
+        self.`iconImage` = `iconImage`
     }
 
     public init(from decoder: Decoder) throws {
@@ -19101,6 +19489,7 @@ public struct StoredChatView: Codable, Sendable, Equatable {
         `empty` = try container.decodeIfPresent(Bool.self, forKey: .`empty`)
         `hidden` = try container.decodeIfPresent(Bool.self, forKey: .`hidden`)
         `drawnBy` = try container.decodeIfPresent(String.self, forKey: .`drawnBy`)
+        `iconImage` = try container.decodeIfPresent(StoredChatViewIconImage.self, forKey: .`iconImage`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -19115,6 +19504,7 @@ public struct StoredChatView: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`empty`, forKey: .`empty`)
         try container.encodeIfPresent(`hidden`, forKey: .`hidden`)
         try container.encodeIfPresent(`drawnBy`, forKey: .`drawnBy`)
+        try container.encodeIfPresent(`iconImage`, forKey: .`iconImage`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -19128,6 +19518,7 @@ public struct StoredChatView: Codable, Sendable, Equatable {
         case `empty` = "empty"
         case `hidden` = "hidden"
         case `drawnBy` = "drawnBy"
+        case `iconImage` = "iconImage"
     }
 }
 
@@ -19252,6 +19643,87 @@ public struct StoredChatViewNodeArtifact: Codable, Sendable, Equatable {
     }
 }
 
+public struct StoredChatViewIconImage: Codable, Sendable, Equatable {
+    public let `light`: StoredChatViewIconImageLight
+    public let `dark`: StoredChatViewIconImageDark?
+
+    public init(`light`: StoredChatViewIconImageLight, `dark`: StoredChatViewIconImageDark? = nil) {
+        self.`light` = `light`
+        self.`dark` = `dark`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `light` = try container.decode(StoredChatViewIconImageLight.self, forKey: .`light`)
+        `dark` = try container.decodeIfPresent(StoredChatViewIconImageDark.self, forKey: .`dark`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`light`, forKey: .`light`)
+        try container.encodeIfPresent(`dark`, forKey: .`dark`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `light` = "light"
+        case `dark` = "dark"
+    }
+}
+
+public struct StoredChatViewIconImageLight: Codable, Sendable, Equatable {
+    public let `digest`: String
+    public let `ext`: String
+
+    public init(`digest`: String, `ext`: String) {
+        self.`digest` = `digest`
+        self.`ext` = `ext`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `digest` = try container.decode(String.self, forKey: .`digest`)
+        `ext` = try container.decode(String.self, forKey: .`ext`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`digest`, forKey: .`digest`)
+        try container.encode(`ext`, forKey: .`ext`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `digest` = "digest"
+        case `ext` = "ext"
+    }
+}
+
+public struct StoredChatViewIconImageDark: Codable, Sendable, Equatable {
+    public let `digest`: String
+    public let `ext`: String
+
+    public init(`digest`: String, `ext`: String) {
+        self.`digest` = `digest`
+        self.`ext` = `ext`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `digest` = try container.decode(String.self, forKey: .`digest`)
+        `ext` = try container.decode(String.self, forKey: .`ext`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`digest`, forKey: .`digest`)
+        try container.encode(`ext`, forKey: .`ext`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `digest` = "digest"
+        case `ext` = "ext"
+    }
+}
+
 public struct StoredTerminalView: Codable, Sendable, Equatable {
     public let `id`: String
     public let `name`: String
@@ -19260,8 +19732,9 @@ public struct StoredTerminalView: Codable, Sendable, Equatable {
     public let `createdBy`: String?
     public let `kind`: String
     public let `node`: StoredTerminalViewNode
+    public let `iconImage`: StoredTerminalViewIconImage?
 
-    public init(`id`: String, `name`: String, `titleSource`: StoredTerminalViewTitleSource? = nil, `icon`: MachineIcon? = nil, `createdBy`: String? = nil, `kind`: String = "terminal", `node`: StoredTerminalViewNode) {
+    public init(`id`: String, `name`: String, `titleSource`: StoredTerminalViewTitleSource? = nil, `icon`: MachineIcon? = nil, `createdBy`: String? = nil, `kind`: String = "terminal", `node`: StoredTerminalViewNode, `iconImage`: StoredTerminalViewIconImage? = nil) {
         self.`id` = `id`
         self.`name` = `name`
         self.`titleSource` = `titleSource`
@@ -19269,6 +19742,7 @@ public struct StoredTerminalView: Codable, Sendable, Equatable {
         self.`createdBy` = `createdBy`
         self.`kind` = `kind`
         self.`node` = `node`
+        self.`iconImage` = `iconImage`
     }
 
     public init(from decoder: Decoder) throws {
@@ -19280,6 +19754,7 @@ public struct StoredTerminalView: Codable, Sendable, Equatable {
         `createdBy` = try container.decodeIfPresent(String.self, forKey: .`createdBy`)
         `kind` = try container.decode(String.self, forKey: .`kind`)
         `node` = try container.decode(StoredTerminalViewNode.self, forKey: .`node`)
+        `iconImage` = try container.decodeIfPresent(StoredTerminalViewIconImage.self, forKey: .`iconImage`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -19291,6 +19766,7 @@ public struct StoredTerminalView: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`createdBy`, forKey: .`createdBy`)
         try container.encode(`kind`, forKey: .`kind`)
         try container.encode(`node`, forKey: .`node`)
+        try container.encodeIfPresent(`iconImage`, forKey: .`iconImage`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -19301,6 +19777,7 @@ public struct StoredTerminalView: Codable, Sendable, Equatable {
         case `createdBy` = "createdBy"
         case `kind` = "kind"
         case `node` = "node"
+        case `iconImage` = "iconImage"
     }
 }
 
@@ -19425,6 +19902,87 @@ public struct StoredTerminalViewNodeArtifact: Codable, Sendable, Equatable {
     }
 }
 
+public struct StoredTerminalViewIconImage: Codable, Sendable, Equatable {
+    public let `light`: StoredTerminalViewIconImageLight
+    public let `dark`: StoredTerminalViewIconImageDark?
+
+    public init(`light`: StoredTerminalViewIconImageLight, `dark`: StoredTerminalViewIconImageDark? = nil) {
+        self.`light` = `light`
+        self.`dark` = `dark`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `light` = try container.decode(StoredTerminalViewIconImageLight.self, forKey: .`light`)
+        `dark` = try container.decodeIfPresent(StoredTerminalViewIconImageDark.self, forKey: .`dark`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`light`, forKey: .`light`)
+        try container.encodeIfPresent(`dark`, forKey: .`dark`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `light` = "light"
+        case `dark` = "dark"
+    }
+}
+
+public struct StoredTerminalViewIconImageLight: Codable, Sendable, Equatable {
+    public let `digest`: String
+    public let `ext`: String
+
+    public init(`digest`: String, `ext`: String) {
+        self.`digest` = `digest`
+        self.`ext` = `ext`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `digest` = try container.decode(String.self, forKey: .`digest`)
+        `ext` = try container.decode(String.self, forKey: .`ext`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`digest`, forKey: .`digest`)
+        try container.encode(`ext`, forKey: .`ext`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `digest` = "digest"
+        case `ext` = "ext"
+    }
+}
+
+public struct StoredTerminalViewIconImageDark: Codable, Sendable, Equatable {
+    public let `digest`: String
+    public let `ext`: String
+
+    public init(`digest`: String, `ext`: String) {
+        self.`digest` = `digest`
+        self.`ext` = `ext`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `digest` = try container.decode(String.self, forKey: .`digest`)
+        `ext` = try container.decode(String.self, forKey: .`ext`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`digest`, forKey: .`digest`)
+        try container.encode(`ext`, forKey: .`ext`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `digest` = "digest"
+        case `ext` = "ext"
+    }
+}
+
 public struct StoredBrowserView: Codable, Sendable, Equatable {
     public let `id`: String
     public let `name`: String
@@ -19434,8 +19992,9 @@ public struct StoredBrowserView: Codable, Sendable, Equatable {
     public let `kind`: String
     public let `url`: String
     public let `browserOwner`: String?
+    public let `iconImage`: StoredBrowserViewIconImage?
 
-    public init(`id`: String, `name`: String, `titleSource`: StoredBrowserViewTitleSource? = nil, `icon`: MachineIcon? = nil, `createdBy`: String? = nil, `kind`: String = "browser", `url`: String, `browserOwner`: String? = nil) {
+    public init(`id`: String, `name`: String, `titleSource`: StoredBrowserViewTitleSource? = nil, `icon`: MachineIcon? = nil, `createdBy`: String? = nil, `kind`: String = "browser", `url`: String, `browserOwner`: String? = nil, `iconImage`: StoredBrowserViewIconImage? = nil) {
         self.`id` = `id`
         self.`name` = `name`
         self.`titleSource` = `titleSource`
@@ -19444,6 +20003,7 @@ public struct StoredBrowserView: Codable, Sendable, Equatable {
         self.`kind` = `kind`
         self.`url` = `url`
         self.`browserOwner` = `browserOwner`
+        self.`iconImage` = `iconImage`
     }
 
     public init(from decoder: Decoder) throws {
@@ -19456,6 +20016,7 @@ public struct StoredBrowserView: Codable, Sendable, Equatable {
         `kind` = try container.decode(String.self, forKey: .`kind`)
         `url` = try container.decode(String.self, forKey: .`url`)
         `browserOwner` = try container.decodeIfPresent(String.self, forKey: .`browserOwner`)
+        `iconImage` = try container.decodeIfPresent(StoredBrowserViewIconImage.self, forKey: .`iconImage`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -19468,6 +20029,7 @@ public struct StoredBrowserView: Codable, Sendable, Equatable {
         try container.encode(`kind`, forKey: .`kind`)
         try container.encode(`url`, forKey: .`url`)
         try container.encodeIfPresent(`browserOwner`, forKey: .`browserOwner`)
+        try container.encodeIfPresent(`iconImage`, forKey: .`iconImage`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -19479,6 +20041,7 @@ public struct StoredBrowserView: Codable, Sendable, Equatable {
         case `kind` = "kind"
         case `url` = "url"
         case `browserOwner` = "browserOwner"
+        case `iconImage` = "iconImage"
     }
 }
 
@@ -19514,6 +20077,87 @@ public enum StoredBrowserViewTitleSource: RawRepresentable, Codable, Sendable, E
     }
 }
 
+public struct StoredBrowserViewIconImage: Codable, Sendable, Equatable {
+    public let `light`: StoredBrowserViewIconImageLight
+    public let `dark`: StoredBrowserViewIconImageDark?
+
+    public init(`light`: StoredBrowserViewIconImageLight, `dark`: StoredBrowserViewIconImageDark? = nil) {
+        self.`light` = `light`
+        self.`dark` = `dark`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `light` = try container.decode(StoredBrowserViewIconImageLight.self, forKey: .`light`)
+        `dark` = try container.decodeIfPresent(StoredBrowserViewIconImageDark.self, forKey: .`dark`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`light`, forKey: .`light`)
+        try container.encodeIfPresent(`dark`, forKey: .`dark`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `light` = "light"
+        case `dark` = "dark"
+    }
+}
+
+public struct StoredBrowserViewIconImageLight: Codable, Sendable, Equatable {
+    public let `digest`: String
+    public let `ext`: String
+
+    public init(`digest`: String, `ext`: String) {
+        self.`digest` = `digest`
+        self.`ext` = `ext`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `digest` = try container.decode(String.self, forKey: .`digest`)
+        `ext` = try container.decode(String.self, forKey: .`ext`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`digest`, forKey: .`digest`)
+        try container.encode(`ext`, forKey: .`ext`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `digest` = "digest"
+        case `ext` = "ext"
+    }
+}
+
+public struct StoredBrowserViewIconImageDark: Codable, Sendable, Equatable {
+    public let `digest`: String
+    public let `ext`: String
+
+    public init(`digest`: String, `ext`: String) {
+        self.`digest` = `digest`
+        self.`ext` = `ext`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `digest` = try container.decode(String.self, forKey: .`digest`)
+        `ext` = try container.decode(String.self, forKey: .`ext`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`digest`, forKey: .`digest`)
+        try container.encode(`ext`, forKey: .`ext`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `digest` = "digest"
+        case `ext` = "ext"
+    }
+}
+
 public struct StoredDeviceView: Codable, Sendable, Equatable {
     public let `id`: String
     public let `name`: String
@@ -19522,8 +20166,9 @@ public struct StoredDeviceView: Codable, Sendable, Equatable {
     public let `createdBy`: String?
     public let `kind`: String
     public let `device`: StoredDeviceViewDevice
+    public let `iconImage`: StoredDeviceViewIconImage?
 
-    public init(`id`: String, `name`: String, `titleSource`: StoredDeviceViewTitleSource? = nil, `icon`: MachineIcon? = nil, `createdBy`: String? = nil, `kind`: String = "device", `device`: StoredDeviceViewDevice) {
+    public init(`id`: String, `name`: String, `titleSource`: StoredDeviceViewTitleSource? = nil, `icon`: MachineIcon? = nil, `createdBy`: String? = nil, `kind`: String = "device", `device`: StoredDeviceViewDevice, `iconImage`: StoredDeviceViewIconImage? = nil) {
         self.`id` = `id`
         self.`name` = `name`
         self.`titleSource` = `titleSource`
@@ -19531,6 +20176,7 @@ public struct StoredDeviceView: Codable, Sendable, Equatable {
         self.`createdBy` = `createdBy`
         self.`kind` = `kind`
         self.`device` = `device`
+        self.`iconImage` = `iconImage`
     }
 
     public init(from decoder: Decoder) throws {
@@ -19542,6 +20188,7 @@ public struct StoredDeviceView: Codable, Sendable, Equatable {
         `createdBy` = try container.decodeIfPresent(String.self, forKey: .`createdBy`)
         `kind` = try container.decode(String.self, forKey: .`kind`)
         `device` = try container.decode(StoredDeviceViewDevice.self, forKey: .`device`)
+        `iconImage` = try container.decodeIfPresent(StoredDeviceViewIconImage.self, forKey: .`iconImage`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -19553,6 +20200,7 @@ public struct StoredDeviceView: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`createdBy`, forKey: .`createdBy`)
         try container.encode(`kind`, forKey: .`kind`)
         try container.encode(`device`, forKey: .`device`)
+        try container.encodeIfPresent(`iconImage`, forKey: .`iconImage`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -19563,6 +20211,7 @@ public struct StoredDeviceView: Codable, Sendable, Equatable {
         case `createdBy` = "createdBy"
         case `kind` = "kind"
         case `device` = "device"
+        case `iconImage` = "iconImage"
     }
 }
 
@@ -19635,6 +20284,87 @@ public struct StoredDeviceViewDevice: Codable, Sendable, Equatable {
     }
 }
 
+public struct StoredDeviceViewIconImage: Codable, Sendable, Equatable {
+    public let `light`: StoredDeviceViewIconImageLight
+    public let `dark`: StoredDeviceViewIconImageDark?
+
+    public init(`light`: StoredDeviceViewIconImageLight, `dark`: StoredDeviceViewIconImageDark? = nil) {
+        self.`light` = `light`
+        self.`dark` = `dark`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `light` = try container.decode(StoredDeviceViewIconImageLight.self, forKey: .`light`)
+        `dark` = try container.decodeIfPresent(StoredDeviceViewIconImageDark.self, forKey: .`dark`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`light`, forKey: .`light`)
+        try container.encodeIfPresent(`dark`, forKey: .`dark`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `light` = "light"
+        case `dark` = "dark"
+    }
+}
+
+public struct StoredDeviceViewIconImageLight: Codable, Sendable, Equatable {
+    public let `digest`: String
+    public let `ext`: String
+
+    public init(`digest`: String, `ext`: String) {
+        self.`digest` = `digest`
+        self.`ext` = `ext`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `digest` = try container.decode(String.self, forKey: .`digest`)
+        `ext` = try container.decode(String.self, forKey: .`ext`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`digest`, forKey: .`digest`)
+        try container.encode(`ext`, forKey: .`ext`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `digest` = "digest"
+        case `ext` = "ext"
+    }
+}
+
+public struct StoredDeviceViewIconImageDark: Codable, Sendable, Equatable {
+    public let `digest`: String
+    public let `ext`: String
+
+    public init(`digest`: String, `ext`: String) {
+        self.`digest` = `digest`
+        self.`ext` = `ext`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `digest` = try container.decode(String.self, forKey: .`digest`)
+        `ext` = try container.decode(String.self, forKey: .`ext`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`digest`, forKey: .`digest`)
+        try container.encode(`ext`, forKey: .`ext`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `digest` = "digest"
+        case `ext` = "ext"
+    }
+}
+
 public struct StoredDrawingView: Codable, Sendable, Equatable {
     public let `id`: String
     public let `name`: String
@@ -19642,14 +20372,16 @@ public struct StoredDrawingView: Codable, Sendable, Equatable {
     public let `icon`: MachineIcon?
     public let `createdBy`: String?
     public let `kind`: String
+    public let `iconImage`: StoredDrawingViewIconImage?
 
-    public init(`id`: String, `name`: String, `titleSource`: StoredDrawingViewTitleSource? = nil, `icon`: MachineIcon? = nil, `createdBy`: String? = nil, `kind`: String = "drawing") {
+    public init(`id`: String, `name`: String, `titleSource`: StoredDrawingViewTitleSource? = nil, `icon`: MachineIcon? = nil, `createdBy`: String? = nil, `kind`: String = "drawing", `iconImage`: StoredDrawingViewIconImage? = nil) {
         self.`id` = `id`
         self.`name` = `name`
         self.`titleSource` = `titleSource`
         self.`icon` = `icon`
         self.`createdBy` = `createdBy`
         self.`kind` = `kind`
+        self.`iconImage` = `iconImage`
     }
 
     public init(from decoder: Decoder) throws {
@@ -19660,6 +20392,7 @@ public struct StoredDrawingView: Codable, Sendable, Equatable {
         `icon` = try container.decodeIfPresent(MachineIcon.self, forKey: .`icon`)
         `createdBy` = try container.decodeIfPresent(String.self, forKey: .`createdBy`)
         `kind` = try container.decode(String.self, forKey: .`kind`)
+        `iconImage` = try container.decodeIfPresent(StoredDrawingViewIconImage.self, forKey: .`iconImage`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -19670,6 +20403,7 @@ public struct StoredDrawingView: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`icon`, forKey: .`icon`)
         try container.encodeIfPresent(`createdBy`, forKey: .`createdBy`)
         try container.encode(`kind`, forKey: .`kind`)
+        try container.encodeIfPresent(`iconImage`, forKey: .`iconImage`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -19679,6 +20413,7 @@ public struct StoredDrawingView: Codable, Sendable, Equatable {
         case `icon` = "icon"
         case `createdBy` = "createdBy"
         case `kind` = "kind"
+        case `iconImage` = "iconImage"
     }
 }
 
@@ -19714,6 +20449,87 @@ public enum StoredDrawingViewTitleSource: RawRepresentable, Codable, Sendable, E
     }
 }
 
+public struct StoredDrawingViewIconImage: Codable, Sendable, Equatable {
+    public let `light`: StoredDrawingViewIconImageLight
+    public let `dark`: StoredDrawingViewIconImageDark?
+
+    public init(`light`: StoredDrawingViewIconImageLight, `dark`: StoredDrawingViewIconImageDark? = nil) {
+        self.`light` = `light`
+        self.`dark` = `dark`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `light` = try container.decode(StoredDrawingViewIconImageLight.self, forKey: .`light`)
+        `dark` = try container.decodeIfPresent(StoredDrawingViewIconImageDark.self, forKey: .`dark`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`light`, forKey: .`light`)
+        try container.encodeIfPresent(`dark`, forKey: .`dark`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `light` = "light"
+        case `dark` = "dark"
+    }
+}
+
+public struct StoredDrawingViewIconImageLight: Codable, Sendable, Equatable {
+    public let `digest`: String
+    public let `ext`: String
+
+    public init(`digest`: String, `ext`: String) {
+        self.`digest` = `digest`
+        self.`ext` = `ext`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `digest` = try container.decode(String.self, forKey: .`digest`)
+        `ext` = try container.decode(String.self, forKey: .`ext`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`digest`, forKey: .`digest`)
+        try container.encode(`ext`, forKey: .`ext`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `digest` = "digest"
+        case `ext` = "ext"
+    }
+}
+
+public struct StoredDrawingViewIconImageDark: Codable, Sendable, Equatable {
+    public let `digest`: String
+    public let `ext`: String
+
+    public init(`digest`: String, `ext`: String) {
+        self.`digest` = `digest`
+        self.`ext` = `ext`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `digest` = try container.decode(String.self, forKey: .`digest`)
+        `ext` = try container.decode(String.self, forKey: .`ext`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`digest`, forKey: .`digest`)
+        try container.encode(`ext`, forKey: .`ext`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `digest` = "digest"
+        case `ext` = "ext"
+    }
+}
+
 public struct StoredDiagramView: Codable, Sendable, Equatable {
     public let `id`: String
     public let `name`: String
@@ -19721,14 +20537,16 @@ public struct StoredDiagramView: Codable, Sendable, Equatable {
     public let `icon`: MachineIcon?
     public let `createdBy`: String?
     public let `kind`: String
+    public let `iconImage`: StoredDiagramViewIconImage?
 
-    public init(`id`: String, `name`: String, `titleSource`: StoredDiagramViewTitleSource? = nil, `icon`: MachineIcon? = nil, `createdBy`: String? = nil, `kind`: String = "diagram") {
+    public init(`id`: String, `name`: String, `titleSource`: StoredDiagramViewTitleSource? = nil, `icon`: MachineIcon? = nil, `createdBy`: String? = nil, `kind`: String = "diagram", `iconImage`: StoredDiagramViewIconImage? = nil) {
         self.`id` = `id`
         self.`name` = `name`
         self.`titleSource` = `titleSource`
         self.`icon` = `icon`
         self.`createdBy` = `createdBy`
         self.`kind` = `kind`
+        self.`iconImage` = `iconImage`
     }
 
     public init(from decoder: Decoder) throws {
@@ -19739,6 +20557,7 @@ public struct StoredDiagramView: Codable, Sendable, Equatable {
         `icon` = try container.decodeIfPresent(MachineIcon.self, forKey: .`icon`)
         `createdBy` = try container.decodeIfPresent(String.self, forKey: .`createdBy`)
         `kind` = try container.decode(String.self, forKey: .`kind`)
+        `iconImage` = try container.decodeIfPresent(StoredDiagramViewIconImage.self, forKey: .`iconImage`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -19749,6 +20568,7 @@ public struct StoredDiagramView: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`icon`, forKey: .`icon`)
         try container.encodeIfPresent(`createdBy`, forKey: .`createdBy`)
         try container.encode(`kind`, forKey: .`kind`)
+        try container.encodeIfPresent(`iconImage`, forKey: .`iconImage`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -19758,6 +20578,7 @@ public struct StoredDiagramView: Codable, Sendable, Equatable {
         case `icon` = "icon"
         case `createdBy` = "createdBy"
         case `kind` = "kind"
+        case `iconImage` = "iconImage"
     }
 }
 
@@ -19793,6 +20614,87 @@ public enum StoredDiagramViewTitleSource: RawRepresentable, Codable, Sendable, E
     }
 }
 
+public struct StoredDiagramViewIconImage: Codable, Sendable, Equatable {
+    public let `light`: StoredDiagramViewIconImageLight
+    public let `dark`: StoredDiagramViewIconImageDark?
+
+    public init(`light`: StoredDiagramViewIconImageLight, `dark`: StoredDiagramViewIconImageDark? = nil) {
+        self.`light` = `light`
+        self.`dark` = `dark`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `light` = try container.decode(StoredDiagramViewIconImageLight.self, forKey: .`light`)
+        `dark` = try container.decodeIfPresent(StoredDiagramViewIconImageDark.self, forKey: .`dark`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`light`, forKey: .`light`)
+        try container.encodeIfPresent(`dark`, forKey: .`dark`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `light` = "light"
+        case `dark` = "dark"
+    }
+}
+
+public struct StoredDiagramViewIconImageLight: Codable, Sendable, Equatable {
+    public let `digest`: String
+    public let `ext`: String
+
+    public init(`digest`: String, `ext`: String) {
+        self.`digest` = `digest`
+        self.`ext` = `ext`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `digest` = try container.decode(String.self, forKey: .`digest`)
+        `ext` = try container.decode(String.self, forKey: .`ext`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`digest`, forKey: .`digest`)
+        try container.encode(`ext`, forKey: .`ext`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `digest` = "digest"
+        case `ext` = "ext"
+    }
+}
+
+public struct StoredDiagramViewIconImageDark: Codable, Sendable, Equatable {
+    public let `digest`: String
+    public let `ext`: String
+
+    public init(`digest`: String, `ext`: String) {
+        self.`digest` = `digest`
+        self.`ext` = `ext`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `digest` = try container.decode(String.self, forKey: .`digest`)
+        `ext` = try container.decode(String.self, forKey: .`ext`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`digest`, forKey: .`digest`)
+        try container.encode(`ext`, forKey: .`ext`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `digest` = "digest"
+        case `ext` = "ext"
+    }
+}
+
 public struct StoredFileView: Codable, Sendable, Equatable {
     public let `id`: String
     public let `name`: String
@@ -19801,8 +20703,9 @@ public struct StoredFileView: Codable, Sendable, Equatable {
     public let `createdBy`: String?
     public let `kind`: String
     public let `path`: String
+    public let `iconImage`: StoredFileViewIconImage?
 
-    public init(`id`: String, `name`: String, `titleSource`: StoredFileViewTitleSource? = nil, `icon`: MachineIcon? = nil, `createdBy`: String? = nil, `kind`: String = "file", `path`: String) {
+    public init(`id`: String, `name`: String, `titleSource`: StoredFileViewTitleSource? = nil, `icon`: MachineIcon? = nil, `createdBy`: String? = nil, `kind`: String = "file", `path`: String, `iconImage`: StoredFileViewIconImage? = nil) {
         self.`id` = `id`
         self.`name` = `name`
         self.`titleSource` = `titleSource`
@@ -19810,6 +20713,7 @@ public struct StoredFileView: Codable, Sendable, Equatable {
         self.`createdBy` = `createdBy`
         self.`kind` = `kind`
         self.`path` = `path`
+        self.`iconImage` = `iconImage`
     }
 
     public init(from decoder: Decoder) throws {
@@ -19821,6 +20725,7 @@ public struct StoredFileView: Codable, Sendable, Equatable {
         `createdBy` = try container.decodeIfPresent(String.self, forKey: .`createdBy`)
         `kind` = try container.decode(String.self, forKey: .`kind`)
         `path` = try container.decode(String.self, forKey: .`path`)
+        `iconImage` = try container.decodeIfPresent(StoredFileViewIconImage.self, forKey: .`iconImage`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -19832,6 +20737,7 @@ public struct StoredFileView: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`createdBy`, forKey: .`createdBy`)
         try container.encode(`kind`, forKey: .`kind`)
         try container.encode(`path`, forKey: .`path`)
+        try container.encodeIfPresent(`iconImage`, forKey: .`iconImage`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -19842,6 +20748,7 @@ public struct StoredFileView: Codable, Sendable, Equatable {
         case `createdBy` = "createdBy"
         case `kind` = "kind"
         case `path` = "path"
+        case `iconImage` = "iconImage"
     }
 }
 
@@ -19877,6 +20784,87 @@ public enum StoredFileViewTitleSource: RawRepresentable, Codable, Sendable, Equa
     }
 }
 
+public struct StoredFileViewIconImage: Codable, Sendable, Equatable {
+    public let `light`: StoredFileViewIconImageLight
+    public let `dark`: StoredFileViewIconImageDark?
+
+    public init(`light`: StoredFileViewIconImageLight, `dark`: StoredFileViewIconImageDark? = nil) {
+        self.`light` = `light`
+        self.`dark` = `dark`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `light` = try container.decode(StoredFileViewIconImageLight.self, forKey: .`light`)
+        `dark` = try container.decodeIfPresent(StoredFileViewIconImageDark.self, forKey: .`dark`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`light`, forKey: .`light`)
+        try container.encodeIfPresent(`dark`, forKey: .`dark`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `light` = "light"
+        case `dark` = "dark"
+    }
+}
+
+public struct StoredFileViewIconImageLight: Codable, Sendable, Equatable {
+    public let `digest`: String
+    public let `ext`: String
+
+    public init(`digest`: String, `ext`: String) {
+        self.`digest` = `digest`
+        self.`ext` = `ext`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `digest` = try container.decode(String.self, forKey: .`digest`)
+        `ext` = try container.decode(String.self, forKey: .`ext`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`digest`, forKey: .`digest`)
+        try container.encode(`ext`, forKey: .`ext`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `digest` = "digest"
+        case `ext` = "ext"
+    }
+}
+
+public struct StoredFileViewIconImageDark: Codable, Sendable, Equatable {
+    public let `digest`: String
+    public let `ext`: String
+
+    public init(`digest`: String, `ext`: String) {
+        self.`digest` = `digest`
+        self.`ext` = `ext`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `digest` = try container.decode(String.self, forKey: .`digest`)
+        `ext` = try container.decode(String.self, forKey: .`ext`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`digest`, forKey: .`digest`)
+        try container.encode(`ext`, forKey: .`ext`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `digest` = "digest"
+        case `ext` = "ext"
+    }
+}
+
 public struct StoredDatabaseView: Codable, Sendable, Equatable {
     public let `id`: String
     public let `name`: String
@@ -19890,8 +20878,9 @@ public struct StoredDatabaseView: Codable, Sendable, Equatable {
     public let `mode`: StoredDatabaseViewMode
     public let `where`: String?
     public let `tableKind`: StoredDatabaseViewTableKind?
+    public let `iconImage`: StoredDatabaseViewIconImage?
 
-    public init(`id`: String, `name`: String, `titleSource`: StoredDatabaseViewTitleSource? = nil, `icon`: MachineIcon? = nil, `createdBy`: String? = nil, `kind`: String = "database", `connectionId`: String, `schema`: String, `table`: String, `mode`: StoredDatabaseViewMode, `where`: String? = nil, `tableKind`: StoredDatabaseViewTableKind? = nil) {
+    public init(`id`: String, `name`: String, `titleSource`: StoredDatabaseViewTitleSource? = nil, `icon`: MachineIcon? = nil, `createdBy`: String? = nil, `kind`: String = "database", `connectionId`: String, `schema`: String, `table`: String, `mode`: StoredDatabaseViewMode, `where`: String? = nil, `tableKind`: StoredDatabaseViewTableKind? = nil, `iconImage`: StoredDatabaseViewIconImage? = nil) {
         self.`id` = `id`
         self.`name` = `name`
         self.`titleSource` = `titleSource`
@@ -19904,6 +20893,7 @@ public struct StoredDatabaseView: Codable, Sendable, Equatable {
         self.`mode` = `mode`
         self.`where` = `where`
         self.`tableKind` = `tableKind`
+        self.`iconImage` = `iconImage`
     }
 
     public init(from decoder: Decoder) throws {
@@ -19920,6 +20910,7 @@ public struct StoredDatabaseView: Codable, Sendable, Equatable {
         `mode` = try container.decode(StoredDatabaseViewMode.self, forKey: .`mode`)
         `where` = try container.decodeIfPresent(String.self, forKey: .`where`)
         `tableKind` = try container.decodeIfPresent(StoredDatabaseViewTableKind.self, forKey: .`tableKind`)
+        `iconImage` = try container.decodeIfPresent(StoredDatabaseViewIconImage.self, forKey: .`iconImage`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -19936,6 +20927,7 @@ public struct StoredDatabaseView: Codable, Sendable, Equatable {
         try container.encode(`mode`, forKey: .`mode`)
         try container.encodeIfPresent(`where`, forKey: .`where`)
         try container.encodeIfPresent(`tableKind`, forKey: .`tableKind`)
+        try container.encodeIfPresent(`iconImage`, forKey: .`iconImage`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -19951,6 +20943,7 @@ public struct StoredDatabaseView: Codable, Sendable, Equatable {
         case `mode` = "mode"
         case `where` = "where"
         case `tableKind` = "tableKind"
+        case `iconImage` = "iconImage"
     }
 }
 
@@ -19994,6 +20987,87 @@ public enum StoredDatabaseViewMode: String, CaseIterable, Codable, Sendable, Equ
 public enum StoredDatabaseViewTableKind: String, CaseIterable, Codable, Sendable, Equatable {
     case `table` = "table"
     case `view` = "view"
+}
+
+public struct StoredDatabaseViewIconImage: Codable, Sendable, Equatable {
+    public let `light`: StoredDatabaseViewIconImageLight
+    public let `dark`: StoredDatabaseViewIconImageDark?
+
+    public init(`light`: StoredDatabaseViewIconImageLight, `dark`: StoredDatabaseViewIconImageDark? = nil) {
+        self.`light` = `light`
+        self.`dark` = `dark`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `light` = try container.decode(StoredDatabaseViewIconImageLight.self, forKey: .`light`)
+        `dark` = try container.decodeIfPresent(StoredDatabaseViewIconImageDark.self, forKey: .`dark`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`light`, forKey: .`light`)
+        try container.encodeIfPresent(`dark`, forKey: .`dark`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `light` = "light"
+        case `dark` = "dark"
+    }
+}
+
+public struct StoredDatabaseViewIconImageLight: Codable, Sendable, Equatable {
+    public let `digest`: String
+    public let `ext`: String
+
+    public init(`digest`: String, `ext`: String) {
+        self.`digest` = `digest`
+        self.`ext` = `ext`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `digest` = try container.decode(String.self, forKey: .`digest`)
+        `ext` = try container.decode(String.self, forKey: .`ext`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`digest`, forKey: .`digest`)
+        try container.encode(`ext`, forKey: .`ext`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `digest` = "digest"
+        case `ext` = "ext"
+    }
+}
+
+public struct StoredDatabaseViewIconImageDark: Codable, Sendable, Equatable {
+    public let `digest`: String
+    public let `ext`: String
+
+    public init(`digest`: String, `ext`: String) {
+        self.`digest` = `digest`
+        self.`ext` = `ext`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `digest` = try container.decode(String.self, forKey: .`digest`)
+        `ext` = try container.decode(String.self, forKey: .`ext`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`digest`, forKey: .`digest`)
+        try container.encode(`ext`, forKey: .`ext`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `digest` = "digest"
+        case `ext` = "ext"
+    }
 }
 
 public struct StoredSeparatorView: Codable, Sendable, Equatable {
@@ -20078,8 +21152,9 @@ public struct StoredArtifactView: Codable, Sendable, Equatable {
     public let `createdBy`: String?
     public let `kind`: String
     public let `node`: StoredArtifactViewNode
+    public let `iconImage`: StoredArtifactViewIconImage?
 
-    public init(`id`: String, `name`: String, `titleSource`: StoredArtifactViewTitleSource? = nil, `icon`: MachineIcon? = nil, `createdBy`: String? = nil, `kind`: String = "artifact", `node`: StoredArtifactViewNode) {
+    public init(`id`: String, `name`: String, `titleSource`: StoredArtifactViewTitleSource? = nil, `icon`: MachineIcon? = nil, `createdBy`: String? = nil, `kind`: String = "artifact", `node`: StoredArtifactViewNode, `iconImage`: StoredArtifactViewIconImage? = nil) {
         self.`id` = `id`
         self.`name` = `name`
         self.`titleSource` = `titleSource`
@@ -20087,6 +21162,7 @@ public struct StoredArtifactView: Codable, Sendable, Equatable {
         self.`createdBy` = `createdBy`
         self.`kind` = `kind`
         self.`node` = `node`
+        self.`iconImage` = `iconImage`
     }
 
     public init(from decoder: Decoder) throws {
@@ -20098,6 +21174,7 @@ public struct StoredArtifactView: Codable, Sendable, Equatable {
         `createdBy` = try container.decodeIfPresent(String.self, forKey: .`createdBy`)
         `kind` = try container.decode(String.self, forKey: .`kind`)
         `node` = try container.decode(StoredArtifactViewNode.self, forKey: .`node`)
+        `iconImage` = try container.decodeIfPresent(StoredArtifactViewIconImage.self, forKey: .`iconImage`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -20109,6 +21186,7 @@ public struct StoredArtifactView: Codable, Sendable, Equatable {
         try container.encodeIfPresent(`createdBy`, forKey: .`createdBy`)
         try container.encode(`kind`, forKey: .`kind`)
         try container.encode(`node`, forKey: .`node`)
+        try container.encodeIfPresent(`iconImage`, forKey: .`iconImage`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -20119,6 +21197,7 @@ public struct StoredArtifactView: Codable, Sendable, Equatable {
         case `createdBy` = "createdBy"
         case `kind` = "kind"
         case `node` = "node"
+        case `iconImage` = "iconImage"
     }
 }
 
@@ -20243,6 +21322,87 @@ public struct StoredArtifactViewNodeArtifact: Codable, Sendable, Equatable {
     }
 }
 
+public struct StoredArtifactViewIconImage: Codable, Sendable, Equatable {
+    public let `light`: StoredArtifactViewIconImageLight
+    public let `dark`: StoredArtifactViewIconImageDark?
+
+    public init(`light`: StoredArtifactViewIconImageLight, `dark`: StoredArtifactViewIconImageDark? = nil) {
+        self.`light` = `light`
+        self.`dark` = `dark`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `light` = try container.decode(StoredArtifactViewIconImageLight.self, forKey: .`light`)
+        `dark` = try container.decodeIfPresent(StoredArtifactViewIconImageDark.self, forKey: .`dark`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`light`, forKey: .`light`)
+        try container.encodeIfPresent(`dark`, forKey: .`dark`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `light` = "light"
+        case `dark` = "dark"
+    }
+}
+
+public struct StoredArtifactViewIconImageLight: Codable, Sendable, Equatable {
+    public let `digest`: String
+    public let `ext`: String
+
+    public init(`digest`: String, `ext`: String) {
+        self.`digest` = `digest`
+        self.`ext` = `ext`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `digest` = try container.decode(String.self, forKey: .`digest`)
+        `ext` = try container.decode(String.self, forKey: .`ext`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`digest`, forKey: .`digest`)
+        try container.encode(`ext`, forKey: .`ext`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `digest` = "digest"
+        case `ext` = "ext"
+    }
+}
+
+public struct StoredArtifactViewIconImageDark: Codable, Sendable, Equatable {
+    public let `digest`: String
+    public let `ext`: String
+
+    public init(`digest`: String, `ext`: String) {
+        self.`digest` = `digest`
+        self.`ext` = `ext`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `digest` = try container.decode(String.self, forKey: .`digest`)
+        `ext` = try container.decode(String.self, forKey: .`ext`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`digest`, forKey: .`digest`)
+        try container.encode(`ext`, forKey: .`ext`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `digest` = "digest"
+        case `ext` = "ext"
+    }
+}
+
 public struct StoredDesignView: Codable, Sendable, Equatable {
     public let `id`: String
     public let `name`: String
@@ -20253,8 +21413,9 @@ public struct StoredDesignView: Codable, Sendable, Equatable {
     public let `node`: StoredDesignViewNode
     public let `path`: String
     public let `chats`: [[String: JSONValue]]?
+    public let `iconImage`: StoredDesignViewIconImage?
 
-    public init(`id`: String, `name`: String, `titleSource`: StoredDesignViewTitleSource? = nil, `icon`: MachineIcon? = nil, `createdBy`: String? = nil, `kind`: String = "design", `node`: StoredDesignViewNode, `path`: String, `chats`: [[String: JSONValue]]? = nil) {
+    public init(`id`: String, `name`: String, `titleSource`: StoredDesignViewTitleSource? = nil, `icon`: MachineIcon? = nil, `createdBy`: String? = nil, `kind`: String = "design", `node`: StoredDesignViewNode, `path`: String, `chats`: [[String: JSONValue]]? = nil, `iconImage`: StoredDesignViewIconImage? = nil) {
         self.`id` = `id`
         self.`name` = `name`
         self.`titleSource` = `titleSource`
@@ -20264,6 +21425,7 @@ public struct StoredDesignView: Codable, Sendable, Equatable {
         self.`node` = `node`
         self.`path` = `path`
         self.`chats` = `chats`
+        self.`iconImage` = `iconImage`
     }
 
     public init(from decoder: Decoder) throws {
@@ -20277,6 +21439,7 @@ public struct StoredDesignView: Codable, Sendable, Equatable {
         `node` = try container.decode(StoredDesignViewNode.self, forKey: .`node`)
         `path` = try container.decode(String.self, forKey: .`path`)
         `chats` = try container.decodeIfPresent([[String: JSONValue]].self, forKey: .`chats`)
+        `iconImage` = try container.decodeIfPresent(StoredDesignViewIconImage.self, forKey: .`iconImage`)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -20290,6 +21453,7 @@ public struct StoredDesignView: Codable, Sendable, Equatable {
         try container.encode(`node`, forKey: .`node`)
         try container.encode(`path`, forKey: .`path`)
         try container.encodeIfPresent(`chats`, forKey: .`chats`)
+        try container.encodeIfPresent(`iconImage`, forKey: .`iconImage`)
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -20302,6 +21466,7 @@ public struct StoredDesignView: Codable, Sendable, Equatable {
         case `node` = "node"
         case `path` = "path"
         case `chats` = "chats"
+        case `iconImage` = "iconImage"
     }
 }
 
@@ -20423,6 +21588,87 @@ public struct StoredDesignViewNodeArtifact: Codable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case `id` = "id"
         case `version` = "version"
+    }
+}
+
+public struct StoredDesignViewIconImage: Codable, Sendable, Equatable {
+    public let `light`: StoredDesignViewIconImageLight
+    public let `dark`: StoredDesignViewIconImageDark?
+
+    public init(`light`: StoredDesignViewIconImageLight, `dark`: StoredDesignViewIconImageDark? = nil) {
+        self.`light` = `light`
+        self.`dark` = `dark`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `light` = try container.decode(StoredDesignViewIconImageLight.self, forKey: .`light`)
+        `dark` = try container.decodeIfPresent(StoredDesignViewIconImageDark.self, forKey: .`dark`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`light`, forKey: .`light`)
+        try container.encodeIfPresent(`dark`, forKey: .`dark`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `light` = "light"
+        case `dark` = "dark"
+    }
+}
+
+public struct StoredDesignViewIconImageLight: Codable, Sendable, Equatable {
+    public let `digest`: String
+    public let `ext`: String
+
+    public init(`digest`: String, `ext`: String) {
+        self.`digest` = `digest`
+        self.`ext` = `ext`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `digest` = try container.decode(String.self, forKey: .`digest`)
+        `ext` = try container.decode(String.self, forKey: .`ext`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`digest`, forKey: .`digest`)
+        try container.encode(`ext`, forKey: .`ext`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `digest` = "digest"
+        case `ext` = "ext"
+    }
+}
+
+public struct StoredDesignViewIconImageDark: Codable, Sendable, Equatable {
+    public let `digest`: String
+    public let `ext`: String
+
+    public init(`digest`: String, `ext`: String) {
+        self.`digest` = `digest`
+        self.`ext` = `ext`
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        `digest` = try container.decode(String.self, forKey: .`digest`)
+        `ext` = try container.decode(String.self, forKey: .`ext`)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(`digest`, forKey: .`digest`)
+        try container.encode(`ext`, forKey: .`ext`)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case `digest` = "digest"
+        case `ext` = "ext"
     }
 }
 

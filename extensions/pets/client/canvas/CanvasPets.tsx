@@ -1,13 +1,15 @@
-import { useLocale } from '@ruimte/extension/client';
+import { useLocale, useNode, type NodeRef } from '@ruimte/extension/client';
 import { ErrorBoundary, LazyBoundary, lazyNamed } from '@ruimte/extension/ui';
 import { usePetSettings } from '../pet-settings';
 import { useLinger } from '../teleport';
+import { mayHavePet } from './placement';
 
+const NodePet = lazyNamed(() => import('./PetLayer'), 'NodePet');
 const PetLayer = lazyNamed(() => import('./PetLayer'), 'PetLayer');
 const PetRoam = lazyNamed(() => import('./PetRoam'), 'PetRoam');
 
 /*
- * Pets, which a person turns on in Settings, Pets, or the visitor that may drop by while they are
+ * Over every node: the pet of a node that just went, and the visitor that may drop by while Pets is
  * off. The figures load only once one of the two can show, so a canvas without either carries none.
  */
 export function CanvasPets() {
@@ -26,6 +28,27 @@ export function CanvasPets() {
         <ErrorBoundary label={t('pets.failed')} resetKeys={[pets, visitor]} compact>
             <LazyBoundary>
                 <PetLayer />
+            </LazyBoundary>
+        </ErrorBoundary>
+    );
+}
+
+/* The pet on one node, in that node's own layer, which a person turns on in Settings, Pets. */
+export function CanvasNodePet({ node }: { node: NodeRef }) {
+    const { t } = useLocale();
+    const kind = useNode(node.id).kind;
+    const on = usePetSettings((s) => s.pets && s.petsPlace === 'nodes');
+    // Turned off, or sent to the bottom of the screen, the pet beams out first.
+    const shown = useLinger(on);
+
+    if (!shown || !mayHavePet({ kind })) {
+        return null;
+    }
+
+    return (
+        <ErrorBoundary label={t('pets.failed')} resetKeys={[on]} compact>
+            <LazyBoundary>
+                <NodePet id={node.id} on={on} />
             </LazyBoundary>
         </ErrorBoundary>
     );

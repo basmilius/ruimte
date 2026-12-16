@@ -774,6 +774,10 @@ const typedRoots: [name: string, source: string, path: (string | number)[], keep
     ['TunnelProposal', 'event.tunnel.proposals', ['properties', 'proposals', 'items']],
     ['TunnelRowKind', 'event.tunnel.proposals', ['properties', 'proposals', 'items', 'properties', 'kind']],
     ['TunnelOrigin', 'event.tunnel.proposals', ['properties', 'proposals', 'items', 'properties', 'origin']],
+    // The same way, so a card of a strategy this app cannot name stays out alone.
+    ['MergeProposals', 'event.git.mergeProposals', [], ['proposals']],
+    ['MergeProposal', 'event.git.mergeProposals', ['properties', 'proposals', 'items']],
+    ['MergeHook', 'event.git.mergeProposals', ['properties', 'proposals', 'items', 'properties', 'hooks', 'items']],
     // The cards are read one by one, so a card of a newer machine this app cannot read stays out alone.
     ['SecretRequests', 'event.secret.requests', [], ['requests']],
     ['SecretRequest', 'event.secret.requests', ['properties', 'requests', 'items']],

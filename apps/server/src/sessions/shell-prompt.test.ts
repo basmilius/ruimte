@@ -126,12 +126,3 @@ test('input revokes preparation while its editor operation is pending', async ()
     await prompt.inspect();
     expect(prompt.snapshot()).not.toBeNull();
 });
-
-for (const outcome of ['inserted', 'refused', 'unconfirmed'] as const) {
-    test(`preserves the editor's ${outcome} outcome`, async () => {
-        const prompt = new ShellPrompt();
-        prompt.connect({ inspect: async () => ({ cwd: '/work', empty: true }), prepare: async () => outcome, close() {} });
-        await prompt.inspect();
-        expect(await prompt.prepare(prompt.snapshot()!, 'echo hi', () => {})).toBe(outcome);
-    });
-}

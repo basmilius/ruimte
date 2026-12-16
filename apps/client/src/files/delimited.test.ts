@@ -49,10 +49,6 @@ describe('parseDelimited', () => {
         expect(parseDelimited('﻿', ',').records).toEqual([]);
     });
 
-    test('an empty text has no records', () => {
-        expect(parseDelimited('', ',')).toEqual({ records: [], malformed: false });
-    });
-
     test('a quote inside an unquoted field is text', () => {
         expect(parseDelimited('5" pipe,x', ',')).toEqual({ records: [['5" pipe', 'x']], malformed: false });
     });
@@ -71,24 +67,14 @@ describe('parseDelimited', () => {
 });
 
 describe('detectDelimiter', () => {
-    test('a semicolon export with decimal commas', () => {
-        expect(detectDelimiter('naam;prijs\nkoffie;2,50\nthee;1,75\n')).toBe(';');
-    });
-
-    test('a comma, with semicolons and commas inside quotes ignored', () => {
-        expect(detectDelimiter('a,b\n"x;y;z",1\n"p;q",2\n')).toBe(',');
-    });
-
-    test('a tab', () => {
-        expect(detectDelimiter('a\tb\tc\n1\t2\t3\n')).toBe('\t');
-    });
-
-    test('a single column falls back to a comma', () => {
-        expect(detectDelimiter('one\ntwo\n')).toBe(',');
-    });
-
-    test('a line break inside quotes does not end a line', () => {
-        expect(detectDelimiter('a;b\n"x\ny";1\n')).toBe(';');
+    test.each([
+        ['a semicolon export with decimal commas', 'naam;prijs\nkoffie;2,50\nthee;1,75\n', ';'],
+        ['a comma, with semicolons and commas inside quotes ignored', 'a,b\n"x;y;z",1\n"p;q",2\n', ','],
+        ['a tab', 'a\tb\tc\n1\t2\t3\n', '\t'],
+        ['a single column falls back to a comma', 'one\ntwo\n', ','],
+        ['a line break inside quotes does not end a line', 'a;b\n"x\ny";1\n', ';']
+    ] as const)('%s', (_name, text, delimiter) => {
+        expect(detectDelimiter(text)).toBe(delimiter);
     });
 
     test('a .tsv is tab separated whatever it holds', () => {

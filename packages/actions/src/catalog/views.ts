@@ -1,4 +1,4 @@
-import { AgentKindSchema, DeviceReferenceSchema, ProviderAccountIdSchema } from '@ruimte/contracts';
+import { AgentKindSchema, DeviceReferenceSchema, ProviderAccountIdSchema, ViewImageSchema } from '@ruimte/contracts';
 import { z } from 'zod';
 import {
     PERSON_AND_VOICE,
@@ -161,6 +161,8 @@ export const VIEWS_ACTIONS = {
                     why: z.string(),
                     // The Lucide name of the mark view icon gave it; null for a view that wears the mark of its kind.
                     icon: z.string().nullable(),
+                    // Whether the view wears an image over that mark.
+                    image: z.boolean(),
                     flag: flagColor.nullable()
                 })
             ),
@@ -178,6 +180,22 @@ export const VIEWS_ACTIONS = {
         actors: PERSON_VOICE_AND_AGENT,
         input: z.object({ viewId, icon: z.string().min(1).nullable().describe('A Lucide name from the set the picker has') }),
         output: z.object({ viewId, kind: ActionViewKindSchema, icon: z.object({ kind: z.literal('lucide'), value: z.string() }).nullable() })
+    },
+    'view.setImage': {
+        title: 'Give view an image',
+        description: 'Gives a view an image as its logo, over the mark it keeps for when the image goes, or takes the image away with null.',
+        effect: 'shared',
+        domain: 'views',
+        // The bytes come from a file, which neither Voice nor a client elsewhere names on this machine.
+        actors: PERSON_AND_AGENT,
+        input: z.object({
+            viewId,
+            image: z
+                .object({ mime: z.string().min(1), base64: z.string().min(1) })
+                .nullable()
+                .describe('A PNG, JPEG, GIF, WebP, HEIC, HEIF or SVG image of at most 256 KB, base64; null takes the image away')
+        }),
+        output: z.object({ viewId, kind: ActionViewKindSchema, image: ViewImageSchema.nullable() })
     },
     'view.move': {
         title: 'Move view',

@@ -164,8 +164,71 @@ add('steering splits the conversation inside a turn', [
     tool('r2'),
     reply('a2', 't1', 'Second.')
 ]);
-add('work after the last answer folds the whole turn', [turn('t1'), user('u1'), reply('a1'), tool('r1')]);
+add('work after the last answer folds and the answer stays in sight', [turn('t1'), user('u1'), reply('a1'), tool('r1')]);
 add('an empty reply that no longer streams has no row', [turn('t1'), user('u1'), reply('a0', 't1', ''), tool('r1'), reply('a1')]);
+add('a reply of only whitespace has no row and closes nothing', [turn('t1'), user('u1'), tool('r1'), reply('a1'), tool('r2'), reply('a2', 't1', '  \n')]);
+
+const longAnswer = `The review found three problems. ${'The parser drops a trailing comment and the lexer reads a stray brace. '.repeat(4)}`;
+
+add('a long answer stays in sight beside a short wrap-up after it', [
+    turn('t1'),
+    user('u1'),
+    tool('r1'),
+    reply('a1', 't1', longAnswer),
+    tool('b1', 'Bash', { command: 'link' }),
+    reply('a2', 't1', 'Watching #12.')
+]);
+add('a short answer before a short wrap-up folds', [
+    turn('t1'),
+    user('u1'),
+    tool('r1'),
+    reply('a1', 't1', 'Short note.'),
+    tool('b1', 'Bash', {}),
+    reply('a2', 't1', 'Watching #12.')
+]);
+add('the answer stays in sight above an answered question', [turn('t1'), user('u1'), tool('r1'), reply('a1'), question('q1', 'answered')]);
+add('the reply marked final closes the turn and commentary folds', [
+    turn('t1'),
+    user('u1'),
+    reply('c1', 't1', 'Reading the parser first.', { phase: 'commentary' }),
+    tool('r1'),
+    reply('a1', 't1', 'The parser is fixed.', { phase: 'final_answer' }),
+    reply('c2', 't1', 'Cleaning up.', { phase: 'commentary' }),
+    tool('r2', 'Bash', {})
+]);
+add('commentary alone closes nothing', [turn('t1'), user('u1'), reply('c1', 't1', longAnswer, { phase: 'commentary' }), tool('r1')]);
+add('a reply after the final answer folds', [
+    turn('t1'),
+    user('u1'),
+    reply('n1', 't1', 'I will read it.'),
+    tool('r1'),
+    reply('a1', 't1', 'Done.', { phase: 'final_answer' }),
+    reply('n2', 't1', 'One more thing.')
+]);
+add('a short final answer keeps the long final answer before it', [
+    turn('t1'),
+    user('u1'),
+    reply('a1', 't1', longAnswer, { phase: 'final_answer' }),
+    reply('n1', 't1', longAnswer),
+    tool('r1'),
+    reply('a2', 't1', 'Done.', { phase: 'final_answer' })
+]);
+add(
+    'the same wrap-up opened',
+    [turn('t1'), user('u1'), tool('r1'), reply('a1', 't1', longAnswer), tool('b1', 'Bash', {}), note('n1'), reply('a2', 't1', 'Watching #12.')],
+    {
+        expandedTurns: ['t1']
+    }
+);
+add('a note after the closing answer stays in sight and one before it folds', [
+    turn('t1'),
+    user('u1'),
+    note('n1'),
+    tool('r1'),
+    reply('a1'),
+    note('n2'),
+    tool('r2')
+]);
 add('a streaming empty reply keeps its row', [turn('t1', 'running'), user('u1'), reply('a1', 't1', '', { streaming: true })], { activeTurnId: 't1' });
 
 for (const decision of ['deny', 'allow', 'allow-always', 'cancelled', 'pending']) {

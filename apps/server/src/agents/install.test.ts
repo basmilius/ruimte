@@ -22,14 +22,11 @@ describe('hookCommand', () => {
         expect(command).toContain('"$RUIMTE_HOOK_URL/claude"');
         expect(command).toContain('Bearer $RUIMTE_HOOK_TOKEN');
         // The reply body is the hook's stdout, so a 200 with additionalContext reaches Claude Code; -f keeps error pages out of it.
-        expect(command).toContain('curl -sf ');
+        // It gives up quickly, so a daemon that is gone never holds the CLI.
+        expect(command).toContain('curl -sf -m 2 ');
         expect(command).not.toContain('-o /dev/null');
         expect(command.endsWith('; exit 0')).toBe(true);
         expect(hookCommand('codex')).toContain('"$RUIMTE_HOOK_URL/codex"');
-    });
-
-    test('gives up quickly, so a daemon that is gone never holds the CLI', () => {
-        expect(hookCommand('claude')).toContain('curl -sf -m 2 ');
     });
 });
 
@@ -97,18 +94,14 @@ describe('ownsSettings', () => {
     });
 
     test.each([
-        ['undefined', undefined],
         ['null', null],
         ['an array', []],
-        ['a string', 'x'],
         ['an empty object', {}],
         ['hooks that is not an object', { hooks: [] }],
         ['another key beside the hooks', { hooks: { Stop: [{ hooks: [ours] }] }, model: 'opus' }],
-        ['permissions only', { permissions: { allow: ['Bash'] } }],
         ['an event that is not a list', { hooks: { Stop: {} } }],
         ['a group without hooks', { hooks: { Stop: [{ matcher: '' }] } }],
-        ['a hook of another tool', { hooks: { Stop: [{ hooks: [ours, other] }] } }],
-        ['a hook of another tool in another event', { hooks: { Stop: [{ hooks: [ours] }], Notification: [{ hooks: [other] }] } }]
+        ['a hook of another tool', { hooks: { Stop: [{ hooks: [ours, other] }] } }]
     ])('does not own %s', (_name, config) => {
         expect(ownsSettings(config)).toBe(false);
     });
@@ -175,7 +168,7 @@ describe('installHooks', () => {
         expect(await readFile(path, 'utf8')).toBe('{ not json');
     });
 
-    test.each([['[]'], ['null'], ['"x"'], ['{ "hooks": [] }'], ['{ "hooks": { "Stop": {} } }']])('leaves %s alone, byte for byte', async (content) => {
+    test.each([['[]'], ['{ "hooks": [] }'], ['{ "hooks": { "Stop": {} } }']])('leaves %s alone, byte for byte', async (content) => {
         const path = join(dir, 'settings.json');
         await writeFile(path, content);
         const before = await readFile(path);

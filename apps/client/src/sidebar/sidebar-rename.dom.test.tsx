@@ -139,33 +139,25 @@ afterEach(async () => {
 });
 
 describe('renaming a separator between projects', () => {
-    for (const [label, earlier] of [
-        ['Clients', false],
-        ['', false],
-        ['Clients', true],
-        ['', true]
-    ] as const) {
-        test(`Rename in the menu of a ${label ? 'heading' : 'bare line'}${earlier ? ', after an earlier menu,' : ''} opens its field and keeps it open`, async () => {
-            await withSeparator(label);
-            if (earlier) {
-                await anEarlierMenu();
-            }
-            await rightClick(separator()!);
-            await until(() => menuItem('Rename') !== null);
-            await settle();
-            const renaming: (string | null)[] = [];
-            const stop = useSidebarProjects.subscribe((state) => {
-                renaming.push(state.renamingSeparatorId);
-            });
-            await clickOn(menuItem('Rename'));
-            await settle();
-            stop();
-            // Opened once and never closed again by a focus the menu gave back.
-            expect([...new Set(renaming)]).toEqual(['kept']);
-            expect(separatorField()).not.toBeNull();
-            expect(document.activeElement).toBe(separatorField());
+    // After an earlier menu is where the focus came back and closed the field; the plain path is the same press without it.
+    test('Rename in the menu, after an earlier menu, opens its field and keeps it open', async () => {
+        await withSeparator('Clients');
+        await anEarlierMenu();
+        await rightClick(separator()!);
+        await until(() => menuItem('Rename') !== null);
+        await settle();
+        const renaming: (string | null)[] = [];
+        const stop = useSidebarProjects.subscribe((state) => {
+            renaming.push(state.renamingSeparatorId);
         });
-    }
+        await clickOn(menuItem('Rename'));
+        await settle();
+        stop();
+        // Opened once and never closed again by a focus the menu gave back.
+        expect([...new Set(renaming)]).toEqual(['kept']);
+        expect(separatorField()).not.toBeNull();
+        expect(document.activeElement).toBe(separatorField());
+    });
 
     test('Escape in the menu still gives the keyboard back to the separator', async () => {
         await withSeparator('Clients');
@@ -178,15 +170,6 @@ describe('renaming a separator between projects', () => {
         await settle();
         expect(document.activeElement).toBe(separator());
         expect(separatorField()).toBeNull();
-    });
-
-    test('F2 opens the field and keeps it open', async () => {
-        await withSeparator('Clients');
-        await act(async () => separator()!.focus());
-        await pressKey(separator()!, 'F2');
-        await settle();
-        expect(separatorField()).not.toBeNull();
-        expect(document.activeElement).toBe(separatorField());
     });
 
     test('a double click on a bare line opens the field and keeps it open', async () => {

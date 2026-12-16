@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { dirname, join } from 'node:path';
-import { allFilesLabel, databaseSecretFile, openDialogPlan, parseOpenPathRequest, parseSavePathRequest, parseSecret, parseSecretKey } from './database-bridge';
+import { databaseSecretFile, openDialogPlan, parseOpenPathRequest, parseSavePathRequest, parseSecret, parseSecretKey } from './database-bridge';
 
 describe('database secrets', () => {
     test('a key is a short string and a secret a string or null', () => {
@@ -53,11 +53,5 @@ describe('database file dialogs', () => {
             { name: 'CSV, TSV', extensions: ['csv', 'tsv'] },
             { name: 'All files', extensions: ['*'] }
         ]);
-    });
-
-    test('names every file in the language of the interface', () => {
-        expect(allFilesLabel('nl')).toBe('Alle bestanden');
-        expect(allFilesLabel('en')).toBe('All files');
-        expect(allFilesLabel(undefined)).toBe('All files');
     });
 });

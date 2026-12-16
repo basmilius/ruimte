@@ -1,3 +1,4 @@
+import type { ChatBackgroundOutputResult } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { TransportError, type Transport } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
@@ -19,4 +20,24 @@ export async function readToolOutput(transport: Pick<Transport, 'request' | 'con
     const { output } = await transport.request('chat.toolOutput', { chatId, itemId });
 
     return output;
+}
+
+/*
+ * The end of what a background command of a chat wrote. A machine that does not answer the request is refused here
+ * as `unknown-request`, which the opened command shows once and does not ask again.
+ */
+export async function readBackgroundOutput(
+    transport: Pick<Transport, 'request' | 'connection'> | null,
+    chatId: string,
+    taskId: string
+): Promise<ChatBackgroundOutputResult> {
+    if (transport === null) {
+        throw new TransportError('offline', i18next.t('chat:offline'));
+    }
+
+    if (!machineAnswers(transport.connection, 'chat.backgroundOutput')) {
+        throw new TransportError('unknown-request', i18next.t('chat:backgroundOutputOlder'), { request: 'chat.backgroundOutput' });
+    }
+
+    return await transport.request('chat.backgroundOutput', { chatId, taskId });
 }

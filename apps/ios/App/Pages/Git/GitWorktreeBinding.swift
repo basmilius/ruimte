@@ -198,7 +198,7 @@ struct GitWorktreeBindSheet: View {
                         )
                     }
                 }
-                Section("Branch") {
+                MobileSection("Branch") {
                     TextField("branch name", text: $model.branch)
                         .font(.body.monospaced()).autocorrectionDisabled().textInputAutocapitalization(.never)
                 }

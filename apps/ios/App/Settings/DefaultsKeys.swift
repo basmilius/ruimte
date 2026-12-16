@@ -29,8 +29,15 @@ extension AppStorage {
 enum Settings {
     static let appearance = DefaultsKey(name: "ruimte.ios.appearance", fallback: "system")
     static let terminalFontSize = DefaultsKey(name: "ruimte.ios.terminalFontSize", fallback: 14.0)
+    static let terminalKeyBarHidden = DefaultsKey(name: "ruimte.ios.terminalKeyBarHidden", fallback: false)
     static let showHiddenFiles = DefaultsKey(name: "ruimte.ios.showHiddenFiles", fallback: false)
+    /// `stacked` or `split`, how a diff lays out its old and new lines.
+    static let diffLayout = DefaultsKey(name: "ruimte.ios.diffLayout", fallback: "stacked")
+    /// What a diff opens with; its own menu still turns it for that diff.
+    static let showWhitespace = DefaultsKey(name: "ruimte.ios.showWhitespace", fallback: true)
     static let chatStreaming = DefaultsKey(name: "ruimte.chat.streaming", fallback: ChatStreamingMode.words)
+    /// A map of the whole canvas in its corner, off until a person turns it on, as on the desktop.
+    static let canvasMinimap = DefaultsKey(name: "ruimte.ios.canvasMinimap", fallback: false)
 }
 
 /// A machine's last project list, kept so the home screen draws before the machine answers.

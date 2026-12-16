@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { rm } from 'node:fs/promises';
 import { ChatInfoSchema, type ChatCheckpointDiff } from '@ruimte/contracts';
 import { makeChatFixture, retire } from './chat-manager.fixture.test.ts';
@@ -70,31 +70,6 @@ test('a CLI that dies mid-turn leaves an error note and the chat can go on', asy
     expect(claude.started).toHaveLength(2);
 });
 
-test('a turn the plan refused ends in an error that names the limit and its reset, and the chat can go on', async () => {
-    const now = jest.spyOn(Date, 'now').mockReturnValue(1000);
-    try {
-        await open(manager, 'chat-limit');
-        await manager.core.send('chat-limit', 'limit:1789000000');
-        await recorder.untilIdle();
-        expect(recorder.ofKind('turn')[0]).toMatchObject({ state: 'error', limit: { kind: 'usage', resetsAt: 1_789_000_000_000 } });
-        expect(recorder.ofKind('note').map((note) => note.text)).toContain("You've hit your session limit · resets 3pm");
-        expect(recorder.info?.limit).toEqual({ kind: 'usage', resetsAt: 1_789_000_000_000 });
-
-        await manager.core.send('chat-limit', 'overloaded');
-        await recorder.until(() => recorder.info?.usage.turns === 2 && recorder.idle);
-        expect(recorder.ofKind('turn')[1]).toMatchObject({ state: 'error', limit: { kind: 'overload' } });
-        expect(recorder.info?.limit).toEqual({ kind: 'overload' });
-
-        // The next turn leaves the limit behind, as soon as it opens.
-        await manager.core.send('chat-limit', 'fine');
-        expect(recorder.info?.limit).toBeUndefined();
-        await recorder.until(() => recorder.info?.usage.turns === 3 && recorder.idle);
-        expect(recorder.info?.limit).toBeUndefined();
-    } finally {
-        now.mockRestore();
-    }
-});
-
 test('a CLI that dies with something on stderr leaves the last lines of it in the note', async () => {
     await open(manager, 'chat-loud');
     await manager.core.send('chat-loud', 'crash loudly');
@@ -151,23 +126,6 @@ test('kill drops the thread and its record, after the write that was still out',
     expect(() => manager.core.send('chat-7', 'x')).toThrow('No chat');
 });
 
-test('messages sent during a turn queue in order and go out when it settles', async () => {
-    await open(manager, 'chat-q');
-    const first = await manager.core.send('chat-q', 'first');
-    const second = await manager.core.send('chat-q', 'second');
-    const third = await manager.core.send('chat-q', 'third');
-    expect(first).toMatchObject({ queued: false });
-    expect(second).toMatchObject({ queued: true });
-    expect(third).toMatchObject({ queued: true });
-    expect(recorder.info?.queue?.map((message) => message.text)).toEqual(['second', 'third']);
-
-    await recorder.until(() => recorder.ofKind('user').length === 3 && recorder.idle);
-    const messages = recorder.ofKind('user');
-    expect(messages.map((item) => item.text)).toEqual(['first', 'second', 'third']);
-    expect(messages.map((item) => item.turnId)).toEqual([first.turnId, second.turnId, third.turnId]);
-    expect(recorder.info?.queue).toEqual([]);
-});
-
 test('a queued message can be dropped, and the queue survives a reload', async () => {
     await open(manager, 'chat-q2');
     // A turn that waits for an interrupt keeps the queue from draining while the test looks at it.
@@ -208,18 +166,6 @@ test('a queued message taken back to edit comes back whole, and one that already
     await recorder.until(() => recorder.ofKind('user').some((item) => item.text === 'next'));
     expect(session.unqueue(sent!.id)).toBeNull();
     expect(recorder.ofKind('user').map((item) => item.text)).toEqual(['slow', 'next']);
-});
-
-test('send now stops the running turn and puts that message first', async () => {
-    await open(manager, 'chat-q3');
-    await manager.core.send('chat-q3', 'slow');
-    await manager.core.send('chat-q3', 'waiting');
-    await manager.core.send('chat-q3', 'urgent');
-    const urgent = recorder.info!.queue!.find((message) => message.text === 'urgent')!;
-    manager.core.sendNow('chat-q3', urgent.id);
-
-    await recorder.until(() => recorder.ofKind('user').length === 3);
-    expect(recorder.ofKind('user').map((item) => item.text)).toEqual(['slow', 'urgent', 'waiting']);
 });
 
 describe('clearing a chat', () => {

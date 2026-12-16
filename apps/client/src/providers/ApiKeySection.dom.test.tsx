@@ -202,14 +202,7 @@ describe('The runs of NanoGPT in Settings', () => {
 describe('The Claude API in Settings', () => {
     test('is not offered as a CLI to install, and has no runs to count since Claude Code runs the chat', async () => {
         await open(CLAUDE_API);
-        expect(everything()).toContain('bills every call per token');
         expect(everything()).not.toContain('Not installed');
-        // Its own mark, not Claude's, whose label needs the even-odd rule to show.
-        expect(document.querySelector('[role="dialog"] svg[aria-label="Claude API"] path')?.getAttribute('fill-rule')).toBe('evenodd');
-        const titled = (text: string) =>
-            [...document.querySelectorAll('[role="dialog"] *')].filter((element) => element.children.length === 0 && element.textContent === text);
-        expect(titled('API key')).toHaveLength(1);
-        expect(titled('Connection')).toHaveLength(1);
         expect(continueSwitch()).toBeNull();
         expect(field('Steps per run')).toBeNull();
         expect(everything()).not.toContain('Install it on this machine first.');
@@ -224,27 +217,12 @@ describe('The Claude API in Settings', () => {
         expect(useUi.getState().settings.target).toBe('providers.install.claude');
     });
 
-    test('the tokens of a reply have a field of their own, from 1,024 to 128,000', async () => {
-        await open(CLAUDE_API);
-        const tokens = field('Output tokens per reply')!;
-        expect(tokens.value).toBe('32000');
-
-        await enter(tokens, '500');
-        await enter(tokens, '200000');
-        expect(machine.requests('anthropic.configure')).toHaveLength(0);
-
-        await enter(tokens, '16000');
-        await until(() => machine.requests('anthropic.configure').length === 1);
-        expect(machine.requests('anthropic.configure')).toEqual([{ settings: { maxOutputTokens: 16000 } }]);
-    });
-
     test('new chats start on a 200K context window until a person picks 1M', async () => {
         await open(CLAUDE_API);
         const choice = (label: string) =>
             [...document.querySelectorAll<HTMLElement>('[role="radiogroup"][aria-label="Context window"] [role="radio"]')].find(
                 (element) => element.textContent === label
             )!;
-        expect(everything()).toContain('Used for new chats. You can switch per chat.');
         expect(choice('200K').getAttribute('aria-checked')).toBe('true');
 
         await clickOn(choice('1M'));

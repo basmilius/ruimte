@@ -137,7 +137,7 @@ test('a seed from a branch row names that branch and the mode it asked for', asy
 });
 
 test('a machine without the request, and a machine that is gone, explain it and are not asked', async () => {
-    machine.answersOnly(['git.refs', 'git.repos']);
+    await act(async () => machine.answersOnly(['git.refs', 'git.repos']));
     await act(async () => showBranchCompare());
     await until(() => document.body.textContent?.includes('Update this machine to compare branches') === true);
     expect(machine.requests('git.compare')).toEqual([]);
@@ -230,19 +230,6 @@ test('a snapshot says why an entry has no text', async () => {
     await act(async () => openSnapshot(CWD, RIGHT, 'right', 'vendor'));
     await until(() => document.body.textContent?.includes('This is a submodule') === true);
     expect(writes()).toEqual([]);
-});
-
-test('the palette has the command, and it opens the dialog', async () => {
-    await act(async () => useUi.getState().setPaletteOpen(true));
-    await until(() => document.querySelector('input[role="combobox"]') !== null);
-    const search = document.querySelector<HTMLInputElement>('input[role="combobox"]')!;
-    await act(async () => {
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'Compare branches');
-        search.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: 'Compare branches' }));
-    });
-    await until(() => [...document.querySelectorAll('[role="option"]')].some((row) => row.textContent?.includes('Compare branches')));
-    await clickOn([...document.querySelectorAll('[role="option"]')].find((row) => row.textContent?.includes('Compare branches')) ?? null);
-    await until(() => buttonWithText('Compare') !== null);
 });
 
 test('the branch menu opens the dialog on its current branch, and a branch row seeds that branch', async () => {

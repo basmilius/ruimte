@@ -230,6 +230,7 @@ function createServerApi(options) {
         prompt,
         provider,
         title,
+        mode,
         hidden
       }) {
         if (project === undefined === (folder === undefined)) {
@@ -246,6 +247,7 @@ function createServerApi(options) {
             ...prompt === undefined ? {} : { prompt },
             ...provider === undefined ? {} : { provider },
             ...title === undefined ? {} : { title },
+            ...mode === undefined ? {} : { mode },
             ...hidden === true ? { hidden: true } : {}
           }
         ]);

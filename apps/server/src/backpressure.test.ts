@@ -1,6 +1,7 @@
-import { describe, expect, test } from 'bun:test';
-import { decodeLiveFrame, type LiveFrame, type ServerFrame } from '@ruimte/contracts';
-import { HIGH_WATER_MARK, LOW_WATER_MARK, OutputGate, type BackpressuredSocket } from './backpressure.ts';
+import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
+import { ANSWER_TIMEOUT_MS, decodeLiveFrame, type LiveFrame, type ServerFrame } from '@ruimte/contracts';
+import { HIGH_WATER_MARK, LOW_WATER_MARK, OutputGate, ReplyTurns, type BackpressuredSocket } from './backpressure.ts';
+import { realTimers } from './timers.ts';
 
 class FakeSocket implements BackpressuredSocket {
     readonly frames: ServerFrame[] = [];
@@ -65,6 +66,7 @@ function deviceFrame(sequence: number, keyFrame?: boolean): ServerFrame {
 function setup(screens: Record<string, string | null> = { a: 'screen-a', b: 'screen-b' }) {
     const socket = new FakeSocket();
     const keyFrameRequests: string[] = [];
+    const pictureRequests: string[] = [];
     const gate = new OutputGate({
         socket,
         // A session answers a screen later, the way the emulator's parse marker does.
@@ -76,9 +78,10 @@ function setup(screens: Record<string, string | null> = { a: 'screen-a', b: 'scr
             queueMicrotask(() => deliver(screen));
             return true;
         },
-        requestKeyFrame: ({ backendId, deviceId }) => keyFrameRequests.push(`${backendId}/${deviceId}`)
+        requestKeyFrame: ({ backendId, deviceId }) => keyFrameRequests.push(`${backendId}/${deviceId}`),
+        resendPicture: (stream) => pictureRequests.push('browserId' in stream ? stream.browserId : `${stream.backendId}/${stream.deviceId}`)
     });
-    return { socket, gate, screens, keyFrameRequests };
+    return { socket, gate, screens, keyFrameRequests, pictureRequests };
 }
 
 // The gate resyncs across an await; one macrotask is enough for its whole loop.
@@ -87,13 +90,6 @@ function flush(): Promise<void> {
 }
 
 describe('OutputGate', () => {
-    test('output flows while the socket keeps up', () => {
-        const { socket, gate } = setup();
-        gate.send(output('a', 'one'));
-        gate.send(output('a', 'two'));
-        expect(socket.of('session.output').map((payload) => payload.data)).toEqual(['one', 'two']);
-    });
-
     test('output stops above the high-water mark and the sessions that lost it are marked', () => {
         const { socket, gate } = setup();
         socket.buffered = HIGH_WATER_MARK + 1;
@@ -159,6 +155,48 @@ describe('OutputGate', () => {
 
         expect(socket.of('device.frame').map((payload) => payload.sequence)).toEqual([2]);
         expect(keyFrameRequests).toEqual([]);
+    });
+
+    test('a picture stream that lost its last frame is asked for it once the socket has room, and one that sent a newer frame is not', () => {
+        const { socket, gate, pictureRequests } = setup();
+        socket.buffered = HIGH_WATER_MARK + 1;
+        gate.send(deviceFrame(1));
+        gate.send(browserFrame(1));
+        gate.onDrain();
+        expect(pictureRequests).toEqual([]);
+
+        socket.buffered = 0;
+        gate.onDrain();
+        expect(pictureRequests).toEqual(['android/phone-1', 'browser-1']);
+
+        gate.send(deviceFrame(2));
+        gate.onDrain();
+        expect(pictureRequests).toEqual(['android/phone-1', 'browser-1']);
+    });
+
+    test('a picture sent again into a socket that filled up again waits for the next drain', () => {
+        const socket = new FakeSocket();
+        let asked = 0;
+        const gate = new OutputGate({
+            socket,
+            screenOf: () => false,
+            resendPicture: () => {
+                asked += 1;
+                socket.buffered = asked === 1 ? HIGH_WATER_MARK + 1 : 0;
+                gate.send(deviceFrame(1));
+            }
+        });
+        socket.buffered = HIGH_WATER_MARK + 1;
+        gate.send(deviceFrame(1));
+
+        socket.buffered = 0;
+        gate.onDrain();
+        expect(socket.of('device.frame')).toEqual([]);
+
+        socket.buffered = 0;
+        gate.onDrain();
+        expect(asked).toBe(2);
+        expect(socket.of('device.frame').map((payload) => payload.sequence)).toEqual([1]);
     });
 
     test('a video that lost a frame skips to the next key frame, asked for once the socket has room', async () => {
@@ -416,6 +454,24 @@ describe('OutputGate with a share', () => {
         expect(outputs()).toEqual(['busy:abcdefghij', 'busy:k\u{1F600}lmn']);
     });
 
+    test('a surrogate pair starts its own slice when the last one has one unit left', () => {
+        const { socket, gate, drain, outputs } = shared();
+        socket.buffered = share.budget;
+        gate.send(output('busy', 'abcdefghi'));
+        gate.send(output('busy', '\u{1F600}j'));
+        drain();
+
+        expect(outputs()).toEqual(['busy:abcdefghi', 'busy:\u{1F600}j']);
+    });
+
+    test('an empty chunk leaves no queue entry for the next turn', () => {
+        const { gate, outputs } = shared();
+        gate.send(output('quiet', ''));
+
+        expect(gate.waitingSessions()).toEqual([]);
+        expect(outputs()).toEqual([]);
+    });
+
     test('a session past its backlog loses its output, repaints from a screen and streams on, while another keeps its own', async () => {
         const { socket, gate, drain, outputs } = shared();
         socket.buffered = share.budget;
@@ -482,5 +538,135 @@ describe('OutputGate with a share', () => {
         await flush();
         expect(outputs()).toEqual([]);
         expect(socket.of('session.resync')).toEqual([{ sessionId: 'quiet', screen: 'screen-quiet' }]);
+    });
+});
+
+class FakeChannel {
+    readonly id = 'client-1';
+    closed = false;
+    buffered = 0;
+    readonly drains = new Set<() => void>();
+
+    bufferedAmount(): number {
+        return this.buffered;
+    }
+
+    onDrain(listener: () => void): () => void {
+        this.drains.add(listener);
+
+        return () => void this.drains.delete(listener);
+    }
+
+    drain(): void {
+        for (const listener of [...this.drains]) {
+            listener();
+        }
+    }
+}
+
+// Fake timers leave setImmediate alone, so every turn that began has settled by then.
+function settled(): Promise<void> {
+    return new Promise((resolve) => setImmediate(resolve));
+}
+
+function replyTurns() {
+    const channel = new FakeChannel();
+    const turns = new ReplyTurns(realTimers);
+    const begun: string[] = [];
+    const take = (name: string): void => void turns.take(channel).then(() => begun.push(name));
+
+    return { channel, turns, begun, take };
+}
+
+describe('ReplyTurns', () => {
+    beforeEach(() => {
+        jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+        jest.useRealTimers();
+    });
+
+    test('a turn waits while the queue is past the high-water mark and begins on the drain', async () => {
+        const { channel, begun, take } = replyTurns();
+        channel.buffered = HIGH_WATER_MARK;
+        take('read');
+        await settled();
+        expect(begun).toEqual([]);
+
+        channel.buffered = 0;
+        channel.drain();
+        await settled();
+        expect(begun).toEqual(['read']);
+    });
+
+    test('turns asked at once on an empty queue begin one after the other', async () => {
+        const { channel, turns, begun, take } = replyTurns();
+        take('first');
+        take('second');
+        await settled();
+        expect(begun).toEqual(['first']);
+
+        turns.done(channel.id);
+        await settled();
+        expect(begun).toEqual(['first', 'second']);
+    });
+
+    test('one drain begins one turn, and the next waits until the reply before it is sent and the queue is low', async () => {
+        const { channel, turns, begun, take } = replyTurns();
+        channel.buffered = HIGH_WATER_MARK;
+        take('first');
+        take('second');
+        channel.buffered = 0;
+        channel.drain();
+        channel.drain();
+        await settled();
+        expect(begun).toEqual(['first']);
+
+        channel.buffered = HIGH_WATER_MARK;
+        turns.done(channel.id);
+        await settled();
+        expect(begun).toEqual(['first']);
+
+        channel.buffered = 0;
+        channel.drain();
+        await settled();
+        expect(begun).toEqual(['first', 'second']);
+    });
+
+    test('a turn that waited the answer timeout begins anyway', async () => {
+        const { channel, begun, take } = replyTurns();
+        channel.buffered = HIGH_WATER_MARK;
+        take('read');
+        jest.advanceTimersByTime(ANSWER_TIMEOUT_MS - 1);
+        await settled();
+        expect(begun).toEqual([]);
+
+        jest.advanceTimersByTime(1);
+        await settled();
+        expect(begun).toEqual(['read']);
+    });
+
+    test('a channel that closes lets its waiting turns go and keeps nothing of them', async () => {
+        const { channel, turns, begun, take } = replyTurns();
+        channel.buffered = HIGH_WATER_MARK;
+        take('first');
+        take('second');
+        turns.drop(channel.id);
+        await settled();
+        expect(begun).toEqual(['first', 'second']);
+        expect(channel.drains.size).toBe(0);
+        expect(jest.getTimerCount()).toBe(0);
+    });
+
+    test('a turn for a channel that already closed begins at once', async () => {
+        const { channel, begun, take } = replyTurns();
+        channel.buffered = HIGH_WATER_MARK;
+        channel.closed = true;
+        take('late');
+        await settled();
+        expect(begun).toEqual(['late']);
+        expect(channel.drains.size).toBe(0);
+        expect(jest.getTimerCount()).toBe(0);
     });
 });

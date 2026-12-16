@@ -24,9 +24,10 @@ describe('language log', () => {
         expect(log.tail(1)[0].text).toHaveLength(2003);
     });
 
-    it('says what a stream last wrote', () => {
+    it('says what a stream last wrote, leaving trace out', () => {
         const log = new LanguageLog();
-        log.push('server', 'boom');
+        log.push('server', 'boom', { source: 'stderr' });
+        log.push('server', 'Received notification', { source: 'trace' });
         log.push('host', 'noted');
         expect(log.last('server')).toBe('boom');
         expect(log.last('install')).toBeNull();
@@ -34,14 +35,6 @@ describe('language log', () => {
 });
 
 describe('what a log keeps apart', () => {
-    it('leaves trace out of the last line a stream said', () => {
-        const log = new LanguageLog();
-        log.push('server', 'boom', { source: 'stderr' });
-        log.push('server', 'Received notification', { source: 'trace' });
-
-        expect(log.last('server')).toBe('boom');
-    });
-
     it('reports the server output without trace or messages, which carry source text and what a person was shown', () => {
         const log = new LanguageLog();
         log.push('server', 'stderr line', { source: 'stderr' });

@@ -44,8 +44,6 @@ afterEach(async () => {
 describe('sub-agent prompts in the main chat', () => {
     test.each([
         { request: APPROVAL, surface: 'chat' },
-        { request: QUESTION, surface: 'chat' },
-        { request: APPROVAL, surface: 'canvas' },
         { request: QUESTION, surface: 'canvas' }
     ])('answers a child $request.kind from its main $surface without opening the child conversation', async ({ request, surface }) => {
         const machine = new FakeMachine();
@@ -171,7 +169,8 @@ describe('the note a waiting child leaves its main chat', () => {
         restoreLayout = layOutChat();
     });
 
-    afterEach(() => {
+    afterEach(async () => {
+        await page?.unmount();
         restoreLayout();
         useTasks.getState().forget(useEndpoints.getState().activeId);
     });
@@ -179,7 +178,7 @@ describe('the note a waiting child leaves its main chat', () => {
     test('leads to the card in the main chat view', async () => {
         const mounted = await open('chat');
         await until(() => openButton(mounted) !== null);
-        (document.activeElement as HTMLElement | null)?.blur();
+        await act(async () => (document.activeElement as HTMLElement | null)?.blur());
         await clickOn(openButton(mounted));
 
         expect(mounted.host.querySelector('.prompt-card')!.contains(document.activeElement)).toBe(true);

@@ -26,22 +26,13 @@ describe('topLevelArrows', () => {
         expect(namesIn('const Panel = lazyNamed(() => import("./Panel"), "Panel"); const debounced = debounce(() => undefined, 50);')).toEqual([]);
     });
 
-    test('leaves an arrow inside a function, a let and a function declaration alone', () => {
+    test('leaves an arrow inside a function, a let, a function declaration, a destructured binding and a value that is no function alone', () => {
         expect(namesIn('function outer() { const inner = () => 1; return inner; } let slot = () => 1; function named() {}')).toEqual([]);
-    });
-
-    test('leaves a destructured binding and a value that is no function alone', () => {
         expect(namesIn('const { a } = { a: () => 1 }; const LIMIT = 3; const table = { run: () => 1 };')).toEqual([]);
     });
 });
 
 describe('conventionProblems', () => {
-    test('names the arrow with its line', () => {
-        expect(conventionProblems('apps/client/src/example.ts', '\nconst clamp = () => 1;\n')).toEqual([
-            'apps/client/src/example.ts:2: declare clamp as a function, not a const bound to an arrow'
-        ]);
-    });
-
     test('refuses a component that reaches sessions through the module-level client', () => {
         const text = "import { sessionClient } from '@/terminal';";
 
@@ -55,29 +46,17 @@ describe('conventionProblems', () => {
 describe('clientProblems', () => {
     const problemsIn = (path: string, text: string): string[] => clientProblems([{ path, text }]);
 
-    test('refuses a window key listener outside the shortcut modules', () => {
-        const text = "window.addEventListener('keydown', () => {});";
-
-        expect(problemsIn('apps/client/src/Panel.tsx', text)).toEqual([
-            'apps/client/src/Panel.tsx: a key is heard on the window only where a shortcut may be bound'
-        ]);
-        expect(problemsIn('apps/client/src/shell/app-shortcuts.ts', text)).toEqual([]);
-    });
-
-    test('refuses a raw color except where it is paint', () => {
-        const text = "const stroke = '#ff00aa';";
-
-        expect(problemsIn('apps/client/src/Panel.tsx', text)).toEqual([
-            'apps/client/src/Panel.tsx:1: a color is a token of the theme, never a raw value in a component'
-        ]);
-        expect(problemsIn('apps/client/src/code-themes.ts', text)).toEqual([]);
-    });
-
-    test('refuses an Intl formatter except the speech model date', () => {
-        const text = 'new Intl.DateTimeFormat();';
-
-        expect(problemsIn('apps/client/src/Panel.tsx', text)).toEqual(['apps/client/src/Panel.tsx:1: only format/ builds a formatter out of Intl']);
-        expect(problemsIn('apps/client/src/voice/controller.ts', text)).toEqual([]);
+    test.each([
+        [
+            "window.addEventListener('keydown', () => {});",
+            'apps/client/src/shell/app-shortcuts.ts',
+            'a key is heard on the window only where a shortcut may be bound'
+        ],
+        ["const stroke = '#ff00aa';", 'apps/client/src/code-themes.ts', 'a color is a token of the theme, never a raw value in a component'],
+        ['new Intl.DateTimeFormat();', 'apps/client/src/voice/controller.ts', 'only format/ builds a formatter out of Intl']
+    ])('refuses %p in a component and leaves it alone in %s', (text, exempt, rule) => {
+        expect(problemsIn('apps/client/src/Panel.tsx', text)[0]).toEndWith(rule);
+        expect(problemsIn(exempt, text)).toEqual([]);
     });
 
     test('refuses a title, a bracketed type size and a fractional pixel', () => {
@@ -90,9 +69,9 @@ describe('clientProblems', () => {
         expect(problemsIn('apps/client/src/Panel.tsx', '<span className="uppercase focus-visible:ring-2"><Icon size={18} /></span>')).toEqual([]);
     });
 
-    test('adds the arrow rule of the client', () => {
-        expect(problemsIn('apps/client/src/panel.ts', 'const clamp = () => 1;')).toEqual([
-            'apps/client/src/panel.ts:1: declare clamp as a function, not a const bound to an arrow'
+    test('adds the arrow rule of the client, with its line', () => {
+        expect(problemsIn('apps/client/src/panel.ts', '\nconst clamp = () => 1;\n')).toEqual([
+            'apps/client/src/panel.ts:2: declare clamp as a function, not a const bound to an arrow'
         ]);
     });
 });

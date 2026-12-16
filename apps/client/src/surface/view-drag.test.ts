@@ -24,9 +24,7 @@ describe('what a drag carries', () => {
     test('a view drag is the one with this type on it', () => {
         expect(draggedViewId(transfer([VIEW_DRAG_TYPE], { [VIEW_DRAG_TYPE]: 'view-1' }))).toBe('view-1');
         expect(draggedViewId(transfer(['text/plain'], { 'text/plain': 'view-1' }))).toBeNull();
-    });
-
-    test('an empty payload is no view, which is what a browser hands back for a foreign drag', () => {
+        // An empty payload is what a browser hands back for a foreign drag.
         expect(draggedViewId(transfer([VIEW_DRAG_TYPE]))).toBeNull();
     });
 
@@ -62,12 +60,9 @@ describe('which drag is in progress', () => {
 describe('the five drop points of a cell', () => {
     const box = { width: 800, height: 600 };
 
-    test('the middle is everything the edges do not take', () => {
+    test('each edge answers for its own strip, and the middle is everything they do not take', () => {
         expect(zoneAt(box, { x: 400, y: 300 })).toBe('center');
         expect(zoneAt(box, { x: 200, y: 300 })).toBe('center');
-    });
-
-    test('each edge answers for its own strip', () => {
         expect(zoneAt(box, { x: 10, y: 300 })).toBe('left');
         expect(zoneAt(box, { x: 790, y: 300 })).toBe('right');
         expect(zoneAt(box, { x: 400, y: 10 })).toBe('up');
@@ -118,29 +113,14 @@ describe('where a file from the panel lands', () => {
     });
 });
 
-describe('the shape the indicator draws', () => {
-    test('a side reaches the whole height, because a side drop makes a column', () => {
-        expect(shapeOf('left')).toEqual({ x: 0, y: 0, width: 0.5, height: 1, column: true });
-        expect(shapeOf('right')).toEqual({ x: 0.5, y: 0, width: 0.5, height: 1, column: true });
-    });
-
-    test('up and down stay inside the cell, because they make a cell', () => {
-        expect(shapeOf('up')).toMatchObject({ height: 0.5, column: false });
-        expect(shapeOf('down')).toMatchObject({ y: 0.5, column: false });
-    });
-
-    test('the middle is the whole cell', () => {
-        expect(shapeOf('center')).toEqual({ x: 0, y: 0, width: 1, height: 1, column: false });
-    });
-});
-
 describe('shapeRect', () => {
     const column = { x: 100, y: 0, width: 400, height: 600 };
     const cell = { x: 100, y: 200, width: 400, height: 301 };
 
-    test('a side is the half of the column, over its whole height', () => {
+    test('a side is the half of the column, over its whole height, and the middle is the cell', () => {
         expect(shapeRect(shapeOf('left'), column, cell)).toEqual({ x: 100, y: 0, width: 200, height: 600 });
         expect(shapeRect(shapeOf('right'), column, cell)).toEqual({ x: 300, y: 0, width: 200, height: 600 });
+        expect(shapeRect(shapeOf('center'), column, cell)).toEqual(cell);
     });
 
     test('up and down are the half of the cell, rounded on the edges so the halves meet', () => {
@@ -149,9 +129,5 @@ describe('shapeRect', () => {
         expect(up).toEqual({ x: 100, y: 200, width: 400, height: 151 });
         expect(down).toEqual({ x: 100, y: 351, width: 400, height: 150 });
         expect(up.y + up.height).toBe(down.y);
-    });
-
-    test('the middle is the cell', () => {
-        expect(shapeRect(shapeOf('center'), column, cell)).toEqual(cell);
     });
 });

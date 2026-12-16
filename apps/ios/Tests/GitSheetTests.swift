@@ -33,7 +33,7 @@ final class GitSheetTests: XCTestCase {
         XCTAssertEqual(GitPanel.pillTitle([checkout("app", branch: "ios-redesign")]), "ios-redesign")
         XCTAssertEqual(GitPanel.pillTitle([checkout("app", branch: nil, detached: true)]), "Detached HEAD")
         XCTAssertEqual(GitPanel.pillTitle([checkout("app", branch: nil)]), "No commits")
-        XCTAssertEqual(GitPanel.pillTitle([checkout("one"), checkout("two"), checkout("three")]), "3 repositories")
+        XCTAssertEqual(GitPanel.pillTitle([checkout("one"), checkout("two"), checkout("three")]), "3 repos")
     }
 
     func testTheCommitBarCountsTheStagedFilesOrEverythingWhenNothingIsStaged() {
@@ -235,7 +235,8 @@ final class GitSheetTests: XCTestCase {
         let nodes = bound.list("views")[0].list("nodes")
         XCTAssertEqual(nodes[0]["worktree"]?["path"], .string("/wt/shopping-list"))
         XCTAssertNil(nodes[1]["worktree"])
-        XCTAssertEqual(GitWorktreeBinding.groups(in: ProjectWire.stored(bound.list("views")))[0].worktree?.branch, "shopping-list")
+        XCTAssertEqual(
+            GitWorktreeBinding.groups(in: ProjectWire.stored(bound.list("views")))[0].worktree?.branch, "shopping-list")
         let unbound = GitWorktreeBinding.bind(bound, viewID: "main", groupID: "g", worktree: nil)
         XCTAssertNil(unbound.list("views")[0].list("nodes")[0]["worktree"])
     }

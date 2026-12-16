@@ -22,6 +22,8 @@ export function pinnedGet(tls: { ca?: string | Buffer } = {}): MetadataPorts['ge
                     path: `${url.pathname}${url.search}`,
                     method: 'GET',
                     headers: { host: url.host, accept: 'application/json' },
+                    // A pooled socket could skip the lookup and use the address of an earlier request.
+                    agent: false,
                     servername: isIP(hostname) === 0 ? hostname : undefined,
                     lookup: ((_host: string, options: { all?: boolean }, callback: LookupCallback) =>
                         options.all === true ? callback(null, [{ address, family }]) : callback(null, address, family)) as never,

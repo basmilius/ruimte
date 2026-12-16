@@ -99,9 +99,10 @@ struct ChatComposerMorph<Draft: View, Prompt: View>: View {
                 .modifier(ComposerContentFade(progress: progress, incoming: false, reduceMotion: reduceMotion))
                 .allowsHitTesting(request == nil && !transitioning)
                 .accessibilityHidden(request != nil)
-            if let retained {
-                prompt(retained)
-                    .id(retained.requestId)
+            // A morph made anew while a request already waits starts without it retained; the request shows anyway.
+            if let shown = retained ?? request {
+                prompt(shown)
+                    .id(shown.requestId)
                     .modifier(ComposerPromptFrame(height: draftHeight > 0 ? height : 0))
                     .modifier(ComposerContentFade(progress: progress, incoming: true, reduceMotion: reduceMotion))
                     .allowsHitTesting(target == 1 && !transitioning)
@@ -157,7 +158,9 @@ struct ChatComposerMorph<Draft: View, Prompt: View>: View {
                 move()
             }
         }
-        .onChange(of: request) { _, next in
+        // From the first appearance on: the composer can be rebuilt with a request already waiting, which no change
+        // after that reports.
+        .onChange(of: request, initial: true) { _, next in
             if let next {
                 retained = next
                 // A reversed transition already has a measurement; new content reports its height first.

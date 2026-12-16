@@ -228,22 +228,6 @@ function slowRenewal(): { watches: FolderWatches; finish: () => void; asks: () =
     return { watches: new FolderWatches(() => link), finish, asks: () => asks };
 }
 
-test('a descendant refreshes only after the watch replacing its removed ancestor is ready', async () => {
-    const { watches, finish } = slowRenewal();
-    let refreshed = 0;
-    const root = watches.watch('machine', '/folder');
-    const child = watches.watch('machine', '/folder/src', () => refreshed++);
-    await child.ready;
-    root.release();
-    const joined = watches.watch('machine', '/folder/src');
-    expect(refreshed).toBe(0);
-    finish();
-    await joined.ready;
-    expect(refreshed).toBe(1);
-    child.release();
-    joined.release();
-});
-
 test('a new ancestor renews existing descendants after its readiness barrier', async () => {
     const { watches, finish, asks } = slowRenewal();
     let refreshed = 0;

@@ -77,11 +77,9 @@ afterEach(() => {
 });
 
 describe('the order of the nodes in the sidebar', () => {
-    test('lists them as on the canvas until a person picks another order', () => {
+    test('lists them as on the canvas until a person picks recent, then follows the activity the machine keeps and every change it reports', async () => {
         expect(rows()).toEqual(['Bravo', 'Alpha', 'Charlie']);
-    });
 
-    test('follows the activity the machine keeps, and every change it reports', async () => {
         await pick('recent');
         await until(() => rows()[0] === 'Alpha');
         expect(rows()).toEqual(['Alpha', 'Charlie', 'Bravo']);
@@ -102,21 +100,17 @@ describe('the order of the nodes in the sidebar', () => {
         await until(() => rows()[0] === 'Bravo');
     });
 
-    test('tells the machine when a person opens a node that is not already the most recent', async () => {
+    test("another order is this client's alone, and opening a node that is not already the most recent tells the machine", async () => {
+        const saves = machine.requests('project.save').length;
         await pick('name');
         await until(() => rows()[0] === 'Alpha');
+        expect(machine.requests('project.save')).toHaveLength(saves);
+
         await clickOn(rowElements()[0]!);
         expect(machine.requests('activity.touch')).toEqual([]);
 
         await clickOn(rowElements()[1]!);
         await until(() => machine.requests('activity.touch').length === 1);
         expect(machine.requests('activity.touch')).toEqual([{ nodeId: 'bravo' }]);
-    });
-
-    test("another order is this client's alone and writes nothing to the project", async () => {
-        const saves = machine.requests('project.save').length;
-        await pick('name');
-        await until(() => rows()[0] === 'Alpha');
-        expect(machine.requests('project.save')).toHaveLength(saves);
     });
 });

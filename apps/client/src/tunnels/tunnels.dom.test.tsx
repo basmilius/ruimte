@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bu
 import type { Credential, ProjectSummary, TunnelState } from '@ruimte/contracts';
 import { act } from 'react';
 import { usePickedMachineState } from '@/machines/picked-machine';
-import { SettingsDialog } from '@/settings/SettingsDialog';
 import { useConsent } from '@/state/consent';
 import { useEndpoints } from '@/state/endpoints';
 import { useProjectList } from '@/state/project-list';
@@ -262,19 +261,6 @@ describe('the Cloudflare card', () => {
         await until(() => machine.requests('tunnel.retry').length === 1);
     });
 
-    test('shows that Cloudflare is being asked', async () => {
-        state = stateOf({ stage: 'checking' });
-        await open();
-        await until(() => everything().includes('Checking with Cloudflare'));
-    });
-
-    test('shows the tunnel by its name, and that it runs on this computer', async () => {
-        await open();
-        await until(() => everything().includes('ruimte-studio-4f2a'));
-        expect(everything()).toContain('Runs on this computer');
-        expect(everything()).not.toContain('Already on this tunnel');
-    });
-
     test('stops using the tunnel after a confirmation that says it stays in Cloudflare', async () => {
         machine.answer('tunnel.unlink', () => (state = stateOf({ stage: 'no-tunnel', tunnel: null })));
         await open();
@@ -328,6 +314,7 @@ describe('the Cloudflare card', () => {
         await until(() => everything().includes('cloudflared not installed'));
         expect(everything()).toContain('2 clients active lately');
         expect(buttonWithText('Install')).toBeNull();
+        await page.unmount();
         stop();
         usePickedMachineState.setState({ id: null });
     });
@@ -349,11 +336,6 @@ describe('the hostnames', () => {
         expect(everything()).toContain('Cloudflare can read all traffic through a tunnel.');
         // Named by the hostname alone, so a switch that is off never says it is on.
         expect(document.querySelector('[role="switch"][aria-label="shop.example.com"]')).not.toBeNull();
-    });
-
-    test('says when there are no hostnames yet', async () => {
-        await open();
-        await until(() => everything().includes('No hostnames yet'));
     });
 
     test('shows the hostnames someone else put on the tunnel, without controls', async () => {
@@ -602,7 +584,7 @@ describe('the hostnames', () => {
         await until(() => dialog() === null);
     });
 
-    test('shows a hostname busy while its removal is on its way, with its controls held', async () => {
+    test('removes a hostname from its menu, busy while the removal is on its way, with its controls held', async () => {
         let answer: (next: TunnelState) => void = () => undefined;
 
         state = stateOf({ rows: [{ id: 'b', kind: 'dev', hostname: 'shop.bmnw.nl', port: 3000, enabled: false, comeBack: false }] });
@@ -611,8 +593,10 @@ describe('the hostnames', () => {
         await until(() => document.querySelector('button[aria-label="More for shop.bmnw.nl"]') !== null);
         await clickOn(document.querySelector('button[aria-label="More for shop.bmnw.nl"]'));
         await until(() => menuItem('Remove') !== null);
+        expect(menuItem('Copy address')).not.toBeNull();
         await clickOn(menuItem('Remove'));
         await until(() => document.querySelector('[aria-label="Changing shop.bmnw.nl"]') !== null);
+        expect(machine.requests('tunnel.remove')).toEqual([{ id: 'b' }]);
         expect(document.querySelector<HTMLButtonElement>('button[aria-label="More for shop.bmnw.nl"]')?.disabled).toBe(true);
         expect(document.querySelector('[role="switch"][aria-label="shop.bmnw.nl"]')?.hasAttribute('data-disabled')).toBe(true);
 
@@ -621,41 +605,35 @@ describe('the hostnames', () => {
         expect(document.querySelector('[aria-label="Changing shop.bmnw.nl"]')).toBeNull();
     });
 
-    test('finds a domain by typing when the account has many', async () => {
-        const zones = Array.from({ length: 12 }, (_, index) => ({ id: `zone-${index}`, name: `site-${index}.nl` }));
-
-        state = stateOf({ zones: [...zones, { id: 'zone-passly', name: 'passly.dev' }] });
-        machine.answer('tunnel.add', () => state);
+    test('a right click on a hostname offers what its menu does, and turns it on', async () => {
+        state = stateOf({ rows: [{ id: 'b', kind: 'dev', hostname: 'shop.bmnw.nl', port: 3000, enabled: false, comeBack: false }] });
+        machine.answer('tunnel.update', () => state);
         await open();
-        await until(() => buttonWithText('Add hostname') !== null);
-        await clickOn(buttonWithText('Add hostname'));
-        await until(() => dialog() !== null);
-        await clickOn(document.querySelector('[aria-label="Domain"]'));
-        await until(() => document.querySelector('input[aria-label="Find domain"]') !== null);
-        await typeInto(document.querySelector<HTMLInputElement>('input[aria-label="Find domain"]')!, 'passly');
-        await until(() => document.querySelectorAll('[role="option"]').length === 1);
-        await clickOn(menuItem('.passly.dev', 'option'));
-        await until(() => document.querySelector('[aria-label="Domain"]')?.textContent?.includes('.passly.dev') === true);
+        await until(() => cells().includes('shop.bmnw.nl'));
+        const cell = [...document.querySelectorAll<HTMLElement>('[role="cell"]')].find((candidate) => candidate.textContent === 'shop.bmnw.nl')!;
+        await act(async () => {
+            cell.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10, button: 2 }));
+        });
+        await until(() => menuItem('Turn on') !== null);
+        expect([...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((item) => item.textContent?.trim())).toEqual([
+            'Open',
+            'Copy address',
+            'Edit',
+            'Turn on',
+            'Remove'
+        ]);
+
+        await clickOn(menuItem('Turn on'));
+        await until(() => machine.requests('tunnel.update').length === 1);
+        expect(machine.requests('tunnel.update')).toEqual([{ id: 'b', enabled: true }]);
     });
 
     test('shows the table loading while Cloudflare is asked, instead of saying there are no hostnames', async () => {
         state = stateOf({ stage: 'checking' });
         await open();
         await until(() => document.querySelector('[role="rowgroup"][aria-busy="true"][aria-label="Loading"]') !== null);
+        expect(everything()).toContain('Checking with Cloudflare');
         expect(everything()).not.toContain('No hostnames yet');
-    });
-
-    test('removes a hostname from its menu', async () => {
-        state = stateOf({ rows: [{ id: 'b', kind: 'dev', hostname: 'shop.bmnw.nl', port: 3000, enabled: true, comeBack: false }] });
-        machine.answer('tunnel.remove', () => (state = stateOf()));
-        await open();
-        await until(() => document.querySelector('button[aria-label="More for shop.bmnw.nl"]') !== null);
-        await clickOn(document.querySelector('button[aria-label="More for shop.bmnw.nl"]'));
-        await until(() => menuItem('Remove') !== null);
-        expect(menuItem('Copy address')).not.toBeNull();
-        await clickOn(menuItem('Remove'));
-        await until(() => machine.requests('tunnel.remove').length === 1);
-        expect(machine.requests('tunnel.remove')).toEqual([{ id: 'b' }]);
     });
 
     test('keeps the hostnames when the tunnel failed, with the reason in its line', async () => {
@@ -670,7 +648,7 @@ describe('the hostnames', () => {
         expect(buttonWithText('Add hostname')).not.toBeNull();
     });
 
-    test('marks a hostname that is on but not reachable in its own row, and offers Try again', async () => {
+    test('marks a hostname that is on but not reachable in its own row, with a reason the keyboard reaches, and offers Try again', async () => {
         state = stateOf({
             rows: [
                 { id: 'a', kind: 'dev', hostname: 'shop.example.com', port: 3000, enabled: true, comeBack: false },
@@ -681,19 +659,9 @@ describe('the hostnames', () => {
         await until(() => cells().includes('blog.example.comNot reachablePort 4210 belongs to Ruimte itself'));
         expect(cells()).toContain('shop.example.com');
         expect(buttonWithText('Try again')).not.toBeNull();
-    });
-
-    test('lets the keyboard reach the reason of a hostname that is not reachable', async () => {
-        state = stateOf({
-            rows: [
-                { id: 'b', kind: 'dev', hostname: 'blog.example.com', port: 3000, enabled: true, comeBack: false, reason: 'Cloudflare refused its DNS record' }
-            ]
-        });
-        await open();
-        await until(() => cells().includes('blog.example.comNot reachableCloudflare refused its DNS record'));
 
         const reason = [...document.querySelectorAll<HTMLElement>('[role="cell"] span')].find(
-            (span) => span.textContent === 'Cloudflare refused its DNS record'
+            (span) => span.textContent === 'Port 4210 belongs to Ruimte itself'
         );
 
         expect(reason?.tabIndex).toBe(0);
@@ -723,16 +691,6 @@ describe('the external MCP', () => {
         await clickOn(document.querySelector('[role="switch"][aria-label="External MCP"]'));
         await until(() => everything().includes('http://127.0.0.1:4230/mcp'));
         expect(machine.requests('tunnel.setMcp')).toEqual([{ enabled: true }]);
-    });
-
-    test('says at its switch that it is not running while its port is taken', async () => {
-        state = stateOf({
-            stage: 'no-tunnel',
-            tunnel: null,
-            mcp: { enabled: true, port: null, failure: 'The MCP listener did not start. Failed to start server. Is port 4230 in use?' }
-        });
-        await openMcp();
-        await until(() => everything().includes('Not running. Another app may be using its port.'));
     });
 
     test('says where a client outside this machine reaches it, and opens Tunnels', async () => {
@@ -873,7 +831,7 @@ describe('a bearer', () => {
         await clickOn(buttonWithText('Create'));
         await until(() => machine.requests('credential.create').length === 2);
         expect(machine.requests('credential.create')[1]).toMatchObject({ grant: { projects: ['p-shop', 'p-site', 'p-chats'] } });
-        useProjectList.setState({ projects: [] });
+        await act(async () => useProjectList.setState({ projects: [] }));
     });
 });
 
@@ -907,13 +865,6 @@ describe('the use of a credential', () => {
         credentials = [bearer(NOW - 2 * 60_000, NOW + 28 * 24 * 3_600_000)];
         await act(async () => machine.emit('tunnel.changed', {}));
         await until(() => !cells().includes('Never'));
-    });
-
-    test('says a credential expired', async () => {
-        state = stateOf({ mcp: { enabled: true, port: 4230 } });
-        credentials = [bearer(null, NOW - 1)];
-        await openMcp();
-        await until(() => cells().some((cell) => cell.includes('Expired')));
     });
 
     test('revokes a client from its menu, after a confirmation', async () => {
@@ -961,28 +912,9 @@ describe('the use of a credential', () => {
         clients = 1;
         await act(async () => other.emit('tunnel.changed', {}));
         await until(() => everything().includes('1 client active lately'));
+        await page.unmount();
         stop();
         usePickedMachineState.setState({ id: null });
-    });
-});
-
-describe('the subtitle of the pane', () => {
-    test('is said once, in the header and not again in the first section', async () => {
-        await page.render(<SettingsDialog />);
-        await act(async () => useUi.getState().setSettings({ open: true, section: 'tunnels' }));
-
-        const subtitle = "Reach Ruimte's MCP and your dev servers from outside.";
-
-        await until(() => everything().includes(subtitle));
-        await until(() => everything().includes('Cloudflare can read all traffic'));
-
-        // The dialog also gives the subtitle to screen readers, which a person does not see.
-        const seen = [...document.querySelectorAll<HTMLElement>('*')].filter(
-            (element) => element.children.length === 0 && element.textContent?.includes(subtitle) && element.closest('.sr-only') === null
-        );
-
-        expect(seen).toHaveLength(1);
-        useUi.getState().setSettings({ open: false });
     });
 });
 

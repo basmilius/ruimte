@@ -4,10 +4,9 @@ import { connectApiMcp, type ApiMcpConnection } from './api-mcp.ts';
 const NEVER_ABORTED = new AbortController().signal;
 
 describe.skipIf(process.platform === 'win32')('Api MCP configured HTTP connection', () => {
-    test('negotiates, calls the configured local server with headers, and cancels a pending request', async () => {
+    // A cancelled call is api-mcp.test.ts, which sees the request's own signal end.
+    test('negotiates and calls the configured local server with headers', async () => {
         const requests: Array<{ method: string; authorization: string | null }> = [];
-        let finishHang: (() => void) | undefined;
-        const { promise: hanging, resolve: startedHang } = Promise.withResolvers<void>();
         const http = Bun.serve({
             hostname: '127.0.0.1',
             port: 0,
@@ -36,18 +35,7 @@ describe.skipIf(process.platform === 'win32')('Api MCP configured HTTP connectio
                     );
                 }
                 if (message.method === 'tools/list') {
-                    return result({
-                        tools: [
-                            { name: 'echo', inputSchema: { type: 'object' } },
-                            { name: 'hang', inputSchema: { type: 'object' } }
-                        ]
-                    });
-                }
-                if (message.method === 'tools/call' && message.params?.name === 'hang') {
-                    startedHang();
-                    return new Promise<Response>((resolve) => {
-                        finishHang = () => resolve(result({ content: [{ type: 'text', text: 'late' }] }));
-                    });
+                    return result({ tools: [{ name: 'echo', inputSchema: { type: 'object' } }] });
                 }
                 if (message.method === 'tools/call') {
                     return result({ content: [{ type: 'text', text: String(message.params?.arguments?.message) }] });
@@ -62,17 +50,11 @@ describe.skipIf(process.platform === 'win32')('Api MCP configured HTTP connectio
                 { ACCOUNT_TOKEN: 'configured-secret' },
                 NEVER_ABORTED
             );
-            expect((await connection.list(NEVER_ABORTED)).map((tool) => tool.name)).toEqual(['echo', 'hang']);
+            expect((await connection.list(NEVER_ABORTED)).map((tool) => tool.name)).toEqual(['echo']);
             const result = await connection.call('echo', { message: 'HTTP tool result' }, NEVER_ABORTED);
             expect(result.content).toEqual([{ type: 'text', text: 'HTTP tool result' }]);
             expect(requests.every((request) => request.authorization === 'Bearer configured-secret')).toBe(true);
-            const controller = new AbortController();
-            const pending = connection.call('hang', {}, controller.signal);
-            await hanging;
-            controller.abort();
-            await expect(pending).rejects.toThrow();
         } finally {
-            finishHang?.();
             await connection?.close();
             await http.stop(true);
         }

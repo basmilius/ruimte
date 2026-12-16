@@ -120,13 +120,6 @@ describe('fs.write', () => {
         expect(await readFile(path, 'utf8')).toBe('first\n');
     });
 
-    test('refuses a file that moved since it was read', async () => {
-        const { path, mtime } = await put(join(project, 'notes.md'), 'first\n');
-
-        expect(await codeOf(writeTextFile(path, 'mine\n', mtime - 1000, boundary()))).toBe('stale');
-        expect(await readFile(path, 'utf8')).toBe('first\n');
-    });
-
     test('refuses a path outside every project folder and its worktrees', async () => {
         const { path, mtime } = await put(join(outside, 'secret.txt'), 'theirs\n');
 

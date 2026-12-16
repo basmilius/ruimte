@@ -13,7 +13,6 @@ struct ChatComposerView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var photos: [PhotosPickerItem] = []
     @State private var preview: URL?
-    @State private var expandedFocus = false
     @State private var pastedText: String?
     @AccessibilityFocusState private var editorAccessible: Bool
 
@@ -97,23 +96,6 @@ struct ChatComposerView: View {
                 focused = true
             }
         }
-        .mobileSheet(isPresented: $sheets.expanded) {
-            NavigationStack {
-                editor(maximumHeight: 10_000, focus: $expandedFocus)
-                    .padding(20).frame(maxHeight: .infinity, alignment: .top)
-                    .navigationTitle("Message")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) {
-                            Button(role: .confirm) {
-                                sheets.expanded = false
-                                focused = true
-                            }
-                        }
-                    }
-                    .onAppear { expandedFocus = true }
-            }
-        }
         .alert(
             "Paste this long text",
             isPresented: $pastedText.isPresent()
@@ -151,19 +133,24 @@ struct ChatComposerView: View {
     }
 
     private var sendButton: some View {
-        Button(action: send) {
-            Image(lucide: "arrow-up", size: 19)
+        let icon = model.editingQueued == nil ? "arrow-up" : "check"
+        return Button(action: send) {
+            Image(lucide: icon, size: 19)
                 .frame(width: 40, height: 40)
                 .modifier(
                     ChatComposerAction(
-                        prompt: false, icon: "arrow-up",
+                        prompt: false, icon: icon,
                         loading: model.sending, enabled: model.canSend, emphasized: model.composition.hasContent)
                 )
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .disabled(!model.canSend)
-        .accessibilityLabel(model.working ? "Add message to queue" : "Send message")
+        .accessibilityLabel(
+            model.editingQueued != nil
+                ? String(localized: "Save")
+                : model.working ? String(localized: "Add message to queue") : String(localized: "Send message")
+        )
         .accessibilityHint(model.composition.importing ? "Wait for attachments to finish importing." : "")
         .keyboardShortcut(.return, modifiers: .command)
     }
@@ -376,14 +363,23 @@ struct ChatContextPicker: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                ChatSuggestionRows(model: model, limit: 30, choose: choose)
-            }
-            .searchable(text: $query)
-            .task(id: query) { await model.search(kind, query: query) }
-            .navigationTitle(ChatSuggestion.heading(kind))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } }
+            ChatPickerList(model: model, choose: choose)
+                .searchable(
+                    text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(prompt)
+                )
+                .task(id: query) { await model.search(kind, query: query) }
+                .navigationTitle(kind == "@" ? String(localized: "Mention") : ChatSuggestion.heading(kind))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } } }
+        }
+    }
+
+    private var prompt: String {
+        switch kind {
+        case "@": String(localized: "Search files")
+        case "#": String(localized: "Search views and nodes")
+        case "$": String(localized: "Search skills")
+        default: String(localized: "Search commands")
         }
     }
 }
@@ -459,7 +455,9 @@ struct ChatSuggestionRows: View {
                             Image("RuimteMark").resizable().frame(width: 18, height: 18)
                                 .foregroundStyle(MobileStyle.muted).accessibilityHidden(true)
                         } else {
-                            Image(lucide: suggestion.icon, size: 18).foregroundStyle(MobileStyle.muted)
+                            ViewMark(artwork: suggestion.artwork, size: 18) {
+                                Image(lucide: suggestion.icon, size: 18).foregroundStyle(MobileStyle.muted)
+                            }
                         }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(suggestion.title).font(.subheadline).lineLimit(1).truncationMode(.middle)
@@ -470,7 +468,7 @@ struct ChatSuggestionRows: View {
                         }
                         Spacer(minLength: 0)
                     }.frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-                    .padding(.leading, suggestion.referable?.trail.last?.kind == "canvas" ? 20 : 0)
+                        .padding(.leading, suggestion.referable?.trail.last?.kind == "canvas" ? 20 : 0)
                 }.buttonStyle(.plain)
             }
             if let error = model.searchProblem {

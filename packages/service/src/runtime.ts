@@ -27,6 +27,12 @@ export const DEV_HOST_PORT = 4214;
 /* The home of that machine, under the app's own `userData`, so it never meets the state of a machine of mode `local`. */
 export const HOST_HOME_FOLDER_NAME = 'host-machine';
 
+/*
+ * The loopback ports the desktop's sign-in callback tries in turn. Fixed rather than picked by the system,
+ * so a daemon knows them and never opens one on another device.
+ */
+export const SIGN_IN_PORTS: readonly number[] = [4240, 4241, 4242, 4243];
+
 export const HOME_FOLDER_NAME = '.ruimte';
 export const DEV_HOME_FOLDER_NAME = '.ruimte-dev';
 

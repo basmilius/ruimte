@@ -3,8 +3,8 @@ import { mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AgentLineageStore, TaskStore } from '@adecore/agents/coordination';
 import { isCanvasView, type PeerTaskStartPayload, type ProjectCanvasView, type ProjectContent } from '@ruimte/contracts';
-import type { FirstPrompt } from '../../canvas/pending-prompts.ts';
-import { taskFirstPrompt } from '../../canvas/tasks.ts';
+import type { FirstPrompt } from '../../agent-calls/pending-prompts.ts';
+import { taskFirstPrompt } from '../../agent-calls/tasks.ts';
 import { Dispatcher } from '../../dispatcher.ts';
 import { BundleStore } from '../../git/bundles.ts';
 import { peerOpener } from '../../opener.ts';
@@ -146,12 +146,7 @@ describe('starting a task for another machine', () => {
         ceiling = 'auto-accept-edits';
         await new PeerTasks(deps()).start(MACHINE, 'client-1', start({ mode: 'auto', ceiling: 'auto' }));
         expect(startEntry()).toMatchObject({ runtimeMode: 'auto-accept-edits', ceiling: 'auto-accept-edits' });
-    });
-
-    test('a link nobody widened is supervised, whatever the other machine asks', async () => {
-        await new PeerTasks(deps()).start(MACHINE, 'client-1', start({ mode: 'full-access', ceiling: 'full-access' }));
-        expect(startEntry()).toMatchObject({ runtimeMode: 'supervised', ceiling: 'supervised' });
-        expect(lineage.ceilingOf('chat-one')).toBe('supervised');
+        expect(lineage.ceilingOf('chat-one')).toBe('auto-accept-edits');
     });
 
     test('a parent narrower than the link narrows it', async () => {

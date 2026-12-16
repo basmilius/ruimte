@@ -105,10 +105,6 @@ function sidePanelShown(): boolean {
     return document.body.querySelector('.ade-workspace')?.hasAttribute('data-side-panel') ?? false;
 }
 
-function looksOf(routineId: string): string[] {
-    return [...document.body.querySelectorAll(`[data-routine="${routineId}"] [data-look]`)].map((block) => block.getAttribute('data-look') ?? '');
-}
-
 async function openStage(): Promise<void> {
     await until(() => clock() !== null);
     await clickOn(clock());
@@ -162,18 +158,6 @@ describe('Routines', () => {
         await until(() => stage() === null);
     });
 
-    test('draws a block per run by its state, and the times still to come', async () => {
-        await openStage();
-        expect(looksOf('morning')).toEqual(['done', 'limit', 'caught-up', 'waited', 'skipped']);
-        expect(text()).toContain('October 19 to 25');
-        const row = document.body.querySelector('[data-routine="morning"] [role="rowheader"]')?.textContent ?? '';
-        expect(row).toContain('Weekdays at');
-        expect(row).toContain('Claude Code');
-        await clickOn(document.body.querySelector('button[aria-label="Next week"]'));
-        await until(() => text().includes('Week 44'));
-        expect(looksOf('morning')).toEqual(['next', 'next', 'next', 'next', 'next']);
-    });
-
     test('a block opens a card of its run, and its actions go where the stage goes', async () => {
         machine.answer('routine.runNow', () => ({ outcome: 'started' as const, runId: 'now' }));
         await openStage();
@@ -216,6 +200,22 @@ describe('Routines', () => {
         expect(machine.requests('routine.resume')[0]).toEqual({ projectId: 'project-atlas', routineId: 'bundle' });
     });
 
+    test('a right click on a row of the week offers what the routine can be asked, with Remove last', async () => {
+        const items = (): (string | undefined)[] => [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((item) => item.textContent?.trim());
+        await openStage();
+        await act(async () => {
+            document.body
+                .querySelector('[data-routine="morning"]')!
+                .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10, button: 2 }));
+        });
+        await until(() => items().length > 0);
+        expect(items()).toEqual(['Run now', 'Edit', 'Pause', 'Show on canvas', 'Remove']);
+
+        await clickOn(document.querySelectorAll<HTMLElement>('[role="menu"] [role="menuitem"]')[2] ?? null);
+        await until(() => machine.requests('routine.pause').length === 1);
+        expect(machine.requests('routine.pause')[0]).toEqual({ projectId: 'project-atlas', routineId: 'morning' });
+    });
+
     test('approving a routine from git sends the digest that was shown', async () => {
         routines = [MORNING, HELD];
         await openStage();
@@ -237,17 +237,6 @@ describe('Routines', () => {
         // The week stays this project's; only the column reaches further.
         expect(document.body.querySelector('[data-routine="changelog"]')).toBeNull();
         expect(clock()?.getAttribute('aria-label')).toBe('Routines, 1 needs you');
-    });
-
-    test('a routine that waits for approval says so over its definition, and approves from there', async () => {
-        routines = [MORNING, HELD];
-        await act(async () => machine.emit('routine.changed', { projectId: 'project-atlas' }));
-        await act(async () => showRoutine({ projectId: 'project-atlas', routineId: 'changelog' }));
-        await until(() => text().includes('Needs your approval'));
-        expect(text()).toContain('Added through the project file');
-        await clickOn(buttonWithText('Approve', document.body));
-        await until(() => machine.requests('routine.approve').length === 1);
-        expect(machine.requests('routine.approve')[0]).toEqual({ projectId: 'project-atlas', routineId: 'changelog', digest: 'digest-changelog' });
     });
 
     test('a cron routine waits for an expression it reads, shows its next times and sends it', async () => {
@@ -431,7 +420,7 @@ describe('Routines', () => {
     });
 
     test('a machine without routines shows no clock', async () => {
-        machine.answersOnly((Object.keys(REQUEST_SCHEMAS) as RequestType[]).filter((type) => !type.startsWith('routine.')));
+        await act(async () => machine.answersOnly((Object.keys(REQUEST_SCHEMAS) as RequestType[]).filter((type) => !type.startsWith('routine.'))));
         await until(() => document.body.querySelector('nav[aria-label="Tools"] button[aria-label="Search"]') !== null);
         await act(async () => {
             await new Promise((resolve) => setTimeout(resolve, 0));

@@ -327,16 +327,6 @@ describe('a folder without git', () => {
         ]);
         expect(runs[1]!.before).toEqual(['    return list;']);
     });
-
-    test('a write of the whole file marks all of it', async () => {
-        const t = await setup({ git: false });
-        await t.startTurn('turn-1');
-        await t.write('score.ts', 'a\nb\n');
-        t.tool('turn-1', 'Write', { file_path: join(t.repo, 'score.ts'), content: 'a\nb\n' });
-        await t.service.idle();
-
-        expect(spans((await t.service.read('p1', join(t.repo, 'score.ts'))).runs)).toEqual([[1, 2]]);
-    });
 });
 
 describe('what happens to a run afterwards', () => {
@@ -353,38 +343,8 @@ describe('what happens to a run afterwards', () => {
         return { ...t, path: join(t.repo, 'score.ts') };
     }
 
-    test('lines added above move the run, and an edit inside it cuts it in two', async () => {
-        const t = await withRun();
-        const [original] = (await t.service.read('p1', t.path)).runs;
-        const text = SCORE.replace('    return list;', '    const sorted = [...list];\n    sorted.reverse();\n    return sorted.sort();');
-        await t.write('score.ts', `// header\n${text}`);
-        expect(spans((await t.service.read('p1', t.path)).runs)).toEqual([[7, 9]]);
-
-        await t.write('score.ts', `// header\n${text.replace('    sorted.reverse();', '    sorted.push(list[0]);')}`);
-        const pieces = (await t.service.read('p1', t.path)).runs;
-        expect(spans(pieces)).toEqual([
-            [7, 7],
-            [9, 9]
-        ]);
-        expect(pieces.map((run) => run.id)).toEqual([original!.id, original!.id]);
-        expect((await new ProvenanceStore(t.home).read('p1', t.path))!.runs).toEqual(pieces);
-    });
-
-    test('a run whose lines were all rewritten is dropped', async () => {
-        const t = await withRun();
-        await t.write('score.ts', SCORE);
-        expect((await t.service.read('p1', t.path)).runs).toEqual([]);
-    });
-
-    test('a commit that holds the lines hands them to git blame', async () => {
-        const t = await withRun();
-        expect(spans((await t.service.read('p1', t.path)).runs)).toEqual([[6, 8]]);
-
-        await gitIn(t.repo, ['commit', '--quiet', '--all', '--message', 'sort']);
-        expect((await t.service.read('p1', t.path)).runs).toEqual([]);
-    });
-
-    test('lines the commit does not hold stay marked', async () => {
+    // How a run moves, splits and goes with an edit is runs.test.ts; here only what reaches the record and git.
+    test('a commit hands the lines it holds to git blame, and lines it does not hold stay marked', async () => {
         const t = await withRun();
         await t.startTurn('turn-2', 'Rename it');
         const text = (await Bun.file(t.path).text()).replace('    return sorted.sort();', '    return sorted.sort().reverse();');

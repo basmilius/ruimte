@@ -23,6 +23,7 @@ import { desktopIpc } from './main/ipc';
 import { installLanguage } from './main/language';
 import { installLogin } from './main/login';
 import { installMachineMode } from './main/machine-mode';
+import { installMachinePorts } from './main/machine-ports';
 import { installMenu } from './main/menu';
 import { installPower } from './main/power';
 import { installQuickLook } from './main/quick-look';
@@ -40,7 +41,7 @@ import { installSocketTypeOfServiceGuard } from './socket-tos-guard';
 import { startApp } from './startup';
 import { allowAppPermission, appSubframeNavigation } from './web-guards';
 
-const { app, BrowserWindow, dialog, ipcMain, nativeTheme, powerMonitor, protocol, screen, session, shell, webContents } = electron;
+const { app, BrowserWindow, dialog, ipcMain, nativeTheme, powerMonitor, protocol, screen, session, shell, systemPreferences, webContents } = electron;
 
 // A checkout keeps its own port, name and profile, so it runs beside an installed Ruimte instead of
 // quitting on that app's single instance lock or talking to its daemon. `RUIMTE_USER_DATA` gives a second one a
@@ -439,6 +440,11 @@ if (process.platform !== 'darwin') {
     app.commandLine.appendSwitch('enable-features', 'ElasticOverscroll');
 }
 
+// AppKit adds a Full Screen row of its own to a menu called View, since it does not take the `togglefullscreen` role for one; the client's row stays.
+if (process.platform === 'darwin') {
+    systemPreferences.setUserDefault('NSFullScreenMenuItemEverywhere', 'boolean', false);
+}
+
 if (!app.requestSingleInstanceLock()) {
     app.quit();
 } else {
@@ -451,6 +457,10 @@ if (!app.requestSingleInstanceLock()) {
            client's page, and the grid has to know which cell the keyboard went to. */
         if (contents.getType() === 'webview') {
             contents.on('focus', () => windows.fromContents(contents)?.webContents.send('guest:focus', contents.id));
+        }
+        if (contents.getType() === 'window') {
+            contents.on('context-menu', (_e, params) => guests.pageContextMenu(contents, params));
+            return;
         }
         if (isPreviewGuest(contents)) {
             routePreviewLinks(contents);
@@ -473,7 +483,7 @@ if (!app.requestSingleInstanceLock()) {
                 return false;
             }
             await machine.settleBeforeQuit();
-            machine.controller.quit(machine.stopsOnQuit());
+            await machine.controller.quit(machine.stopsOnQuit());
             return true;
         }
     });
@@ -491,7 +501,7 @@ if (!app.requestSingleInstanceLock()) {
         }
         sealAppSession();
         sealPreviewSession();
-        browserRoutes = installBrowserRoutes(fromAppWindow, join(here, 'guest.cjs'));
+        browserRoutes = installBrowserRoutes(fromAppWindow, join(here, 'guest.cjs'), installMachinePorts(ipc, join(here, 'guest.cjs')).owns);
         power.followPowerSource();
         followDisplays();
         // Beside the windows, which reach it once it proved itself; one that does not come up leaves its extensions without a machine.

@@ -38,6 +38,23 @@ struct LucideIcon: View {
     }
 }
 
+extension UIImage {
+    /// A Lucide glyph for UIKit, as a template that takes the tint of where it stands, for a `UIMenu`.
+    @MainActor static func lucide(_ name: String, size: CGFloat = 20) -> UIImage? {
+        guard let icon = LucideIcon.icon(named: name) else { return nil }
+        let bounds = CGRect(x: 0, y: 0, width: size, height: size)
+        let path = UIBezierPath(cgPath: icon.shape.path(in: bounds).cgPath)
+        path.lineWidth = size / 12
+        path.lineCapStyle = .round
+        path.lineJoinStyle = .round
+        return UIGraphicsImageRenderer(size: bounds.size).image { _ in
+            UIColor.black.setStroke()
+            path.stroke()
+        }
+        .withRenderingMode(.alwaysTemplate)
+    }
+}
+
 extension Image {
     @MainActor init(lucide name: String, size: CGFloat = 20) {
         self = LucideIcon.image(named: name, size: size)
@@ -84,9 +101,14 @@ extension ContentUnavailableView where Label == SwiftUI.Label<Text, Image>, Desc
     }
 }
 
+/// A view's mark in the desktop's order: the image a person gave it, then the symbol they picked, then the glyph of its
+/// kind. The image needs the machine and project it comes from, which the list it stands in puts in the environment;
+/// without them, or while the bytes load, the symbol shows in the same box.
 struct WorkspaceViewIcon: View {
     let name: String
     var size: CGFloat = 20
+    private var item: ProjectItem?
+    @Environment(\.viewArtworkSource) private var source
 
     init(item: JSONValue, size: CGFloat = 20) {
         name = Self.name(for: item)
@@ -96,10 +118,14 @@ struct WorkspaceViewIcon: View {
     init(item: ProjectItem, size: CGFloat = 20) {
         name = Self.name(kind: item.kind, chosen: item.icon)
         self.size = size
+        self.item = item
     }
 
     var body: some View {
-        LucideIcon(name: name, size: size).accessibilityHidden(true)
+        ViewMark(artwork: item?.artwork(in: source?.place), size: size) {
+            LucideIcon(name: name, size: size)
+        }
+        .accessibilityHidden(true)
     }
 
     nonisolated static func name(for item: JSONValue) -> String {

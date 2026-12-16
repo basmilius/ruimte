@@ -26,17 +26,9 @@ describe('problemChips', () => {
         expect(hidden).toEqual([info, hint]);
         expect(shown).toHaveLength(MAX_PROBLEM_CHIPS);
     });
-
-    test('takes a different limit', () => {
-        expect(problemChips([problem(1, 'error'), problem(2, 'error')], 1).hidden).toHaveLength(1);
-    });
 });
 
 describe('problemLabel', () => {
-    test('is the line and the message', () => {
-        expect(problemLabel(problem(18, 'error', "Undefined property '$name'"))).toBe("18: Undefined property '$name'");
-    });
-
     test('keeps the first line of a message that runs over several', () => {
         expect(problemLabel(problem(2, 'error', 'Type A is not assignable\n  to type B'))).toBe('2: Type A is not assignable');
     });

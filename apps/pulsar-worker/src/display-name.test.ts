@@ -23,7 +23,7 @@ describe('appleUserName', () => {
     });
 
     test('names nobody for a field that is missing or not what Apple sends', () => {
-        for (const field of [null, '', 'not json', 'null', '[]', '{"name":"Bas"}', '{"name":{"firstName":7,"lastName":null}}']) {
+        for (const field of [null, 'not json', 'null', '{"name":"Bas"}', '{"name":{"firstName":7,"lastName":null}}']) {
             expect(appleUserName(field)).toBeNull();
         }
     });

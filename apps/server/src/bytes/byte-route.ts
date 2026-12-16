@@ -98,6 +98,8 @@ export function bytesResponse(file: ServedFile, options: ServedFileOptions): Res
         'content-type': file.mime,
         'content-disposition': `${options.inline ? 'inline' : 'attachment'}${named}`,
         'cache-control': CACHE_CONTROL,
+        // An <img> sends no Origin, but a decoder fetching the same URL needs a CORS response.
+        vary: 'origin',
         'x-content-type-options': 'nosniff'
     };
     if (file.mime === 'image/svg+xml') {

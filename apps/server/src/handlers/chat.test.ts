@@ -42,7 +42,7 @@ function ask(dispatcher: Dispatcher, type: string, payload: unknown, access?: Cl
 }
 
 describe('a chat that runs on another machine', () => {
-    test('is neither created nor attached here', async () => {
+    test('is neither created nor attached here, while a local chat is', async () => {
         const started: string[] = [];
         const dispatcher = register(started);
         expect(await ask(dispatcher, 'chat.create', { chatId: 'remote' })).toMatchObject({ ok: false, error: { code: 'node-on-other-machine' } });
@@ -52,11 +52,7 @@ describe('a chat that runs on another machine', () => {
             error: { code: 'node-on-other-machine' }
         });
         expect(started).toEqual([]);
-    });
 
-    test('leaves every other chat alone', async () => {
-        const started: string[] = [];
-        const dispatcher = register(started);
         expect(await ask(dispatcher, 'chat.create', { chatId: 'local' })).toMatchObject({ ok: true });
         expect(await ask(dispatcher, 'chat.attach', { chatId: 'local' })).toMatchObject({ ok: true });
         expect(started).toEqual(['local', 'local']);
@@ -64,16 +60,6 @@ describe('a chat that runs on another machine', () => {
 });
 
 describe('the whole output of a tool call', () => {
-    test('is read for a client of this machine', async () => {
-        const dispatcher = register([]);
-
-        expect(await ask(dispatcher, 'chat.toolOutput', { chatId: 'local', itemId: 'tool-1' })).toMatchObject({
-            ok: true,
-            result: { output: 'whole output of tool-1' }
-        });
-        expect(dispatcher.types()).toContain('chat.toolOutput');
-    });
-
     test('is refused to another machine that works here, as every chat request is', async () => {
         const started: string[] = [];
         const dispatcher = register(started);

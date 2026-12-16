@@ -23,11 +23,11 @@ import {
 import { AccountSchema } from '@ruimte/pulsar';
 import { z } from 'zod';
 import type { ServerActions } from '../actions/server-actions.ts';
+import type { AgentHost } from '../agent-calls/host.ts';
 import { crossOriginHeaders, decideAccess, handleLocalTicketRequest, isOwner, preflightHeaders, withHeaders } from '../auth/access.ts';
 import { handleLocalProofRequest } from '../auth/local-proof.ts';
 import { MachineAccountError, signForAccount, signLinkRequest } from '../auth/registration.ts';
 import { SOCKET_BACKPRESSURE_LIMIT } from '../backpressure.ts';
-import type { CanvasHost } from '../canvas/host.ts';
 import { ATTACHMENTS_PATH, handleAttachmentRequest } from '../chat/attachment-route.ts';
 import type { ServerConfig } from '../config.ts';
 import { socketChannel, socketCloseLine } from '../connection.ts';
@@ -42,6 +42,7 @@ import { answerRoute, type Route } from '../http-routes.ts';
 import type { Tool } from '../mcp/catalog.ts';
 import { handleMcpRequest, MCP_PATH, MCP_REQUEST_TIMEOUT_S } from '../mcp/mcp-route.ts';
 import { handleProjectRequest, PROJECTS_PATH } from '../projects/icon-route.ts';
+import { standsOffCanvas } from '../projects/project-index.ts';
 import { hookTellsTools } from '../providers/launch.ts';
 import type { ProviderRegistry } from '../providers/registry.ts';
 import { handleMachineNotify } from '../push/notify-route.ts';
@@ -91,7 +92,7 @@ export interface HttpInput {
     power: PowerBundle;
     network: NetworkBundle;
     clients: ClientsBundle;
-    canvasHost: CanvasHost;
+    agentHost: AgentHost;
     actions: ServerActions;
     tools: readonly Tool[];
     voice: VoiceBundle;
@@ -101,7 +102,7 @@ export interface HttpInput {
 
 /* Every HTTP route and the upgrade, before the cross-origin headers the desktop app's page needs. */
 function daemonRoutes(input: HttpInput): Route<SocketData>[] {
-    const { runtime, machine, stores, agents, providers, projects, devices, processes, power, network, clients, canvasHost, voice } = input;
+    const { runtime, machine, stores, agents, providers, projects, devices, processes, power, network, clients, agentHost, voice } = input;
     const { config } = runtime;
     const { extensions } = input;
     const { identity, auth, handshake, access, machineHome } = machine;
@@ -153,7 +154,7 @@ function daemonRoutes(input: HttpInput): Route<SocketData>[] {
                 return Response.json({ revoked: revoked.length });
             }
         },
-        { exact: [MACHINE_NOTIFY_PATH], handle: ({ request, remote }) => handleMachineNotify(request, remote, access, canvasHost.messages) },
+        { exact: [MACHINE_NOTIFY_PATH], handle: ({ request, remote }) => handleMachineNotify(request, remote, access, agentHost.messages) },
         {
             exact: [MACHINE_SHUTDOWN_PATH],
             handle: async ({ request, remote }) => {
@@ -275,7 +276,11 @@ function daemonRoutes(input: HttpInput): Route<SocketData>[] {
         { exact: [FS_FILE_PATH], handle: ({ request, url, remote }) => handleFsFileRequest(request, url, remote, access, machineHome) },
         {
             below: LIVE_STREAM_PATH,
-            handle: ({ request, url, remote }) => handleLiveStreamRequest(request, url, remote, access, devices.liveStreams, () => identity.streamingAllowed)
+            handle: ({ request, url, remote, server }) => {
+                // Static streams send no bytes while unchanged, so Bun's idle timeout must not drop them.
+                server.timeout(request, 0);
+                return handleLiveStreamRequest(request, url, remote, access, devices.liveStreams, () => identity.streamingAllowed);
+            }
         },
         {
             below: HOOKS_PATH,
@@ -293,7 +298,7 @@ function daemonRoutes(input: HttpInput): Route<SocketData>[] {
                         changed,
                         messages: agents.messagesFor(sessionId),
                         depth: stores.lineage.depthOf(sessionId),
-                        standalone: projects.store.index.locate(sessionId)?.canvasId === null,
+                        standalone: standsOffCanvas(projects.store.index.locate(sessionId)),
                         tools,
                         computer: devices.computer.usable,
                         reach: identity.reachOpenProjects
@@ -307,7 +312,7 @@ function daemonRoutes(input: HttpInput): Route<SocketData>[] {
                 server.timeout(request, MCP_REQUEST_TIMEOUT_S);
                 return handleMcpRequest(request, {
                     targetForToken: agents.targetForToken,
-                    host: canvasHost,
+                    host: agentHost,
                     actions: input.actions,
                     tools: input.tools,
                     uploads: input.artifacts.artifacts,
