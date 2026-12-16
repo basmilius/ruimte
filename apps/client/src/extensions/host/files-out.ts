@@ -3,6 +3,9 @@ import { desktop } from '@/desktop/bridge';
 import { downloadBlob } from '@/download';
 import { Refused } from '@/extensions/host/refused';
 
+// How long after the window has its focus back a choice may still arrive: some pages fire `change` after `focus`.
+const PICKER_CHANGE_GRACE_MS = 1000;
+
 export interface SavedFile {
     name: string;
     finished: boolean;
@@ -79,10 +82,29 @@ export function pickFile(options?: { extensions?: string[]; maxBytes?: number })
         input.accept = options.extensions.map((extension) => `.${extension.replace(/^\./, '')}`).join(',');
     }
 
+    // Without a click or key press just before, the page opens no picker and says nothing, so the call would never settle.
+    if (typeof navigator !== 'undefined' && navigator.userActivation?.isActive === false) {
+        return Promise.reject(new Refused('refused', 'A file picker opens only right after a person clicks or presses a key'));
+    }
+
     return new Promise((resolve, reject) => {
+        let chose = false;
+        // A picker closed without a choice fires `cancel` where the page has it, and the window gets its focus back in any page.
+        const closed = (): void => {
+            window.setTimeout(() => {
+                if (!chose) {
+                    resolve(null);
+                }
+            }, PICKER_CHANGE_GRACE_MS);
+        };
+
+        window.addEventListener('focus', closed, { once: true });
         input.addEventListener('cancel', () => resolve(null));
         input.addEventListener('change', () => {
             const file = input.files?.[0];
+
+            chose = true;
+            window.removeEventListener('focus', closed);
 
             if (file === undefined) {
                 resolve(null);

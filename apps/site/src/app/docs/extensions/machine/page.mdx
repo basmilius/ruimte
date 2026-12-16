@@ -282,7 +282,7 @@ const saved = await host.saveFile({
 });
 ```
 
-`host.pickFile` answers the name and the bytes of a file the person picks, or null. A file over `maxBytes`, 32 MB unless you pass another, answers `limit`.
+`host.pickFile` answers the name and the bytes of a file the person picks, or null. A file over `maxBytes`, 32 MB unless you pass another, answers `limit`. Call it from what a person clicked or pressed, before a long wait: the page opens a picker only right after that, and answers `refused` otherwise.
 
 `host.copy` takes a string, or an object with `text`, `html` and `png`, at least one of them, which it puts on the clipboard as one item: a chat app takes the picture and an editor takes the HTML. It answers a `Result`, `unsupported` in a window without a clipboard.
 
@@ -308,7 +308,7 @@ if (pdf.ok) {
 }
 ```
 
-The page size and orientation set how wide it draws. `css` adds rules of your own, such as page breaks, and reaches only what the render draws. Ruimte keeps a heading, a diagram and a table row on one page.
+The page size and orientation set how wide it draws. `css` adds rules of your own, such as page breaks, and reaches only what the render draws. `@page` and `@font-face` in it apply too. Ruimte keeps a heading, a diagram and a table row on one page.
 
 A render prints once its lazy parts loaded, fonts and images are drawn, and every component that called `useRenderReady` said it is ready. Call it in a component that loads after it mounts, such as one that fetches in an effect, and call `ready()` once it is drawn:
 

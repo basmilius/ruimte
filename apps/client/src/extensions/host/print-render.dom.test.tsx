@@ -40,6 +40,14 @@ describe('a render', () => {
         expect(css.match(/}/g)?.length).toBe(css.match(/{/g)?.length);
     });
 
+    // The page of a test parses no `@page`, so only the font rule is held here.
+    test('keeps the font rules of an extension outside the scope, where a browser reads them', () => {
+        const css = scopedCss('h1 { color: red; } @font-face { font-family: Brand; src: url(brand.woff2); }');
+
+        expect(css).toStartWith('@font-face');
+        expect(css.indexOf('h1')).toBeGreaterThan(css.indexOf('@scope'));
+    });
+
     test('waits for every component that holds it, also one that said it was ready before it held', () => {
         const holds = new RenderHolds();
         const early = {};

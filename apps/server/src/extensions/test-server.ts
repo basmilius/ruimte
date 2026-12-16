@@ -6,7 +6,14 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseExtensionActionInput } from '@ruimte/contracts/extension-actions';
-import { EXTENSION_FIND_DEFAULT_LIMIT, EXTENSION_FIND_MAX_LIMIT, extensionActionOutputToWire, extensionProjectPath } from '@ruimte/contracts/extension-client';
+import {
+    EXTENSION_FILE_MAX_BYTES,
+    EXTENSION_FIND_DEFAULT_LIMIT,
+    EXTENSION_FIND_MAX_LIMIT,
+    extensionActionOutputToWire,
+    extensionProjectPath,
+    nodeDataProblem
+} from '@ruimte/contracts/extension-client';
 import { EXTENSION_PROBLEM_FILES, EXTENSION_PROBLEMS_PER_FILE, ExtensionProblemsReportSchema } from '@ruimte/contracts/extension-problems';
 import { allowsProposed, extensionAgentKind, extensionRunRefusal, projectSettingKey, uiSourceName } from '@ruimte/contracts/extension-providers';
 import type * as PublicServer from '../../../../packages/extension/server';
@@ -34,7 +41,7 @@ import {
     terminalWriteRefusal,
     type Refusal
 } from './policy.ts';
-import { callHandler, createServerApi, MissingHandler, type KeyValues, type ServerCore, type ServerMessage } from './server-api.ts';
+import { callHandler, cancelledAsk, createServerApi, MissingHandler, type KeyValues, type ServerCore, type ServerMessage } from './server-api.ts';
 import { loadFresh } from './test-loader.ts';
 
 type Result<Value> = PublicServer.Result<Value>;
@@ -69,10 +76,10 @@ function failure(code: PublicServer.ExtensionErrorCode, message: string): Result
     return { ok: false, error: { code, message } };
 }
 
-/* Rejects with the signal's reason once it aborts, as `ask` in the process of `server/` does. */
-function abandoned(signal: AbortSignal): Promise<never> {
-    return new Promise((_resolve, reject) => {
-        signal.addEventListener('abort', () => reject(signal.reason as Error), { once: true });
+/* Answers `cancelled` once the signal aborts, as `ask` in the process of `server/` does. */
+function abandoned(signal: AbortSignal): Promise<'abandoned'> {
+    return new Promise((resolve) => {
+        signal.addEventListener('abort', () => resolve('abandoned'), { once: true });
     });
 }
 
@@ -369,7 +376,9 @@ class TestMachine {
      * hour, then the answer. An input of the wrong shape throws, as the extension's own mistake.
      */
     private async ask(method: string, args: unknown[], signal?: AbortSignal): Promise<Result<unknown>> {
-        signal?.throwIfAborted();
+        if (signal?.aborted === true) {
+            return cancelledAsk();
+        }
 
         const refused = askRefusal(this.id, method, args, this.permissions);
 
@@ -379,8 +388,12 @@ class TestMachine {
 
         const [name, recorded] = this.named(method, args);
         const answered = refused === null ? this.answer(method, args, signal ?? new AbortController().signal) : Promise.resolve(this.refused(method, refused));
-        // As the machine lets go of an ask the extension abandons: the call rejects with the signal's reason and records nothing.
+        // As the machine lets go of an ask the extension abandons: the call answers `cancelled` and records nothing.
         const result = await (signal === undefined ? answered : Promise.race([answered, abandoned(signal)]));
+
+        if (result === 'abandoned') {
+            return cancelledAsk();
+        }
 
         // Letting go of a watch is the function `files.watch` answered, which a test sees as changes it no longer hears.
         if (method !== 'files.unwatch') {
@@ -483,6 +496,12 @@ class TestMachine {
 
     /* A write of `server/` itself, held to what the machine holds it to. */
     private writeOwnFile(method: string, { projectId, path, content, version }: FileWriteAsk): Result<unknown> {
+        const contents = content.kind === 'text' ? content.text : new Uint8Array(Buffer.from(content.data, 'base64'));
+
+        if ((typeof contents === 'string' ? Buffer.byteLength(contents) : contents.byteLength) > EXTENSION_FILE_MAX_BYTES) {
+            return this.refused(method, { code: 'limit', message: `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes` });
+        }
+
         const at = this.fileKey(method, projectId, path);
 
         if (!('key' in at)) {
@@ -497,7 +516,7 @@ class TestMachine {
             return this.refused(method, { code: 'changed', message: 'That file changed since it was read' });
         }
 
-        this.writeFile(at.key, content.kind === 'text' ? content.text : new Uint8Array(Buffer.from(content.data, 'base64')));
+        this.writeFile(at.key, contents);
 
         return { ok: true, value: { version: this.versionOf(at.key) } };
     }
@@ -780,6 +799,11 @@ class TestMachine {
     /* The machine holds the canvas, so a test server keeps the nodes of the test's project itself, as `nodes` gave them. */
     private answerNodes(method: string, args: unknown[]): Result<unknown> {
         const [projectId, second, patch] = args as [string, string | undefined, { title?: string; data?: unknown; dataVersion?: number } | undefined];
+        const tooMuch = patch?.data === undefined ? null : nodeDataProblem(patch.data);
+
+        if (tooMuch !== null) {
+            return this.refused(method, { code: 'limit', message: tooMuch });
+        }
 
         if (projectId !== this.project.id) {
             return this.refused(method, { code: 'not-found', message: `No project ${projectId} on this machine` });

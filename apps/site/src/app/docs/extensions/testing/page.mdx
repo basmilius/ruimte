@@ -67,7 +67,7 @@ A call that asks the machine, such as `git.log`, answers what you put under its 
 
 `createTestHost` throws for an option or an answer it does not know, so a misspelled name fails the test at once instead of leaving a call unanswered.
 
-`agents.stream` takes a list of pieces, or an async generator for a stream that fails halfway or waits. A throw after some pieces ends the stream with that failure. The `signal` it gets aborts once your extension stops the stream:
+`agents.stream` takes a list of pieces, or an async generator for a stream that fails halfway or waits. A throw after some pieces ends the stream with that failure. The `signal` it gets aborts once your extension stops the stream, which then ends with `cancelled`, as in Ruimte:
 
 ```ts
 const host = await createTestHost({

@@ -3,10 +3,10 @@
  * daemon, its clock, where it says things and where it keeps its values. The process an extension runs in hands in
  * pipes and files (`server-runtime.ts`); `createTestServer` hands in memory and a clock a test turns.
  */
-import { extensionActionOutputOf, missingPermissionMessage, unwrapExtensionResult } from '@ruimte/contracts/extension-client';
+import { EXTENSION_FILE_MAX_BYTES, extensionActionOutputOf, missingPermissionMessage, unwrapExtensionResult } from '@ruimte/contracts/extension-client';
 import { extensionAgentKind, extensionPointOf, extensionPointRefusal, projectSettingKey } from '@ruimte/contracts/extension-providers';
 import type * as PublicServer from '../../../../packages/extension/server';
-import { everyMs, SCHEDULE_NEEDS_CLOCK } from './policy.ts';
+import { askRefusal, everyMs, SCHEDULE_NEEDS_CLOCK } from './policy.ts';
 
 type Result<Value> = PublicServer.Result<Value>;
 
@@ -53,7 +53,7 @@ interface ServerApiOptions {
     /*
      * The daemon holds what this process does not: the person's agents and chats. It checks the permission too, and
      * its refusal answers as a Result. Only an argument of the wrong shape throws, as the extension's own mistake. Once
-     * `signal` aborts, the ask rejects with its reason and the daemon is told to let go of it.
+     * `signal` aborts, the ask answers `cancelled` and the daemon is told to let go of it.
      */
     ask(method: string, args: unknown[], signal?: AbortSignal): Promise<Result<unknown>>;
     clock: ServerClock;
@@ -139,6 +139,11 @@ export function parseKeyValues(text: string): Record<string, unknown> | null {
     }
 }
 
+/* What an ask answers once its `signal` stopped it, on the process of `server/` and the test server alike. */
+export function cancelledAsk(): Result<never> {
+    return { ok: false, error: { code: 'cancelled', message: 'The call was stopped' } };
+}
+
 /* Only a key that was written: `constructor` or `__proto__` would otherwise answer with what every object has. */
 export function ownValue(values: Readonly<Record<string, unknown>>, key: string): unknown {
     return Object.hasOwn(values, key) ? values[key] : undefined;
@@ -155,7 +160,7 @@ export function callHandler(handlers: Readonly<Record<string, unknown>>, method:
 }
 
 export function createServerApi(options: ServerApiOptions): ServerCore {
-    const { ask, send, permissions } = options;
+    const { ask, send, permissions, provides } = options;
     const listeners = new Map<string, Set<Listener>>();
     const tools = new Map<string, { run(input: unknown, context: { caller: string }): unknown }>();
     const nodeContexts = new Map<string, (node: { data: unknown }) => unknown>();
@@ -367,6 +372,16 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
             writeBytes: (project: Ref, path: string, bytes: Uint8Array, options?: PublicServer.WriteOptions) => {
                 if (!(bytes instanceof Uint8Array)) {
                     throw new TypeError('files.writeBytes takes a Uint8Array');
+                }
+
+                // Encoded, it would pass the wire's own bound and fail as a wrong argument, where the client answers `limit`.
+                if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+                    const refused = askRefusal(provides.id, 'files.writeBytes', [], permissions) ?? {
+                        code: 'limit' as const,
+                        message: `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes`
+                    };
+
+                    return Promise.resolve({ ok: false, error: refused });
                 }
 
                 const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');

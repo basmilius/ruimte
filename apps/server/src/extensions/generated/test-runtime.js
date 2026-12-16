@@ -111,6 +111,11 @@ var EXTENSION_UI_NAMES = [
 
 // packages/contracts/src/extension-client.ts
 var EXTENSION_FILE_MAX_BYTES = 8 * 1024 * 1024;
+var EXTENSION_NODE_DATA_MAX_BYTES = 256 * 1024;
+function nodeDataProblem(data) {
+  const json = JSON.stringify(data) ?? "";
+  return new TextEncoder().encode(json).byteLength > EXTENSION_NODE_DATA_MAX_BYTES ? `The data of one node is at most ${EXTENSION_NODE_DATA_MAX_BYTES} bytes as JSON` : null;
+}
 var EXTENSION_FIND_DEFAULT_LIMIT = 1000;
 var EXTENSION_FIND_MAX_LIMIT = 5000;
 function isExtensionSlotName(name) {
@@ -7290,6 +7295,9 @@ class MissingHandler extends Error {
 function mapResult(result, next) {
   return result.ok ? { ok: true, value: next(result.value) } : result;
 }
+function cancelledAsk() {
+  return { ok: false, error: { code: "cancelled", message: "The call was stopped" } };
+}
 function callHandler(handlers, method, args) {
   const handler = Object.hasOwn(handlers, method) ? handlers[method] : undefined;
   if (typeof handler !== "function") {
@@ -7298,7 +7306,7 @@ function callHandler(handlers, method, args) {
   return handler(...args);
 }
 function createServerApi(options) {
-  const { ask, send, permissions } = options;
+  const { ask, send, permissions, provides } = options;
   const listeners = new Map;
   const tools = new Map;
   const nodeContexts = new Map;
@@ -7470,6 +7478,13 @@ function createServerApi(options) {
       writeBytes: (project, path, bytes, options) => {
         if (!(bytes instanceof Uint8Array)) {
           throw new TypeError("files.writeBytes takes a Uint8Array");
+        }
+        if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+          const refused = askRefusal(provides.id, "files.writeBytes", [], permissions) ?? {
+            code: "limit",
+            message: `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes`
+          };
+          return Promise.resolve({ ok: false, error: refused });
         }
         const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
         return writeFile("files.writeBytes", project, path, { kind: "bytes", data }, options);
@@ -7999,8 +8014,8 @@ function failure2(code, message) {
   return { ok: false, error: { code, message } };
 }
 function abandoned(signal) {
-  return new Promise((_resolve, reject) => {
-    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  return new Promise((resolve) => {
+    signal.addEventListener("abort", () => resolve("abandoned"), { once: true });
   });
 }
 function durationMs(duration) {
@@ -8227,7 +8242,9 @@ class TestMachine {
     }
   }
   async ask(method, args, signal) {
-    signal?.throwIfAborted();
+    if (signal?.aborted === true) {
+      return cancelledAsk();
+    }
     const refused = askRefusal(this.id, method, args, this.permissions);
     if (refused === null && method === "action") {
       args = [args[0], args[1], this.actionInput(args[1], args[2])];
@@ -8235,6 +8252,9 @@ class TestMachine {
     const [name, recorded] = this.named(method, args);
     const answered = refused === null ? this.answer(method, args, signal ?? new AbortController().signal) : Promise.resolve(this.refused(method, refused));
     const result = await (signal === undefined ? answered : Promise.race([answered, abandoned(signal)]));
+    if (result === "abandoned") {
+      return cancelledAsk();
+    }
     if (method !== "files.unwatch") {
       this.asked.push({ method: name, args: wire(recorded), result });
     }
@@ -8300,6 +8320,10 @@ class TestMachine {
     };
   }
   writeOwnFile(method, { projectId, path, content, version }) {
+    const contents = content.kind === "text" ? content.text : new Uint8Array(Buffer.from(content.data, "base64"));
+    if ((typeof contents === "string" ? Buffer.byteLength(contents) : contents.byteLength) > EXTENSION_FILE_MAX_BYTES) {
+      return this.refused(method, { code: "limit", message: `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes` });
+    }
     const at = this.fileKey(method, projectId, path);
     if (!("key" in at)) {
       return at;
@@ -8310,7 +8334,7 @@ class TestMachine {
     if (version !== undefined && (!Object.hasOwn(this.files, at.key) || this.versionOf(at.key) !== version)) {
       return this.refused(method, { code: "changed", message: "That file changed since it was read" });
     }
-    this.writeFile(at.key, content.kind === "text" ? content.text : new Uint8Array(Buffer.from(content.data, "base64")));
+    this.writeFile(at.key, contents);
     return { ok: true, value: { version: this.versionOf(at.key) } };
   }
   findFiles(method, { projectId, folder = ".", globs, extensions, limit = EXTENSION_FIND_DEFAULT_LIMIT }) {
@@ -8512,6 +8536,10 @@ class TestMachine {
   }
   answerNodes(method, args) {
     const [projectId, second, patch] = args;
+    const tooMuch = patch?.data === undefined ? null : nodeDataProblem(patch.data);
+    if (tooMuch !== null) {
+      return this.refused(method, { code: "limit", message: tooMuch });
+    }
     if (projectId !== this.project.id) {
       return this.refused(method, { code: "not-found", message: `No project ${projectId} on this machine` });
     }
@@ -9435,6 +9463,7 @@ class TestHost {
 
 // apps/server/src/extensions/test-client.ts
 var ARRANGE_GAP = 40;
+var RUN_STOPPED = "The run was stopped";
 function assertLazy(surface, what) {
   const problem = lazyComponentProblem(surface, what);
   if (problem !== null) {
@@ -9561,6 +9590,9 @@ function ask(answer, options, fallback) {
     return answer(options);
   }
   return answer === undefined ? fallback : answer;
+}
+function cancelledRun() {
+  return { ok: false, error: { code: "cancelled", message: RUN_STOPPED } };
 }
 function iteratorOf(pieces) {
   return Symbol.asyncIterator in pieces ? pieces[Symbol.asyncIterator]() : pieces[Symbol.iterator]();
@@ -10136,6 +10168,9 @@ function clientApi(host) {
         if (!(bytes instanceof Uint8Array)) {
           throw new TypeError("files.writeBytes takes a Uint8Array");
         }
+        if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+          throw new Refused("limit", `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes`);
+        }
         return written("files.writeBytes", path, bytes, options);
       }),
       list: (folder) => inFolder("files.list", folder, [folder]),
@@ -10270,9 +10305,11 @@ function clientApi(host) {
     agents: {
       async run(options) {
         const { signal, ...asked } = options;
-        signal?.throwIfAborted();
         const stop = new AbortController;
         const answered = host.settle("agents.run", [asked], () => {
+          if (signal?.aborted === true) {
+            throw new Refused("cancelled", RUN_STOPPED);
+          }
           host.projectId();
           const answer = host.answers["agents.run"];
           if (answer === undefined) {
@@ -10283,10 +10320,10 @@ function clientApi(host) {
         if (signal === undefined) {
           return answered;
         }
-        const { promise: aborted, reject } = Promise.withResolvers();
+        const { promise: aborted, resolve } = Promise.withResolvers();
         const abort = () => {
           stop.abort(signal.reason);
-          reject(signal.reason);
+          resolve(cancelledRun());
         };
         signal.addEventListener("abort", abort, { once: true });
         try {
@@ -10307,6 +10344,7 @@ function clientApi(host) {
           }
         };
         if (signal?.aborted === true && !refused()) {
+          yield cancelledRun();
           return;
         }
         const stop = new AbortController;
@@ -10339,6 +10377,7 @@ function clientApi(host) {
             }, () => {
               return;
             });
+            yield cancelledRun();
             return;
           }
           if (!pieces.ok) {
@@ -10354,11 +10393,15 @@ function clientApi(host) {
               yield host.failure("agents.stream", [asked], e);
               return;
             }
-            if (next === "stopped" || next.done === true || stop.signal.aborted) {
+            if (next === "stopped" || stop.signal.aborted) {
+              break;
+            }
+            if (next.done === true) {
               return;
             }
             yield { ok: true, value: { text: String(next.value) } };
           }
+          yield cancelledRun();
         } finally {
           signal?.removeEventListener("abort", stopRun);
           stop.abort();

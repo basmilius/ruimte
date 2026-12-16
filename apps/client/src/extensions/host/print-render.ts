@@ -23,6 +23,7 @@ export interface RenderScope {
 }
 
 const ROOT_ID = PRINT_ROOT_ID;
+const UNSCOPED_RULE = /^@(page|font-face)\b/i;
 const PRINTING_CLASS = 'ruimte-printing';
 const PDF_MIME = 'application/pdf';
 // Long enough for a page of Mermaid diagrams and images over a remote machine, short enough that a stuck one answers.
@@ -67,16 +68,19 @@ export function printWidth(page: RenderOptions['page']): number {
 
 /*
  * An extension's own styles, held to the print root so none reaches the rest of the window. Each rule is parsed and
- * written again before it goes inside `@scope`, so a stray brace in the text cannot close the scope.
+ * written again before it goes inside `@scope`, so a stray brace in the text cannot close the scope. `@page` and
+ * `@font-face` stay outside it, since a browser drops them there, and neither styles an element of the window.
  */
 export function scopedCss(css: string): string {
     const sheet = new CSSStyleSheet();
 
     sheet.replaceSync(css);
 
-    const rules = [...sheet.cssRules].map((rule) => rule.cssText).join('\n');
+    const rules = [...sheet.cssRules].map((rule) => rule.cssText);
+    const hoisted = rules.filter((rule) => UNSCOPED_RULE.test(rule));
+    const scoped = rules.filter((rule) => !UNSCOPED_RULE.test(rule));
 
-    return `@scope (#${ROOT_ID}) {\n${rules}\n}`;
+    return [...hoisted, `@scope (#${ROOT_ID}) {\n${scoped.join('\n')}\n}`].join('\n');
 }
 
 function ensureStyles(): void {

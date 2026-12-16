@@ -10,6 +10,18 @@ import { EXTENSION_SLOT_NAMES, EXTENSION_UI_NAMES } from './extension-vocabulari
 // The most bytes one read or write of an extension's `files` carries, in one frame as base64.
 export const EXTENSION_FILE_MAX_BYTES = 8 * 1024 * 1024;
 
+// The most JSON `canvas.update` of `server/` puts in one node's `data`, which lands in the project file a team commits.
+export const EXTENSION_NODE_DATA_MAX_BYTES = 256 * 1024;
+
+/* Why `data` is more than one node of an extension holds, or null. */
+export function nodeDataProblem(data: unknown): string | null {
+    const json = JSON.stringify(data) ?? '';
+
+    return new TextEncoder().encode(json).byteLength > EXTENSION_NODE_DATA_MAX_BYTES
+        ? `The data of one node is at most ${EXTENSION_NODE_DATA_MAX_BYTES} bytes as JSON`
+        : null;
+}
+
 // Paths `files.find` answers when an extension names no limit, and the most it ever answers.
 export const EXTENSION_FIND_DEFAULT_LIMIT = 1000;
 export const EXTENSION_FIND_MAX_LIMIT = 5000;

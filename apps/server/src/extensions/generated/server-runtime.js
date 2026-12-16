@@ -34,9 +34,13 @@ var EXTENSION_ACTIONS = {
   "device.launch": "devices.control",
   "chat.inspect": "chats.read"
 };
+function extensionActionPermission(action) {
+  return Object.hasOwn(EXTENSION_ACTIONS, action) ? EXTENSION_ACTIONS[action] ?? null : null;
+}
 
 // packages/contracts/src/extension-client.ts
 var EXTENSION_FILE_MAX_BYTES = 8 * 1024 * 1024;
+var EXTENSION_NODE_DATA_MAX_BYTES = 256 * 1024;
 var MACHINE_AREAS = {
   launch: "launches",
   routine: "routines",
@@ -112,6 +116,55 @@ var EXTENSION_CLIENT_PERMISSIONS = {
   Chat: "agents.start",
   ...Object.fromEntries(Object.entries(EXTENSION_ACTIONS).map(([action, permission]) => [extensionActionCall(action), permission]))
 };
+var EXTENSION_CALLS_WITHOUT_PERMISSION = [
+  "host.busy",
+  "host.notify",
+  "host.pickFolder",
+  "host.openSettings",
+  "host.confirm",
+  "host.prompt",
+  "host.pick",
+  "host.openUrl",
+  "host.copy",
+  "host.saveFile",
+  "host.pickFile",
+  "render.component",
+  "files.open",
+  "views.open",
+  "views.focus",
+  "canvas.select",
+  "canvas.reveal",
+  "canvas.nodes",
+  "agents.onShow",
+  "storage.computer.get",
+  "storage.computer.set",
+  "storage.computer.delete",
+  "storage.computer.watch",
+  "storage.machine.get",
+  "storage.machine.set",
+  "storage.machine.delete",
+  "secrets.get",
+  "secrets.set",
+  "secrets.delete",
+  "projectSettings.get",
+  "machine.run",
+  "log.info",
+  "log.error"
+];
+var EXTENSION_SERVER_PERMISSIONS = {
+  "problems.report": "problems.provide",
+  "problems.clear": "problems.provide",
+  "machine.linuxRuntime": "machines.provide",
+  "languageServers.add": "languageServers.provide"
+};
+function extensionCallPermission(call) {
+  for (const table of [EXTENSION_CLIENT_PERMISSIONS, EXTENSION_SERVER_PERMISSIONS]) {
+    if (Object.hasOwn(table, call)) {
+      return table[call] ?? null;
+    }
+  }
+  return null;
+}
 function unwrapExtensionResult(result) {
   if (result.ok) {
     return result.value;
@@ -185,7 +238,35 @@ function extensionPointRefusal(manifest, side, define, id, proposedAllowed) {
   return proposedPartRefusal(manifest, kind, proposedAllowed) ?? ((manifest.provides?.[kind] ?? []).includes(id) ? null : `${define} got ${id}, which manifest.json does not list under provides.${kind}`);
 }
 // apps/server/src/extensions/policy.ts
+function missingPermission(id, permission, permissions) {
+  if (permissions.has(permission)) {
+    return null;
+  }
+  return { code: "permission-denied", message: missingPermissionMessage(id, permission) };
+}
+function actionRefusal(id, action, permissions) {
+  const permission = extensionActionPermission(action);
+  if (permission === null) {
+    return { code: "not-found", message: `An extension cannot ask for ${action}` };
+  }
+  return missingPermission(id, permission, permissions);
+}
 var STORAGE_ASKS = new Set(["storage.get", "storage.set", "storage.delete"]);
+function askRefusal(id, method, args, permissions) {
+  if (STORAGE_ASKS.has(method) || EXTENSION_CALLS_WITHOUT_PERMISSION.includes(method)) {
+    return null;
+  }
+  if (method === "action") {
+    return actionRefusal(id, String(args[1]), permissions);
+  }
+  if (method === "languages.add") {
+    return missingPermission(id, "languageServers.provide", permissions);
+  }
+  if (method === "files.unwatch") {
+    return missingPermission(id, "files.read", permissions);
+  }
+  return missingPermission(id, extensionCallPermission(method) ?? method, permissions);
+}
 var SCHEDULE_NEEDS_CLOCK = "schedule needs the permission clock in manifest.json";
 var UNITS = { s: 1000, m: 60000, h: 3600000 };
 var MIN_EVERY_MS = 1e4;
@@ -213,6 +294,9 @@ function parseKeyValues(text) {
     return null;
   }
 }
+function cancelledAsk() {
+  return { ok: false, error: { code: "cancelled", message: "The call was stopped" } };
+}
 function ownValue(values, key) {
   return Object.hasOwn(values, key) ? values[key] : undefined;
 }
@@ -224,7 +308,7 @@ function callHandler(handlers, method, args) {
   return handler(...args);
 }
 function createServerApi(options) {
-  const { ask, send, permissions } = options;
+  const { ask, send, permissions, provides } = options;
   const listeners = new Map;
   const tools = new Map;
   const nodeContexts = new Map;
@@ -396,6 +480,13 @@ function createServerApi(options) {
       writeBytes: (project, path, bytes, options) => {
         if (!(bytes instanceof Uint8Array)) {
           throw new TypeError("files.writeBytes takes a Uint8Array");
+        }
+        if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+          const refused = askRefusal(provides.id, "files.writeBytes", [], permissions) ?? {
+            code: "limit",
+            message: `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes`
+          };
+          return Promise.resolve({ ok: false, error: refused });
         }
         const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
         return writeFile("files.writeBytes", project, path, { kind: "bytes", data }, options);
@@ -661,13 +752,13 @@ function ask(method, args, signal) {
   const id = nextAsk;
   nextAsk += 1;
   if (signal?.aborted === true) {
-    return Promise.reject(signal.reason);
+    return Promise.resolve(cancelledAsk());
   }
   return new Promise((resolve, reject) => {
     const abandon = () => {
       asked.delete(id);
       send({ type: "abandon", id });
-      reject(signal?.reason);
+      resolve(cancelledAsk());
     };
     signal?.addEventListener("abort", abandon, { once: true });
     asked.set(id, {

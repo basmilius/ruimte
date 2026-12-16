@@ -109,21 +109,21 @@ const api = defineServer({
     async disposed() {
         return existsSync(join(machine.dataFolder, 'disposed'));
     },
-    // Lets go of the answer at once, as a person who moved on does.
+    // Lets go of the answer at once, as a person who moved on does, and asks once more with a signal that already stopped.
     async asksAndLetsGo(prompt: string) {
         const controller = new AbortController();
         const asked = agents.run({ prompt, signal: controller.signal });
 
         controller.abort(new Error('Not needed'));
 
-        try {
-            return await asked;
-        } catch (e) {
-            return `let go: ${(e as Error).message}`;
-        }
+        return [await asked, await agents.run({ prompt, signal: AbortSignal.abort(new Error('Too late')) })];
     },
     async ownNodes(projectId: string) {
         return canvas.nodes<{ count: number }>({ id: projectId }, { type: 'probe' });
+    },
+    // A string of `length` characters, which with its quotes and key is past a bound of that many bytes.
+    async fillsNode(projectId: string, nodeId: string, length: number) {
+        return canvas.update({ id: projectId }, { id: nodeId }, { data: { text: 'x'.repeat(length) } });
     },
     async updateNode(projectId: string, nodeId: string, count: number) {
         return canvas.update({ id: projectId }, { id: nodeId }, { title: `Probe ${count}`, data: { count }, dataVersion: 2 });
@@ -490,6 +490,10 @@ const providerApi = defineServer({
         const written = await files.writeBytes({ id: projectId }, path, new Uint8Array(bytes));
 
         return written.ok ? { ok: true, value: typeof written.value } : written;
+    },
+    // Made here, since the bytes would cross the pipe as JSON first.
+    async writesPastTheBound(projectId: string, path: string, bytes: number) {
+        return files.writeBytes({ id: projectId }, path, new Uint8Array(bytes));
     },
     async findsFiles(projectId: string, options: { folder?: string; globs?: string[]; extensions?: string[]; limit?: number }) {
         return files.find({ id: projectId }, options);

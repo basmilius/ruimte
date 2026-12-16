@@ -47,4 +47,33 @@ describe('ChatChanges', () => {
         expect(changes.seqOf('chat-1')).toBe(0);
         expect([...(changes.after('chat-2', 0) ?? [])]).toEqual(['b']);
     });
+
+    test('forgets a chat that is gone, which then reads whole until it is heard of again', () => {
+        const changes = new ChatChanges();
+
+        changes.heard(item('chat-1', 1, 'a'));
+        changes.forget('chat-1');
+
+        expect(changes.seqOf('chat-1')).toBe(0);
+        expect(changes.after('chat-1', 0)).toBeNull();
+
+        changes.heard(item('chat-1', 2, 'b'));
+
+        expect([...(changes.after('chat-1', 1) ?? [])]).toEqual(['b']);
+    });
+
+    test('follows at most 500 chats, letting go of the one heard of longest ago', () => {
+        const changes = new ChatChanges();
+
+        for (let i = 0; i < 500; i++) {
+            changes.heard(item(`chat-${i}`, 1, 'a'));
+        }
+
+        changes.heard(item('chat-0', 2, 'b'));
+        changes.heard(item('chat-500', 1, 'a'));
+
+        expect(changes.seqOf('chat-0')).toBe(2);
+        expect(changes.seqOf('chat-1')).toBe(0);
+        expect(changes.seqOf('chat-500')).toBe(1);
+    });
 });

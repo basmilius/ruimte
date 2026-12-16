@@ -700,7 +700,8 @@ export const host: {
     saveFile(options: { name: string; data: Uint8Array | string; mime: string }): Promise<Result<SavedFile | null>>;
     /**
      * A file the person picks on the computer of the window, by its name and bytes. A file over `maxBytes` (32 MB unless you
-     * say otherwise) answers `limit`. Null when the person closed the picker.
+     * say otherwise) answers `limit`. Null when the person closed the picker. A call that does not follow a click or key press
+     * soon enough answers `refused`, since the page opens no picker then.
      */
     pickFile(options?: { extensions?: string[]; maxBytes?: number }): Promise<Result<PickedFile | null>>;
 };
@@ -730,7 +731,10 @@ export interface RenderOptions {
     theme?: 'light' | 'dark';
     /** The page, which also sets the width it draws at: A4 portrait by default, with the default margins. */
     page?: { size?: 'A4' | 'A3' | 'Letter' | 'Legal'; landscape?: boolean; margins?: 'default' | 'none' };
-    /** Styles of your own, such as rules for page breaks. They reach only what the render draws, never the rest of the window. */
+    /**
+     * Styles of your own, such as rules for page breaks. They reach only what the render draws, never the rest of the window.
+     * `@page` and `@font-face` apply too.
+     */
     css?: string;
     /** Stops the render, waiting or running, which then answers `cancelled`. */
     signal?: AbortSignal;
@@ -1183,10 +1187,13 @@ export const context: {
 export const agents: {
     /**
      * Needs `agents.run`. One hidden prompt on a CLI of the person, with the answer whole. Once `signal` aborts, the CLI stops
-     * and the call rejects with the signal's reason, as `fetch` does.
+     * and the call answers `cancelled`.
      */
     run(options: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }): Promise<Result<{ text: string }>>;
-    /** Needs `agents.run`. The same, in pieces as the CLI writes them. A failure is the last piece. */
+    /**
+     * Needs `agents.run`. The same, in pieces as the CLI writes them. A failure is the last piece, and so is `cancelled` once
+     * `signal` aborts, with no piece of text after it.
+     */
     stream(options: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }): AsyncIterable<Result<{ text: string }>>;
     /**
      * Needs `agents.start`. A chat a person sees and can stop: on the canvas in front, or a view of its own in the sidebar with none there.

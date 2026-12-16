@@ -149,6 +149,7 @@ export const canvas: {
     /**
      * Needs `canvas.write`. `data` takes the place of what the node held, as the setter of `useNodeData` does. Give the
      * `dataVersion` its shape belongs to, so a client does not migrate it again; without one the node keeps the version it had.
+     * `data` of more than 256 KB as JSON answers `limit`, since it lands in the project file a team commits.
      */
     update<Data = Json>(project: ProjectRef, node: NodeRef, patch: { title?: string; data?: Data; dataVersion?: number }): Promise<Result<void>>;
 };
@@ -171,7 +172,7 @@ export function schedule(task: { id: string; every: string; run(): void | Promis
 export const agents: {
     /**
      * Needs `agents.run`. One hidden prompt on a CLI of the person, with the answer whole. Once `signal` aborts, the CLI stops
-     * and the call rejects with the signal's reason, as `fetch` does.
+     * and the call answers `cancelled`.
      */
     run(options: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }): Promise<Result<{ text: string }>>;
     /**

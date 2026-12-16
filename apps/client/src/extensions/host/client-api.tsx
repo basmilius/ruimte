@@ -146,6 +146,8 @@ export interface LoadedExtension {
     words?: Readonly<Record<string, () => Promise<{ default: object }>>>;
 }
 
+const RUN_STOPPED = 'The run was stopped';
+
 const usePanelParams = create<{ params: Record<string, unknown> }>(() => ({ params: {} }));
 
 type UsageLimitsResult = ReadRequestMap['usage.limits']['result'];
@@ -163,6 +165,10 @@ type Surface<Props = {}> = { component: LazyComponent<Props> } | { frame: string
 
 const ExtensionContext = createContext<LoadedExtension | null>(null);
 const NodeContext = createContext<string | null>(null);
+
+function cancelledRun(): ExtensionRefusal {
+    return { ok: false, error: { code: 'cancelled', message: RUN_STOPPED } };
+}
 
 /* A surface's icon: the Lucide one it names, or the extension's own mark in the ink around it. */
 function iconOf(name: string | undefined, extension: LoadedExtension): LucideIcon {
@@ -2125,12 +2131,13 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         agents: {
             async run(options: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }) {
                 const { signal } = options;
-
-                signal?.throwIfAborted();
-
                 const { link } = callScope();
                 const runId = signal === undefined ? undefined : crypto.randomUUID();
                 const answered = settle('agents.run', async () => {
+                    if (signal?.aborted === true) {
+                        throw new Refused('cancelled', RUN_STOPPED);
+                    }
+
                     const { text } = await extensionRequest(link, 'extension.agentRun', {
                         id,
                         prompt: [options.prompt, ...(options.context ?? [])].join('\n\n'),
@@ -2146,11 +2153,11 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     return answered;
                 }
 
-                // As `fetch`: the call rejects with the reason, and the machine stops the CLI it waited on.
-                const { promise: aborted, reject } = Promise.withResolvers<never>();
+                // The call answers `cancelled` at once, and the machine stops the CLI it waited on.
+                const { promise: aborted, resolve } = Promise.withResolvers<ExtensionResult<{ text: string }>>();
                 const abort = (): void => {
                     void fireAndForget('extensionRequest', extensionRequest(link, 'extension.agentStop', { runId }));
-                    reject(signal.reason);
+                    resolve(cancelledRun());
                 };
 
                 signal.addEventListener('abort', abort, { once: true });
@@ -2180,6 +2187,8 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
                 // Aborted before it began: no abort event comes any more, so the run would start and never be stopped.
                 if (options.signal?.aborted === true) {
+                    yield cancelledRun();
+
                     return;
                 }
 
@@ -2210,7 +2219,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
                 let stopped = false;
                 const stopRun = (): void => void fireAndForget('extensionRequest', extensionRequest(link, 'extension.agentStop', { runId }));
-                // A run stopped says no more, also of a piece the machine sent before it heard so.
+                // A run stopped says only that, and nothing of a piece the machine sent before it heard so.
                 const abort = (): void => {
                     stopped = true;
                     stopRun();
@@ -2234,7 +2243,13 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                         }
                     }
 
-                    if (!live() || stopped) {
+                    if (!live()) {
+                        return;
+                    }
+
+                    if (stopped) {
+                        yield cancelledRun();
+
                         return;
                     }
 
