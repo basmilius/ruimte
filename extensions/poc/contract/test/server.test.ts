@@ -17,7 +17,7 @@ serverContract(async (permissions, { provenance, ...manifest } = {}) => {
             'chats.list': () => [{ id: 'chat-1', provider: 'claude', status: 'idle', model: null, cwd: '/work' }],
             'chats.read': () => 'The thread',
             'terminals.read': () => 'The screen',
-            'machine.run': { 'launch.start': ({ launch }) => ({ id: launch, name: launch }) },
+            'machine.run': { 'launch.start': ({ launch }) => ({ id: launch.id, name: launch.id }) },
             'machine.linuxRuntime': ({ arch = 'arm64' }) => ({
                 version: '1.0.0',
                 folder: `/runtimes/linux-${arch}`,
@@ -30,7 +30,8 @@ serverContract(async (permissions, { provenance, ...manifest } = {}) => {
     return {
         project: 'project-a',
         call: (method, ...args) => server.call(method as never, ...(args as [never])),
-        fire: (name, payload) => server.fire(name as 'chat.event', payload as { chatId: string }),
+        // The machine's own payload, as the client host's world hands it on, in the shape `server/` hears.
+        fire: (name, payload) => server.fire(name as 'chat.event', { chat: { id: (payload as { chatId: string }).chatId } }),
         tool: (id, input, caller) => server.tool(id).run(input, { caller }),
         logs: async () => server.logs,
         emitted: async () => server.emitted,
@@ -101,7 +102,7 @@ serverContract(async (permissions, { provenance, ...manifest } = {}) => {
             title: server.notificationChannel(channel).title,
             delivered: await server.notificationChannel(channel).deliver({ body, reason })
         }),
-        launchIs: (launch, state, exitCode) => server.fire('launch.status', { project: { id: 'project-a' }, launch, state, exitCode }),
+        launchIs: (launch, state, exitCode) => server.fire('launch.status', { project: { id: 'project-a' }, launch: { id: launch }, state, exitCode }),
         projectIs: (open) => {
             if (open) {
                 server.fire('project.opened', { project: { id: 'project-a', name: 'Project', folder: '/project' } });

@@ -175,6 +175,7 @@ const PROJECT_SECTION = { 'projectSettings.provide': 'Adds a section to the sett
 const LANGUAGES = { 'languages.provide': 'Colors its files' };
 const MARKS = { 'editor.provide': 'Marks lines in the margin' };
 const REF = { id: 'note-1' };
+const CHAT = { id: 'chat-1' };
 
 /* An argument for every call of the permission table that is no hook, so a call it gains is held here too. */
 const CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
@@ -192,8 +193,8 @@ const CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
     'database.connections': (api) => api.database.connections(),
     'database.query': (api) => api.database.query('main', 'select 1'),
     'chats.list': (api) => api.chats.list(),
-    'chats.read': (api) => api.chats.read('chat-1'),
-    'chats.send': (api) => api.chats.send('chat-1', 'Hi'),
+    'chats.read': (api) => api.chats.read(CHAT),
+    'chats.send': (api) => api.chats.send(CHAT, 'Hi'),
     'views.createCanvas': (api) => api.views.createCanvas('New'),
     'views.rename': (api) => api.views.rename({ id: 'view-1' }, 'New'),
     'context.read': (api) => api.context.read({ nodes: [REF] }),
@@ -218,18 +219,18 @@ const CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
     'canvas.link': (api) => api.canvas.link(REF, REF),
     'canvas.unlink': (api) => api.canvas.unlink(REF, REF),
     'launches.list': (api) => api.launches.list(),
-    'launches.read': (api) => api.launches.read({ launch: 'web' }),
-    'launches.start': (api) => api.launches.start({ launch: 'web' }),
-    'launches.restart': (api) => api.launches.restart({ launch: 'web' }),
-    'launches.stop': (api) => api.launches.stop({ launch: 'web' }),
+    'launches.read': (api) => api.launches.read({ launch: { id: 'web' } }),
+    'launches.start': (api) => api.launches.start({ launch: { id: 'web' } }),
+    'launches.restart': (api) => api.launches.restart({ launch: { id: 'web' } }),
+    'launches.stop': (api) => api.launches.stop({ launch: { id: 'web' } }),
     'launches.create': (api) => api.launches.create({ name: 'Web', kind: 'service', command: 'bun dev' }),
-    'launches.edit': (api) => api.launches.edit({ launch: 'web', command: 'bun run dev' }),
+    'launches.edit': (api) => api.launches.edit({ launch: { id: 'web' }, command: 'bun run dev' }),
     'routines.list': (api) => api.routines.list(),
-    'routines.run': (api) => api.routines.run({ routine: 'nightly' }),
-    'routines.pause': (api) => api.routines.pause({ routine: 'nightly' }),
-    'routines.resume': (api) => api.routines.resume({ routine: 'nightly' }),
+    'routines.run': (api) => api.routines.run({ routine: { id: 'nightly' } }),
+    'routines.pause': (api) => api.routines.pause({ routine: { id: 'nightly' } }),
+    'routines.resume': (api) => api.routines.resume({ routine: { id: 'nightly' } }),
     'artifacts.list': (api) => api.artifacts.list(),
-    'artifacts.read': (api) => api.artifacts.read({ artifact: 'report' }),
+    'artifacts.read': (api) => api.artifacts.read({ artifact: { id: 'report' } }),
     'artifacts.publish': (api) => api.artifacts.publish({ files: [{ name: 'a.txt', text: 'a' }] }),
     'browser.inspect': (api) => api.browser.inspect({ node: REF }),
     'browser.navigate': (api) => api.browser.navigate({ node: REF, url: 'https://ruimte.app' }),
@@ -242,7 +243,7 @@ const CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
     'devices.screenshot': (api) => api.devices.screenshot({ node: REF }),
     'devices.tap': (api) => api.devices.tap({ node: REF, x: 1, y: 1 }),
     'devices.launch': (api) => api.devices.launch({ node: REF, app: 'app.ruimte' }),
-    'chats.inspect': (api) => api.chats.inspect({ chat: 'chat-1' })
+    'chats.inspect': (api) => api.chats.inspect({ chat: CHAT })
 };
 const HOOKS = new Set(['useAgents', 'useAgent', 'useSubagents', 'useChat', 'useUsageLimits', 'Chat']);
 
@@ -251,14 +252,13 @@ const HOOK_CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
     useAgents: (api) => api.useAgents(),
     useAgent: (api) => api.useAgent(REF),
     useSubagents: (api) => api.useSubagents(REF),
-    useChat: (api) => api.useChat('chat-1'),
+    useChat: (api) => api.useChat({ id: 'chat-1' }),
     useUsageLimits: (api) => api.useUsageLimits(),
     // A component, which a surface draws; called as a function it runs in the surface that calls it.
-    Chat: (api) => api.Chat({ id: 'chat-1' })
+    Chat: (api) => api.Chat({ chat: CHAT })
 };
 
 const FILE: Client.FileInfo = { path: `${SEED.project.folder}/src/app.ts`, name: 'app.ts', extension: 'ts' };
-const CHAT = { id: 'chat-1' };
 
 /* What a slot is told beside the base context, at every place, so a place the API gains is held here too. */
 const SLOT_CONTEXTS: { [Place in Client.SlotName]: Record<string, unknown> } = {
@@ -483,7 +483,7 @@ export function clientContract(open: OpenClientWorld): void {
 
         test('writes a note beside a node and links the two, with value undefined for a link', async () => {
             const world = await open(ALL);
-            const note = world.api.canvas.createNote({ title: 'Summary', text: 'Short', near: [{ id: 'note-1' }] });
+            const note = await world.api.canvas.createNote({ title: 'Summary', text: 'Short', near: [{ id: 'note-1' }] });
 
             expect(note.ok).toBe(true);
 
@@ -491,8 +491,8 @@ export function clientContract(open: OpenClientWorld): void {
                 return;
             }
 
-            expect(world.api.canvas.link({ id: 'note-1' }, note.value)).toStrictEqual({ ok: true, value: undefined });
-            expect(world.api.canvas.link({ id: 'gone' }, note.value)).toStrictEqual({
+            expect(await world.api.canvas.link({ id: 'note-1' }, note.value)).toStrictEqual({ ok: true, value: undefined });
+            expect(await world.api.canvas.link({ id: 'gone' }, note.value)).toStrictEqual({
                 ok: false,
                 error: { code: 'not-found', message: 'No node gone on a canvas of this window' }
             });
@@ -560,7 +560,7 @@ export function clientContract(open: OpenClientWorld): void {
                 component: async () => ({ default: Counter as () => null })
             });
 
-            const made = api.canvas.createNode('counter');
+            const made = await api.canvas.createNode('counter');
 
             if (!made.ok) {
                 throw new Error(made.error.message);
@@ -568,7 +568,7 @@ export function clientContract(open: OpenClientWorld): void {
 
             const node = await world.renderNode('counter', made.value.id);
             const Size = () => {
-                const { bounds } = api.useNode(made.value.id);
+                const { bounds } = api.useNode(made.value);
 
                 return h('p', null, `${bounds.width} by ${bounds.height}`);
             };
@@ -591,12 +591,12 @@ export function clientContract(open: OpenClientWorld): void {
             );
 
             expect(await api.terminals.read({ id: 'shell-1' })).toStrictEqual({ ok: true, value: 'The screen' });
-            expect(await api.chats.read('chat-1')).toStrictEqual({ ok: true, value: 'The thread' });
+            expect(await api.chats.read({ id: 'chat-1' })).toStrictEqual({ ok: true, value: 'The thread' });
             expect(await api.terminals.read({ id: 'chat-1' })).toStrictEqual({
                 ok: false,
                 error: { code: 'not-found', message: 'No terminal chat-1 in this project' }
             });
-            expect(await api.chats.read('shell-1')).toMatchObject({ ok: false });
+            expect(await api.chats.read({ id: 'shell-1' })).toMatchObject({ ok: false });
         });
 
         test('opens a terminal on the canvas in front, and types only into a terminal it opened itself', async () => {
@@ -693,7 +693,7 @@ export function clientContract(open: OpenClientWorld): void {
             const world = await open({});
             const { api, createElement: h } = world;
             const Values = () => {
-                const [count] = api.useStorage('count', 0);
+                const [count] = api.useStorage('count', 0, 'computer');
                 // Undefined until a person or another window sets it, with no default of a schema.
                 const mode: string | undefined = api.useSetting<string>('mode');
 
@@ -836,19 +836,19 @@ export function clientContract(open: OpenClientWorld): void {
         test('opens a canvas it makes, so the note it makes next lands there', async () => {
             const world = await open({ ...ALL, 'views.write': 'Makes' });
             const { api, createElement: h } = world;
-            const made = api.views.createCanvas('Next');
+            const made = await api.views.createCanvas('Next');
 
             if (!made.ok) {
                 throw new Error(made.error.message);
             }
 
-            const note = api.canvas.createNote({ text: 'Hi' });
+            const note = await api.canvas.createNote({ text: 'Hi' });
 
             if (!note.ok) {
                 throw new Error(note.error.message);
             }
 
-            const Where = () => h('p', null, `${api.useActiveView().id} ${api.useNode(note.value.id).viewId}`);
+            const Where = () => h('p', null, `${api.useActiveView().id} ${api.useNode(note.value).viewId}`);
             const screen = await world.render(Where);
 
             expect(screen.text()).toBe(`${made.value.id} ${made.value.id}`);
@@ -857,14 +857,14 @@ export function clientContract(open: OpenClientWorld): void {
         test('makes a note the size and title of a note, centered beside its node on the grid, and selects it', async () => {
             const world = await open(ALL);
             const { api, createElement: h } = world;
-            const note = api.canvas.createNote({ text: 'Hi', near: [REF] });
+            const note = await api.canvas.createNote({ text: 'Hi', near: [REF] });
 
             if (!note.ok) {
                 throw new Error(note.error.message);
             }
 
             const Made = () => {
-                const { title, bounds } = api.useNode(note.value.id);
+                const { title, bounds } = api.useNode(note.value);
                 const selected = api.useSelection().map((node) => node.id);
 
                 return h('p', null, JSON.stringify({ title, bounds, selected }));
@@ -877,14 +877,14 @@ export function clientContract(open: OpenClientWorld): void {
         test('groups only nodes of the canvas in front in the frame a person would draw, and selects the group', async () => {
             const world = await open(ALL, { nodes: [{ id: 'far-1', kind: 'terminal', title: 'Far', text: '', view: 'view-2' }] });
             const { api, createElement: h } = world;
-            const group = api.canvas.group([REF, { id: 'far-1' }]);
+            const group = await api.canvas.group([REF, { id: 'far-1' }]);
 
             if (!group.ok) {
                 throw new Error(group.error.message);
             }
 
             const Made = () => {
-                const { kind, bounds } = api.useNode(group.value.id);
+                const { kind, bounds } = api.useNode(group.value);
                 const selected = api.useSelection().map((node) => node.id);
 
                 return h('p', null, JSON.stringify({ kind, bounds, selected }));
@@ -893,7 +893,7 @@ export function clientContract(open: OpenClientWorld): void {
 
             expect(JSON.parse(screen.text())).toEqual({ kind: 'group', bounds: { x: -32, y: -72, width: 384, height: 304 }, selected: [group.value.id] });
             await act(async () => {
-                expect(api.canvas.group([{ id: 'far-1' }])).toStrictEqual({
+                expect(await api.canvas.group([{ id: 'far-1' }])).toStrictEqual({
                     ok: false,
                     error: { code: 'refused', message: 'These nodes make no group on the canvas in front' }
                 });
@@ -936,7 +936,7 @@ export function clientContract(open: OpenClientWorld): void {
         test('reads a node of another canvas as unknown', async () => {
             const world = await open({}, { nodes: [{ id: 'far-1', kind: 'terminal', title: 'Far', text: '', view: 'view-2' }] });
             const { api, createElement: h } = world;
-            const Far = () => h('p', null, api.useNode('far-1').kind);
+            const Far = () => h('p', null, api.useNode({ id: 'far-1' }).kind);
             const screen = await world.render(Far);
 
             expect(screen.text()).toBe('unknown');
@@ -1029,7 +1029,8 @@ export function clientContract(open: OpenClientWorld): void {
                 api.onEvent('selection.changed', ({ nodes }) => void told.push(`event ${agentsOf(nodes)}`));
 
                 // A chat it reads with `chats.read` runs, so its agent would be there to read by then.
-                const Nodes = () => h('p', null, `${api.useChat('chat-1')?.status} | ${agentsOf(api.useNodes())} | ${agentsOf([api.useNode('chat-1')])}`);
+                const Nodes = () =>
+                    h('p', null, `${api.useChat({ id: 'chat-1' })?.status} | ${agentsOf(api.useNodes())} | ${agentsOf([api.useNode({ id: 'chat-1' })])}`);
                 const screen = await world.render(Nodes);
 
                 await screen.until(() => screen.text().startsWith('running'));
@@ -1062,8 +1063,8 @@ export function clientContract(open: OpenClientWorld): void {
                 const world = await open(permissions, seed);
                 const told: string[] = [];
                 const stops = [
-                    world.api.onEvent('agent.status', ({ nodeId, status }) => void told.push(`agent.status ${nodeId} ${status}`)),
-                    world.api.onEvent('chat.turnFinished', ({ chatId }) => void told.push(`chat.turnFinished ${chatId}`))
+                    world.api.onEvent('agent.status', ({ node, status }) => void told.push(`agent.status ${node.id} ${status}`)),
+                    world.api.onEvent('chat.turnFinished', ({ chat }) => void told.push(`chat.turnFinished ${chat.id}`))
                 ];
 
                 await world.finishTurn('chat-1');
@@ -1095,8 +1096,8 @@ export function clientContract(open: OpenClientWorld): void {
             );
             const { api, createElement: h } = world;
             const Nodes = () => {
-                const chat = api.useNode('chat-1');
-                const shell = api.useNode('shell-1');
+                const chat = api.useNode({ id: 'chat-1' });
+                const shell = api.useNode({ id: 'shell-1' });
 
                 return h('p', null, `${chat.color} ${chat.hidden} ${shell.color} ${shell.hidden}`);
             };
@@ -1166,15 +1167,15 @@ export function clientContract(open: OpenClientWorld): void {
             const world = await open({});
             const { api, createElement: h } = world;
             let heard = 0;
-            const stop = api.storage.watch('count', () => {
+            const stop = api.storage.computer.watch('count', () => {
                 heard += 1;
             });
 
-            expect(api.storage.get('count')).toStrictEqual({ ok: true, value: undefined });
-            expect(api.storage.set('count', 2)).toStrictEqual({ ok: true, value: undefined });
-            expect(api.storage.get('count')).toStrictEqual({ ok: true, value: 2 });
+            expect(api.storage.computer.get('count')).toStrictEqual({ ok: true, value: undefined });
+            expect(api.storage.computer.set('count', 2)).toStrictEqual({ ok: true, value: undefined });
+            expect(api.storage.computer.get('count')).toStrictEqual({ ok: true, value: 2 });
 
-            const Count = () => h('p', null, `count ${api.useStorage('count', 0)[0]}`);
+            const Count = () => h('p', null, `count ${api.useStorage('count', 0, 'computer')[0]}`);
             const screen = await world.render(Count);
 
             expect(screen.text()).toBe('count 2');
@@ -1182,25 +1183,25 @@ export function clientContract(open: OpenClientWorld): void {
             await world.fromOtherWindow({ storage: 'count', value: 3 });
             await screen.until(() => screen.text() === 'count 3');
             await act(async () => {
-                expect(api.storage.delete('count')).toStrictEqual({ ok: true, value: undefined });
+                expect(api.storage.computer.delete('count')).toStrictEqual({ ok: true, value: undefined });
             });
             expect(screen.text()).toBe('count 0');
             stop();
             await act(async () => {
-                api.storage.set('count', 4);
+                api.storage.computer.set('count', 4);
             });
 
             expect(screen.text()).toBe('count 4');
             expect(heard).toBe(3);
-            expect(api.storage.get('count')).toStrictEqual({ ok: true, value: 4 });
+            expect(api.storage.computer.get('count')).toStrictEqual({ ok: true, value: 4 });
         });
 
         test('unwraps an answer to its value, and a refusal to a throw that keeps its code', async () => {
             const { api } = await open({});
             const refused = await api.agents.run({ prompt: 'Hi' });
 
-            expect(api.unwrap(api.storage.set('count', 5))).toBeUndefined();
-            expect(api.unwrap(api.storage.get('count'))).toBe(5);
+            expect(api.unwrap(api.storage.computer.set('count', 5))).toBeUndefined();
+            expect(api.unwrap(api.storage.computer.get('count'))).toBe(5);
             expect(() => api.unwrap(refused)).toThrow(`${NAME} did not ask for the permission agents.run in its manifest`);
             expect(() => api.unwrap(refused)).toThrow(expect.objectContaining({ code: 'permission-denied' }));
         });
@@ -1442,7 +1443,7 @@ export function clientContract(open: OpenClientWorld): void {
                 throw new Error(started.error.message);
             }
 
-            expect(await world.api.chats.read(started.value.id)).toMatchObject({ ok: true });
+            expect(await world.api.chats.read(started.value)).toMatchObject({ ok: true });
         });
 
         test('keeps a view of its own as a view of a kind Ruimte does not know, as useViews reads it', async () => {
@@ -1474,7 +1475,7 @@ export function clientContract(open: OpenClientWorld): void {
             };
             const world = await open({ 'launches.write': 'Adds a launch' }, { actions: { 'launch.create': saved, 'launch.edit': saved } });
             const added = { name: 'Web', kind: 'service' as const, command: 'bun dev', env: { PORT: '5173' } };
-            const changed = { launch: 'web', env: { PORT: null } };
+            const changed = { launch: { id: 'web' }, env: { PORT: null } };
 
             expect(await world.api.launches.create(added)).toEqual({ ok: true, value: { id: 'web', name: 'Web' } });
             expect(await world.api.launches.edit(changed)).toEqual({ ok: true, value: { id: 'web', name: 'Web' } });
@@ -1508,14 +1509,14 @@ export function clientContract(open: OpenClientWorld): void {
                 }
             );
 
-            expect(await world.api.chats.inspect({ chat: 'chat-1' })).toEqual({ ok: true, value: state });
-            expect(asked).toEqual([{ chat: 'chat-1' }]);
+            expect(await world.api.chats.inspect({ chat: { id: 'chat-1' } })).toEqual({ ok: true, value: state });
+            expect(asked).toEqual([{ chat: { id: 'chat-1' } }]);
         });
 
         test('tells a watch of a folder that a file under it changed, until it stops', async () => {
             const world = await open({ 'files.read': 'Reads' });
             let heard = 0;
-            const watch = world.api.files.watch('notes', () => {
+            const watch = await world.api.files.watch('notes', () => {
                 heard += 1;
             });
 
@@ -1535,7 +1536,7 @@ export function clientContract(open: OpenClientWorld): void {
             const world = await open({});
             const heard: (string | null)[] = [];
 
-            world.api.onEvent('view.changed', ({ viewId }) => void heard.push(viewId));
+            world.api.onEvent('view.changed', ({ view }) => void heard.push(view?.id ?? null));
             world.api.views.open({ id: 'view-1' });
             world.api.defineAction({
                 id: 'stops',
@@ -1614,11 +1615,11 @@ export function clientContract(open: OpenClientWorld): void {
             const stops = [
                 api.onEvent('node.added', ({ node }) => void heard.push(`added ${node.kind}`)),
                 api.onEvent('node.changed', ({ node }) => void heard.push(`changed ${node.id} ${node.title}`)),
-                api.onEvent('node.removed', ({ id }) => void heard.push(`removed ${id}`))
+                api.onEvent('node.removed', ({ node }) => void heard.push(`removed ${node.id}`))
             ];
-            const file = api.canvas.createFile('notes.md');
-            const page = api.canvas.createBrowser('https://ruimte.app');
-            const note = api.canvas.createNote({ text: 'Hi' });
+            const file = await api.canvas.createFile('notes.md');
+            const page = await api.canvas.createBrowser('https://ruimte.app');
+            const note = await api.canvas.createNote({ text: 'Hi' });
 
             if (!file.ok || !page.ok || !note.ok) {
                 throw new Error('A node was not made');
@@ -1627,18 +1628,18 @@ export function clientContract(open: OpenClientWorld): void {
             expect(await api.canvas.update(REF, { title: 'Renamed' })).toStrictEqual({ ok: true, value: undefined });
             expect(await api.canvas.writeNote(note.value, 'Hello')).toStrictEqual({ ok: true, value: undefined });
             expect(await api.canvas.arrange([REF, { id: 'shell-1' }], 'row')).toStrictEqual({ ok: true, value: undefined });
-            expect(api.canvas.link(REF, { id: 'shell-1' })).toStrictEqual({ ok: true, value: undefined });
+            expect(await api.canvas.link(REF, { id: 'shell-1' })).toStrictEqual({ ok: true, value: undefined });
             expect(await api.canvas.unlink(REF, { id: 'shell-1' })).toStrictEqual({ ok: true, value: undefined });
             expect(await api.views.rename({ id: SEED.view.id }, 'Board')).toStrictEqual({ ok: true, value: undefined });
 
             api.canvas.select([REF, { id: 'shell-1' }]);
 
             const Canvas = () => {
-                const kinds = [file.value, page.value].map((made) => api.useNode(made.id).kind);
+                const kinds = [file.value, page.value].map((made) => api.useNode(made).kind);
                 const selected = api.useSelection().map((node) => node.id);
                 const views = api.useViews().map((view) => view.name);
 
-                return h('p', null, JSON.stringify({ kinds, title: api.useNode('note-1').title, selected, views }));
+                return h('p', null, JSON.stringify({ kinds, title: api.useNode(REF).title, selected, views }));
             };
             const screen = await world.render(Canvas);
 
@@ -1656,7 +1657,7 @@ export function clientContract(open: OpenClientWorld): void {
 
             const told = heard.length;
 
-            api.canvas.createNote({ text: 'Unheard' });
+            await api.canvas.createNote({ text: 'Unheard' });
 
             expect(heard).toHaveLength(told);
         });
@@ -1673,7 +1674,7 @@ export function clientContract(open: OpenClientWorld): void {
 
             expect(await world.api.agents.run({ prompt: 'Hi' })).toStrictEqual({ ok: true, value: { text: 'Hello there' } });
             expect(listed.ok ? listed.value.map((chat) => `${chat.id} ${chat.provider} ${chat.status}`) : listed).toEqual(['chat-1 claude running']);
-            expect(await world.api.chats.send('chat-1', 'Go on')).toStrictEqual({ ok: true, value: undefined });
+            expect(await world.api.chats.send({ id: 'chat-1' }, 'Go on')).toStrictEqual({ ok: true, value: undefined });
             expect(world.sent()).toEqual([{ chat: 'chat-1', text: 'Go on' }]);
         });
 
@@ -1686,7 +1687,7 @@ export function clientContract(open: OpenClientWorld): void {
             const heard: string[] = [];
             const Surface = () => {
                 const { language, t } = api.useLocale();
-                const chat = api.useChat('chat-1');
+                const chat = api.useChat(CHAT);
 
                 api.useEvent('selection.changed', ({ nodes }) => void heard.push(`selected ${nodes.length}`));
                 api.useServerEvent<{ count: number }>('counted', ({ count }) => void heard.push(`counted ${count}`));
@@ -1703,7 +1704,7 @@ export function clientContract(open: OpenClientWorld): void {
                             .join('+'),
                         api.useNodes((node) => node.kind === 'chat').length,
                         `${chat?.id} ${chat?.provider} ${chat?.status}`,
-                        api.useChat('gone') === null ? 'no gone' : 'gone',
+                        api.useChat({ id: 'gone' }) === null ? 'no gone' : 'gone',
                         language,
                         t('greeting', { name: 'Bas' })
                     ].join(' ')
@@ -1720,6 +1721,19 @@ export function clientContract(open: OpenClientWorld): void {
             await screen.until(() => heard.length === 2);
 
             expect(heard).toEqual(['selected 1', 'counted 2']);
+        });
+
+        test('hears what server/ says outside a component, until it stops', async () => {
+            const world = await open({});
+            const heard: number[] = [];
+            const stop = world.api.onServerEvent<{ count: number }>('counted', ({ count }) => void heard.push(count));
+
+            await world.fromServerEvent('counted', { count: 1 });
+            await world.fromServerEvent('other', { count: 9 });
+            stop();
+            await world.fromServerEvent('counted', { count: 2 });
+
+            expect(heard).toEqual([1]);
         });
 
         test('reads the agents of the canvas in front and the plan windows of the machine with their permission', async () => {

@@ -104,7 +104,7 @@ function PetBox({
  */
 export function NodePet({ id, on }: { id: string; on: boolean }) {
     const { t } = useLocale();
-    const info = useNode(id);
+    const info = useNode({ id });
     const node = info.kind === 'unknown' ? undefined : info;
     const nodes = useNodes();
     const boxes = nodes.map(petNodeOf);

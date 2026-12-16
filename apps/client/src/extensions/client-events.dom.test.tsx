@@ -50,7 +50,7 @@ test('follows the canvas that has the focus when the focus moves to another cell
 
 test('tells nothing of a chat on another machine of the pool that this workspace does not show', async () => {
     const statuses: string[] = [];
-    const stop = onClientEvent('agent.status', ({ nodeId }) => void statuses.push(nodeId));
+    const stop = onClientEvent('agent.status', ({ node }) => void statuses.push(node.id));
     const set = (key: string, id: string): void =>
         useChats.setState((state) => ({ statusByKey: { ...state.statusByKey, [key]: { info: { ...idleChatInfo(id), status: 'running' } } } }) as never);
 
@@ -71,7 +71,7 @@ test('tells every listener, also after one that throws', async () => {
         onClientEvent('view.changed', () => {
             throw new Error('Broken');
         }),
-        onClientEvent('view.changed', ({ viewId }) => void heard.push(viewId ?? ''))
+        onClientEvent('view.changed', ({ view }) => void heard.push(view?.id ?? ''))
     ];
 
     try {
@@ -93,7 +93,7 @@ test('tells chat.turnFinished when a turn ends, and not when it waits on a perso
             (state) => ({ statusByKey: { ...state.statusByKey, [key]: { info: { ...idleChatInfo('chat-1'), status, activeTurnId } } } }) as never
         );
     const stops = [
-        onClientEvent('chat.turnFinished', ({ chatId }) => void finished.push(chatId)),
+        onClientEvent('chat.turnFinished', ({ chat }) => void finished.push(chat.id)),
         onClientEvent('agent.status', ({ status }) => void statuses.push(status))
     ];
 

@@ -231,23 +231,21 @@ List the id under `provides.projectSettings` and ask for `projectSettings.provid
 const [count, setCount] = useStorage('count', 0, 'project');
 ```
 
-The third argument says where the value lives:
+The third argument says where the value lives, and every call names it:
 
 | Scope | Where | Use it for |
 | --- | --- | --- |
-| `computer` (default) | This computer only | View preferences, what was last open |
+| `computer` | This computer only | View preferences, what was last open |
 | `project` | The machine, per project | Data that belongs to a project, on every computer that opens it |
 | `machine` | The machine, for all projects | Data the server part also reads |
 
-The server part reads and writes `machine` values with `storage.get`, `storage.set` and `storage.delete`, each of which answers a `Result`.
-
-Outside a component, such as in `client/index.ts` or a store of your own, `storage` from `@ruimte/extension/client` reads and writes the `computer` values:
+Outside a component, `storage` names the scope the same way. The server part reads and writes `machine` values with `storage.machine.get`, `storage.machine.set` and `storage.machine.delete`, each of which answers a `Result`. In `client/index.ts` or a store of your own, `storage.computer` from `@ruimte/extension/client` reads and writes the `computer` values:
 
 ```ts
 import { storage } from '@ruimte/extension/client';
 
-const stop = storage.watch('layout', () => {
-    const layout = storage.get('layout');
+const stop = storage.computer.watch('layout', () => {
+    const layout = storage.computer.get('layout');
 
     if (layout.ok) {
         reload(layout.value);

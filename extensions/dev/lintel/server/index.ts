@@ -1,8 +1,8 @@
 import {
-    defineLanguageServer,
     defineProblemSource,
     defineServer,
     files,
+    languageServers,
     log,
     onEvent,
     problems,
@@ -188,7 +188,7 @@ const api = defineServer({
      * added. Lintel ships no server, so the program only echoes; null once it is added, or why it was not.
      */
     async addConfigServer() {
-        const added = await defineLanguageServer({ name: 'Lintel config', command: 'cat', languages: ['lintel'], patterns: ['*.lintel', 'Lintelfile'] });
+        const added = await languageServers.add({ name: 'Lintel config', command: 'cat', languages: ['lintel'], patterns: ['*.lintel', 'Lintelfile'] });
 
         return added.ok ? null : added.error.message;
     }

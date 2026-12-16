@@ -11,7 +11,7 @@ export default function ActivityView() {
     const history = server.history.use();
     const agents = useAgents();
     const limits = useUsageLimits();
-    const [finished] = useStorage('finished', 0);
+    const [finished] = useStorage('finished', 0, 'computer');
     const [goal, setGoal] = useStorage(GOAL, 20, 'project');
     // Written by `server/` as it counts, under the same keys.
     const [chatTurns] = useStorage('chatTurns', 0, 'machine');

@@ -34,7 +34,7 @@ import { defineServer, storage, unwrap } from '@ruimte/extension/server';
 
 export default defineServer({
     async add(left: number, right: number) { return left + right; },
-    async remember(value: string) { unwrap(await storage.set('value', value)); return unwrap(await storage.get('value')); },
+    async remember(value: string) { unwrap(await storage.machine.set('value', value)); return unwrap(await storage.machine.get('value')); },
     async fail() { throw new Error('On purpose'); },
     async die() { process.exit(1); }
 });

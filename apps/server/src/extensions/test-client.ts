@@ -522,6 +522,7 @@ export function clientApi(host: TestHost) {
         useServerEvent<Payload>(name: string, listener: (payload: Payload) => void): void {
             react().useEffect(() => host.listen(`server:${name}`, listener as (payload: never) => void), [name, listener]);
         },
+        onServerEvent: <Payload>(name: string, listener: (payload: Payload) => void) => host.listen(`server:${name}`, listener as (payload: never) => void),
         useUsageLimits(): ReturnType<typeof PublicClient.useUsageLimits> {
             host.hookPermission('useUsageLimits');
 
@@ -539,7 +540,11 @@ export function clientApi(host: TestHost) {
 
             return [host.nodes.get(nodeId)?.data as Data, (next) => host.changeNode(nodeId, { data: wire(next) })];
         },
-        useStorage<Value>(key: string, initial: Value, scope: 'computer' | 'project' | 'machine' = 'computer'): [Value, (next: Value) => void] {
+        useStorage<Value>(key: string, initial: Value, scope: PublicClient.StorageScope): [Value, (next: Value) => void] {
+            if (!Object.hasOwn(host.storage, scope)) {
+                throw new TypeError(`useStorage ${key}: scope is computer, project or machine`);
+            }
+
             useHost(host);
 
             const values = host.storage[scope];
@@ -594,7 +599,7 @@ export function clientApi(host: TestHost) {
         useMachine: () => ({ id: host.machineId }),
         useTheme: () => ({ side: host.theme }),
         // Any chat of the machine, on a canvas or in a view of its own, as the client reads it from the chats it hears of.
-        useChat(chatId: string): PublicClient.ChatSummary | null {
+        useChat({ id: chatId }: NodeRef): PublicClient.ChatSummary | null {
             host.hookPermission('useChat');
             useHost(host);
 
@@ -615,7 +620,7 @@ export function clientApi(host: TestHost) {
             };
         },
         // A chat as a test reads it: its thread as text under its title, or that the machine has no chat of that id.
-        Chat({ id }: { id: string }) {
+        Chat({ chat: { id } }: { chat: NodeRef }) {
             host.hookPermission('Chat');
             useHost(host);
 
@@ -626,7 +631,7 @@ export function clientApi(host: TestHost) {
             >;
         },
         // Only a node of the canvas the surface is on, the one in front unless it draws a node: any other reads as unknown.
-        useNode: (id: string) => {
+        useNode: ({ id }: NodeRef) => {
             useHost(host);
 
             const canvas = useSurfaceCanvas(host);
@@ -689,33 +694,35 @@ export function clientApi(host: TestHost) {
         },
         // The `computer` storage of `useStorage`, which a test reads and changes as `storage.computer` and `setStorage`.
         storage: {
-            get: <Value extends PublicClient.Json>(key: string) =>
-                host.attempt('storage.get', [key], () => {
-                    const values = host.storage.computer;
+            computer: {
+                get: <Value extends PublicClient.Json>(key: string) =>
+                    host.attempt('storage.computer.get', [key], () => {
+                        const values = host.storage.computer;
 
-                    return (Object.hasOwn(values, key) ? values[key] : undefined) as Value | undefined;
-                }),
-            set: (key: string, value: PublicClient.Json) =>
-                host.attempt('storage.set', [key, value], () => {
-                    host.storage.computer[key] = wire(value);
-                    host.changed();
-                }),
-            delete: (key: string) =>
-                host.attempt('storage.delete', [key], () => {
-                    delete host.storage.computer[key];
-                    host.changed();
-                }),
-            watch(key: string, listener: () => void): () => void {
-                let text = JSON.stringify(host.storage.computer[key] ?? null);
+                        return (Object.hasOwn(values, key) ? values[key] : undefined) as Value | undefined;
+                    }),
+                set: (key: string, value: PublicClient.Json) =>
+                    host.attempt('storage.computer.set', [key, value], () => {
+                        host.storage.computer[key] = wire(value);
+                        host.changed();
+                    }),
+                delete: (key: string) =>
+                    host.attempt('storage.computer.delete', [key], () => {
+                        delete host.storage.computer[key];
+                        host.changed();
+                    }),
+                watch(key: string, listener: () => void): () => void {
+                    let text = JSON.stringify(host.storage.computer[key] ?? null);
 
-                return host.subscribe(() => {
-                    const next = JSON.stringify(host.storage.computer[key] ?? null);
+                    return host.subscribe(() => {
+                        const next = JSON.stringify(host.storage.computer[key] ?? null);
 
-                    if (next !== text) {
-                        text = next;
-                        listener();
-                    }
-                });
+                        if (next !== text) {
+                            text = next;
+                            listener();
+                        }
+                    });
+                }
             }
         },
         useCanvasView<Value>(select: (view: PublicClient.CanvasView) => Value): Value {
@@ -830,7 +837,7 @@ export function clientApi(host: TestHost) {
             list: (folder: string) => inFolder<PublicClient.FileEntry[]>('files.list', folder, [folder]),
             // Called back by `changeFile` of the test host, for this path or anything under it.
             watch: (path: string, listener: () => void) =>
-                host.attempt('files.watch', [path], () => {
+                host.settle('files.watch', [path], () => {
                     const watch = { path: host.inProject(path), listener };
 
                     host.watches.add(watch);
@@ -932,10 +939,10 @@ export function clientApi(host: TestHost) {
         },
         chats: {
             list: () => host.settle('chats.list', [], () => host.scripted<PublicClient.ChatSummary[]>('chats.list', [])),
-            read: (chatId: string) => host.settle('chats.read', [chatId], () => host.scripted('chats.read', [chatId], () => nodeText(host, chatId, 'chat'))),
-            send: (chatId: string, text: string) =>
-                host.settle('chats.send', [chatId, text], async () => {
-                    await host.scripted<void>('chats.send', [chatId, text]);
+            read: (chat: NodeRef) => host.settle('chats.read', [chat], () => host.scripted('chats.read', [chat], () => nodeText(host, chat.id, 'chat'))),
+            send: (chat: NodeRef, text: string) =>
+                host.settle('chats.send', [chat, text], async () => {
+                    await host.scripted<void>('chats.send', [chat, text]);
                 }),
             ...(machineCalls(host, 'chats', ['chat.inspect']) as unknown as Pick<typeof PublicClient.chats, 'inspect'>)
         },
@@ -947,7 +954,7 @@ export function clientApi(host: TestHost) {
                 host.focused.push(view.id);
             },
             createCanvas: (name: string) =>
-                host.attempt('views.createCanvas', [name], () => {
+                host.settle('views.createCanvas', [name], () => {
                     host.projectId();
 
                     // Opened as it is made, as a person's new canvas is, so a node made next lands on it.
@@ -958,7 +965,7 @@ export function clientApi(host: TestHost) {
                     return view;
                 }),
             rename: (view: { id: string }, name: string) =>
-                host.attempt('views.rename', [view, name], () => {
+                host.settle('views.rename', [view, name], () => {
                     const found = host.views.find((each) => each.id === view.id);
 
                     if (found === undefined) {
@@ -1130,7 +1137,7 @@ export function clientApi(host: TestHost) {
         },
         canvas: {
             createNote: (note: { title?: string; text: string; near?: NodeRef[]; color?: PublicClient.NodeColor }) =>
-                host.attempt('canvas.createNote', [note], () => {
+                host.settle('canvas.createNote', [note], () => {
                     const created = host.addNode('note', host.beside(note.near), {
                         ...(note.title === undefined ? {} : { title: note.title }),
                         text: note.text,
@@ -1142,9 +1149,9 @@ export function clientApi(host: TestHost) {
                     return created;
                 }),
             createFile: (path: string, options: { near?: NodeRef[] } = {}) =>
-                host.attempt('canvas.createFile', [path, options], () => host.addNode('file', host.beside(options.near), { path })),
+                host.settle('canvas.createFile', [path, options], () => host.addNode('file', host.beside(options.near), { path })),
             createBrowser: (url: string, options: { near?: NodeRef[] } = {}) =>
-                host.attempt('canvas.createBrowser', [url, options], () => host.addNode('browser', host.beside(options.near), { url })),
+                host.settle('canvas.createBrowser', [url, options], () => host.addNode('browser', host.beside(options.near), { url })),
             createNode: <Data>(type: string, options: { data?: Data; title?: string; near?: NodeRef[] } = {}) => {
                 const node = host.definitions.find((each) => each.kind === 'node' && (each.definition as { id: string }).id === type);
 
@@ -1155,7 +1162,7 @@ export function clientApi(host: TestHost) {
 
                 const defined = node.definition as { title: string; size?: { width: number; height: number }; initialData?: unknown; dataVersion?: number };
 
-                return host.attempt('canvas.createNode', [type, options], () =>
+                return host.settle('canvas.createNode', [type, options], () =>
                     host.addNode(
                         'extension',
                         options.near === undefined ? { x: 0, y: 0 } : host.beside(options.near),
@@ -1170,7 +1177,7 @@ export function clientApi(host: TestHost) {
                 );
             },
             update: (node: NodeRef, patch: { title?: string; x?: number; y?: number; width?: number; height?: number }) =>
-                host.attempt('canvas.update', [node, patch], () => {
+                host.settle('canvas.update', [node, patch], () => {
                     const { bounds, title } = host.nodeOnCanvas(node);
 
                     host.changeNode(node.id, {
@@ -1179,12 +1186,12 @@ export function clientApi(host: TestHost) {
                     });
                 }),
             writeNote: (node: NodeRef, text: string) =>
-                host.attempt('canvas.writeNote', [node, text], () => {
+                host.settle('canvas.writeNote', [node, text], () => {
                     host.nodeOnCanvas(node);
                     host.changeNode(node.id, { text });
                 }),
             arrange: (nodes: NodeRef[], layout: 'row' | 'column' | 'grid') =>
-                host.attempt('canvas.arrange', [nodes, layout], () => {
+                host.settle('canvas.arrange', [nodes, layout], () => {
                     const viewId = host.canvasInFront();
                     const placed = nodes.flatMap((node) => {
                         const found = host.nodes.get(node.id);
@@ -1227,7 +1234,7 @@ export function clientApi(host: TestHost) {
                     host.remove(nodes.map((node) => node.id));
                 }),
             group: (nodes: NodeRef[]) =>
-                host.attempt('canvas.group', [nodes], () => {
+                host.settle('canvas.group', [nodes], () => {
                     const group = host.addGroup(nodes.map((node) => node.id));
 
                     if (group === null) {
@@ -1237,13 +1244,13 @@ export function clientApi(host: TestHost) {
                     return group;
                 }),
             link: (from: NodeRef, to: NodeRef) =>
-                host.attempt('canvas.link', [from, to], () => {
+                host.settle('canvas.link', [from, to], () => {
                     host.nodeOnCanvas(from);
                     host.addEdge(from.id, to.id);
                     host.changed();
                 }),
             unlink: (from: NodeRef, to: NodeRef) =>
-                host.attempt('canvas.unlink', [from, to], () => {
+                host.settle('canvas.unlink', [from, to], () => {
                     host.nodeOnCanvas(from);
 
                     const at = host.edges.findIndex((edge) => (edge.from === from.id && edge.to === to.id) || (edge.from === to.id && edge.to === from.id));

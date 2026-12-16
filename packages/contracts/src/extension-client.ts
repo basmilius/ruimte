@@ -125,10 +125,13 @@ export const EXTENSION_CALLS_WITHOUT_PERMISSION: readonly string[] = [
     'canvas.reveal',
     // It only hears of chats the extension started hidden, which took `agents.start`.
     'agents.onShow',
-    'storage.get',
-    'storage.set',
-    'storage.delete',
-    'storage.watch',
+    'storage.computer.get',
+    'storage.computer.set',
+    'storage.computer.delete',
+    'storage.computer.watch',
+    'storage.machine.get',
+    'storage.machine.set',
+    'storage.machine.delete',
     'secrets.get',
     'secrets.set',
     'secrets.delete',
@@ -145,7 +148,8 @@ export const EXTENSION_CALLS_WITHOUT_PERMISSION: readonly string[] = [
 export const EXTENSION_SERVER_PERMISSIONS: Readonly<Record<string, string>> = {
     'problems.report': 'problems.provide',
     'problems.clear': 'problems.provide',
-    'machine.linuxRuntime': 'machines.provide'
+    'machine.linuxRuntime': 'machines.provide',
+    'languageServers.add': 'languageServers.provide'
 };
 
 export function extensionCallPermission(call: string): string | null {

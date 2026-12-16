@@ -50,7 +50,7 @@ describe('runMachineAction', () => {
                 forkOf: null
             };
         }) as ExecuteAction;
-        const state = await runMachineAction('chat.inspect', { chat: 'chat-1' }, execute, noPublish);
+        const state = await runMachineAction('chat.inspect', { chat: { id: 'chat-1' } }, execute, noPublish);
 
         expect(state).toEqual({
             id: 'chat-1',
@@ -87,7 +87,7 @@ describe('runMachineAction', () => {
         const added = { name: 'Web', kind: 'service', command: 'bun dev', env: { PORT: '5173' } };
 
         expect(await runMachineAction('launch.create', { ...added, shared: true }, execute, noPublish)).toEqual({ id: 'web', name: 'Web' });
-        expect(await runMachineAction('launch.edit', { launch: 'web', env: { PORT: null } }, execute, noPublish)).toEqual({ id: 'web', name: 'Web' });
+        expect(await runMachineAction('launch.edit', { launch: { id: 'web' }, env: { PORT: null } }, execute, noPublish)).toEqual({ id: 'web', name: 'Web' });
         expect(await runMachineAction('launch.list', {}, execute, noPublish)).toEqual({
             launches: [
                 { id: 'dev.harbor:compose:web', name: 'web', source: 'Harbor' },
@@ -100,6 +100,11 @@ describe('runMachineAction', () => {
             { action: 'launch.edit', input: { launch: 'web', env: { PORT: null } } }
         ]);
         await expect(runMachineAction('launch.create', { name: 'Web', kind: 'daemon' }, execute, noPublish)).rejects.toMatchObject({ code: 'invalid-input' });
+
+        // A group names its members by ref, and the action takes their ids.
+        await runMachineAction('launch.create', { name: 'All', kind: 'group', members: [{ id: 'web' }, { id: 'api' }] }, execute, noPublish);
+
+        expect(asked.at(-1)).toEqual({ action: 'launch.create', input: { name: 'All', kind: 'group', members: ['web', 'api'] } });
     });
 
     test('refuses a name outside the list, and an input of the wrong shape as an argument error', async () => {

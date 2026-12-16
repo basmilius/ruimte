@@ -130,7 +130,7 @@ describe('Beacon', () => {
 
     test('sends a chat the last report, and offers that only once there is one', async () => {
         const sent: [string, string][] = [];
-        const { host } = await hostWith({ answers: { 'chats.send': (chat, text) => void sent.push([chat, text]) } });
+        const { host } = await hostWith({ answers: { 'chats.send': (chat, text) => void sent.push([chat.id, text]) } });
         const send = host.action('send-report');
 
         expect(host.slot(send, 'composer', CHAT)).toMatchObject({ disabled: 'Check a page first' });

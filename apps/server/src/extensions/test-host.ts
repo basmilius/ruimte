@@ -669,7 +669,7 @@ export class TestHost {
 
         for (const id of gone) {
             this.nodes.delete(id);
-            this.deliver('node.removed', { id });
+            this.deliver('node.removed', { node: { id } });
         }
 
         this.edges.splice(0, this.edges.length, ...this.edges.filter((edge) => !gone.includes(edge.from) && !gone.includes(edge.to)));
@@ -690,7 +690,7 @@ export class TestHost {
 
         this.activeViewId = id;
         this.changed();
-        this.deliver('view.changed', { viewId: id });
+        this.deliver('view.changed', { view: { id } });
     }
 
     /* What the client host says of a node that is not on the canvas it reads. */

@@ -759,8 +759,8 @@ export function serverContract(open: OpenServerWorld): void {
                 value: {
                     heard: [
                         { 'project.opened': { project: { id: allowed.project, name: expect.any(String), folder: expect.any(String) } } },
-                        { 'launch.status': { project, launch: 'web', state: 'running', exitCode: null } },
-                        { 'launch.status': { project, launch: 'web', state: 'exited', exitCode: 1 } },
+                        { 'launch.status': { project, launch: { id: 'web' }, state: 'running', exitCode: null } },
+                        { 'launch.status': { project, launch: { id: 'web' }, state: 'exited', exitCode: 1 } },
                         { 'project.closed': { project } }
                     ],
                     // Its filter names another project, so it hears none of this one.
@@ -780,7 +780,7 @@ export function serverContract(open: OpenServerWorld): void {
         test("checks a machine action's input, and throws for one of the wrong shape", async () => {
             const world = await open({ 'launches.run': 'Starts' });
 
-            expect(await world.call('start', { launch: 'web' })).toEqual({ ok: true, value: { ok: true, value: { id: 'web', name: 'web' } } });
+            expect(await world.call('start', { launch: { id: 'web' } })).toEqual({ ok: true, value: { ok: true, value: { id: 'web', name: 'web' } } });
             expect(await world.call('start', {})).toEqual({ ok: true, value: expect.stringMatching(/^TypeError: launch\.start takes another input: /) });
             expect(await world.call('missing')).toEqual({ ok: false, error: { code: 'not-found', message: 'No method missing' } });
         });

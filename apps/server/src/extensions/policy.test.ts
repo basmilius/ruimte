@@ -38,7 +38,7 @@ describe('what an extension hears of a machine event', () => {
             worktree: '/work/tree'
         };
 
-        expect(eventPayload('launch.status', status)).toEqual({ project: { id: 'p1' }, launch: 'dev', state: 'exited', exitCode: 1 });
+        expect(eventPayload('launch.status', status)).toEqual({ project: { id: 'p1' }, launch: { id: 'dev' }, state: 'exited', exitCode: 1 });
     });
 
     test('is a project that opens with its name and folder, and one that closes by its id', () => {

@@ -6,7 +6,7 @@ const FINISHED = 'finished';
 
 /* A count this computer cannot read starts again from none. */
 function finished(): number {
-    const stored = storage.get<number>(FINISHED);
+    const stored = storage.computer.get<number>(FINISHED);
 
     return stored.ok ? (stored.value ?? 0) : 0;
 }
@@ -17,7 +17,7 @@ defineSidebarCard({ id: 'now', title: 'Pulseboard', component: () => import('./N
 defineCommand({ id: 'open', title: 'Pulseboard: open the activity', run: () => view.open() });
 
 // A count this computer refused to keep is one turn short, which is no reason to stop the next.
-onEvent('chat.turnFinished', () => void storage.set(FINISHED, finished() + 1));
+onEvent('chat.turnFinished', () => void storage.computer.set(FINISHED, finished() + 1));
 
 defineVoiceAction({
     id: 'activity',

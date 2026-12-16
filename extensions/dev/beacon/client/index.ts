@@ -40,7 +40,7 @@ defineAction<'composer'>({
         const report = lastReport();
 
         if (report !== null) {
-            unwrap(await chats.send(chat.id, reportMessage(report)));
+            unwrap(await chats.send(chat, reportMessage(report)));
         }
     }
 });
@@ -50,7 +50,7 @@ defineAction({
     title: 'Ask for a test plan',
     icon: 'list-checks',
     slots: { emptyThread: true },
-    run: async ({ chat }) => unwrap(await chats.send(chat.id, TEST_PLAN))
+    run: async ({ chat }) => unwrap(await chats.send(chat, TEST_PLAN))
 });
 
 defineAction({
@@ -59,7 +59,7 @@ defineAction({
     icon: 'notebook-pen',
     slots: { messageActions: ({ message }) => message.kind === 'assistant' },
     run: ({ message }) => {
-        unwrap(storage.set(NOTES, [...notes(), message.text]));
+        unwrap(storage.computer.set(NOTES, [...notes(), message.text]));
         host.notify('Added to the next report');
     }
 });

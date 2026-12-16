@@ -124,11 +124,11 @@ agents.onShow((chat) => {
 ```
 
 ```tsx
-import { agents, Chat } from '@ruimte/extension/client';
+import { agents, Chat, type NodeRef } from '@ruimte/extension/client';
 import { useState } from 'react';
 
 export default function Inbox() {
-    const [chat, setChat] = useState<string | null>(null);
+    const [chat, setChat] = useState<NodeRef | null>(null);
     const start = async () => {
         const started = await agents.start({
             hidden: true,
@@ -136,11 +136,11 @@ export default function Inbox() {
         });
 
         if (started.ok) {
-            setChat(started.value.id);
+            setChat(started.value);
         }
     };
 
-    return chat === null ? <button onClick={start}>New idea</button> : <Chat id={chat} />;
+    return chat === null ? <button onClick={start}>New idea</button> : <Chat chat={chat} />;
 }
 ```
 
@@ -148,17 +148,17 @@ For the pieces of a chat without an agent behind them, such as the answer of `ag
 
 ## Reading and waking chats
 
-With `chats.read`, `chats.list()` and `chats.read(id)` read every chat. With `chats.send`, `chats.send(id, text)` sends a message that wakes the chat. `useChat(id)` (also with `chats.read`) follows one chat's status in a component, and `useAgents()` (with `agents.status`) every agent on the canvas. A status is one of `idle`, `running`, `needsYou` and `stopped`, the same word in the client and the server part.
+A chat goes by the ref `agents.start` answers, `{ id }`, the same everywhere: `chats.read(chat)`, `chats.inspect({ chat })`, `useChat(chat)`, `<Chat chat={chat} />` and the `chat` an event tells. With `chats.read`, `chats.list()` and `chats.read(chat)` read every chat. With `chats.send`, `chats.send(chat, text)` sends a message that wakes the chat. `useChat(chat)` (also with `chats.read`) follows one chat's status in a component, and `useAgents()` (with `agents.status`) every agent on the canvas. A status is one of `idle`, `running`, `needsYou` and `stopped`, the same word in the client and the server part.
 
 `chats.inspect({ chat })`, also with `chats.read`, says what a chat of the project runs on: its provider, model and permission mode, whether a turn runs, how many messages are queued, and how many sub-agents and background commands it has. `waitsOn` is `approval`, `question` or `null`. You learn that the agent waits, never what it asked, because answering is the person's. From `server/` it is `machine.run(project, 'chat.inspect', { chat })`.
 
 ```ts
 const state = await chats.inspect({
-    chat: chatId
+    chat
 });
 
 if (state.ok && state.value.waitsOn === 'approval') {
-    showBadge(chatId);
+    showBadge(chat);
 }
 ```
 

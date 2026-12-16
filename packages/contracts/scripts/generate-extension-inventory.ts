@@ -68,6 +68,8 @@ export function rowsOf(side: 'client' | 'server', declarations: string): Invento
     };
     const lines = declarations.split('\n');
     let area: string | null = null;
+    // An object within an area, such as `computer` of `storage`, whose members are calls of `storage.computer`.
+    let inner: string | null = null;
     let doc = '';
     let inDoc = false;
 
@@ -83,24 +85,30 @@ export function rowsOf(side: 'client' | 'server', declarations: string): Invento
 
         const documented = permissionIn(doc);
         const open = /^export const (\w+): \{$/.exec(line);
-        const name = area === null ? /^export function (\w+)/.exec(line)?.[1] : /^ {4}(\w+)[(<]/.exec(line)?.[1];
+        const openInner = area !== null && inner === null ? /^ {4}(\w+): \{$/.exec(line) : null;
+        const indent = area === null ? '' : inner === null ? '    ' : '        ';
+        const name = area === null ? /^export function (\w+)/.exec(line)?.[1] : new RegExp(`^${indent}(\\w+)[(<]`).exec(line)?.[1];
 
         doc = '';
 
         if (open !== null) {
             area = open[1] as string;
+        } else if (openInner !== null) {
+            inner = openInner[1] as string;
+        } else if (inner !== null && line === '    };') {
+            inner = null;
         } else if (line === '};') {
             area = null;
         } else if (name !== undefined) {
-            const call = area === null ? name : `${area}.${name}`;
+            const call = [area, inner, name].filter((part) => part !== null).join('.');
             // A declaration ends on the first line that closes it at its own depth.
-            const last = line.endsWith(';') ? line : (lines.slice(at + 1).find((each) => each.startsWith(area === null ? ')' : '    )')) ?? line);
+            const last = line.endsWith(';') ? line : (lines.slice(at + 1).find((each) => each.startsWith(`${indent})`)) ?? line);
 
             add(
                 area === null ? kindOf(name) : 'call',
                 call,
                 extensionCallPermission(call) ?? (area === null ? extensionPointOf(side, name)?.point.permission : undefined) ?? documented,
-                /\): (?:Result<\(\) => void>|\(\) => void);$/.test(last)
+                /\): (?:Result<\(\) => void>|Promise<Result<\(\) => void>>|\(\) => void);$/.test(last)
             );
         }
     });

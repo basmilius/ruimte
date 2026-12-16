@@ -9,6 +9,7 @@ import {
     getServer,
     host,
     onEvent,
+    onServerEvent,
     unwrap
 } from '@ruimte/extension/client';
 import type { TracklineServer } from '../server/index';
@@ -114,7 +115,7 @@ defineAction({
             return;
         }
 
-        const node = canvas.createNode(ISSUE_NODE, { data: { key: issue.key }, title: issue.key });
+        const node = await canvas.createNode(ISSUE_NODE, { data: { key: issue.key }, title: issue.key });
 
         if (!node.ok) {
             throw new Error(node.error.message);
@@ -160,4 +161,5 @@ defineExtensionSettings({
 });
 
 onEvent('project.opened', () => void countOpen());
+onServerEvent('issues.changed', () => void countOpen());
 void countOpen();

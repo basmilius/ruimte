@@ -186,13 +186,13 @@ describe('Harbor on the machine', () => {
         const server = await createTestServer<HarborServer>();
         const project = { id: 'project-1' };
 
-        server.fire('launch.status', { project, launch: 'dev.harbor:compose:web', state: 'starting', exitCode: null });
-        server.fire('launch.status', { project, launch: 'dev', state: 'running', exitCode: null });
-        server.fire('launch.status', { project, launch: 'dev.harbor:compose:migrate', state: 'running', exitCode: null });
+        server.fire('launch.status', { project, launch: { id: 'dev.harbor:compose:web' }, state: 'starting', exitCode: null });
+        server.fire('launch.status', { project, launch: { id: 'dev' }, state: 'running', exitCode: null });
+        server.fire('launch.status', { project, launch: { id: 'dev.harbor:compose:migrate' }, state: 'running', exitCode: null });
 
         expect(await server.call('running', 'project-1')).toEqual({ ok: true, value: ['web', 'migrate'] });
 
-        server.fire('launch.status', { project, launch: 'dev.harbor:compose:migrate', state: 'exited', exitCode: 0 });
+        server.fire('launch.status', { project, launch: { id: 'dev.harbor:compose:migrate' }, state: 'exited', exitCode: 0 });
 
         expect(await server.call('running', 'project-1')).toEqual({ ok: true, value: ['web'] });
         expect(await server.call('running', 'another')).toEqual({ ok: true, value: [] });
@@ -205,7 +205,7 @@ describe('Harbor on the machine', () => {
 
         expect(await server.launchSource('compose').list()).toEqual([]);
 
-        server.fire('launch.status', { project: { id: 'project-1' }, launch: 'dev.harbor:compose:web', state: 'running', exitCode: null });
+        server.fire('launch.status', { project: { id: 'project-1' }, launch: { id: 'dev.harbor:compose:web' }, state: 'running', exitCode: null });
 
         expect(await server.call('running', 'project-1')).toEqual({ ok: true, value: [] });
         expect(server.logs).toEqual([

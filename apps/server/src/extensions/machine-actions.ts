@@ -61,6 +61,12 @@ function browserOf(outcome: ActionOutput<'browser.inspect'>): ExtensionBrowserSt
 }
 
 const node = (input: { node: { id: string } }) => ({ nodeId: input.node.id });
+const launchOf = (input: { launch: { id: string } }) => ({ launch: input.launch.id });
+const routineInput = (input: { routine: { id: string } }) => ({ routineId: input.routine.id });
+const withMemberIds = <Input extends { members?: { id: string }[] | undefined }>({ members, ...input }: Input) => ({
+    ...input,
+    ...(members === undefined ? {} : { members: members.map((member) => member.id) })
+});
 const launchNamed = (output: { launchId: string; name: string }) => ({ id: output.launchId, name: output.name });
 const routineNamed = (output: { routineId: string; title: string }) => ({ id: output.routineId, title: output.title });
 
@@ -74,25 +80,25 @@ const MACHINE_ACTIONS: { [Name in Exclude<ExtensionActionName, 'artifact.publish
         output: ({ launches }) => ({ launches: launches.map(({ launchId, source, ...launch }) => ({ id: launchId, ...launch, source: source ?? null })) })
     }),
     'launch.read': entry('launch.read', {
-        input: ({ launch, tail }) => ({ launch, tail: tail ?? null }),
+        input: ({ launch, tail }) => ({ launch: launch.id, tail: tail ?? null }),
         output: ({ launchId, name, text }) => ({ id: launchId, name, text })
     }),
-    'launch.start': entry('launch.start', { input: ({ launch }) => ({ launch }), output: launchNamed }),
-    'launch.restart': entry('launch.restart', { input: ({ launch }) => ({ launch }), output: launchNamed }),
+    'launch.start': entry('launch.start', { input: launchOf, output: launchNamed }),
+    'launch.restart': entry('launch.restart', { input: launchOf, output: launchNamed }),
     'launch.stop': entry('launch.stop', {
-        input: ({ launch }) => ({ launch }),
+        input: launchOf,
         output: ({ launchId, name, stopping }) => ({ id: launchId, name, stopping })
     }),
     // Never `shared`: which file a launch lives in is a person's, so an extension's launch goes in this person's own.
-    'launch.create': entry('launch.create', { input: (input) => input, output: launchNamed }),
-    'launch.edit': entry('launch.edit', { input: (input) => input, output: launchNamed }),
+    'launch.create': entry('launch.create', { input: withMemberIds, output: launchNamed }),
+    'launch.edit': entry('launch.edit', { input: (input) => ({ ...withMemberIds(input), launch: input.launch.id }), output: launchNamed }),
     'routine.list': entry('routine.list', { input: () => ({}), output: ({ routines }) => ({ routines: routines.map(routineOf) }) }),
     'routine.run': entry('routine.run', {
-        input: ({ routine }) => ({ routineId: routine }),
+        input: routineInput,
         output: ({ routineId, title, runId }) => ({ id: routineId, title, runId })
     }),
-    'routine.pause': entry('routine.pause', { input: ({ routine }) => ({ routineId: routine }), output: routineNamed }),
-    'routine.resume': entry('routine.resume', { input: ({ routine }) => ({ routineId: routine }), output: routineNamed }),
+    'routine.pause': entry('routine.pause', { input: routineInput, output: routineNamed }),
+    'routine.resume': entry('routine.resume', { input: routineInput, output: routineNamed }),
     'artifact.list': entry('artifact.list', {
         input: () => ({}),
         output: ({ artifacts }) => ({
@@ -110,7 +116,7 @@ const MACHINE_ACTIONS: { [Name in Exclude<ExtensionActionName, 'artifact.publish
     }),
     'artifact.read': entry('artifact.read', {
         input: ({ artifact, version, file }) => ({
-            artifactId: artifact,
+            artifactId: artifact.id,
             ...(version === undefined ? {} : { versionId: version }),
             ...(file === undefined ? {} : { file })
         }),
@@ -161,7 +167,7 @@ const MACHINE_ACTIONS: { [Name in Exclude<ExtensionActionName, 'artifact.publish
     'device.launch': entry('device.launch', { input: (input) => ({ ...node(input), app: input.app }), output: ({ nodeId }) => ({ node: { id: nodeId } }) }),
     // Counts and a kind only: the words of a question, an approval or a queued message are for who may answer them.
     'chat.inspect': entry('chat.inspect', {
-        input: ({ chat }) => ({ chatId: chat }),
+        input: ({ chat }) => ({ chatId: chat.id }),
         output: (output) => ({
             id: output.chatId,
             title: output.chat,

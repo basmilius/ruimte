@@ -64,6 +64,7 @@ export const defineWidget = call('defineWidget');
 export const useServer = call('useServer');
 export const getServer = call('getServer');
 export const useServerEvent = call('useServerEvent');
+export const onServerEvent = call('onServerEvent');
 export const useUsageLimits = call('useUsageLimits');
 export const useNodeData = call('useNodeData');
 export const useStorage = call('useStorage');

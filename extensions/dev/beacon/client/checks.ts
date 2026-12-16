@@ -25,13 +25,13 @@ export function keyOf(subject: string): string {
 }
 
 export function lastReport(): LastReport | null {
-    const stored = storage.get<LastReport>(LAST);
+    const stored = storage.computer.get<LastReport>(LAST);
 
     return stored.ok ? (stored.value ?? null) : null;
 }
 
 export function notes(): string[] {
-    const stored = storage.get<string[]>(NOTES);
+    const stored = storage.computer.get<string[]>(NOTES);
 
     return stored.ok ? (stored.value ?? []) : [];
 }
@@ -66,8 +66,8 @@ async function keep(title: string, subject: string, state: string[], findings: F
     const published = unwrap(await artifacts.publish({ files: [{ name: 'report.md', text }], title, kind: 'report', key: keyOf(subject) }));
     const report = { title, subject, findings, summary, artifact: published.artifact.id };
 
-    unwrap(storage.set(LAST, report));
-    unwrap(storage.delete(NOTES));
+    unwrap(storage.computer.set(LAST, report));
+    unwrap(storage.computer.delete(NOTES));
 
     return report;
 }

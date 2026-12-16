@@ -38,7 +38,6 @@ const server = {
     defineNodeContext: through('defineNodeContext'),
     defineAgentTool: through('defineAgentTool'),
     schedule: through('schedule'),
-    defineLanguageServer: through('defineLanguageServer'),
     defineTerminalProfile: through('defineTerminalProfile'),
     defineLaunchSource: through('defineLaunchSource'),
     defineProblemSource: through('defineProblemSource'),
@@ -57,6 +56,7 @@ const server = {
     projectSettings: forwarded('projectSettings'),
     secrets: forwarded('secrets'),
     machine: forwarded('machine'),
+    languageServers: forwarded('languageServers'),
     log: forwarded('log'),
     unwrap: through('unwrap')
 } satisfies Server;

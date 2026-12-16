@@ -82,7 +82,7 @@ export function petSettingsFrom(stored: Record<string, unknown>): PetSettings {
 }
 
 function read(): PetSettings {
-    const kept = storage.get<Json>(PET_SETTINGS_KEY);
+    const kept = storage.computer.get<Json>(PET_SETTINGS_KEY);
     const stored = kept.ok ? kept.value : undefined;
 
     return petSettingsFrom(typeof stored === 'object' && stored !== null && !Array.isArray(stored) ? stored : {});
@@ -103,7 +103,7 @@ export const usePetSettings = create<PetSettingsStore>((set, get) => {
             const next = { ...settingsOf(get()), ...patch };
 
             // Storage that refuses still leaves the setting on for this session.
-            storage.set(PET_SETTINGS_KEY, next);
+            storage.computer.set(PET_SETTINGS_KEY, next);
             set(next);
         },
         // Another window changed them (`index.ts`).

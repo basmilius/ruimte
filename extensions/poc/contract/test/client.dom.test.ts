@@ -72,7 +72,7 @@ clientContract(async (permissions, seed = {}) => {
         answers: {
             'agents.run': () => ({ text: (seed.stream ?? []).join('') }),
             'chats.list': () => chats,
-            'chats.send': (chat: string, text: string) => void sent.push({ chat, text }),
+            'chats.send': (chat, text) => void sent.push({ chat: chat.id, text }),
             ...(seed.limits === undefined ? {} : { 'usage.limits': seed.limits }),
             ...(seed.person === undefined
                 ? {}
@@ -131,8 +131,8 @@ clientContract(async (permissions, seed = {}) => {
         select: (ids) => host.select(ids),
         showChat: (id) => host.showChat(id),
         finishTurn: async (chatId) => {
-            host.fire('agent.status', { nodeId: chatId, status: 'idle' });
-            host.fire('chat.turnFinished', { chatId });
+            host.fire('agent.status', { node: { id: chatId }, status: 'idle' });
+            host.fire('chat.turnFinished', { chat: { id: chatId } });
         },
         notes: () => host.canvas.notes().map(({ title, text }) => ({ title, text })),
         links: () => host.canvas.links(),

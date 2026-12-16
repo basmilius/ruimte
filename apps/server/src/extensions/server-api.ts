@@ -196,7 +196,9 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
                 typed<PublicServer.MachineOutput<Name>>('action', [project.id, action, input ?? {}]),
             linuxRuntime: (wanted: { arch?: PublicServer.LinuxArch } = {}) => typed<PublicServer.LinuxRuntime>('machine.linuxRuntime', [wanted])
         },
-        defineLanguageServer: async (languageServer: object) => mapResult(await ask('languages.add', [languageServer]), () => undefined),
+        languageServers: {
+            add: async (languageServer: PublicServer.LanguageServer) => mapResult(await ask('languages.add', [languageServer]), () => undefined)
+        },
         agents: {
             run: (runOptions: { prompt: string; context?: string[]; provider?: string }) => typed<{ text: string }>('agents.run', [runOptions]),
             async start({
@@ -246,8 +248,8 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
         },
         chats: {
             list: () => typed<PublicServer.ChatSummary[]>('chats.list', []),
-            read: (chatId: string) => typed<string>('chats.read', [chatId]),
-            send: async (chatId: string, text: string) => mapResult(await ask('chats.send', [chatId, text]), () => undefined)
+            read: (chat: Ref) => typed<string>('chats.read', [chat.id]),
+            send: async (chat: Ref, text: string) => mapResult(await ask('chats.send', [chat.id, text]), () => undefined)
         },
         defineTerminalProfile(profile: TerminalProfile): void {
             mayDefine('defineTerminalProfile', profile.id);
@@ -422,10 +424,12 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
             nodeContexts.set(nodeType, read as (node: { data: unknown }) => unknown);
         },
         storage: {
-            // What was set under the key, which only the extension knows the shape of.
-            get: async <Value>(key: string) => (await options.storage.get(key)) as Result<Value | undefined>,
-            set: <Value>(key: string, value: Value) => options.storage.set(key, value),
-            delete: (key: string) => options.storage.delete(key)
+            machine: {
+                // What was set under the key, which only the extension knows the shape of.
+                get: async <Value>(key: string) => (await options.storage.get(key)) as Result<Value | undefined>,
+                set: <Value>(key: string, value: Value) => options.storage.set(key, value),
+                delete: (key: string) => options.storage.delete(key)
+            }
         },
         projectSettings: {
             // The client's section writes the key into what this extension stores, so the read needs no ask of its own.
