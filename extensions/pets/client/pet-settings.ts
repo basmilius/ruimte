@@ -32,7 +32,8 @@ export type PetSettings = {
 
 interface PetSettingsStore extends PetSettings {
     update(patch: Partial<PetSettings>): void;
-    reload(): void;
+    /* Reads what this computer keeps, which another window may have changed. */
+    reload(): Promise<void>;
 }
 
 // More than the built-in sets and every figure a client may keep, so a hand-edited list cannot slow the picker.
@@ -81,8 +82,8 @@ export function petSettingsFrom(stored: Record<string, unknown>): PetSettings {
     };
 }
 
-function read(): PetSettings {
-    const kept = storage.computer.get<Json>(PET_SETTINGS_KEY);
+async function read(): Promise<PetSettings> {
+    const kept = await storage.computer.get<Json>(PET_SETTINGS_KEY);
     const stored = kept.ok ? kept.value : undefined;
 
     return petSettingsFrom(typeof stored === 'object' && stored !== null && !Array.isArray(stored) ? stored : {});
@@ -94,21 +95,19 @@ function settingsOf(state: PetSettingsStore): PetSettings {
     return settings;
 }
 
-export const usePetSettings = create<PetSettingsStore>((set, get) => {
-    movedFromBefore(LEGACY_KEY, PET_SETTINGS_KEY, PETS_IN_APP_SETTINGS);
+// The defaults until what this computer keeps is read, which storage answers a moment later.
+export const usePetSettings = create<PetSettingsStore>((set, get) => ({
+    ...petSettingsFrom({}),
+    update(patch) {
+        const next = { ...settingsOf(get()), ...patch };
 
-    return {
-        ...read(),
-        update(patch) {
-            const next = { ...settingsOf(get()), ...patch };
+        // Storage that refuses still leaves the setting on for this session.
+        void storage.computer.set(PET_SETTINGS_KEY, next);
+        set(next);
+    },
+    async reload() {
+        set(await read());
+    }
+}));
 
-            // Storage that refuses still leaves the setting on for this session.
-            storage.computer.set(PET_SETTINGS_KEY, next);
-            set(next);
-        },
-        // Another window changed them (`index.ts`).
-        reload() {
-            set(read());
-        }
-    };
-});
+void movedFromBefore(LEGACY_KEY, PET_SETTINGS_KEY, PETS_IN_APP_SETTINGS).then(() => usePetSettings.getState().reload());

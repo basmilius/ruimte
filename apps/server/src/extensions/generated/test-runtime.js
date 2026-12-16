@@ -253,6 +253,11 @@ var EXTENSION_CALLS_WITHOUT_PERMISSION = [
   "storage.machine.get",
   "storage.machine.set",
   "storage.machine.delete",
+  "storage.machine.watch",
+  "storage.project.get",
+  "storage.project.set",
+  "storage.project.delete",
+  "storage.project.watch",
   "secrets.get",
   "secrets.set",
   "secrets.delete",
@@ -7041,7 +7046,11 @@ var EXTENSION_ACTION_INPUTS = {
   "routine.pause": routineInput,
   "routine.resume": routineInput,
   "artifact.list": object({}),
-  "artifact.read": object({ artifact: RefSchema, version: union([RefSchema, string2().min(1)]).optional(), file: number2().int().nonnegative().optional() }),
+  "artifact.read": object({
+    artifact: RefSchema,
+    version: union([RefSchema, string2().min(1)]).optional(),
+    file: number2().int().nonnegative().optional()
+  }),
   "artifact.publish": object({
     files: array(union([PublishedTextSchema, PublishedBytesSchema])).min(1).max(ARTIFACT_LIMITS.filesPerVersion),
     title: string2().trim().min(1).max(ARTIFACT_LIMITS.titleLength).optional(),
@@ -9980,32 +9989,7 @@ function clientApi(host) {
       useHost(host);
       return host.providers.map((provider) => ({ ...provider }));
     },
-    storage: {
-      computer: {
-        get: (key) => host.attempt("storage.computer.get", [key], () => {
-          const values = host.storage.computer;
-          return Object.hasOwn(values, key) ? values[key] : undefined;
-        }),
-        set: (key, value) => host.attempt("storage.computer.set", [key, value], () => {
-          host.storage.computer[key] = wire2(value);
-          host.changed();
-        }),
-        delete: (key) => host.attempt("storage.computer.delete", [key], () => {
-          delete host.storage.computer[key];
-          host.changed();
-        }),
-        watch(key, listener) {
-          let text = JSON.stringify(host.storage.computer[key] ?? null);
-          return host.subscribe(() => {
-            const next = JSON.stringify(host.storage.computer[key] ?? null);
-            if (next !== text) {
-              text = next;
-              listener();
-            }
-          });
-        }
-      }
-    },
+    storage: { computer: store(host, "computer"), machine: store(host, "machine"), project: store(host, "project") },
     useCanvasView(select) {
       useHost(host);
       return select(host.canvasView);
@@ -10475,6 +10459,38 @@ function clientApi(host) {
       reveal(target) {
         host.revealed.push(target.id);
       }
+    }
+  };
+}
+function store(host, scope) {
+  const values = () => {
+    if (scope === "project") {
+      host.projectId();
+    }
+    return host.storage[scope];
+  };
+  return {
+    get: (key) => host.settle(`storage.${scope}.get`, [key], () => {
+      const kept = values();
+      return Object.hasOwn(kept, key) ? kept[key] : undefined;
+    }),
+    set: (key, value) => host.settle(`storage.${scope}.set`, [key, value], () => {
+      values()[key] = wire2(value);
+      host.changed();
+    }),
+    delete: (key) => host.settle(`storage.${scope}.delete`, [key], () => {
+      delete values()[key];
+      host.changed();
+    }),
+    watch(key, listener) {
+      let text = JSON.stringify(host.storage[scope][key] ?? null);
+      return host.subscribe(() => {
+        const next = JSON.stringify(host.storage[scope][key] ?? null);
+        if (next !== text) {
+          text = next;
+          listener();
+        }
+      });
     }
   };
 }

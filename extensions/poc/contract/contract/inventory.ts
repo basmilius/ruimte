@@ -24,6 +24,7 @@ const ON_SCREEN = 'reads what is on screen of the canvas, and whether a node is 
 const KEYBOARD = 'hands the keyboard to a view it names, and refuses a canvas overlay in a space it does not know';
 const BESIDE = 'tells a widget beside a view of its own which view it is, and where the composer lies';
 const COMPUTER = 'keeps a value on this computer outside a component, which useStorage reads and a watch hears change';
+const MACHINE_STORE = 'keeps a value on the machine and for the project outside a component, which useStorage reads and a watch hears change';
 const WATCH = 'tells a watch of a folder that a file under it changed, until it stops';
 const IN_FRONT = 'says nothing when it opens the view in front, and shows no failure for an action a person stopped';
 const HEARS = 'hears a machine event only with its permission, and says why not in the log';
@@ -156,6 +157,14 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'client/call/storage.computer.get': { scenario: COMPUTER },
     'client/call/storage.computer.set': { scenario: COMPUTER },
     'client/call/storage.computer.watch': { scenario: COMPUTER, cleanup: COMPUTER },
+    'client/call/storage.machine.delete': { scenario: MACHINE_STORE },
+    'client/call/storage.machine.get': { scenario: MACHINE_STORE },
+    'client/call/storage.machine.set': { scenario: MACHINE_STORE },
+    'client/call/storage.machine.watch': { scenario: MACHINE_STORE, cleanup: MACHINE_STORE },
+    'client/call/storage.project.delete': { scenario: MACHINE_STORE },
+    'client/call/storage.project.get': { scenario: MACHINE_STORE },
+    'client/call/storage.project.set': { scenario: MACHINE_STORE },
+    'client/call/storage.project.watch': { scenario: MACHINE_STORE, cleanup: MACHINE_STORE },
     'client/call/unwrap': { scenario: UNWRAPS },
     'client/call/terminals.open': { scenario: OWN_TERMINAL, refusal: REFUSES },
     'client/call/terminals.read': { scenario: OTHER_KIND, refusal: REFUSES },

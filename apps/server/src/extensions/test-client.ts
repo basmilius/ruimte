@@ -780,39 +780,8 @@ export function clientApi(host: TestHost) {
 
             return host.providers.map((provider) => ({ ...provider }));
         },
-        // The `computer` storage of `useStorage`, which a test reads and changes as `storage.computer` and `setStorage`.
-        storage: {
-            computer: {
-                get: <Value extends PublicClient.Json>(key: string) =>
-                    host.attempt('storage.computer.get', [key], () => {
-                        const values = host.storage.computer;
-
-                        return (Object.hasOwn(values, key) ? values[key] : undefined) as Value | undefined;
-                    }),
-                set: (key: string, value: PublicClient.Json) =>
-                    host.attempt('storage.computer.set', [key, value], () => {
-                        host.storage.computer[key] = wire(value);
-                        host.changed();
-                    }),
-                delete: (key: string) =>
-                    host.attempt('storage.computer.delete', [key], () => {
-                        delete host.storage.computer[key];
-                        host.changed();
-                    }),
-                watch(key: string, listener: () => void): () => void {
-                    let text = JSON.stringify(host.storage.computer[key] ?? null);
-
-                    return host.subscribe(() => {
-                        const next = JSON.stringify(host.storage.computer[key] ?? null);
-
-                        if (next !== text) {
-                            text = next;
-                            listener();
-                        }
-                    });
-                }
-            }
-        },
+        // The scopes of `useStorage`, which a test reads and changes as `storage` and `setStorage`.
+        storage: { computer: store(host, 'computer'), machine: store(host, 'machine'), project: store(host, 'project') },
         useCanvasView<Value>(select: (view: PublicClient.CanvasView) => Value): Value {
             useHost(host);
 
@@ -1453,3 +1422,48 @@ export function clientApi(host: TestHost) {
 }
 
 export type ClientApi = ReturnType<typeof clientApi>;
+
+/*
+ * A scope of `useStorage` outside a component, over what the test host holds of it. The test host has one project, so
+ * `project` needs it open and keeps its keys as they are.
+ */
+function store(host: TestHost, scope: PublicClient.StorageScope) {
+    const values = (): Record<string, PublicClient.Json> => {
+        if (scope === 'project') {
+            host.projectId();
+        }
+
+        return host.storage[scope];
+    };
+
+    return {
+        get: <Value extends PublicClient.Json>(key: string) =>
+            host.settle(`storage.${scope}.get`, [key], () => {
+                const kept = values();
+
+                return (Object.hasOwn(kept, key) ? kept[key] : undefined) as Value | undefined;
+            }),
+        set: (key: string, value: PublicClient.Json) =>
+            host.settle(`storage.${scope}.set`, [key, value], () => {
+                values()[key] = wire(value);
+                host.changed();
+            }),
+        delete: (key: string) =>
+            host.settle(`storage.${scope}.delete`, [key], () => {
+                delete values()[key];
+                host.changed();
+            }),
+        watch(key: string, listener: () => void): () => void {
+            let text = JSON.stringify(host.storage[scope][key] ?? null);
+
+            return host.subscribe(() => {
+                const next = JSON.stringify(host.storage[scope][key] ?? null);
+
+                if (next !== text) {
+                    text = next;
+                    listener();
+                }
+            });
+        }
+    };
+}

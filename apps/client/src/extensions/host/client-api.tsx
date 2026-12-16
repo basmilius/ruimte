@@ -933,10 +933,10 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             dispose();
         }
     };
-    const onServerEvent = <Payload,>(name: string, listener: (payload: Payload) => void): (() => void) => {
+    /* Follows the machine in front with `on`, which answers how to stop, until the answer is called or the extension goes. */
+    const followMachineInFront = (on: (link: Transport) => () => void): (() => void) => {
         let link: Transport | null = null;
         let stopListening = (): void => undefined;
-        // Each machine runs `server/` of its own, so only the one in front is heard, as `useServerEvent` hears it.
         const follow = (): void => {
             const next = machineTransport(currentEndpointId());
 
@@ -946,17 +946,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
             stopListening();
             link = next;
-            stopListening = onServerMessages(id, next, (said, payload) => {
-                if (said !== name || !live()) {
-                    return;
-                }
-
-                try {
-                    listener(payload as Payload);
-                } catch (e) {
-                    reportFailure(`onServerEvent ${name}`)(e instanceof Error ? e.message : String(e));
-                }
-            });
+            stopListening = on(next);
         };
 
         follow();
@@ -973,6 +963,58 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         hold(stop);
 
         return stop;
+    };
+    // Each machine runs `server/` of its own, so only the one in front is heard, as `useServerEvent` hears it.
+    const onServerEvent = <Payload,>(name: string, listener: (payload: Payload) => void): (() => void) =>
+        followMachineInFront((link) =>
+            onServerMessages(id, link, (said, payload) => {
+                if (said !== name || !live()) {
+                    return;
+                }
+
+                try {
+                    listener(payload as Payload);
+                } catch (e) {
+                    reportFailure(`onServerEvent ${name}`)(e instanceof Error ? e.message : String(e));
+                }
+            })
+        );
+    /*
+     * A key the machine in front keeps: `machine` as `server/` reads it with `storage.machine`, `project` under the
+     * project in front when it is called, each as `useStorage` keeps it in that scope. `watch` follows the machine and the
+     * project in front.
+     */
+    const machineStore = (scope: 'machine' | 'project') => {
+        const prefix = (): string => (scope === 'project' ? `project:${currentProjectId()}:` : '');
+
+        return {
+            get: <Value extends PublicClient.Json>(key: string) =>
+                settle(`storage.${scope}.get`, async () => {
+                    const { value } = await extensionRequest(callScope().link, 'extension.storageGet', { id, key: `${prefix()}${key}` });
+
+                    return value as Value | undefined;
+                }),
+            set: (key: string, value: PublicClient.Json) =>
+                settle(`storage.${scope}.set`, async () => {
+                    await extensionRequest(callScope().link, 'extension.storageSet', { id, key: `${prefix()}${key}`, value });
+                }),
+            // A key set to nothing is gone, as `useStorage` drops one set to undefined.
+            delete: (key: string) =>
+                settle(`storage.${scope}.delete`, async () => {
+                    await extensionRequest(callScope().link, 'extension.storageSet', { id, key: `${prefix()}${key}` });
+                }),
+            watch: (key: string, listener: () => void): (() => void) =>
+                followMachineInFront((link) =>
+                    link.on('extension.storageChanged', (change) => {
+                        const projectId = useProject.getState().current?.projectId;
+                        const kept = scope === 'project' ? (projectId === undefined ? null : `project:${projectId}:${key}`) : key;
+
+                        if (change.id === id && change.key === kept) {
+                            whileLive(listener)();
+                        }
+                    })
+                )
+        };
     };
     // Where `useStorage` keeps a key on this computer, which `storage` reads and writes too.
     const computerKey = (key: string): string => `ruimte.extension.${id}.${key}`;
@@ -1763,15 +1805,16 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         },
         storage: {
             computer: {
+                // A promise like every other store, though this computer answers at once.
                 get: <Value extends PublicClient.Json>(key: string) =>
-                    attempt('storage.computer.get', () => readExtensionStorage(computerKey(key)) as Value | undefined),
+                    settle('storage.computer.get', () => readExtensionStorage(computerKey(key)) as Value | undefined),
                 set: (key: string, value: PublicClient.Json) =>
-                    attempt('storage.computer.set', () => {
+                    settle('storage.computer.set', () => {
                         if (!writeExtensionStorage(computerKey(key), value)) {
                             throw new Refused('limit', `storage ${key}: this computer refused to keep it`);
                         }
                     }),
-                delete: (key: string) => attempt('storage.computer.delete', () => removeExtensionStorage(computerKey(key))),
+                delete: (key: string) => settle('storage.computer.delete', () => removeExtensionStorage(computerKey(key))),
                 watch(key: string, listener: () => void): () => void {
                     const stop = watchExtensionStorage(computerKey(key), whileLive(listener));
 
@@ -1779,7 +1822,9 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
                     return stop;
                 }
-            }
+            },
+            machine: machineStore('machine'),
+            project: machineStore('project')
         },
         useAgent(target: { id: string }) {
             hookPermission(useExtension(), 'useAgent');

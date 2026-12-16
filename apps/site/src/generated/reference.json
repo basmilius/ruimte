@@ -485,7 +485,7 @@
             {
                 "name": "StorageScope",
                 "kind": "type",
-                "doc": "Where a key lives: `computer` on this computer, shared by its windows and read outside a component through `storage.computer`; `machine` on the machine in front, where `storage.machine` of `server/` reads the same key; `project` on that machine too, for the project in front alone.",
+                "doc": "Where a key lives: `computer` on this computer, shared by its windows; `machine` on the machine in front, where `storage.machine` of `server/` reads the same key; `project` on that machine too, for the project in front alone. Outside a component, `storage` reads and writes each scope by the same name.",
                 "code": "export type StorageScope = 'computer' | 'project' | 'machine';"
             },
             {
@@ -497,8 +497,8 @@
             {
                 "name": "storage",
                 "kind": "const",
-                "doc": "What an extension keeps outside a component, named by where it lives, as `storage.machine` is in `server/`.",
-                "code": "export const storage: {\n    /**\n     * The `computer` scope of `useStorage`, which every window of this computer shares. `get` answers undefined for a key\n     * never written, `set` answers `limit` when the computer refused to keep it; `watch` calls back when any window, this\n     * one too, changed the key.\n     */\n    computer: {\n        get<Value extends Json>(key: string): Result<Value | undefined>;\n        set(key: string, value: Json): Result<void>;\n        delete(key: string): Result<void>;\n        watch(key: string, listener: () => void): () => void;\n    };\n};"
+                "doc": "What an extension keeps outside a component, by the scopes of `useStorage`, which reads and writes the same keys. Every call answers a promise of a `Result`, whichever store it reaches, as `storage.machine` does in `server/`. `get` answers undefined for a key never written or deleted, and `watch` calls back when anyone, this window too, changed the key, and answers how to stop.",
+                "code": "export const storage: {\n    /** Every window of this computer shares it. `set` answers `limit` when the computer refused to keep it. */\n    computer: {\n        get<Value extends Json>(key: string): Promise<Result<Value | undefined>>;\n        set(key: string, value: Json): Promise<Result<void>>;\n        delete(key: string): Promise<Result<void>>;\n        watch(key: string, listener: () => void): () => void;\n    };\n    /** The machine in front, where `storage.machine` of `server/` reads the same keys. `watch` follows the machine in front. */\n    machine: {\n        get<Value extends Json>(key: string): Promise<Result<Value | undefined>>;\n        set(key: string, value: Json): Promise<Result<void>>;\n        delete(key: string): Promise<Result<void>>;\n        watch(key: string, listener: () => void): () => void;\n    };\n    /**\n     * The machine in front, for the project in front when it is called; with none, a call answers `no-project`. `watch`\n     * follows the machine and the project in front.\n     */\n    project: {\n        get<Value extends Json>(key: string): Promise<Result<Value | undefined>>;\n        set(key: string, value: Json): Promise<Result<void>>;\n        delete(key: string): Promise<Result<void>>;\n        watch(key: string, listener: () => void): () => void;\n    };\n};"
             },
             {
                 "name": "useProject",

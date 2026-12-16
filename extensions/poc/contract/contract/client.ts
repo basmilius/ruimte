@@ -1241,9 +1241,9 @@ export function clientContract(open: OpenClientWorld): void {
                 heard += 1;
             });
 
-            expect(api.storage.computer.get('count')).toStrictEqual({ ok: true, value: undefined });
-            expect(api.storage.computer.set('count', 2)).toStrictEqual({ ok: true, value: undefined });
-            expect(api.storage.computer.get('count')).toStrictEqual({ ok: true, value: 2 });
+            expect(await api.storage.computer.get('count')).toStrictEqual({ ok: true, value: undefined });
+            expect(await api.storage.computer.set('count', 2)).toStrictEqual({ ok: true, value: undefined });
+            expect(await api.storage.computer.get('count')).toStrictEqual({ ok: true, value: 2 });
 
             const Count = () => h('p', null, `count ${api.useStorage('count', 0, 'computer')[0]}`);
             const screen = await world.render(Count);
@@ -1253,25 +1253,60 @@ export function clientContract(open: OpenClientWorld): void {
             await world.fromOtherWindow({ storage: 'count', value: 3 });
             await screen.until(() => screen.text() === 'count 3');
             await act(async () => {
-                expect(api.storage.computer.delete('count')).toStrictEqual({ ok: true, value: undefined });
+                expect(await api.storage.computer.delete('count')).toStrictEqual({ ok: true, value: undefined });
             });
             expect(screen.text()).toBe('count 0');
             stop();
             await act(async () => {
-                api.storage.computer.set('count', 4);
+                await api.storage.computer.set('count', 4);
             });
 
             expect(screen.text()).toBe('count 4');
             expect(heard).toBe(3);
-            expect(api.storage.computer.get('count')).toStrictEqual({ ok: true, value: 4 });
+            expect(await api.storage.computer.get('count')).toStrictEqual({ ok: true, value: 4 });
+        });
+
+        test('keeps a value on the machine and for the project outside a component, which useStorage reads and a watch hears change', async () => {
+            const world = await open({});
+            const { api, createElement: h } = world;
+            const heard: string[] = [];
+            const stopMachine = api.storage.machine.watch('count', () => void heard.push('machine'));
+            const stopProject = api.storage.project.watch('count', () => void heard.push('project'));
+
+            expect(await api.storage.machine.get('count')).toStrictEqual({ ok: true, value: undefined });
+            expect(await api.storage.machine.set('count', 2)).toStrictEqual({ ok: true, value: undefined });
+            expect(await api.storage.project.set('count', 5)).toStrictEqual({ ok: true, value: undefined });
+            expect(await api.storage.machine.get('count')).toStrictEqual({ ok: true, value: 2 });
+            expect(await api.storage.project.get('count')).toStrictEqual({ ok: true, value: 5 });
+
+            const Counts = () => h('p', null, `machine ${api.useStorage('count', 0, 'machine')[0]} project ${api.useStorage('count', 0, 'project')[0]}`);
+            const screen = await world.render(Counts);
+
+            await screen.until(() => screen.text() === 'machine 2 project 5');
+            await world.fromServer({ storage: 'count', value: 3 });
+            await screen.until(() => screen.text() === 'machine 3 project 5');
+            await act(async () => {
+                expect(await api.storage.machine.delete('count')).toStrictEqual({ ok: true, value: undefined });
+                expect(await api.storage.project.delete('count')).toStrictEqual({ ok: true, value: undefined });
+            });
+            await screen.until(() => screen.text() === 'machine 0 project 0');
+            stopMachine();
+            stopProject();
+            await act(async () => {
+                await api.storage.machine.set('count', 4);
+            });
+            await screen.until(() => screen.text() === 'machine 4 project 0');
+
+            expect(heard.toSorted()).toEqual(['machine', 'machine', 'machine', 'project', 'project']);
+            expect(await api.storage.project.get('count')).toStrictEqual({ ok: true, value: undefined });
         });
 
         test('unwraps an answer to its value, and a refusal to a throw that keeps its code', async () => {
             const { api } = await open({});
             const refused = await api.agents.run({ prompt: 'Hi' });
 
-            expect(api.unwrap(api.storage.computer.set('count', 5))).toBeUndefined();
-            expect(api.unwrap(api.storage.computer.get('count'))).toBe(5);
+            expect(api.unwrap(await api.storage.computer.set('count', 5))).toBeUndefined();
+            expect(api.unwrap(await api.storage.computer.get('count'))).toBe(5);
             expect(() => api.unwrap(refused)).toThrow(`${NAME} did not ask for the permission agents.run in its manifest`);
             expect(() => api.unwrap(refused)).toThrow(expect.objectContaining({ code: 'permission-denied' }));
         });

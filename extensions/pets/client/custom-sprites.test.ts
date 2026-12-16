@@ -190,34 +190,34 @@ describe('a figure of strips per state', () => {
         }
     });
 
-    test('is kept under its id, changed in place, and becomes a choice another window reads back', () => {
-        expect(savePetSprite(sprite('c1'))).toEqual({ sprite: sprite('c1') });
-        expect(savePetSprite(sprite('c1', { work: WORK }))).toEqual({ sprite: sprite('c1', { work: WORK }) });
+    test('is kept under its id, changed in place, and becomes a choice another window reads back', async () => {
+        expect(await savePetSprite(sprite('c1'))).toEqual({ sprite: sprite('c1') });
+        expect(await savePetSprite(sprite('c1', { work: WORK }))).toEqual({ sprite: sprite('c1', { work: WORK }) });
         usePetSprites.setState({ sprites: [] });
-        usePetSprites.getState().reload();
+        await usePetSprites.getState().reload();
         expect(usePetSprites.getState().sprites).toEqual([sprite('c1', { work: WORK })]);
     });
 
-    test('a figure the storage refuses is not kept, since it would be gone after a reload', () => {
+    test('a figure the storage refuses is not kept, since it would be gone after a reload', async () => {
         Reflect.deleteProperty(globalThis, 'localStorage');
-        expect(savePetSprite(sprite('c1'))).toEqual({ problem: 'storage' });
+        expect(await savePetSprite(sprite('c1'))).toEqual({ problem: 'storage' });
         expect(usePetSprites.getState().sprites).toEqual([]);
     });
 
-    test('is refused once the client keeps as many as it may, though one already kept still changes', () => {
+    test('is refused once the client keeps as many as it may, though one already kept still changes', async () => {
         for (let i = 0; i < SHEET_LIMITS.maxSprites; i++) {
-            savePetSprite(sprite(`c${i}`));
+            await savePetSprite(sprite(`c${i}`));
         }
-        expect(savePetSprite(sprite('more'))).toEqual({ problem: 'full' });
-        expect(savePetSprite(sprite('c0', { work: WORK }))).toEqual({ sprite: sprite('c0', { work: WORK }) });
+        expect(await savePetSprite(sprite('more'))).toEqual({ problem: 'full' });
+        expect(await savePetSprite(sprite('c0', { work: WORK }))).toEqual({ sprite: sprite('c0', { work: WORK }) });
     });
 
-    test('is refused when all strips together would take more room than eight of the largest', () => {
+    test('is refused when all strips together would take more room than eight of the largest', async () => {
         const large: PetStrip = { image: png(64, 16, SHEET_LIMITS.bytes), frameSize: 16, frames: 4 };
         const full = (id: string) => spriteOf(id, id, { stand: large, walk: large, work: large, wait: large })!;
-        expect(savePetSprite(full('a'))).toEqual({ sprite: full('a') });
-        expect(savePetSprite(full('b'))).toEqual({ sprite: full('b') });
-        expect(savePetSprite(sprite('c'))).toEqual({ problem: 'room' });
+        expect(await savePetSprite(full('a'))).toEqual({ sprite: full('a') });
+        expect(await savePetSprite(full('b'))).toEqual({ sprite: full('b') });
+        expect(await savePetSprite(sprite('c'))).toEqual({ problem: 'room' });
     });
 });
 
@@ -242,7 +242,7 @@ describe('a sprite read back from storage', () => {
         expect(storedSpriteOf({ ...good, ...change })).toBeNull();
     });
 
-    test('keeps the ones that pass and drops the rest of a hand-edited key', () => {
+    test('keeps the ones that pass and drops the rest of a hand-edited key', async () => {
         localStorage.setItem(
             SPRITES_KEY,
             JSON.stringify([
@@ -252,7 +252,7 @@ describe('a sprite read back from storage', () => {
                 { id: 'path', image: '../x' }
             ])
         );
-        usePetSprites.getState().reload();
+        await usePetSprites.getState().reload();
         expect(usePetSprites.getState().sprites.map((sprite) => sprite.id)).toEqual(['ok']);
     });
 
@@ -277,23 +277,23 @@ describe('a sprite read back from storage', () => {
         }
     });
 
-    test('keeps a name no longer than an import would, and each id once', () => {
+    test('keeps a name no longer than an import would, and each id once', async () => {
         expect(storedSpriteOf({ ...good, name: 'x'.repeat(500) })?.name).toHaveLength(SHEET_LIMITS.nameLength);
         localStorage.setItem(SPRITES_KEY, JSON.stringify([good, { ...good, name: 'twin' }]));
-        usePetSprites.getState().reload();
+        await usePetSprites.getState().reload();
         expect(usePetSprites.getState().sprites.map((sprite) => sprite.name)).toEqual(['ok']);
     });
 
-    test('keeps no more figures, nor more room, than an import would', () => {
+    test('keeps no more figures, nor more room, than an import would', async () => {
         const large: PetStrip = { image: png(64, 16, SHEET_LIMITS.bytes), frameSize: 16, frames: 4 };
         const many = Array.from({ length: SHEET_LIMITS.maxSprites + 2 }, (_, i) => ({ ...good, id: `c${i}` }));
         localStorage.setItem(SPRITES_KEY, JSON.stringify(many));
-        usePetSprites.getState().reload();
+        await usePetSprites.getState().reload();
         expect(usePetSprites.getState().sprites).toHaveLength(SHEET_LIMITS.maxSprites);
 
         const heavy = { id: 'heavy', name: 'heavy', ...large, strips: { walk: large, work: large, wait: large, sleep: large, stopped: large } };
         localStorage.setItem(SPRITES_KEY, JSON.stringify([heavy, { ...heavy, id: 'second' }, good]));
-        usePetSprites.getState().reload();
+        await usePetSprites.getState().reload();
         expect(usePetSprites.getState().sprites.map((sprite) => sprite.id)).toEqual(['heavy', 'ok']);
     });
 });
@@ -331,9 +331,9 @@ describe('the images a figure plays', () => {
         forgetUnusedImages();
     });
 
-    test('a preview of a figure being changed keeps its own images, so the pets on the canvas keep theirs', () => {
+    test('a preview of a figure being changed keeps its own images, so the pets on the canvas keep theirs', async () => {
         const kept = sprite('cat');
-        savePetSprite(kept);
+        await savePetSprite(kept);
         const preview = previewSpriteOf('cat', { stand: NEW_STAND })!;
         expect(preview.id).not.toBe(kept.id);
 
@@ -347,9 +347,9 @@ describe('the images a figure plays', () => {
         expect(made).toBe(2);
     });
 
-    test('the images of a preview go once the dialog closes, and those of a kept figure stay', () => {
+    test('the images of a preview go once the dialog closes, and those of a kept figure stay', async () => {
         const kept = sprite('cat');
-        savePetSprite(kept);
+        await savePetSprite(kept);
         const onCanvas = spriteImage(kept, 'stand')!.image;
         spriteImage(previewSpriteOf('cat', { stand: NEW_STAND })!, 'stand');
         forgetUnusedImages();

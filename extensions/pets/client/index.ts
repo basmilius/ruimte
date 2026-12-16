@@ -26,5 +26,5 @@ defineCanvasOverlay({
 defineCanvasOverlay({ id: 'pets-roaming', component: () => import('./canvas/CanvasPets').then((module) => ({ default: module.CanvasRoamingPets })) });
 defineWidget({ id: 'pets-view', slots: { viewAccessory: true }, component: () => import('./ViewPetWidget') });
 // Another window that changes the settings or the figures a person added, which this one follows.
-storage.computer.watch(PET_SETTINGS_KEY, () => usePetSettings.getState().reload());
+storage.computer.watch(PET_SETTINGS_KEY, () => void usePetSettings.getState().reload());
 storage.computer.watch(PET_SPRITES_KEY, petSpritesChanged);

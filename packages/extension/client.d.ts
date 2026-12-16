@@ -553,23 +553,41 @@ export function onDispose(listener: () => void | Promise<void>): void;
 export function onServerEvent<Payload>(name: string, listener: (payload: Payload) => void): () => void;
 export function useNodeData<Data>(): [Data, (next: Data) => void];
 /**
- * Where a key lives: `computer` on this computer, shared by its windows and read outside a component through
- * `storage.computer`; `machine` on the machine in front, where `storage.machine` of `server/` reads the same key;
- * `project` on that machine too, for the project in front alone.
+ * Where a key lives: `computer` on this computer, shared by its windows; `machine` on the machine in front, where
+ * `storage.machine` of `server/` reads the same key; `project` on that machine too, for the project in front alone. Outside
+ * a component, `storage` reads and writes each scope by the same name.
  */
 export type StorageScope = 'computer' | 'project' | 'machine';
 export function useStorage<Value>(key: string, initial: Value, scope: StorageScope): [Value, (next: Value) => void];
-/** What an extension keeps outside a component, named by where it lives, as `storage.machine` is in `server/`. */
+/**
+ * What an extension keeps outside a component, by the scopes of `useStorage`, which reads and writes the same keys. Every
+ * call answers a promise of a `Result`, whichever store it reaches, as `storage.machine` does in `server/`. `get` answers
+ * undefined for a key never written or deleted, and `watch` calls back when anyone, this window too, changed the key, and
+ * answers how to stop.
+ */
 export const storage: {
-    /**
-     * The `computer` scope of `useStorage`, which every window of this computer shares. `get` answers undefined for a key
-     * never written, `set` answers `limit` when the computer refused to keep it; `watch` calls back when any window, this
-     * one too, changed the key.
-     */
+    /** Every window of this computer shares it. `set` answers `limit` when the computer refused to keep it. */
     computer: {
-        get<Value extends Json>(key: string): Result<Value | undefined>;
-        set(key: string, value: Json): Result<void>;
-        delete(key: string): Result<void>;
+        get<Value extends Json>(key: string): Promise<Result<Value | undefined>>;
+        set(key: string, value: Json): Promise<Result<void>>;
+        delete(key: string): Promise<Result<void>>;
+        watch(key: string, listener: () => void): () => void;
+    };
+    /** The machine in front, where `storage.machine` of `server/` reads the same keys. `watch` follows the machine in front. */
+    machine: {
+        get<Value extends Json>(key: string): Promise<Result<Value | undefined>>;
+        set(key: string, value: Json): Promise<Result<void>>;
+        delete(key: string): Promise<Result<void>>;
+        watch(key: string, listener: () => void): () => void;
+    };
+    /**
+     * The machine in front, for the project in front when it is called; with none, a call answers `no-project`. `watch`
+     * follows the machine and the project in front.
+     */
+    project: {
+        get<Value extends Json>(key: string): Promise<Result<Value | undefined>>;
+        set(key: string, value: Json): Promise<Result<void>>;
+        delete(key: string): Promise<Result<void>>;
         watch(key: string, listener: () => void): () => void;
     };
 };
