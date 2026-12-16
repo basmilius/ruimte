@@ -1,6 +1,6 @@
-import { canvas, host, useLocale, useServer, useServerEvent, useSetting } from '@ruimte/extension/client';
+import { canvas, host, useLocale, useServer, useSetting } from '@ruimte/extension/client';
 import { Button } from '@ruimte/extension/ui';
-import type { TracklineServer } from '../server/index';
+import type { TracklineEvents, TracklineServer } from '../server/index';
 import { ISSUE_NODE, shownIssues } from './issues';
 
 function putOnCanvas(key: string): void {
@@ -17,15 +17,10 @@ function putOnCanvas(key: string): void {
 
 export default function IssuesPanel({ params }: { params: { issue: string } | undefined }) {
     const { t } = useLocale();
-    const server = useServer<TracklineServer>();
+    const server = useServer<TracklineServer, TracklineEvents>({ reloadOn: ['issues.changed'] });
     const account = server.account.use();
     const issues = server.issues.use();
     const show = { mine: useSetting<boolean>('mine'), closed: useSetting<boolean>('closed'), order: useSetting<string>('order') };
-
-    useServerEvent('issues.changed', () => {
-        server.account.reload();
-        server.issues.reload();
-    });
 
     if (!issues.ok) {
         return <div style={{ padding: 12, color: 'var(--text-muted)' }}>{t('connect')}</div>;

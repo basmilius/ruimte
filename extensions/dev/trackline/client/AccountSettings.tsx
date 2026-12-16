@@ -1,15 +1,13 @@
-import { useLocale, useServer, useServerEvent } from '@ruimte/extension/client';
+import { useLocale, useServer } from '@ruimte/extension/client';
 import { Button, SettingsRow, SettingsSection } from '@ruimte/extension/ui';
-import type { TracklineServer } from '../server/index';
+import type { TracklineEvents, TracklineServer } from '../server/index';
 
 /* The Account tab of Trackline's settings: whose account the key is, and a way to let go of it. */
 export default function AccountSettings() {
     const { t } = useLocale();
-    const server = useServer<TracklineServer>();
+    const server = useServer<TracklineServer, TracklineEvents>({ reloadOn: ['issues.changed'] });
     const account = server.account.use();
     const name = account.ok ? account.value : null;
-
-    useServerEvent('issues.changed', () => server.account.reload());
 
     return (
         <SettingsSection title={t('accountTitle')}>

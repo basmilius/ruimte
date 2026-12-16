@@ -1,13 +1,11 @@
-import { useLocale, useNodeData, useServer, useServerEvent } from '@ruimte/extension/client';
-import type { TracklineServer } from '../server/index';
+import { useLocale, useNodeData, useServer } from '@ruimte/extension/client';
+import type { TracklineEvents, TracklineServer } from '../server/index';
 
 export default function IssueNode() {
     const { t } = useLocale();
     const [{ key }] = useNodeData<{ key: string }>();
-    const server = useServer<TracklineServer>();
+    const server = useServer<TracklineServer, TracklineEvents>({ reloadOn: ['issues.changed'] });
     const text = server.text.use(key);
-
-    useServerEvent('issues.changed', () => server.text.reload(key));
 
     if (key === '') {
         return <div style={{ padding: 12, color: 'var(--text-muted)' }}>{t('pick')}</div>;

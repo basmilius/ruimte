@@ -25,6 +25,12 @@ export interface IssueRow extends TracklineIssue {
     working: boolean;
 }
 
+/* What `server/` says to every client, which the client reads with the same names and payloads. */
+export interface TracklineEvents {
+    // The issues, their chats or the account changed; `open` only from the sync, which counted them.
+    'issues.changed': { open: number } | undefined;
+}
+
 // The chats that work now, by their id. Kept in memory: a restart hears each chat's state again.
 const working = new Set<string>();
 
@@ -142,7 +148,7 @@ schedule({
             .filter((issue) => issue.state === 'open').length;
 
         log.info(`Trackline has ${open} open issues`);
-        emit('issues.changed', { open });
+        emit<TracklineEvents>('issues.changed', { open });
     }
 });
 
@@ -156,7 +162,7 @@ onEvent('chat.status', ({ chat }) => {
     }
 
     if (before !== working.has(chat.id)) {
-        emit('issues.changed');
+        emit<TracklineEvents>('issues.changed');
     }
 });
 
@@ -166,13 +172,13 @@ const api = defineServer({
         const { account } = openService(key.trim());
 
         await secrets.set(KEY, key.trim());
-        emit('issues.changed');
+        emit<TracklineEvents>('issues.changed');
 
         return account;
     },
     async disconnect() {
         await secrets.set(KEY, '');
-        emit('issues.changed');
+        emit<TracklineEvents>('issues.changed');
     },
     /* Null while no key is kept. */
     async account() {
@@ -196,7 +202,7 @@ const api = defineServer({
     /* Remembers the chat a person started on an issue. */
     async assign(key: string, chat: string) {
         await storage.set(CHATS, { ...(await chatsByIssue()), [key]: chat });
-        emit('issues.changed');
+        emit<TracklineEvents>('issues.changed');
     }
 });
 
