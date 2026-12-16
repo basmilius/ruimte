@@ -1858,7 +1858,16 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     ...(options?.action === undefined ? {} : { action: { label: options.action.title, run: options.action.run } })
                 });
             }),
-            pickFolder: (initial?: string) => (live() ? (desktop()?.pickFolder?.(initial) ?? Promise.resolve(null)) : Promise.resolve(null)),
+            pickFolder: (initial?: string) =>
+                settle('host.pickFolder', async () => {
+                    const pick = desktop()?.pickFolder;
+
+                    if (pick === undefined) {
+                        throw new Refused('unsupported', 'Only the desktop app picks a folder');
+                    }
+
+                    return (await pick(initial)) ?? null;
+                }),
             openSettings: whileLive(() => {
                 const own = useContributions.getState().settingsSections.some((section) => section.id === id);
 

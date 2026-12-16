@@ -9585,7 +9585,7 @@ function clientApi(host) {
     if (signal?.aborted === true) {
       stop();
     }
-    return { bytes, mime: "application/pdf" };
+    return { data: bytes, mime: "application/pdf" };
   };
   const written = async (what, path, contents, options) => {
     host.inProject(path);
@@ -10023,7 +10023,7 @@ function clientApi(host) {
       notify(text, options) {
         host.notifications.push({ text, tone: options?.tone ?? "neutral", ...options?.action === undefined ? {} : { action: options.action.title } });
       },
-      pickFolder: async (initial) => host.ask("folder", initial ?? "", host.answers.pickFolder ?? null),
+      pickFolder: (initial) => host.settle("host.pickFolder", [initial], () => host.ask("folder", initial ?? "", host.answers.pickFolder ?? null)),
       openSettings() {
         host.opened.push({ kind: "settings" });
       },
@@ -10050,13 +10050,11 @@ function clientApi(host) {
         if (typeof options.data !== "string" && !(options.data instanceof Uint8Array)) {
           throw new TypeError("host.saveFile takes data as a string or a Uint8Array");
         }
-        const path = host.ask("save", options.name, host.answers.saveFile ?? null);
-        if (path === null) {
+        const name = host.ask("save", options.name, host.answers.saveFile ?? null);
+        if (name === null) {
           return null;
         }
-        const bytes = typeof options.data === "string" ? new TextEncoder().encode(options.data) : options.data;
-        const name = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
-        host.saved.push({ name, mime: options.mime, path, bytes });
+        host.saved.push({ name, mime: options.mime, data: options.data });
         return { name, finished: true };
       }),
       pickFile: (options) => host.settle("host.pickFile", [options], async () => {

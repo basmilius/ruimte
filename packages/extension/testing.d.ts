@@ -101,8 +101,9 @@ export interface TestHostAnswers {
     prompt?: string | null | ((options: { title: string; placeholder?: string; initial?: string; masked?: boolean }) => string | null);
     /** The label of the item the person picks, as `label` wrote it. Null, by default, is a dismissed picker. */
     pick?: string | null | ((options: { title: string; labels: string[] }) => string | null);
+    /** The path of the folder the person picks for `host.pickFolder`. Null, by default, is a closed picker. */
     pickFolder?: string | null;
-    /** Where the person saves `host.saveFile` to. Null, by default, is a closed dialog. */
+    /** The name the person saves `host.saveFile` under, which may differ from the one suggested. Null, by default, is a closed dialog. */
     saveFile?: string | null;
     /** The file the person picks for `host.pickFile`, held to its `maxBytes`. Null, by default, is a closed picker. */
     pickFile?: { name: string; bytes: Uint8Array } | null;
@@ -334,8 +335,8 @@ export interface TestHost {
     panels: Record<string, { title: string; badge: string | null; open: boolean; params: unknown }>;
     /** What `host.copy` put on the clipboard, each as the extension handed it over. */
     copied: (string | CopyContent)[];
-    /** Each file `host.saveFile` saved, where the person did not close the dialog. */
-    saved: { name: string; mime: string; path: string; bytes: Uint8Array }[];
+    /** Each file `host.saveFile` saved, where the person did not close the dialog: the name they gave it, and `mime` and `data` as the extension handed them over. */
+    saved: { name: string; mime: string; data: Uint8Array | string }[];
     server: { calls: TestCall[] };
     agents: { calls: TestCall[] };
     /** Every call that answered a Result, in order. */
@@ -521,18 +522,18 @@ export interface TestServer<Api> {
     /** A command `defineSlashCommand` of `server/` named, run as the machine runs it for `/` in a chat. Throws for one it did not define. */
     slashCommand(name: string): { description: string; run(args?: string, project?: Partial<ProjectInfo>): Promise<string> };
     /**
+     * An agent `defineAgentProvider` described, as the machine takes it: the kind it goes by among the providers, its name,
+     * the program Ruimte starts for a chat and the models the picker offers first. Nothing starts here. One whose
+     * description the machine does not take is not here, with the reason in `logs`. Rejects for an agent it did not define.
+     */
+    agentProvider(id: string): Promise<{ kind: string; name: string; protocol: 'acp'; spawn: SpawnDescription; models: { id: string; name: string }[] }>;
+    /**
      * A UI source `defineUiSource` named, read as the machine reads it for a block. `name` is what a block writes as
      * `source`, and `description` and `parameters` are what an agent is told. `read` hands over the arguments and the
      * project, and rejects for an answer the machine would not hand a block: one over 32 KB, or a throw. A source whose
      * description or parameters the machine does not take is not here, with the reason in `logs`. Throws for a source
      * it did not define.
      */
-    /**
-     * An agent `defineAgentProvider` described, as the machine takes it: the kind it goes by among the providers, its name,
-     * the program Ruimte starts for a chat and the models the picker offers first. Nothing starts here. One whose
-     * description the machine does not take is not here, with the reason in `logs`. Rejects for an agent it did not define.
-     */
-    agentProvider(id: string): Promise<{ kind: string; name: string; protocol: 'acp'; spawn: SpawnDescription; models: { id: string; name: string }[] }>;
     uiSource(id: string): {
         name: string;
         description: string;

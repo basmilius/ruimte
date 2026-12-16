@@ -90,7 +90,7 @@ describe('a render', () => {
         ready();
         await turn(1_000);
 
-        expect(await held).toEqual({ bytes: new Uint8Array([37, 80, 68, 70]), mime: 'application/pdf' });
+        expect(await held).toEqual({ data: new Uint8Array([37, 80, 68, 70]), mime: 'application/pdf' });
         expect(printed).toEqual([{ pageSize: 'A4', landscape: true, margins: 'default' }]);
 
         const failed = renderPdf(<Failing />, { format: 'pdf' }, HERE);

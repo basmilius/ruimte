@@ -256,7 +256,7 @@ describe('a test host', () => {
 
     test('answers a save by the name the person gave, a picked file and a copy as the person did, and keeps what each got', async () => {
         const picked = { name: 'notes.txt', bytes: new TextEncoder().encode('Hi') };
-        const host = await createTestHost({ answers: { saveFile: '/Users/me/plan.pdf', pickFile: picked } });
+        const host = await createTestHost({ answers: { saveFile: 'plan.pdf', pickFile: picked, pickFolder: '/Users/me/plans' } });
 
         expect(await client.host.saveFile({ name: 'report.pdf', data: 'PDF', mime: 'application/pdf' })).toEqual({
             ok: true,
@@ -265,11 +265,10 @@ describe('a test host', () => {
         expect(await client.host.pickFile({ extensions: ['txt'] })).toEqual({ ok: true, value: picked });
         expect(await client.host.copy('Hi')).toEqual({ ok: true, value: undefined });
         expect(await client.host.copy({ text: 'Hi', html: '<b>Hi</b>' })).toEqual({ ok: true, value: undefined });
-        expect(host.saved.map(({ name, mime, path }) => ({ name, mime, path }))).toEqual([
-            { name: 'plan.pdf', mime: 'application/pdf', path: '/Users/me/plan.pdf' }
-        ]);
+        expect(await client.host.pickFolder()).toEqual({ ok: true, value: '/Users/me/plans' });
+        expect(host.saved).toEqual([{ name: 'plan.pdf', mime: 'application/pdf', data: 'PDF' }]);
         expect(host.copied).toEqual(['Hi', { text: 'Hi', html: '<b>Hi</b>' }]);
-        expect(host.dialogs.map((dialog) => dialog.kind)).toEqual(['save', 'file']);
+        expect(host.dialogs.map((dialog) => dialog.kind)).toEqual(['save', 'file', 'folder']);
     });
 
     test('answers null for a save and a pick the person closed, and keeps nothing', async () => {
@@ -277,6 +276,7 @@ describe('a test host', () => {
 
         expect(await client.host.saveFile({ name: 'report.pdf', data: 'PDF', mime: 'application/pdf' })).toEqual({ ok: true, value: null });
         expect(await client.host.pickFile()).toEqual({ ok: true, value: null });
+        expect(await client.host.pickFolder()).toEqual({ ok: true, value: null });
         expect(host.saved).toEqual([]);
     });
 
@@ -305,7 +305,7 @@ describe('a test host', () => {
         const file = await client.render.file('notes.md', { format: 'pdf' });
         const component = await client.render.component<{ title: string }>(async () => ({ default: () => null }), { format: 'pdf', props: { title: 'Plan' } });
 
-        expect(file).toEqual({ ok: true, value: { bytes: new TextEncoder().encode('%PDF-file'), mime: 'application/pdf' } });
+        expect(file).toEqual({ ok: true, value: { data: new TextEncoder().encode('%PDF-file'), mime: 'application/pdf' } });
         expect(component).toMatchObject({ ok: true, value: { mime: 'application/pdf' } });
         expect(asked).toEqual([{ title: 'Plan' }]);
         expect(await client.render.file('notes.txt', { format: 'pdf' })).toMatchObject({ ok: false, error: { code: 'unsupported' } });

@@ -264,7 +264,7 @@ export function clientApi(host: TestHost) {
             stop();
         }
 
-        return { bytes, mime: 'application/pdf' };
+        return { data: bytes, mime: 'application/pdf' };
     };
     // A write answers the version it wrote, `2` when the test's answer names none.
     const written = async (what: 'files.write' | 'files.writeBytes', path: string, contents: string | Uint8Array, options?: PublicClient.WriteOptions) => {
@@ -822,7 +822,8 @@ export function clientApi(host: TestHost) {
             notify(text: string, options?: { tone?: 'neutral' | 'error'; action?: { title: string; run(): void } }): void {
                 host.notifications.push({ text, tone: options?.tone ?? 'neutral', ...(options?.action === undefined ? {} : { action: options.action.title }) });
             },
-            pickFolder: async (initial?: string) => host.ask('folder', initial ?? '', host.answers.pickFolder ?? null),
+            pickFolder: (initial?: string) =>
+                host.settle('host.pickFolder', [initial], () => host.ask('folder', initial ?? '', host.answers.pickFolder ?? null)),
             openSettings(): void {
                 host.opened.push({ kind: 'settings' });
             },
@@ -857,16 +858,13 @@ export function clientApi(host: TestHost) {
                         throw new TypeError('host.saveFile takes data as a string or a Uint8Array');
                     }
 
-                    const path = host.ask('save', options.name, host.answers.saveFile ?? null);
+                    const name = host.ask('save', options.name, host.answers.saveFile ?? null);
 
-                    if (path === null) {
+                    if (name === null) {
                         return null;
                     }
 
-                    const bytes = typeof options.data === 'string' ? new TextEncoder().encode(options.data) : options.data;
-                    const name = path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
-
-                    host.saved.push({ name, mime: options.mime, path, bytes });
+                    host.saved.push({ name, mime: options.mime, data: options.data });
 
                     return { name, finished: true };
                 }),

@@ -268,7 +268,7 @@ const confirmed = await host.confirm({
 });
 ```
 
-`host.prompt`, `host.pick`, `host.pickFolder`, `host.openUrl` and `host.openSettings` do what their names say. For a key or a password, `host.prompt` takes `masked: true`, and the field hides what the person types.
+`host.prompt`, `host.pick`, `host.pickFolder`, `host.openUrl` and `host.openSettings` do what their names say. For a key or a password, `host.prompt` takes `masked: true`, and the field hides what the person types. `host.pickFolder` answers a `Result` with the path, as `host.pickFile` answers one with the file: null when the person closed the picker, and `unsupported` in a browser, where only the desktop app picks a folder.
 
 ## Saving and copying
 
@@ -288,7 +288,7 @@ const saved = await host.saveFile({
 
 ## Rendering to PDF
 
-`render` draws something the way Ruimte draws it and answers `{ bytes, mime }`, ready for `host.saveFile`. With `files.read`, `render.file` takes a markdown file of the project as its node shows it; its images come from the project alone, and any other file answers `unsupported`. `render.component` takes a component of your own, whose hooks work as in a panel, and `props` for it, which it gets as a copy it cannot change.
+`render` draws something the way Ruimte draws it and answers `{ data, mime }`, named as `host.saveFile` takes them, so the answer spreads into it. With `files.read`, `render.file` takes a markdown file of the project as its node shows it; its images come from the project alone, and any other file answers `unsupported`. `render.component` takes a component of your own, whose hooks work as in a panel, and `props` for it, which it gets as a copy it cannot change.
 
 ```ts
 const pdf = await render.file('docs/plan.md', {
@@ -300,11 +300,7 @@ const pdf = await render.file('docs/plan.md', {
 });
 
 if (pdf.ok) {
-    await host.saveFile({
-        name: 'plan.pdf',
-        data: pdf.value.bytes,
-        mime: pdf.value.mime
-    });
+    await host.saveFile({ ...pdf.value, name: 'plan.pdf' });
 }
 ```
 

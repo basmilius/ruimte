@@ -710,8 +710,8 @@ export const host: {
     /** Marks work that is no action as busy: a spinner on `nodes` until it is done, which also stops it through the signal. */
     busy<Value>(work: { title: string; nodes?: NodeRef[] }, run: (signal: AbortSignal) => Value | Promise<Value>): Promise<Value>;
     notify(text: string, options?: { tone?: 'neutral' | 'error'; action?: { title: string; run(): void } }): void;
-    /** Null when the person closed the picker. */
-    pickFolder(initial?: string): Promise<string | null>;
+    /** A folder the person picks, by its path; null when they closed the picker. Only the desktop app picks one; a browser answers `unsupported`. */
+    pickFolder(initial?: string): Promise<Result<string | null>>;
     openSettings(): void;
     confirm(options: { title: string; body: string; danger?: boolean }): Promise<boolean>;
     /** `masked` hides what the person types, for a key or a password. Null when the person dismissed it. */
@@ -768,9 +768,10 @@ export interface RenderOptions {
     signal?: AbortSignal;
 }
 
-/** What a render answers, ready for `host.saveFile`. */
+/** What a render answers, ready for `host.saveFile`: `host.saveFile({ ...rendered, name: 'plan.pdf' })`. */
 export interface Rendered {
-    bytes: Uint8Array;
+    /** Named as `host.saveFile` takes it, so one spreads into the other. */
+    data: Uint8Array;
     /** `application/pdf`. */
     mime: string;
 }
