@@ -335,19 +335,20 @@ struct FileContentPage: View {
     @State private var mediaProblem: String?
     @State private var fullScreen = false
     @State private var showSource = false
+    /// Whether the HTML page on screen is light or dark, which the bars over it follow.
+    @State private var htmlTone: ColorScheme?
     var body: some View {
         ScrollViewReader { reader in
             Group {
                 if edit.editing {
                     editor
-                } else if isHTML, !showSource, initialLine == nil, let value = file,
-                    value.isText
-                {
+                } else if showsHTML, let value = file {
                     underStatus {
                         MobileScrollViewport { insets in
-                            HTMLFilePreview(html: value.text, viewportInsets: insets)
+                            HTMLFilePreview(html: value.text, viewportInsets: insets, tone: $htmlTone)
                         }
                     }
+                    .webPageChrome(tone: htmlTone)
                 } else if let value = file, isMedia(value) {
                     underStatus { mediaContents(value) }
                         .task(id: versionKey(value)) {
@@ -414,7 +415,12 @@ struct FileContentPage: View {
                     ToolbarItem(placement: .topBarTrailing) { fileMenu(project) }
                 }
             }
-            .modifier(FileBar(show: project != nil && file != nil, note: note) { actionBar })
+            .modifier(
+                FileBar(
+                    show: project != nil && file != nil, note: note, web: showsHTML,
+                    tone: showsHTML ? htmlTone : nil
+                ) { actionBar }
+            )
             .navigationDestination(item: $diff) { target in
                 GitDiffPage(client: client, target: target, project: project)
             }
@@ -441,6 +447,10 @@ struct FileContentPage: View {
     private var name: String { MachinePath(inferring: path).name(path) }
     private var fileExtension: String { MachinePath(inferring: path).fileExtension(path) }
     private var isHTML: Bool { ["html", "htm"].contains(fileExtension) }
+    /// The HTML file as the page it draws, rather than as its text.
+    private var showsHTML: Bool {
+        isHTML && !showSource && initialLine == nil && file?.isText == true && !edit.editing
+    }
     private var isMarkdown: Bool { ["md", "markdown"].contains(fileExtension) }
 
     private func underStatus(@ViewBuilder _ content: () -> some View) -> some View {
@@ -803,6 +813,9 @@ private let largeTextMaxBytes: Double = 8 * 1024 * 1024
 private struct FileBar<Bar: View>: ViewModifier {
     let show: Bool
     var note: String?
+    /// Over a web page, which takes no fade of the app's ground.
+    var web = false
+    var tone: ColorScheme?
     @ViewBuilder var bar: Bar
 
     func body(content: Content) -> some View {
@@ -816,7 +829,7 @@ private struct FileBar<Bar: View>: ViewModifier {
                             .padding(.bottom, MobileSpacing.xSmall)
                     }
                 }
-                .pageBottomBar { bar }
+                .pageBottomBar(fade: !web, tone: tone) { bar }
         } else {
             content
         }
@@ -895,6 +908,7 @@ private struct FilePlayerView: UIViewControllerRepresentable {
 private struct HTMLFilePreview: UIViewRepresentable {
     let html: String
     let viewportInsets: UIEdgeInsets
+    @Binding var tone: ColorScheme?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -904,6 +918,10 @@ private struct HTMLFilePreview: UIViewRepresentable {
         configuration.websiteDataStore = .nonPersistent()
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.scrollView.contentInsetAdjustmentBehavior = .never
+        let tone = $tone
+        context.coordinator.toneWatch = view.observe(\.underPageBackgroundColor) { view, _ in
+            MainActor.assumeIsolated { tone.wrappedValue = WebPageTone.of(view) }
+        }
         return view
     }
 
@@ -917,10 +935,12 @@ private struct HTMLFilePreview: UIViewRepresentable {
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
         view.stopLoading()
+        coordinator.toneWatch = nil
     }
 
     final class Coordinator {
         var loadedHTML: String?
+        var toneWatch: NSKeyValueObservation?
     }
 }
 

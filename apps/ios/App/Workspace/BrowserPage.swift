@@ -17,6 +17,8 @@ private final class BrowserState {
     var closedPort: Int?
     /// How many refusals of the proxy the page on screen had seen when it started, so only its own ones show.
     var refusalMark = 0
+    /// Whether the page on screen is light or dark, which the bars over it follow.
+    var tone: ColorScheme?
     @ObservationIgnored let site: () -> PortSite?
     /// The address the next web view loads, once the view for its store exists.
     @ObservationIgnored private var pending: URL?
@@ -156,6 +158,9 @@ struct BrowserPage: View {
             comment: "A browser's address, then the machine it is on")
     }
 
+    /// The page's tone while the page shows; the card of a closed port stands on the app's own ground.
+    private var pageTone: ColorScheme? { state.closedPort == nil ? state.tone : nil }
+
     var body: some View {
         MobileScrollViewport { insets in
             BrowserContent(state: state, viewportInsets: insets)
@@ -175,7 +180,8 @@ struct BrowserPage: View {
             }
         }
         .onChange(of: state.site()?.opensLocalServers) { state.switchChanged() }
-        .pageBottomBar {
+        .webPageChrome(tone: pageTone)
+        .pageBottomBar(fade: false, tone: pageTone) {
             Button {
                 state.webView?.goBack()
             } label: {
@@ -291,6 +297,7 @@ private struct BrowserContent: UIViewRepresentable {
         view.scrollView.backgroundColor = MobileStyle.surfaceColor
         view.scrollView.contentInsetAdjustmentBehavior = .never
         state.webView = view
+        context.coordinator.watchTone(of: view)
         // The first page waits for the rules that keep a site from asking this phone's loopback for assets.
         Task { @MainActor in
             if let rules = await BrowserLoopback.compiledRules() { view.configuration.userContentController.add(rules) }
@@ -308,11 +315,18 @@ private struct BrowserContent: UIViewRepresentable {
         view.stopLoading()
         view.navigationDelegate = nil
         view.uiDelegate = nil
+        coordinator.toneWatch = nil
         if coordinator.state.webView === view { coordinator.state.webView = nil }
     }
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         let state: BrowserState
+        var toneWatch: NSKeyValueObservation?
         init(_ state: BrowserState) { self.state = state }
+        func watchTone(of view: WKWebView) {
+            toneWatch = view.observe(\.underPageBackgroundColor) { [weak self] view, _ in
+                MainActor.assumeIsolated { self?.state.tone = WebPageTone.of(view) }
+            }
+        }
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy
         {
             guard let url = action.request.url, ["http", "https", "about"].contains(url.scheme?.lowercased() ?? "")
@@ -352,7 +366,10 @@ private struct BrowserContent: UIViewRepresentable {
         }
         // Once a page draws, a page without a background of its own gets a browser's white canvas, as on the desktop,
         // instead of the app's ground behind its dark text.
-        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { webView.isOpaque = true }
+        func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+            webView.isOpaque = true
+            state.tone = WebPageTone.of(webView)
+        }
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { update(webView) }
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
             report(error, webView)
