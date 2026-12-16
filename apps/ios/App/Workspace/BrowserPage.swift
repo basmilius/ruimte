@@ -98,8 +98,10 @@ private final class BrowserState {
             webView.load(URLRequest(url: url))
             return
         }
-        // Another store needs another web view; the new one loads the address once it exists.
+        // Another store needs another web view; the new one loads the address once it exists. It shows the app's ground
+        // until a page draws, and a page that never does leaves no tone of the old one on the bars.
         pending = url
+        tone = nil
         self.portStore = portStore
     }
 

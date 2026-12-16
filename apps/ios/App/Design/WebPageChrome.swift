@@ -51,15 +51,20 @@ private struct WebPageNavigation: UIViewControllerRepresentable {
 
         private var owns: Bool { held.map { Self.owners.object(forKey: $0) === self } ?? false }
 
+        /// Whether this page turned the swipe from anywhere off.
+        private var holdsSwipe = false
+
         override func viewIsAppearing(_ animated: Bool) {
             super.viewIsAppearing(animated)
-            hold()
+            // A swipe back to this page is that very gesture still running, and turning it off now would cancel it, so
+            // the page takes it once it is there.
+            hold(swipe: navigationController?.transitionCoordinator?.isInteractive != true)
         }
 
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
-            // A swipe back that was let go of brings the page back without a fresh viewIsAppearing.
-            hold()
+            // Also after a swipe back that was let go of, which brings the page back without a fresh viewIsAppearing.
+            hold(swipe: true)
         }
 
         override func viewWillDisappear(_ animated: Bool) {
@@ -67,16 +72,18 @@ private struct WebPageNavigation: UIViewControllerRepresentable {
             release()
         }
 
-        private func hold() {
+        private func hold(swipe: Bool) {
             guard let navigation = navigationController else { return }
+            if !owns { holdsSwipe = false }
             Self.owners.setObject(self, forKey: navigation)
             held = navigation
+            holdsSwipe = holdsSwipe || swipe
             apply()
         }
 
         private func apply() {
             guard let held else { return }
-            held.interactiveContentPopGestureRecognizer?.isEnabled = false
+            if holdsSwipe { held.interactiveContentPopGestureRecognizer?.isEnabled = false }
             held.navigationBar.overrideUserInterfaceStyle =
                 switch tone {
                 case .light: .light
@@ -88,9 +95,10 @@ private struct WebPageNavigation: UIViewControllerRepresentable {
         func release() {
             guard owns, let held else { return }
             Self.owners.removeObject(forKey: held)
-            held.interactiveContentPopGestureRecognizer?.isEnabled = true
+            if holdsSwipe { held.interactiveContentPopGestureRecognizer?.isEnabled = true }
             held.navigationBar.overrideUserInterfaceStyle = .unspecified
             self.held = nil
+            holdsSwipe = false
         }
     }
 }
