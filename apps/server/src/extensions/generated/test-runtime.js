@@ -129,6 +129,10 @@ function extensionActionCall(action) {
   return `${MACHINE_AREAS[action.slice(0, dot)] ?? action.slice(0, dot)}${action.slice(dot)}`;
 }
 var EXTENSION_PICK_MAX_BYTES = 32 * 1024 * 1024;
+function fileExtensionsProblem(call, extensions) {
+  const named = (each) => typeof each === "string" && each !== "" && !each.startsWith(".") && !/[\\/]/.test(each);
+  return Array.isArray(extensions) && extensions.every(named) ? null : `${call} takes extensions without the dot, such as ts or md`;
+}
 function isCopyContent(content) {
   if (typeof content !== "object" || content === null) {
     return false;
@@ -652,6 +656,10 @@ function languageProblem(language) {
   }
   if (!names(extensions) || !names(filenames) || extensions.length + filenames.length === 0 || extensions.length + filenames.length > 32) {
     return `defineLanguage ${id}: extensions and filenames are 1 to 32 names without a slash, such as lintel or Lintelfile`;
+  }
+  const unnamed = fileExtensionsProblem(`defineLanguage ${id}`, extensions);
+  if (unnamed !== null) {
+    return unnamed;
   }
   if (typeof grammar !== "string" || !/^[^/.:][^:]*\.json$/.test(grammar) || grammar.split("/").includes("..")) {
     return `defineLanguage ${id}: grammar is the path of a JSON file in the pack, such as assets/${id}.tmLanguage.json`;
@@ -7465,7 +7473,13 @@ function createServerApi(options) {
         return writeFile("files.writeBytes", project, path, { kind: "bytes", data }, options);
       },
       list: (project, folder) => typed("files.list", [project.id, folder]),
-      find: (project, options = {}) => typed("files.find", [{ projectId: project.id, ...options }]),
+      find: async (project, options = {}) => {
+        const problem = options.extensions === undefined ? null : fileExtensionsProblem("files.find", options.extensions);
+        if (problem !== null) {
+          throw new TypeError(problem);
+        }
+        return typed("files.find", [{ projectId: project.id, ...options }]);
+      },
       async watch(project, path, listener) {
         const watch = nextFileWatch;
         nextFileWatch += 1;
@@ -7913,7 +7927,7 @@ function isClosedToExtensions(path) {
 function findsFile(options) {
   const patterns = options.globs?.map((glob) => new Bun.Glob(glob));
   const under = options.folder === "" ? "" : `${options.folder}/`;
-  return (path) => path.startsWith(under) && !isClosedToExtensions(path) && (options.extensions === undefined || options.extensions.some((end) => path.endsWith(end))) && (patterns === undefined || patterns.some((pattern) => pattern.match(path)));
+  return (path) => path.startsWith(under) && !isClosedToExtensions(path) && (options.extensions === undefined || options.extensions.some((end) => path.endsWith(`.${end.replace(/^\./, "")}`))) && (patterns === undefined || patterns.some((pattern) => pattern.match(path)));
 }
 
 // apps/server/src/extensions/test-loader.ts
@@ -9438,6 +9452,12 @@ function assertLazy(surface, what) {
     throw new TypeError(problem);
   }
 }
+function assertFileExtensions(call, extensions) {
+  const problem = fileExtensionsProblem(call, extensions);
+  if (problem !== null) {
+    throw new TypeError(problem);
+  }
+}
 function useHost(host) {
   react().useSyncExternalStore((listener) => host.subscribe(listener), () => host.snapshot());
 }
@@ -9710,6 +9730,7 @@ function clientApi(host) {
     },
     defineFileViewer(viewer) {
       assertLazy(viewer, `defineFileViewer ${viewer.id}`);
+      assertFileExtensions(`defineFileViewer ${viewer.id}`, viewer.extensions);
       host.record("fileViewer", viewer);
     },
     defineMarkdownBlock(block) {
@@ -9737,6 +9758,7 @@ function clientApi(host) {
     definePaletteSource: (source) => host.record("paletteSource", source),
     defineDiffViewer(viewer) {
       assertLazy(viewer, `defineDiffViewer ${viewer.id}`);
+      assertFileExtensions(`defineDiffViewer ${viewer.id}`, viewer.extensions);
       host.record("diffViewer", viewer);
     },
     defineLanguage(language) {
@@ -9758,7 +9780,10 @@ function clientApi(host) {
         }
       };
     },
-    defineFileIcon: (icon) => host.record("fileIcon", icon),
+    defineFileIcon(icon) {
+      assertFileExtensions("defineFileIcon", icon.extensions);
+      host.record("fileIcon", icon);
+    },
     defineVoiceAction: (action) => host.record("voiceAction", action),
     defineTemplate(template) {
       host.record("template", template);
@@ -10062,6 +10087,9 @@ function clientApi(host) {
         if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
           throw new TypeError("host.pickFile takes maxBytes as a whole number above 0");
         }
+        if (options?.extensions !== undefined) {
+          assertFileExtensions("host.pickFile", options.extensions);
+        }
         const picked = host.ask("file", (options?.extensions ?? []).join(", "), host.answers.pickFile ?? null);
         if (picked !== null && picked.bytes.length > maxBytes) {
           throw new Refused("limit", `${picked.name} has ${picked.bytes.length} bytes, over the ${maxBytes} this call takes`);
@@ -10106,7 +10134,12 @@ function clientApi(host) {
         return written("files.writeBytes", path, bytes, options);
       }),
       list: (folder) => inFolder("files.list", folder, [folder]),
-      find: (options = {}) => inFolder("files.find", options.folder ?? ".", [options]),
+      find: async (options = {}) => {
+        if (options.extensions !== undefined) {
+          assertFileExtensions("files.find", options.extensions);
+        }
+        return inFolder("files.find", options.folder ?? ".", [options]);
+      },
       watch: (path, listener) => host.settle("files.watch", [path], () => {
         const watch = { path: host.inProject(path), listener };
         host.watches.add(watch);

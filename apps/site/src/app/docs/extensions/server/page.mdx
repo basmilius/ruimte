@@ -96,7 +96,7 @@ const project = {
 };
 const read = await files.readText(project, 'compose.yaml');
 const listed = await files.list(project, 'src');
-const found = await files.find(project, { extensions: ['.yaml', '.yml'] });
+const found = await files.find(project, { extensions: ['yaml', 'yml'] });
 const watching = await files.watch(project, 'src', ({ paths }) => log.info('Changed:', paths ?? 'more than Ruimte could name'));
 
 if (watching.ok) {

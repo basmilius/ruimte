@@ -3,7 +3,7 @@
  * daemon, its clock, where it says things and where it keeps its values. The process an extension runs in hands in
  * pipes and files (`server-runtime.ts`); `createTestServer` hands in memory and a clock a test turns.
  */
-import { extensionActionOutputOf, missingPermissionMessage, unwrapExtensionResult } from '@ruimte/contracts/extension-client';
+import { extensionActionOutputOf, fileExtensionsProblem, missingPermissionMessage, unwrapExtensionResult } from '@ruimte/contracts/extension-client';
 import { extensionAgentKind, extensionPointOf, extensionPointRefusal, projectSettingKey } from '@ruimte/contracts/extension-providers';
 import type * as PublicServer from '../../../../packages/extension/server';
 import { everyMs, SCHEDULE_NEEDS_CLOCK } from './policy.ts';
@@ -374,7 +374,15 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
                 return writeFile('files.writeBytes', project, path, { kind: 'bytes', data }, options);
             },
             list: (project: Ref, folder: string) => typed<PublicServer.FileEntry[]>('files.list', [project.id, folder]),
-            find: (project: Ref, options: PublicServer.FindFiles = {}) => typed<PublicServer.FoundFiles>('files.find', [{ projectId: project.id, ...options }]),
+            find: async (project: Ref, options: PublicServer.FindFiles = {}) => {
+                const problem = options.extensions === undefined ? null : fileExtensionsProblem('files.find', options.extensions);
+
+                if (problem !== null) {
+                    throw new TypeError(problem);
+                }
+
+                return typed<PublicServer.FoundFiles>('files.find', [{ projectId: project.id, ...options }]);
+            },
             async watch(project: Ref, path: string, listener: (change: PublicServer.FileChange) => void) {
                 const watch = nextFileWatch;
 

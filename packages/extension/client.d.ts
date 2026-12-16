@@ -143,7 +143,7 @@ export function defineNode<Data = Json>(
 export function defineCanvasOverlay(
     overlay: { id: string; component: LazyComponent; space?: 'screen' | 'canvas' } | { id: string; component: LazyComponent<{ node: NodeRef }>; space: 'node' }
 ): void;
-/** Opens every file with these extensions in your component, with Ruimte's own view one click away. */
+/** Opens every file with these extensions, without the dot, such as `md`, in your component, with Ruimte's own view one click away. */
 export function defineFileViewer(viewer: {
     id: string;
     title: string;
@@ -175,7 +175,7 @@ export function definePaletteSource(source: {
     title: string;
     search(query: string): Promise<{ id: string; title: string; detail?: string; run(): void }[]>;
 }): void;
-/** Opens a changed file with these extensions in your component, with Ruimte's own diff one click away. */
+/** Opens a changed file with these extensions, without the dot, such as `md`, in your component, with Ruimte's own diff one click away. */
 export function defineDiffViewer(viewer: { id: string; title: string; extensions: string[]; component: LazyComponent<{ file: FileInfo; diff: string }> }): void;
 /**
  * A language of your own: the files it covers and the TextMate grammar the editor and the viewer color them with, so a
@@ -205,7 +205,7 @@ export function defineEditorDecoration(decoration: { id: string; provide(file: F
     /** The marks changed: Ruimte asks `provide` again for every file that is open in an editor. */
     refresh(): void;
 };
-/** An icon from your pack, by its path, for files with these extensions. */
+/** An icon from your pack, by its path, for files with these extensions, without the dot, such as `md`. */
 export function defineFileIcon(icon: { extensions: string[]; path: string }): void;
 /** What a person can ask for by voice, through extension.voiceList and extension.voiceRun. It answers in words. Type `Input` after `parameters`, a JSON Schema. */
 export function defineVoiceAction<Input extends object = { [key: string]: Json | undefined }>(action: {
@@ -731,8 +731,8 @@ export const host: {
      */
     saveFile(options: { name: string; data: Uint8Array | string; mime: string }): Promise<Result<SavedFile | null>>;
     /**
-     * A file the person picks on the computer of the window, by its name and bytes. A file over `maxBytes` (32 MB unless you
-     * say otherwise) answers `limit`. Null when the person closed the picker.
+     * A file the person picks on the computer of the window, by its name and bytes, of `extensions` without the dot when you
+     * name them. A file over `maxBytes` (32 MB unless you say otherwise) answers `limit`. Null when the person closed the picker.
      */
     pickFile(options?: { extensions?: string[]; maxBytes?: number }): Promise<Result<PickedFile | null>>;
 };
@@ -831,7 +831,7 @@ export interface FindFiles {
     folder?: string;
     /** Globs, such as `*.md` or `src/**`, of which a path relative to the project folder matches one. */
     globs?: string[];
-    /** Ends of a name, such as `.ts`, of which a file ends in one. */
+    /** Extensions without the dot, such as `ts` or `d.ts`, of which a file ends in one. One with the dot throws. */
     extensions?: string[];
     /** 1000 by default and 5000 at most. */
     limit?: number;

@@ -143,7 +143,7 @@
             {
                 "name": "defineFileViewer",
                 "kind": "function",
-                "doc": "Opens every file with these extensions in your component, with Ruimte's own view one click away.",
+                "doc": "Opens every file with these extensions, without the dot, such as `md`, in your component, with Ruimte's own view one click away.",
                 "code": "export function defineFileViewer(viewer: {\n    id: string;\n    title: string;\n    extensions: string[];\n    component: LazyComponent<{ file: FileInfo & { text: string | null } }>;\n}): void;"
             },
             {
@@ -179,7 +179,7 @@
             {
                 "name": "defineDiffViewer",
                 "kind": "function",
-                "doc": "Opens a changed file with these extensions in your component, with Ruimte's own diff one click away.",
+                "doc": "Opens a changed file with these extensions, without the dot, such as `md`, in your component, with Ruimte's own diff one click away.",
                 "code": "export function defineDiffViewer(viewer: { id: string; title: string; extensions: string[]; component: LazyComponent<{ file: FileInfo; diff: string }> }): void;"
             },
             {
@@ -203,7 +203,7 @@
             {
                 "name": "defineFileIcon",
                 "kind": "function",
-                "doc": "An icon from your pack, by its path, for files with these extensions.",
+                "doc": "An icon from your pack, by its path, for files with these extensions, without the dot, such as `md`.",
                 "code": "export function defineFileIcon(icon: { extensions: string[]; path: string }): void;"
             },
             {
@@ -630,7 +630,7 @@
                 "name": "host",
                 "kind": "const",
                 "doc": null,
-                "code": "export const host: {\n    /** Marks work that is no action as busy: a spinner on `nodes` until it is done, which also stops it through the signal. */\n    busy<Value>(work: { title: string; nodes?: NodeRef[] }, run: (signal: AbortSignal) => Value | Promise<Value>): Promise<Value>;\n    notify(text: string, options?: { tone?: 'neutral' | 'error'; action?: { title: string; run(): void } }): void;\n    /** A folder the person picks, by its path; null when they closed the picker. Only the desktop app picks one; a browser answers `unsupported`. */\n    pickFolder(initial?: string): Promise<Result<string | null>>;\n    openSettings(): void;\n    confirm(options: { title: string; body: string; danger?: boolean }): Promise<boolean>;\n    /** `masked` hides what the person types, for a key or a password. Null when the person dismissed it. */\n    prompt(options: { title: string; placeholder?: string; initial?: string; masked?: boolean }): Promise<string | null>;\n    /** Null when the person dismissed it. */\n    pick<Item>(options: { title: string; items: readonly Item[]; label(item: Item): string }): Promise<Item | null>;\n    openUrl(url: string): void;\n    /**\n     * Puts text on the clipboard, or text, HTML and a PNG as one item, for whatever a person pastes it into. A window without\n     * a clipboard answers `unsupported`.\n     */\n    copy(content: string | CopyContent): Promise<Result<void>>;\n    /**\n     * The app's save dialog, or the browser's download in a page without the app. The person picks the place, so it needs\n     * no permission. It lands on the computer of the window, which may not be the machine. Null when the person closed the\n     * dialog.\n     */\n    saveFile(options: { name: string; data: Uint8Array | string; mime: string }): Promise<Result<SavedFile | null>>;\n    /**\n     * A file the person picks on the computer of the window, by its name and bytes. A file over `maxBytes` (32 MB unless you\n     * say otherwise) answers `limit`. Null when the person closed the picker.\n     */\n    pickFile(options?: { extensions?: string[]; maxBytes?: number }): Promise<Result<PickedFile | null>>;\n};"
+                "code": "export const host: {\n    /** Marks work that is no action as busy: a spinner on `nodes` until it is done, which also stops it through the signal. */\n    busy<Value>(work: { title: string; nodes?: NodeRef[] }, run: (signal: AbortSignal) => Value | Promise<Value>): Promise<Value>;\n    notify(text: string, options?: { tone?: 'neutral' | 'error'; action?: { title: string; run(): void } }): void;\n    /** A folder the person picks, by its path; null when they closed the picker. Only the desktop app picks one; a browser answers `unsupported`. */\n    pickFolder(initial?: string): Promise<Result<string | null>>;\n    openSettings(): void;\n    confirm(options: { title: string; body: string; danger?: boolean }): Promise<boolean>;\n    /** `masked` hides what the person types, for a key or a password. Null when the person dismissed it. */\n    prompt(options: { title: string; placeholder?: string; initial?: string; masked?: boolean }): Promise<string | null>;\n    /** Null when the person dismissed it. */\n    pick<Item>(options: { title: string; items: readonly Item[]; label(item: Item): string }): Promise<Item | null>;\n    openUrl(url: string): void;\n    /**\n     * Puts text on the clipboard, or text, HTML and a PNG as one item, for whatever a person pastes it into. A window without\n     * a clipboard answers `unsupported`.\n     */\n    copy(content: string | CopyContent): Promise<Result<void>>;\n    /**\n     * The app's save dialog, or the browser's download in a page without the app. The person picks the place, so it needs\n     * no permission. It lands on the computer of the window, which may not be the machine. Null when the person closed the\n     * dialog.\n     */\n    saveFile(options: { name: string; data: Uint8Array | string; mime: string }): Promise<Result<SavedFile | null>>;\n    /**\n     * A file the person picks on the computer of the window, by its name and bytes, of `extensions` without the dot when you\n     * name them. A file over `maxBytes` (32 MB unless you say otherwise) answers `limit`. Null when the person closed the picker.\n     */\n    pickFile(options?: { extensions?: string[]; maxBytes?: number }): Promise<Result<PickedFile | null>>;\n};"
             },
             {
                 "name": "CopyContent",
@@ -708,7 +708,7 @@
                 "name": "FindFiles",
                 "kind": "interface",
                 "doc": null,
-                "code": "export interface FindFiles {\n    /** The folder of the project to look under; the project folder by default. */\n    folder?: string;\n    /** Globs, such as `*.md` or `src/**`, of which a path relative to the project folder matches one. */\n    globs?: string[];\n    /** Ends of a name, such as `.ts`, of which a file ends in one. */\n    extensions?: string[];\n    /** 1000 by default and 5000 at most. */\n    limit?: number;\n}"
+                "code": "export interface FindFiles {\n    /** The folder of the project to look under; the project folder by default. */\n    folder?: string;\n    /** Globs, such as `*.md` or `src/**`, of which a path relative to the project folder matches one. */\n    globs?: string[];\n    /** Extensions without the dot, such as `ts` or `d.ts`, of which a file ends in one. One with the dot throws. */\n    extensions?: string[];\n    /** 1000 by default and 5000 at most. */\n    limit?: number;\n}"
             },
             {
                 "name": "FoundFiles",
@@ -1253,7 +1253,7 @@
                 "name": "FindFiles",
                 "kind": "interface",
                 "doc": null,
-                "code": "export interface FindFiles {\n    /** The folder of the project to look under; the project folder by default. */\n    folder?: string;\n    /** Globs, such as `*.md` or `src/**`, of which a path relative to the project folder matches one. */\n    globs?: string[];\n    /** Ends of a name, such as `.ts`, of which a file ends in one. */\n    extensions?: string[];\n    /** 1000 by default and 5000 at most. */\n    limit?: number;\n}"
+                "code": "export interface FindFiles {\n    /** The folder of the project to look under; the project folder by default. */\n    folder?: string;\n    /** Globs, such as `*.md` or `src/**`, of which a path relative to the project folder matches one. */\n    globs?: string[];\n    /** Extensions without the dot, such as `ts` or `d.ts`, of which a file ends in one. One with the dot throws. */\n    extensions?: string[];\n    /** 1000 by default and 5000 at most. */\n    limit?: number;\n}"
             },
             {
                 "name": "FoundFiles",

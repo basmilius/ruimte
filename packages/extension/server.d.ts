@@ -517,7 +517,7 @@ export interface FindFiles {
     folder?: string;
     /** Globs, such as `*.md` or `src/**`, of which a path relative to the project folder matches one. */
     globs?: string[];
-    /** Ends of a name, such as `.ts`, of which a file ends in one. */
+    /** Extensions without the dot, such as `ts` or `d.ts`, of which a file ends in one. One with the dot throws. */
     extensions?: string[];
     /** 1000 by default and 5000 at most. */
     limit?: number;

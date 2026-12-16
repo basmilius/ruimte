@@ -1,4 +1,4 @@
-import { EXTENSION_PICK_MAX_BYTES, isCopyContent } from '@ruimte/contracts';
+import { EXTENSION_PICK_MAX_BYTES, fileExtensionsProblem, isCopyContent } from '@ruimte/contracts';
 import { desktop } from '@/desktop/bridge';
 import { downloadBlob } from '@/download';
 import { Refused } from '@/extensions/host/refused';
@@ -75,8 +75,14 @@ export function pickFile(options?: { extensions?: string[]; maxBytes?: number })
 
     input.type = 'file';
 
-    if (options?.extensions !== undefined && options.extensions.length > 0) {
-        input.accept = options.extensions.map((extension) => `.${extension.replace(/^\./, '')}`).join(',');
+    if (options?.extensions !== undefined) {
+        const problem = fileExtensionsProblem('host.pickFile', options.extensions);
+
+        if (problem !== null) {
+            throw new TypeError(problem);
+        }
+
+        input.accept = options.extensions.map((extension) => `.${extension}`).join(',');
     }
 
     return new Promise((resolve, reject) => {

@@ -46,7 +46,7 @@ export const RULES: readonly Rule[] = [
 ];
 
 /* The files Lintel reads, by the end of their name. */
-export const CHECKED = ['.ts', '.tsx', '.js', '.jsx', '.css', '.md', '.json', '.yaml'];
+export const CHECKED = ['ts', 'tsx', 'js', 'jsx', 'css', 'md', 'json', 'yaml'];
 
 /* Folders it never goes into: what a tool wrote, not a person. */
 export const SKIPPED = ['node_modules', 'dist', 'build', 'vendor'];

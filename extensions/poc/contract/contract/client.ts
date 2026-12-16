@@ -193,7 +193,7 @@ const CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
     'files.write': (api) => api.files.write('notes.md', 'Hi'),
     'files.writeBytes': (api) => api.files.writeBytes('logo.png', new Uint8Array([1])),
     'files.list': (api) => api.files.list('.'),
-    'files.find': (api) => api.files.find({ extensions: ['.md'] }),
+    'files.find': (api) => api.files.find({ extensions: ['md'] }),
     'files.watch': (api) => api.files.watch('notes.md', () => undefined),
     'git.status': (api) => api.git.status(),
     'git.diff': (api) => api.git.diff({ path: 'notes.md' }),
@@ -1195,6 +1195,20 @@ export function clientContract(open: OpenClientWorld): void {
             const screen = await world.render(View);
 
             expect(screen.text()).toBe('1280x800 1 none true false');
+        });
+
+        test('takes extensions without the dot wherever it takes them, and throws for one written with it', async () => {
+            const world = await open({ 'files.read': 'Finds' });
+            const { api } = world;
+            const lazy = async () => ({ default: () => null });
+            const dotted = 'takes extensions without the dot, such as ts or md';
+
+            expect(() => api.defineFileViewer({ id: 'board', title: 'Board', extensions: ['.board'], component: lazy })).toThrow(dotted);
+            expect(() => api.defineDiffViewer({ id: 'board', title: 'Board', extensions: ['.board'], component: lazy })).toThrow(dotted);
+            expect(() => api.defineFileIcon({ extensions: ['.board'], path: 'assets/board.svg' })).toThrow(dotted);
+            await expect(api.files.find({ extensions: ['.md'] })).rejects.toThrow(dotted);
+            await expect(api.host.pickFile({ extensions: ['.md'] })).rejects.toThrow(dotted);
+            expect(() => api.defineFileViewer({ id: 'board', title: 'Board', extensions: ['board'], component: lazy })).not.toThrow();
         });
 
         test('hands the keyboard to a view it names, and refuses a canvas overlay in a space it does not know', async () => {

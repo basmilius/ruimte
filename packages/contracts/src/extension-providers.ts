@@ -4,6 +4,7 @@
  * apart. Pure, with no import that needs zod, so the runtime of an extension's process carries it too.
  */
 import { extensionApiRefusal } from './extension-api.ts';
+import { fileExtensionsProblem } from './extension-client.ts';
 import { hasExtensionPermission } from './extension-permissions.ts';
 
 /* Where the define function of a point runs: `client/` in the page, or `server/` on the machine. */
@@ -165,6 +166,12 @@ export function languageProblem(language: DefinedLanguage): string | null {
 
     if (!names(extensions) || !names(filenames) || extensions.length + filenames.length === 0 || extensions.length + filenames.length > 32) {
         return `defineLanguage ${id}: extensions and filenames are 1 to 32 names without a slash, such as lintel or Lintelfile`;
+    }
+
+    const unnamed = fileExtensionsProblem(`defineLanguage ${id}`, extensions);
+
+    if (unnamed !== null) {
+        return unnamed;
     }
 
     if (typeof grammar !== 'string' || !/^[^/.:][^:]*\.json$/.test(grammar) || grammar.split('/').includes('..')) {

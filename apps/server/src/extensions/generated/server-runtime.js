@@ -50,6 +50,10 @@ function extensionActionCall(action) {
   return `${MACHINE_AREAS[action.slice(0, dot)] ?? action.slice(0, dot)}${action.slice(dot)}`;
 }
 var EXTENSION_PICK_MAX_BYTES = 32 * 1024 * 1024;
+function fileExtensionsProblem(call, extensions) {
+  const named = (each) => typeof each === "string" && each !== "" && !each.startsWith(".") && !/[\\/]/.test(each);
+  return Array.isArray(extensions) && extensions.every(named) ? null : `${call} takes extensions without the dot, such as ts or md`;
+}
 var PICTURE_ACTIONS = ["browser.screenshot", "device.screenshot"];
 function withLaunchMembers(output, member) {
   if (typeof output !== "object" || output === null || !("launches" in output) || !Array.isArray(output.launches)) {
@@ -403,7 +407,13 @@ function createServerApi(options) {
         return writeFile("files.writeBytes", project, path, { kind: "bytes", data }, options);
       },
       list: (project, folder) => typed("files.list", [project.id, folder]),
-      find: (project, options = {}) => typed("files.find", [{ projectId: project.id, ...options }]),
+      find: async (project, options = {}) => {
+        const problem = options.extensions === undefined ? null : fileExtensionsProblem("files.find", options.extensions);
+        if (problem !== null) {
+          throw new TypeError(problem);
+        }
+        return typed("files.find", [{ projectId: project.id, ...options }]);
+      },
       async watch(project, path, listener) {
         const watch = nextFileWatch;
         nextFileWatch += 1;

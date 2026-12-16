@@ -9,6 +9,7 @@ import {
     extensionActionOutputOf,
     extensionActionOutputToWire,
     extensionWord,
+    fileExtensionsProblem,
     isCopyContent,
     lazyComponentProblem,
     missingPermissionMessage,
@@ -43,6 +44,15 @@ const ARRANGE_GAP = 40;
 
 function assertLazy(surface: Lazy, what: string): void {
     const problem = lazyComponentProblem(surface, what);
+
+    if (problem !== null) {
+        throw new TypeError(problem);
+    }
+}
+
+/* A list of `extensions` the API takes, or a throw that says how to write one, as Ruimte throws it. */
+function assertFileExtensions(call: string, extensions: unknown): void {
+    const problem = fileExtensionsProblem(call, extensions);
 
     if (problem !== null) {
         throw new TypeError(problem);
@@ -431,8 +441,9 @@ export function clientApi(host: TestHost) {
 
             host.record('canvasOverlay', overlay);
         },
-        defineFileViewer(viewer: { id: string; component: unknown }): void {
+        defineFileViewer(viewer: { id: string; extensions: string[]; component: unknown }): void {
             assertLazy(viewer, `defineFileViewer ${viewer.id}`);
+            assertFileExtensions(`defineFileViewer ${viewer.id}`, viewer.extensions);
             host.record('fileViewer', viewer);
         },
         defineMarkdownBlock(block: { language: string; component: unknown }): void {
@@ -459,8 +470,9 @@ export function clientApi(host: TestHost) {
             host.record('toolResult', result);
         },
         definePaletteSource: (source: object): void => host.record('paletteSource', source),
-        defineDiffViewer(viewer: { id: string; component: unknown }): void {
+        defineDiffViewer(viewer: { id: string; extensions: string[]; component: unknown }): void {
             assertLazy(viewer, `defineDiffViewer ${viewer.id}`);
+            assertFileExtensions(`defineDiffViewer ${viewer.id}`, viewer.extensions);
             host.record('diffViewer', viewer);
         },
         defineLanguage(language: { id: string; name: string; extensions: string[]; filenames?: string[]; grammar: string }): void {
@@ -486,7 +498,10 @@ export function clientApi(host: TestHost) {
                 }
             };
         },
-        defineFileIcon: (icon: object): void => host.record('fileIcon', icon),
+        defineFileIcon(icon: { extensions: string[]; path: string }): void {
+            assertFileExtensions('defineFileIcon', icon.extensions);
+            host.record('fileIcon', icon);
+        },
         defineVoiceAction: (action: object): void => host.record('voiceAction', action),
         defineTemplate(template: { id: string; title: string; icon?: string; create(context: never): void | Promise<void> }): void {
             host.record('template', template);
@@ -876,6 +891,10 @@ export function clientApi(host: TestHost) {
                         throw new TypeError('host.pickFile takes maxBytes as a whole number above 0');
                     }
 
+                    if (options?.extensions !== undefined) {
+                        assertFileExtensions('host.pickFile', options.extensions);
+                    }
+
                     const picked = host.ask('file', (options?.extensions ?? []).join(', '), host.answers.pickFile ?? null);
 
                     if (picked !== null && picked.bytes.length > maxBytes) {
@@ -938,7 +957,13 @@ export function clientApi(host: TestHost) {
                     return written('files.writeBytes', path, bytes, options);
                 }),
             list: (folder: string) => inFolder<PublicClient.FileEntry[]>('files.list', folder, [folder]),
-            find: (options: PublicClient.FindFiles = {}) => inFolder<PublicClient.FoundFiles>('files.find', options.folder ?? '.', [options]),
+            find: async (options: PublicClient.FindFiles = {}) => {
+                if (options.extensions !== undefined) {
+                    assertFileExtensions('files.find', options.extensions);
+                }
+
+                return inFolder<PublicClient.FoundFiles>('files.find', options.folder ?? '.', [options]);
+            },
             // Called back by `changeFile` of the test host, for this path or anything under it.
             watch: (path: string, listener: (change: PublicClient.FileChange) => void) =>
                 host.settle('files.watch', [path], () => {

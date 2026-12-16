@@ -336,8 +336,9 @@ describe('the client API', () => {
         disconnect = connectFakeMachine(machine);
         useProject.setState({ current: PROJECT });
 
-        expect(await api.files.find({ extensions: ['.ts'] })).toEqual({ ok: true, value: { paths: ['src/app.ts'], truncated: false } });
-        expect(machine.requests('extension.fileFind')).toEqual([{ id: 'acme.probe', projectId: PROJECT.projectId, extensions: ['.ts'] }]);
+        expect(await api.files.find({ extensions: ['ts'] })).toEqual({ ok: true, value: { paths: ['src/app.ts'], truncated: false } });
+        await expect(api.files.find({ extensions: ['.ts'] })).rejects.toThrow('files.find takes extensions without the dot, such as ts or md');
+        expect(machine.requests('extension.fileFind')).toEqual([{ id: 'acme.probe', projectId: PROJECT.projectId, extensions: ['ts'] }]);
         expect(await api.files.find({ folder: '../elsewhere' })).toMatchObject({ ok: false, error: { code: 'outside-project' } });
 
         machine.answersOnly(['fs.read']);

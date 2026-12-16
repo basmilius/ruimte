@@ -46,6 +46,16 @@ export function extensionActionCall(action: string): string {
 // picks by mistake does not fill the page.
 export const EXTENSION_PICK_MAX_BYTES = 32 * 1024 * 1024;
 
+/*
+ * Why a list of file extensions is none the API takes, or null. Every `extensions` of the API names them one way, what
+ * follows the dot without it, such as `ts`, or `d.ts` where a name may end in more than one.
+ */
+export function fileExtensionsProblem(call: string, extensions: unknown): string | null {
+    const named = (each: unknown): boolean => typeof each === 'string' && each !== '' && !each.startsWith('.') && !/[\\/]/.test(each);
+
+    return Array.isArray(extensions) && extensions.every(named) ? null : `${call} takes extensions without the dot, such as ts or md`;
+}
+
 /* Whether `host.copy` was handed an object with at least one of text, html or png, each of its own type. */
 export function isCopyContent(content: unknown): boolean {
     if (typeof content !== 'object' || content === null) {

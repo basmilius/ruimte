@@ -817,7 +817,7 @@ export function serverContract(open: OpenServerWorld): void {
                 await world.writeFile(path, 'x');
             }
 
-            expect(await world.call('findsFiles', world.project, { extensions: ['.ts'] })).toEqual({
+            expect(await world.call('findsFiles', world.project, { extensions: ['ts'] })).toEqual({
                 ok: true,
                 value: { ok: true, value: { paths: ['src/app.ts', 'src/deep/util.ts'], truncated: false } }
             });

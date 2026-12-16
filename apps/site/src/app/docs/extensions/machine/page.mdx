@@ -121,10 +121,10 @@ if (read.ok) {
 }
 ```
 
-`files.find` lists the files of the project a person keeps, sorted: what git does not ignore, or outside a repository what a walk finds. Narrow it with `folder`, `extensions` and `globs`; it answers at most `limit` paths, 1000 unless you name another and 5000 at most, and says with `truncated` that there were more. A watch tells its listener which paths changed under what it follows, or `null` when Ruimte could not name them all, so rescan everything then:
+`files.find` lists the files of the project a person keeps, sorted: what git does not ignore, or outside a repository what a walk finds. Narrow it with `folder`, `extensions` and `globs`, with each extension written without the dot, as everywhere in the API; it answers at most `limit` paths, 1000 unless you name another and 5000 at most, and says with `truncated` that there were more. A watch tells its listener which paths changed under what it follows, or `null` when Ruimte could not name them all, so rescan everything then:
 
 ```ts
-const found = await files.find({ folder: 'src', extensions: ['.ts', '.tsx'] });
+const found = await files.find({ folder: 'src', extensions: ['ts', 'tsx'] });
 const logo = await files.readBytes('assets/logo.png');
 ```
 

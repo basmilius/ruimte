@@ -22,6 +22,7 @@ import {
     extensionProjectPath,
     extensionWord,
     EXTENSION_FILE_MAX_BYTES,
+    fileExtensionsProblem,
     relativeTo,
     wordsOver,
     type ExtensionWords,
@@ -321,6 +322,15 @@ interface CallScope {
     readonly endpointId: string;
     readonly link: Transport;
     readonly projectId: string | null;
+}
+
+/* A list of `extensions` the API takes, or a throw that says how to write one. */
+function assertFileExtensions(call: string, extensions: unknown): void {
+    const problem = fileExtensionsProblem(call, extensions);
+
+    if (problem !== null) {
+        throw new TypeError(problem);
+    }
 }
 
 function callScope(): CallScope {
@@ -1187,6 +1197,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             component: LazyComponent<{ file: PublicClient.FileInfo & { text: string | null } }>;
         }) {
             assertLazy(viewer, `defineFileViewer ${viewer.id}`);
+            assertFileExtensions(`defineFileViewer ${viewer.id}`, viewer.extensions);
             add('fileViewers', {
                 id: `${id}/${viewer.id}`,
                 title: viewer.title,
@@ -1247,6 +1258,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         },
         defineDiffViewer(viewer: { id: string; title: string; extensions: string[]; component: LazyComponent<{ file: PublicClient.FileInfo; diff: string }> }) {
             assertLazy(viewer, `defineDiffViewer ${viewer.id}`);
+            assertFileExtensions(`defineDiffViewer ${viewer.id}`, viewer.extensions);
             add('diffViewers', {
                 id: `${id}/${viewer.id}`,
                 title: viewer.title,
@@ -1303,6 +1315,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             };
         },
         defineFileIcon(icon: { extensions: string[]; path: string }) {
+            assertFileExtensions('defineFileIcon', icon.extensions);
             hold(addFileIcons(`${extension.base}${icon.path}`, icon.extensions));
         },
         defineVoiceAction<Input extends object>(action: {
@@ -1967,6 +1980,10 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             find: (options: PublicClient.FindFiles = {}) =>
                 settle('files.find', async () => {
                     inProject(options.folder ?? '.');
+
+                    if (options.extensions !== undefined) {
+                        assertFileExtensions('files.find', options.extensions);
+                    }
 
                     return extensionRequest(callScope().link, 'extension.fileFind', { id, projectId: currentProjectId(), ...options });
                 }),
