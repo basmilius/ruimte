@@ -483,8 +483,8 @@ export function defineWidget<Place extends SlotName>(widget: {
 /**
  * Each method calls `server/` on the machine in front and answers a Result: `failed` with the message of what it threw,
  * `not-found` for a method it lacks, `unavailable` while it cannot run. `.use()` suspends until it answers, and keeps that
- * answer for the same arguments until `.reload()` with them drops it, or the connection to the machine comes back. Every
- * surface that read it then asks again. The value crosses as JSON, see {@link Returned}.
+ * answer for the same arguments until `.reload()` with them drops it, an event of `reloadOn` comes, or the connection to
+ * the machine comes back. Every surface that read it then asks again. The value crosses as JSON, see {@link Returned}.
  */
 export type ServerClient<Server> = {
     [Method in keyof Server]: Server[Method] extends (...args: infer Args) => Promise<infer Value>
@@ -492,7 +492,13 @@ export type ServerClient<Server> = {
         : never;
 };
 
-export function useServer<Server>(): ServerClient<Server>;
+/**
+ * `Events` is the type `server/` hands `emit`, such as `{ 'issues.changed': { open: number } | undefined }`. With
+ * `reloadOn`, one of those events drops every answer `.use()` kept, so each surface that reads one asks again.
+ */
+export function useServer<Server, Events extends object = Record<string, Json | undefined>>(options?: {
+    reloadOn?: readonly (keyof Events & string)[];
+}): ServerClient<Server>;
 
 /** Each method of `server/` as {@link ServerClient} calls it, without `.use()` and `.reload()`, which only a component has. */
 export type ServerCalls<Server> = {
@@ -503,8 +509,29 @@ export type ServerCalls<Server> = {
 
 /** `server/` outside a component, such as in the `run` of a command or an action. Each call goes to the machine in front when it is made. */
 export function getServer<Server>(): ServerCalls<Server>;
-/** Hears what `emit` says in `server/` on the machine in front, with the payload it was given, while the component is drawn. */
-export function useServerEvent<Payload>(name: string, listener: (payload: Payload) => void): void;
+/**
+ * Hears what `emit` says in `server/` on the machine in front, with the payload it was given, while the component is drawn.
+ * {@link serverEvents} types the name and the payload.
+ */
+export function useServerEvent<Payload = Json | undefined>(name: string, listener: (payload: Payload) => void): void;
+
+/** What a component hears of `server/`, typed by the events `server/` hands `emit`. */
+export interface ServerEventHooks<Events extends object> {
+    /** As {@link useServerEvent}, with the payload of `name`. */
+    useEvent<Name extends keyof Events & string>(name: Name, listener: (payload: Events[Name]) => void): void;
+}
+
+/**
+ * The events of `server/` with their types, made once beside the components that hear them:
+ * `const events = serverEvents<TracklineEvents>()`, then `events.useEvent('issues.changed', ...)` in a component.
+ */
+export function serverEvents<Events extends object>(): ServerEventHooks<Events>;
+
+/**
+ * Runs once this window lets go of the extension: a person turns it off or removes it, or `extension dev` loads a new
+ * build. Not when the window closes or reloads. Ruimte does not wait for a promise it answers.
+ */
+export function onDispose(listener: () => void | Promise<void>): void;
 /**
  * {@link useServerEvent} outside a component, such as at the top of `client/index.ts`. It follows the machine in front
  * as the window moves to another, and stops with the extension. Answers how to stop.
@@ -865,10 +892,20 @@ export const git: {
 };
 
 /** `list`, `read` and `inspect` need `chats.read`, `send` needs `chats.send`. */
+/** A chat's thread as `chats.read` answers it. */
+export interface ChatThread {
+    /** As an agent reads it. With `since`, only the items that came or changed after it. */
+    text: string;
+    /** The newest change in the chat the answer holds, to hand over as `since` next time. 0 when the machine heard nothing of the chat since it started. */
+    seq: number;
+    /** The whole thread: asked without `since`, or with one from before what the machine keeps, such as from before it restarted. */
+    whole: boolean;
+}
+
 export const chats: {
     list(): Promise<Result<ChatSummary[]>>;
-    /** The thread as text, as an agent reads it. */
-    read(chat: NodeRef): Promise<Result<string>>;
+    /** The thread as text, as an agent reads it. With `since`, the `seq` of an earlier answer, only what changed after it. */
+    read(chat: NodeRef, options?: { since?: number }): Promise<Result<ChatThread>>;
     send(chat: NodeRef, text: string): Promise<Result<void>>;
     /** The machine's `chat.inspect`, for a chat of the project in front. */
     inspect(input: MachineInput<'chat.inspect'>): Promise<Result<MachineOutput<'chat.inspect'>>>;
@@ -1141,8 +1178,11 @@ export const context: {
 };
 
 export const agents: {
-    /** Needs `agents.run`. One hidden prompt on a CLI of the person, with the answer whole. */
-    run(options: { prompt: string; context?: string[]; provider?: string }): Promise<Result<{ text: string }>>;
+    /**
+     * Needs `agents.run`. One hidden prompt on a CLI of the person, with the answer whole. Once `signal` aborts, the CLI stops
+     * and the call rejects with the signal's reason, as `fetch` does.
+     */
+    run(options: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }): Promise<Result<{ text: string }>>;
     /** Needs `agents.run`. The same, in pieces as the CLI writes them. A failure is the last piece. */
     stream(options: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }): AsyncIterable<Result<{ text: string }>>;
     /**

@@ -293,3 +293,5 @@ const { t, format } = useLocale();
 
 return <span>{t('notes', { count: 3 })}</span>;
 ```
+
+`useLocale` is a hook, so it works in a component. The `title` of a `define*` call, such as a panel's, an action's or a node's, is shown as you wrote it, in every language. Give it the name of your extension or a word that needs no translation, and put the words that do in the surface itself. [A section of its own](#a-section-of-its-own) is the one place that reads keys instead: its `label`, `description` and `search` rows.

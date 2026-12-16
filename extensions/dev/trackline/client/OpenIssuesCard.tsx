@@ -1,18 +1,13 @@
-import { canvas, useLocale, useServer, useServerEvent, useSetting } from '@ruimte/extension/client';
-import type { TracklineServer } from '../server/index';
+import { canvas, useLocale, useServer, useSetting } from '@ruimte/extension/client';
+import type { TracklineEvents, TracklineServer } from '../server/index';
 import { shownIssues } from './issues';
 
 export default function OpenIssuesCard() {
     const { t } = useLocale();
-    const server = useServer<TracklineServer>();
+    const server = useServer<TracklineServer, TracklineEvents>({ reloadOn: ['issues.changed'] });
     const account = server.account.use();
     const issues = server.issues.use();
     const show = { mine: useSetting<boolean>('mine'), closed: useSetting<boolean>('closed'), order: useSetting<string>('order') };
-
-    useServerEvent('issues.changed', () => {
-        server.account.reload();
-        server.issues.reload();
-    });
 
     if (!issues.ok) {
         return <div style={{ color: 'var(--text-muted)' }}>{t('connect')}</div>;

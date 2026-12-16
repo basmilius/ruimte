@@ -4,7 +4,14 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import type { ChatProvider } from '@adecore/agents/providers';
 import { ManualClock } from '@adecore/agents/testing';
-import { EXTENSION_FIND_DEFAULT_LIMIT, ExtensionMessageEventSchema, extensionAgentKind, extensionProjectPath, type ProjectContent } from '@ruimte/contracts';
+import {
+    EXTENSION_FIND_DEFAULT_LIMIT,
+    ExtensionMessageEventSchema,
+    extensionAgentKind,
+    extensionProjectPath,
+    ProjectViewSchema,
+    type ProjectContent
+} from '@ruimte/contracts';
 import { serverContract, ID } from '../../../../extensions/poc/contract/contract/server.ts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import { markDrawnChat } from '../projects/drawn-chat.ts';
@@ -14,7 +21,8 @@ import { ProjectStore } from '../projects/project-store.ts';
 import { bootTestDaemon, type TestDaemon } from '../testing/test-daemon.ts';
 import { ExtensionAgentProviders } from './agent-providers.ts';
 import { extensionChatStarter } from './extension-chat.ts';
-import { ExtensionHost, type ExtensionFilesPort } from './extension-host.ts';
+import { ExtensionHost, type ExtensionFilesPort, type ExtensionNodesPort } from './extension-host.ts';
+import { extensionNodes } from './extension-nodes.ts';
 import { findsFile, isClosedToExtensions } from './file-rules.ts';
 import { runMachineAction } from './machine-actions.ts';
 import { buildExtension, packExtension } from './pack.ts';
@@ -153,6 +161,31 @@ function memoryFiles(folder: string): { port: ExtensionFilesPort; write(path: st
     };
 }
 
+/* The machine's own port on the project file, with the canvas `probe-view` put back as the contract describes it for each world. */
+async function probeNodes(): Promise<ExtensionNodesPort> {
+    const extensionNode = (id: string, extension: string) =>
+        ({ kind: 'extension', id, extension, type: 'probe', title: 'Probe', x: 0, y: 0, w: 320, h: 200, data: { count: 1 } }) as const;
+    const view = ProjectViewSchema.parse({
+        id: 'probe-view',
+        kind: 'canvas',
+        name: 'Probe',
+        nodes: [extensionNode('probe-1', ID), extensionNode('other-1', 'acme.other')],
+        texts: [],
+        edges: []
+    });
+
+    await projects.mutate(projectId, (content) => ({
+        content: { ...content, views: [...content.views.filter((each) => each.id !== view.id), view] },
+        result: null
+    }));
+
+    return extensionNodes({
+        folderOf: (id) => projects.index.folderOf(id),
+        read: (id) => projects.read(id),
+        mutate: (id, apply) => projects.mutate(id, apply)
+    });
+}
+
 /*
  * The machine's own host with `poc.contract` under these permissions, in a process of its own: packed and installed,
  * or linked as `ruimte extension dev` links it when its manifest uses a proposed part, which an install refuses.
@@ -196,6 +229,7 @@ serverContract(async (permissions, { provenance, ...provided } = {}) => {
     });
     const project = { id: projectId, name: 'Shop', folder: projectFolder };
     const files = memoryFiles(projectFolder);
+    const nodes = await probeNodes();
     const problems = new ExtensionProblems({ folderOf: (id) => projects.index.folderOf(id), holders: () => [] });
     const launchChanges = new Map<string, number>();
     // The probe lists its models before it says what its agent is, so that comes a moment after its process is up.
@@ -208,6 +242,7 @@ serverContract(async (permissions, { provenance, ...provided } = {}) => {
     const host: ExtensionHost = new ExtensionHost({
         store,
         projectFiles: () => files.port,
+        nodes: () => nodes,
         problems: () => problems,
         launchesChanged: (_id, source) => void launchChanges.set(source, (launchChanges.get(source) ?? 0) + 1),
         agentsDescribed: () => agentDescribed.resolve(),
@@ -228,7 +263,8 @@ serverContract(async (permissions, { provenance, ...provided } = {}) => {
             'chats.send': async () => undefined,
             'agents.run': async ({ prompt }: { prompt: string }) => ({ text: `Answer to ${prompt}` }),
             'chats.list': async () => [{ id: 'chat-1', provider: 'claude', status: 'idle', model: null, cwd: '/work' }],
-            'chats.read': async () => 'The thread',
+            'chats.read': async (_chat: string, since?: number) =>
+                since === undefined ? { text: 'The thread', seq: 4, whole: true } : { text: `After ${since}`, seq: 4, whole: false },
             'machine.linuxRuntime': async ({ arch = 'arm64' }: { arch?: string }) => ({
                 version: '1.0.0',
                 folder: `/runtimes/linux-${arch}`,
@@ -297,6 +333,10 @@ serverContract(async (permissions, { provenance, ...provided } = {}) => {
         project: projectId,
         call,
         fire: (name, payload) => host.forwardEvent(name, payload),
+        // As the chat's log numbers an item that came, which the machine tells in a shape of its own.
+        chatChanged: (chatId, seq, item) => host.forwardEvent('chat.event', { chatId, seq, event: { type: 'item', item: { id: item } } }),
+        // The call after it waits until this process ended, then starts another.
+        stopProcess: async () => host.stopAll(),
         async tool(id, input, caller) {
             // A tool is listed once its process said so, which it does as it starts.
             await call('heard');

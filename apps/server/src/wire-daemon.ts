@@ -198,7 +198,14 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
     sessions.observe((event) => computer.observe(event));
     chats.observe((event) => computer.observe(event));
     chats.observe((event) => secrets.service.observe(event));
-    chats.observe((event) => extensions.host.forwardEvent(event.event, event.payload));
+    chats.observe((event) => {
+        // Before an extension hears the event, so a read it answers with already knows the change.
+        if (event.event === 'chat.event') {
+            extensions.chatChanges.heard(event.payload);
+        }
+
+        extensions.host.forwardEvent(event.event, event.payload);
+    });
     sessions.observe((event) => extensions.host.forwardEvent(event.event, event.payload));
     chats.observe((event) => agents.proposals.observe(event));
     chats.observe((event) => tunnels.proposals.observe(event));

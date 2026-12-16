@@ -52,9 +52,10 @@ interface ServerApiOptions {
     proposedAllowed: boolean;
     /*
      * The daemon holds what this process does not: the person's agents and chats. It checks the permission too, and
-     * its refusal answers as a Result. Only an argument of the wrong shape throws, as the extension's own mistake.
+     * its refusal answers as a Result. Only an argument of the wrong shape throws, as the extension's own mistake. Once
+     * `signal` aborts, the ask rejects with its reason and the daemon is told to let go of it.
      */
-    ask(method: string, args: unknown[]): Promise<Result<unknown>>;
+    ask(method: string, args: unknown[], signal?: AbortSignal): Promise<Result<unknown>>;
     clock: ServerClock;
     send(message: ServerMessage): void;
     storage: KeyValues;
@@ -90,6 +91,8 @@ export interface ServerCore {
     expandCommand(name: string, args: string, project: PublicServer.ProjectInfo): unknown;
     /* A file or folder `files.watch` follows changed, by the number the watch asked under; null paths when the machine could not name them. */
     fileChanged(watch: number, paths: string[] | null): void;
+    /* Runs every `onDispose` listener and settles once all did, a throw of one logged. */
+    dispose(): Promise<void>;
 }
 
 export type LaunchSourceMethod = 'list' | 'watch' | 'unwatch';
@@ -171,7 +174,8 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
     let agentsDescribed: Promise<void> = Promise.resolve();
     const fileWatches = new Map<number, (change: PublicServer.FileChange) => void>();
     let nextFileWatch = 1;
-    const typed = <Value>(method: string, args: unknown[]) => ask(method, args) as Promise<Result<Value>>;
+    const disposers: (() => unknown)[] = [];
+    const typed = <Value>(method: string, args: unknown[], signal?: AbortSignal) => ask(method, args, signal) as Promise<Result<Value>>;
     const writeFile = async (
         method: 'files.write' | 'files.writeBytes',
         project: Ref,
@@ -214,7 +218,8 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
             add: async (languageServer: PublicServer.LanguageServer) => mapResult(await ask('languages.add', [languageServer]), () => undefined)
         },
         agents: {
-            run: (runOptions: { prompt: string; context?: string[]; provider?: string }) => typed<{ text: string }>('agents.run', [runOptions]),
+            run: ({ signal, ...runOptions }: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }) =>
+                typed<{ text: string }>('agents.run', [runOptions], signal),
             async start({
                 project,
                 folder,
@@ -262,7 +267,8 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
         },
         chats: {
             list: () => typed<PublicServer.ChatSummary[]>('chats.list', []),
-            read: (chat: Ref) => typed<string>('chats.read', [chat.id]),
+            read: (chat: Ref, readOptions: { since?: number } = {}) =>
+                typed<PublicServer.ChatThread>('chats.read', readOptions.since === undefined ? [chat.id] : [chat.id, readOptions.since]),
             send: async (chat: Ref, text: string) => mapResult(await ask('chats.send', [chat.id, text]), () => undefined)
         },
         defineTerminalProfile(profile: TerminalProfile): void {
@@ -452,8 +458,17 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
                 group.delete(heard);
             };
         },
-        emit<Payload>(name: string, payload: Payload): void {
+        emit<Events extends object>(...[name, payload]: PublicServer.ServerEventArgs<Events>): void {
             send({ type: 'emit', name, payload });
+        },
+        onDispose(listener: () => unknown): void {
+            disposers.push(listener);
+        },
+        canvas: {
+            nodes: <Data>(project: Ref, nodesOptions: { type?: string } = {}) =>
+                typed<PublicServer.ExtensionNode<Data>[]>('canvas.nodes', nodesOptions.type === undefined ? [project.id] : [project.id, nodesOptions.type]),
+            update: async <Data>(project: Ref, node: Ref, patch: { title?: string; data?: Data; dataVersion?: number }) =>
+                mapResult(await ask('canvas.update', [project.id, node.id, patch]), () => undefined)
         },
         defineNodeContext<Data>(nodeType: string, read: (node: { data: Data }) => Promise<{ text: string }[]> | { text: string }[]): void {
             nodeContexts.set(nodeType, read as (node: { data: unknown }) => unknown);
@@ -617,6 +632,17 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
         },
         fileChanged(watch, paths) {
             fileWatches.get(watch)?.({ paths });
+        },
+        async dispose() {
+            await Promise.all(
+                disposers.map(async (dispose) => {
+                    try {
+                        await dispose();
+                    } catch (e) {
+                        options.log.error('onDispose failed:', e);
+                    }
+                })
+            );
         }
     };
 }

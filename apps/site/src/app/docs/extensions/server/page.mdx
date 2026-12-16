@@ -33,7 +33,17 @@ In the client, `useServer<Api>()` makes those methods typed, each answering a `R
 
 ## Events
 
-`emit(name, payload)` tells every client of the machine, where `useServerEvent(name, listener)` hears it. Without a payload, the listener gets `undefined`. `onEvent(name, listener)` follows the machine's own events:
+`emit(name, payload)` tells every client of the machine, where `useServerEvent(name, listener)` hears it. Without a payload, the listener gets `undefined`. Name your events once in a type and hand it to `emit`, so a name or a payload of the wrong shape fails the build; the client reads the same type ([Between your parts](/docs/extensions/events#between-your-parts)):
+
+```ts
+export interface Events {
+    'tickets.changed': { open: number } | undefined;
+}
+
+emit<Events>('tickets.changed', { open: 3 });
+```
+
+`onEvent(name, listener)` follows the machine's own events:
 
 ```ts
 onEvent('chat.status', ({ chat }) => {
@@ -46,7 +56,7 @@ onEvent('chat.status', ({ chat }) => {
 | Event | What it says | Permission |
 | --- | --- | --- |
 | `chat.status` | `{ chat }`, a chat that changed what it is doing | `chats.read` |
-| `chat.event` | `{ chat }`, something new in a chat's thread | `chats.read` |
+| `chat.event` | `{ chat, seq, change, item }`, something new in a chat's thread: `change` is `item`, `text`, `info` or `reset` | `chats.read` |
 | `session.status` | `{ node, status }`, the agent in a terminal | `terminals.read` |
 | `launch.status` | `{ project, launch, state, exitCode }`, a launch that started, came up, is being stopped or ended | `launches.read` |
 | `project.opened` | `{ project }`, with its name and folder, when the first client opens a project | `projects.read` |
@@ -117,6 +127,38 @@ defineNodeContext<{ items: string[] }>('checklist', (node) => [
 ]);
 ```
 
+## Your nodes without a window
+
+`canvas.nodes` reads the nodes of your own `defineNode` types in a project, on every canvas, also when no window has the project open. `canvas.update` changes the title or the data of one, with `canvas.write`. A window that has the project open shows the change at once. A node of Ruimte or of another extension answers `not-found`:
+
+```ts
+schedule({
+    id: 'sync',
+    every: '5m',
+    run: async () => {
+        const nodes = await canvas.nodes<{ key: string; state?: string }>(project, { type: 'issue' });
+
+        for (const node of nodes.ok ? nodes.value : []) {
+            await canvas.update(project, node, { data: { ...node.data, state: await stateOf(node.data.key) }, dataVersion: 2 });
+        }
+    }
+});
+```
+
+`data` takes the place of what the node held, as the setter of `useNodeData` does. A node answers its `data` as it was stored and the `dataVersion` it was written in, and a window migrates older data only once it draws the node. Give `canvas.update` the `dataVersion` of your `defineNode`, so a window does not migrate the data again.
+
+## When Ruimte stops it
+
+`onDispose` runs once Ruimte stops the server part: a person turns the extension off, changes or removes it, or the machine stops. Ruimte waits 5 seconds at most for all of them, then ends the process. The machine answers nothing the server part asks by then, so let go of what you hold yourself, such as a timer, a socket or a process you started:
+
+```ts
+const socket = connect();
+
+onDispose(() => socket.close());
+```
+
+On Windows a stop ends the process at once, and `onDispose` does not run.
+
 ## Agents and chats
 
 `agents.run` runs a hidden prompt, and `agents.start` a chat a person sees in the project you name. With no window to look at, `agents.start` takes the project, and `view` and `near` say where the chat goes:
@@ -131,7 +173,7 @@ const chat = await agents.start({
 });
 ```
 
-`chats.list`, `chats.read` and `chats.send` work as in the client. `chats.send` answers `limit` past 20 messages per chat per hour, so a loop with a chat ends on its own. Every call here answers a `Result`, as in [the client](/docs/extensions/machine#when-a-call-fails). `defineAgentTool` is described in [Chats and agents](/docs/extensions/chats-and-agents#tools-for-agents).
+`chats.list`, `chats.read` and `chats.send` work as in the client. `chats.send` answers `limit` past 20 messages per chat per hour, so a loop with a chat ends on its own. A `chat.event` says which item changed under which `seq`, and `chats.read(id, { since: seq })` reads only what came or changed after it ([Reading and waking chats](/docs/extensions/chats-and-agents#reading-and-waking-chats)). Every call here answers a `Result`, as in [the client](/docs/extensions/machine#when-a-call-fails). `defineAgentTool` is described in [Chats and agents](/docs/extensions/chats-and-agents#tools-for-agents).
 
 ## The machine's actions
 

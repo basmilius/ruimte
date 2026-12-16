@@ -10,12 +10,14 @@ serverContract(async (permissions, { provenance, ...manifest } = {}) => {
         ...(provenance === undefined ? {} : { provenance }),
         project: { id: 'project-a' },
         terminals: [{ id: PERSON_TERMINAL }],
+        nodes: [{ id: 'probe-1', type: 'probe', title: 'Probe', data: { count: 1 }, view: { id: 'probe-view' } }],
         answers: {
             'agents.start': () => ({ id: 'chat-1' }),
             'chats.send': () => undefined,
             'agents.run': ({ prompt }) => ({ text: `Answer to ${prompt}` }),
             'chats.list': () => [{ id: 'chat-1', provider: 'claude', status: 'idle', model: null, cwd: '/work' }],
-            'chats.read': () => 'The thread',
+            'chats.read': (_chat, { since }) =>
+                since === undefined ? { text: 'The thread', seq: 4, whole: true } : { text: `After ${since}`, seq: 4, whole: false },
             'terminals.read': () => 'The screen',
             'machine.run': { 'launch.start': ({ launch }) => ({ id: launch.id, name: launch.id }) },
             'machine.linuxRuntime': ({ arch = 'arm64' }) => ({
@@ -30,8 +32,9 @@ serverContract(async (permissions, { provenance, ...manifest } = {}) => {
     return {
         project: 'project-a',
         call: (method, ...args) => server.call(method as never, ...(args as [never])),
-        // The machine's own payload, as the client host's world hands it on, in the shape `server/` hears.
-        fire: (name, payload) => server.fire(name as 'chat.event', { chat: { id: (payload as { chatId: string }).chatId } }),
+        fire: (name, payload) => server.fire(name as 'launch.status', payload as never),
+        chatChanged: (chatId, seq, item) => server.fire('chat.event', { chat: { id: chatId }, seq, change: 'item', item }),
+        stopProcess: () => server.dispose(),
         tool: (id, input, caller) => server.tool(id).run(input, { caller }),
         logs: async () => server.logs,
         emitted: async () => server.emitted,

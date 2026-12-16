@@ -2,9 +2,10 @@
  * What `server/` of an extension does, held the same way against `createTestServer` (`test/server.test.ts`) and the
  * `ExtensionHost` of the machine with a real process (`apps/server/src/extensions/contract.integration.test.ts`).
  * Each world runs `poc.contract`'s own `server/` with the permissions a scenario asks for, answers `chats.send`,
- * answers `agents.run` with `Answer to <prompt>`, lists the one chat `chat-1`, answers `launch.start` with the launch
- * it was given, and starts a chat in `project`, which the machine's world does with its own chat start and action
- * registry.
+ * answers `agents.run` with `Answer to <prompt>`, lists the one chat `chat-1`, reads it as `The thread` at seq 4 and as
+ * `After <since>` with a `since`, answers `launch.start` with the launch it was given, and starts a chat in `project`,
+ * which the machine's world does with its own chat start and action registry. `project` has the canvas `probe-view` with
+ * the node `probe-1` of the probe's own type `probe` (title `Probe`, data `{ count: 1 }`) and `other-1` of another extension.
  */
 import { describe, expect, test } from 'bun:test';
 import { projectSettingKey } from '@ruimte/contracts/extension-providers';
@@ -18,6 +19,10 @@ export interface ServerWorld {
     call(method: string, ...args: unknown[]): Promise<Server.Result<unknown>>;
     /* A machine event, as the machine hands it on. */
     fire(name: string, payload: object): void;
+    /* An item of a chat came or changed under `seq`, as the chat's log numbers it. */
+    chatChanged(chatId: string, seq: number, item: string): void;
+    /* Ruimte stops the process of `server/`, as when a person turns the extension off; the next call starts it again. */
+    stopProcess(): Promise<void>;
     tool(id: string, input: object, caller: string): Promise<string>;
     logs(): Promise<string[]>;
     /* What `emit` said, as a client hears it. */
@@ -138,10 +143,10 @@ export function serverContract(open: OpenServerWorld): void {
             expect(await allowed.call('heard')).toEqual({ ok: true, value: [] });
             expect(await refused.call('heard')).toEqual({ ok: true, value: [] });
 
-            allowed.fire('chat.event', { chatId: 'chat-1' });
-            refused.fire('chat.event', { chatId: 'chat-1' });
+            allowed.chatChanged('chat-1', 4, 'item-1');
+            refused.chatChanged('chat-1', 4, 'item-1');
 
-            expect(await allowed.call('heard')).toEqual({ ok: true, value: ['chat-1'] });
+            expect(await allowed.call('heard')).toEqual({ ok: true, value: ['chat-1 4 item item-1'] });
             expect(await refused.call('heard')).toEqual({ ok: true, value: [] });
             expect(await refused.logs()).toContain('chat.event needs the permission chats.read in manifest.json');
         });
@@ -152,14 +157,14 @@ export function serverContract(open: OpenServerWorld): void {
             // A first call, so `server/` runs and follows the event before it is fired.
             expect(await world.call('heard')).toEqual({ ok: true, value: [] });
 
-            world.fire('chat.event', { chatId: 'chat-1' });
+            world.chatChanged('chat-1', 4, 'item-1');
 
-            expect(await world.call('heard')).toEqual({ ok: true, value: ['chat-1'] });
+            expect(await world.call('heard')).toEqual({ ok: true, value: ['chat-1 4 item item-1'] });
             expect(await world.call('deaf')).toEqual({ ok: true, value: null });
 
-            world.fire('chat.event', { chatId: 'chat-2' });
+            world.chatChanged('chat-2', 1, 'item-2');
 
-            expect(await world.call('heard')).toEqual({ ok: true, value: ['chat-1'] });
+            expect(await world.call('heard')).toEqual({ ok: true, value: ['chat-1 4 item item-1'] });
         });
 
         test('reads a key it deleted as one it never wrote', async () => {
@@ -242,10 +247,49 @@ export function serverContract(open: OpenServerWorld): void {
 
             expect(await allowed.call('asks', 'Hi')).toEqual({ ok: true, value: { ok: true, value: { text: 'Answer to Hi' } } });
             expect(await allowed.call('chatIds')).toEqual({ ok: true, value: ['chat-1'] });
-            expect(await allowed.call('readsChat', 'chat-1')).toEqual({ ok: true, value: { ok: true, value: 'The thread' } });
+            expect(await allowed.call('readsChat', 'chat-1')).toEqual({ ok: true, value: { ok: true, value: { text: 'The thread', seq: 4, whole: true } } });
+            expect(await allowed.call('readsChat', 'chat-1', 3)).toEqual({ ok: true, value: { ok: true, value: { text: 'After 3', seq: 4, whole: false } } });
             expect(await refused.call('asks', 'Hi')).toEqual(denied('agents.run'));
             expect(await refused.call('chatIds')).toEqual(denied('chats.read'));
             expect(await refused.call('readsChat', 'chat-1')).toEqual(denied('chats.read'));
+        });
+
+        test('runs what it set to run once Ruimte stops its process', async () => {
+            const world = await open({});
+
+            expect(await world.call('disposed')).toEqual({ ok: true, value: false });
+
+            await world.stopProcess();
+
+            expect(await world.call('disposed')).toEqual({ ok: true, value: true });
+        });
+
+        test("rejects an agent run it let go of with its signal's reason", async () => {
+            const world = await open({ 'agents.run': 'Asks' });
+
+            expect(await world.call('asksAndLetsGo', 'Hi')).toEqual({ ok: true, value: 'let go: Not needed' });
+        });
+
+        test('reads its own nodes of a project with no window open, and changes one only with canvas.write', async () => {
+            const allowed = await open({ 'canvas.write': 'Counts on its node' });
+            const probe = { id: 'probe-1', type: 'probe', title: 'Probe', data: { count: 1 }, dataVersion: 1, view: { id: 'probe-view' } };
+
+            expect(await allowed.call('ownNodes', allowed.project)).toEqual({ ok: true, value: { ok: true, value: [probe] } });
+            expect(await allowed.call('updateNode', allowed.project, 'probe-1', 2)).toEqual({ ok: true, value: { ok: true } });
+            expect(await allowed.call('ownNodes', allowed.project)).toEqual({
+                ok: true,
+                value: { ok: true, value: [{ ...probe, title: 'Probe 2', data: { count: 2 }, dataVersion: 2 }] }
+            });
+            expect(await allowed.call('updateNode', allowed.project, 'other-1', 2)).toEqual({
+                ok: true,
+                value: { ok: false, error: { code: 'not-found', message: `No node other-1 of ${ID} in this project` } }
+            });
+
+            // Opened after the write, since the machine's world keeps one project for every world.
+            const refused = await open({});
+
+            expect(await refused.call('ownNodes', refused.project)).toEqual({ ok: true, value: { ok: true, value: [probe] } });
+            expect(await refused.call('updateNode', refused.project, 'probe-1', 2)).toEqual(denied('canvas.write'));
         });
 
         test('keeps a secret apart from what it stores, and writes what it logs', async () => {

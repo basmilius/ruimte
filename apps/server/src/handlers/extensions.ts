@@ -13,6 +13,7 @@ import { contextSelection } from '@ruimte/contracts/extension-context';
 import type { Area } from '../area.ts';
 import { type Dispatcher } from '../dispatcher.ts';
 import { errorText } from '../error-text.ts';
+import type { ExtensionChatThread } from '../extensions/chat-changes.ts';
 import type { ExtensionHost, ExtensionProject } from '../extensions/extension-host.ts';
 import type { NotificationChannels } from '../extensions/notification-channels.ts';
 import { asExtensionRefusal, ExtensionRefusal } from '../extensions/refusal.ts';
@@ -37,7 +38,7 @@ export interface ExtensionHandlerDeps {
 
 interface ExtensionsDeps extends ExtensionHandlerDeps {
     host: ExtensionHost;
-    readChat(chatId: string): Promise<string>;
+    readChat(chatId: string, since?: number): Promise<ExtensionChatThread>;
 }
 
 function nodesIn(views: readonly ProjectView[], of: { nodeIds?: readonly string[] | undefined; viewId?: string | undefined }): ProjectNode[] {
@@ -54,6 +55,11 @@ class StreamStop {
 
     started(child: { kill(): void }): void {
         this.child = child;
+
+        // A stop that came while the CLI started.
+        if (this.stopped) {
+            child.kill();
+        }
     }
 
     kill(): void {
@@ -115,14 +121,26 @@ async function tailOf(stream: ReadableStream<Uint8Array>, limit: number): Promis
 /* One process that reads a prompt and prints an answer, for `agents.run` in `server/`, with no project behind it. */
 export async function runExtensionPrompt(
     providers: ProviderRegistry,
-    options: { prompt: string; context?: string[]; provider?: string }
+    options: { prompt: string; context?: string[]; provider?: string },
+    signal?: AbortSignal
 ): Promise<{ text: string }> {
     const provider = await oneShotProvider(
         providers,
         options.provider === undefined ? {} : { provider: options.provider as ChatProvider['kind'] },
         'answer an extension'
     );
-    const result = await runOneShot(provider, homedir(), [options.prompt, ...(options.context ?? [])].join('\n\n'), AGENT_RUN_TIMEOUT_MS, {});
+
+    signal?.throwIfAborted();
+
+    // The extension let go of the answer, so the CLI it waited on stops.
+    const onSpawn = (kill: () => void): void => {
+        if (signal?.aborted === true) {
+            kill();
+        } else {
+            signal?.addEventListener('abort', kill, { once: true });
+        }
+    };
+    const result = await runOneShot(provider, homedir(), [options.prompt, ...(options.context ?? [])].join('\n\n'), AGENT_RUN_TIMEOUT_MS, { onSpawn });
 
     if (result.code !== 0) {
         throw new Error(`${provider.name} did not answer: ${result.stderr.trim()}`);
@@ -147,7 +165,7 @@ export function extensionsArea(deps: ExtensionsDeps): Area {
             registerExtensionCalls(extensionDispatcher, host, deps);
             registerExtensionAdmin(dispatcher, host);
             // The text of one chat as `chats.read` gives it, so a chat in a view of its own reads as well.
-            dispatcher.register('extension.chatRead', async ({ chatId }) => ({ text: await deps.readChat(chatId) }));
+            dispatcher.register('extension.chatRead', async ({ chatId, since }) => deps.readChat(chatId, since));
             // What `server/` of the extensions offers after `#` and `/`, for a client that did not load their `client/`.
             extensionDispatcher.register('extension.composerItems', async ({ projectId }) => host.composerItems(await deps.projectOf(projectId)));
             extensionDispatcher.register('extension.referenceRead', async ({ projectId, extension, reference, id, name }) => ({
@@ -217,21 +235,38 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
         };
     });
 
-    // One process that reads a prompt and prints an answer, on the person's own CLI and plan.
-    dispatcher.register('extension.agentRun', async (payload) => {
-        const options = payload.provider === undefined ? {} : { provider: payload.provider as ChatProvider['kind'] };
-        const provider = await oneShotProvider(deps.providers, options, 'answer an extension');
-
-        const result = await runOneShot(provider, deps.folderOf(payload.projectId) ?? homedir(), payload.prompt, AGENT_RUN_TIMEOUT_MS, options);
-
-        if (result.code !== 0) {
-            throw new Error(`${provider.name} did not answer: ${result.stderr.trim()}`);
-        }
-
-        return { text: result.stdout };
-    });
-
     const streams = new AgentStreams();
+
+    // One process that reads a prompt and prints an answer, on the person's own CLI and plan. With a `runId`, `agentStop` stops it.
+    dispatcher.register('extension.agentRun', async (payload, client) => {
+        // Taken before the first await, as for a stream.
+        const stop = payload.runId === undefined ? null : streams.claim(client.id, payload.runId);
+
+        try {
+            const options = payload.provider === undefined ? {} : { provider: payload.provider as ChatProvider['kind'] };
+            const provider = await oneShotProvider(deps.providers, options, 'answer an extension');
+            const folder = deps.folderOf(payload.projectId) ?? homedir();
+            // A stop that came before the CLI started ends it as it starts.
+            const result = await runOneShot(provider, folder, payload.prompt, AGENT_RUN_TIMEOUT_MS, {
+                ...options,
+                ...(stop === null ? {} : { onSpawn: (kill: () => void) => stop.started({ kill }) })
+            });
+
+            if (stop?.stopped === true) {
+                throw new ExtensionRefusal('failed', 'The extension stopped the run');
+            }
+
+            if (result.code !== 0) {
+                throw new Error(`${provider.name} did not answer: ${result.stderr.trim()}`);
+            }
+
+            return { text: result.stdout };
+        } finally {
+            if (stop !== null && payload.runId !== undefined) {
+                streams.release(client.id, payload.runId, stop);
+            }
+        }
+    });
 
     // The same process as above, read as it writes rather than when it is done, its pieces only to the client that asked.
     dispatcher.register('extension.agentStream', async (payload, client) => {

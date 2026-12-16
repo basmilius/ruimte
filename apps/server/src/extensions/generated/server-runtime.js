@@ -230,7 +230,8 @@ function createServerApi(options) {
   let agentsDescribed = Promise.resolve();
   const fileWatches = new Map;
   let nextFileWatch = 1;
-  const typed = (method, args) => ask(method, args);
+  const disposers = [];
+  const typed = (method, args, signal) => ask(method, args, signal);
   const writeFile = async (method, project, path, content, options) => {
     const version = options?.version === undefined ? {} : { version: options.version };
     return mapResult(await typed(method, [{ projectId: project.id, path, content, ...version }]), (written) => written.version);
@@ -258,7 +259,7 @@ function createServerApi(options) {
       })
     },
     agents: {
-      run: (runOptions) => typed("agents.run", [runOptions]),
+      run: ({ signal, ...runOptions }) => typed("agents.run", [runOptions], signal),
       async start({
         project,
         folder,
@@ -293,7 +294,7 @@ function createServerApi(options) {
     },
     chats: {
       list: () => typed("chats.list", []),
-      read: (chat) => typed("chats.read", [chat.id]),
+      read: (chat, readOptions = {}) => typed("chats.read", readOptions.since === undefined ? [chat.id] : [chat.id, readOptions.since]),
       send: async (chat, text) => mapResult(await ask("chats.send", [chat.id, text]), () => {
         return;
       })
@@ -455,8 +456,17 @@ function createServerApi(options) {
         group.delete(heard);
       };
     },
-    emit(name, payload) {
+    emit(...[name, payload]) {
       send({ type: "emit", name, payload });
+    },
+    onDispose(listener) {
+      disposers.push(listener);
+    },
+    canvas: {
+      nodes: (project, nodesOptions = {}) => typed("canvas.nodes", nodesOptions.type === undefined ? [project.id] : [project.id, nodesOptions.type]),
+      update: async (project, node, patch) => mapResult(await ask("canvas.update", [project.id, node.id, patch]), () => {
+        return;
+      })
     },
     defineNodeContext(nodeType, read) {
       nodeContexts.set(nodeType, read);
@@ -588,6 +598,15 @@ ${project.id}`;
     },
     fileChanged(watch, paths) {
       fileWatches.get(watch)?.({ paths });
+    },
+    async dispose() {
+      await Promise.all(disposers.map(async (dispose) => {
+        try {
+          await dispose();
+        } catch (e) {
+          options.log.error("onDispose failed:", e);
+        }
+      }));
     }
   };
 }
@@ -628,11 +647,29 @@ for (const name of PRINTING_METHODS) {
 process.stdout.write = process.stderr.write.bind(process.stderr);
 var asked = new Map;
 var nextAsk = 1;
-function ask(method, args) {
+function ask(method, args, signal) {
   const id = nextAsk;
   nextAsk += 1;
+  if (signal?.aborted === true) {
+    return Promise.reject(signal.reason);
+  }
   return new Promise((resolve, reject) => {
-    asked.set(id, { resolve, reject });
+    const abandon = () => {
+      asked.delete(id);
+      send({ type: "abandon", id });
+      reject(signal?.reason);
+    };
+    signal?.addEventListener("abort", abandon, { once: true });
+    asked.set(id, {
+      resolve: (value) => {
+        signal?.removeEventListener("abort", abandon);
+        resolve(value);
+      },
+      reject: (error) => {
+        signal?.removeEventListener("abort", abandon);
+        reject(error);
+      }
+    });
     send({ type: "ask", id, method, args });
   });
 }
@@ -710,6 +747,9 @@ var core = createServerApi({
 globalThis.__ruimteExtension = {
   for: () => ({ server: core.server })
 };
+process.once("SIGTERM", () => {
+  core.dispose().finally(() => process.exit(0));
+});
 var { promise: loaded, resolve: resolveLoaded } = Promise.withResolvers();
 async function answer(id, run) {
   try {

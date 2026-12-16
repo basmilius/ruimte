@@ -88,8 +88,12 @@ function refuse(refusal: Refusal | null): void {
     }
 }
 
+// Why an ask stopped when the extension let go of it, apart from a stop of the process, which still says why in the log.
+const ABANDONED = new Error('The extension let go of the ask');
+
 const ProtocolMessageSchema = z.discriminatedUnion('type', [
     z.object({ type: z.literal('ask'), id: z.number(), method: z.string(), args: z.array(z.unknown()) }),
+    z.object({ type: z.literal('abandon'), id: z.number() }),
     z.object({ type: z.literal('tool'), name: z.string(), description: z.string(), parameters: z.unknown().optional() }),
     z.object({ type: z.literal('ready') }),
     z.object({ type: z.literal('subscribe'), name: z.string() }),
@@ -180,6 +184,8 @@ interface Running {
     references: Map<string, { title: string }>;
     slashCommands: Map<string, { description: string }>;
     subscriptions: Set<string>;
+    // What lets go of an ask under way once the extension abandons it, by the number it asked under.
+    asks: Map<number, AbortController>;
     nextCall: number;
     buffered: string;
     stopping: boolean;
@@ -231,6 +237,23 @@ const FileReadAskSchema = z.tuple([z.string().min(1), z.string().min(1)]);
 const FileWatchAskSchema = z.tuple([z.string().min(1), z.string().min(1), z.number().int().positive()]);
 const FileWriteAskSchema = ExtensionFileWritePayloadSchema.omit({ id: true });
 const FileFindAskSchema = ExtensionFileFindPayloadSchema.omit({ id: true });
+const NodesAskSchema = z.union([z.tuple([z.string().min(1)]), z.tuple([z.string().min(1), z.string().min(1)])]);
+const NodeUpdateAskSchema = z.tuple([
+    z.string().min(1),
+    z.string().min(1),
+    z.object({ title: z.string().min(1).max(200).optional(), data: z.unknown().optional(), dataVersion: z.number().int().positive().optional() })
+]);
+
+/* The nodes of an extension's own kinds on the canvases of a project, open in a window or not. */
+export interface ExtensionNodesPort {
+    list(extensionId: string, projectId: string, type: string | undefined): Promise<unknown>;
+    update(
+        extensionId: string,
+        projectId: string,
+        nodeId: string,
+        patch: { title?: string | undefined; data?: unknown; dataVersion?: number | undefined }
+    ): Promise<void>;
+}
 
 type ExtensionFileWrite = z.infer<typeof FileWriteAskSchema>;
 
@@ -337,6 +360,7 @@ export interface ExtensionHostOptions {
     runAction?: (extensionId: string, projectId: string, action: ExtensionActionName, input: unknown) => Promise<unknown>;
     terminals?: () => ExtensionTerminalPort;
     projectFiles?: () => ExtensionFilesPort;
+    nodes?: () => ExtensionNodesPort;
     problems?: () => ExtensionProblemsPort;
     // The projects a client has open now, which a process that starts to follow `project.opened` hears first.
     openProjects?: () => Promise<ExtensionProject[]>;
@@ -1027,6 +1051,7 @@ export class ExtensionHost {
             references: new Map(),
             slashCommands: new Map(),
             subscriptions: new Set(),
+            asks: new Map(),
             nextCall: 1,
             buffered: '',
             stopping: false,
@@ -1085,9 +1110,22 @@ export class ExtensionHost {
         }
 
         if (message.type === 'ask') {
-            void this.answerAsk(id, running, message.method, message.args).then(
-                (result) => running.child.stdin.write(`${JSON.stringify({ type: 'answer', id: message.id, result: result ?? null })}\n`),
+            const abandon = new AbortController();
+
+            running.asks.set(message.id, abandon);
+            void this.answerAsk(id, running, message.method, message.args, abandon.signal).then(
+                (result) => {
+                    running.asks.delete(message.id);
+                    running.child.stdin.write(`${JSON.stringify({ type: 'answer', id: message.id, result: result ?? null })}\n`);
+                },
                 (e: unknown) => {
+                    running.asks.delete(message.id);
+
+                    // The extension let go of it, so nobody reads the failure that caused.
+                    if (abandon.signal.reason === ABANDONED) {
+                        return;
+                    }
+
                     const { code, message: reason } = extensionFailureOf(e);
 
                     // A refusal answers as a Result, so the terminal of `extension dev` is where a person still sees it.
@@ -1095,6 +1133,8 @@ export class ExtensionHost {
                     running.child.stdin.write(`${JSON.stringify({ type: 'answer', id: message.id, error: reason, code })}\n`);
                 }
             );
+        } else if (message.type === 'abandon') {
+            running.asks.get(message.id)?.abort(ABANDONED);
         } else if (message.type === 'tool') {
             // The permissions it started with, read at once, so a stop cannot come between and leave the tool listed.
             if (running.permissions.has('tools.provide')) {
@@ -1855,7 +1895,7 @@ export class ExtensionHost {
         return { hash: extension.hash, files: await clientFilesOf(extension.folder, extension.manifest) };
     }
 
-    private async answerAsk(id: string, running: Running, method: string, args: unknown[]): Promise<unknown> {
+    private async answerAsk(id: string, running: Running, method: string, args: unknown[], signal: AbortSignal): Promise<unknown> {
         const grant = await this.grantedTo(id, running);
 
         refuse(askRefusal(id, method, args, grant.permissions));
@@ -1929,6 +1969,10 @@ export class ExtensionHost {
             return this.answerProblems(id, running, grant, method, args);
         }
 
+        if (method === 'canvas.nodes' || method === 'canvas.update') {
+            return this.answerNodes(id, grant, method, args);
+        }
+
         const run = this.options.asks?.()[method];
 
         if (run === undefined) {
@@ -1939,7 +1983,45 @@ export class ExtensionHost {
             refuse(this.sends.take(id, String(args[0])));
         }
 
+        // Only a run of a CLI is worth stopping; every other ask is over before an extension could let go of it.
+        if (method === 'agents.run') {
+            return (run as (options: unknown, signal: AbortSignal) => Promise<unknown>)(args[0], signal);
+        }
+
         return (run as (...values: unknown[]) => Promise<unknown>)(...args);
+    }
+
+    private async answerNodes(id: string, grant: Grant, method: string, args: unknown[]): Promise<unknown> {
+        const port = this.options.nodes?.();
+
+        if (port === undefined) {
+            throw new ExtensionRefusal('unavailable', 'This machine reaches no canvas for an extension');
+        }
+
+        if (method === 'canvas.nodes') {
+            const asked = NodesAskSchema.safeParse(args);
+
+            if (!asked.success) {
+                throw new ExtensionRefusal('invalid-input', 'canvas.nodes takes a project and a type');
+            }
+
+            return port.list(id, asked.data[0], asked.data[1]);
+        }
+
+        const asked = NodeUpdateAskSchema.safeParse(args);
+
+        if (!asked.success) {
+            throw new ExtensionRefusal(
+                'invalid-input',
+                `canvas.update takes a project, a node and a title or data: ${asked.error.issues[0]?.message ?? 'invalid'}`
+            );
+        }
+
+        const [projectId, nodeId, patch] = asked.data;
+
+        grant.check();
+
+        return port.update(id, projectId, nodeId, patch);
     }
 
     /* A read of a client of the extension, held on the machine to its permission and to the project folder. */
@@ -2142,5 +2224,12 @@ export class ExtensionHost {
         }
 
         running.pending.clear();
+
+        // Nobody is left to read what the process asked, so a CLI it waited on stops with it.
+        for (const ask of running.asks.values()) {
+            ask.abort();
+        }
+
+        running.asks.clear();
     }
 }

@@ -1,11 +1,14 @@
 import { readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { renderTranscript } from '@adecore/agents/context';
 import { CustomLanguageServerInputSchema, extensionChatOf, type ExtensionTerminalProfile } from '@ruimte/contracts';
 import { extensionActionCall } from '../actions/context.ts';
 import { errorText } from '../error-text.ts';
 import { ExtensionAgentProviders } from '../extensions/agent-providers.ts';
+import { ChatChanges, type ExtensionChatThread } from '../extensions/chat-changes.ts';
 import { extensionChatStarter } from '../extensions/extension-chat.ts';
 import { ExtensionHost, type ExtensionAsks, type ExtensionFilesPort, type ExtensionProject, type ExtensionTerminalPort } from '../extensions/extension-host.ts';
+import { extensionNodes } from '../extensions/extension-nodes.ts';
 import { linuxArchOf } from '../extensions/linux-runtime.ts';
 import { runMachineAction, outputOf } from '../extensions/machine-actions.ts';
 import { MachineSources, reachEnv } from '../extensions/machine-sources.ts';
@@ -58,8 +61,10 @@ export interface ExtensionsBundle {
     profileStart(sessionId: string, cwd: string): Promise<ProfileStart | null>;
     /* What the requests of `extension.*` read from the machine. */
     handlerDeps(): ExtensionHandlerDeps;
-    /* The text of one chat, as `chats.read` and `extension.chatRead` give it. */
-    readChat(chatId: string): Promise<string>;
+    /* The text of one chat, as `chats.read` and `extension.chatRead` give it, with `since` only what changed after that seq. */
+    readChat(chatId: string, since?: number): Promise<ExtensionChatThread>;
+    /* Which items of a chat changed after a seq, heard from every numbered event of the chats. */
+    chatChanges: ChatChanges;
     /* What an extension's own node says to the agent that reads it as context. */
     nodeText(extension: string, type: string, data: unknown): Promise<string | null>;
 }
@@ -95,8 +100,27 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
     const linuxRuntimes = seams.linuxRuntimes(home);
     // A machine in the host role opens no project, so its machine sources are asked about the folders the app picked.
     const hostFolders = hostRole ? new HostFolders() : null;
-    const readChat = async (chatId: string): Promise<string> =>
+    const chatChanges = new ChatChanges();
+    const readWholeChat = async (chatId: string): Promise<string> =>
         (await later.agents().context.answerSource('extension', { id: chatId, kind: 'chat', title: chatId }, null, null)).text ?? '';
+    const readChat = async (chatId: string, since?: unknown): Promise<ExtensionChatThread> => {
+        if (since !== undefined && (typeof since !== 'number' || !Number.isInteger(since) || since < 0)) {
+            throw new ExtensionRefusal('invalid-input', 'since is a seq of the chat, a whole number from 0');
+        }
+
+        // Before the read, so a change that lands during it is read again next time rather than lost.
+        const seq = chatChanges.seqOf(chatId);
+        const changed = since === undefined ? null : chatChanges.after(chatId, since);
+
+        if (changed === null) {
+            return { text: await readWholeChat(chatId), seq, whole: true };
+        }
+
+        const { chats } = later.agents();
+        const items = chats.get(chatId)?.thread.list() ?? (await chats.readChat(chatId))?.items ?? [];
+
+        return { text: renderTranscript(items.filter((item) => changed.has(item.id))), seq, whole: false };
+    };
     const folderOfProject = (projectId: string): string => {
         const folder = index().folderOf(projectId);
 
@@ -107,7 +131,8 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
         return folder;
     };
     const asks: ExtensionAsks = {
-        'agents.run': (options: { prompt: string; context?: string[]; provider?: string }) => runExtensionPrompt(later.providers().providers, options),
+        'agents.run': (options: { prompt: string; context?: string[]; provider?: string }, signal: AbortSignal) =>
+            runExtensionPrompt(later.providers().providers, options, signal),
         'chats.send': async (chatId: string, text: string) => {
             await later.agents().chats.send(chatId, text);
         },
@@ -197,6 +222,12 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
         asks: () => asks,
         terminals: () => terminalPort,
         projectFiles,
+        nodes: () =>
+            extensionNodes({
+                folderOf: (projectId) => index().folderOf(projectId),
+                read: (projectId) => later.projects().store.read(projectId),
+                mutate: (projectId, apply) => later.projects().store.mutate(projectId, apply)
+            }),
         problems: () => problems,
         launchesChanged: (_id, _source, projectId) => void launchSources.refresh(projectId),
         providersChanged: (id) => {
@@ -350,6 +381,7 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
             }
         },
         readChat,
+        chatChanges,
         nodeText: async (extension, type, data) => {
             const parts = await host.nodeContext(extension, type, data);
 

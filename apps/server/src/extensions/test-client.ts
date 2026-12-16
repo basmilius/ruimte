@@ -319,6 +319,9 @@ export function clientApi(host: TestHost) {
             throw new Error(refused);
         }
     };
+    const useServerEvent = <Payload>(name: string, listener: (payload: Payload) => void): void => {
+        react().useEffect(() => host.listen(`server:${name}`, listener as (payload: never) => void), [name, listener]);
+    };
     const actionHandle = (id: string): PublicClient.ActionHandle & { actionId: string } => ({
         actionId: id,
         run: async (context?: object) => {
@@ -570,15 +573,36 @@ export function clientApi(host: TestHost) {
             host.record('widget', widget);
             entry(widget, { id: fullId(widget.id), kind: 'widget', title: widget.id, slots: widget.slots as Slots });
         },
-        useServer: <Server>(): PublicClient.ServerClient<Server> => {
+        useServer: <Server>(options: { reloadOn?: readonly string[] } = {}): PublicClient.ServerClient<Server> => {
             // Drawn again when `reload` drops a kept answer, so `.use()` asks once more.
             useHost(host);
+
+            const reloadOn = (options.reloadOn ?? []).join('\n');
+
+            react().useEffect(() => {
+                const stops = (reloadOn === '' ? [] : reloadOn.split('\n')).map((name) =>
+                    host.listen(`server:${name}`, () => {
+                        if (host.serverCache.size > 0) {
+                            host.serverCache.clear();
+                            host.changed();
+                        }
+                    })
+                );
+
+                return () => {
+                    for (const stop of stops) {
+                        stop();
+                    }
+                };
+            }, [reloadOn]);
 
             return serverClient(host) as PublicClient.ServerClient<Server>;
         },
         getServer: <Server>(): PublicClient.ServerCalls<Server> => serverClient(host) as PublicClient.ServerCalls<Server>,
-        useServerEvent<Payload>(name: string, listener: (payload: Payload) => void): void {
-            react().useEffect(() => host.listen(`server:${name}`, listener as (payload: never) => void), [name, listener]);
+        useServerEvent,
+        serverEvents: () => ({ useEvent: useServerEvent }),
+        onDispose(listener: () => void | Promise<void>): void {
+            host.disposers.push(listener);
         },
         onServerEvent: <Payload>(name: string, listener: (payload: Payload) => void) => host.listen(`server:${name}`, listener as (payload: never) => void),
         useUsageLimits(): ReturnType<typeof PublicClient.useUsageLimits> {
@@ -1048,7 +1072,15 @@ export function clientApi(host: TestHost) {
         },
         chats: {
             list: () => host.settle('chats.list', [], () => host.scripted<PublicClient.ChatSummary[]>('chats.list', [])),
-            read: (chat: NodeRef) => host.settle('chats.read', [chat], () => host.scripted('chats.read', [chat], () => nodeText(host, chat.id, 'chat'))),
+            // A test host keeps no seq of a chat, so it reads the whole thread, as a machine does for a `since` it cannot answer.
+            read: (chat: NodeRef, options: { since?: number } = {}) =>
+                host.settle('chats.read', options.since === undefined ? [chat] : [chat, options], () =>
+                    host.scripted<PublicClient.ChatThread>('chats.read', [chat, options], () => ({
+                        text: nodeText(host, chat.id, 'chat'),
+                        seq: 0,
+                        whole: true
+                    }))
+                ),
             send: (chat: NodeRef, text: string) =>
                 host.settle('chats.send', [chat, text], async () => {
                     await host.scripted<void>('chats.send', [chat, text]);
@@ -1100,12 +1132,44 @@ export function clientApi(host: TestHost) {
                 })
         },
         agents: {
-            run: (options: { prompt: string; context?: string[]; provider?: string }) =>
-                host.settle('agents.run', [options], () => {
+            async run(options: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }) {
+                const { signal, ...asked } = options;
+
+                signal?.throwIfAborted();
+
+                const stop = new AbortController();
+                const answered = host.settle('agents.run', [asked], () => {
                     host.projectId();
 
-                    return host.scripted<{ text: string }>('agents.run', [options]);
-                }),
+                    const answer = host.answers['agents.run'];
+
+                    if (answer === undefined) {
+                        return host.scripted<{ text: string }>('agents.run', [asked]);
+                    }
+
+                    // The signal crosses as it is, which the JSON of a scripted answer would drop.
+                    return Promise.resolve(answer({ ...wire<typeof asked>(asked), signal: stop.signal })).then((value) => wire<{ text: string }>(value));
+                });
+
+                if (signal === undefined) {
+                    return answered;
+                }
+
+                // As on the machine: the call rejects with the reason, and the answer's own signal aborts, as the CLI stops.
+                const { promise: aborted, reject } = Promise.withResolvers<never>();
+                const abort = (): void => {
+                    stop.abort(signal.reason);
+                    reject(signal.reason);
+                };
+
+                signal.addEventListener('abort', abort, { once: true });
+
+                try {
+                    return await Promise.race([answered, aborted]);
+                } finally {
+                    signal.removeEventListener('abort', abort);
+                }
+            },
             async *stream(options: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }): AsyncGenerator<Result<{ text: string }>> {
                 const { signal, ...asked } = options;
 

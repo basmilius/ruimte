@@ -48,6 +48,30 @@ describe('what an extension hears of a machine event', () => {
         expect(eventPayload('project.closed', { projectId: 'p1' })).toEqual({ project: { id: 'p1' } });
     });
 
+    test('is what changed in a chat and under which seq, never what was said, and nothing for an event the log did not number', () => {
+        const message = { id: 'item-1', type: 'message', text: 'Secret plans' };
+
+        expect(eventPayload('chat.event', { chatId: 'chat-1', seq: 4, event: { type: 'item', item: message } })).toEqual({
+            chat: { id: 'chat-1' },
+            seq: 4,
+            change: 'item',
+            item: 'item-1'
+        });
+        expect(eventPayload('chat.event', { chatId: 'chat-1', seq: 5, event: { type: 'delta', itemId: 'item-1', text: 'More' } })).toEqual({
+            chat: { id: 'chat-1' },
+            seq: 5,
+            change: 'text',
+            item: 'item-1'
+        });
+        expect(eventPayload('chat.event', { chatId: 'chat-1', seq: 6, event: { type: 'reset', items: [] } })).toEqual({
+            chat: { id: 'chat-1' },
+            seq: 6,
+            change: 'reset',
+            item: null
+        });
+        expect(eventPayload('chat.event', { chatId: 'chat-1', event: { type: 'item', item: message } })).toBeNull();
+    });
+
     test('is behind the read permission of its area, and nothing for an event of the wire it has no shape for', () => {
         const all = new Set(['launches.read', 'projects.read']);
 

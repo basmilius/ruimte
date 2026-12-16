@@ -521,14 +521,17 @@ async function readNodeText(nodeId: string, kind: 'terminal' | 'chat'): Promise<
 }
 
 /* A chat as `server/` reads it, also one in a view of its own. A machine from before that request only reads one on a canvas. */
-async function readChatText(chatId: string): Promise<string> {
+async function readChatThread(chatId: string, since: number | undefined): Promise<PublicClient.ChatThread> {
     const { link } = callScope();
 
     if (!machineAnswers(link.connection, 'extension.chatRead')) {
-        return readNodeText(chatId, 'chat');
+        return { text: await readNodeText(chatId, 'chat'), seq: 0, whole: true };
     }
 
-    return (await extensionRequest(link, 'extension.chatRead', { chatId })).text;
+    // A machine from before `since` answers the whole thread with neither of the two.
+    const { text, seq = 0, whole = true } = await extensionRequest(link, 'extension.chatRead', { chatId, ...(since === undefined ? {} : { since }) });
+
+    return { text, seq, whole };
 }
 
 function nodeStore(node: { id: string }): CanvasState {
@@ -637,6 +640,8 @@ interface KeptServer {
     methods: unknown;
     subscribe(listener: () => void): () => void;
     version(): number;
+    /* Drops every kept answer, so each surface that read one asks again. */
+    reloadAll(): void;
     stop(): void;
 }
 
@@ -730,6 +735,13 @@ function serverClient(
             };
         },
         version: () => version,
+        // Every surface with the same `reloadOn` hears the event, and only the first finds something to drop.
+        reloadAll() {
+            if (cache.size > 0) {
+                cache.clear();
+                dropped();
+            }
+        },
         stop
     };
 }
@@ -911,6 +923,21 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                       }
             ])
         ) as SlotEntry['slots'];
+    };
+    const useServerEvent = <Payload,>(name: string, listener: (payload: Payload) => void): void => {
+        const extensionNow = useExtension();
+        const { transport } = useFocusedMachine();
+
+        useEffect(
+            () =>
+                transport.on('extension.message', (message) => {
+                    if (message.id === extensionNow.manifest.id && message.name === name) {
+                        // What `emit` was given in `server/`, which only the extension knows the shape of.
+                        listener(message.payload as Payload);
+                    }
+                }),
+            [extensionNow, transport, name, listener]
+        );
     };
     const hold = (dispose: () => void): void => {
         if (live()) {
@@ -1406,9 +1433,10 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 onFailure: reportFailure(widget.id)
             });
         },
-        useServer<Server>(): ServerClient<Server> {
+        useServer<Server>(options: { reloadOn?: readonly string[] } = {}): ServerClient<Server> {
             const extensionNow = useExtension();
             const { transport } = useFocusedMachine();
+            const reloadOn = (options.reloadOn ?? []).join('\n');
             // Kept per machine, or `.use()` would ask again on every render and never settle.
             let server = servers.get(transport);
 
@@ -1422,6 +1450,23 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
             // Drawn again when a kept answer is dropped, so `.use()` asks once more.
             useSyncExternalStore(server.subscribe, server.version);
+
+            const kept = server;
+
+            // Joined into one string, so a list written inline in the component does not follow the event anew on every draw.
+            useEffect(() => {
+                const names = new Set(reloadOn === '' ? [] : reloadOn.split('\n'));
+
+                if (names.size === 0) {
+                    return undefined;
+                }
+
+                return transport.on('extension.message', (message) => {
+                    if (message.id === extensionNow.manifest.id && names.has(message.name)) {
+                        kept.reloadAll();
+                    }
+                });
+            }, [extensionNow, transport, reloadOn, kept]);
 
             return server.methods as ServerClient<Server>;
         },
@@ -1442,20 +1487,19 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
             return methods as PublicClient.ServerCalls<Server>;
         },
-        useServerEvent<Payload>(name: string, listener: (payload: Payload) => void) {
-            const extensionNow = useExtension();
-            const { transport } = useFocusedMachine();
+        useServerEvent,
+        // Only types tell the two apart, so the hook is the same one.
+        serverEvents: () => ({ useEvent: useServerEvent }),
+        onDispose(listener: () => void | Promise<void>) {
+            hold(() => {
+                const failed = (e: unknown): void => reportFailure('onDispose')(e instanceof Error ? e.message : String(e));
 
-            useEffect(
-                () =>
-                    transport.on('extension.message', (message) => {
-                        if (message.id === extensionNow.manifest.id && message.name === name) {
-                            // What `emit` was given in `server/`, which only the extension knows the shape of.
-                            listener(message.payload as Payload);
-                        }
-                    }),
-                [extensionNow, transport, name, listener]
-            );
+                try {
+                    void Promise.resolve(listener()).catch(failed);
+                } catch (e) {
+                    failed(e);
+                }
+            });
         },
         onServerEvent<Payload>(name: string, listener: (payload: Payload) => void): () => void {
             let link: Transport | null = null;
@@ -2060,9 +2104,9 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
                     return chats.filter((chat) => chat.hidden !== true).map(extensionChatOf);
                 }),
-            read: (chat: { id: string }) =>
+            read: (chat: { id: string }, options: { since?: number } = {}) =>
                 settle('chats.read', () => {
-                    return readChatText(chat.id);
+                    return readChatThread(chat.id, options.since);
                 }),
             send: (chat: { id: string }, text: string) =>
                 settle('chats.send', async () => {
@@ -2103,16 +2147,43 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 })
         },
         agents: {
-            run: (options: { prompt: string; context?: string[]; provider?: string }) =>
-                settle('agents.run', async () => {
-                    const { text } = await extensionRequest(callScope().link, 'extension.agentRun', {
+            async run(options: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }) {
+                const { signal } = options;
+
+                signal?.throwIfAborted();
+
+                const { link } = callScope();
+                const runId = signal === undefined ? undefined : crypto.randomUUID();
+                const answered = settle('agents.run', async () => {
+                    const { text } = await extensionRequest(link, 'extension.agentRun', {
                         prompt: [options.prompt, ...(options.context ?? [])].join('\n\n'),
                         ...(options.provider === undefined ? {} : { provider: options.provider }),
+                        ...(runId === undefined ? {} : { runId }),
                         projectId: currentProjectId()
                     });
 
                     return { text };
-                }),
+                });
+
+                if (signal === undefined || runId === undefined) {
+                    return answered;
+                }
+
+                // As `fetch`: the call rejects with the reason, and the machine stops the CLI it waited on.
+                const { promise: aborted, reject } = Promise.withResolvers<never>();
+                const abort = (): void => {
+                    void fireAndForget('extensionRequest', extensionRequest(link, 'extension.agentStop', { runId }));
+                    reject(signal.reason);
+                };
+
+                signal.addEventListener('abort', abort, { once: true });
+
+                try {
+                    return await Promise.race([answered, aborted]);
+                } finally {
+                    signal.removeEventListener('abort', abort);
+                }
+            },
             // Each piece is a Result, so a run that fails ends with its reason rather than a throw out of the loop.
             async *stream(options: {
                 prompt: string;

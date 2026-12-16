@@ -69,6 +69,13 @@ function failure(code: PublicServer.ExtensionErrorCode, message: string): Result
     return { ok: false, error: { code, message } };
 }
 
+/* Rejects with the signal's reason once it aborts, as `ask` in the process of `server/` does. */
+function abandoned(signal: AbortSignal): Promise<never> {
+    return new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason as Error), { once: true });
+    });
+}
+
 function durationMs(duration: string | number): number {
     if (typeof duration === 'number') {
         return duration;
@@ -192,6 +199,7 @@ class TestMachine {
     nextMachineStart = 1;
     readonly problems: { source: string; files: PublicServer.FileProblems[] }[] = [];
     readonly files: Record<string, string | Uint8Array>;
+    readonly nodes: PublicServer.ExtensionNode[];
     readonly project: PublicServer.ProjectInfo;
     readonly core: ServerCore;
     // Why the machine would not run this extension at all, such as a proposed part in one a person installed.
@@ -226,6 +234,7 @@ class TestMachine {
         this.answers = options.answers ?? {};
         this.storage = wire(options.storage ?? {});
         this.files = { ...options.files };
+        this.nodes = (options.nodes ?? []).map((node) => wire({ title: node.type, data: null, dataVersion: 1, view: { id: 'view-1' }, ...node }));
         this.secrets = { ...options.secrets };
         this.sends = new SendLimit(() => this.now);
         // A folder of its own that exists, as the machine gives each extension, so two test servers share nothing.
@@ -238,7 +247,7 @@ class TestMachine {
             permissions: this.permissions,
             provides: this.manifest,
             proposedAllowed: this.proposedAllowed,
-            ask: (method, args) => this.ask(method, args),
+            ask: (method, args, signal) => this.ask(method, args, signal),
             clock: {
                 every: (every, run) => {
                     this.scheduled.push({ every, due: this.now + every, run });
@@ -359,7 +368,9 @@ class TestMachine {
      * What the host answers an ask, in its order: the permission, the input of an action, an answer at all, the sends of the
      * hour, then the answer. An input of the wrong shape throws, as the extension's own mistake.
      */
-    private async ask(method: string, args: unknown[]): Promise<Result<unknown>> {
+    private async ask(method: string, args: unknown[], signal?: AbortSignal): Promise<Result<unknown>> {
+        signal?.throwIfAborted();
+
         const refused = askRefusal(this.id, method, args, this.permissions);
 
         if (refused === null && method === 'action') {
@@ -367,7 +378,9 @@ class TestMachine {
         }
 
         const [name, recorded] = this.named(method, args);
-        const result = refused === null ? await this.answer(method, args) : this.refused(method, refused);
+        const answered = refused === null ? this.answer(method, args, signal ?? new AbortController().signal) : Promise.resolve(this.refused(method, refused));
+        // As the machine lets go of an ask the extension abandons: the call rejects with the signal's reason and records nothing.
+        const result = await (signal === undefined ? answered : Promise.race([answered, abandoned(signal)]));
 
         // Letting go of a watch is the function `files.watch` answered, which a test sees as changes it no longer hears.
         if (method !== 'files.unwatch') {
@@ -622,6 +635,14 @@ class TestMachine {
             return ['languageServers.add', args];
         }
 
+        if (method === 'canvas.nodes') {
+            return [method, [{ id: args[0] }, ...(args[1] === undefined ? [] : [{ type: args[1] }])]];
+        }
+
+        if (method === 'canvas.update') {
+            return [method, [{ id: args[0] }, { id: args[1] }, args[2]]];
+        }
+
         if (method === 'agents.start') {
             return ['agents.start', [startOptions(args[0] as Parameters<typeof startOptions>[0])]];
         }
@@ -648,7 +669,11 @@ class TestMachine {
         return [method as Ask['method'], args];
     }
 
-    private async answer(method: string, args: unknown[]): Promise<Result<unknown>> {
+    private async answer(method: string, args: unknown[], signal: AbortSignal): Promise<Result<unknown>> {
+        if (method === 'canvas.nodes' || method === 'canvas.update') {
+            return this.answerNodes(method, args);
+        }
+
         if (method === 'languages.add') {
             this.languageServers.push(wire(args[0]));
 
@@ -671,7 +696,7 @@ class TestMachine {
             return this.answerProblems(method, args);
         }
 
-        const answer = this.scripted(method, args);
+        const answer = this.scripted(method, args, signal);
 
         if (answer === null) {
             return this.refused(method, { code: 'unavailable', message: `Nothing answers ${method} in this test. Give it under answers` });
@@ -752,7 +777,30 @@ class TestMachine {
         return { ok: true, value: null };
     }
 
-    private scripted(method: string, args: unknown[]): (() => unknown) | null {
+    /* The machine holds the canvas, so a test server keeps the nodes of the test's project itself, as `nodes` gave them. */
+    private answerNodes(method: string, args: unknown[]): Result<unknown> {
+        const [projectId, second, patch] = args as [string, string | undefined, { title?: string; data?: unknown; dataVersion?: number } | undefined];
+
+        if (projectId !== this.project.id) {
+            return this.refused(method, { code: 'not-found', message: `No project ${projectId} on this machine` });
+        }
+
+        if (method === 'canvas.nodes') {
+            return { ok: true, value: wire(this.nodes.filter((node) => second === undefined || node.type === second)) };
+        }
+
+        const node = this.nodes.find((candidate) => candidate.id === second);
+
+        if (node === undefined) {
+            return this.refused(method, { code: 'not-found', message: `No node ${second} of ${this.id} in this project` });
+        }
+
+        Object.assign(node, wire<object>(patch ?? {}));
+
+        return { ok: true, value: null };
+    }
+
+    private scripted(method: string, args: unknown[], signal: AbortSignal): (() => unknown) | null {
         const answers = this.answers as Record<string, ((...values: unknown[]) => unknown) | undefined>;
 
         if (method === 'action') {
@@ -773,6 +821,14 @@ class TestMachine {
         // The pipe carries the id; an answer gets the ref the extension gave.
         if (method === 'terminals.read' || method === 'chats.read' || method === 'chats.send') {
             return () => run({ id: args[0] }, ...wire<unknown[]>(args.slice(1)));
+        }
+
+        if (method === 'agents.run') {
+            return () => run({ ...wire<object>(args[0]), signal });
+        }
+
+        if (method === 'chats.read') {
+            return () => run(args[0], args[1] === undefined ? {} : { since: args[1] });
         }
 
         return method === 'agents.start' ? () => run(startOptions(args[0] as Parameters<typeof startOptions>[0])) : () => run(...wire<unknown[]>(args));
@@ -1006,6 +1062,8 @@ export async function createTestServer<Api>(options: PublicTesting.TestServerOpt
         problems: machine.problems,
         files: machine.files,
         writeFile: (path, text) => machine.writeFile(path, text),
+        nodes: machine.nodes,
+        dispose: () => machine.core.dispose(),
         setProjectSetting(key, value, project = {}) {
             machine.storage[projectSettingKey(project.id ?? machine.project.id, key)] = value;
 

@@ -34,6 +34,8 @@ const NOT_ASKED = 'refuses what the manifest does not ask for, in the words of t
 const CHAT = 'starts a chat a person sees with agents.start, and none without it';
 const TOOL = 'answers an agent through its tool with tools.provide, and has no tool without it';
 const ASKS = 'asks an agent and lists the chats, each only with its permission';
+const OWN_NODES = 'reads its own nodes of a project with no window open, and changes one only with canvas.write';
+const RELOADS = 'asks server/ again for what .use() kept after reload, an event it reloads on, and the connection coming back';
 const SECRET = 'keeps a secret apart from what it stores, and writes what it logs';
 const UNWRAPS = 'unwraps an answer to its value, and a refusal to a throw that keeps its code';
 const OWN_TERMINAL = 'opens a terminal on the canvas in front, and types only into a terminal it opened itself';
@@ -173,7 +175,9 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'client/hook/useProjectSetting': { scenario: PROJECT_SETTING },
     'client/hook/useProviders': { scenario: 'lists the agents the machine can start' },
     'client/hook/useSelection': { scenario: NEW_NOTE },
-    'client/hook/useServer': { scenario: 'asks server/ again for what .use() kept after reload, and after the connection to the machine comes back' },
+    'client/hook/useServer': { scenario: RELOADS },
+    'client/call/serverEvents': { scenario: RELOADS },
+    'client/call/onDispose': { scenario: 'runs what it set to run once the window lets go of it, and keeps a throw of one from the next' },
     'client/hook/useSetting': { scenario: OTHER_WINDOW },
     'client/hook/useStorage': { scenario: 'keeps storage per scope, and reads it back in another surface' },
     'client/hook/useViews': { scenario: 'keeps a view of its own as a view of a kind Ruimte does not know, as useViews reads it' },
@@ -207,6 +211,9 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'server/call/agents.start': { scenario: CHAT, refusal: CHAT },
     'server/call/chats.list': { scenario: ASKS, refusal: ASKS },
     'server/call/chats.read': { scenario: ASKS, refusal: ASKS },
+    'server/call/canvas.nodes': { scenario: OWN_NODES },
+    'server/call/canvas.update': { scenario: OWN_NODES, refusal: OWN_NODES },
+    'server/call/onDispose': { scenario: 'runs what it set to run once Ruimte stops its process' },
     'server/call/chats.send': { scenario: SENDS, refusal: NOT_ASKED },
     'server/call/emit': { scenario: 'says an event without a payload as one a client hears with none' },
     'server/call/files.find': { scenario: FINDS, refusal: NO_WRITES },

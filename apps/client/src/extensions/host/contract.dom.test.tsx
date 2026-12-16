@@ -240,7 +240,19 @@ clientContract(async (permissions, seed = {}) => {
         )
     }));
     answer('provider.list', () => ({ providers: (seed.providers ?? []).map((provider) => fakeProvider(provider.id, provider.name)) }));
-    answer('extension.agentRun', () => ({ text: (seed.stream ?? []).join('') }));
+    answer('extension.agentRun', async ({ runId }) => {
+        asked.resolve();
+
+        // A run that waits ends once it is stopped, as the machine's own run does.
+        if (seed.streamEnd === 'waits' && runId !== undefined) {
+            const { promise, resolve } = Promise.withResolvers<void>();
+
+            stops.set(runId, resolve);
+            await promise;
+        }
+
+        return { text: (seed.stream ?? []).join('') };
+    });
     answer('chat.list', () => ({
         chats: (seed.nodes ?? []).flatMap((node) =>
             node.kind === 'chat' && node.agent !== undefined
@@ -465,6 +477,14 @@ clientContract(async (permissions, seed = {}) => {
             await act(async () => {
                 machine.drop();
                 machine.reopen();
+            });
+        },
+        // As `forgetExtension` does when a person turns the extension off.
+        async letGo() {
+            await act(async () => {
+                for (const dispose of extension.disposers.splice(0)) {
+                    dispose();
+                }
             });
         },
         async fromOtherWindow(write) {
