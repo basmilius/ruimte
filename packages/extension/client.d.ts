@@ -85,6 +85,16 @@ export interface ArtifactRef {
     id: string;
 }
 
+/** A version of something in Output, by the id `artifacts.list` answers as `latest` and `artifacts.read` as `version`. */
+export interface ArtifactVersionRef {
+    id: string;
+}
+
+/** A database connection of the project, by the id `database.connections` answers. */
+export interface DatabaseConnectionRef {
+    id: string;
+}
+
 /** A project as an event tells of it. `folder` is null for a project with no folder a person sees, such as Chats. */
 export interface ProjectInfo extends ProjectRef {
     name: string;
@@ -134,8 +144,9 @@ export function defineCanvasOverlay(
     overlay: { id: string; component: LazyComponent; space?: 'screen' | 'canvas' } | { id: string; component: LazyComponent<{ node: NodeRef }>; space: 'node' }
 ): void;
 /**
- * Opens every file with these extensions in your component, with Ruimte's own view one click away. `text` is null for a
- * file that is no text, and for one outside the project folder or in `.git` or `.ruimte`, wherever its path leads.
+ * Opens every file with these extensions, without the dot, such as `md`, in your component, with Ruimte's own view one
+ * click away. `text` is null for a file that is no text, and for one outside the project folder or in `.git` or
+ * `.ruimte`, wherever its path leads.
  */
 export function defineFileViewer(viewer: {
     id: string;
@@ -168,7 +179,7 @@ export function definePaletteSource(source: {
     title: string;
     search(query: string): Promise<{ id: string; title: string; detail?: string; run(): void }[]>;
 }): void;
-/** Opens a changed file with these extensions in your component, with Ruimte's own diff one click away. */
+/** Opens a changed file with these extensions, without the dot, such as `md`, in your component, with Ruimte's own diff one click away. */
 export function defineDiffViewer(viewer: { id: string; title: string; extensions: string[]; component: LazyComponent<{ file: FileInfo; diff: string }> }): void;
 /**
  * A language of your own: the files it covers and the TextMate grammar the editor and the viewer color them with, so a
@@ -191,14 +202,14 @@ export interface EditorDecoration {
  * Marks in the margin of the editor, such as coverage or what a linter found. Ruimte asks `provide` for a file when it
  * opens in an editor, and again for every open file after `refresh()`. It reads only: you are told which file, never
  * its text or the selection, and change nothing in it. At most 2000 marks per file; a mark with a line below 1 or a
- * kind Ruimte does not know is left out. Needs `editor.provide`. Proposed: name `editorDecorations` under `proposed` in
+ * kind Ruimte does not know is left out. Needs `editorDecorations.provide`. Proposed: name `editorDecorations` under `proposed` in
  * the manifest, and the id under `provides.editorDecorations`.
  */
 export function defineEditorDecoration(decoration: { id: string; provide(file: FileInfo): EditorDecoration[] | Promise<EditorDecoration[]> }): {
     /** The marks changed: Ruimte asks `provide` again for every file that is open in an editor. */
     refresh(): void;
 };
-/** An icon from your pack, by its path, for files with these extensions. */
+/** An icon from your pack, by its path, for files with these extensions, without the dot, such as `md`. */
 export function defineFileIcon(icon: { extensions: string[]; path: string }): void;
 /** What a person can ask for by voice, through extension.voiceList and extension.voiceRun. It answers in words. Type `Input` after `parameters`, a JSON Schema. */
 export function defineVoiceAction<Input extends object = { [key: string]: Json | undefined }>(action: {
@@ -337,7 +348,8 @@ export interface SubagentInfo {
 export interface ChatSummary {
     id: string;
     provider: string;
-    status: AgentStatus;
+    /** What its agent is doing, only for an extension with `agents.status`, as the `agent` of a node. */
+    status?: AgentStatus;
     model: string | null;
     cwd: string;
 }
@@ -518,15 +530,18 @@ export function getServer<Server>(): ServerCalls<Server>;
  */
 export function useServerEvent<Payload = Json | undefined>(name: string, listener: (payload: Payload) => void): void;
 
-/** What a component hears of `server/`, typed by the events `server/` hands `emit`. */
+/** What the client hears of `server/`, typed by the events `server/` says through `serverEvents<Events>().emit`. */
 export interface ServerEventHooks<Events extends object> {
     /** As {@link useServerEvent}, with the payload of `name`. */
     useEvent<Name extends keyof Events & string>(name: Name, listener: (payload: Events[Name]) => void): void;
+    /** As {@link onServerEvent}, outside a component, with the payload of `name`. Answers how to stop. */
+    on<Name extends keyof Events & string>(name: Name, listener: (payload: Events[Name]) => void): () => void;
 }
 
 /**
- * The events of `server/` with their types, made once beside the components that hear them:
- * `const events = serverEvents<TracklineEvents>()`, then `events.useEvent('issues.changed', ...)` in a component.
+ * The events of `server/` with their types, made once beside the code that hears them, from the same type `server/`
+ * hands its own `serverEvents`: `const events = serverEvents<TracklineEvents>()`, then `events.useEvent('issues.changed', ...)`
+ * in a component or `events.on('issues.changed', ...)` outside one.
  */
 export function serverEvents<Events extends object>(): ServerEventHooks<Events>;
 
@@ -542,23 +557,42 @@ export function onDispose(listener: () => void | Promise<void>): void;
 export function onServerEvent<Payload>(name: string, listener: (payload: Payload) => void): () => void;
 export function useNodeData<Data>(): [Data, (next: Data) => void];
 /**
- * Where a key lives: `computer` on this computer, shared by its windows and read outside a component through
- * `storage.computer`; `machine` on the machine in front, where `storage.machine` of `server/` reads the same key;
- * `project` on that machine too, for the project in front alone.
+ * Where a key lives: `computer` on this computer, shared by its windows; `machine` on the machine in front, where
+ * `storage.machine` of `server/` reads the same key; `project` on that machine too, for the project in front alone. Outside
+ * a component, `storage` reads and writes each scope by the same name.
  */
 export type StorageScope = 'computer' | 'project' | 'machine';
 export function useStorage<Value>(key: string, initial: Value, scope: StorageScope): [Value, (next: Value) => void];
-/** What an extension keeps outside a component, named by where it lives, as `storage.machine` is in `server/`. */
+/**
+ * What an extension keeps outside a component, by the scopes of `useStorage`, which reads and writes the same keys. No
+ * key or password: those go to `secrets` of `server/`, since every page that loads the extension reads its storage. Every
+ * call answers a promise of a `Result`, whichever store it reaches, as `storage.machine` does in `server/`. `get` answers
+ * undefined for a key never written or deleted, and `watch` calls back when anyone, this window too, changed the key, and
+ * answers how to stop.
+ */
 export const storage: {
-    /**
-     * The `computer` scope of `useStorage`, which every window of this computer shares. `get` answers undefined for a key
-     * never written, `set` answers `limit` when the computer refused to keep it; `watch` calls back when any window, this
-     * one too, changed the key.
-     */
+    /** Every window of this computer shares it. `set` answers `limit` when the computer refused to keep it. */
     computer: {
-        get<Value extends Json>(key: string): Result<Value | undefined>;
-        set(key: string, value: Json): Result<void>;
-        delete(key: string): Result<void>;
+        get<Value extends Json>(key: string): Promise<Result<Value | undefined>>;
+        set(key: string, value: Json): Promise<Result<void>>;
+        delete(key: string): Promise<Result<void>>;
+        watch(key: string, listener: () => void): () => void;
+    };
+    /** The machine in front, where `storage.machine` of `server/` reads the same keys. `watch` follows the machine in front. */
+    machine: {
+        get<Value extends Json>(key: string): Promise<Result<Value | undefined>>;
+        set(key: string, value: Json): Promise<Result<void>>;
+        delete(key: string): Promise<Result<void>>;
+        watch(key: string, listener: () => void): () => void;
+    };
+    /**
+     * The machine in front, for the project in front when it is called; with none, a call answers `no-project`. `watch`
+     * follows the machine and the project in front.
+     */
+    project: {
+        get<Value extends Json>(key: string): Promise<Result<Value | undefined>>;
+        set(key: string, value: Json): Promise<Result<void>>;
+        delete(key: string): Promise<Result<void>>;
         watch(key: string, listener: () => void): () => void;
     };
 };
@@ -681,8 +715,8 @@ export const host: {
     /** Marks work that is no action as busy: a spinner on `nodes` until it is done, which also stops it through the signal. */
     busy<Value>(work: { title: string; nodes?: NodeRef[] }, run: (signal: AbortSignal) => Value | Promise<Value>): Promise<Value>;
     notify(text: string, options?: { tone?: 'neutral' | 'error'; action?: { title: string; run(): void } }): void;
-    /** Null when the person closed the picker. */
-    pickFolder(initial?: string): Promise<string | null>;
+    /** A folder the person picks, by its path; null when they closed the picker. Only the desktop app picks one; a browser answers `unsupported`. */
+    pickFolder(initial?: string): Promise<Result<string | null>>;
     openSettings(): void;
     confirm(options: { title: string; body: string; danger?: boolean }): Promise<boolean>;
     /** `masked` hides what the person types, for a key or a password. Null when the person dismissed it. */
@@ -702,9 +736,10 @@ export const host: {
      */
     saveFile(options: { name: string; data: Uint8Array | string; mime: string }): Promise<Result<SavedFile | null>>;
     /**
-     * A file the person picks on the computer of the window, by its name and bytes. A file over `maxBytes` (32 MB unless you
-     * say otherwise) answers `limit`. Null when the person closed the picker. A call that does not follow a click or key press
-     * soon enough answers `refused`, since the page opens no picker then.
+     * A file the person picks on the computer of the window, by its name and bytes, of `extensions` without the dot when you
+     * name them. A file over `maxBytes` (32 MB unless you say otherwise) answers `limit`. Null when the person closed the
+     * picker. A call that does not follow a click or key press soon enough answers `refused`, since the page opens no picker
+     * then.
      */
     pickFile(options?: { extensions?: string[]; maxBytes?: number }): Promise<Result<PickedFile | null>>;
 };
@@ -743,9 +778,10 @@ export interface RenderOptions {
     signal?: AbortSignal;
 }
 
-/** What a render answers, ready for `host.saveFile`. */
+/** What a render answers, ready for `host.saveFile`: `host.saveFile({ ...rendered, name: 'plan.pdf' })`. */
 export interface Rendered {
-    bytes: Uint8Array;
+    /** Named as `host.saveFile` takes it, so one spreads into the other. */
+    data: Uint8Array;
     /** `application/pdf`. */
     mime: string;
 }
@@ -805,7 +841,7 @@ export interface FindFiles {
     folder?: string;
     /** Globs, such as `*.md` or `src/**`, of which a path relative to the project folder matches one. */
     globs?: string[];
-    /** Ends of a name, such as `.ts`, of which a file ends in one. */
+    /** Extensions without the dot, such as `ts` or `d.ts`, of which a file ends in one. One with the dot throws. */
     extensions?: string[];
     /** 1000 by default and 5000 at most. */
     limit?: number;
@@ -937,7 +973,7 @@ export interface LaunchSummary {
     port: number | null;
     url: string | null;
     /** The launches a group starts. */
-    members: string[];
+    members: LaunchRef[];
     /** What a person calls the launch source of an extension that lists it; null for a launch of the project's own files. */
     source: string | null;
 }
@@ -1034,7 +1070,7 @@ export interface MachineActions {
     'artifact.list': { input: {}; output: { artifacts: ArtifactSummary[] } };
     /** The latest version and its first file unless `version` and `file` say otherwise. `text` is null for a file that is no text. */
     'artifact.read': {
-        input: { artifact: ArtifactRef; version?: string; file?: number };
+        input: { artifact: ArtifactRef; version?: ArtifactVersionRef; file?: number };
         output: { artifact: ArtifactInfo; version: { id: string; number: number }; file: ArtifactFileInfo; text: string | null; truncated: boolean };
     };
     /**
@@ -1052,10 +1088,11 @@ export interface MachineActions {
         output: { artifact: ArtifactInfo; version: { id: string; number: number }; existing: boolean };
     };
     'browser.inspect': { input: { node: NodeRef }; output: BrowserState };
-    'browser.navigate': { input: { node: NodeRef; url: string }; output: BrowserState };
-    'browser.back': { input: { node: NodeRef }; output: BrowserState };
-    'browser.forward': { input: { node: NodeRef }; output: BrowserState };
-    'browser.reload': { input: { node: NodeRef; hard?: boolean }; output: BrowserState };
+    /** Each of these drives the page and answers which node it drove; `browser.inspect` reads where it stands, with `browser.read`. */
+    'browser.navigate': { input: { node: NodeRef; url: string }; output: { node: NodeRef } };
+    'browser.back': { input: { node: NodeRef }; output: { node: NodeRef } };
+    'browser.forward': { input: { node: NodeRef }; output: { node: NodeRef } };
+    'browser.reload': { input: { node: NodeRef; hard?: boolean }; output: { node: NodeRef } };
     /** `png` is the picture of the page, or null when nobody has the page open. */
     'browser.screenshot': { input: { node: NodeRef }; output: BrowserState & { png: Uint8Array | null } };
     'device.list': { input: {}; output: { devices: (DeviceInfo & { id: string; state: 'booted' | 'shutdown' | 'transitioning' })[] } };
@@ -1117,7 +1154,7 @@ export const artifacts: {
     read(input: MachineInput<'artifact.read'>): Promise<Result<MachineOutput<'artifact.read'>>>;
     publish(input: MachineInput<'artifact.publish'>): Promise<Result<MachineOutput<'artifact.publish'>>>;
 };
-/** `inspect` and `screenshot` need `browser.read`, the rest `browser.control`. */
+/** `inspect` and `screenshot` need `browser.read`, the rest `browser.control`, which drives a page and reads nothing of it. */
 export const browser: {
     inspect(input: MachineInput<'browser.inspect'>): Promise<Result<MachineOutput<'browser.inspect'>>>;
     navigate(input: MachineInput<'browser.navigate'>): Promise<Result<MachineOutput<'browser.navigate'>>>;
@@ -1165,7 +1202,7 @@ export type DatabaseValue =
 /** Needs `database.read`. One SELECT or WITH statement on a read-only session, as for an agent. */
 export const database: {
     connections(): Promise<Result<{ id: string; name: string }[]>>;
-    query(connection: string, sql: string): Promise<Result<{ columns: string[]; rows: DatabaseValue[][]; hasMore: boolean }>>;
+    query(connection: DatabaseConnectionRef, sql: string): Promise<Result<{ columns: string[]; rows: DatabaseValue[][]; hasMore: boolean }>>;
 };
 
 /** Needs `views.write`, except `open` and `focus`. */

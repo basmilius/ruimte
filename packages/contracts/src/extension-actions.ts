@@ -49,7 +49,7 @@ export const EXTENSION_ACTION_INPUTS = {
     'routine.pause': routineInput,
     'routine.resume': routineInput,
     'artifact.list': z.object({}),
-    'artifact.read': z.object({ artifact: IdOrRefSchema, version: z.string().min(1).optional(), file: z.number().int().nonnegative().optional() }),
+    'artifact.read': z.object({ artifact: IdOrRefSchema, version: IdOrRefSchema.optional(), file: z.number().int().nonnegative().optional() }),
     'artifact.publish': z.object({
         files: z
             .array(z.union([PublishedTextSchema, PublishedBytesSchema]))
@@ -201,10 +201,10 @@ export interface ExtensionActionOutputs {
     };
     'artifact.publish': { artifact: ExtensionArtifactInfo; version: { id: string; number: number }; existing: boolean };
     'browser.inspect': ExtensionBrowserState;
-    'browser.navigate': ExtensionBrowserState;
-    'browser.back': ExtensionBrowserState;
-    'browser.forward': ExtensionBrowserState;
-    'browser.reload': ExtensionBrowserState;
+    'browser.navigate': { node: NodeRef };
+    'browser.back': { node: NodeRef };
+    'browser.forward': { node: NodeRef };
+    'browser.reload': { node: NodeRef };
     // The picture crosses as base64, which `extensionActionOutputOf` makes bytes again for the extension.
     'browser.screenshot': ExtensionBrowserState & { png: string | null };
     'device.list': { devices: (ExtensionDeviceInfo & { id: string; state: 'booted' | 'shutdown' | 'transitioning' })[] };

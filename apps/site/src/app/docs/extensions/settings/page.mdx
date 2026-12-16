@@ -239,13 +239,13 @@ The third argument says where the value lives, and every call names it:
 | `project` | The machine, per project | Data that belongs to a project, on every computer that opens it |
 | `machine` | The machine, for all projects | Data the server part also reads |
 
-Outside a component, `storage` names the scope the same way. The server part reads and writes `machine` values with `storage.machine.get`, `storage.machine.set` and `storage.machine.delete`, each of which answers a `Result`. In `client/index.ts` or a store of your own, `storage.computer` from `@ruimte/extension/client` reads and writes the `computer` values:
+Outside a component, `storage` names the scope the same way. In `client/index.ts` or a store of your own, `storage.computer`, `storage.machine` and `storage.project` from `@ruimte/extension/client` read and write the values of each scope, and the server part reads and writes the `machine` values with `storage.machine`:
 
 ```ts
 import { storage } from '@ruimte/extension/client';
 
-const stop = storage.computer.watch('layout', () => {
-    const layout = storage.computer.get('layout');
+const stop = storage.computer.watch('layout', async () => {
+    const layout = await storage.computer.get('layout');
 
     if (layout.ok) {
         reload(layout.value);
@@ -253,7 +253,7 @@ const stop = storage.computer.watch('layout', () => {
 });
 ```
 
-`get`, `set` and `delete` answer a `Result`. `get` holds `undefined` for a key nobody wrote, and `set` answers `limit` when the computer refused to keep the value. `watch` calls back when any window changed the key, this one included, and answers a function that stops it.
+`get`, `set` and `delete` answer a promise of a `Result` in every store, also on this computer, where the answer comes at once. `get` holds `undefined` for a key nobody wrote, and `set` answers `limit` when the computer refused to keep the value. `watch` calls back when anyone changed the key, this window included, and answers a function that stops it. `storage.project` reaches the project in front when you call it, and answers `no-project` without one.
 
 A node keeps its own data with `useNodeData`, in the project itself. See [Surfaces](/docs/extensions/surfaces#nodes).
 
@@ -268,6 +268,8 @@ const token = unwrap(await secrets.get('token'));
 ```
 
 Ask for the value in a component of your settings page, or with `host.prompt({ title, masked: true })`, and send it to the server part, which stores it with `secrets.set`. `secrets.delete` forgets it again. A field of `defineExtensionSettings` has no secret kind: settings stay on the computer, where the client reads them, and a secret belongs on the machine.
+
+The client part has no `secrets`, also for an extension that is a client part alone. Your client part runs in every window that loads it, on other computers too and in a browser, so a key it could read would travel to each of those pages. Keep it out of `storage` as well: the computer's storage is the page's, which every extension in it can read. Give the extension a small server part instead, which keeps the key with `secrets` and makes the calls that need it, so only their answers leave the machine. [Server and secrets](/docs/extensions/how-to/server) builds one.
 
 ## Words
 

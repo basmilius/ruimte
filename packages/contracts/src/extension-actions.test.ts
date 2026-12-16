@@ -18,7 +18,7 @@ const RELEASED_INPUTS: { action: ExtensionActionName; input: object; wire: objec
     { action: 'routine.pause', input: { routine: { id: 'nightly' } }, wire: { routine: 'nightly' } },
     { action: 'routine.resume', input: { routine: { id: 'nightly' } }, wire: { routine: 'nightly' } },
     { action: 'artifact.list', input: {}, wire: {} },
-    { action: 'artifact.read', input: { artifact: { id: 'art-1' }, version: 'v-2', file: 0 }, wire: { artifact: 'art-1', version: 'v-2', file: 0 } },
+    { action: 'artifact.read', input: { artifact: { id: 'art-1' }, version: { id: 'v-2' }, file: 0 }, wire: { artifact: 'art-1', version: 'v-2', file: 0 } },
     {
         action: 'artifact.publish',
         input: { files: [{ name: 'report.md', text: '# Report' }], title: 'Report', kind: 'report', key: 'report' },
@@ -77,6 +77,14 @@ describe('extension actions across versions', () => {
         expect(extensionActionOutputOf('launch.list', { launches: [launch] })).toEqual({ launches: [{ ...launch, source: null }] });
         expect(extensionActionOutputOf('launch.list', { launches: [{ ...launch, source: 'shared' }] })).toEqual({
             launches: [{ ...launch, source: 'shared' }]
+        });
+    });
+
+    test('hands an extension the members of a group, ids on the wire of every release, as refs', () => {
+        const group = { id: 'all', name: 'All', kind: 'group', state: null, exitCode: null, approved: true, port: null, url: null, members: ['web', 'api'] };
+
+        expect(extensionActionOutputOf('launch.list', { launches: [group] })).toEqual({
+            launches: [{ ...group, source: null, members: [{ id: 'web' }, { id: 'api' }] }]
         });
     });
 });

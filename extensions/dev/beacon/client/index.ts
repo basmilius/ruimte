@@ -58,8 +58,8 @@ defineAction({
     title: 'Add to the next report',
     icon: 'notebook-pen',
     slots: { messageActions: ({ message }) => message.kind === 'assistant' },
-    run: ({ message }) => {
-        unwrap(storage.computer.set(NOTES, [...notes(), message.text]));
+    run: async ({ message }) => {
+        unwrap(await storage.computer.set(NOTES, [...(await notes()), message.text]));
         host.notify('Added to the next report');
     }
 });

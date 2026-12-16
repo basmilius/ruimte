@@ -279,12 +279,15 @@ clientContract(async (permissions, seed = {}) => {
         }))
     }));
     answer('extension.storageGet', ({ key }) => ({ value: stored.get(key) }));
+    // As the machine does, it tells every client of the key once it holds it.
     answer('extension.storageSet', ({ key, value }) => {
         if (value === undefined) {
             stored.delete(key);
         } else {
             stored.set(key, value);
         }
+
+        machine.emit('extension.storageChanged', value === undefined ? { id: ID, key } : { id: ID, key, value });
 
         return {};
     });
@@ -357,7 +360,7 @@ clientContract(async (permissions, seed = {}) => {
         }
 
         // As a machine sends it, with a picture as base64.
-        return { output: extensionActionOutputToWire(run(parsed.input)) };
+        return { output: extensionActionOutputToWire(action, run(parsed.input)) };
     });
     answer('extension.agentStream', async ({ runId }) => {
         asked.resolve();
@@ -510,6 +513,11 @@ clientContract(async (permissions, seed = {}) => {
                 } else {
                     stored.set(write.storage, write.value);
                 }
+
+                machine.emit(
+                    'extension.storageChanged',
+                    write.value === undefined ? { id: ID, key: write.storage } : { id: ID, key: write.storage, value: write.value }
+                );
             });
         },
         async fileChanged(path) {

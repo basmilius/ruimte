@@ -10,7 +10,7 @@ const SOURCE_MANIFEST = {
     name: 'Boxes',
     version: '0.1.0',
     api: EXTENSION_API_VERSION,
-    permissions: { 'machines.provide': 'Starts machines' },
+    permissions: { 'machineSources.provide': 'Starts machines' },
     provides: { machineSources: ['boxes'] }
 };
 const PLAIN_MANIFEST = { id: 'acme.plain', name: 'Plain', version: '0.1.0', api: EXTENSION_API_VERSION };

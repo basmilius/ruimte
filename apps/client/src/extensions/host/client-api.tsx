@@ -18,11 +18,13 @@ import {
     extensionCallPermission,
     extensionClientEventPermission,
     extensionTerminalStatus,
+    extensionChatFor,
     extensionChatOf,
     extensionErrorCodeOf,
     extensionProjectPath,
     extensionWord,
     EXTENSION_FILE_MAX_BYTES,
+    fileExtensionsProblem,
     relativeTo,
     storedPathOf,
     wordsOver,
@@ -51,6 +53,7 @@ import {
     use,
     useContext,
     useEffect,
+    useEffectEvent,
     useRef,
     useState,
     useSyncExternalStore,
@@ -328,6 +331,15 @@ interface CallScope {
     readonly endpointId: string;
     readonly link: Transport;
     readonly projectId: string | null;
+}
+
+/* A list of `extensions` the API takes, or a throw that says how to write one. */
+function assertFileExtensions(call: string, extensions: unknown): void {
+    const problem = fileExtensionsProblem(call, extensions);
+
+    if (problem !== null) {
+        throw new TypeError(problem);
+    }
 }
 
 function callScope(): CallScope {
@@ -636,6 +648,38 @@ async function serverLinkOf<Link extends Pick<Transport, 'request' | 'connection
 }
 
 /*
+ * What `emit` of `server/` says, heard on the machine its calls go to, so an event comes from the `server/` a call just
+ * changed. A link to the quiet machine that does not open is logged, and nothing is heard until the next follow.
+ */
+function onServerMessages(id: string, transport: Transport, listener: (name: string, payload: unknown) => void): () => void {
+    const follow = (link: Transport): (() => void) =>
+        link.on('extension.message', (message) => {
+            if (message.id === id) {
+                listener(message.name, message.payload);
+            }
+        });
+
+    // At once where no quiet machine holds it, so nothing said right after the call is missed.
+    if (useInstalledExtensions.getState().onHost?.includes(id) !== true) {
+        return follow(transport);
+    }
+
+    let stopped = false;
+    let stopListening = (): void => undefined;
+
+    void orNull('extension server events', serverLinkOf(id, transport)).then((link) => {
+        if (!stopped && link !== null) {
+            stopListening = follow(link);
+        }
+    });
+
+    return () => {
+        stopped = true;
+        stopListening();
+    };
+}
+
+/*
  * The `.use()` of a server method suspends, so its answers are kept by what was asked. `reload` drops one, and the link
  * coming back drops them all, a failure too, so every surface that read one asks again.
  */
@@ -909,16 +953,20 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
     const useServerEvent = <Payload,>(name: string, listener: (payload: Payload) => void): void => {
         const extensionNow = useExtension();
         const { transport } = useFocusedMachine();
+        // A listener written inline is another one each draw, so it is read when the event comes rather than followed anew.
+        const heard = useEffectEvent((payload: unknown): void => {
+            // What `emit` was given in `server/`, which only the extension knows the shape of.
+            listener(payload as Payload);
+        });
 
         useEffect(
             () =>
-                transport.on('extension.message', (message) => {
-                    if (message.id === extensionNow.manifest.id && message.name === name) {
-                        // What `emit` was given in `server/`, which only the extension knows the shape of.
-                        listener(message.payload as Payload);
+                onServerMessages(extensionNow.manifest.id, transport, (said, payload) => {
+                    if (said === name) {
+                        heard(payload);
                     }
                 }),
-            [extensionNow, transport, name, listener]
+            [extensionNow, transport, name]
         );
     };
     const hold = (dispose: () => void): void => {
@@ -927,6 +975,89 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         } else {
             dispose();
         }
+    };
+    /* Follows the machine in front with `on`, which answers how to stop, until the answer is called or the extension goes. */
+    const followMachineInFront = (on: (link: Transport) => () => void): (() => void) => {
+        let link: Transport | null = null;
+        let stopListening = (): void => undefined;
+        const follow = (): void => {
+            const next = machineTransport(currentEndpointId());
+
+            if (next === link) {
+                return;
+            }
+
+            stopListening();
+            link = next;
+            stopListening = on(next);
+        };
+
+        follow();
+
+        // `useWindow` names the machine of the workspace on screen, and `useEndpoints` the one of the start screen.
+        const stopWindow = useWindow.subscribe(follow);
+        const stopEndpoints = useEndpoints.subscribe(follow);
+        const stop = (): void => {
+            stopWindow();
+            stopEndpoints();
+            stopListening();
+        };
+
+        hold(stop);
+
+        return stop;
+    };
+    // Each machine runs `server/` of its own, so only the one in front is heard, as `useServerEvent` hears it.
+    const onServerEvent = <Payload,>(name: string, listener: (payload: Payload) => void): (() => void) =>
+        followMachineInFront((link) =>
+            onServerMessages(id, link, (said, payload) => {
+                if (said !== name || !live()) {
+                    return;
+                }
+
+                try {
+                    listener(payload as Payload);
+                } catch (e) {
+                    reportFailure(`onServerEvent ${name}`)(e instanceof Error ? e.message : String(e));
+                }
+            })
+        );
+    /*
+     * A key the machine in front keeps: `machine` as `server/` reads it with `storage.machine`, `project` under the
+     * project in front when it is called, each as `useStorage` keeps it in that scope. `watch` follows the machine and the
+     * project in front.
+     */
+    const machineStore = (scope: 'machine' | 'project') => {
+        const prefix = (): string => (scope === 'project' ? `project:${currentProjectId()}:` : '');
+
+        return {
+            get: <Value extends PublicClient.Json>(key: string) =>
+                settle(`storage.${scope}.get`, async () => {
+                    const { value } = await extensionRequest(callScope().link, 'extension.storageGet', { id, key: `${prefix()}${key}` });
+
+                    return value as Value | undefined;
+                }),
+            set: (key: string, value: PublicClient.Json) =>
+                settle(`storage.${scope}.set`, async () => {
+                    await extensionRequest(callScope().link, 'extension.storageSet', { id, key: `${prefix()}${key}`, value });
+                }),
+            // A key set to nothing is gone, as `useStorage` drops one set to undefined.
+            delete: (key: string) =>
+                settle(`storage.${scope}.delete`, async () => {
+                    await extensionRequest(callScope().link, 'extension.storageSet', { id, key: `${prefix()}${key}` });
+                }),
+            watch: (key: string, listener: () => void): (() => void) =>
+                followMachineInFront((link) =>
+                    link.on('extension.storageChanged', (change) => {
+                        const projectId = useProject.getState().current?.projectId;
+                        const kept = scope === 'project' ? (projectId === undefined ? null : `project:${projectId}:${key}`) : key;
+
+                        if (change.id === id && change.key === kept) {
+                            whileLive(listener)();
+                        }
+                    })
+                )
+        };
     };
     // Where `useStorage` keeps a key on this computer, which `storage` reads and writes too.
     const computerKey = (key: string): string => `ruimte.extension.${id}.${key}`;
@@ -1099,6 +1230,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             component: LazyComponent<{ file: PublicClient.FileInfo & { text: string | null } }>;
         }) {
             assertLazy(viewer, `defineFileViewer ${viewer.id}`);
+            assertFileExtensions(`defineFileViewer ${viewer.id}`, viewer.extensions);
             add('fileViewers', {
                 id: `${id}/${viewer.id}`,
                 title: viewer.title,
@@ -1165,6 +1297,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         },
         defineDiffViewer(viewer: { id: string; title: string; extensions: string[]; component: LazyComponent<{ file: PublicClient.FileInfo; diff: string }> }) {
             assertLazy(viewer, `defineDiffViewer ${viewer.id}`);
+            assertFileExtensions(`defineDiffViewer ${viewer.id}`, viewer.extensions);
             add('diffViewers', {
                 id: `${id}/${viewer.id}`,
                 title: viewer.title,
@@ -1221,6 +1354,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             };
         },
         defineFileIcon(icon: { extensions: string[]; path: string }) {
+            assertFileExtensions('defineFileIcon', icon.extensions);
             hold(addFileIcons(`${extension.base}${icon.path}`, icon.extensions));
         },
         defineVoiceAction<Input extends object>(action: {
@@ -1449,8 +1583,8 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     return undefined;
                 }
 
-                return transport.on('extension.message', (message) => {
-                    if (message.id === extensionNow.manifest.id && names.has(message.name)) {
+                return onServerMessages(extensionNow.manifest.id, transport, (said) => {
+                    if (names.has(said)) {
                         kept.reloadAll();
                     }
                 });
@@ -1476,8 +1610,8 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             return methods as PublicClient.ServerCalls<Server>;
         },
         useServerEvent,
-        // Only types tell the two apart, so the hook is the same one.
-        serverEvents: () => ({ useEvent: useServerEvent }),
+        // Only types tell them apart from `useServerEvent` and `onServerEvent`, so they are the same ones.
+        serverEvents: <Events extends object>(): PublicClient.ServerEventHooks<Events> => ({ useEvent: useServerEvent, on: onServerEvent }),
         onDispose(listener: () => void | Promise<void>) {
             hold(() => {
                 const failed = (e: unknown): void => reportFailure('onDispose')(e instanceof Error ? e.message : String(e));
@@ -1489,47 +1623,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 }
             });
         },
-        onServerEvent<Payload>(name: string, listener: (payload: Payload) => void): () => void {
-            let link: Transport | null = null;
-            let stopListening = (): void => undefined;
-            // Each machine runs `server/` of its own, so only the one in front is heard, as `useServerEvent` hears it.
-            const follow = (): void => {
-                const next = machineTransport(currentEndpointId());
-
-                if (next === link) {
-                    return;
-                }
-
-                stopListening();
-                link = next;
-                stopListening = next.on('extension.message', (message) => {
-                    if (message.id !== id || message.name !== name || !live()) {
-                        return;
-                    }
-
-                    try {
-                        listener(message.payload as Payload);
-                    } catch (e) {
-                        reportFailure(`onServerEvent ${name}`)(e instanceof Error ? e.message : String(e));
-                    }
-                });
-            };
-
-            follow();
-
-            // `useWindow` names the machine of the workspace on screen, and `useEndpoints` the one of the start screen.
-            const stopWindow = useWindow.subscribe(follow);
-            const stopEndpoints = useEndpoints.subscribe(follow);
-            const stop = (): void => {
-                stopWindow();
-                stopEndpoints();
-                stopListening();
-            };
-
-            hold(stop);
-
-            return stop;
-        },
+        onServerEvent,
         useUsageLimits() {
             hookPermission(useExtension(), 'useUsageLimits');
 
@@ -1650,12 +1744,14 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             return <ExtensionChat id={chat.id} />;
         },
         useChat(chat: { id: string }) {
-            hookPermission(useReader(extension), 'useChat');
+            const reader = useReader(extension);
+
+            hookPermission(reader, 'useChat');
 
             const endpointId = useEndpointId();
             const info = useChats((state) => state.statusByKey[endpointKey(endpointId, chat.id)]?.info);
 
-            return info === undefined ? null : extensionChatOf(info);
+            return info === undefined ? null : extensionChatFor(extensionChatOf(info), hasPermission(reader, 'agents.status'));
         },
         useNode(node: { id: string }) {
             return readableBy(useReader(extension), useNodeInfo(node.id));
@@ -1761,15 +1857,16 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         },
         storage: {
             computer: {
+                // A promise like every other store, though this computer answers at once.
                 get: <Value extends PublicClient.Json>(key: string) =>
-                    attempt('storage.computer.get', () => readExtensionStorage(computerKey(key)) as Value | undefined),
+                    settle('storage.computer.get', () => readExtensionStorage(computerKey(key)) as Value | undefined),
                 set: (key: string, value: PublicClient.Json) =>
-                    attempt('storage.computer.set', () => {
+                    settle('storage.computer.set', () => {
                         if (!writeExtensionStorage(computerKey(key), value)) {
                             throw new Refused('limit', `storage ${key}: this computer refused to keep it`);
                         }
                     }),
-                delete: (key: string) => attempt('storage.computer.delete', () => removeExtensionStorage(computerKey(key))),
+                delete: (key: string) => settle('storage.computer.delete', () => removeExtensionStorage(computerKey(key))),
                 watch(key: string, listener: () => void): () => void {
                     const stop = watchExtensionStorage(computerKey(key), whileLive(listener));
 
@@ -1777,7 +1874,9 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
                     return stop;
                 }
-            }
+            },
+            machine: machineStore('machine'),
+            project: machineStore('project')
         },
         useAgent(target: { id: string }) {
             hookPermission(useExtension(), 'useAgent');
@@ -1811,7 +1910,16 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     ...(options?.action === undefined ? {} : { action: { label: options.action.title, run: options.action.run } })
                 });
             }),
-            pickFolder: (initial?: string) => (live() ? (desktop()?.pickFolder?.(initial) ?? Promise.resolve(null)) : Promise.resolve(null)),
+            pickFolder: (initial?: string) =>
+                settle('host.pickFolder', async () => {
+                    const pick = desktop()?.pickFolder;
+
+                    if (pick === undefined) {
+                        throw new Refused('unsupported', 'Only the desktop app picks a folder');
+                    }
+
+                    return (await pick(initial)) ?? null;
+                }),
             openSettings: whileLive(() => {
                 const own = useContributions.getState().settingsSections.some((section) => section.id === id);
 
@@ -1909,6 +2017,10 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     const { folder, globs, extensions, limit } = options;
 
                     inProject(folder ?? '.');
+
+                    if (extensions !== undefined) {
+                        assertFileExtensions('files.find', extensions);
+                    }
 
                     // Named one by one, so no key of the options stands in for the extension or the project.
                     return extensionRequest(callScope().link, 'extension.fileFind', {
@@ -2102,12 +2214,12 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                         name: connection.name
                     }));
                 }),
-            query: (connection: string, sql: string) =>
+            query: (connection: { id: string }, sql: string) =>
                 settle('database.query', async () => {
                     const { columns, rows, hasMore } = await extensionRequest(callScope().link, 'extension.databaseQuery', {
                         id,
                         projectId: currentProjectId(),
-                        connection,
+                        connection: connection.id,
                         sql
                     });
 
@@ -2120,7 +2232,9 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 settle('chats.list', async () => {
                     const { chats } = await callScope().link.request('chat.list', { omitCommands: true });
 
-                    return chats.filter((chat) => chat.hidden !== true).map(extensionChatOf);
+                    const seesStatus = hasPermission(extension, 'agents.status');
+
+                    return chats.filter((chat) => chat.hidden !== true).map((chat) => extensionChatFor(extensionChatOf(chat), seesStatus));
                 }),
             read: (chat: { id: string }, options: { since?: number } = {}) =>
                 settle('chats.read', () => {

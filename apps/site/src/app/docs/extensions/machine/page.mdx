@@ -121,10 +121,10 @@ if (read.ok) {
 }
 ```
 
-`files.find` lists the files of the project a person keeps, sorted: what git does not ignore, or outside a repository what a walk finds. Narrow it with `folder`, `extensions` and `globs`; it answers at most `limit` paths, 1000 unless you name another and 5000 at most, and says with `truncated` that there were more. A watch tells its listener which paths changed under what it follows, or `null` when Ruimte could not name them all, so rescan everything then:
+`files.find` lists the files of the project a person keeps, sorted: what git does not ignore, or outside a repository what a walk finds. Narrow it with `folder`, `extensions` and `globs`, with each extension written without the dot, as everywhere in the API; it answers at most `limit` paths, 1000 unless you name another and 5000 at most, and says with `truncated` that there were more. A watch tells its listener which paths changed under what it follows, or `null` when Ruimte could not name them all, so rescan everything then:
 
 ```ts
-const found = await files.find({ folder: 'src', extensions: ['.ts', '.tsx'] });
+const found = await files.find({ folder: 'src', extensions: ['ts', 'tsx'] });
 const logo = await files.readBytes('assets/logo.png');
 ```
 
@@ -151,7 +151,7 @@ const connections = await database.connections();
 const [connection] = connections.ok ? connections.value : [];
 
 if (connection !== undefined) {
-    const result = await database.query(connection.id, 'select count(*) from orders');
+    const result = await database.query(connection, 'select count(*) from orders');
 
     if (result.ok) {
         render(result.value.rows);
@@ -170,7 +170,7 @@ A query answers at most 500 rows. `hasMore` says whether there were more.
 
 ## What the machine runs
 
-Each of these calls the machine action of the same name, so `launches.start({ launch: { id: 'web' } })` is `launch.start`. A launch, routine or piece of Output goes by a ref, `{ id }`, with the id its `list` answers. Each answers a `Result` with a typed `value`, listed under `MachineActions` in the [reference](/docs/extensions/reference/client).
+Each of these calls the machine action of the same name, so `launches.start({ launch: { id: 'web' } })` is `launch.start`. A launch, routine or piece of Output goes by a ref, `{ id }`, with the id its `list` answers, and so do the members of a group launch and a version of Output that `artifacts.read` names. Each answers a `Result` with a typed `value`, listed under `MachineActions` in the [reference](/docs/extensions/reference/client).
 
 | Object | Calls | Permissions |
 | --- | --- | --- |
@@ -180,7 +180,7 @@ Each of these calls the machine action of the same name, so `launches.start({ la
 | `browser` | `inspect`, `navigate`, `back`, `forward`, `reload`, `screenshot` | `browser.read` for `inspect` and `screenshot`, `browser.control` for the rest |
 | `devices` | `list`, `inspect`, `screenshot`, `tap`, `launch` | `devices.read` for `list`, `inspect` and `screenshot`, `devices.control` for `tap` and `launch` |
 
-`browser.screenshot` and `devices.screenshot` answer the picture itself as `png`, the bytes of a PNG, which you can publish to Output with `artifacts.publish` or hand to `host.copy`.
+`navigate`, `back`, `forward` and `reload` answer the node they drove, and nothing of the page: where it stands is `inspect`'s, with `browser.read`, so `browser.control` alone reads nothing of what a person browses. `browser.screenshot` and `devices.screenshot` answer the picture itself as `png`, the bytes of a PNG, which you can publish to Output with `artifacts.publish` or hand to `host.copy`.
 
 `launches.create` adds a launch to the person's own launches, and `launches.edit` changes one. Neither approves anything. The launch starts only after the person approved it from the launch menu, and `launches.start` answers `refused` until then:
 
@@ -268,7 +268,7 @@ const confirmed = await host.confirm({
 });
 ```
 
-`host.prompt`, `host.pick`, `host.pickFolder`, `host.openUrl` and `host.openSettings` do what their names say. For a key or a password, `host.prompt` takes `masked: true`, and the field hides what the person types.
+`host.prompt`, `host.pick`, `host.pickFolder`, `host.openUrl` and `host.openSettings` do what their names say. For a key or a password, `host.prompt` takes `masked: true`, and the field hides what the person types. `host.pickFolder` answers a `Result` with the path, as `host.pickFile` answers one with the file: null when the person closed the picker, and `unsupported` in a browser, where only the desktop app picks a folder.
 
 ## Saving and copying
 
@@ -288,7 +288,7 @@ const saved = await host.saveFile({
 
 ## Rendering to PDF
 
-`render` draws something the way Ruimte draws it and answers `{ bytes, mime }`, ready for `host.saveFile`. With `files.read`, `render.file` takes a markdown file of the project as its node shows it; its images come from the project alone, and any other file answers `unsupported`. `render.component` takes a component of your own, whose hooks work as in a panel, and `props` for it, which it gets as a copy it cannot change.
+`render` draws something the way Ruimte draws it and answers `{ data, mime }`, named as `host.saveFile` takes them, so the answer spreads into it. With `files.read`, `render.file` takes a markdown file of the project as its node shows it; its images come from the project alone, and any other file answers `unsupported`. `render.component` takes a component of your own, whose hooks work as in a panel, and `props` for it, which it gets as a copy it cannot change.
 
 ```ts
 const pdf = await render.file('docs/plan.md', {
@@ -300,11 +300,7 @@ const pdf = await render.file('docs/plan.md', {
 });
 
 if (pdf.ok) {
-    await host.saveFile({
-        name: 'plan.pdf',
-        data: pdf.value.bytes,
-        mime: pdf.value.mime
-    });
+    await host.saveFile({ ...pdf.value, name: 'plan.pdf' });
 }
 ```
 

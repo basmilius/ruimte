@@ -158,10 +158,10 @@ schedule({
     }
 });
 
-onEvent('chat.status', ({ chat }) => {
+onEvent('chat.status', ({ chat, status }) => {
     const before = working.has(chat.id);
 
-    if (chat.status === 'running') {
+    if (status === 'running') {
         working.add(chat.id);
     } else {
         working.delete(chat.id);

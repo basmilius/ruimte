@@ -58,6 +58,16 @@ export function extensionActionCall(action: string): string {
 // picks by mistake does not fill the page.
 export const EXTENSION_PICK_MAX_BYTES = 32 * 1024 * 1024;
 
+/*
+ * Why a list of file extensions is none the API takes, or null. Every `extensions` of the API names them one way, what
+ * follows the dot without it, such as `ts`, or `d.ts` where a name may end in more than one.
+ */
+export function fileExtensionsProblem(call: string, extensions: unknown): string | null {
+    const named = (each: unknown): boolean => typeof each === 'string' && each !== '' && !each.startsWith('.') && !/[\\/]/.test(each);
+
+    return Array.isArray(extensions) && extensions.every(named) ? null : `${call} takes extensions without the dot, such as ts or md`;
+}
+
 /* Whether `host.copy` was handed an object with at least one of text, html or png, each of its own type. */
 export function isCopyContent(content: unknown): boolean {
     if (typeof content !== 'object' || content === null) {
@@ -80,24 +90,37 @@ export function isCopyContent(content: unknown): boolean {
 // The prefixes of the actions whose launch, routine or artifact a machine of 0.32.0-beta.13 takes as a bare id, in the field of that name.
 const ID_ON_THE_WIRE: readonly string[] = ['launch', 'routine', 'artifact'];
 
+/* The fields of an action's input that such a machine takes as a bare id: the one named after the action, and the version `artifact.read` reads. */
+function idFieldsOf(action: string): string[] {
+    const field = action.slice(0, action.indexOf('.'));
+
+    if (!ID_ON_THE_WIRE.includes(field)) {
+        return [];
+    }
+
+    return action === 'artifact.read' ? [field, 'version'] : [field];
+}
+
 /*
  * An action's input as a client sends it: a ref where a machine of 0.32.0-beta.13 took a bare id goes as that id, which
  * every later machine takes too, so a client never has to tell the two apart.
  */
 export function extensionActionInputToWire(action: string, input: unknown): unknown {
-    const field = action.slice(0, action.indexOf('.'));
-
-    if (!ID_ON_THE_WIRE.includes(field) || typeof input !== 'object' || input === null || !(field in input)) {
+    if (typeof input !== 'object' || input === null) {
         return input;
     }
 
-    const ref: unknown = (input as Record<string, unknown>)[field];
+    const wire: Record<string, unknown> = { ...input };
 
-    if (typeof ref !== 'object' || ref === null || !('id' in ref) || typeof ref.id !== 'string') {
-        return input;
+    for (const field of idFieldsOf(action)) {
+        const ref = wire[field];
+
+        if (typeof ref === 'object' && ref !== null && 'id' in ref && typeof ref.id === 'string') {
+            wire[field] = ref.id;
+        }
     }
 
-    return { ...input, [field]: ref.id };
+    return wire;
 }
 
 const PICTURE_ACTIONS: readonly string[] = ['browser.screenshot', 'device.screenshot'];
@@ -111,17 +134,35 @@ export function extensionActionOutputGap(action: string, output: unknown): strin
     return `This machine answers ${action} without the picture; update Ruimte on it`;
 }
 
+/* The output of `launch.list` with `change` applied to each launch. */
+function withEachLaunch(output: object, change: (launch: Record<string, unknown>) => object): object {
+    if (!('launches' in output) || !Array.isArray(output.launches)) {
+        return output;
+    }
+
+    return {
+        ...output,
+        launches: output.launches.map((launch: unknown) => (typeof launch === 'object' && launch !== null ? change(launch as Record<string, unknown>) : launch))
+    };
+}
+
+/* A launch with `member` applied to each of its members. */
+function withMembers(launch: Record<string, unknown>, member: (each: unknown) => unknown): Record<string, unknown> {
+    return Array.isArray(launch.members) ? { ...launch, members: launch.members.map(member) } : launch;
+}
+
 /*
  * An action's output as an extension reads it: a picture that crossed JSON as base64 becomes its bytes again, the `path`
- * a machine keeps beside it for a client of 0.32.0-beta.13 goes, and a launch of such a machine names no source.
+ * a machine keeps beside it for a client of 0.32.0-beta.13 goes, the members of a launch, ids on the wire, become refs,
+ * and a launch of such a machine names no source.
  */
 export function extensionActionOutputOf(action: string, output: unknown): unknown {
     if (typeof output !== 'object' || output === null) {
         return output;
     }
 
-    if (action === 'launch.list' && 'launches' in output && Array.isArray(output.launches)) {
-        return { ...output, launches: output.launches.map((launch: object) => ({ source: null, ...launch })) };
+    if (action === 'launch.list') {
+        return withEachLaunch(output, (launch) => ({ source: null, ...withMembers(launch, (each) => (typeof each === 'string' ? { id: each } : each)) }));
     }
 
     if (!PICTURE_ACTIONS.includes(action)) {
@@ -137,9 +178,17 @@ export function extensionActionOutputOf(action: string, output: unknown): unknow
     return { ...picture, png: Uint8Array.from(atob(picture.png), (char) => char.charCodeAt(0)) };
 }
 
-/* The other way, for a test host whose author answers a picture as bytes, so it crosses JSON as a machine sends it. */
-export function extensionActionOutputToWire(output: unknown): unknown {
-    if (typeof output !== 'object' || output === null || !('png' in output) || !(output.png instanceof Uint8Array)) {
+/* The other way, for a test host whose author answers as an extension reads it, so it crosses JSON as a machine sends it. */
+export function extensionActionOutputToWire(action: string, output: unknown): unknown {
+    if (typeof output !== 'object' || output === null) {
+        return output;
+    }
+
+    if (action === 'launch.list') {
+        return withEachLaunch(output, (launch) => withMembers(launch, (each) => (typeof each === 'object' && each !== null && 'id' in each ? each.id : each)));
+    }
+
+    if (!('png' in output) || !(output.png instanceof Uint8Array)) {
         return output;
     }
 
@@ -253,6 +302,11 @@ export const EXTENSION_CALLS_WITHOUT_PERMISSION: readonly string[] = [
     'storage.machine.get',
     'storage.machine.set',
     'storage.machine.delete',
+    'storage.machine.watch',
+    'storage.project.get',
+    'storage.project.set',
+    'storage.project.delete',
+    'storage.project.watch',
     'secrets.get',
     'secrets.set',
     'secrets.delete',
@@ -267,9 +321,9 @@ export const EXTENSION_CALLS_WITHOUT_PERMISSION: readonly string[] = [
  * `files.readText`, takes the permission the client's table names.
  */
 export const EXTENSION_SERVER_PERMISSIONS: Readonly<Record<string, string>> = {
-    'problems.report': 'problems.provide',
-    'problems.clear': 'problems.provide',
-    'machine.linuxRuntime': 'machines.provide',
+    'problems.report': 'problemSources.provide',
+    'problems.clear': 'problemSources.provide',
+    'machine.linuxRuntime': 'machineSources.provide',
     'languageServers.add': 'languageServers.provide'
 };
 

@@ -1,6 +1,16 @@
 import type { AgentMode, LaunchRef, MachineActionName, MachineInput, MachineOutput } from './client';
 
-export type { AgentMode, ArtifactRef, LaunchRef, MachineActionName, MachineActions, MachineInput, MachineOutput, RoutineRef } from './client';
+export type {
+    AgentMode,
+    ArtifactRef,
+    ArtifactVersionRef,
+    LaunchRef,
+    MachineActionName,
+    MachineActions,
+    MachineInput,
+    MachineOutput,
+    RoutineRef
+} from './client';
 
 /**
  * Why a call came back without its answer. `permission-denied`: the manifest does not ask for the permission. `no-project`: no
@@ -65,7 +75,8 @@ export type AgentStatus = 'idle' | 'running' | 'needsYou' | 'stopped';
 export interface ChatSummary {
     id: string;
     provider: string;
-    status: AgentStatus;
+    /** What its agent is doing, only for an extension with `agents.status`, as the `agent` of a node. */
+    status?: AgentStatus;
     model: string | null;
     cwd: string;
 }
@@ -75,15 +86,15 @@ export function defineServer<Api extends Record<string, (...args: never[]) => Pr
 
 /** The machine's events `server/` can follow, with what each says, each named by a ref as the client's events are. */
 export interface ServerEvents {
-    /** A chat changed what it is doing. Needs `chats.read`. */
-    'chat.status': { chat: ChatSummary };
+    /** The agent in a chat changed what it is doing. Needs `agents.status`. */
+    'chat.status': { chat: NodeRef; status: AgentStatus };
     /**
      * Something new in a chat's thread: an `item` (a message, a tool call or another part) came or changed, an item's `text`
      * grew, the chat's `info` (its status or model) changed, or a `reset` replaced its thread. `item` is the id of the item,
      * null for `info` and `reset`. `chats.read` with `since` reads only what came after a `seq`. Needs `chats.read`.
      */
     'chat.event': { chat: NodeRef; seq: number; change: 'item' | 'text' | 'info' | 'reset'; item: string | null };
-    /** The agent in a terminal changed what it is doing. Needs `terminals.read`. */
+    /** The agent in a terminal changed what it is doing. Needs `agents.status`. */
     'session.status': { node: NodeRef; status: AgentStatus };
     /** A launch started, came up, is being stopped or ended. `exitCode` is null until it ended. Needs `launches.read`. */
     'launch.status': { project: ProjectRef; launch: LaunchRef; state: 'starting' | 'running' | 'stopping' | 'exited'; exitCode: number | null };
@@ -114,6 +125,19 @@ export type ServerEventArgs<Events extends object> = {
  * `useServerEvent` and `useServer` in `client/`, so both sides check the name and the payload.
  */
 export function emit<Events extends object = Record<string, Json | undefined>>(...event: ServerEventArgs<Events>): void;
+
+/** What `server/` says, typed once by the events it names. */
+export interface ServerEventEmitter<Events extends object> {
+    /** As {@link emit}, with the name and the payload checked against `Events`. */
+    emit(...event: ServerEventArgs<Events>): void;
+}
+
+/**
+ * The events `server/` says with their types, made once so no `emit` names its type again:
+ * `const events = serverEvents<TracklineEvents>()`, then `events.emit('issues.changed', { open })`. The client hears them
+ * through its own `serverEvents` of the same type.
+ */
+export function serverEvents<Events extends object>(): ServerEventEmitter<Events>;
 
 /**
  * Runs once Ruimte stops this process: the extension is turned off, changed or removed, or the machine stops. Ruimte waits
@@ -232,7 +256,7 @@ export interface SpawnDescription {
 }
 
 /**
- * Needs `terminals.provide`. Proposed: name `terminalProfiles` under `proposed` in the manifest, and the id under
+ * Needs `terminalProfiles.provide`. Proposed: name `terminalProfiles` under `proposed` in the manifest, and the id under
  * `provides.terminalProfiles`, which is how the menu of a new terminal lists it before `server/` runs. Picking it
  * starts `server/` and asks `spawn`; `available` hides it in a project where it has nothing to open, asked while
  * `server/` runs. Throws for an id the manifest does not list.
@@ -261,7 +285,7 @@ export interface LaunchDescription {
 }
 
 /**
- * Needs `launches.provide`. Proposed: name `launchSources` under `proposed` in the manifest, and the id under
+ * Needs `launchSources.provide`. Proposed: name `launchSources` under `proposed` in the manifest, and the id under
  * `provides.launchSources`, which starts `server/` once a project's launches are read. Its launches show beside a person's
  * own, under `title`, and start only after a person approved them on this machine: the command, the folder, the variables
  * and the fingerprint together. At most 64 launches per source. Throws for an id the manifest does not list.
@@ -325,7 +349,7 @@ export interface PrepareContext {
 }
 
 /**
- * Needs `machines.provide`, and the id under `provides.machineSources`. Its places show in Settings, Machines of the app
+ * Needs `machineSources.provide`, and the id under `provides.machineSources`. Its places show in Settings, Machines of the app
  * on this computer, under `title`; an app that runs no machine of its own asks them about a folder a person picked. A start
  * asks `start` what to run, and runs it only after a person approved the programs, their folder, their variables and
  * the fingerprint together. The new machine has an identity of its own and signs itself onto the account of the machine
@@ -353,7 +377,7 @@ export interface Notification {
 }
 
 /**
- * Needs `notifications.provide`. Proposed: name `notificationChannels` under `proposed` in the manifest, and the id under
+ * Needs `notificationChannels.provide`. Proposed: name `notificationChannels` under `proposed` in the manifest, and the id under
  * `provides.notificationChannels`. A channel shows under Settings, Notifications of the app on this computer and is off
  * until a person turns it on. Ruimte decides when: `deliver` runs when a phone would get the push, so it waits while
  * the person is at a desktop and skips what they read or snoozed there. The channel only delivers. One that throws or
@@ -363,7 +387,7 @@ export interface Notification {
 export function defineNotificationChannel(channel: { id: string; title: string; deliver(notification: Notification): void | Promise<void> }): void;
 
 /**
- * Needs `ui.provide`. Proposed: name `uiSources` under `proposed` in the manifest, and the id under
+ * Needs `uiSources.provide`. Proposed: name `uiSources` under `proposed` in the manifest, and the id under
  * `provides.uiSources`. Live data for a block an agent writes in a chat: the agent reads it as
  * `@Query("extension", { source: "<extension id>/<id>", args: { ... } })` and the components Ruimte already has draw
  * the answer. `description` (at most 200 characters) and `parameters`, a JSON Schema of `args` (at most 2 KB), are what
@@ -380,7 +404,7 @@ export function defineUiSource(source: {
 }): void;
 
 /**
- * Needs `agents.provide`. Proposed: name `agentProviders` under `proposed` in the manifest, and the id under
+ * Needs `agentProviders.provide`. Proposed: name `agentProviders` under `proposed` in the manifest, and the id under
  * `provides.agentProviders`. An agent that speaks the Agent Client Protocol on its standard input and output, offered in
  * the model pickers beside the agents Ruimte knows. You describe and Ruimte starts: `spawn` answers the program once, as
  * your server part loads, and Ruimte runs it for each chat in that chat's own folder, so `cwd` of the description is not
@@ -448,13 +472,13 @@ export interface FileProblems {
 }
 
 /**
- * Needs `problems.provide`, and the id under `provides.problemSources` in the manifest. Names a source `problems.report` speaks for; its problems show under `title`. Throws for
+ * Needs `problemSources.provide`, and the id under `provides.problemSources` in the manifest. Names a source `problems.report` speaks for; its problems show under `title`. Throws for
  * an id the manifest does not list.
  */
 export function defineProblemSource(source: { id: string; title: string }): void;
 
 /**
- * Needs `problems.provide`. The problems of a source show with the editor's own and in what an agent reads of the project.
+ * Needs `problemSources.provide`. The problems of a source show with the editor's own and in what an agent reads of the project.
  * The machine keeps them in memory, until the project closes or the extension is turned off, changed or removed.
  */
 export const problems: {
@@ -494,7 +518,7 @@ export interface FindFiles {
     folder?: string;
     /** Globs, such as `*.md` or `src/**`, of which a path relative to the project folder matches one. */
     globs?: string[];
-    /** Ends of a name, such as `.ts`, of which a file ends in one. */
+    /** Extensions without the dot, such as `ts` or `d.ts`, of which a file ends in one. One with the dot throws. */
     extensions?: string[];
     /** 1000 by default and 5000 at most. */
     limit?: number;
@@ -604,7 +628,7 @@ export const machine: {
     /** An action of the machine in a project, such as `launch.start`, within what your manifest asks for. */
     run<Name extends MachineActionName>(project: ProjectRef, action: Name, input: MachineInput<Name>): Promise<Result<MachineOutput<Name>>>;
     /**
-     * Needs `machines.provide`. Where Ruimte for Linux of this machine's version comes from, for `arch` (this computer's
+     * Needs `machineSources.provide`. Where Ruimte for Linux of this machine's version comes from, for `arch` (this computer's
      * own without one). Answers `unavailable`, with a reason a person reads, when that version has none to get.
      */
     linuxRuntime(options?: { arch?: LinuxArch }): Promise<Result<LinuxRuntime>>;

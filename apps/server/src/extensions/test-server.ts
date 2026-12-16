@@ -16,6 +16,7 @@ import {
 } from '@ruimte/contracts/extension-client';
 import { EXTENSION_PROBLEM_FILES, EXTENSION_PROBLEMS_PER_FILE, ExtensionProblemsReportSchema } from '@ruimte/contracts/extension-problems';
 import { allowsProposed, extensionAgentKind, extensionRunRefusal, projectSettingKey, uiSourceName } from '@ruimte/contracts/extension-providers';
+import { extensionChatFor } from '@ruimte/contracts/extension-results';
 import type * as PublicServer from '../../../../packages/extension/server';
 import type * as PublicTesting from '../../../../packages/extension/testing';
 import {
@@ -739,6 +740,12 @@ class TestMachine {
         try {
             const value = await answer();
 
+            if (method === 'chats.list') {
+                const seesStatus = this.permissions.has('agents.status');
+
+                return { ok: true, value: wire((value as PublicServer.ChatSummary[]).map((chat) => extensionChatFor(chat, seesStatus))) };
+            }
+
             return { ok: true, value: wire(method === 'agents.start' ? { nodeId: (value as PublicServer.NodeRef).id } : value) };
         } catch (e) {
             if (e instanceof TestRefusal) {
@@ -840,7 +847,7 @@ class TestMachine {
                 this.answers['machine.run'] as Record<string, ((input: unknown, project: PublicServer.ProjectRef) => unknown) | undefined> | undefined
             )?.[action];
 
-            return run === undefined ? null : async () => extensionActionOutputToWire(await run(wire(input), { id: projectId }));
+            return run === undefined ? null : async () => extensionActionOutputToWire(action, await run(wire(input), { id: projectId }));
         }
 
         const run = answers[method];

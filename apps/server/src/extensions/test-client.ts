@@ -12,6 +12,7 @@ import {
     extensionActionOutputOf,
     extensionActionOutputToWire,
     extensionWord,
+    fileExtensionsProblem,
     isCopyContent,
     lazyComponentProblem,
     missingPermissionMessage,
@@ -27,6 +28,7 @@ import {
     proposedSlotRefusal,
     settingsTabsProblem
 } from '@ruimte/contracts/extension-providers';
+import { extensionChatFor } from '@ruimte/contracts/extension-results';
 import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
 import type * as PublicClient from '../../../../packages/extension/client';
 import { terminalProfileRefusal, terminalWriteRefusal } from './policy.ts';
@@ -46,6 +48,15 @@ const RUN_STOPPED = 'The run was stopped';
 
 function assertLazy(surface: Lazy, what: string): void {
     const problem = lazyComponentProblem(surface, what);
+
+    if (problem !== null) {
+        throw new TypeError(problem);
+    }
+}
+
+/* A list of `extensions` the API takes, or a throw that says how to write one, as Ruimte throws it. */
+function assertFileExtensions(call: string, extensions: unknown): void {
+    const problem = fileExtensionsProblem(call, extensions);
 
     if (problem !== null) {
         throw new TypeError(problem);
@@ -171,7 +182,7 @@ function machineCalls<Name extends ExtensionActionName>(
                             throw new Refused('unavailable', `Nothing answers ${action} in this test. Give it under answers['machine.run']`);
                         }
 
-                        const output = wire(extensionActionOutputToWire(await run(parsed.input, { id: project })));
+                        const output = wire(extensionActionOutputToWire(action, await run(parsed.input, { id: project })));
                         const gap = extensionActionOutputGap(action, output);
 
                         if (gap !== null) {
@@ -278,7 +289,7 @@ export function clientApi(host: TestHost) {
             stop();
         }
 
-        return { bytes, mime: 'application/pdf' };
+        return { data: bytes, mime: 'application/pdf' };
     };
     // A write answers the version it wrote, `2` when the test's answer names none.
     const written = async (what: 'files.write' | 'files.writeBytes', path: string, contents: string | Uint8Array, options?: PublicClient.WriteOptions) => {
@@ -337,6 +348,8 @@ export function clientApi(host: TestHost) {
     const useServerEvent = <Payload>(name: string, listener: (payload: Payload) => void): void => {
         react().useEffect(() => host.listen(`server:${name}`, listener as (payload: never) => void), [name, listener]);
     };
+    const onServerEvent = <Payload>(name: string, listener: (payload: Payload) => void): (() => void) =>
+        host.listen(`server:${name}`, listener as (payload: never) => void);
     const actionHandle = (id: string): PublicClient.ActionHandle & { actionId: string } => ({
         actionId: id,
         run: async (context?: object) => {
@@ -443,8 +456,9 @@ export function clientApi(host: TestHost) {
 
             host.record('canvasOverlay', overlay);
         },
-        defineFileViewer(viewer: { id: string; component: unknown }): void {
+        defineFileViewer(viewer: { id: string; extensions: string[]; component: unknown }): void {
             assertLazy(viewer, `defineFileViewer ${viewer.id}`);
+            assertFileExtensions(`defineFileViewer ${viewer.id}`, viewer.extensions);
             host.record('fileViewer', viewer);
         },
         defineMarkdownBlock(block: { language: string; component: unknown }): void {
@@ -471,8 +485,9 @@ export function clientApi(host: TestHost) {
             host.record('toolResult', result);
         },
         definePaletteSource: (source: object): void => host.record('paletteSource', source),
-        defineDiffViewer(viewer: { id: string; component: unknown }): void {
+        defineDiffViewer(viewer: { id: string; extensions: string[]; component: unknown }): void {
             assertLazy(viewer, `defineDiffViewer ${viewer.id}`);
+            assertFileExtensions(`defineDiffViewer ${viewer.id}`, viewer.extensions);
             host.record('diffViewer', viewer);
         },
         defineLanguage(language: { id: string; name: string; extensions: string[]; filenames?: string[]; grammar: string }): void {
@@ -498,7 +513,10 @@ export function clientApi(host: TestHost) {
                 }
             };
         },
-        defineFileIcon: (icon: object): void => host.record('fileIcon', icon),
+        defineFileIcon(icon: { extensions: string[]; path: string }): void {
+            assertFileExtensions('defineFileIcon', icon.extensions);
+            host.record('fileIcon', icon);
+        },
         defineVoiceAction: (action: object): void => host.record('voiceAction', action),
         defineTemplate(template: { id: string; title: string; icon?: string; create(context: never): void | Promise<void> }): void {
             host.record('template', template);
@@ -615,11 +633,11 @@ export function clientApi(host: TestHost) {
         },
         getServer: <Server>(): PublicClient.ServerCalls<Server> => serverClient(host) as PublicClient.ServerCalls<Server>,
         useServerEvent,
-        serverEvents: () => ({ useEvent: useServerEvent }),
+        serverEvents: () => ({ useEvent: useServerEvent, on: onServerEvent }),
         onDispose(listener: () => void | Promise<void>): void {
             host.disposers.push(listener);
         },
-        onServerEvent: <Payload>(name: string, listener: (payload: Payload) => void) => host.listen(`server:${name}`, listener as (payload: never) => void),
+        onServerEvent,
         useUsageLimits(): ReturnType<typeof PublicClient.useUsageLimits> {
             host.hookPermission('useUsageLimits');
 
@@ -709,14 +727,15 @@ export function clientApi(host: TestHost) {
             }
 
             const agent = host.nodeAgent(chatId);
-
-            return {
+            const summary = {
                 id: chatId,
                 provider: agent?.provider ?? chat.provider,
                 status: agent?.status ?? chat.status,
                 model: null,
                 cwd: agent?.cwd ?? host.project?.folder ?? ''
             };
+
+            return extensionChatFor(summary, host.permissions.has('agents.status'));
         },
         // A chat as a test reads it: its thread as text under its title, or that the machine has no chat of that id.
         Chat({ chat: { id } }: { chat: NodeRef }) {
@@ -791,39 +810,8 @@ export function clientApi(host: TestHost) {
 
             return host.providers.map((provider) => ({ ...provider }));
         },
-        // The `computer` storage of `useStorage`, which a test reads and changes as `storage.computer` and `setStorage`.
-        storage: {
-            computer: {
-                get: <Value extends PublicClient.Json>(key: string) =>
-                    host.attempt('storage.computer.get', [key], () => {
-                        const values = host.storage.computer;
-
-                        return (Object.hasOwn(values, key) ? values[key] : undefined) as Value | undefined;
-                    }),
-                set: (key: string, value: PublicClient.Json) =>
-                    host.attempt('storage.computer.set', [key, value], () => {
-                        host.storage.computer[key] = wire(value);
-                        host.changed();
-                    }),
-                delete: (key: string) =>
-                    host.attempt('storage.computer.delete', [key], () => {
-                        delete host.storage.computer[key];
-                        host.changed();
-                    }),
-                watch(key: string, listener: () => void): () => void {
-                    let text = JSON.stringify(host.storage.computer[key] ?? null);
-
-                    return host.subscribe(() => {
-                        const next = JSON.stringify(host.storage.computer[key] ?? null);
-
-                        if (next !== text) {
-                            text = next;
-                            listener();
-                        }
-                    });
-                }
-            }
-        },
+        // The scopes of `useStorage`, which a test reads and changes as `storage` and `setStorage`.
+        storage: { computer: store(host, 'computer'), machine: store(host, 'machine'), project: store(host, 'project') },
         useCanvasView<Value>(select: (view: PublicClient.CanvasView) => Value): Value {
             useHost(host);
 
@@ -864,7 +852,8 @@ export function clientApi(host: TestHost) {
             notify(text: string, options?: { tone?: 'neutral' | 'error'; action?: { title: string; run(): void } }): void {
                 host.notifications.push({ text, tone: options?.tone ?? 'neutral', ...(options?.action === undefined ? {} : { action: options.action.title }) });
             },
-            pickFolder: async (initial?: string) => host.ask('folder', initial ?? '', host.answers.pickFolder ?? null),
+            pickFolder: (initial?: string) =>
+                host.settle('host.pickFolder', [initial], () => host.ask('folder', initial ?? '', host.answers.pickFolder ?? null)),
             openSettings(): void {
                 host.opened.push({ kind: 'settings' });
             },
@@ -899,16 +888,13 @@ export function clientApi(host: TestHost) {
                         throw new TypeError('host.saveFile takes data as a string or a Uint8Array');
                     }
 
-                    const path = host.ask('save', options.name, host.answers.saveFile ?? null);
+                    const name = host.ask('save', options.name, host.answers.saveFile ?? null);
 
-                    if (path === null) {
+                    if (name === null) {
                         return null;
                     }
 
-                    const bytes = typeof options.data === 'string' ? new TextEncoder().encode(options.data) : options.data;
-                    const name = path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
-
-                    host.saved.push({ name, mime: options.mime, path, bytes });
+                    host.saved.push({ name, mime: options.mime, data: options.data });
 
                     return { name, finished: true };
                 }),
@@ -918,6 +904,10 @@ export function clientApi(host: TestHost) {
 
                     if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
                         throw new TypeError('host.pickFile takes maxBytes as a whole number above 0');
+                    }
+
+                    if (options?.extensions !== undefined) {
+                        assertFileExtensions('host.pickFile', options.extensions);
                     }
 
                     const picked = host.ask('file', (options?.extensions ?? []).join(', '), host.answers.pickFile ?? null);
@@ -986,7 +976,13 @@ export function clientApi(host: TestHost) {
                     return written('files.writeBytes', path, bytes, options);
                 }),
             list: (folder: string) => inFolder<PublicClient.FileEntry[]>('files.list', folder, [folder]),
-            find: (options: PublicClient.FindFiles = {}) => inFolder<PublicClient.FoundFiles>('files.find', options.folder ?? '.', [options]),
+            find: async (options: PublicClient.FindFiles = {}) => {
+                if (options.extensions !== undefined) {
+                    assertFileExtensions('files.find', options.extensions);
+                }
+
+                return inFolder<PublicClient.FoundFiles>('files.find', options.folder ?? '.', [options]);
+            },
             // Called back by `changeFile` of the test host, for this path or anything under it.
             watch: (path: string, listener: (change: PublicClient.FileChange) => void) =>
                 host.settle('files.watch', [path], () => {
@@ -1082,7 +1078,7 @@ export function clientApi(host: TestHost) {
         },
         database: {
             connections: () => host.settle('database.connections', [], () => host.scripted<{ id: string; name: string }[]>('database.connections', [])),
-            query: (connection: string, sql: string) =>
+            query: (connection: PublicClient.DatabaseConnectionRef, sql: string) =>
                 host.settle('database.query', [connection, sql], () => {
                     host.projectId();
 
@@ -1090,7 +1086,12 @@ export function clientApi(host: TestHost) {
                 })
         },
         chats: {
-            list: () => host.settle('chats.list', [], () => host.scripted<PublicClient.ChatSummary[]>('chats.list', [])),
+            list: () =>
+                host.settle('chats.list', [], async () => {
+                    const seesStatus = host.permissions.has('agents.status');
+
+                    return (await host.scripted<PublicClient.ChatSummary[]>('chats.list', [])).map((chat) => extensionChatFor(chat, seesStatus));
+                }),
             // A test host keeps no seq of a chat, so it reads the whole thread, as a machine does for a `since` it cannot answer.
             read: (chat: NodeRef, options: { since?: number } = {}) =>
                 host.settle('chats.read', options.since === undefined ? [chat] : [chat, options], () =>
@@ -1478,3 +1479,48 @@ export function clientApi(host: TestHost) {
 }
 
 export type ClientApi = ReturnType<typeof clientApi>;
+
+/*
+ * A scope of `useStorage` outside a component, over what the test host holds of it. The test host has one project, so
+ * `project` needs it open and keeps its keys as they are.
+ */
+function store(host: TestHost, scope: PublicClient.StorageScope) {
+    const values = (): Record<string, PublicClient.Json> => {
+        if (scope === 'project') {
+            host.projectId();
+        }
+
+        return host.storage[scope];
+    };
+
+    return {
+        get: <Value extends PublicClient.Json>(key: string) =>
+            host.settle(`storage.${scope}.get`, [key], () => {
+                const kept = values();
+
+                return (Object.hasOwn(kept, key) ? kept[key] : undefined) as Value | undefined;
+            }),
+        set: (key: string, value: PublicClient.Json) =>
+            host.settle(`storage.${scope}.set`, [key, value], () => {
+                values()[key] = wire(value);
+                host.changed();
+            }),
+        delete: (key: string) =>
+            host.settle(`storage.${scope}.delete`, [key], () => {
+                delete values()[key];
+                host.changed();
+            }),
+        watch(key: string, listener: () => void): () => void {
+            let text = JSON.stringify(host.storage[scope][key] ?? null);
+
+            return host.subscribe(() => {
+                const next = JSON.stringify(host.storage[scope][key] ?? null);
+
+                if (next !== text) {
+                    text = next;
+                    listener();
+                }
+            });
+        }
+    };
+}

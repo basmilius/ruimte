@@ -13,7 +13,7 @@ export interface RenderOptions {
 }
 
 export interface Rendered {
-    bytes: Uint8Array;
+    data: Uint8Array;
     mime: string;
 }
 
@@ -231,7 +231,7 @@ async function renderNow(node: ReactNode, options: RenderOptions, scope: RenderS
 
         assertGoing(scope, options.signal);
 
-        return { bytes, mime: PDF_MIME };
+        return { data: bytes, mime: PDF_MIME };
     } finally {
         document.documentElement.classList.remove(PRINTING_CLASS);
         setPrintJob(null);

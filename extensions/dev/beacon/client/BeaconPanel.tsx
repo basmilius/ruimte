@@ -17,7 +17,7 @@ async function databasesReady(): Promise<string[]> {
 
     return Promise.all(
         connections.value.map(async (connection) => {
-            const answer = await database.query(connection.id, 'SELECT 1 AS ready');
+            const answer = await database.query(connection, 'SELECT 1 AS ready');
 
             return answer.ok ? `${connection.name} answers` : `${connection.name}: ${answer.error.message}`;
         })

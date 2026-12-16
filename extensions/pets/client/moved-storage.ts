@@ -17,8 +17,8 @@ export const PETS_IN_APP_SETTINGS: SharedBefore = {
  * once, so a person keeps what they set and added. A key already copied, or none to copy, is left as it is. Without
  * that key, `shared` names the blob it was carved out of; its fields are copied, and the blob is never written.
  */
-export function movedFromBefore(legacyKey: string, key: string, shared?: SharedBefore): void {
-    const kept = storage.computer.get(key);
+export async function movedFromBefore(legacyKey: string, key: string, shared?: SharedBefore): Promise<void> {
+    const kept = await storage.computer.get(key);
 
     // A key it cannot read is no key to fill: a copy over it could lose what a person set since.
     if (!kept.ok || kept.value !== undefined || typeof localStorage === 'undefined') {
@@ -30,20 +30,20 @@ export function movedFromBefore(legacyKey: string, key: string, shared?: SharedB
 
         if (text === null) {
             if (shared !== undefined) {
-                copiedFrom(shared, key);
+                await copiedFrom(shared, key);
             }
 
             return;
         }
 
         // Copied, never removed: a Ruimte from before the move, started on the same profile again, still finds its pets.
-        storage.computer.set(key, JSON.parse(text) as Json);
+        await storage.computer.set(key, JSON.parse(text) as Json);
     } catch {
         // A key that does not read as JSON, or storage the browser refuses, leaves nothing to move.
     }
 }
 
-function copiedFrom(shared: SharedBefore, key: string): void {
+async function copiedFrom(shared: SharedBefore, key: string): Promise<void> {
     const text = localStorage.getItem(shared.key);
 
     if (text === null) {
@@ -59,6 +59,6 @@ function copiedFrom(shared: SharedBefore, key: string): void {
     const fields = Object.entries(blob).filter(([field]) => shared.fields.includes(field));
 
     if (fields.length > 0) {
-        storage.computer.set(key, Object.fromEntries(fields) as Json);
+        await storage.computer.set(key, Object.fromEntries(fields) as Json);
     }
 }

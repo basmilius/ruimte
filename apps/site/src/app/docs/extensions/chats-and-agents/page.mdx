@@ -156,11 +156,11 @@ export default function Inbox() {
 }
 ```
 
-For the pieces of a chat without an agent behind them, such as the answer of `agents.stream` drawn as markdown, use `@ruimte/extension/agents-ui`.
+For the pieces of a chat without an agent behind them, such as the answer of `agents.stream` drawn as markdown, use `@ruimte/extension/agents-ui`, a proposed part you name as `agentsUi` under `proposed`.
 
 ## Reading and waking chats
 
-A chat goes by the ref `agents.start` answers, `{ id }`, the same everywhere: `chats.read(chat)`, `chats.inspect({ chat })`, `useChat(chat)`, `<Chat chat={chat} />` and the `chat` an event tells. With `chats.read`, `chats.list()` and `chats.read(chat)` read every chat. With `chats.send`, `chats.send(chat, text)` sends a message that wakes the chat. `useChat(chat)` (also with `chats.read`) follows one chat's status in a component, and `useAgents()` (with `agents.status`) every agent on the canvas. A status is one of `idle`, `running`, `needsYou` and `stopped`, the same word in the client and the server part.
+A chat goes by the ref `agents.start` answers, `{ id }`, the same everywhere: `chats.read(chat)`, `chats.inspect({ chat })`, `useChat(chat)`, `<Chat chat={chat} />` and the `chat` an event tells. With `chats.read`, `chats.list()` and `chats.read(chat)` read every chat. With `chats.send`, `chats.send(chat, text)` sends a message that wakes the chat. `useChat(chat)` (also with `chats.read`) follows one chat in a component, and `useAgents()` (with `agents.status`) every agent on the canvas. What an agent is doing takes `agents.status` wherever it shows: a summary of `chats.list` and `useChat` has its `status` only with that permission, as a node has its `agent`, and so do the events `chat.status` and `session.status` of the server part. A status is one of `idle`, `running`, `needsYou` and `stopped`, the same word in the client and the server part.
 
 `chats.read` answers the thread as an agent reads it, with the `seq` of the newest change it holds. Hand that back as `since` to read only the items that came or changed after it. `whole` says the answer is the whole thread anyway, as it is after the machine restarted. In the server part, `chat.event` says which item changed under which `seq`, so a follower reads only that:
 

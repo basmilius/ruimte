@@ -61,6 +61,7 @@ function browserOf(outcome: ActionOutput<'browser.inspect'>): ExtensionBrowserSt
 }
 
 const node = (input: { node: { id: string } }) => ({ nodeId: input.node.id });
+const drivenNode = ({ nodeId }: { nodeId: string }) => ({ node: { id: nodeId } });
 const launchOf = (input: { launch: { id: string } }) => ({ launch: input.launch.id });
 const routineInput = (input: { routine: { id: string } }) => ({ routineId: input.routine.id });
 const withMemberIds = <Input extends { members?: { id: string }[] | undefined }>({ members, ...input }: Input) => ({
@@ -117,7 +118,7 @@ const MACHINE_ACTIONS: { [Name in Exclude<ExtensionActionName, 'artifact.publish
     'artifact.read': entry('artifact.read', {
         input: ({ artifact, version, file }) => ({
             artifactId: artifact.id,
-            ...(version === undefined ? {} : { versionId: version }),
+            ...(version === undefined ? {} : { versionId: version.id }),
             ...(file === undefined ? {} : { file })
         }),
         output: ({ artifact, version, file, text, truncated }) => ({
@@ -129,10 +130,11 @@ const MACHINE_ACTIONS: { [Name in Exclude<ExtensionActionName, 'artifact.publish
         })
     }),
     'browser.inspect': entry('browser.inspect', { input: node, output: browserOf }),
-    'browser.navigate': entry('browser.navigate', { input: (input) => ({ ...node(input), url: input.url }), output: browserOf }),
-    'browser.back': entry('browser.back', { input: node, output: browserOf }),
-    'browser.forward': entry('browser.forward', { input: node, output: browserOf }),
-    'browser.reload': entry('browser.reload', { input: (input) => ({ ...node(input), hard: input.hard ?? false }), output: browserOf }),
+    // Control drives a page and reads nothing of it, so where it stands is `browser.inspect`'s to give.
+    'browser.navigate': entry('browser.navigate', { input: (input) => ({ ...node(input), url: input.url }), output: drivenNode }),
+    'browser.back': entry('browser.back', { input: node, output: drivenNode }),
+    'browser.forward': entry('browser.forward', { input: node, output: drivenNode }),
+    'browser.reload': entry('browser.reload', { input: (input) => ({ ...node(input), hard: input.hard ?? false }), output: drivenNode }),
     // `png` holds the path of a screenshot until `withPicture` reads the picture there.
     'browser.screenshot': entry('browser.screenshot', { input: node, output: (output) => ({ ...browserOf(output), png: output.path }) }),
     'device.list': entry('device.list', {

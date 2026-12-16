@@ -3,7 +3,13 @@
  * daemon, its clock, where it says things and where it keeps its values. The process an extension runs in hands in
  * pipes and files (`server-runtime.ts`); `createTestServer` hands in memory and a clock a test turns.
  */
-import { EXTENSION_FILE_MAX_BYTES, extensionActionOutputOf, missingPermissionMessage, unwrapExtensionResult } from '@ruimte/contracts/extension-client';
+import {
+    EXTENSION_FILE_MAX_BYTES,
+    extensionActionOutputOf,
+    fileExtensionsProblem,
+    missingPermissionMessage,
+    unwrapExtensionResult
+} from '@ruimte/contracts/extension-client';
 import { extensionAgentKind, extensionPointOf, extensionPointRefusal, projectSettingKey } from '@ruimte/contracts/extension-providers';
 import type * as PublicServer from '../../../../packages/extension/server';
 import { askRefusal, everyMs, SCHEDULE_NEEDS_CLOCK } from './policy.ts';
@@ -389,9 +395,15 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
                 return writeFile('files.writeBytes', project, path, { kind: 'bytes', data }, options);
             },
             list: (project: Ref, folder: string) => typed<PublicServer.FileEntry[]>('files.list', [project.id, folder]),
-            find: (project: Ref, { folder, globs, extensions, limit }: PublicServer.FindFiles = {}) =>
+            find: async (project: Ref, { folder, globs, extensions, limit }: PublicServer.FindFiles = {}) => {
+                const problem = extensions === undefined ? null : fileExtensionsProblem('files.find', extensions);
+
+                if (problem !== null) {
+                    throw new TypeError(problem);
+                }
+
                 // Named one by one, so no key of the options stands in for the project.
-                typed<PublicServer.FoundFiles>('files.find', [
+                return typed<PublicServer.FoundFiles>('files.find', [
                     {
                         ...(folder === undefined ? {} : { folder }),
                         ...(globs === undefined ? {} : { globs }),
@@ -399,7 +411,8 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
                         ...(limit === undefined ? {} : { limit }),
                         projectId: project.id
                     }
-                ]),
+                ]);
+            },
             async watch(project: Ref, path: string, listener: (change: PublicServer.FileChange) => void) {
                 const watch = nextFileWatch;
 
@@ -486,6 +499,10 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
         emit<Events extends object>(...[name, payload]: PublicServer.ServerEventArgs<Events>): void {
             send({ type: 'emit', name, payload });
         },
+        // Only types tell it apart from `emit`, so it says the same.
+        serverEvents: <Events extends object>(): PublicServer.ServerEventEmitter<Events> => ({
+            emit: (...[name, payload]: PublicServer.ServerEventArgs<Events>) => send({ type: 'emit', name, payload })
+        }),
         onDispose(listener: () => unknown): void {
             disposers.push(listener);
         },

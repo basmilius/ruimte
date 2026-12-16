@@ -54,13 +54,29 @@ function extensionActionCall(action) {
   return `${MACHINE_AREAS[action.slice(0, dot)] ?? action.slice(0, dot)}${action.slice(dot)}`;
 }
 var EXTENSION_PICK_MAX_BYTES = 32 * 1024 * 1024;
+function fileExtensionsProblem(call, extensions) {
+  const named = (each) => typeof each === "string" && each !== "" && !each.startsWith(".") && !/[\\/]/.test(each);
+  return Array.isArray(extensions) && extensions.every(named) ? null : `${call} takes extensions without the dot, such as ts or md`;
+}
 var PICTURE_ACTIONS = ["browser.screenshot", "device.screenshot"];
+function withEachLaunch(output, change) {
+  if (!("launches" in output) || !Array.isArray(output.launches)) {
+    return output;
+  }
+  return {
+    ...output,
+    launches: output.launches.map((launch) => typeof launch === "object" && launch !== null ? change(launch) : launch)
+  };
+}
+function withMembers(launch, member) {
+  return Array.isArray(launch.members) ? { ...launch, members: launch.members.map(member) } : launch;
+}
 function extensionActionOutputOf(action, output) {
   if (typeof output !== "object" || output === null) {
     return output;
   }
-  if (action === "launch.list" && "launches" in output && Array.isArray(output.launches)) {
-    return { ...output, launches: output.launches.map((launch) => ({ source: null, ...launch })) };
+  if (action === "launch.list") {
+    return withEachLaunch(output, (launch) => ({ source: null, ...withMembers(launch, (each) => typeof each === "string" ? { id: each } : each) }));
   }
   if (!PICTURE_ACTIONS.includes(action)) {
     return output;
@@ -143,6 +159,11 @@ var EXTENSION_CALLS_WITHOUT_PERMISSION = [
   "storage.machine.get",
   "storage.machine.set",
   "storage.machine.delete",
+  "storage.machine.watch",
+  "storage.project.get",
+  "storage.project.set",
+  "storage.project.delete",
+  "storage.project.watch",
   "secrets.get",
   "secrets.set",
   "secrets.delete",
@@ -152,9 +173,9 @@ var EXTENSION_CALLS_WITHOUT_PERMISSION = [
   "log.error"
 ];
 var EXTENSION_SERVER_PERMISSIONS = {
-  "problems.report": "problems.provide",
-  "problems.clear": "problems.provide",
-  "machine.linuxRuntime": "machines.provide",
+  "problems.report": "problemSources.provide",
+  "problems.clear": "problemSources.provide",
+  "machine.linuxRuntime": "machineSources.provide",
   "languageServers.add": "languageServers.provide"
 };
 function extensionCallPermission(call) {
@@ -177,18 +198,18 @@ function missingPermissionMessage(extension, permission) {
 
 // packages/contracts/src/extension-providers.ts
 var EXTENSION_POINTS = {
-  terminalProfiles: { define: "defineTerminalProfile", side: "server", permission: "terminals.provide", proposed: true },
-  launchSources: { define: "defineLaunchSource", side: "server", permission: "launches.provide", proposed: true },
-  problemSources: { define: "defineProblemSource", side: "server", permission: "problems.provide", proposed: false },
-  machineSources: { define: "defineMachineSource", side: "server", permission: "machines.provide", proposed: false },
-  notificationChannels: { define: "defineNotificationChannel", side: "server", permission: "notifications.provide", proposed: true },
-  uiSources: { define: "defineUiSource", side: "server", permission: "ui.provide", proposed: true },
+  terminalProfiles: { define: "defineTerminalProfile", side: "server", permission: "terminalProfiles.provide", proposed: true },
+  launchSources: { define: "defineLaunchSource", side: "server", permission: "launchSources.provide", proposed: true },
+  problemSources: { define: "defineProblemSource", side: "server", permission: "problemSources.provide", proposed: false },
+  machineSources: { define: "defineMachineSource", side: "server", permission: "machineSources.provide", proposed: false },
+  notificationChannels: { define: "defineNotificationChannel", side: "server", permission: "notificationChannels.provide", proposed: true },
+  uiSources: { define: "defineUiSource", side: "server", permission: "uiSources.provide", proposed: true },
   references: { define: "defineReference", side: "server", permission: "references.provide", proposed: false },
   slashCommands: { define: "defineSlashCommand", side: "server", permission: "slashCommands.provide", proposed: false },
-  agentProviders: { define: "defineAgentProvider", side: "server", permission: "agents.provide", proposed: true },
+  agentProviders: { define: "defineAgentProvider", side: "server", permission: "agentProviders.provide", proposed: true },
   projectSettings: { define: "defineProjectSettings", side: "client", permission: "projectSettings.provide", proposed: false },
   languages: { define: "defineLanguage", side: "client", permission: "languages.provide", proposed: true },
-  editorDecorations: { define: "defineEditorDecoration", side: "client", permission: "editor.provide", proposed: true }
+  editorDecorations: { define: "defineEditorDecoration", side: "client", permission: "editorDecorations.provide", proposed: true }
 };
 var MAX_AGENT_KIND = 32;
 function extensionAgentKind(extension, provider) {
@@ -198,7 +219,9 @@ function extensionAgentKind(extension, provider) {
 var MAX_LANGUAGE_GRAMMAR_BYTES = 512 * 1024;
 var EXTENSION_PROPOSED_CONTRACTS = {
   viewAccessory: "The viewAccessory slot",
-  canvasFloors: "Reading data-canvas-floor"
+  canvasFloors: "Reading data-canvas-floor",
+  charts: "Importing @ruimte/extension/charts",
+  agentsUi: "Importing @ruimte/extension/agents-ui"
 };
 var EXTENSION_PROPOSED_PARTS = [
   ...Object.keys(EXTENSION_POINTS).filter((kind) => EXTENSION_POINTS[kind]?.proposed === true),
@@ -492,15 +515,21 @@ function createServerApi(options) {
         return writeFile("files.writeBytes", project, path, { kind: "bytes", data }, options);
       },
       list: (project, folder) => typed("files.list", [project.id, folder]),
-      find: (project, { folder, globs, extensions, limit } = {}) => typed("files.find", [
-        {
-          ...folder === undefined ? {} : { folder },
-          ...globs === undefined ? {} : { globs },
-          ...extensions === undefined ? {} : { extensions },
-          ...limit === undefined ? {} : { limit },
-          projectId: project.id
+      find: async (project, { folder, globs, extensions, limit } = {}) => {
+        const problem = extensions === undefined ? null : fileExtensionsProblem("files.find", extensions);
+        if (problem !== null) {
+          throw new TypeError(problem);
         }
-      ]),
+        return typed("files.find", [
+          {
+            ...folder === undefined ? {} : { folder },
+            ...globs === undefined ? {} : { globs },
+            ...extensions === undefined ? {} : { extensions },
+            ...limit === undefined ? {} : { limit },
+            projectId: project.id
+          }
+        ]);
+      },
       async watch(project, path, listener) {
         const watch = nextFileWatch;
         nextFileWatch += 1;
@@ -568,6 +597,9 @@ function createServerApi(options) {
     emit(...[name, payload]) {
       send({ type: "emit", name, payload });
     },
+    serverEvents: () => ({
+      emit: (...[name, payload]) => send({ type: "emit", name, payload })
+    }),
     onDispose(listener) {
       disposers.push(listener);
     },

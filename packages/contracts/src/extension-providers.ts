@@ -4,6 +4,7 @@
  * apart. Pure, with no import that needs zod, so the runtime of an extension's process carries it too.
  */
 import { extensionApiRefusal } from './extension-api.ts';
+import { fileExtensionsProblem } from './extension-client.ts';
 import { hasExtensionPermission } from './extension-permissions.ts';
 
 /* Where the define function of a point runs: `client/` in the page, or `server/` on the machine. */
@@ -30,18 +31,18 @@ export interface ExtensionPoint {
  * with its permission in `EXTENSION_PERMISSIONS`.
  */
 export const EXTENSION_POINTS: Readonly<Record<string, ExtensionPoint>> = {
-    terminalProfiles: { define: 'defineTerminalProfile', side: 'server', permission: 'terminals.provide', proposed: true },
-    launchSources: { define: 'defineLaunchSource', side: 'server', permission: 'launches.provide', proposed: true },
-    problemSources: { define: 'defineProblemSource', side: 'server', permission: 'problems.provide', proposed: false },
-    machineSources: { define: 'defineMachineSource', side: 'server', permission: 'machines.provide', proposed: false },
-    notificationChannels: { define: 'defineNotificationChannel', side: 'server', permission: 'notifications.provide', proposed: true },
-    uiSources: { define: 'defineUiSource', side: 'server', permission: 'ui.provide', proposed: true },
+    terminalProfiles: { define: 'defineTerminalProfile', side: 'server', permission: 'terminalProfiles.provide', proposed: true },
+    launchSources: { define: 'defineLaunchSource', side: 'server', permission: 'launchSources.provide', proposed: true },
+    problemSources: { define: 'defineProblemSource', side: 'server', permission: 'problemSources.provide', proposed: false },
+    machineSources: { define: 'defineMachineSource', side: 'server', permission: 'machineSources.provide', proposed: false },
+    notificationChannels: { define: 'defineNotificationChannel', side: 'server', permission: 'notificationChannels.provide', proposed: true },
+    uiSources: { define: 'defineUiSource', side: 'server', permission: 'uiSources.provide', proposed: true },
     references: { define: 'defineReference', side: 'server', permission: 'references.provide', proposed: false },
     slashCommands: { define: 'defineSlashCommand', side: 'server', permission: 'slashCommands.provide', proposed: false },
-    agentProviders: { define: 'defineAgentProvider', side: 'server', permission: 'agents.provide', proposed: true },
+    agentProviders: { define: 'defineAgentProvider', side: 'server', permission: 'agentProviders.provide', proposed: true },
     projectSettings: { define: 'defineProjectSettings', side: 'client', permission: 'projectSettings.provide', proposed: false },
     languages: { define: 'defineLanguage', side: 'client', permission: 'languages.provide', proposed: true },
-    editorDecorations: { define: 'defineEditorDecoration', side: 'client', permission: 'editor.provide', proposed: true }
+    editorDecorations: { define: 'defineEditorDecoration', side: 'client', permission: 'editorDecorations.provide', proposed: true }
 };
 
 // The most models one agent provider of an extension names; an agent reports its own once a chat with it runs.
@@ -167,6 +168,12 @@ export function languageProblem(language: DefinedLanguage): string | null {
         return `defineLanguage ${id}: extensions and filenames are 1 to 32 names without a slash, such as lintel or Lintelfile`;
     }
 
+    const unnamed = fileExtensionsProblem(`defineLanguage ${id}`, extensions);
+
+    if (unnamed !== null) {
+        return unnamed;
+    }
+
     if (typeof grammar !== 'string' || !/^[^/.:][^:]*\.json$/.test(grammar) || grammar.split('/').includes('..')) {
         return `defineLanguage ${id}: grammar is the path of a JSON file in the pack, such as assets/${id}.tmLanguage.json`;
     }
@@ -225,12 +232,29 @@ export function sourcedLaunchId(extension: string, source: string, launch: strin
  * Proposed parts that are no point: a contract of the window that one built-in leans on and that may change in any
  * release, by what a refusal calls it. A manifest names one under `proposed` as it does a point. `viewAccessory` is
  * held where a surface asks for the slot; `canvasFloors`, the `data-canvas-floor` marks under a canvas overlay, is read
- * from the page, where nothing can hold it, so naming it only keeps the pack from a store install.
+ * from the page, where nothing can hold it, so naming it only keeps the pack from a store install. `charts` and
+ * `agentsUi` are the modules of `EXTENSION_PROPOSED_MODULES`, which follow ADE CORE with no promise between releases;
+ * the pack and the test runtime refuse an import of one the manifest does not name.
  */
 export const EXTENSION_PROPOSED_CONTRACTS: Readonly<Record<string, string>> = {
     viewAccessory: 'The viewAccessory slot',
-    canvasFloors: 'Reading data-canvas-floor'
+    canvasFloors: 'Reading data-canvas-floor',
+    charts: 'Importing @ruimte/extension/charts',
+    agentsUi: 'Importing @ruimte/extension/agents-ui'
 };
+
+/* The modules of `@ruimte/extension` that are a proposed part, each by the name a manifest lists under `proposed`. */
+export const EXTENSION_PROPOSED_MODULES: Readonly<Record<string, string>> = {
+    '@ruimte/extension/charts': 'charts',
+    '@ruimte/extension/agents-ui': 'agentsUi'
+};
+
+/* Why an extension may not import this module, or null for one that is no proposed part or that it names under `proposed`. */
+export function proposedModuleRefusal(manifest: { readonly proposed?: readonly string[] | undefined }, module: string): string | null {
+    const kind = Object.hasOwn(EXTENSION_PROPOSED_MODULES, module) ? EXTENSION_PROPOSED_MODULES[module] : undefined;
+
+    return kind === undefined ? null : proposedPartRefusal(manifest, kind, true);
+}
 
 /* The names a manifest may list under `proposed`. */
 export const EXTENSION_PROPOSED_PARTS: readonly string[] = [

@@ -94,7 +94,7 @@ describe('Harbor on the machine', () => {
     });
 
     test('opens no terminal and types into none without terminals.control', async () => {
-        const permissions = { 'launches.provide': 'Lists', 'machines.provide': 'Lists', 'terminals.provide': 'Adds a shell' };
+        const permissions = { 'launchSources.provide': 'Lists', 'machineSources.provide': 'Lists', 'terminalProfiles.provide': 'Adds a shell' };
         const server = await createTestServer<HarborServer>({ manifest: { permissions } });
 
         expect(await server.call('openShell', 'project-1')).toEqual({
@@ -200,7 +200,7 @@ describe('Harbor on the machine', () => {
     });
 
     test('reads no file and follows no launch without the permission of each, and says so in its log', async () => {
-        const permissions = { 'launches.provide': 'Lists', 'machines.provide': 'Lists', 'terminals.provide': 'Adds a shell' };
+        const permissions = { 'launchSources.provide': 'Lists', 'machineSources.provide': 'Lists', 'terminalProfiles.provide': 'Adds a shell' };
         const server = await createTestServer<HarborServer>({ manifest: { permissions }, files: { 'harbor.yaml': COMPOSE } });
 
         expect(await server.launchSource('compose').list()).toEqual([]);
@@ -263,10 +263,10 @@ describe('Harbor on the machine', () => {
     });
 
     test('defines no machine source its manifest does not ask the permission for', async () => {
-        const { 'machines.provide': _, ...permissions } = PERMISSIONS;
+        const { 'machineSources.provide': _, ...permissions } = PERMISSIONS;
 
         await expect(createTestServer<HarborServer>({ manifest: { permissions } })).rejects.toThrow(
-            'dev.harbor did not ask for the permission machines.provide in its manifest'
+            'dev.harbor did not ask for the permission machineSources.provide in its manifest'
         );
     });
 
@@ -280,7 +280,7 @@ describe('Harbor on the machine', () => {
             'defineTerminalProfile got service-shell, which manifest.json does not list under provides.terminalProfiles'
         );
         await expect(createTestServer<HarborServer>({ manifest: { provides, permissions: {} } })).rejects.toThrow(
-            'dev.harbor did not ask for the permission terminals.provide in its manifest'
+            'dev.harbor did not ask for the permission terminalProfiles.provide in its manifest'
         );
     });
 });

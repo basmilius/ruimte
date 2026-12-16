@@ -181,7 +181,7 @@ export type OpenClientWorld = (permissions: Record<string, string>, seed?: World
 const ALL = { 'canvas.write': 'Writes' };
 const PROJECT_SECTION = { 'projectSettings.provide': 'Adds a section to the settings of a project' };
 const LANGUAGES = { 'languages.provide': 'Colors its files' };
-const MARKS = { 'editor.provide': 'Marks lines in the margin' };
+const MARKS = { 'editorDecorations.provide': 'Marks lines in the margin' };
 const REF = { id: 'note-1' };
 const CHAT = { id: 'chat-1' };
 
@@ -199,7 +199,7 @@ const CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
     'files.write': (api) => api.files.write('notes.md', 'Hi'),
     'files.writeBytes': (api) => api.files.writeBytes('logo.png', new Uint8Array([1])),
     'files.list': (api) => api.files.list('.'),
-    'files.find': (api) => api.files.find({ extensions: ['.md'] }),
+    'files.find': (api) => api.files.find({ extensions: ['md'] }),
     'files.watch': (api) => api.files.watch('notes.md', () => undefined),
     'git.status': (api) => api.git.status(),
     'git.diff': (api) => api.git.diff({ path: 'notes.md' }),
@@ -208,7 +208,7 @@ const CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
     'terminals.open': (api) => api.terminals.open(),
     'terminals.write': (api) => api.terminals.write(REF, 'ls\n'),
     'database.connections': (api) => api.database.connections(),
-    'database.query': (api) => api.database.query('main', 'select 1'),
+    'database.query': (api) => api.database.query({ id: 'main' }, 'select 1'),
     'chats.list': (api) => api.chats.list(),
     'chats.read': (api) => api.chats.read(CHAT),
     'chats.send': (api) => api.chats.send(CHAT, 'Hi'),
@@ -247,7 +247,7 @@ const CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
     'routines.pause': (api) => api.routines.pause({ routine: { id: 'nightly' } }),
     'routines.resume': (api) => api.routines.resume({ routine: { id: 'nightly' } }),
     'artifacts.list': (api) => api.artifacts.list(),
-    'artifacts.read': (api) => api.artifacts.read({ artifact: { id: 'report' } }),
+    'artifacts.read': (api) => api.artifacts.read({ artifact: { id: 'report' }, version: { id: 'version-1' } }),
     'artifacts.publish': (api) => api.artifacts.publish({ files: [{ name: 'a.txt', text: 'a' }] }),
     'browser.inspect': (api) => api.browser.inspect({ node: REF }),
     'browser.navigate': (api) => api.browser.navigate({ node: REF, url: 'https://ruimte.app' }),
@@ -335,7 +335,7 @@ const LAUNCH: Client.LaunchSummary = {
     approved: true,
     port: 5173,
     url: 'http://localhost:5173',
-    members: [],
+    members: [{ id: 'api' }],
     source: null
 };
 const ARTIFACT: Client.ArtifactInfo = { id: 'report', title: 'Report', kind: 'report', key: null, createdAt: 1 };
@@ -369,10 +369,10 @@ const MACHINE_ANSWERS: { [Name in Client.MachineActionName]: Client.MachineOutpu
     'artifact.read': { artifact: ARTIFACT, version: { id: 'version-1', number: 1 }, file: ARTIFACT_FILE, text: 'a', truncated: false },
     'artifact.publish': { artifact: ARTIFACT, version: { id: 'version-1', number: 1 }, existing: false },
     'browser.inspect': PAGE,
-    'browser.navigate': PAGE,
-    'browser.back': PAGE,
-    'browser.forward': PAGE,
-    'browser.reload': PAGE,
+    'browser.navigate': { node: REF },
+    'browser.back': { node: REF },
+    'browser.forward': { node: REF },
+    'browser.reload': { node: REF },
     'browser.screenshot': { ...PAGE, png: PNG },
     'device.list': { devices: [{ ...PHONE, id: 'phone-1', state: 'booted' }] },
     'device.inspect': {
@@ -1080,7 +1080,7 @@ export function clientContract(open: OpenClientWorld): void {
             expect(screen.text()).toBe('running chat-2, running none');
         });
 
-        test("reads a node's agent only with agents.status, in a hook, a slot's context, a run and an event alike", async () => {
+        test("reads a node's agent and a chat's status only with agents.status, in a hook, a slot's context, a run and an event alike", async () => {
             const seed: WorldSeed = { nodes: [{ id: 'chat-1', kind: 'chat', title: 'Chat', text: '', agent: { provider: 'codex', doing: 'turn' } }] };
             const agentsOf = (nodes: readonly Client.NodeInfo[]): string => nodes.map((node) => `${node.id} ${node.agent?.status ?? 'none'}`).join(', ');
 
@@ -1106,15 +1106,22 @@ export function clientContract(open: OpenClientWorld): void {
                 });
                 api.onEvent('selection.changed', ({ nodes }) => void told.push(`event ${agentsOf(nodes)}`));
 
-                // A chat it reads with `chats.read` runs, so its agent would be there to read by then.
-                const Nodes = () =>
-                    h('p', null, `${api.useChat({ id: 'chat-1' })?.status} | ${agentsOf(api.useNodes())} | ${agentsOf([api.useNode({ id: 'chat-1' })])}`);
+                // Once the chat it reads with `chats.read` is there, its agent would be there to read too.
+                const Nodes = () => {
+                    const chat = api.useChat({ id: 'chat-1' });
+
+                    return h(
+                        'p',
+                        null,
+                        `${chat === null ? 'unknown' : (chat.status ?? 'none')} | ${agentsOf(api.useNodes())} | ${agentsOf([api.useNode({ id: 'chat-1' })])}`
+                    );
+                };
                 const screen = await world.render(Nodes);
 
-                await screen.until(() => screen.text().startsWith('running'));
+                await screen.until(() => !screen.text().startsWith('unknown'));
                 await screen.until(() => screen.text().endsWith(`chat-1 ${agent}`));
 
-                expect({ permissions, shows: screen.text() }).toEqual({ permissions, shows: `running | note-1 none, chat-1 ${agent} | chat-1 ${agent}` });
+                expect({ permissions, shows: screen.text() }).toEqual({ permissions, shows: `${agent} | note-1 none, chat-1 ${agent} | chat-1 ${agent}` });
 
                 told.length = 0;
                 world.slot('probe', 'nodeHeader', { node: { id: 'chat-1' } });
@@ -1208,6 +1215,20 @@ export function clientContract(open: OpenClientWorld): void {
             expect(screen.text()).toBe('1280x800 1 none true false');
         });
 
+        test('takes extensions without the dot wherever it takes them, and throws for one written with it', async () => {
+            const world = await open({ 'files.read': 'Finds' });
+            const { api } = world;
+            const lazy = async () => ({ default: () => null });
+            const dotted = 'takes extensions without the dot, such as ts or md';
+
+            expect(() => api.defineFileViewer({ id: 'board', title: 'Board', extensions: ['.board'], component: lazy })).toThrow(dotted);
+            expect(() => api.defineDiffViewer({ id: 'board', title: 'Board', extensions: ['.board'], component: lazy })).toThrow(dotted);
+            expect(() => api.defineFileIcon({ extensions: ['.board'], path: 'assets/board.svg' })).toThrow(dotted);
+            await expect(api.files.find({ extensions: ['.md'] })).rejects.toThrow(dotted);
+            await expect(api.host.pickFile({ extensions: ['.md'] })).rejects.toThrow(dotted);
+            expect(() => api.defineFileViewer({ id: 'board', title: 'Board', extensions: ['board'], component: lazy })).not.toThrow();
+        });
+
         test('hands the keyboard to a view it names, and refuses a canvas overlay in a space it does not know', async () => {
             const world = await open({});
 
@@ -1252,9 +1273,9 @@ export function clientContract(open: OpenClientWorld): void {
                 heard += 1;
             });
 
-            expect(api.storage.computer.get('count')).toStrictEqual({ ok: true, value: undefined });
-            expect(api.storage.computer.set('count', 2)).toStrictEqual({ ok: true, value: undefined });
-            expect(api.storage.computer.get('count')).toStrictEqual({ ok: true, value: 2 });
+            expect(await api.storage.computer.get('count')).toStrictEqual({ ok: true, value: undefined });
+            expect(await api.storage.computer.set('count', 2)).toStrictEqual({ ok: true, value: undefined });
+            expect(await api.storage.computer.get('count')).toStrictEqual({ ok: true, value: 2 });
 
             const Count = () => h('p', null, `count ${api.useStorage('count', 0, 'computer')[0]}`);
             const screen = await world.render(Count);
@@ -1264,25 +1285,60 @@ export function clientContract(open: OpenClientWorld): void {
             await world.fromOtherWindow({ storage: 'count', value: 3 });
             await screen.until(() => screen.text() === 'count 3');
             await act(async () => {
-                expect(api.storage.computer.delete('count')).toStrictEqual({ ok: true, value: undefined });
+                expect(await api.storage.computer.delete('count')).toStrictEqual({ ok: true, value: undefined });
             });
             expect(screen.text()).toBe('count 0');
             stop();
             await act(async () => {
-                api.storage.computer.set('count', 4);
+                await api.storage.computer.set('count', 4);
             });
 
             expect(screen.text()).toBe('count 4');
             expect(heard).toBe(3);
-            expect(api.storage.computer.get('count')).toStrictEqual({ ok: true, value: 4 });
+            expect(await api.storage.computer.get('count')).toStrictEqual({ ok: true, value: 4 });
+        });
+
+        test('keeps a value on the machine and for the project outside a component, which useStorage reads and a watch hears change', async () => {
+            const world = await open({});
+            const { api, createElement: h } = world;
+            const heard: string[] = [];
+            const stopMachine = api.storage.machine.watch('count', () => void heard.push('machine'));
+            const stopProject = api.storage.project.watch('count', () => void heard.push('project'));
+
+            expect(await api.storage.machine.get('count')).toStrictEqual({ ok: true, value: undefined });
+            expect(await api.storage.machine.set('count', 2)).toStrictEqual({ ok: true, value: undefined });
+            expect(await api.storage.project.set('count', 5)).toStrictEqual({ ok: true, value: undefined });
+            expect(await api.storage.machine.get('count')).toStrictEqual({ ok: true, value: 2 });
+            expect(await api.storage.project.get('count')).toStrictEqual({ ok: true, value: 5 });
+
+            const Counts = () => h('p', null, `machine ${api.useStorage('count', 0, 'machine')[0]} project ${api.useStorage('count', 0, 'project')[0]}`);
+            const screen = await world.render(Counts);
+
+            await screen.until(() => screen.text() === 'machine 2 project 5');
+            await world.fromServer({ storage: 'count', value: 3 });
+            await screen.until(() => screen.text() === 'machine 3 project 5');
+            await act(async () => {
+                expect(await api.storage.machine.delete('count')).toStrictEqual({ ok: true, value: undefined });
+                expect(await api.storage.project.delete('count')).toStrictEqual({ ok: true, value: undefined });
+            });
+            await screen.until(() => screen.text() === 'machine 0 project 0');
+            stopMachine();
+            stopProject();
+            await act(async () => {
+                await api.storage.machine.set('count', 4);
+            });
+            await screen.until(() => screen.text() === 'machine 4 project 0');
+
+            expect(heard.toSorted()).toEqual(['machine', 'machine', 'machine', 'project', 'project']);
+            expect(await api.storage.project.get('count')).toStrictEqual({ ok: true, value: undefined });
         });
 
         test('unwraps an answer to its value, and a refusal to a throw that keeps its code', async () => {
             const { api } = await open({});
             const refused = await api.agents.run({ prompt: 'Hi' });
 
-            expect(api.unwrap(api.storage.computer.set('count', 5))).toBeUndefined();
-            expect(api.unwrap(api.storage.computer.get('count'))).toBe(5);
+            expect(api.unwrap(await api.storage.computer.set('count', 5))).toBeUndefined();
+            expect(api.unwrap(await api.storage.computer.get('count'))).toBe(5);
             expect(() => api.unwrap(refused)).toThrow(`${NAME} did not ask for the permission agents.run in its manifest`);
             expect(() => api.unwrap(refused)).toThrow(expect.objectContaining({ code: 'permission-denied' }));
         });
@@ -1472,12 +1528,12 @@ export function clientContract(open: OpenClientWorld): void {
             expect(told).toHaveLength(2);
         });
 
-        test('marks nothing in the margin without editor.provide, the part named as proposed and the decoration listed', async () => {
+        test('marks nothing in the margin without editorDecorations.provide, the part named as proposed and the decoration listed', async () => {
             const decoration = { id: 'probe', provide: (): Client.EditorDecoration[] => [{ line: 1, kind: 'info' }] };
             const listed = { proposed: ['editorDecorations'], provides: { editorDecorations: ['probe'] } };
 
             for (const [permissions, seed, refused] of [
-                [{}, listed, `${NAME} did not ask for the permission editor.provide in its manifest`],
+                [{}, listed, `${NAME} did not ask for the permission editorDecorations.provide in its manifest`],
                 [MARKS, { provides: listed.provides }, 'defineEditorDecoration is still proposed; name editorDecorations under proposed in manifest.json'],
                 [MARKS, { proposed: listed.proposed }, 'defineEditorDecoration got probe, which manifest.json does not list under provides.editorDecorations']
             ] as const) {
@@ -1762,16 +1818,26 @@ export function clientContract(open: OpenClientWorld): void {
                 }
             );
             const listed = await world.api.chats.list();
+            const summaries = (result: typeof listed) =>
+                result.ok ? result.value.map((chat) => `${chat.id} ${chat.provider} ${chat.status ?? 'none'}`) : result;
 
             expect(await world.api.agents.run({ prompt: 'Hi' })).toStrictEqual({ ok: true, value: { text: 'Hello there' } });
-            expect(listed.ok ? listed.value.map((chat) => `${chat.id} ${chat.provider} ${chat.status}`) : listed).toEqual(['chat-1 claude running']);
+            expect(summaries(listed)).toEqual(['chat-1 claude none']);
             expect(await world.api.chats.send({ id: 'chat-1' }, 'Go on')).toStrictEqual({ ok: true, value: undefined });
             expect(world.sent()).toEqual([{ chat: 'chat-1', text: 'Go on' }]);
+
+            // What its agent is doing comes only with `agents.status`, as the agent of a node.
+            const withStatus = await open(
+                { 'chats.read': 'Lists', 'agents.status': 'Shows' },
+                { nodes: [{ id: 'chat-1', kind: 'chat', title: 'Chat', text: '', agent: { provider: 'claude', doing: 'turn' } }] }
+            );
+
+            expect(summaries(await withStatus.api.chats.list())).toEqual(['chat-1 claude running']);
         });
 
         test('reads the machine, the theme, the nodes, a chat and its words in a surface, and hears an event there and what server/ says', async () => {
             const world = await open(
-                { 'chats.read': 'Reads' },
+                { 'chats.read': 'Reads', 'agents.status': 'Shows' },
                 { nodes: [{ id: 'chat-1', kind: 'chat', title: 'Chat', text: '', agent: { provider: 'codex', doing: 'turn' } }] }
             );
             const { api, createElement: h } = world;
@@ -1821,13 +1887,15 @@ export function clientContract(open: OpenClientWorld): void {
             const world = await open({});
             const heard: number[] = [];
             const stop = world.api.onServerEvent<{ count: number }>('counted', ({ count }) => void heard.push(count));
+            const stopTyped = world.api.serverEvents<{ counted: { count: number } }>().on('counted', ({ count }) => void heard.push(count * 10));
 
             await world.fromServerEvent('counted', { count: 1 });
             await world.fromServerEvent('other', { count: 9 });
             stop();
+            stopTyped();
             await world.fromServerEvent('counted', { count: 2 });
 
-            expect(heard).toEqual([1]);
+            expect(heard).toEqual([1, 10]);
         });
 
         test('reads the agents of the canvas in front and the plan windows of the machine with their permission', async () => {

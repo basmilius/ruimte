@@ -24,6 +24,7 @@ const ON_SCREEN = 'reads what is on screen of the canvas, and whether a node is 
 const KEYBOARD = 'hands the keyboard to a view it names, and refuses a canvas overlay in a space it does not know';
 const BESIDE = 'tells a widget beside a view of its own which view it is, and where the composer lies';
 const COMPUTER = 'keeps a value on this computer outside a component, which useStorage reads and a watch hears change';
+const MACHINE_STORE = 'keeps a value on the machine and for the project outside a component, which useStorage reads and a watch hears change';
 const WATCH = 'tells a watch of a folder that a file under it changed, until it stops';
 const IN_FRONT = 'says nothing when it opens the view in front, and shows no failure for an action a person stopped';
 const HEARS = 'hears a machine event only with its permission, and says why not in the log';
@@ -34,6 +35,7 @@ const NOT_ASKED = 'refuses what the manifest does not ask for, in the words of t
 const CHAT = 'starts a chat a person sees with agents.start, and none without it';
 const TOOL = 'answers an agent through its tool with tools.provide, and has no tool without it';
 const ASKS = 'asks an agent and lists the chats, each only with its permission';
+const EMITS = 'says an event without a payload as one a client hears with none, and one typed once';
 const OWN_NODES = 'reads its own nodes of a project with no window open, and changes one only with canvas.write';
 const RELOADS = 'asks server/ again for what .use() kept after reload, an event it reloads on, and the connection coming back';
 const SECRET = 'keeps a secret apart from what it stores, and writes what it logs';
@@ -155,6 +157,14 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'client/call/storage.computer.get': { scenario: COMPUTER },
     'client/call/storage.computer.set': { scenario: COMPUTER },
     'client/call/storage.computer.watch': { scenario: COMPUTER, cleanup: COMPUTER },
+    'client/call/storage.machine.delete': { scenario: MACHINE_STORE },
+    'client/call/storage.machine.get': { scenario: MACHINE_STORE },
+    'client/call/storage.machine.set': { scenario: MACHINE_STORE },
+    'client/call/storage.machine.watch': { scenario: MACHINE_STORE, cleanup: MACHINE_STORE },
+    'client/call/storage.project.delete': { scenario: MACHINE_STORE },
+    'client/call/storage.project.get': { scenario: MACHINE_STORE },
+    'client/call/storage.project.set': { scenario: MACHINE_STORE },
+    'client/call/storage.project.watch': { scenario: MACHINE_STORE, cleanup: MACHINE_STORE },
     'client/call/unwrap': { scenario: UNWRAPS },
     'client/call/terminals.open': { scenario: OWN_TERMINAL, refusal: REFUSES },
     'client/call/terminals.read': { scenario: OTHER_KIND, refusal: REFUSES },
@@ -188,7 +198,7 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     },
     'client/provider/defineEditorDecoration': {
         scenario: 'marks lines in the margin of an open file, told only which file, and is asked again after it says they changed until the editor goes',
-        refusal: 'marks nothing in the margin without editor.provide, the part named as proposed and the decoration listed',
+        refusal: 'marks nothing in the margin without editorDecorations.provide, the part named as proposed and the decoration listed',
         cleanup: 'marks lines in the margin of an open file, told only which file, and is asked again after it says they changed until the editor goes'
     },
     'client/provider/defineLanguage': {
@@ -215,7 +225,8 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'server/call/canvas.update': { scenario: OWN_NODES, refusal: OWN_NODES },
     'server/call/onDispose': { scenario: 'runs what it set to run once Ruimte stops its process' },
     'server/call/chats.send': { scenario: SENDS, refusal: NOT_ASKED },
-    'server/call/emit': { scenario: 'says an event without a payload as one a client hears with none' },
+    'server/call/emit': { scenario: EMITS },
+    'server/call/serverEvents': { scenario: EMITS },
     'server/call/files.find': { scenario: FINDS, refusal: NO_WRITES },
     'server/call/files.list': { scenario: FILES, refusal: NO_FILES },
     'server/call/files.readBytes': { scenario: WRITES, refusal: NO_WRITES },
@@ -259,8 +270,8 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'server/call/log.info': { scenario: SECRET },
     'server/call/machine.run': { scenario: "checks a machine action's input, and throws for one of the wrong shape" },
     'server/call/machine.linuxRuntime': {
-        scenario: 'tells a machine source where Ruimte for Linux comes from, only with machines.provide',
-        refusal: 'tells a machine source where Ruimte for Linux comes from, only with machines.provide'
+        scenario: 'tells a machine source where Ruimte for Linux comes from, only with machineSources.provide',
+        refusal: 'tells a machine source where Ruimte for Linux comes from, only with machineSources.provide'
     },
     'server/call/onEvent': { scenario: HEARS, cleanup: DEAF },
     'server/call/secrets.get': { scenario: SECRET },

@@ -228,6 +228,8 @@ describe('the files of a project as an extension finds them', () => {
         await writeFile(join(folder, 'src', 'deep', 'util.ts'), '');
         await writeFile(join(folder, 'docs', 'guide.md'), '');
 
+        expect(await files.find('p1', { extensions: ['ts'] })).toEqual({ paths: ['src/app.ts', 'src/deep/util.ts'], truncated: false });
+        // A client from before the API took them without the dot still sends one.
         expect(await files.find('p1', { extensions: ['.ts'] })).toEqual({ paths: ['src/app.ts', 'src/deep/util.ts'], truncated: false });
         expect(await files.find('p1', { globs: ['**/*.md', '*.yaml'] })).toEqual({ paths: ['docs/guide.md', 'harbor.yaml'], truncated: false });
         expect(await files.find('p1', { folder: 'src', limit: 1 })).toEqual({ paths: ['src/app.ts'], truncated: true });

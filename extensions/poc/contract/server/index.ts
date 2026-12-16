@@ -24,6 +24,7 @@ import {
     problems,
     projectSettings,
     secrets,
+    serverEvents,
     storage,
     terminals,
     unwrap,
@@ -32,6 +33,8 @@ import {
 import { hear, heard } from './heard';
 
 const SHELL = 'probe-shell';
+// What it says, typed once, as the client of an extension hears it typed with the same type.
+const events = serverEvents<{ done: undefined; counted: { count: number } }>();
 
 // As the module loads, as an extension that sets itself up from what it kept does.
 const loads = (unwrap(await storage.machine.get<number>('loads')) ?? 0) + 1;
@@ -62,7 +65,7 @@ const api = defineServer({
     },
     async finish() {
         emit('done', undefined);
-        emit('counted', { count: loads });
+        events.emit('counted', { count: loads });
     },
     async keep(key: string, value: number) {
         unwrap(await storage.machine.set(key, value));
@@ -97,10 +100,10 @@ const api = defineServer({
     async asks(prompt: string) {
         return agents.run({ prompt });
     },
-    async chatIds() {
+    async listsChats() {
         const listed = await chats.list();
 
-        return listed.ok ? listed.value.map((chat) => chat.id) : listed;
+        return listed.ok ? listed.value.map((chat) => `${chat.id} ${chat.status ?? 'none'}`) : listed;
     },
     async readsChat(chatId: string, since?: number) {
         return chats.read({ id: chatId }, since === undefined ? {} : { since });

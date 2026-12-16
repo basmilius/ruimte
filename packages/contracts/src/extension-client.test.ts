@@ -8,8 +8,10 @@ import {
     extensionCallPermission,
     extensionProjectPath,
     extensionWord,
+    fileExtensionsProblem,
     wordsOver
 } from './extension-client.ts';
+import { languageProblem } from './extension-providers.ts';
 
 describe('a path an extension names', () => {
     test.each([
@@ -108,6 +110,17 @@ function declaredCalls(module: 'client' | 'server', options: { functions: boolea
 
     return calls;
 }
+
+describe('the extensions a call takes', () => {
+    test('are written without the dot everywhere, also those of a name that ends in more than one', () => {
+        expect(fileExtensionsProblem('files.find', ['ts', 'd.ts', 'md'])).toBeNull();
+        expect(fileExtensionsProblem('files.find', ['.ts'])).toBe('files.find takes extensions without the dot, such as ts or md');
+        expect(fileExtensionsProblem('host.pickFile', ['', 'src/ts'])).not.toBeNull();
+        expect(languageProblem({ id: 'lintel', name: 'Lintel', extensions: ['.lintel'], grammar: 'assets/lintel.json' })).toBe(
+            'defineLanguage lintel takes extensions without the dot, such as ts or md'
+        );
+    });
+});
 
 describe('the permission of each call', () => {
     const client = declaredCalls('client', { functions: true });

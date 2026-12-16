@@ -34,14 +34,25 @@ function base64Of(bytes: Uint8Array): string {
     return btoa(binary);
 }
 
-export function lastReport(): LastReport | null {
-    const stored = storage.computer.get<LastReport>(LAST);
+// The last check this computer keeps, held here too, since a slot asks for it and cannot wait for storage to answer.
+let last: LastReport | null = null;
 
-    return stored.ok ? (stored.value ?? null) : null;
+async function readLast(): Promise<void> {
+    const stored = await storage.computer.get<LastReport>(LAST);
+
+    last = stored.ok ? (stored.value ?? null) : null;
 }
 
-export function notes(): string[] {
-    const stored = storage.computer.get<string[]>(NOTES);
+void readLast();
+// Another window of this computer may check a page too.
+storage.computer.watch(LAST, () => void readLast());
+
+export function lastReport(): LastReport | null {
+    return last;
+}
+
+export async function notes(): Promise<string[]> {
+    const stored = await storage.computer.get<string[]>(NOTES);
 
     return stored.ok ? (stored.value ?? []) : [];
 }
@@ -78,7 +89,7 @@ async function keep(title: string, subject: string, state: string[], findings: F
     const summary = await summaryOf(findings);
     const picture = png !== null && png.byteLength <= PICTURE_MAX_BYTES ? png : null;
     const lines = picture === null ? state : [...state, `Picture: ${PICTURE}`];
-    const text = unwrap(await getServer<BeaconServer>().report({ title, subject, state: lines, findings, notes: notes(), summary }));
+    const text = unwrap(await getServer<BeaconServer>().report({ title, subject, state: lines, findings, notes: await notes(), summary }));
     const files =
         picture === null
             ? [{ name: 'report.md', text }]
@@ -90,8 +101,9 @@ async function keep(title: string, subject: string, state: string[], findings: F
     const published = unwrap(await artifacts.publish({ files, title, kind: 'report', key: keyOf(subject) }));
     const report = { title, subject, findings, summary, artifact: published.artifact.id };
 
-    unwrap(storage.computer.set(LAST, report));
-    unwrap(storage.computer.delete(NOTES));
+    unwrap(await storage.computer.set(LAST, report));
+    last = report;
+    unwrap(await storage.computer.delete(NOTES));
 
     return report;
 }

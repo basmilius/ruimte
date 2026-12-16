@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { extensionActionOutputOf, type Artifact, type ArtifactVersion } from '@ruimte/contracts';
+import { extensionActionOutputOf, extensionActionOutputToWire, type Artifact, type ArtifactVersion } from '@ruimte/contracts';
 import type { ExtensionPublishInput } from '../artifacts/artifacts.ts';
 import { outputOf, runMachineAction, type ExecuteAction, type PublishFiles, type ReadPicture } from './machine-actions.ts';
 
@@ -152,6 +152,66 @@ describe('runMachineAction', () => {
         await runMachineAction('launch.create', { name: 'All', kind: 'group', members: [{ id: 'web' }, { id: 'api' }] }, execute, noPublish, noPicture);
 
         expect(asked.at(-1)).toEqual({ action: 'launch.create', input: { name: 'All', kind: 'group', members: ['web', 'api'] } });
+    });
+
+    test('lists the members of a group by ref, as a group takes them, while the machine sends their ids', () => {
+        const sent = {
+            launches: [
+                { id: 'all', source: 'shared', members: ['web', 'api'] },
+                { id: 'web', source: 'shared', members: [] }
+            ]
+        };
+        const read = {
+            launches: [
+                { id: 'all', source: 'shared', members: [{ id: 'web' }, { id: 'api' }] },
+                { id: 'web', source: 'shared', members: [] }
+            ]
+        };
+
+        expect(extensionActionOutputOf('launch.list', sent)).toEqual(read);
+        expect(extensionActionOutputToWire('launch.list', read)).toEqual(sent);
+    });
+
+    test('answers a page it drove with the node alone, since where the page stands is for browser.read', async () => {
+        const execute = (async () => ({
+            nodeId: 'browser-1',
+            open: true,
+            page: { url: 'https://example.com/private', title: 'Inbox', loading: false, canGoBack: true, canGoForward: false },
+            error: null,
+            assigned: null
+        })) as ExecuteAction;
+
+        for (const action of ['browser.navigate', 'browser.back', 'browser.forward', 'browser.reload']) {
+            const input = action === 'browser.navigate' ? { node: { id: 'browser-1' }, url: 'https://example.com' } : { node: { id: 'browser-1' } };
+
+            expect({ action, output: await runMachineAction(action, input, execute, noPublish, noPicture) }).toEqual({
+                action,
+                output: { node: { id: 'browser-1' } }
+            });
+        }
+    });
+
+    test('reads a version of Output by ref, and by the bare id a client from before the ref still sends', async () => {
+        const asked: unknown[] = [];
+        const execute = (async (_action: string, input: unknown) => {
+            asked.push(input);
+
+            return {
+                artifact: { artifactId: 'report', title: 'Report', kind: 'report', createdAt: 1 },
+                version: { versionId: 'v2', number: 2 },
+                file: { name: 'a.txt', mime: 'text/plain', size: 1 },
+                text: 'a',
+                truncated: false
+            };
+        }) as ExecuteAction;
+
+        await runMachineAction('artifact.read', { artifact: { id: 'report' }, version: { id: 'v2' } }, execute, noPublish, noPicture);
+        await runMachineAction('artifact.read', { artifact: { id: 'report' }, version: 'v2' }, execute, noPublish, noPicture);
+
+        expect(asked).toEqual([
+            { artifactId: 'report', versionId: 'v2' },
+            { artifactId: 'report', versionId: 'v2' }
+        ]);
     });
 
     test('refuses a name outside the list, and an input of the wrong shape as an argument error', async () => {

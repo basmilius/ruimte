@@ -35,7 +35,8 @@ export const EXTENSION_ACTIONS: Readonly<Record<ExtensionActionName, string>> = 
 
 /*
  * Every permission a manifest may ask for, beside `net:<host>`. Each opens something; a name not here opens nothing. One
- * that lets an extension supply something is `<area>.provide`. An area an extension both reads and drives splits them
+ * that lets an extension supply something is named after what it supplies: `<point>.provide` for a provider point, the
+ * key `provides` lists its ids under, and `tools.provide` and `languageServers.provide` for the two that are no point. An area an extension both reads and drives splits them
  * into `<area>.read` and `<area>.control`, and neither opens the other.
  */
 export const EXTENSION_PERMISSIONS: readonly string[] = [
@@ -49,26 +50,26 @@ export const EXTENSION_PERMISSIONS: readonly string[] = [
     'database.read',
     'devices.read',
     'devices.control',
-    'editor.provide',
+    'editorDecorations.provide',
     'languages.provide',
     'languageServers.provide',
     'launches.read',
     'launches.run',
     'launches.write',
-    'launches.provide',
+    'launchSources.provide',
     'routines.read',
     'routines.run',
-    'problems.provide',
-    'machines.provide',
-    'notifications.provide',
-    'ui.provide',
+    'problemSources.provide',
+    'machineSources.provide',
+    'notificationChannels.provide',
+    'uiSources.provide',
     'references.provide',
     'slashCommands.provide',
     'projects.read',
     'projectSettings.provide',
     'terminals.read',
     'terminals.control',
-    'terminals.provide',
+    'terminalProfiles.provide',
     'files.read',
     'files.write',
     'git.read',
@@ -77,7 +78,7 @@ export const EXTENSION_PERMISSIONS: readonly string[] = [
     'agents.run',
     'agents.start',
     'agents.status',
-    'agents.provide',
+    'agentProviders.provide',
     'tools.provide',
     'usage.read',
     'clock'
@@ -92,7 +93,15 @@ export const RENAMED_EXTENSION_PERMISSIONS: Readonly<Record<string, string>> = {
     'languages.servers': 'languageServers.provide',
     'commands.provide': 'slashCommands.provide',
     'projects.provide': 'projectSettings.provide',
-    'terminals.write': 'terminals.control'
+    'terminals.write': 'terminals.control',
+    'terminals.provide': 'terminalProfiles.provide',
+    'launches.provide': 'launchSources.provide',
+    'problems.provide': 'problemSources.provide',
+    'machines.provide': 'machineSources.provide',
+    'notifications.provide': 'notificationChannels.provide',
+    'ui.provide': 'uiSources.provide',
+    'agents.provide': 'agentProviders.provide',
+    'editor.provide': 'editorDecorations.provide'
 };
 
 /* Whether a manifest asks for a permission. */

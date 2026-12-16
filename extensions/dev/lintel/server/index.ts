@@ -38,7 +38,7 @@ defineProblemSource({ id: SOURCE, title: 'Lintel' });
 function isChecked(path: string): boolean {
     const folders = path.split('/').slice(0, -1);
 
-    return CHECKED.some((end) => path.endsWith(end)) && !folders.some((name) => name.startsWith('.') || SKIPPED.includes(name));
+    return CHECKED.some((end) => path.endsWith(`.${end}`)) && !folders.some((name) => name.startsWith('.') || SKIPPED.includes(name));
 }
 
 async function sourceFiles(project: ProjectRef): Promise<string[]> {
@@ -176,7 +176,7 @@ const api = defineServer({
         const at = path.replaceAll('\\', '/');
         const open = [...following].find(([, followed]) => at.startsWith(`${followed.folder.replaceAll('\\', '/')}/`));
 
-        if (open === undefined || !CHECKED.some((end) => at.endsWith(end))) {
+        if (open === undefined || !CHECKED.some((end) => at.endsWith(`.${end}`))) {
             return [];
         }
 

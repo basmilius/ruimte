@@ -22,6 +22,7 @@ export function findsFile(options: {
     return (path) =>
         path.startsWith(under) &&
         !isClosedToExtensions(path) &&
-        (options.extensions === undefined || options.extensions.some((end) => path.endsWith(end))) &&
+        // A client from before the API took them without the dot still sends one, which the machine takes too.
+        (options.extensions === undefined || options.extensions.some((end) => path.endsWith(`.${end.replace(/^\./, '')}`))) &&
         (patterns === undefined || patterns.some((pattern) => pattern.match(path)));
 }
