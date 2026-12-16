@@ -17,18 +17,16 @@ export const SOURCE = 'rules';
 
 // Well under what Ruimte holds for one source, so a large project is checked in part and never refused whole.
 const MAX_FILES = 300;
-const MAX_DEPTH = 6;
 
 interface Following {
     /* Where the project is on the machine, which a file `client/` asks about is under. */
     folder: string;
-    /* The files Lintel said something about, which a later check takes back when they are clean or gone. */
-    reported: Set<string>;
-    found: number;
+    /* How many problems Lintel said each file has, which a later check takes back when it is clean or gone. */
+    reported: Map<string, number>;
     stopWatching(): void;
-    /* The check that runs, and whether something changed while it did. */
+    /* The check that runs, and what changed while it did: the files to check again, or `all`. */
     checking: Promise<void> | null;
-    again: boolean;
+    changed: Set<string> | 'all' | null;
 }
 
 // The projects a person has open, which are the ones Lintel checks.
@@ -36,42 +34,35 @@ const following = new Map<string, Following>();
 
 defineProblemSource({ id: SOURCE, title: 'Lintel' });
 
-async function sourceFiles(project: ProjectRef, folder = '.', depth = 0, found: string[] = []): Promise<string[]> {
-    const listed = await files.list(project, folder);
+/* A file Lintel reads, outside a folder a tool wrote or one whose name starts with a dot. */
+function isChecked(path: string): boolean {
+    const folders = path.split('/').slice(0, -1);
 
-    for (const entry of listed.ok ? listed.value : []) {
-        const path = folder === '.' ? entry.name : `${folder}/${entry.name}`;
-
-        if (found.length >= MAX_FILES) {
-            break;
-        }
-
-        if (entry.kind === 'directory' && depth < MAX_DEPTH && !entry.name.startsWith('.') && !SKIPPED.includes(entry.name)) {
-            await sourceFiles(project, path, depth + 1, found);
-        } else if (entry.kind === 'file' && CHECKED.some((end) => entry.name.endsWith(end))) {
-            found.push(path);
-        }
-    }
-
-    return found;
+    return CHECKED.some((end) => path.endsWith(end)) && !folders.some((name) => name.startsWith('.') || SKIPPED.includes(name));
 }
 
-async function checkOnce(project: ProjectRef, followed: Following): Promise<void> {
+async function sourceFiles(project: ProjectRef): Promise<string[]> {
+    const found = await files.find(project, { extensions: CHECKED, limit: 5000 });
+
+    return found.ok ? found.value.paths.filter(isChecked).slice(0, MAX_FILES) : [];
+}
+
+/* Checks the files it is given, or all of them, and reports only what changed of what it said before. */
+async function checkOnce(project: ProjectRef, followed: Following, only: Set<string> | 'all'): Promise<void> {
+    const paths = only === 'all' ? await sourceFiles(project) : [...only].filter(isChecked);
     const found: FileProblems[] = [];
 
-    for (const path of await sourceFiles(project)) {
+    for (const path of paths) {
         const read = await files.readText(project, path);
-        const inFile = read.ok ? problemsIn(read.value) : [];
 
-        if (inFile.length > 0) {
-            found.push({ path, problems: inFile });
-        }
+        found.push({ path, problems: read.ok ? problemsIn(read.value) : [] });
     }
 
-    const withProblems = new Set(found.map((file) => file.path));
+    const checked = new Set(paths);
     // A report with no problems takes back what was said of a file that is clean now, or gone.
-    const cleared = [...followed.reported].filter((path) => !withProblems.has(path)).map((path) => ({ path, problems: [] }));
-    const reported = await problems.report(project, SOURCE, [...found, ...cleared]);
+    const gone = only === 'all' ? [...followed.reported.keys()].filter((path) => !checked.has(path)).map((path) => ({ path, problems: [] })) : [];
+    const changed = [...found.filter((file) => file.problems.length > 0 || followed.reported.has(file.path)), ...gone];
+    const reported = await problems.report(project, SOURCE, changed);
 
     if (!reported.ok) {
         log.error(`Lintel could not report what it found: ${reported.error.message}`);
@@ -79,29 +70,40 @@ async function checkOnce(project: ProjectRef, followed: Following): Promise<void
         return;
     }
 
-    followed.reported = withProblems;
-    followed.found = found.reduce((sum, file) => sum + file.problems.length, 0);
+    for (const file of changed) {
+        if (file.problems.length === 0) {
+            followed.reported.delete(file.path);
+        } else {
+            followed.reported.set(file.path, file.problems.length);
+        }
+    }
 }
 
-/* One check of a project at a time: a change that comes while one runs starts one more, however many changes there were. */
-function check(projectId: string): Promise<void> {
+/* One check of a project at a time: what changes while one runs is checked once it is done, however many changes there were. */
+function check(projectId: string, paths: string[] | null): Promise<void> {
     const followed = following.get(projectId);
 
     if (followed === undefined) {
         return Promise.resolve();
     }
 
-    if (followed.checking !== null) {
-        followed.again = true;
+    if (paths === null || followed.changed === 'all') {
+        followed.changed = 'all';
+    } else {
+        followed.changed = new Set([...(followed.changed ?? []), ...paths]);
+    }
 
+    if (followed.checking !== null) {
         return followed.checking;
     }
 
     const run = async (): Promise<void> => {
-        do {
-            followed.again = false;
-            await checkOnce({ id: projectId }, followed);
-        } while (followed.again && following.get(projectId) === followed);
+        while (followed.changed !== null && following.get(projectId) === followed) {
+            const only = followed.changed;
+
+            followed.changed = null;
+            await checkOnce({ id: projectId }, followed, only);
+        }
 
         followed.checking = null;
     };
@@ -119,11 +121,11 @@ onEvent('project.opened', ({ project }) => {
         return;
     }
 
-    const followed: Following = { folder: project.folder, reported: new Set(), found: 0, stopWatching: () => undefined, checking: null, again: false };
+    const followed: Following = { folder: project.folder, reported: new Map(), stopWatching: () => undefined, checking: null, changed: null };
 
     following.set(project.id, followed);
     void files
-        .watch(project, '.', () => void check(project.id))
+        .watch(project, '.', (change) => void check(project.id, change.paths))
         .then((watching) => {
             if (!watching.ok) {
                 log.error(`Lintel does not follow the files of ${project.name}: ${watching.error.message}`);
@@ -133,7 +135,7 @@ onEvent('project.opened', ({ project }) => {
                 watching.value();
             }
         });
-    void check(project.id);
+    void check(project.id, null);
 });
 
 onEvent('project.closed', ({ project }) => {
@@ -148,7 +150,7 @@ schedule({
     every: '5m',
     run: async () => {
         for (const projectId of following.keys()) {
-            await check(projectId);
+            await check(projectId, null);
         }
     }
 });
@@ -164,7 +166,7 @@ const api = defineServer({
 
         await followed.checking;
 
-        return { files: followed.reported.size, problems: followed.found };
+        return { files: followed.reported.size, problems: [...followed.reported.values()].reduce((sum, count) => sum + count, 0) };
     },
     /*
      * The lines of one file the rules find something on, for the margin of its editor: read now, so a file saved a
