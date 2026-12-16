@@ -2,7 +2,7 @@
     "id": "dev.beacon",
     "name": "Beacon",
     "version": "0.1.0",
-    "api": 1,
+    "api": "1.1",
     "publisher": "Ruimte",
     "category": "Testing",
     "description": "Checks the page in a browser or the screen of a device against the rules of your Beacon account, and keeps a report in Output.",

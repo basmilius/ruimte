@@ -82,9 +82,11 @@ export function defineNode<Data = Json>(
  * Over the whole canvas, under Ruimte's own controls such as the minimap in the bottom right. It lets clicks through; set
  * `pointer-events: auto` on what takes them. With `space: 'canvas'` it draws in the canvas's own coordinates instead, over
  * every node, panned and zoomed with them, so a node's `bounds` are where it stands. None of them draws while a node is maximized.
- * On screen, Ruimte marks what stands at the bottom of the canvas with `data-canvas-floor`: `ledge` where something may stand
- * on top, such as the dock, and `wall` where it may only walk up to, such as the minimap and a prompt card. Find them from
- * your own element with `closest('[data-canvas-overlay]')`; one that fades away says so in its opacity.
+ * Proposed, `canvasFloors`: on screen, Ruimte marks what stands at the bottom of the canvas with `data-canvas-floor`,
+ * `ledge` where something may stand on top, such as the dock, and `wall` where it may only walk up to, such as the
+ * minimap and a prompt card. Find them from your own element with `closest('[data-canvas-overlay]')`; one that fades
+ * away says so in its opacity. These marks may change in any release, so name `canvasFloors` under `proposed` in the
+ * manifest before you read them.
  *
  * With `space: 'node'` it draws once for every node a collapsed group does not hide, in the canvas's own coordinates, at
  * that node's height in the stack: over the node and under every node in front of it. `node` names the node it is drawn
@@ -124,25 +126,6 @@ export function definePaletteSource(source: {
     id: string;
     title: string;
     search(query: string): Promise<{ id: string; title: string; detail?: string; run(): void }[]>;
-}): void;
-/**
- * After `/` in a chat. It expands into the prompt, and the person still sends it.
- *
- * @deprecated Use `defineSlashCommand` of `@ruimte/extension/server`, which also reaches a phone and a window that did
- * not load `client/`. This one keeps working until the next `api`.
- */
-export function defineSlashCommand(command: { name: string; description: string; run(args: string): string | Promise<string> }): void;
-/**
- * Things from outside the project for `#` in a chat. Picking one puts what `read` answers in the prompt.
- *
- * @deprecated Use `defineReference` of `@ruimte/extension/server`, which also reaches a phone and a window that did not
- * load `client/`. This one keeps working until the next `api`.
- */
-export function defineReference(reference: {
-    id: string;
-    title: string;
-    list(): Promise<{ id: string; name: string }[]>;
-    read(item: { id: string; name: string }): Promise<string>;
 }): void;
 /** Opens a changed file with these extensions in your component, with Ruimte's own diff one click away. */
 export function defineDiffViewer(viewer: { id: string; title: string; extensions: string[]; component: LazyComponent<{ file: FileInfo; diff: string }> }): void;
@@ -260,8 +243,8 @@ export type ProjectSettings = {
  * A section in the settings of a project, for a choice that belongs to one project, such as the service its shells open
  * in. What a person chooses is kept on the machine per project, never in the project file, so every computer that opens
  * the project reads the same. Read a field with `useProjectSetting`, and from `server/` with `projectSettings.get`; the
- * keys of all your sections are one set. Needs `projects.provide`. Proposed: name `projectSettings` under `proposed` in
- * the manifest, and the id under `provides.projectSettings`.
+ * keys of all your sections are one set. Needs `projects.provide`, and the id under `provides.projectSettings` in the
+ * manifest.
  */
 export function defineProjectSettings(settings: ProjectSettings): void;
 /** A field of `defineProjectSettings` for the project in front, or its default while a person never chose. */
@@ -398,7 +381,8 @@ export interface SlotContexts {
      * Beside a chat or a terminal open as a view of its own: over the top edge of a chat's composer, in a terminal's bar. A
      * widget here draws as it is, with nothing around it. `composer` is where the composer's card lies in the widget's box,
      * in whole pixels: its top edge, its right edge from the right of the box, and its width. Null for a terminal, or while
-     * the card is not there.
+     * the card is not there. Proposed: name `viewAccessory` under `proposed` in the manifest, since these measures may
+     * change in any release; a surface in this slot throws without it.
      */
     viewAccessory: { target: { id: string; kind: 'chat' | 'terminal' }; composer: { top: number; right: number; width: number } | null };
 }
@@ -529,8 +513,37 @@ export function nodeColorValue(color: NodeColor): string;
 export function useLocale(): {
     language: string;
     t(key: string, values?: Record<string, string | number>): string;
-    format: typeof import('@adecore/ui/format');
+    format: LocaleFormat;
 };
+
+/** Numbers, dates and spans of time as Ruimte writes them, in the language and region the person chose. */
+export interface LocaleFormat {
+    /** A whole number, such as `1,234`. */
+    formatNumber(value: number): string;
+    /** A number with one decimal. */
+    formatDecimal(value: number): string;
+    /** A percentage, so `25` is `25%`, with one decimal below 10. */
+    formatPercent(value: number): string;
+    /** An amount in an ISO 4217 currency, such as `USD`. */
+    formatMoney(value: number, currency: string, maximumFractionDigits?: number): string;
+    /** A size in bytes, such as `1.2 MB`; `whole` drops the decimal. */
+    formatBytes(bytes: number, whole?: boolean): string;
+    /** A length of time in milliseconds at its coarsest unit: `40 s`, `12 min`, `1.5 h`. */
+    formatDuration(ms: number): string;
+    /** How long ago, from the milliseconds since then, in the person's language. */
+    formatAgo(ms: number): string;
+    formatDateTime(at: Date | number, options: Intl.DateTimeFormatOptions): string;
+    /** The time of day. */
+    formatClock(at: Date | number, timeZone?: string): string;
+    /** The day, without the year. */
+    formatDay(at: Date | number, timeZone?: string): string;
+    formatDayWithYear(at: Date | number, timeZone?: string): string;
+    /** The day and the time of day. */
+    formatDayClock(at: Date | number, timeZone?: string): string;
+    formatWeekday(at: Date | number, width?: 'short' | 'long'): string;
+    /** The time of day for a moment today, else the day and the time of day. */
+    formatMoment(at: Date | number, now?: Date | number): string;
+}
 
 export interface ClientEvents {
     'node.added': { node: NodeInfo };

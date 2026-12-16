@@ -3,6 +3,7 @@
  * (`ruimte extension pack`, an install, a dev link), by the hosts and by the test hosts, so none of them decides it
  * apart. Pure, with no import that needs zod, so the runtime of an extension's process carries it too.
  */
+import { extensionApiRefusal } from './extension-api.ts';
 import { hasExtensionPermission } from './extension-permissions.ts';
 
 /* Where the define function of a point runs: `client/` in the page, or `server/` on the machine. */
@@ -31,14 +32,14 @@ export interface ExtensionPoint {
 export const EXTENSION_POINTS: Readonly<Record<string, ExtensionPoint>> = {
     terminalProfiles: { define: 'defineTerminalProfile', side: 'server', permission: 'terminals.provide', proposed: true },
     launchSources: { define: 'defineLaunchSource', side: 'server', permission: 'launches.provide', proposed: true },
-    problemSources: { define: 'defineProblemSource', side: 'server', permission: 'problems.provide', proposed: true },
+    problemSources: { define: 'defineProblemSource', side: 'server', permission: 'problems.provide', proposed: false },
     machineSources: { define: 'defineMachineSource', side: 'server', permission: 'machines.provide', proposed: false },
     notificationChannels: { define: 'defineNotificationChannel', side: 'server', permission: 'notifications.provide', proposed: true },
     uiSources: { define: 'defineUiSource', side: 'server', permission: 'ui.provide', proposed: true },
-    references: { define: 'defineReference', side: 'server', permission: 'references.provide', proposed: true },
-    slashCommands: { define: 'defineSlashCommand', side: 'server', permission: 'commands.provide', proposed: true },
+    references: { define: 'defineReference', side: 'server', permission: 'references.provide', proposed: false },
+    slashCommands: { define: 'defineSlashCommand', side: 'server', permission: 'commands.provide', proposed: false },
     agentProviders: { define: 'defineAgentProvider', side: 'server', permission: 'agents.provide', proposed: true },
-    projectSettings: { define: 'defineProjectSettings', side: 'client', permission: 'projects.provide', proposed: true },
+    projectSettings: { define: 'defineProjectSettings', side: 'client', permission: 'projects.provide', proposed: false },
     languages: { define: 'defineLanguage', side: 'client', permission: 'languages.provide', proposed: true },
     editorDecorations: { define: 'defineEditorDecoration', side: 'client', permission: 'editor.provide', proposed: true }
 };
@@ -220,8 +221,22 @@ export function sourcedLaunchId(extension: string, source: string, launch: strin
     return `${extension}:${source}:${launch}`;
 }
 
+/*
+ * Proposed parts that are no point: a contract of the window that one built-in leans on and that may change in any
+ * release, by what a refusal calls it. A manifest names one under `proposed` as it does a point. `viewAccessory` is
+ * held where a surface asks for the slot; `canvasFloors`, the `data-canvas-floor` marks under a canvas overlay, is read
+ * from the page, where nothing can hold it, so naming it only keeps the pack from a store install.
+ */
+export const EXTENSION_PROPOSED_CONTRACTS: Readonly<Record<string, string>> = {
+    viewAccessory: 'The viewAccessory slot',
+    canvasFloors: 'Reading data-canvas-floor'
+};
+
 /* The names a manifest may list under `proposed`. */
-export const EXTENSION_PROPOSED_PARTS: readonly string[] = Object.keys(EXTENSION_POINTS).filter((kind) => EXTENSION_POINTS[kind]?.proposed === true);
+export const EXTENSION_PROPOSED_PARTS: readonly string[] = [
+    ...Object.keys(EXTENSION_POINTS).filter((kind) => EXTENSION_POINTS[kind]?.proposed === true),
+    ...Object.keys(EXTENSION_PROPOSED_CONTRACTS)
+];
 
 /* The key a project's setting of an extension is kept under in what that extension stores on the machine, which `server/` reads too. */
 export function projectSettingKey(projectId: string, key: string): string {
@@ -239,6 +254,10 @@ function pointOf(kind: string): ExtensionPoint | null {
     return Object.hasOwn(EXTENSION_POINTS, kind) ? (EXTENSION_POINTS[kind] ?? null) : null;
 }
 
+function contractOf(kind: string): string | null {
+    return Object.hasOwn(EXTENSION_PROPOSED_CONTRACTS, kind) ? (EXTENSION_PROPOSED_CONTRACTS[kind] ?? null) : null;
+}
+
 /* The point a define function of one side registers for, with its kind, or null for any other function. */
 export function extensionPointOf(side: ExtensionPointSide, define: string): { kind: string; point: ExtensionPoint } | null {
     const kind = Object.keys(EXTENSION_POINTS).find((each) => EXTENSION_POINTS[each]?.define === define && EXTENSION_POINTS[each]?.side === side);
@@ -252,7 +271,7 @@ export function extensionProvidesProblems(manifest: ProvidingManifest): string[]
     const proposed = manifest.proposed ?? [];
     // A part that left the tier stays a name a manifest may carry, so one written before still installs.
     const problems = proposed
-        .filter((name) => pointOf(name) === null)
+        .filter((name) => pointOf(name) === null && contractOf(name) === null)
         .map((name) => `${name} is not a proposed part this Ruimte knows (${EXTENSION_PROPOSED_PARTS.join(', ')})`);
 
     for (const kind of Object.keys(manifest.provides ?? {})) {
@@ -304,6 +323,14 @@ export function proposedRefusal(manifest: ProvidingManifest, provenance: string 
     return `This extension uses a part of Ruimte that is not final yet (${parts.join(', ')}). It works while its author develops it, and an installed extension cannot use it.`;
 }
 
+/*
+ * Why an extension that came this way does not run here, in words a person reads in Settings: it needs a later API than
+ * this Ruimte has, or it uses a proposed part where that does not work. Null when it runs.
+ */
+export function extensionRunRefusal(manifest: ProvidingManifest & { readonly api?: number | string }, provenance: string | undefined): string | null {
+    return (manifest.api === undefined ? null : extensionApiRefusal(manifest.api)) ?? proposedRefusal(manifest, provenance);
+}
+
 /* What `ruimte extension pack` and `publish` say of a pack a store install will refuse; null for one it takes. */
 export function proposedPackWarning(manifest: ProvidingManifest): string | null {
     const parts = proposedPartsOf(manifest);
@@ -315,20 +342,26 @@ export function proposedPackWarning(manifest: ProvidingManifest): string | null 
 
 /*
  * Why the part of `kind` does not work for this extension: it is still proposed and the manifest does not name it, or
- * the extension came a way a proposed part does not work for. Null when it works, and for a part that is no point.
+ * the extension came a way a proposed part does not work for. Null when it works, and for a part that is not proposed.
  */
 export function proposedPartRefusal(manifest: ProvidingManifest, kind: string, proposedAllowed: boolean): string | null {
     const point = pointOf(kind);
+    const subject = point === null ? contractOf(kind) : point.proposed ? point.define : null;
 
-    if (point === null || !point.proposed) {
+    if (subject === null) {
         return null;
     }
 
     if (!(manifest.proposed ?? []).includes(kind)) {
-        return `${point.define} is still proposed; name ${kind} under proposed in manifest.json`;
+        return `${subject} is still proposed; name ${kind} under proposed in manifest.json`;
     }
 
-    return proposedAllowed ? null : `${point.define} is still proposed, which an installed extension cannot use`;
+    return proposedAllowed ? null : `${subject} is still proposed, which an installed extension cannot use`;
+}
+
+/* Why a surface may not stand in these slots: one of them is a proposed part this extension cannot use. Null when it may. */
+export function proposedSlotRefusal(manifest: ProvidingManifest, slots: object, proposedAllowed: boolean): string | null {
+    return Object.hasOwn(slots, 'viewAccessory') ? proposedPartRefusal(manifest, 'viewAccessory', proposedAllowed) : null;
 }
 
 /*

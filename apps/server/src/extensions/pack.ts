@@ -6,6 +6,7 @@ import { gzipSync } from 'node:zlib';
 import {
     EXTENSION_API_VERSION,
     EXTENSION_ICON_PATH,
+    extensionApiText,
     ExtensionManifestSchema,
     extensionManifestProblem,
     ExtensionThemeSchema,
@@ -52,7 +53,7 @@ export function readManifest(folder: string): ExtensionManifest {
 
     const problem = extensionManifestProblem(parsed.data, {
         subject: 'manifest.json',
-        refusesApi: (manifest) => `manifest.json asks for API ${manifest.api}; this Ruimte has ${EXTENSION_API_VERSION}`
+        refusesApi: (manifest) => `manifest.json asks for API ${extensionApiText(manifest.api)}; this Ruimte has ${EXTENSION_API_VERSION}`
     });
 
     if (problem !== null) {

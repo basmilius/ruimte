@@ -6,7 +6,7 @@ export const metadata = { title: 'Styling' };
 
 ## Components
 
-`@ruimte/extension/ui` gives you the components Ruimte itself is built from: `Button`, `IconButton`, `Pill`, `Switch`, `Select`, `Input`, `Tooltip`, `Banner`, `ListRow`, `Spinner` and more. They follow light and dark, the person's accent and every theme.
+`@ruimte/extension/ui` gives you the components Ruimte itself is built from: `Button`, `IconButton`, `Pill`, `Switch`, `Select`, `Input`, `Tooltip`, `Banner`, `ListRow`, `Spinner`, the rows and sections of a settings page and a few more. They follow light and dark, the person's accent and every theme.
 
 ```tsx
 import { Button, Pill } from '@ruimte/extension/ui';
@@ -21,9 +21,9 @@ export default function Header() {
 }
 ```
 
-The module hands on everything `@adecore/ui` exports, and your editor completes each name and shows the props of each component. The [reference](/docs/extensions/reference/ui) has the module, not every component in it. Any other React library works too, but does not follow the theme.
+The [reference](/docs/extensions/reference/ui) lists every component the module has, and each of them is part of API 1. Your editor completes each name and shows the props of each component. Any other React library works too, but does not follow the theme.
 
-Two more modules come from Ruimte the same way. `@ruimte/extension/charts` has the charts of `@adecore/charts`, and `@ruimte/extension/agents-ui` the pieces of a chat from `@adecore/agents-react`: markdown, messages, tool rows and diffs. A pack leaves all three out, so an extension stays small, and they follow the ADE CORE version of the Ruimte that loads it. A name there can change between releases, and [Changes to the API](/docs/extensions/changelog) says when. For the types of `agents-ui`, add `@adecore/agents-react` at that version to your project's dev dependencies.
+Two more modules come from Ruimte the same way, and API 1 promises nothing of them between releases. `@ruimte/extension/charts` has the charts of `@adecore/charts`, and `@ruimte/extension/agents-ui` the pieces of a chat from `@adecore/agents-react`: markdown, messages, tool rows and diffs. A pack leaves all three modules out, so an extension stays small, and they follow the ADE CORE version of the Ruimte that loads it. A name in `charts` or `agents-ui` can change in any release, and [Changes to the API](/docs/extensions/changelog) says when. For the types of `agents-ui`, add `@adecore/agents-react` at that version to your project's dev dependencies.
 
 ## Color tokens
 

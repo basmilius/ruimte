@@ -4,7 +4,7 @@
  * Each world seeds `SEED` and gives the API of `poc.contract` with the permissions a scenario asks for.
  */
 import { describe, expect, test } from 'bun:test';
-import { EXTENSION_CLIENT_PERMISSIONS, EXTENSION_SLOT_NAMES, extensionActionCall } from '@ruimte/contracts/extension-client';
+import { EXTENSION_CLIENT_PERMISSIONS, EXTENSION_SLOT_NAMES, EXTENSION_UI_NAMES, extensionActionCall } from '@ruimte/contracts/extension-client';
 import { EXTENSION_ACTIONS } from '@ruimte/contracts/extension-permissions';
 import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
 import { act } from 'react';
@@ -78,6 +78,8 @@ export interface WorldSeed {
     visible?: Client.CanvasArea;
     /* The proposed parts the manifest names. The extension is one its author develops, where a named part works. */
     proposed?: string[];
+    /* A person installed it, where a proposed part does not load. */
+    provenance?: 'installed';
     /* What the manifest lists under `provides`, by kind. */
     provides?: Record<string, string[]>;
     /* The plan windows the machine reports, as `useUsageLimits` reads them. */
@@ -100,17 +102,6 @@ export type DefinedKind =
     | 'defineVoiceAction'
     | 'defineMenu'
     | 'defineWidget';
-
-/* A slash command or a reference of `client/` as a chat's composer offers it, by the name or id the extension gave. */
-export interface ComposerOffers {
-    commands: { name: string; description: string; expand(args: string): Promise<string> }[];
-    references: {
-        id: string;
-        title: string;
-        list(): Promise<readonly { id: string; name: string }[]>;
-        read(item: { id: string; name: string }): Promise<string>;
-    }[];
-}
 
 export interface ClientWorld {
     api: typeof Client;
@@ -167,8 +158,6 @@ export interface ClientWorld {
     chooseProjectSetting(key: string, value: boolean | string): Promise<void>;
     /* The ids of what this extension registered with one define function, where Ruimte keeps it. */
     defined(kind: DefinedKind): string[];
-    /* What a chat's composer offers of this extension's `client/`. */
-    composer(): ComposerOffers;
     /* `server/` saying `emit(name, payload)`. */
     fromServerEvent(name: string, payload: Client.Json): Promise<void>;
     /* What the machine sent to a chat for the extension, in order. */
@@ -658,11 +647,13 @@ export function clientContract(open: OpenClientWorld): void {
             await node.until(() => node.text() === 'count 5');
         });
 
-        test('draws the components of @ruimte/extension/ui', async () => {
+        test('draws the components of @ruimte/extension/ui, which are the ones it promises and no others', async () => {
             const world = await open({});
             const screen = await world.render(() => world.createElement(world.ui.Button, { variant: 'secondary' }, 'Save'));
 
             expect(screen.text()).toBe('Save');
+            expect(Object.keys(world.ui).sort()).toEqual([...EXTENSION_UI_NAMES].sort());
+            expect(Object.values(world.ui).every((component) => component !== undefined)).toBe(true);
         });
 
         test('asks server/ again for what .use() kept after reload, and after the connection to the machine comes back', async () => {
@@ -1064,7 +1055,7 @@ export function clientContract(open: OpenClientWorld): void {
         });
 
         test('tells a widget beside a view of its own which view it is, and where the composer lies', async () => {
-            const world = await open({});
+            const world = await open({}, { proposed: ['viewAccessory'] });
 
             world.api.defineAction({
                 id: 'beside',
@@ -1075,6 +1066,16 @@ export function clientContract(open: OpenClientWorld): void {
 
             expect(world.slot('beside', 'viewAccessory', { target: { id: 'c', kind: 'chat' }, composer: { top: 4, right: 20, width: 400 } })).toBe('chat 4');
             expect(world.slot('beside', 'viewAccessory', { target: { id: 't', kind: 'terminal' }, composer: null })).toBe('terminal none');
+        });
+
+        test('puts nothing beside a view of its own without viewAccessory named as proposed', async () => {
+            const world = await open({});
+            const refused = 'The viewAccessory slot is still proposed; name viewAccessory under proposed in manifest.json';
+
+            expect(() => world.api.defineAction({ id: 'beside', title: 'Beside', slots: { viewAccessory: true }, run: () => undefined })).toThrow(refused);
+            expect(() => world.api.defineWidget({ id: 'beside', slots: { viewAccessory: true }, component: async () => ({ default: () => null }) })).toThrow(
+                refused
+            );
         });
 
         test('keeps a value on this computer outside a component, which useStorage reads and a watch hears change', async () => {
@@ -1165,8 +1166,8 @@ export function clientContract(open: OpenClientWorld): void {
             expect(world.settingsSections()).toEqual([]);
         });
 
-        test("puts a section in a project's settings, whose field a surface reads for the project in front", async () => {
-            const world = await open(PROJECT_SECTION, { proposed: ['projectSettings'], provides: { projectSettings: ['probe'] } });
+        test("puts a section in a project's settings, also as an extension a person installed, whose field a surface reads for the project in front", async () => {
+            const world = await open(PROJECT_SECTION, { provides: { projectSettings: ['probe'] }, provenance: 'installed' });
             const { api, createElement: h } = world;
 
             api.defineProjectSettings({
@@ -1200,28 +1201,26 @@ export function clientContract(open: OpenClientWorld): void {
             await screen.until(() => screen.text() === `${SEED.project.id} ${SEED.project.name}: service db`);
         });
 
-        test("puts no section in a project's settings without projects.provide, the part named as proposed and the section listed", async () => {
+        test("puts no section in a project's settings without projects.provide and the section listed", async () => {
             const section = { id: 'probe', fields: [] };
-            const listed = { proposed: ['projectSettings'], provides: { projectSettings: ['probe'] } };
+            const listed = { provides: { projectSettings: ['probe'] } };
+            const unlisted = { provides: { projectSettings: ['other'] } };
 
             for (const [permissions, seed, refused] of [
                 [{}, listed, `${NAME} did not ask for the permission projects.provide in its manifest`],
-                [
-                    PROJECT_SECTION,
-                    { provides: listed.provides },
-                    'defineProjectSettings is still proposed; name projectSettings under proposed in manifest.json'
-                ],
-                [
-                    PROJECT_SECTION,
-                    { proposed: listed.proposed },
-                    'defineProjectSettings got probe, which manifest.json does not list under provides.projectSettings'
-                ]
+                [PROJECT_SECTION, unlisted, 'defineProjectSettings got probe, which manifest.json does not list under provides.projectSettings']
             ] as const) {
                 const world = await open(permissions, seed);
 
                 expect(() => world.api.defineProjectSettings(section)).toThrow(refused);
                 expect(world.projectSettings()).toEqual([]);
             }
+        });
+
+        test('does not load with a proposed part as an extension a person installed', async () => {
+            await expect(open(LANGUAGES, { proposed: ['languages'], provides: { languages: ['probe'] }, provenance: 'installed' })).rejects.toThrow(
+                'This extension uses a part of Ruimte that is not final yet (languages). It works while its author develops it, and an installed extension cannot use it.'
+            );
         });
 
         test('covers the files of a language of its own by extension and by name, and refuses a grammar outside its pack', async () => {
@@ -1459,7 +1458,7 @@ export function clientContract(open: OpenClientWorld): void {
         });
 
         test('tells an action in every slot what is true at its place, and hands the same to run', async () => {
-            const world = await open({});
+            const world = await open({}, { proposed: ['viewAccessory'] });
             const seen = new Map<string, object>();
             const ran: object[] = [];
             const slots = Object.fromEntries(
@@ -1709,22 +1708,6 @@ export function clientContract(open: OpenClientWorld): void {
             api.host.notify('Done');
 
             expect(world.notified()).toEqual(['Done']);
-        });
-
-        test('still offers a slash command and a reference of client/, which are deprecated for those of server/', async () => {
-            const world = await open({});
-            const thing = { id: 'one', name: 'Thing one' };
-
-            world.api.defineSlashCommand({ name: 'probe', description: 'Says back what you typed', run: (args) => `You said ${args}` });
-            world.api.defineReference({ id: 'probe', title: 'Probe things', list: async () => [thing], read: async (item) => `${item.name} read` });
-
-            const { commands, references } = world.composer();
-
-            expect(commands.map(({ name, description }) => ({ name, description }))).toEqual([{ name: 'probe', description: 'Says back what you typed' }]);
-            expect(await commands[0]?.expand('hello')).toBe('You said hello');
-            expect(references.map(({ id, title }) => ({ id, title }))).toEqual([{ id: 'probe', title: 'Probe things' }]);
-            expect(await references[0]?.list()).toEqual([thing]);
-            expect(await references[0]?.read(thing)).toBe('Thing one read');
         });
     });
 }

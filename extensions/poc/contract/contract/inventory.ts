@@ -40,15 +40,16 @@ const EACH_TERMINAL = 'opens, types into and reads a terminal each only with its
 const DEFINES = 'defines a terminal profile only when its manifest asks for it, names it as proposed and lists it';
 const SAVES_LAUNCH = 'adds a launch and changes one through the machine, which is handed what the call gave';
 const LISTS_LAUNCHES = 'lists its launches for the machine to start, and tells when they change until it is asked to stop';
-const DEFINES_SOURCES = 'defines a launch source and a problem source only when its manifest asks for each, names it as proposed and lists it';
+const DEFINES_SOURCES =
+    'defines a launch source and a problem source only when its manifest asks for each and lists it, and names the launch source as proposed';
 const REPORTS = 'reports the problems of a source file by file, replaces what it said of a file and takes it all back';
 const NO_REPORT = 'reports no problem without its permission, outside the project or past what the machine holds of one file';
 const FILES = 'reads and lists the files of a project, and hears a file change until it stops following it';
 const NO_FILES = 'reads, lists and follows no file without files.read, and none outside the project';
 const FOLLOWS = 'hears a launch change and a project open and close in a shape of its own, each only with its permission';
-const PROJECT_SETTING = "puts a section in a project's settings, whose field a surface reads for the project in front";
-const NO_PROJECT_SETTING = "puts no section in a project's settings without projects.provide, the part named as proposed and the section listed";
-const CHOSEN = "reads what a person chose in a project's settings, and nothing while its manifest does not name the part";
+const PROJECT_SETTING = "puts a section in a project's settings, also as an extension a person installed, whose field a surface reads for the project in front";
+const NO_PROJECT_SETTING = "puts no section in a project's settings without projects.provide and the section listed";
+const CHOSEN = "reads what a person chose in a project's settings, also as an extension a person installed";
 const EVERY_SLOT = 'tells an action in every slot what is true at its place, and hands the same to run';
 const MACHINE = 'answers each action of the machine with what the machine answered, in the shape its type promises';
 const CANVAS_WRITES =
@@ -59,7 +60,6 @@ const AGENTS_AND_LIMITS = 'reads the agents of the canvas in front and the plan 
 const HOOK_REFUSED = 'fails a surface that calls a hook without its permission, in the words of Ruimte';
 const REGISTERS = 'registers each surface, source and command where Ruimte keeps it, by the id it was given';
 const ASKS_PERSON = 'asks a person through the dialogs of Ruimte and an overlay of its own, and tells them what it did';
-const DEPRECATED = 'still offers a slash command and a reference of client/, which are deprecated for those of server/';
 
 /* Rows one scenario holds for every member of its kind: it walks the table of that kind and fails for a member it lacks. */
 const GENERATED: Readonly<Partial<Record<ExtensionApiRow, ExtensionApiCoverage>>> = {
@@ -111,8 +111,6 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     },
     'client/hook/useSubagents': { scenario: 'reads the sub-agents a chat has at work, with the node of a task it gave', refusal: HOOK_REFUSED },
     'client/provider/defineOverlay': { scenario: ASKS_PERSON },
-    'client/provider/defineReference': { scenario: DEPRECATED },
-    'client/provider/defineSlashCommand': { scenario: DEPRECATED },
     'client/call/agents.start': { scenario: STARTS, refusal: REFUSES },
     'client/call/agents.stream': { scenario: 'ends a stream that fails after some pieces with that failure', refusal: REFUSES },
     'client/call/canvas.createNode': { scenario: NODE, refusal: REFUSES },
@@ -201,7 +199,7 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'server/call/files.readText': { scenario: FILES, refusal: NO_FILES },
     'server/call/files.watch': { scenario: FILES, refusal: NO_FILES, cleanup: FILES },
     'server/call/problems.clear': { scenario: REPORTS, refusal: NO_REPORT },
-    'server/call/projectSettings.get': { scenario: CHOSEN, refusal: CHOSEN },
+    'server/call/projectSettings.get': { scenario: CHOSEN },
     'server/call/problems.report': { scenario: REPORTS, refusal: NO_REPORT },
     'server/event/launch.status': { scenario: FOLLOWS, refusal: FOLLOWS },
     'server/event/project.closed': { scenario: FOLLOWS, refusal: FOLLOWS },
@@ -222,11 +220,11 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     },
     'server/provider/defineReference': {
         scenario: 'offers a reference and a slash command of server/ in a chat, and puts what each answers in the prompt',
-        refusal: 'defines a reference and a slash command only when its manifest asks for them, names them as proposed and lists them'
+        refusal: 'defines a reference and a slash command only when its manifest asks for them and lists them, also as an extension a person installed'
     },
     'server/provider/defineSlashCommand': {
         scenario: 'offers a reference and a slash command of server/ in a chat, and puts what each answers in the prompt',
-        refusal: 'defines a reference and a slash command only when its manifest asks for them, names them as proposed and lists them'
+        refusal: 'defines a reference and a slash command only when its manifest asks for them and lists them, also as an extension a person installed'
     },
     'server/provider/defineUiSource': {
         scenario: 'answers a block with what a UI source reads for its project, and nothing for a throw or an answer that is too large',

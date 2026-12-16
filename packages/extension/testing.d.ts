@@ -144,6 +144,11 @@ export interface TestHostAnswers {
 export interface TestHostOptions {
     /** Over `manifest.json` in the folder the test runs in, such as `{ permissions: {} }` to take every permission away. */
     manifest?: { id?: string; name?: string; permissions?: Record<string, string>; provides?: Record<string, string[]>; proposed?: string[] };
+    /**
+     * Where the extension came from. `dev-link` by default, as under `ruimte extension dev`; with `installed`, one that uses a
+     * proposed part does not load, and `createTestHost` rejects with what a person reads in Settings.
+     */
+    provenance?: 'dev-link' | 'installed';
     /** `client/index.ts` by default, loaded afresh for this host. */
     entry?: string;
     /** The open project, with its views and nodes; the first view is in front. Null for no open project. */

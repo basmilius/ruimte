@@ -9,6 +9,7 @@ import { writeAtomic } from '@adecore/utils/fs';
 import {
     EXTENSION_API_VERSION,
     EXTENSION_PACK_MAX_UNPACKED_BYTES,
+    extensionApiText,
     ExtensionManifestSchema,
     extensionManifestProblem,
     readExtensionPack,
@@ -20,7 +21,7 @@ import { z } from 'zod';
 import { errorText } from '../error-text.ts';
 import type { MachineBuiltIn } from './built-ins.ts';
 
-const THIS_MACHINE: ApiRefusal = (manifest) => `${manifest.id} needs API ${manifest.api}; this machine has ${EXTENSION_API_VERSION}`;
+const THIS_MACHINE: ApiRefusal = (manifest) => `${manifest.id} needs API ${extensionApiText(manifest.api)}; this machine has ${EXTENSION_API_VERSION}`;
 
 class ExtensionPackError extends Error {
     readonly code: 'pack-unreadable' | 'pack-manifest' | 'pack-api' | 'pack-path' | 'extension-unknown' | 'store-damaged' | 'built-in';

@@ -9,14 +9,15 @@ import { ExtensionStore } from './store.ts';
 const EXTENSIONS = join(import.meta.dir, '../../../../extensions');
 // Each by its folder and the id its manifest carries.
 const PRODUCTS = ['boardwalk'].map((name) => [`dev/${name}`, `dev.${name}`] as const);
-const POCS = ['surfaces', 'machine', 'frame', 'themes', 'broken', 'broken-load'].map((name) => [`poc/${name}`, `poc.${name}`] as const);
-// The products that use a proposed part, each with the parts a person reads of.
+const POCS = ['machine', 'frame', 'themes', 'broken', 'broken-load'].map((name) => [`poc/${name}`, `poc.${name}`] as const);
+// The ones that use a proposed part, each with the parts a person reads of.
 const PROPOSED = [
     ['dev/beacon', 'dev.beacon', 'agentProviders'],
-    ['dev/harbor', 'dev.harbor', 'terminalProfiles, launchSources, projectSettings'],
-    ['dev/lintel', 'dev.lintel', 'problemSources, languages, editorDecorations'],
+    ['dev/harbor', 'dev.harbor', 'terminalProfiles, launchSources'],
+    ['dev/lintel', 'dev.lintel', 'languages, editorDecorations'],
     ['dev/pulseboard', 'dev.pulseboard', 'notificationChannels'],
-    ['dev/trackline', 'dev.trackline', 'uiSources, references, slashCommands']
+    ['dev/trackline', 'dev.trackline', 'uiSources'],
+    ['poc/surfaces', 'poc.surfaces', 'viewAccessory']
 ] as const;
 const TRACKLINE = 'dev.trackline';
 const KEY = 'trk_demo1234';

@@ -3,7 +3,7 @@ import { useChats, useProvidersStore } from '@adecore/agents-react/state';
 import { FakeEditor } from '@adecore/editor/fake';
 import { REQUEST_SCHEMAS, type ChatSubagentItem, type ExtensionManifest, type ProjectView, type RequestMap, type RequestType } from '@ruimte/contracts';
 import { contextSelection } from '@ruimte/contracts/extension-context';
-import { definedLanguageOf, projectSettingKey } from '@ruimte/contracts/extension-providers';
+import { definedLanguageOf, extensionRunRefusal, projectSettingKey } from '@ruimte/contracts/extension-providers';
 import { act, createElement, type ComponentType, type ReactElement } from 'react';
 import { runAction } from '@/extensions/action-runs';
 import { DECORATION_COLORS, useEditorDecorations } from '@/extensions/editor-decorations';
@@ -196,16 +196,17 @@ clientContract(async (permissions, seed = {}) => {
         ...(seed.proposed === undefined ? {} : { proposed: seed.proposed }),
         ...(seed.provides === undefined ? {} : { provides: seed.provides })
     };
-    // Linked by its author, which is where a proposed part works.
+    // Linked by its author, which is where a proposed part works, unless a person installed it.
+    const installed = seed.provenance === 'installed';
+    const dev = seed.proposed !== undefined && !installed;
+    const refused = extensionRunRefusal(manifest, installed ? 'installed' : 'dev-link');
+
+    if (refused !== null) {
+        throw new Error(refused);
+    }
+
     // Its words come with it, so the surface reads none from a page that has no server.
-    const extension: LoadedExtension = {
-        manifest,
-        base: '/',
-        disposers: [],
-        settings: null,
-        words: {},
-        ...(seed.proposed === undefined ? {} : { dev: true })
-    };
+    const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null, words: {}, ...(dev ? { dev } : {}) };
     const sent: { chat: string; text: string }[] = [];
     const machine = new FakeMachine();
     const stored = new Map<string, unknown>();
@@ -584,21 +585,6 @@ clientContract(async (permissions, seed = {}) => {
                 .filter((toast) => toast.kind === 'error')
                 .map((toast) => ({ text: String(toast.title), detail: String(toast.description) })),
         defined: (kind) => DEFINED[kind](useContributions.getState()),
-        composer: () => {
-            const { slashCommands, references } = useContributions.getState();
-            const own = (id: string): string | null => (id.startsWith(`${ID}/`) ? id.slice(ID.length + 1) : null);
-
-            return {
-                commands: slashCommands.flatMap((command) =>
-                    own(command.id) === null ? [] : [{ name: command.name, description: command.description, expand: command.expand }]
-                ),
-                references: references.flatMap((reference) => {
-                    const id = own(reference.id);
-
-                    return id === null ? [] : [{ id, title: reference.title, list: reference.list, read: reference.read }];
-                })
-            };
-        },
         async fromServerEvent(name, payload) {
             await act(async () => {
                 machine.emit('extension.message', { id: ID, name, payload });

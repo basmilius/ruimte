@@ -1,4 +1,56 @@
-/** The components of Ruimte. Optional: any other React library works too. */
-export * from '@adecore/ui';
+/**
+ * The components of Ruimte that API 1 promises. Optional: any other React library works too. A component ADE CORE has
+ * and this list does not is no part of the API, and an extension cannot import it from here.
+ */
+export {
+    Banner,
+    Button,
+    ErrorBoundary,
+    Field,
+    FieldHint,
+    FormError,
+    Icon,
+    IconButton,
+    Input,
+    LazyBoundary,
+    lazyNamed,
+    ListRow,
+    Pill,
+    PromptDialog,
+    ScrollArea,
+    Select,
+    Spinner,
+    Switch,
+    TextArea,
+    Tooltip,
+    type BannerProps,
+    type BannerTone,
+    type ButtonProps,
+    type ButtonShape,
+    type ButtonSize,
+    type ButtonVariant,
+    type ErrorBoundaryProps,
+    type FieldHintProps,
+    type FieldProps,
+    type FormErrorProps,
+    type IconButtonProps,
+    type IconButtonSize,
+    type IconProps,
+    type InputProps,
+    type LazyBoundaryProps,
+    type ListRowProps,
+    type PillProps,
+    type PromptDialogProps,
+    type ScrollAreaProps,
+    type SelectGroup,
+    type SelectItem,
+    type SelectItemAction,
+    type SelectProps,
+    type SpinnerProps,
+    type SwitchProps,
+    type TextAreaProps,
+    type TooltipProps,
+    type TooltipSide
+} from '@adecore/ui';
 /** A settings page as Ruimte draws its own: a titled card of sections, each a row with its label, description and control. */
 export { SettingsRow, SettingsSection, type SettingsRowProps, type SettingsSectionProps } from '@adecore/ui/settings';

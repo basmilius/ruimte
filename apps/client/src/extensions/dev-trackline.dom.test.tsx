@@ -66,11 +66,6 @@ afterAll(() => {
 });
 
 describe('Trackline', () => {
-    test("offers nothing after # or / from the window, since its issues and commands are the machine's to offer", () => {
-        expect(useContributions.getState().slashCommands).toEqual([]);
-        expect(useContributions.getState().references).toEqual([]);
-    });
-
     test('offers a node, a card, a palette source and settings', () => {
         const state = useContributions.getState();
 

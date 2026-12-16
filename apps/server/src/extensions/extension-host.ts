@@ -15,10 +15,11 @@ import {
     ExtensionProblemsReportSchema,
     ExtensionProvidedIdSchema,
     providedIds,
-    proposedRefusal,
+    extensionRunRefusal,
     extensionPointOf,
     extensionPointRefusal,
     grantedPermissions,
+    wireManifest,
     type ExtensionActionName,
     type ExtensionFileProblems,
     type ExtensionInfo,
@@ -124,7 +125,7 @@ function protocolMessage(line: string): ProtocolMessage | null {
  */
 function damagedInfo({ id, error }: DamagedExtension): ExtensionInfo {
     return {
-        manifest: { id, name: id, version: '0.0.0', api: EXTENSION_API_VERSION },
+        ...wireManifest({ id, name: id, version: '0.0.0', api: EXTENSION_API_VERSION }),
         hash: 'damaged',
         enabled: false,
         hasServer: false,
@@ -442,11 +443,12 @@ export class ExtensionHost {
     }
 
     /*
-     * Why an extension whose files are fine does not run here: it names or uses a proposed part and a person installed
-     * it. Decided on where the machine knows it came from, so a manifest cannot talk its way past it.
+     * Why an extension whose files are fine does not run here: it needs a later minor of the API than this machine has,
+     * such as after a downgrade, or it names or uses a proposed part and a person installed it. The second is decided on
+     * where the machine knows it came from, so a manifest cannot talk its way past it.
      */
     private refusedReason(extension: StoredExtension): string | null {
-        return proposedRefusal(extension.manifest, this.provenanceOf(extension));
+        return extensionRunRefusal(extension.manifest, this.provenanceOf(extension));
     }
 
     private infoOf(extension: StoredExtension): ExtensionInfo {
@@ -454,7 +456,7 @@ export class ExtensionHost {
 
         return {
             ...(refused === null ? {} : { refused }),
-            manifest: extension.manifest,
+            ...wireManifest(extension.manifest),
             hash: extension.hash,
             enabled: extension.enabled,
             hasServer: this.options.store.serverEntry(extension) !== null,

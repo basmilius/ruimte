@@ -447,6 +447,15 @@ describe('ExtensionHost', () => {
         expect(children).toEqual([]);
     });
 
+    test('an extension made for a later minor of the API does not run, and its row carries the major a client of before minors reads', async () => {
+        const { host, children } = hostWith({ api: '1.9999' }, {}, { devFolder: '/work/builds' });
+        const [row] = await host.list();
+
+        expect(row).toMatchObject({ manifest: { api: 1 }, apiVersion: '1.9999', refused: expect.stringContaining('needs version 1.9999') });
+        await expect(host.call('acme.builds', 'add', [])).rejects.toMatchObject({ code: 'unavailable' });
+        expect(children).toEqual([]);
+    });
+
     test('the same extension under a dev link runs, with no reason on its row', async () => {
         const hosted = hostWith(PROFILES, {}, { devFolder: '/work/builds' });
 

@@ -6,6 +6,7 @@
     "exports": {
         ".": "./src/index.ts",
         "./extension-actions": "./src/extension-actions.ts",
+        "./extension-api": "./src/extension-api.ts",
         "./extension-client": "./src/extension-client.ts",
         "./extension-context": "./src/extension-context.ts",
         "./extension-inventory": "./src/extension-inventory.ts",

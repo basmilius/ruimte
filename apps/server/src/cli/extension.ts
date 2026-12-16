@@ -5,7 +5,7 @@ import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import * as prompts from '@clack/prompts';
-import { EXTENSION_LINK_PATH, EXTENSION_UNLINK_PATH, proposedPackWarning } from '@ruimte/contracts';
+import { EXTENSION_LINK_PATH, EXTENSION_UNLINK_PATH, extensionApiText, proposedPackWarning } from '@ruimte/contracts';
 import { Command } from 'commander';
 import { bestEffort } from '../best-effort.ts';
 // @ts-expect-error Bun hands over the file's text, so a compiled daemon carries it; TypeScript only knows the module.
@@ -410,7 +410,9 @@ export async function runExtension(args: readonly string[], options: LocalDaemon
             const packed = await packExtension('.');
             const proposed = proposedPackWarning(packed.manifest);
 
-            console.log(`Checked manifest.json, api ${packed.manifest.api}\n${packed.path} (${Math.ceil(packed.bytes / 1024)} KB)\nsha256 ${packed.sha256}`);
+            console.log(
+                `Checked manifest.json, api ${extensionApiText(packed.manifest.api)}\n${packed.path} (${Math.ceil(packed.bytes / 1024)} KB)\nsha256 ${packed.sha256}`
+            );
 
             if (proposed !== null) {
                 console.warn(proposed);

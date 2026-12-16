@@ -129,6 +129,19 @@ describe('loading extensions', () => {
         expect(useInstalledExtensions.getState().failures['acme.proposed']).toBeUndefined();
     });
 
+    test('loads no extension made for a later minor of the API, also under a dev link, and says why on its row', async () => {
+        const written = writeExtension(
+            'acme.later',
+            "globalThis.__ruimteExtension.for('acme.later').client.defineCommand({ id: 'hello', title: 'Hello', run: () => undefined });\n"
+        );
+
+        installed = [{ ...written, manifest: { ...written.manifest, api: '1.9999' }, dev: true }];
+        await syncExtensions();
+
+        expect(hasCommand('acme.later')).toBe(false);
+        expect(useInstalledExtensions.getState().failures['acme.later']).toContain('needs version 1.9999 of the extension API');
+    });
+
     test('adds nothing an extension registers after it was turned off', async () => {
         installed = [
             writeExtension(

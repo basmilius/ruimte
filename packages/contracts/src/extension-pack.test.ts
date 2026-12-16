@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { gzipSync, gunzipSync } from 'node:zlib';
+import { EXTENSION_API_VERSION } from './extension-api.ts';
 import { extensionManifestProblem, readExtensionPack } from './extension-pack.ts';
 import { EXTENSION_PROPOSED_PARTS } from './extension-providers.ts';
-import { EXTENSION_API_VERSION } from './extension.ts';
 
 const gunzip = (bytes: Uint8Array): Uint8Array => gunzipSync(bytes);
 
@@ -62,10 +62,9 @@ describe('a pack read whole', () => {
     });
 
     test('refuses another API version and permissions this Ruimte does not know', async () => {
-        expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf({ api: EXTENSION_API_VERSION + 1 }) }), gunzip)).toMatchObject({
-            ok: false,
-            code: 'pack-api'
-        });
+        expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf({ api: 2 }) }), gunzip)).toMatchObject({ ok: false, code: 'pack-api' });
+        expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf({ api: '1.9999' }) }), gunzip)).toMatchObject({ ok: false, code: 'pack-api' });
+        expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf({ api: '1.2.0' }) }), gunzip)).toMatchObject({ ok: false, code: 'pack-manifest' });
         expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf({ permissions: { 'chat.send': 'Sends' } }) }), gunzip)).toMatchObject({
             ok: false,
             code: 'pack-manifest',
@@ -105,9 +104,9 @@ describe('a pack read whole', () => {
 });
 
 test('a manifest names itself in what it is refused for', () => {
-    const manifest = { id: 'acme.pack', name: 'Pack', version: '0.1.0', api: EXTENSION_API_VERSION + 1 };
+    const manifest = { id: 'acme.pack', name: 'Pack', version: '0.1.0', api: 2 };
 
-    expect(extensionManifestProblem(manifest)?.message).toBe(`acme.pack needs API ${EXTENSION_API_VERSION + 1}; this Ruimte has ${EXTENSION_API_VERSION}`);
+    expect(extensionManifestProblem(manifest)?.message).toBe(`acme.pack needs API 2.0; this Ruimte has ${EXTENSION_API_VERSION}`);
     expect(extensionManifestProblem(manifest, { refusesApi: (refused) => `${refused.name} is too new` })?.message).toBe('Pack is too new');
     expect(extensionManifestProblem({ ...manifest, api: EXTENSION_API_VERSION }, { subject: 'manifest.json' })).toBeNull();
 });

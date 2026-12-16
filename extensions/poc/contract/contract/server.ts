@@ -93,7 +93,7 @@ const PROFILE: WorldManifest = { provides: { terminalProfiles: ['probe-shell'] }
 const PROVIDES = { 'launches.provide': 'Lists launches', 'problems.provide': 'Reports problems' };
 const SOURCES: WorldManifest = {
     provides: { launchSources: ['probe-launches'], problemSources: ['probe-problems'] },
-    proposed: ['launchSources', 'problemSources']
+    proposed: ['launchSources']
 };
 const MACHINES = { 'machines.provide': 'Lists machines' };
 const MACHINE_SOURCES: WorldManifest = { provides: { machineSources: ['probe-machines'] } };
@@ -102,10 +102,7 @@ const CHANNELS: WorldManifest = { provides: { notificationChannels: ['probe-chan
 const SHOWS = { 'ui.provide': 'Gives a chat rows to draw' };
 const UI_SOURCES: WorldManifest = { provides: { uiSources: ['probe-rows', 'probe-vague'] }, proposed: ['uiSources'] };
 const COMPOSES = { 'references.provide': 'Offers things in a chat', 'commands.provide': 'Offers commands in a chat' };
-const COMPOSER: WorldManifest = {
-    provides: { references: ['probe-things'], slashCommands: ['probe-echo'] },
-    proposed: ['references', 'slashCommands']
-};
+const COMPOSER: WorldManifest = { provides: { references: ['probe-things'], slashCommands: ['probe-echo'] } };
 const AGENTS = { 'agents.provide': 'Offers an agent' };
 const AGENT_PROVIDERS: WorldManifest = { provides: { agentProviders: ['probe-agent'] }, proposed: ['agentProviders'] };
 const NOT_FINAL =
@@ -174,21 +171,16 @@ export function serverContract(open: OpenServerWorld): void {
             expect(await world.call('kept', 'count')).toEqual({ ok: true, value: null });
         });
 
-        test("reads what a person chose in a project's settings, and nothing while its manifest does not name the part", async () => {
-            const named = await open({}, { proposed: ['projectSettings'] });
-            const unnamed = await open({});
+        test("reads what a person chose in a project's settings, also as an extension a person installed", async () => {
+            const world = await open({}, { provenance: 'installed' });
 
-            expect(await named.call('chosen', named.project, 'service')).toEqual({ ok: true, value: null });
+            expect(await world.call('chosen', world.project, 'service')).toEqual({ ok: true, value: null });
 
             // Where the section of `client/` keeps the field, in what the extension stores on the machine.
-            await named.call('keep', projectSettingKey(named.project, 'service'), 'db');
+            await world.call('keep', projectSettingKey(world.project, 'service'), 'db');
 
-            expect(await named.call('chosen', named.project, 'service')).toEqual({ ok: true, value: 'db' });
-            expect(await named.call('chosen', 'another-project', 'service')).toEqual({ ok: true, value: null });
-            expect(await unnamed.call('chosen', unnamed.project, 'service')).toEqual({
-                ok: true,
-                value: 'refused: defineProjectSettings is still proposed; name projectSettings under proposed in manifest.json'
-            });
+            expect(await world.call('chosen', world.project, 'service')).toEqual({ ok: true, value: 'db' });
+            expect(await world.call('chosen', 'another-project', 'service')).toEqual({ ok: true, value: null });
         });
 
         test('reads no key it never wrote, also one every object has', async () => {
@@ -378,10 +370,11 @@ export function serverContract(open: OpenServerWorld): void {
             expect(await world.launchChanges('probe-launches')).toBe(1);
         });
 
-        test('defines a launch source and a problem source only when its manifest asks for each, names it as proposed and lists it', async () => {
+        test('defines a launch source and a problem source only when its manifest asks for each and lists it, and names the launch source as proposed', async () => {
             const allowed = await open(PROVIDES, SOURCES);
             const unasked = await open({});
-            const unnamed = await open(PROVIDES);
+            // A problem source left the proposed tier, so one a person installed defines it.
+            const unnamed = await open(PROVIDES, { provides: { problemSources: ['probe-problems'] }, provenance: 'installed' });
             const unlisted = await open(PROVIDES, { provides: { launchSources: ['another'], problemSources: ['another'] }, proposed: SOURCES.proposed ?? [] });
 
             expect(await allowed.call('sourcesRefused')).toEqual({ ok: true, value: { launches: null, problems: null } });
@@ -396,7 +389,7 @@ export function serverContract(open: OpenServerWorld): void {
                 ok: true,
                 value: {
                     launches: 'defineLaunchSource is still proposed; name launchSources under proposed in manifest.json',
-                    problems: 'defineProblemSource is still proposed; name problemSources under proposed in manifest.json'
+                    problems: null
                 }
             });
             expect(await unlisted.call('sourcesRefused')).toEqual({
@@ -530,28 +523,21 @@ export function serverContract(open: OpenServerWorld): void {
             await expect(world.slash('probe-echo', 'large')).rejects.toThrow('answered more than 100000 characters');
         });
 
-        test('defines a reference and a slash command only when its manifest asks for them, names them as proposed and lists them', async () => {
-            const allowed = await open(COMPOSES, COMPOSER);
+        test('defines a reference and a slash command only when its manifest asks for them and lists them, also as an extension a person installed', async () => {
+            const allowed = await open(COMPOSES, { ...COMPOSER, provenance: 'installed' });
             const unasked = await open({});
-            const unnamed = await open(COMPOSES);
-            const unlisted = await open(COMPOSES, {
-                provides: { references: ['another'], slashCommands: ['another'] },
-                proposed: ['references', 'slashCommands']
-            });
+            const unlisted = await open(COMPOSES, { provides: { references: ['another'], slashCommands: ['another'] } });
 
             expect(await allowed.call('composerRefused')).toEqual({ ok: true, value: { reference: null, command: null } });
+            expect(await allowed.composer()).toEqual({
+                references: [{ reference: 'probe-things', title: 'Probe things', id: 'one', name: 'Thing one' }],
+                commands: [{ name: 'probe-echo', description: 'Says back what you typed' }]
+            });
             expect(await unasked.call('composerRefused')).toEqual({
                 ok: true,
                 value: {
                     reference: `${ID} did not ask for the permission references.provide in its manifest`,
                     command: `${ID} did not ask for the permission commands.provide in its manifest`
-                }
-            });
-            expect(await unnamed.call('composerRefused')).toEqual({
-                ok: true,
-                value: {
-                    reference: 'defineReference is still proposed; name references under proposed in manifest.json',
-                    command: 'defineSlashCommand is still proposed; name slashCommands under proposed in manifest.json'
                 }
             });
             expect(await unlisted.call('composerRefused')).toEqual({
@@ -564,9 +550,6 @@ export function serverContract(open: OpenServerWorld): void {
             expect(await unlisted.composer()).toEqual({ references: [], commands: [] });
             await expect(unlisted.pick('probe-things', { id: 'one', name: 'Thing one' })).rejects.toThrow();
             await expect(unlisted.slash('probe-echo', 'hello')).rejects.toThrow();
-            await expect(open(COMPOSES, { ...COMPOSER, provenance: 'installed' })).rejects.toThrow(
-                'This extension uses a part of Ruimte that is not final yet (references, slashCommands).'
-            );
         });
 
         test('answers a block with what a UI source reads for its project, and nothing for a throw or an answer that is too large', async () => {

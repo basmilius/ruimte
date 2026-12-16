@@ -356,7 +356,7 @@ return {
 
 ## References and slash commands
 
-`defineReference` and `defineSlashCommand` add to `#` and `/` in a chat from the machine, so they show in every client of it, such as a phone and a window that did not load your client part. Both are [proposed parts](/docs/extensions/manifest#proposed-parts): name `references` and `slashCommands` under `proposed`, list the ids and the names under `provides`, and ask for `references.provide` and `commands.provide`. The two of `client/` are deprecated and work until the next version of the API.
+`defineReference` and `defineSlashCommand` add to `#` and `/` in a chat from the machine, so a window that did not load your client part offers them too. The app on a phone does not offer them yet. List the ids and the names under `provides`, and ask for `references.provide` and `commands.provide`.
 
 ```ts
 defineReference({
@@ -496,7 +496,7 @@ In a test, `server.agentProvider(id)` answers what the machine takes of your des
 
 ## Problems
 
-A problem source reports what a linter or a scanner found. Its problems show with the editor's own in the Problems panel, under the title of the source, and agents read them with `language_problems`. It is a [proposed part](/docs/extensions/manifest#proposed-parts): name `problemSources` under `proposed`, list the id under `provides.problemSources` and ask for `problems.provide`.
+A problem source reports what a linter or a scanner found. Its problems show with the editor's own in the Problems panel, under the title of the source, and agents read them with `language_problems`. List the id under `provides.problemSources` and ask for `problems.provide`.
 
 ```ts
 defineProblemSource({

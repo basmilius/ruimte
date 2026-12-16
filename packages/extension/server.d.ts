@@ -324,12 +324,10 @@ export interface ReferenceItem {
 }
 
 /**
- * Needs `references.provide`. Proposed: name `references` under `proposed` in the manifest, and the id under
- * `provides.references`. Things from outside the project for `#` in a chat, from the machine: they also show on a phone
- * and in a window that did not load your `client/`, and take the place of the deprecated one of `client/`. Picking one puts
- * what `read` answers in the prompt, which the person still sends. `list` answers at most 200 things, and `read` at
- * most 100,000 characters. A reference both parts define under one id shows once. Throws for an id the manifest does
- * not list.
+ * Needs `references.provide`, and the id under `provides.references` in the manifest. Things from outside the project
+ * for `#` in a chat, from the machine, so every client of it can offer them, also a window that did not load your
+ * `client/`. Picking one puts what `read` answers in the prompt, which the person still sends. `list` answers at most
+ * 200 things, and `read` at most 100,000 characters. Throws for an id the manifest does not list.
  */
 export function defineReference(reference: {
     id: string;
@@ -339,11 +337,10 @@ export function defineReference(reference: {
 }): void;
 
 /**
- * Needs `commands.provide`. Proposed: name `slashCommands` under `proposed` in the manifest, and the name under
- * `provides.slashCommands`. After `/` in a chat, from the machine, in the place of the deprecated one of `client/`.
- * `name` is of lowercase letters, digits and dashes. It expands into the prompt, at most 100,000 characters, and the
- * person still sends it: a command starts nothing and sends nothing. A command both parts define under one name shows
- * once. Throws for a name the manifest does not list.
+ * Needs `commands.provide`, and the name under `provides.slashCommands` in the manifest. After `/` in a chat, from the
+ * machine. `name` is of lowercase letters, digits and dashes. It expands into the prompt, at most 100,000 characters,
+ * and the person still sends it: a command starts nothing and sends nothing. Of two extensions with one name, the first
+ * keeps it. Throws for a name the manifest does not list.
  */
 export function defineSlashCommand(command: {
     name: string;
@@ -372,8 +369,7 @@ export interface FileProblems {
 }
 
 /**
- * Needs `problems.provide`. Proposed: name `problemSources` under `proposed` in the manifest, and the id under
- * `provides.problemSources`. Names a source `problems.report` speaks for; its problems show under `title`. Throws for
+ * Needs `problems.provide`, and the id under `provides.problemSources` in the manifest. Names a source `problems.report` speaks for; its problems show under `title`. Throws for
  * an id the manifest does not list.
  */
 export function defineProblemSource(source: { id: string; title: string }): void;
@@ -436,7 +432,7 @@ export const storage: {
 
 /**
  * What a person chose in the section `defineProjectSettings` of `client/` put in a project's settings. Undefined for a
- * field nobody changed, since its default lives in `client/`. Proposed: name `projectSettings` under `proposed` in the manifest.
+ * field nobody changed, since its default lives in `client/`.
  */
 export const projectSettings: {
     get<Value extends boolean | string>(project: ProjectRef, key: string): Promise<Value | undefined>;

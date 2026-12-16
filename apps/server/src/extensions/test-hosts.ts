@@ -207,6 +207,7 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
 
 const OPTIONS = Object.keys({
     manifest: true,
+    provenance: true,
     entry: true,
     project: true,
     selection: true,
@@ -279,6 +280,10 @@ export async function createTestHost(options: PublicTesting.TestHostOptions = {}
     const entry = entryIn(folder, options.entry);
 
     current = { host, api };
+
+    if (host.notLoaded !== null) {
+        throw new Error(host.notLoaded);
+    }
 
     if (entry !== null) {
         await loadFresh(entry, { '@ruimte/extension/client': api });

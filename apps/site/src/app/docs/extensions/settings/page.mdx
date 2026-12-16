@@ -221,7 +221,7 @@ const service = (await projectSettings.get<string>(project, 'service')) ?? 'web'
 
 The keys of all your sections are one set, so `useProjectSetting` finds a field in any of them.
 
-This is a [proposed part](/docs/extensions/manifest#proposed-parts): name `projectSettings` under `proposed`, list the id under `provides.projectSettings` and ask for `projects.provide`. Without the name, `defineProjectSettings` and `projectSettings.get` throw, and so does `defineProjectSettings` without the permission or for an id the manifest does not list. In a test, `host.setProjectSetting(key, value)` and `server.setProjectSetting(key, value)` choose a value as a person would.
+List the id under `provides.projectSettings` and ask for `projects.provide`. `defineProjectSettings` throws without the permission or for an id the manifest does not list. In a test, `host.setProjectSetting(key, value)` and `server.setProjectSetting(key, value)` choose a value as a person would.
 
 ## Storage
 
