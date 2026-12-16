@@ -239,17 +239,23 @@ The third argument says where the value lives:
 | `project` | The machine, per project | Data that belongs to a project, on every computer that opens it |
 | `machine` | The machine, for all projects | Data the server part also reads |
 
-The server part reads and writes `machine` values with `storage.get` and `storage.set`.
+The server part reads and writes `machine` values with `storage.get`, `storage.set` and `storage.delete`, each of which answers a `Result`.
 
 Outside a component, such as in `client/index.ts` or a store of your own, `storage` from `@ruimte/extension/client` reads and writes the `computer` values:
 
 ```ts
 import { storage } from '@ruimte/extension/client';
 
-const stop = storage.watch('layout', () => reload(storage.get('layout')));
+const stop = storage.watch('layout', () => {
+    const layout = storage.get('layout');
+
+    if (layout.ok) {
+        reload(layout.value);
+    }
+});
 ```
 
-`set` and `delete` answer a `Result`, with `limit` when the computer refused to keep the value. `watch` calls back when any window changed the key, this one included, and answers a function that stops it.
+`get`, `set` and `delete` answer a `Result`. `get` holds `undefined` for a key nobody wrote, and `set` answers `limit` when the computer refused to keep the value. `watch` calls back when any window changed the key, this one included, and answers a function that stops it.
 
 A node keeps its own data with `useNodeData`, in the project itself. See [Surfaces](/docs/extensions/surfaces#nodes).
 
@@ -258,12 +264,12 @@ A node keeps its own data with `useNodeData`, in the project itself. See [Surfac
 `secrets` keeps strings, such as an API key, on the machine in a file only the person who runs it can read. Only the server part has it.
 
 ```ts
-import { secrets } from '@ruimte/extension/server';
+import { secrets, unwrap } from '@ruimte/extension/server';
 
-const token = await secrets.get('token');
+const token = unwrap(await secrets.get('token'));
 ```
 
-Ask for the value in a component of your settings page, and send it to the server part, which stores it with `secrets.set`.
+Ask for the value in a component of your settings page, or with `host.prompt({ title, masked: true })`, and send it to the server part, which stores it with `secrets.set`. `secrets.delete` forgets it again. A field of `defineExtensionSettings` has no secret kind: settings stay on the computer, where the client reads them, and a secret belongs on the machine.
 
 ## Words
 

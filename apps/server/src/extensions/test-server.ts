@@ -99,7 +99,7 @@ const TEST_PROJECT: PublicServer.ProjectInfo = { id: 'project-1', name: 'Project
 
 function memory(values: Record<string, unknown>, changed: () => void = () => undefined): KeyValues {
     return {
-        get: async (key) => (Object.hasOwn(values, key) ? wire(values[key]) : undefined),
+        get: async (key) => ({ ok: true, value: Object.hasOwn(values, key) ? wire(values[key]) : undefined }),
         set: async (key, value) => {
             // A key set to undefined crosses as none, as on the machine.
             if (value === undefined) {
@@ -109,10 +109,14 @@ function memory(values: Record<string, unknown>, changed: () => void = () => und
             }
 
             changed();
+
+            return { ok: true, value: undefined };
         },
         delete: async (key) => {
             delete values[key];
             changed();
+
+            return { ok: true, value: undefined };
         }
     };
 }

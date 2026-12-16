@@ -30,18 +30,18 @@ async function packOf(name: string, server: string, manifest: object = {}): Prom
 }
 
 const SERVER = `
-import { defineServer, storage } from '@ruimte/extension/server';
+import { defineServer, storage, unwrap } from '@ruimte/extension/server';
 
 export default defineServer({
     async add(left: number, right: number) { return left + right; },
-    async remember(value: string) { await storage.set('value', value); return storage.get('value'); },
+    async remember(value: string) { unwrap(await storage.set('value', value)); return unwrap(await storage.get('value')); },
     async fail() { throw new Error('On purpose'); },
     async die() { process.exit(1); }
 });
 `;
 
 const NOISY = `
-import { defineServer, secrets } from '@ruimte/extension/server';
+import { defineServer, secrets, unwrap } from '@ruimte/extension/server';
 
 console.debug('null');
 console.dir(42);
@@ -50,8 +50,8 @@ console.count('{"type":"ready"}');
 process.stdout.write('7\\n');
 
 export default defineServer({
-    async keep(value: string) { await secrets.set('token', value); return secrets.get('token'); },
-    async inherited() { return typeof (await secrets.get('constructor')); }
+    async keep(value: string) { unwrap(await secrets.set('token', value)); return unwrap(await secrets.get('token')); },
+    async inherited() { return typeof unwrap(await secrets.get('constructor')); }
 });
 `;
 

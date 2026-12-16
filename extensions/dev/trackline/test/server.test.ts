@@ -158,6 +158,6 @@ describe('Trackline on the machine', () => {
         await server.call('disconnect');
 
         expect(await server.call('account')).toEqual({ ok: true, value: null });
-        expect(server.secrets).toEqual({ key: '' });
+        expect(server.secrets).toEqual({});
     });
 });

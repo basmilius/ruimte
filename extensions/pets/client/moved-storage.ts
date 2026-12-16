@@ -18,7 +18,10 @@ export const PETS_IN_APP_SETTINGS: SharedBefore = {
  * that key, `shared` names the blob it was carved out of; its fields are copied, and the blob is never written.
  */
 export function movedFromBefore(legacyKey: string, key: string, shared?: SharedBefore): void {
-    if (storage.get(key) !== undefined || typeof localStorage === 'undefined') {
+    const kept = storage.get(key);
+
+    // A key it cannot read is no key to fill: a copy over it could lose what a person set since.
+    if (!kept.ok || kept.value !== undefined || typeof localStorage === 'undefined') {
         return;
     }
 

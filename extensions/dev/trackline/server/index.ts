@@ -11,7 +11,8 @@ import {
     onEvent,
     schedule,
     secrets,
-    storage
+    storage,
+    unwrap
 } from '@ruimte/extension/server';
 import { issueText, openService, type TracklineIssue, type TracklineService } from './service';
 
@@ -28,10 +29,15 @@ export interface IssueRow extends TracklineIssue {
 // The chats that work now, by their id. Kept in memory: a restart hears each chat's state again.
 const working = new Set<string>();
 
-async function service(): Promise<TracklineService> {
-    const key = await secrets.get(KEY);
+/* The key a person connected with, or undefined while none is kept. */
+async function keptKey(): Promise<string | undefined> {
+    return unwrap(await secrets.get(KEY));
+}
 
-    if (key === undefined || key === '') {
+async function service(): Promise<TracklineService> {
+    const key = await keptKey();
+
+    if (key === undefined) {
         throw new Error(NOT_CONNECTED);
     }
 
@@ -39,7 +45,7 @@ async function service(): Promise<TracklineService> {
 }
 
 async function chatsByIssue(): Promise<Record<string, string>> {
-    return (await storage.get<Record<string, string>>(CHATS)) ?? {};
+    return unwrap(await storage.get<Record<string, string>>(CHATS)) ?? {};
 }
 
 async function textOf(key: string): Promise<string> {
@@ -82,9 +88,9 @@ defineReference({
     id: 'issues',
     title: 'Trackline issues',
     async list() {
-        const key = await secrets.get(KEY);
+        const key = await keptKey();
 
-        return key === undefined || key === ''
+        return key === undefined
             ? []
             : openService(key)
                   .issues()
@@ -131,9 +137,9 @@ schedule({
     id: 'sync',
     every: '5m',
     run: async () => {
-        const key = await secrets.get(KEY);
+        const key = await keptKey();
 
-        if (key === undefined || key === '') {
+        if (key === undefined) {
             return;
         }
 
@@ -165,20 +171,20 @@ const api = defineServer({
     async connect(key: string) {
         const { account } = openService(key.trim());
 
-        await secrets.set(KEY, key.trim());
+        unwrap(await secrets.set(KEY, key.trim()));
         emit('issues.changed');
 
         return account;
     },
     async disconnect() {
-        await secrets.set(KEY, '');
+        unwrap(await secrets.delete(KEY));
         emit('issues.changed');
     },
     /* Null while no key is kept. */
     async account() {
-        const key = await secrets.get(KEY);
+        const key = await keptKey();
 
-        return key === undefined || key === '' ? null : openService(key).account;
+        return key === undefined ? null : openService(key).account;
     },
     async issues(): Promise<IssueRow[]> {
         const account = await service();
@@ -195,7 +201,7 @@ const api = defineServer({
     },
     /* Remembers the chat a person started on an issue. */
     async assign(key: string, chat: string) {
-        await storage.set(CHATS, { ...(await chatsByIssue()), [key]: chat });
+        unwrap(await storage.set(CHATS, { ...(await chatsByIssue()), [key]: chat }));
         emit('issues.changed');
     }
 });

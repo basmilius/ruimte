@@ -8,7 +8,8 @@ import {
     defineSidebarCard,
     getServer,
     host,
-    onEvent
+    onEvent,
+    unwrap
 } from '@ruimte/extension/client';
 import type { TracklineServer } from '../server/index';
 import { ISSUE_NODE, keyOf, startChat } from './issues';
@@ -57,19 +58,15 @@ defineAction({
     icon: 'key-round',
     slots: { commandPalette: true },
     run: async () => {
-        const key = await host.prompt({ title: 'Your Trackline key', placeholder: 'trk_' });
+        const key = await host.prompt({ title: 'Your Trackline key', placeholder: 'trk_', masked: true });
 
         if (key === null) {
             return;
         }
 
-        const account = await server.connect(key);
+        const account = unwrap(await server.connect(key));
 
-        if (!account.ok) {
-            throw new Error(account.error.message);
-        }
-
-        host.notify(`Connected as ${account.value}`);
+        host.notify(`Connected as ${account}`);
         await countOpen();
     }
 });

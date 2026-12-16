@@ -89,7 +89,7 @@ export interface TestHostAnswers {
     /** How the person answers `host.confirm` and the question before `canvas.remove`. Yes by default. */
     confirm?: boolean | ((options: { title: string; body: string }) => boolean);
     /** Null, by default, is a dismissed prompt. */
-    prompt?: string | null | ((options: { title: string; placeholder?: string; initial?: string }) => string | null);
+    prompt?: string | null | ((options: { title: string; placeholder?: string; initial?: string; masked?: boolean }) => string | null);
     /** The label of the item the person picks, as `label` wrote it. Null, by default, is a dismissed picker. */
     pick?: string | null | ((options: { title: string; labels: string[] }) => string | null);
     pickFolder?: string | null;

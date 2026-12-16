@@ -39,7 +39,7 @@ With `tools.provide`, Ruimte starts the server part with the machine, since an a
 In `server/index.ts`, `defineAgentTool` takes a `description` the agent reads to decide when to call it, and `parameters` as a JSON Schema of its input. The type between the angle brackets types that input in `run`:
 
 ```ts
-import { defineAgentTool, secrets } from '@ruimte/extension/server';
+import { defineAgentTool, secrets, unwrap } from '@ruimte/extension/server';
 
 defineAgentTool<{ state?: 'open' | 'closed' }>({
     id: 'tickets',
@@ -54,7 +54,7 @@ defineAgentTool<{ state?: 'open' | 'closed' }>({
         }
     },
     run: async ({ state = 'open' }, { caller }) => {
-        const key = await secrets.get('trackerKey');
+        const key = unwrap(await secrets.get('trackerKey'));
 
         if (key === undefined) {
             return 'No tracker key yet. Ask the person to add it under Settings, Extensions, Tickets.';

@@ -31,7 +31,7 @@ describe('what pets kept before they ran on the extension API', () => {
 
         movedFromBefore('ruimte.pets', 'settings');
 
-        expect(storage.get('settings')).toEqual({ pets: true });
+        expect(storage.get('settings')).toEqual({ ok: true, value: { pets: true } });
         expect(items.get('ruimte.pets')).toBe(JSON.stringify({ pets: true }));
     });
 
@@ -41,7 +41,7 @@ describe('what pets kept before they ran on the extension API', () => {
 
         movedFromBefore('ruimte.pets', 'settings');
 
-        expect(storage.get('settings')).toEqual({ pets: false });
+        expect(storage.get('settings')).toEqual({ ok: true, value: { pets: false } });
         expect(items.has('ruimte.pets')).toBe(true);
     });
 
@@ -51,7 +51,7 @@ describe('what pets kept before they ran on the extension API', () => {
 
         movedFromBefore('ruimte.pets', 'settings', PETS_IN_APP_SETTINGS);
 
-        expect(storage.get('settings')).toEqual({ pets: true, petsSets: ['cats'], petsVisitor: false });
+        expect(storage.get('settings')).toEqual({ ok: true, value: { pets: true, petsSets: ['cats'], petsVisitor: false } });
         expect(items.get('ruimte.settings')).toBe(app);
     });
 
@@ -61,6 +61,6 @@ describe('what pets kept before they ran on the extension API', () => {
 
         movedFromBefore('ruimte.pets', 'settings', PETS_IN_APP_SETTINGS);
 
-        expect(storage.get('settings')).toEqual({ pets: false });
+        expect(storage.get('settings')).toEqual({ ok: true, value: { pets: false } });
     });
 });

@@ -21,10 +21,22 @@ export type ExtensionErrorCode =
     | 'failed';
 
 /**
- * What a call that can fail answers: its value, or why not. Only a wrong argument throws. A call with nothing to answer,
- * a `Result<void>`, answers `{ ok: true, value: undefined }` with the key `value` there.
+ * What a call that can fail answers: its value, or why not. Only a wrong argument or an invalid registration throws, and a
+ * person's dismissal answers `null`. A call with nothing to answer, a `Result<void>`, answers `{ ok: true, value: undefined }`
+ * with the key `value` there.
  */
 export type Result<Value, Code extends string = ExtensionErrorCode> = { ok: true; value: Value } | { ok: false; error: { code: Code; message: string } };
+
+/** What {@link unwrap} throws: the error of a Result, with its `code`. */
+export interface ExtensionError<Code extends string = ExtensionErrorCode> extends Error {
+    code: Code;
+}
+
+/**
+ * The value of a Result, or a throw of its error as an {@link ExtensionError}. For code where a failure ends the work, such
+ * as a method of `defineServer`, whose throw the client reads as `failed` with its message.
+ */
+export function unwrap<Value, Code extends string = ExtensionErrorCode>(result: Result<Value, Code>): Value;
 
 /** A value as it crosses to the machine and back. */
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json | undefined };
@@ -424,10 +436,11 @@ export const terminals: {
     write(terminal: NodeRef, text: string): Promise<Result<void>>;
 };
 
+/** The `machine` storage of `useStorage` in `client/`. `get` answers undefined for a key never written. */
 export const storage: {
-    get<Value>(key: string): Promise<Value | undefined>;
-    set<Value>(key: string, value: Value): Promise<void>;
-    delete(key: string): Promise<void>;
+    get<Value>(key: string): Promise<Result<Value | undefined>>;
+    set<Value>(key: string, value: Value): Promise<Result<void>>;
+    delete(key: string): Promise<Result<void>>;
 };
 
 /**
@@ -435,13 +448,14 @@ export const storage: {
  * field nobody changed, since its default lives in `client/`.
  */
 export const projectSettings: {
-    get<Value extends boolean | string>(project: ProjectRef, key: string): Promise<Value | undefined>;
+    get<Value extends boolean | string>(project: ProjectRef, key: string): Promise<Result<Value | undefined>>;
 };
 
-/** Kept readable only by the person who runs the machine. */
+/** Kept readable only by the person who runs the machine. `get` answers undefined for a key never written or deleted. */
 export const secrets: {
-    get(key: string): Promise<string | undefined>;
-    set(key: string, value: string): Promise<void>;
+    get(key: string): Promise<Result<string | undefined>>;
+    set(key: string, value: string): Promise<Result<void>>;
+    delete(key: string): Promise<Result<void>>;
 };
 
 export type LinuxArch = 'arm64' | 'x64';

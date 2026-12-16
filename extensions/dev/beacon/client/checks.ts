@@ -1,4 +1,4 @@
-import { agents, artifacts, browser, devices, getServer, storage, type NodeInfo, type Result } from '@ruimte/extension/client';
+import { agents, artifacts, browser, devices, getServer, storage, unwrap, type NodeInfo } from '@ruimte/extension/client';
 import type { BeaconServer, Finding } from '../server/index';
 
 export const LAST = 'last';
@@ -13,15 +13,6 @@ export type LastReport = {
     artifact: string;
 };
 
-/* A check that throws shows the person why, so a refusal ends one that way. */
-function valueOf<Value>(result: Result<Value>): Value {
-    if (!result.ok) {
-        throw new Error(result.error.message);
-    }
-
-    return result.value;
-}
-
 /* A key Output takes: lower case letters, digits and dashes, 64 at most. */
 export function keyOf(subject: string): string {
     const words = subject
@@ -34,11 +25,15 @@ export function keyOf(subject: string): string {
 }
 
 export function lastReport(): LastReport | null {
-    return storage.get<LastReport>(LAST) ?? null;
+    const stored = storage.get<LastReport>(LAST);
+
+    return stored.ok ? (stored.value ?? null) : null;
 }
 
 export function notes(): string[] {
-    return storage.get<string[]>(NOTES) ?? [];
+    const stored = storage.get<string[]>(NOTES);
+
+    return stored.ok ? (stored.value ?? []) : [];
 }
 
 /* The last report as a chat reads it. */
@@ -66,39 +61,39 @@ async function summaryOf(findings: readonly Finding[]): Promise<string | null> {
 
 async function keep(title: string, subject: string, state: string[], findings: Finding[]): Promise<LastReport> {
     const summary = await summaryOf(findings);
-    const text = valueOf(await getServer<BeaconServer>().report({ title, subject, state, findings, notes: notes(), summary }));
+    const text = unwrap(await getServer<BeaconServer>().report({ title, subject, state, findings, notes: notes(), summary }));
     // One artifact per subject, so a second check is a new version of the same report.
-    const published = valueOf(await artifacts.publish({ files: [{ name: 'report.md', text }], title, kind: 'report', key: keyOf(subject) }));
+    const published = unwrap(await artifacts.publish({ files: [{ name: 'report.md', text }], title, kind: 'report', key: keyOf(subject) }));
     const report = { title, subject, findings, summary, artifact: published.artifact.id };
 
-    valueOf(storage.set(LAST, report));
-    valueOf(storage.delete(NOTES));
+    unwrap(storage.set(LAST, report));
+    unwrap(storage.delete(NOTES));
 
     return report;
 }
 
 export async function checkPage(node: NodeInfo): Promise<LastReport> {
-    const { page } = valueOf(await browser.inspect({ node }));
+    const { page } = unwrap(await browser.inspect({ node }));
 
     if (page === null) {
         throw new Error('Open the page in this browser first');
     }
 
-    const findings = valueOf(await getServer<BeaconServer>().findings(page.url));
-    const shot = valueOf(await browser.screenshot({ node }));
+    const findings = unwrap(await getServer<BeaconServer>().findings(page.url));
+    const shot = unwrap(await browser.screenshot({ node }));
 
     return keep(`Beacon: ${page.title || page.url}`, page.url, [`Title: ${page.title}`, ...(shot.path === null ? [] : [`Picture: ${shot.path}`])], findings);
 }
 
 export async function checkDevice(node: NodeInfo): Promise<LastReport> {
-    const state = valueOf(await devices.inspect({ node }));
+    const state = unwrap(await devices.inspect({ node }));
 
     if (!state.present || state.state !== 'booted') {
         throw new Error(`${state.device.name} is not running`);
     }
 
-    const findings = valueOf(await getServer<BeaconServer>().deviceFindings());
-    const shot = valueOf(await devices.screenshot({ node }));
+    const findings = unwrap(await getServer<BeaconServer>().deviceFindings());
+    const shot = unwrap(await devices.screenshot({ node }));
 
     return keep(`Beacon: ${state.device.name}`, state.device.name, [`${state.device.platform} ${state.device.runtime}`, `Picture: ${shot.path}`], findings);
 }

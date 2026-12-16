@@ -4,7 +4,7 @@ import { parseExtensionActionInput, type ExtensionActionName } from '@ruimte/con
  * what the host holds or what the test scripted, and a hook reads the host as React draws. Held to the public types, so a
  * member the API gains and the fake lacks breaks the check rather than an author's test.
  */
-import { extensionWord, lazyComponentProblem, missingPermissionMessage, shortcutProblem } from '@ruimte/contracts/extension-client';
+import { extensionWord, lazyComponentProblem, missingPermissionMessage, shortcutProblem, unwrapExtensionResult } from '@ruimte/contracts/extension-client';
 import { contextSelection } from '@ruimte/contracts/extension-context';
 import {
     extensionPointOf,
@@ -689,11 +689,12 @@ export function clientApi(host: TestHost) {
         },
         // The `computer` storage of `useStorage`, which a test reads and changes as `storage.computer` and `setStorage`.
         storage: {
-            get<Value extends PublicClient.Json>(key: string): Value | undefined {
-                const values = host.storage.computer;
+            get: <Value extends PublicClient.Json>(key: string) =>
+                host.attempt('storage.get', [key], () => {
+                    const values = host.storage.computer;
 
-                return (Object.hasOwn(values, key) ? values[key] : undefined) as Value | undefined;
-            },
+                    return (Object.hasOwn(values, key) ? values[key] : undefined) as Value | undefined;
+                }),
             set: (key: string, value: PublicClient.Json) =>
                 host.attempt('storage.set', [key, value], () => {
                     host.storage.computer[key] = wire(value);
@@ -739,6 +740,7 @@ export function clientApi(host: TestHost) {
 
             return value;
         },
+        unwrap: unwrapExtensionResult,
         host: {
             async busy<Value>(work: { title: string; nodes?: NodeRef[] }, run: (signal: AbortSignal) => Value | Promise<Value>): Promise<Value> {
                 const tracked = { actionId: null, nodeIds: (work.nodes ?? []).map((node) => node.id) };
@@ -762,7 +764,7 @@ export function clientApi(host: TestHost) {
             },
             confirm: async (options: { title: string; body: string; danger?: boolean }) =>
                 host.ask('confirm', options.title, ask(host.answers.confirm, options, true), options.body),
-            prompt: async (options: { title: string; placeholder?: string; initial?: string }) =>
+            prompt: async (options: { title: string; placeholder?: string; initial?: string; masked?: boolean }) =>
                 host.ask('prompt', options.title, ask(host.answers.prompt, options, null)),
             async pick<Item>(options: { title: string; items: readonly Item[]; label(item: Item): string }): Promise<Item | null> {
                 const labels = options.items.map(options.label);

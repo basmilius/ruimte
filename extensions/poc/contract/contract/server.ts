@@ -257,6 +257,24 @@ export function serverContract(open: OpenServerWorld): void {
             expect(await world.logs()).toContainEqual(expect.stringMatching(/^Kept it badly ?$/));
         });
 
+        test('reads a secret it deleted as one it never kept', async () => {
+            const world = await open({});
+
+            expect(await world.call('hide', 'hunter2')).toEqual({ ok: true, value: ['hunter2', null] });
+            expect(await world.call('unhide')).toEqual({ ok: true, value: null });
+        });
+
+        test('unwraps an answer to its value, and a refusal to a throw that keeps its code', async () => {
+            const allowed = await open({ 'agents.run': 'Asks' });
+            const refused = await open({});
+
+            expect(await allowed.call('unwraps', 'Hi')).toEqual({ ok: true, value: 'Answer to Hi' });
+            expect(await refused.call('unwraps', 'Hi')).toEqual({
+                ok: true,
+                value: { code: 'permission-denied', message: `${ID} did not ask for the permission agents.run in its manifest` }
+            });
+        });
+
         test('says an event without a payload as one a client hears with none', async () => {
             const world = await open({});
 

@@ -90,6 +90,12 @@ var EXTENSION_CLIENT_PERMISSIONS = {
   Chat: "agents.start",
   ...Object.fromEntries(Object.entries(EXTENSION_ACTIONS).map(([action, permission]) => [extensionActionCall(action), permission]))
 };
+function unwrapExtensionResult(result) {
+  if (result.ok) {
+    return result.value;
+  }
+  throw Object.assign(new Error(result.error.message), { code: result.error.code });
+}
 function missingPermissionMessage(extension, permission) {
   return `${extension} did not ask for the permission ${permission} in its manifest`;
 }
@@ -436,8 +442,10 @@ function createServerApi(options) {
     },
     secrets: {
       get: async (key) => await options.secrets.get(key),
-      set: (key, value) => options.secrets.set(key, value)
+      set: (key, value) => options.secrets.set(key, value),
+      delete: (key) => options.secrets.delete(key)
     },
+    unwrap: unwrapExtensionResult,
     log: options.log
   };
   return {
@@ -618,29 +626,36 @@ function writeJsonFile(name, value) {
   writeFileSync(temporary, JSON.stringify(value), { mode: 384 });
   renameSync(temporary, file);
 }
+async function fileResult(run) {
+  try {
+    return { ok: true, value: run() };
+  } catch (e) {
+    return { ok: false, error: { code: "failed", message: e instanceof Error ? e.message : String(e) } };
+  }
+}
 function secretValues() {
   const name = "secrets.json";
   return {
-    get: async (key) => ownValue(jsonFile(name), key),
-    set: async (key, value) => writeJsonFile(name, { ...jsonFile(name), [key]: value }),
-    async delete(key) {
+    get: (key) => fileResult(() => ownValue(jsonFile(name), key)),
+    set: (key, value) => fileResult(() => writeJsonFile(name, { ...jsonFile(name), [key]: value })),
+    delete: (key) => fileResult(() => {
       const { [key]: _gone, ...rest } = jsonFile(name);
       writeJsonFile(name, rest);
-    }
+    })
   };
 }
 function storageValues() {
-  const asking = async (method, args) => {
+  const done = async (method, args) => {
     const answer = await ask(method, args);
-    if (!answer.ok) {
-      throw new Error(answer.error.message);
-    }
-    return answer.value;
+    return answer.ok ? { ok: true, value: undefined } : answer;
   };
   return {
-    get: async (key) => (await asking("storage.get", [key])).value,
-    set: async (key, value) => void await asking("storage.set", [key, value]),
-    delete: async (key) => void await asking("storage.delete", [key])
+    async get(key) {
+      const answer = await ask("storage.get", [key]);
+      return answer.ok ? { ok: true, value: answer.value.value } : answer;
+    },
+    set: (key, value) => done("storage.set", [key, value]),
+    delete: (key) => done("storage.delete", [key])
   };
 }
 var core = createServerApi({

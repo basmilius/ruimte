@@ -6,6 +6,14 @@ export const metadata = { title: 'Changes to the API' };
 
 API version `1` is a preview. It goes to a small group of invited developers first, and it can still change before Ruimte offers extensions to everyone. Every change lands on this page, newest first, with what an extension has to do about it. Each heading starts with the minor that brought it: `1.0` is API 1 as the releases of Ruimte before minors had it, and `1.1` is everything after.
 
+## 1.1, preview, one error model, and signing in (December 2026)
+
+- Every call that can fail for a reason outside your code answers a `Result` now. In `server/`, `storage.get`, `storage.set`, `storage.delete`, `secrets.get`, `secrets.set` and `projectSettings.get` answer one instead of a promise that rejects. In `client/`, `storage.get` answers one too, as `set` and `delete` already did.
+- `unwrap` in `client/` and `server/` gives the value of a `Result`, or throws its error with the `code` on it. Use it where a failure ends the work, such as in the `run` of an action or a method of `defineServer`.
+- `secrets.delete` forgets a secret, so `get` answers `undefined` again.
+- `host.prompt` takes `masked: true` for a key or a password, and the field hides what the person types.
+- An extension that reads `storage`, `secrets` or `projectSettings` in `server/`, or `storage.get` in `client/`, reads the value from the `Result`: `unwrap(await secrets.get('token'))`, or check `ok` first. One that disconnects by storing an empty secret calls `secrets.delete` instead.
+
 ## 1.1, preview, permissions that mean the same everywhere (December 2026)
 
 - A node's `agent` (its status, account, folder, branch and worktree) needs `agents.status` now, wherever a node reaches you: `useNode`, `useNodes`, `useSelection`, the context of a slot, an action's `run`, a menu's items, a widget and an event. Without it the node comes without `agent`.
