@@ -700,7 +700,8 @@ export const host: {
     saveFile(options: { name: string; data: Uint8Array | string; mime: string }): Promise<Result<SavedFile | null>>;
     /**
      * A file the person picks on the computer of the window, by its name and bytes. A file over `maxBytes` (32 MB unless you
-     * say otherwise) answers `limit`. Null when the person closed the picker.
+     * say otherwise) answers `limit`. Null when the person closed the picker. A call that does not follow a click or key press
+     * soon enough answers `refused`, since the page opens no picker then.
      */
     pickFile(options?: { extensions?: string[]; maxBytes?: number }): Promise<Result<PickedFile | null>>;
 };
