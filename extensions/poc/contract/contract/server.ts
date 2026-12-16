@@ -635,7 +635,10 @@ export function serverContract(open: OpenServerWorld): void {
             const unlisted = await open(SHOWS, { provides: { uiSources: ['another'] }, proposed: ['uiSources'] });
 
             expect(await allowed.call('uiSourceRefused')).toEqual({ ok: true, value: null });
-            expect(await unasked.call('uiSourceRefused')).toEqual({ ok: true, value: `${ID} did not ask for the permission uiSources.provide in its manifest` });
+            expect(await unasked.call('uiSourceRefused')).toEqual({
+                ok: true,
+                value: `${ID} did not ask for the permission uiSources.provide in its manifest`
+            });
             expect(await unnamed.call('uiSourceRefused')).toEqual({
                 ok: true,
                 value: 'defineUiSource is still proposed; name uiSources under proposed in manifest.json'
