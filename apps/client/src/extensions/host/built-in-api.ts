@@ -76,6 +76,7 @@ export const useSetting = call('useSetting');
 export const useProjectSetting = call('useProjectSetting');
 export const useMachine = call('useMachine');
 export const useTheme = call('useTheme');
+export const useRenderReady = call('useRenderReady');
 export const Chat = call('Chat');
 export const useChat = call('useChat');
 export const useNode = call('useNode');

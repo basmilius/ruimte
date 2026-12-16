@@ -225,6 +225,9 @@ serverContract(async (permissions, { provenance, ...provided } = {}) => {
                 },
                 async () => {
                     throw new Error('No Output here');
+                },
+                async () => {
+                    throw new Error('No picture here');
                 }
             )
     });

@@ -3,7 +3,7 @@
  * daemon, its clock, where it says things and where it keeps its values. The process an extension runs in hands in
  * pipes and files (`server-runtime.ts`); `createTestServer` hands in memory and a clock a test turns.
  */
-import { missingPermissionMessage } from '@ruimte/contracts/extension-client';
+import { extensionActionOutputOf, missingPermissionMessage } from '@ruimte/contracts/extension-client';
 import { extensionAgentKind, extensionPointOf, extensionPointRefusal, projectSettingKey, proposedPartRefusal } from '@ruimte/contracts/extension-providers';
 import type * as PublicServer from '../../../../packages/extension/server';
 import { everyMs, SCHEDULE_NEEDS_CLOCK } from './policy.ts';
@@ -191,8 +191,11 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
         machine: {
             platform: options.platform,
             dataFolder: options.dataFolder,
-            run: <Name extends PublicServer.MachineActionName>(project: Ref, action: Name, input: PublicServer.MachineInput<Name>) =>
-                typed<PublicServer.MachineOutput<Name>>('action', [project.id, action, input ?? {}]),
+            run: async <Name extends PublicServer.MachineActionName>(project: Ref, action: Name, input: PublicServer.MachineInput<Name>) =>
+                mapResult(
+                    await typed<unknown>('action', [project.id, action, input ?? {}]),
+                    (output) => extensionActionOutputOf(action, output) as PublicServer.MachineOutput<Name>
+                ),
             linuxRuntime: (wanted: { arch?: PublicServer.LinuxArch } = {}) => typed<PublicServer.LinuxRuntime>('machine.linuxRuntime', [wanted])
         },
         defineLanguageServer: async (languageServer: object) => mapResult(await ask('languages.add', [languageServer]), () => undefined),

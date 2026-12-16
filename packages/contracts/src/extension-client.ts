@@ -32,6 +32,55 @@ export function extensionActionCall(action: string): string {
     return `${MACHINE_AREAS[action.slice(0, dot)] ?? action.slice(0, dot)}${action.slice(dot)}`;
 }
 
+// What `host.pickFile` takes unless the extension says otherwise: as much as a machine reads whole, so a file a person
+// picks by mistake does not fill the page.
+export const EXTENSION_PICK_MAX_BYTES = 32 * 1024 * 1024;
+
+/* Whether `host.copy` was handed an object with at least one of text, html or png, each of its own type. */
+export function isCopyContent(content: unknown): boolean {
+    if (typeof content !== 'object' || content === null) {
+        return false;
+    }
+
+    const { text, html, png } = content as { text?: unknown; html?: unknown; png?: unknown };
+
+    if ((text !== undefined && typeof text !== 'string') || (html !== undefined && typeof html !== 'string')) {
+        return false;
+    }
+
+    if (png !== undefined && !(png instanceof Uint8Array)) {
+        return false;
+    }
+
+    return text !== undefined || html !== undefined || png !== undefined;
+}
+
+const PICTURE_ACTIONS: readonly string[] = ['browser.screenshot', 'device.screenshot'];
+
+/* An action's output as an extension reads it: a picture that crossed JSON as base64 becomes its bytes again. */
+export function extensionActionOutputOf(action: string, output: unknown): unknown {
+    if (!PICTURE_ACTIONS.includes(action) || typeof output !== 'object' || output === null || !('png' in output) || typeof output.png !== 'string') {
+        return output;
+    }
+
+    return { ...output, png: Uint8Array.from(atob(output.png), (char) => char.charCodeAt(0)) };
+}
+
+/* The other way, for a test host whose author answers a picture as bytes, so it crosses JSON as a machine sends it. */
+export function extensionActionOutputToWire(output: unknown): unknown {
+    if (typeof output !== 'object' || output === null || !('png' in output) || !(output.png instanceof Uint8Array)) {
+        return output;
+    }
+
+    let binary = '';
+
+    for (const byte of output.png) {
+        binary += String.fromCharCode(byte);
+    }
+
+    return { ...output, png: btoa(binary) };
+}
+
 /*
  * The permission each call of `@ruimte/extension/client` needs, by its path, checked before anything else. A hook has no
  * Result, so one without its permission fails the surface that draws it. A call that is not here needs none.
@@ -96,7 +145,6 @@ export const EXTENSION_CALLS_WITHOUT_PERMISSION: readonly string[] = [
     // The person picks the place or the file, and the clipboard is theirs to paste from.
     'host.saveFile',
     'host.pickFile',
-    'host.copyRich',
     // What it draws is its own, and the PDF goes nowhere until the extension hands it on.
     'render.component',
     'files.open',

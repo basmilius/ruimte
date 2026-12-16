@@ -6,6 +6,18 @@ export const metadata = { title: 'Changes to the API' };
 
 API version `1` is a preview. It goes to a small group of invited developers first, and it can still change before Ruimte offers extensions to everyone. Every change lands on this page, newest first, with what an extension has to do about it.
 
+## 1, preview, saving, copying, rendering and screenshots answer a Result (December 2026)
+
+- `host.saveFile` answers a `Result`, so a failed write is an error rather than a rejection. Its option `bytes` is called `data`. The answer holds the name the person gave the file and `finished`, which is false for a download in a browser that only started; `path` is gone. Rename `bytes` to `data`, and read `.value` of the answer.
+- `host.pickFile` answers a `Result` and takes `maxBytes`, 32 MB by default. A larger file answers `limit`. Read `.value` of the answer.
+- `host.copyRich` is gone: `host.copy` takes a string or `{ text, html, png }`, and answers a `Result`. Call `host.copy` where you called `host.copyRich`.
+- `render.file` and `render.component` answer `{ bytes, mime }` instead of the bytes alone. Read `.value.bytes`. A file `render.file` has no document view of, and a render in a browser, answer `unsupported` instead of `unavailable`. `render.file` reads the images of the document from the project alone, past any symlink. `css` reaches only what the render draws, and the page size and orientation set how wide it draws.
+- `render.component` takes `props`, handed to the component as a copy it cannot change, and both calls take a `signal` that stops them with `cancelled`.
+- A render waits for components that call the new hook `useRenderReady` until they call `ready()`, and answers an error, never a PDF of it, for a component that throws or an image that does not load.
+- `ExtensionErrorCode` gains `unsupported` and `cancelled`.
+- `browser.screenshot` and `devices.screenshot` answer the picture as `png`, its bytes, instead of `path`, a file on the machine no call could read. Read `png`.
+- In the test host, `copied` lists every `host.copy`, a string or an object, and `copiedRich` is gone. A `render.file` or `render.component` without an answer is `unsupported`, and an answer under `machine.run` for a screenshot gives `png` as bytes.
+
 ## 1, preview, save, copy and render to PDF (December 2026)
 
 - `host.saveFile` saves bytes where the person picks, through the app's save dialog or a download in a browser. `host.pickFile` answers a file the person picks, by its name and bytes. Neither needs a permission.

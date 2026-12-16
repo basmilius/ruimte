@@ -37,6 +37,7 @@ const SECRET = 'keeps a secret apart from what it stores, and writes what it log
 const OWN_TERMINAL = 'opens a terminal on the canvas in front, and types only into a terminal it opened itself';
 const PROFILE = 'opens a terminal with its profile, and types only into a terminal it opened itself';
 const EACH_TERMINAL = 'opens, types into and reads a terminal each only with its permission';
+const RENDERS = 'answers unsupported for a PDF where no desktop app prints it, and cancelled once its signal stopped it';
 const DEFINES = 'defines a terminal profile only when its manifest asks for it, names it as proposed and lists it';
 const SAVES_LAUNCH = 'adds a launch and changes one through the machine, which is handed what the call gave';
 const LISTS_LAUNCHES = 'lists its launches for the machine to start, and tells when they change until it is asked to stop';
@@ -91,7 +92,7 @@ const GENERATED: Readonly<Partial<Record<ExtensionApiRow, ExtensionApiCoverage>>
     ),
     ...Object.fromEntries(['agents.run', 'chats.list', 'chats.send'].map((call) => [`client/call/${call}`, { scenario: THROUGH_MACHINE, refusal: REFUSES }])),
     ...Object.fromEntries(
-        ['useChat', 'useEvent', 'useLocale', 'useMachine', 'useNodes', 'useServerEvent', 'useTheme'].map((hook) => [
+        ['useChat', 'useEvent', 'useLocale', 'useMachine', 'useNodes', 'useRenderReady', 'useServerEvent', 'useTheme'].map((hook) => [
             `client/hook/${hook}`,
             { scenario: SURFACE }
         ])
@@ -139,7 +140,7 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'client/call/nodeColorValue': { scenario: 'reads a node a collapsed group hides as hidden, and its color by its accent and as it is drawn' },
     'client/call/onEvent': { scenario: EVENT, cleanup: EVENT },
     'client/call/agents.onShow': { scenario: SHOWN, cleanup: SHOWN },
-    'client/call/render.component': { scenario: 'answers unavailable for a PDF where no desktop app prints it' },
+    'client/call/render.component': { scenario: RENDERS },
     'client/call/storage.delete': { scenario: COMPUTER },
     'client/call/storage.get': { scenario: COMPUTER },
     'client/call/storage.set': { scenario: COMPUTER },
@@ -276,7 +277,6 @@ export const EXTENSION_API_KNOWN_GAPS: Readonly<Partial<Record<ExtensionApiRow, 
     ]),
     ...gaps('Leaves the page or reaches what a desktop app has, which the worlds of the suite, a page alone, do not.', [
         'client/call/host.copy',
-        'client/call/host.copyRich',
         'client/call/host.openSettings',
         'client/call/host.openUrl',
         'client/call/host.pickFile',

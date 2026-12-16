@@ -1,9 +1,11 @@
+import { EXTENSION_PICK_MAX_BYTES, isCopyContent } from '@ruimte/contracts';
 import { desktop } from '@/desktop/bridge';
 import { downloadBlob } from '@/download';
+import { Refused } from '@/extensions/host/refused';
 
 export interface SavedFile {
     name: string;
-    path?: string;
+    finished: boolean;
 }
 
 export interface PickedFile {
@@ -11,7 +13,7 @@ export interface PickedFile {
     bytes: Uint8Array;
 }
 
-export interface RichContent {
+export interface CopyContent {
     text?: string;
     html?: string;
     png?: Uint8Array;
@@ -21,30 +23,54 @@ function bytesOf(content: Uint8Array | string): Uint8Array {
     return typeof content === 'string' ? new TextEncoder().encode(content) : content;
 }
 
+// The app answers the path the person chose, on the computer of the window, which may use either slash.
+function fileNameOf(path: string): string {
+    return path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+}
+
+function assertSave(options: { name: string; data: Uint8Array | string; mime: string }): void {
+    if (typeof options?.name !== 'string' || options.name === '' || typeof options.mime !== 'string') {
+        throw new TypeError('host.saveFile takes a name and a mime');
+    }
+
+    if (typeof options.data !== 'string' && !(options.data instanceof Uint8Array)) {
+        throw new TypeError('host.saveFile takes data as a string or a Uint8Array');
+    }
+}
+
 /*
  * The app's save dialog, or the browser's download in a page without the app. The person picks the place, so a write
  * outside the project needs no permission of its own, and it lands on the computer of the window, never the machine.
  */
-export async function saveFile(options: { name: string; bytes: Uint8Array | string; mime: string }): Promise<SavedFile | null> {
-    const bytes = bytesOf(options.bytes);
+export async function saveFile(options: { name: string; data: Uint8Array | string; mime: string }): Promise<SavedFile | null> {
+    assertSave(options);
+
+    const bytes = bytesOf(options.data);
     const save = desktop()?.saveFile;
 
     if (save !== undefined) {
         const path = await save(options.name, bytes, options.mime);
 
-        return path === null ? null : { name: options.name, path };
+        return path === null ? null : { name: fileNameOf(path), finished: true };
     }
 
+    // A browser says nothing of where a download went or whether it finished, so the name is the one suggested.
     downloadBlob(new Blob([bytes as BlobPart], { type: options.mime }), options.name);
 
-    return { name: options.name };
+    return { name: options.name, finished: false };
 }
 
 /*
  * A file the person picks, read in the page. Its path is on the computer of the window, which may not be the machine,
  * so the extension gets the bytes and the name alone.
  */
-export function pickFile(options?: { extensions?: string[] }): Promise<PickedFile | null> {
+export function pickFile(options?: { extensions?: string[]; maxBytes?: number }): Promise<PickedFile | null> {
+    const maxBytes = options?.maxBytes ?? EXTENSION_PICK_MAX_BYTES;
+
+    if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
+        throw new TypeError('host.pickFile takes maxBytes as a whole number above 0');
+    }
+
     const input = document.createElement('input');
 
     input.type = 'file';
@@ -64,16 +90,21 @@ export function pickFile(options?: { extensions?: string[] }): Promise<PickedFil
                 return;
             }
 
+            if (file.size > maxBytes) {
+                reject(new Refused('limit', `${file.name} has ${file.size} bytes, over the ${maxBytes} this call takes`));
+
+                return;
+            }
+
             file.arrayBuffer().then((buffer) => resolve({ name: file.name, bytes: new Uint8Array(buffer) }), reject);
         });
         input.click();
     });
 }
 
-/* Why the clipboard did not take it, or null once it did. */
-export async function copyRich(content: RichContent): Promise<{ code: 'unavailable' | 'refused'; message: string } | null> {
-    if (typeof navigator === 'undefined' || !navigator.clipboard || typeof ClipboardItem === 'undefined') {
-        return { code: 'unavailable', message: 'This window has no clipboard to copy to' };
+function clipboardParts(content: CopyContent): Record<string, Blob> {
+    if (!isCopyContent(content)) {
+        throw new TypeError('host.copy takes a string, or text, html or png');
     }
 
     const parts: Record<string, Blob> = {};
@@ -90,15 +121,21 @@ export async function copyRich(content: RichContent): Promise<{ code: 'unavailab
         parts['image/png'] = new Blob([content.png as BlobPart], { type: 'image/png' });
     }
 
-    if (Object.keys(parts).length === 0) {
-        throw new TypeError('host.copyRich: give text, html or png');
+    return parts;
+}
+
+/* Puts text on the clipboard, or several kinds as one item. */
+export async function copy(content: string | CopyContent): Promise<void> {
+    const parts = typeof content === 'string' ? null : clipboardParts(content);
+    const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard;
+
+    if (clipboard === undefined || (parts !== null && typeof ClipboardItem === 'undefined')) {
+        throw new Refused('unsupported', 'This window has no clipboard to copy to');
     }
 
     try {
-        await navigator.clipboard.write([new ClipboardItem(parts)]);
-
-        return null;
+        await (parts === null ? clipboard.writeText(content as string) : clipboard.write([new ClipboardItem(parts)]));
     } catch (e) {
-        return { code: 'refused', message: `The clipboard refused it: ${e instanceof Error ? e.message : String(e)}` };
+        throw new Refused('refused', `The clipboard refused it: ${e instanceof Error ? e.message : String(e)}`);
     }
 }

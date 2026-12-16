@@ -48,6 +48,14 @@ function extensionActionCall(action) {
   const dot = action.indexOf(".");
   return `${MACHINE_AREAS[action.slice(0, dot)] ?? action.slice(0, dot)}${action.slice(dot)}`;
 }
+var EXTENSION_PICK_MAX_BYTES = 32 * 1024 * 1024;
+var PICTURE_ACTIONS = ["browser.screenshot", "device.screenshot"];
+function extensionActionOutputOf(action, output) {
+  if (!PICTURE_ACTIONS.includes(action) || typeof output !== "object" || output === null || !("png" in output) || typeof output.png !== "string") {
+    return output;
+  }
+  return { ...output, png: Uint8Array.from(atob(output.png), (char) => char.charCodeAt(0)) };
+}
 var EXTENSION_CLIENT_PERMISSIONS = {
   "files.readText": "files.read",
   "render.file": "files.read",
@@ -215,7 +223,7 @@ function createServerApi(options) {
     machine: {
       platform: options.platform,
       dataFolder: options.dataFolder,
-      run: (project, action, input) => typed("action", [project.id, action, input ?? {}]),
+      run: async (project, action, input) => mapResult(await typed("action", [project.id, action, input ?? {}]), (output) => extensionActionOutputOf(action, output)),
       linuxRuntime: (wanted = {}) => typed("machine.linuxRuntime", [wanted])
     },
     defineLanguageServer: async (languageServer) => mapResult(await ask("languages.add", [languageServer]), () => {

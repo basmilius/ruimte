@@ -1,29 +1,41 @@
 import { describe, expect, test } from 'bun:test';
-import type { Artifact, ArtifactVersion } from '@ruimte/contracts';
+import { extensionActionOutputOf, type Artifact, type ArtifactVersion } from '@ruimte/contracts';
 import type { ExtensionPublishInput } from '../artifacts/artifacts.ts';
-import { outputOf, runMachineAction, type ExecuteAction, type PublishFiles } from './machine-actions.ts';
+import { outputOf, runMachineAction, type ExecuteAction, type PublishFiles, type ReadPicture } from './machine-actions.ts';
 
 const noPublish: PublishFiles = async () => {
     throw new Error('No Output here');
 };
+const noPicture: ReadPicture = async (path) => {
+    throw new Error(`No picture at ${path}`);
+};
 
 describe('runMachineAction', () => {
-    test('hands the action ids for refs and answers the shape of the extension API', async () => {
+    test('hands the action ids for refs and answers the shape of the extension API, with the picture instead of where it is', async () => {
         const asked: unknown[] = [];
+        const read: string[] = [];
         const execute = (async (action: string, input: unknown) => {
             asked.push({ action, input });
 
             return { nodeId: 'browser-1', open: true, page: null, error: null, path: '/tmp/shot.png' };
         }) as ExecuteAction;
+        const readPicture: ReadPicture = async (path) => {
+            read.push(path);
 
-        expect(await runMachineAction('browser.screenshot', { node: { id: 'browser-1' } }, execute, noPublish)).toEqual({
-            node: { id: 'browser-1' },
-            open: true,
-            page: null,
-            error: null,
-            path: '/tmp/shot.png'
-        });
+            return new Uint8Array([137, 80, 78, 71]);
+        };
+        const output = await runMachineAction('browser.screenshot', { node: { id: 'browser-1' } }, execute, noPublish, readPicture);
+
+        expect(output).toEqual({ node: { id: 'browser-1' }, open: true, page: null, error: null, png: 'iVBORw==' });
+        expect(extensionActionOutputOf('browser.screenshot', output)).toMatchObject({ png: new Uint8Array([137, 80, 78, 71]) });
         expect(asked).toEqual([{ action: 'browser.screenshot', input: { nodeId: 'browser-1' } }]);
+        expect(read).toEqual(['/tmp/shot.png']);
+    });
+
+    test('reads no picture for a page nobody has open', async () => {
+        const execute = (async () => ({ nodeId: 'browser-1', open: false, page: null, error: null, path: null })) as ExecuteAction;
+
+        expect(await runMachineAction('browser.screenshot', { node: { id: 'browser-1' } }, execute, noPublish, noPicture)).toMatchObject({ png: null });
     });
 
     test('says of a chat what it runs on and that something waits in it, without a word of what waits or what is queued', async () => {
@@ -50,7 +62,7 @@ describe('runMachineAction', () => {
                 forkOf: null
             };
         }) as ExecuteAction;
-        const state = await runMachineAction('chat.inspect', { chat: 'chat-1' }, execute, noPublish);
+        const state = await runMachineAction('chat.inspect', { chat: 'chat-1' }, execute, noPublish, noPicture);
 
         expect(state).toEqual({
             id: 'chat-1',
@@ -67,7 +79,7 @@ describe('runMachineAction', () => {
         });
         expect(asked).toEqual([{ action: 'chat.inspect', input: { chatId: 'chat-1' } }]);
         expect(JSON.stringify(state)).not.toMatch(/Deploy|branch|token|r1|r2|Dev server/);
-        await expect(runMachineAction('chat.inspect', {}, execute, noPublish)).rejects.toMatchObject({ code: 'invalid-input' });
+        await expect(runMachineAction('chat.inspect', {}, execute, noPublish, noPicture)).rejects.toMatchObject({ code: 'invalid-input' });
     });
 
     test('adds and changes a launch without saying which file it lives in, and lists each launch with its source', async () => {
@@ -86,9 +98,12 @@ describe('runMachineAction', () => {
         }) as ExecuteAction;
         const added = { name: 'Web', kind: 'service', command: 'bun dev', env: { PORT: '5173' } };
 
-        expect(await runMachineAction('launch.create', { ...added, shared: true }, execute, noPublish)).toEqual({ id: 'web', name: 'Web' });
-        expect(await runMachineAction('launch.edit', { launch: 'web', env: { PORT: null } }, execute, noPublish)).toEqual({ id: 'web', name: 'Web' });
-        expect(await runMachineAction('launch.list', {}, execute, noPublish)).toEqual({
+        expect(await runMachineAction('launch.create', { ...added, shared: true }, execute, noPublish, noPicture)).toEqual({ id: 'web', name: 'Web' });
+        expect(await runMachineAction('launch.edit', { launch: 'web', env: { PORT: null } }, execute, noPublish, noPicture)).toEqual({
+            id: 'web',
+            name: 'Web'
+        });
+        expect(await runMachineAction('launch.list', {}, execute, noPublish, noPicture)).toEqual({
             launches: [
                 { id: 'dev.harbor:compose:web', name: 'web', source: 'Harbor' },
                 { id: 'dev', name: 'Dev', source: null }
@@ -99,14 +114,16 @@ describe('runMachineAction', () => {
             { action: 'launch.create', input: added },
             { action: 'launch.edit', input: { launch: 'web', env: { PORT: null } } }
         ]);
-        await expect(runMachineAction('launch.create', { name: 'Web', kind: 'daemon' }, execute, noPublish)).rejects.toMatchObject({ code: 'invalid-input' });
+        await expect(runMachineAction('launch.create', { name: 'Web', kind: 'daemon' }, execute, noPublish, noPicture)).rejects.toMatchObject({
+            code: 'invalid-input'
+        });
     });
 
     test('refuses a name outside the list, and an input of the wrong shape as an argument error', async () => {
         const execute = (async () => ({})) as ExecuteAction;
 
-        await expect(runMachineAction('session.write', {}, execute, noPublish)).rejects.toMatchObject({ code: 'not-found' });
-        await expect(runMachineAction('launch.start', { name: 'web' }, execute, noPublish)).rejects.toMatchObject({ code: 'invalid-input' });
+        await expect(runMachineAction('session.write', {}, execute, noPublish, noPicture)).rejects.toMatchObject({ code: 'not-found' });
+        await expect(runMachineAction('launch.start', { name: 'web' }, execute, noPublish, noPicture)).rejects.toMatchObject({ code: 'invalid-input' });
     });
 });
 
@@ -135,7 +152,7 @@ describe('an extension publishing to Output', () => {
             key: 'weekly'
         };
 
-        expect(await runMachineAction('artifact.publish', input, execute, publish)).toEqual({
+        expect(await runMachineAction('artifact.publish', input, execute, publish, noPicture)).toEqual({
             artifact: { id: 'artifact-1', title: 'Weekly', kind: 'report', key: 'weekly', createdAt: 1 },
             version: { id: 'version-1', number: 1 },
             existing: false
@@ -157,8 +174,8 @@ describe('an extension publishing to Output', () => {
         const upload = { upload: 'u', files: [{ name: 'a.txt', size: 1 }], requestId: 'r' };
         const large = { files: [{ name: 'a.txt', text: 'x'.repeat(2 * 1024 * 1024 + 1) }] };
 
-        await expect(runMachineAction('artifact.publish', upload, execute, noPublish)).rejects.toMatchObject({ code: 'invalid-input' });
-        await expect(runMachineAction('artifact.publish', large, execute, noPublish)).rejects.toMatchObject({ code: 'limit' });
+        await expect(runMachineAction('artifact.publish', upload, execute, noPublish, noPicture)).rejects.toMatchObject({ code: 'invalid-input' });
+        await expect(runMachineAction('artifact.publish', large, execute, noPublish, noPicture)).rejects.toMatchObject({ code: 'limit' });
     });
 });
 

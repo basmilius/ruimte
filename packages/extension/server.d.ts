@@ -6,7 +6,8 @@ export type { AgentMode, MachineActionName, MachineActions, MachineInput, Machin
  * Why a call came back without its answer. `permission-denied`: the manifest does not ask for the permission. `no-project`: no
  * project with a folder is open. `no-canvas`: no canvas is in front. `not-found`: what it names is not there. `outside-project`: a
  * path leaves the project folder. `refused`: the machine or the person said no. `limit`: too many calls in a while. `timeout`: no
- * answer in time. `unavailable`: the machine, or `server/`, cannot answer now. `failed`: anything else, with its message.
+ * answer in time. `unavailable`: the machine, or `server/`, cannot answer now. `unsupported`: this host cannot do it at all, such as a
+ * render in a browser. `cancelled`: the call's `signal` stopped it. `failed`: anything else, with its message.
  */
 export type ExtensionErrorCode =
     | 'permission-denied'
@@ -18,6 +19,8 @@ export type ExtensionErrorCode =
     | 'limit'
     | 'timeout'
     | 'unavailable'
+    | 'unsupported'
+    | 'cancelled'
     | 'failed';
 
 /**

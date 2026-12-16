@@ -33,6 +33,16 @@ export function keyOf(subject: string): string {
     return `beacon-${words}`.slice(0, 64);
 }
 
+function base64Of(bytes: Uint8Array): string {
+    let binary = '';
+
+    for (const byte of bytes) {
+        binary += String.fromCharCode(byte);
+    }
+
+    return btoa(binary);
+}
+
 export function lastReport(): LastReport | null {
     return storage.get<LastReport>(LAST) ?? null;
 }
@@ -64,11 +74,25 @@ async function summaryOf(findings: readonly Finding[]): Promise<string | null> {
     return answer.ok ? answer.value.text : null;
 }
 
-async function keep(title: string, subject: string, state: string[], findings: Finding[]): Promise<LastReport> {
+const PICTURE = 'screenshot.png';
+// Output takes 2 MB per publish, every file together, and the report needs a little of it.
+const PICTURE_MAX_BYTES = 1.5 * 1024 * 1024;
+
+/* Publishes the report, with the picture of what was checked beside it when there is one that fits. */
+async function keep(title: string, subject: string, state: string[], findings: Finding[], png: Uint8Array | null): Promise<LastReport> {
     const summary = await summaryOf(findings);
-    const text = valueOf(await getServer<BeaconServer>().report({ title, subject, state, findings, notes: notes(), summary }));
+    const picture = png !== null && png.byteLength <= PICTURE_MAX_BYTES ? png : null;
+    const lines = picture === null ? state : [...state, `Picture: ${PICTURE}`];
+    const text = valueOf(await getServer<BeaconServer>().report({ title, subject, state: lines, findings, notes: notes(), summary }));
+    const files =
+        picture === null
+            ? [{ name: 'report.md', text }]
+            : [
+                  { name: 'report.md', text },
+                  { name: PICTURE, base64: base64Of(picture) }
+              ];
     // One artifact per subject, so a second check is a new version of the same report.
-    const published = valueOf(await artifacts.publish({ files: [{ name: 'report.md', text }], title, kind: 'report', key: keyOf(subject) }));
+    const published = valueOf(await artifacts.publish({ files, title, kind: 'report', key: keyOf(subject) }));
     const report = { title, subject, findings, summary, artifact: published.artifact.id };
 
     valueOf(storage.set(LAST, report));
@@ -87,7 +111,7 @@ export async function checkPage(node: NodeInfo): Promise<LastReport> {
     const findings = valueOf(await getServer<BeaconServer>().findings(page.url));
     const shot = valueOf(await browser.screenshot({ node }));
 
-    return keep(`Beacon: ${page.title || page.url}`, page.url, [`Title: ${page.title}`, ...(shot.path === null ? [] : [`Picture: ${shot.path}`])], findings);
+    return keep(`Beacon: ${page.title || page.url}`, page.url, [`Title: ${page.title}`], findings, shot.png);
 }
 
 export async function checkDevice(node: NodeInfo): Promise<LastReport> {
@@ -100,5 +124,5 @@ export async function checkDevice(node: NodeInfo): Promise<LastReport> {
     const findings = valueOf(await getServer<BeaconServer>().deviceFindings());
     const shot = valueOf(await devices.screenshot({ node }));
 
-    return keep(`Beacon: ${state.device.name}`, state.device.name, [`${state.device.platform} ${state.device.runtime}`, `Picture: ${shot.path}`], findings);
+    return keep(`Beacon: ${state.device.name}`, state.device.name, [`${state.device.platform} ${state.device.runtime}`], findings, shot.png);
 }

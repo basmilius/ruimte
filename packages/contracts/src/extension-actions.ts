@@ -195,10 +195,11 @@ export interface ExtensionActionOutputs {
     'browser.back': ExtensionBrowserState;
     'browser.forward': ExtensionBrowserState;
     'browser.reload': ExtensionBrowserState;
-    'browser.screenshot': ExtensionBrowserState & { path: string | null };
+    // The picture crosses as base64, which `extensionActionOutputOf` makes bytes again for the extension.
+    'browser.screenshot': ExtensionBrowserState & { png: string | null };
     'device.list': { devices: (ExtensionDeviceInfo & { id: string; state: 'booted' | 'shutdown' | 'transitioning' })[] };
     'device.inspect': ExtensionDeviceState;
-    'device.screenshot': { node: NodeRef; path: string; width: number; height: number };
+    'device.screenshot': { node: NodeRef; png: string; width: number; height: number };
     'device.tap': { node: NodeRef };
     'device.launch': { node: NodeRef };
     'chat.inspect': ExtensionChatState;

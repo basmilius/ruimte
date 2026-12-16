@@ -185,7 +185,6 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
         opened: host.opened,
         panels: host.panels,
         copied: host.copied,
-        copiedRich: host.copiedRich,
         saved: host.saved,
         server: {
             get calls() {
