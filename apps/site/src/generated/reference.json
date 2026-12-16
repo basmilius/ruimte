@@ -1001,7 +1001,7 @@
                 "name": "ChatSummary",
                 "kind": "interface",
                 "doc": "A chat on the machine, as `chats.list` answers it. Its id is the id of its node.",
-                "code": "export interface ChatSummary {\n    id: string;\n    provider: string;\n    /** What its agent is doing, only for an extension with `agents.status`. */\n    status?: AgentStatus;\n    model: string | null;\n    cwd: string;\n}"
+                "code": "export interface ChatSummary {\n    id: string;\n    provider: string;\n    /** What its agent is doing, only for an extension with `agents.status`, as the `agent` of a node. */\n    status?: AgentStatus;\n    model: string | null;\n    cwd: string;\n}"
             },
             {
                 "name": "defineServer",

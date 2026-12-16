@@ -75,7 +75,7 @@ export type AgentStatus = 'idle' | 'running' | 'needsYou' | 'stopped';
 export interface ChatSummary {
     id: string;
     provider: string;
-    /** What its agent is doing, only for an extension with `agents.status`. */
+    /** What its agent is doing, only for an extension with `agents.status`, as the `agent` of a node. */
     status?: AgentStatus;
     model: string | null;
     cwd: string;
