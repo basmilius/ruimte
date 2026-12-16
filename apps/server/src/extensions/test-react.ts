@@ -5,6 +5,7 @@
 import { realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
+import { EXTENSION_UI_NAMES } from '@ruimte/contracts/extension-client';
 
 export interface ReactModule {
     createElement(type: unknown, props?: object | null, ...children: unknown[]): unknown;
@@ -53,11 +54,11 @@ export function formatModule<Module>(): Module {
     return besideExtension<Module>('@adecore/ui/format');
 }
 
-/* `@ruimte/extension/ui`, which Ruimte answers with the components of `@adecore/ui` and the rows and sections of its settings. */
+/* `@ruimte/extension/ui`, which Ruimte answers with the components of `@adecore/ui` it promises, as the client does. */
 export function uiModule(): Record<string, unknown> {
-    const { SettingsRow, SettingsSection } = besideExtension<Record<string, unknown>>('@adecore/ui/settings');
+    const components = { ...besideExtension<Record<string, unknown>>('@adecore/ui'), ...besideExtension<Record<string, unknown>>('@adecore/ui/settings') };
 
-    return { ...besideExtension<Record<string, unknown>>('@adecore/ui'), SettingsRow, SettingsSection };
+    return Object.fromEntries(EXTENSION_UI_NAMES.map((name) => [name, components[name]]));
 }
 
 /* `@ruimte/extension/charts` and `/agents-ui`, which Ruimte answers with those of ADE CORE. */

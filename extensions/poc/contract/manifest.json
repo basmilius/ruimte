@@ -2,7 +2,7 @@
     "id": "poc.contract",
     "name": "POC contract",
     "version": "0.1.0",
-    "api": 1,
+    "api": "1.1",
     "publisher": "Ruimte",
     "description": "The probe of the contract suite, which holds the test hosts to the real ones.",
     "permissions": {

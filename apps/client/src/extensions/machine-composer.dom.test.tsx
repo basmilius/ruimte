@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { act, useState } from 'react';
+import { useState } from 'react';
 import { useExpandingCommands } from '@/extensions/chat-commands';
 import { useExtensionReferables } from '@/extensions/chat-references';
-import { useContributions } from '@/state/extension-registry';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { buttonWithText, everything } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
@@ -58,7 +57,6 @@ beforeEach(async () => {
 afterEach(async () => {
     await page.unmount();
     workspace.close();
-    useContributions.setState({ slashCommands: [], references: [] });
 });
 
 describe('what the machine offers a chat box from an extension', () => {
@@ -77,29 +75,22 @@ describe('what the machine offers a chat box from an extension', () => {
         expect(machine.requests('extension.commandExpand')).toEqual([{ projectId: PROJECT_ID, extension: 'dev.trackline', name: 'issue', args: 'TRK-101' }]);
     });
 
-    test('shows a command and a reference once when the window has them too, as the window has them', async () => {
-        await act(async () =>
-            useContributions.setState({
-                slashCommands: [{ id: 'dev.trackline/triage', name: 'triage', description: 'From the window', expand: async () => 'From the window' }],
-                references: [
-                    {
-                        id: 'dev.trackline/issues',
-                        title: 'Trackline issues',
-                        list: async () => [{ id: 'TRK-101', name: 'TRK-101 in the window' }],
-                        read: async () => 'Read in the window'
-                    }
-                ]
-            })
-        );
+    test('shows a command two extensions name alike once, as the first one has it', async () => {
+        machine.answer('extension.composerItems', () => ({
+            references: [],
+            commands: [
+                { extension: 'dev.trackline', name: 'triage', description: 'Triage in Trackline' },
+                { extension: 'acme.other', name: 'triage', description: 'Triage elsewhere' }
+            ]
+        }));
         await page.renderApp(<Offered />);
-        await until(() => buttonWithText('/issue') !== null && buttonWithText('# TRK-101 in the window') !== null);
+        await until(() => buttonWithText('/triage') !== null);
 
         expect([...document.querySelectorAll('button')].filter((button) => button.textContent === '/triage')).toHaveLength(1);
-        expect(buttonWithText('# TRK-101 Sign-in loops')).toBeNull();
 
         await clickOn(buttonWithText('/triage'));
-        await until(() => everything().includes('From the window'));
-        expect(machine.requests('extension.commandExpand')).toEqual([]);
+        await until(() => everything().includes('triage of TRK-101'));
+        expect(machine.requests('extension.commandExpand')).toEqual([{ projectId: PROJECT_ID, extension: 'dev.trackline', name: 'triage', args: 'TRK-101' }]);
     });
 
     test('puts the reason in the prompt when the machine cannot read a pick', async () => {

@@ -4,7 +4,7 @@
  * pipes and files (`server-runtime.ts`); `createTestServer` hands in memory and a clock a test turns.
  */
 import { missingPermissionMessage } from '@ruimte/contracts/extension-client';
-import { extensionAgentKind, extensionPointOf, extensionPointRefusal, projectSettingKey, proposedPartRefusal } from '@ruimte/contracts/extension-providers';
+import { extensionAgentKind, extensionPointOf, extensionPointRefusal, projectSettingKey } from '@ruimte/contracts/extension-providers';
 import type * as PublicServer from '../../../../packages/extension/server';
 import { everyMs, SCHEDULE_NEEDS_CLOCK } from './policy.ts';
 
@@ -429,12 +429,6 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
         projectSettings: {
             // The client's section writes the key into what this extension stores, so the read needs no ask of its own.
             async get<Value extends boolean | string>(project: Ref, key: string) {
-                const refused = proposedPartRefusal(options.provides, 'projectSettings', options.proposedAllowed);
-
-                if (refused !== null) {
-                    throw new Error(refused);
-                }
-
                 return (await options.storage.get(projectSettingKey(project.id, key))) as Value | undefined;
             }
         },

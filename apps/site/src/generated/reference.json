@@ -89,7 +89,7 @@
             {
                 "name": "defineCanvasOverlay",
                 "kind": "function",
-                "doc": "Over the whole canvas, under Ruimte's own controls such as the minimap in the bottom right. It lets clicks through; set `pointer-events: auto` on what takes them. With `space: 'canvas'` it draws in the canvas's own coordinates instead, over every node, panned and zoomed with them, so a node's `bounds` are where it stands. None of them draws while a node is maximized. On screen, Ruimte marks what stands at the bottom of the canvas with `data-canvas-floor`: `ledge` where something may stand on top, such as the dock, and `wall` where it may only walk up to, such as the minimap and a prompt card. Find them from your own element with `closest('[data-canvas-overlay]')`; one that fades away says so in its opacity. With `space: 'node'` it draws once for every node a collapsed group does not hide, in the canvas's own coordinates, at that node's height in the stack: over the node and under every node in front of it. `node` names the node it is drawn for, and it unmounts when that node goes or a group hides it.",
+                "doc": "Over the whole canvas, under Ruimte's own controls such as the minimap in the bottom right. It lets clicks through; set `pointer-events: auto` on what takes them. With `space: 'canvas'` it draws in the canvas's own coordinates instead, over every node, panned and zoomed with them, so a node's `bounds` are where it stands. None of them draws while a node is maximized. Proposed, `canvasFloors`: on screen, Ruimte marks what stands at the bottom of the canvas with `data-canvas-floor`, `ledge` where something may stand on top, such as the dock, and `wall` where it may only walk up to, such as the minimap and a prompt card. Find them from your own element with `closest('[data-canvas-overlay]')`; one that fades away says so in its opacity. These marks may change in any release, so name `canvasFloors` under `proposed` in the manifest before you read them. With `space: 'node'` it draws once for every node a collapsed group does not hide, in the canvas's own coordinates, at that node's height in the stack: over the node and under every node in front of it. `node` names the node it is drawn for, and it unmounts when that node goes or a group hides it.",
                 "code": "export function defineCanvasOverlay(\n    overlay: { id: string; component: LazyComponent; space?: 'screen' | 'canvas' } | { id: string; component: LazyComponent<{ node: NodeRef }>; space: 'node' }\n): void;"
             },
             {
@@ -127,18 +127,6 @@
                 "kind": "function",
                 "doc": "Rows in the command palette for what a person types. It waits for a pause in the typing; a slow or failing one costs only its own rows.",
                 "code": "export function definePaletteSource(source: {\n    id: string;\n    title: string;\n    search(query: string): Promise<{ id: string; title: string; detail?: string; run(): void }[]>;\n}): void;"
-            },
-            {
-                "name": "defineSlashCommand",
-                "kind": "function",
-                "doc": "After `/` in a chat. It expands into the prompt, and the person still sends it. @deprecated Use `defineSlashCommand` of `@ruimte/extension/server`, which also reaches a phone and a window that did not load `client/`. This one keeps working until the next `api`.",
-                "code": "export function defineSlashCommand(command: { name: string; description: string; run(args: string): string | Promise<string> }): void;"
-            },
-            {
-                "name": "defineReference",
-                "kind": "function",
-                "doc": "Things from outside the project for `#` in a chat. Picking one puts what `read` answers in the prompt. @deprecated Use `defineReference` of `@ruimte/extension/server`, which also reaches a phone and a window that did not load `client/`. This one keeps working until the next `api`.",
-                "code": "export function defineReference(reference: {\n    id: string;\n    title: string;\n    list(): Promise<{ id: string; name: string }[]>;\n    read(item: { id: string; name: string }): Promise<string>;\n}): void;"
             },
             {
                 "name": "defineDiffViewer",
@@ -233,7 +221,7 @@
             {
                 "name": "defineProjectSettings",
                 "kind": "function",
-                "doc": "A section in the settings of a project, for a choice that belongs to one project, such as the service its shells open in. What a person chooses is kept on the machine per project, never in the project file, so every computer that opens the project reads the same. Read a field with `useProjectSetting`, and from `server/` with `projectSettings.get`; the keys of all your sections are one set. Needs `projects.provide`. Proposed: name `projectSettings` under `proposed` in the manifest, and the id under `provides.projectSettings`.",
+                "doc": "A section in the settings of a project, for a choice that belongs to one project, such as the service its shells open in. What a person chooses is kept on the machine per project, never in the project file, so every computer that opens the project reads the same. Read a field with `useProjectSetting`, and from `server/` with `projectSettings.get`; the keys of all your sections are one set. Needs `projects.provide`, and the id under `provides.projectSettings` in the manifest.",
                 "code": "export function defineProjectSettings(settings: ProjectSettings): void;"
             },
             {
@@ -336,7 +324,7 @@
                 "name": "SlotContexts",
                 "kind": "interface",
                 "doc": "What each place tells.",
-                "code": "export interface SlotContexts {\n    selectionBar: { nodes: NodeInfo[] };\n    nodeHeader: { node: NodeInfo };\n    /** `nodes` is the selection if the node is in it. */\n    nodeMenu: { node: NodeInfo; nodes: NodeInfo[] };\n    canvasMenu: { at: { x: number; y: number } };\n    lineMenu: { from: NodeInfo; to: NodeInfo };\n    viewToolbar: {};\n    viewMenu: { target: { id: string; kind: string } };\n    panelHeader: { panel: string };\n    commandPalette: { nodes: NodeInfo[] };\n    projectMenu: {};\n    sidebarFooter: {};\n    editorStatusBar: { file: FileInfo };\n    sidebarRow: { node: NodeInfo };\n    tabMenu: { target: { id: string } };\n    emptyCanvas: {};\n    startScreen: {};\n    projectBanner: {};\n    threadHeader: { chat: { id: string }; node: NodeInfo };\n    emptyThread: { chat: { id: string } };\n    toolActions: { chat: { id: string }; tool: ToolCall };\n    fileRowBadge: { file: FileInfo };\n    fileBreadcrumb: { file: FileInfo };\n    terminalMenu: { node: NodeInfo };\n    browserMenu: {};\n    textMenu: { text: { id: string } };\n    noteToolbar: { node: NodeInfo };\n    routineMenu: { routine: { id: string } };\n    composer: { chat: { id: string }; node: NodeInfo };\n    messageActions: { chat: { id: string }; message: { id: string; kind: 'user' | 'assistant'; text: string } };\n    fileMenu: { file: FileInfo; files: FileInfo[] };\n    editorToolbar: { file: FileInfo };\n    editorMenu: { file: FileInfo; files: FileInfo[] };\n    diffToolbar: { repository: string };\n    terminalToolbar: { node: NodeInfo };\n    browserToolbar: { node: NodeInfo; url: string };\n    /**\n     * Beside a chat or a terminal open as a view of its own: over the top edge of a chat's composer, in a terminal's bar. A\n     * widget here draws as it is, with nothing around it. `composer` is where the composer's card lies in the widget's box,\n     * in whole pixels: its top edge, its right edge from the right of the box, and its width. Null for a terminal, or while\n     * the card is not there.\n     */\n    viewAccessory: { target: { id: string; kind: 'chat' | 'terminal' }; composer: { top: number; right: number; width: number } | null };\n}"
+                "code": "export interface SlotContexts {\n    selectionBar: { nodes: NodeInfo[] };\n    nodeHeader: { node: NodeInfo };\n    /** `nodes` is the selection if the node is in it. */\n    nodeMenu: { node: NodeInfo; nodes: NodeInfo[] };\n    canvasMenu: { at: { x: number; y: number } };\n    lineMenu: { from: NodeInfo; to: NodeInfo };\n    viewToolbar: {};\n    viewMenu: { target: { id: string; kind: string } };\n    panelHeader: { panel: string };\n    commandPalette: { nodes: NodeInfo[] };\n    projectMenu: {};\n    sidebarFooter: {};\n    editorStatusBar: { file: FileInfo };\n    sidebarRow: { node: NodeInfo };\n    tabMenu: { target: { id: string } };\n    emptyCanvas: {};\n    startScreen: {};\n    projectBanner: {};\n    threadHeader: { chat: { id: string }; node: NodeInfo };\n    emptyThread: { chat: { id: string } };\n    toolActions: { chat: { id: string }; tool: ToolCall };\n    fileRowBadge: { file: FileInfo };\n    fileBreadcrumb: { file: FileInfo };\n    terminalMenu: { node: NodeInfo };\n    browserMenu: {};\n    textMenu: { text: { id: string } };\n    noteToolbar: { node: NodeInfo };\n    routineMenu: { routine: { id: string } };\n    composer: { chat: { id: string }; node: NodeInfo };\n    messageActions: { chat: { id: string }; message: { id: string; kind: 'user' | 'assistant'; text: string } };\n    fileMenu: { file: FileInfo; files: FileInfo[] };\n    editorToolbar: { file: FileInfo };\n    editorMenu: { file: FileInfo; files: FileInfo[] };\n    diffToolbar: { repository: string };\n    terminalToolbar: { node: NodeInfo };\n    browserToolbar: { node: NodeInfo; url: string };\n    /**\n     * Beside a chat or a terminal open as a view of its own: over the top edge of a chat's composer, in a terminal's bar. A\n     * widget here draws as it is, with nothing around it. `composer` is where the composer's card lies in the widget's box,\n     * in whole pixels: its top edge, its right edge from the right of the box, and its width. Null for a terminal, or while\n     * the card is not there. Proposed: name `viewAccessory` under `proposed` in the manifest, since these measures may\n     * change in any release; a surface in this slot throws without it.\n     */\n    viewAccessory: { target: { id: string; kind: 'chat' | 'terminal' }; composer: { top: number; right: number; width: number } | null };\n}"
             },
             {
                 "name": "SlotName",
@@ -504,7 +492,13 @@
                 "name": "useLocale",
                 "kind": "function",
                 "doc": "Words from `locales/<language>.json`, English as the fallback, and every number and date through `format`. A key with dots reads into nested objects, `{{name}}` takes a value, and with a number `count` a key reads `<key>_one` or `<key>_other`, as the language counts.",
-                "code": "export function useLocale(): {\n    language: string;\n    t(key: string, values?: Record<string, string | number>): string;\n    format: typeof import('@adecore/ui/format');\n};"
+                "code": "export function useLocale(): {\n    language: string;\n    t(key: string, values?: Record<string, string | number>): string;\n    format: LocaleFormat;\n};"
+            },
+            {
+                "name": "LocaleFormat",
+                "kind": "interface",
+                "doc": "Numbers, dates and spans of time as Ruimte writes them, in the language and region the person chose.",
+                "code": "export interface LocaleFormat {\n    /** A whole number, such as `1,234`. */\n    formatNumber(value: number): string;\n    /** A number with one decimal. */\n    formatDecimal(value: number): string;\n    /** A percentage, so `25` is `25%`, with one decimal below 10. */\n    formatPercent(value: number): string;\n    /** An amount in an ISO 4217 currency, such as `USD`. */\n    formatMoney(value: number, currency: string, maximumFractionDigits?: number): string;\n    /** A size in bytes, such as `1.2 MB`; `whole` drops the decimal. */\n    formatBytes(bytes: number, whole?: boolean): string;\n    /** A length of time in milliseconds at its coarsest unit: `40 s`, `12 min`, `1.5 h`. */\n    formatDuration(ms: number): string;\n    /** How long ago, from the milliseconds since then, in the person's language. */\n    formatAgo(ms: number): string;\n    formatDateTime(at: Date | number, options: Intl.DateTimeFormatOptions): string;\n    /** The time of day. */\n    formatClock(at: Date | number, timeZone?: string): string;\n    /** The day, without the year. */\n    formatDay(at: Date | number, timeZone?: string): string;\n    formatDayWithYear(at: Date | number, timeZone?: string): string;\n    /** The day and the time of day. */\n    formatDayClock(at: Date | number, timeZone?: string): string;\n    formatWeekday(at: Date | number, width?: 'short' | 'long'): string;\n    /** The time of day for a moment today, else the day and the time of day. */\n    formatMoment(at: Date | number, now?: Date | number): string;\n}"
             },
             {
                 "name": "ClientEvents",
@@ -1000,13 +994,13 @@
             {
                 "name": "defineReference",
                 "kind": "function",
-                "doc": "Needs `references.provide`. Proposed: name `references` under `proposed` in the manifest, and the id under `provides.references`. Things from outside the project for `#` in a chat, from the machine: they also show on a phone and in a window that did not load your `client/`, and take the place of the deprecated one of `client/`. Picking one puts what `read` answers in the prompt, which the person still sends. `list` answers at most 200 things, and `read` at most 100,000 characters. A reference both parts define under one id shows once. Throws for an id the manifest does not list.",
+                "doc": "Needs `references.provide`, and the id under `provides.references` in the manifest. Things from outside the project for `#` in a chat, from the machine, so every client of it can offer them, also a window that did not load your `client/`. Picking one puts what `read` answers in the prompt, which the person still sends. `list` answers at most 200 things, and `read` at most 100,000 characters. Throws for an id the manifest does not list.",
                 "code": "export function defineReference(reference: {\n    id: string;\n    title: string;\n    list(context: { project: ProjectInfo }): ReferenceItem[] | Promise<ReferenceItem[]>;\n    read(item: ReferenceItem, context: { project: ProjectInfo }): string | Promise<string>;\n}): void;"
             },
             {
                 "name": "defineSlashCommand",
                 "kind": "function",
-                "doc": "Needs `commands.provide`. Proposed: name `slashCommands` under `proposed` in the manifest, and the name under `provides.slashCommands`. After `/` in a chat, from the machine, in the place of the deprecated one of `client/`. `name` is of lowercase letters, digits and dashes. It expands into the prompt, at most 100,000 characters, and the person still sends it: a command starts nothing and sends nothing. A command both parts define under one name shows once. Throws for a name the manifest does not list.",
+                "doc": "Needs `commands.provide`, and the name under `provides.slashCommands` in the manifest. After `/` in a chat, from the machine. `name` is of lowercase letters, digits and dashes. It expands into the prompt, at most 100,000 characters, and the person still sends it: a command starts nothing and sends nothing. Of two extensions with one name, the first keeps it. Throws for a name the manifest does not list.",
                 "code": "export function defineSlashCommand(command: {\n    name: string;\n    description: string;\n    run(args: string, context: { project: ProjectInfo }): string | Promise<string>;\n}): void;"
             },
             {
@@ -1024,7 +1018,7 @@
             {
                 "name": "defineProblemSource",
                 "kind": "function",
-                "doc": "Needs `problems.provide`. Proposed: name `problemSources` under `proposed` in the manifest, and the id under `provides.problemSources`. Names a source `problems.report` speaks for; its problems show under `title`. Throws for an id the manifest does not list.",
+                "doc": "Needs `problems.provide`, and the id under `provides.problemSources` in the manifest. Names a source `problems.report` speaks for; its problems show under `title`. Throws for an id the manifest does not list.",
                 "code": "export function defineProblemSource(source: { id: string; title: string }): void;"
             },
             {
@@ -1066,7 +1060,7 @@
             {
                 "name": "projectSettings",
                 "kind": "const",
-                "doc": "What a person chose in the section `defineProjectSettings` of `client/` put in a project's settings. Undefined for a field nobody changed, since its default lives in `client/`. Proposed: name `projectSettings` under `proposed` in the manifest.",
+                "doc": "What a person chose in the section `defineProjectSettings` of `client/` put in a project's settings. Undefined for a field nobody changed, since its default lives in `client/`.",
                 "code": "export const projectSettings: {\n    get<Value extends boolean | string>(project: ProjectRef, key: string): Promise<Value | undefined>;\n};"
             },
             {
@@ -1109,14 +1103,7 @@
     },
     {
         "module": "ui",
-        "entries": [
-            {
-                "name": "@adecore/ui",
-                "kind": "export",
-                "doc": "The components of Ruimte. Optional: any other React library works too.",
-                "code": "export * from '@adecore/ui';"
-            }
-        ]
+        "entries": []
     },
     {
         "module": "charts",
@@ -1171,7 +1158,7 @@
                 "name": "TestHostOptions",
                 "kind": "interface",
                 "doc": null,
-                "code": "export interface TestHostOptions {\n    /** Over `manifest.json` in the folder the test runs in, such as `{ permissions: {} }` to take every permission away. */\n    manifest?: { id?: string; name?: string; permissions?: Record<string, string>; provides?: Record<string, string[]>; proposed?: string[] };\n    /** `client/index.ts` by default, loaded afresh for this host. */\n    entry?: string;\n    /** The open project, with its views and nodes; the first view is in front. Null for no open project. */\n    project?: { id?: string; name?: string; folder?: string | null; views?: { id: string; kind?: string; name?: string }[]; nodes?: TestNode[] } | null;\n    /** The ids of the selected nodes. */\n    selection?: string[];\n    machine?: { id: string };\n    theme?: 'light' | 'dark';\n    /** Which `locales/<language>.json` `useLocale` reads, over `en.json`. English by default. */\n    language?: string;\n    /** What a person set, over the defaults of `defineExtensionSettings`. */\n    settings?: Record<string, boolean | string>;\n    storage?: { computer?: Record<string, Json>; project?: Record<string, Json>; machine?: Record<string, Json> };\n    /** What `useProviders` lists. Claude alone by default. */\n    providers?: { id: string; name: string }[];\n    /** What `useCanvasView` reads and `useInView` measures against: 1280 by 800 from the origin at 100%, with no gesture, by default. */\n    canvas?: { visible?: Partial<CanvasArea>; zoom?: number; gesture?: CanvasView['gesture'] };\n    answers?: TestHostAnswers;\n}"
+                "code": "export interface TestHostOptions {\n    /** Over `manifest.json` in the folder the test runs in, such as `{ permissions: {} }` to take every permission away. */\n    manifest?: { id?: string; name?: string; permissions?: Record<string, string>; provides?: Record<string, string[]>; proposed?: string[] };\n    /**\n     * Where the extension came from. `dev-link` by default, as under `ruimte extension dev`; with `installed`, one that uses a\n     * proposed part does not load, and `createTestHost` rejects with what a person reads in Settings.\n     */\n    provenance?: 'dev-link' | 'installed';\n    /** `client/index.ts` by default, loaded afresh for this host. */\n    entry?: string;\n    /** The open project, with its views and nodes; the first view is in front. Null for no open project. */\n    project?: { id?: string; name?: string; folder?: string | null; views?: { id: string; kind?: string; name?: string }[]; nodes?: TestNode[] } | null;\n    /** The ids of the selected nodes. */\n    selection?: string[];\n    machine?: { id: string };\n    theme?: 'light' | 'dark';\n    /** Which `locales/<language>.json` `useLocale` reads, over `en.json`. English by default. */\n    language?: string;\n    /** What a person set, over the defaults of `defineExtensionSettings`. */\n    settings?: Record<string, boolean | string>;\n    storage?: { computer?: Record<string, Json>; project?: Record<string, Json>; machine?: Record<string, Json> };\n    /** What `useProviders` lists. Claude alone by default. */\n    providers?: { id: string; name: string }[];\n    /** What `useCanvasView` reads and `useInView` measures against: 1280 by 800 from the origin at 100%, with no gesture, by default. */\n    canvas?: { visible?: Partial<CanvasArea>; zoom?: number; gesture?: CanvasView['gesture'] };\n    answers?: TestHostAnswers;\n}"
             },
             {
                 "name": "TestSlotShown",

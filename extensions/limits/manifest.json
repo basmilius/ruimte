@@ -2,7 +2,7 @@
     "id": "ruimte.limits",
     "name": "Limits",
     "version": "1.0.0",
-    "api": 1,
+    "api": "1.1",
     "publisher": "Ruimte",
     "description": "Shows how much of your plan windows you have used, in the sidebar.",
     "color": "#0d9488",

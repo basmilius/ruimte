@@ -129,18 +129,15 @@ describe('Lintel on the machine', () => {
         expect(unread.logs).toContain('files.list answered permission-denied: dev.lintel did not ask for the permission files.read in its manifest');
     });
 
-    test('names no source its manifest does not list, name as proposed or ask the permission for', async () => {
+    test('names no source its manifest does not list or ask the permission for', async () => {
         await expect(createTestServer<LintelServer>({ manifest: { provides: { problemSources: ['other'] } } })).rejects.toThrow(
             'defineProblemSource got rules, which manifest.json does not list under provides.problemSources'
-        );
-        await expect(createTestServer<LintelServer>({ manifest: { proposed: [] } })).rejects.toThrow(
-            'defineProblemSource is still proposed; name problemSources under proposed in manifest.json'
         );
         await expect(createTestServer<LintelServer>({ manifest: { permissions: {} } })).rejects.toThrow(
             'dev.lintel did not ask for the permission problems.provide in its manifest'
         );
         await expect(createTestServer<LintelServer>({ provenance: 'installed' })).rejects.toThrow(
-            'This extension uses a part of Ruimte that is not final yet (problemSources, languages'
+            'This extension uses a part of Ruimte that is not final yet (languages, editorDecorations)'
         );
     });
 });

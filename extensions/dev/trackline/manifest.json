@@ -2,7 +2,7 @@
     "id": "dev.trackline",
     "name": "Trackline",
     "version": "0.1.0",
-    "api": 1,
+    "api": "1.1",
     "publisher": "Ruimte",
     "category": "Issues",
     "description": "The issues of your Trackline account beside your work: on the canvas, in a chat and for your agents.",
@@ -22,5 +22,5 @@
         "references": ["issues"],
         "slashCommands": ["issue", "triage"]
     },
-    "proposed": ["uiSources", "references", "slashCommands"]
+    "proposed": ["uiSources"]
 }

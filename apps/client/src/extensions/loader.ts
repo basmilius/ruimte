@@ -1,4 +1,4 @@
-import { EXTENSION_ICON_PATH, proposedRefusal, type ExtensionInfo, type ExtensionProvenance } from '@ruimte/contracts';
+import { EXTENSION_ICON_PATH, extensionRunRefusal, type ExtensionInfo, type ExtensionProvenance } from '@ruimte/contracts';
 import type { InstalledClientExtension } from '@ruimte/desktop-bridge';
 import { desktop } from '@/desktop/bridge';
 import { wantsLoading, watchActivation } from '@/extensions/activation';
@@ -39,12 +39,12 @@ export function extensionIconUrl(entry: InstalledClientExtension): string | null
 }
 
 /*
- * Why this window does not load an extension, in words for its row in Settings: one a person installed that names or
- * uses a proposed part. `dev` comes from the machine's own dev links, never from the manifest, and a built-in is
- * loaded elsewhere and always may (`built-ins.ts`).
+ * Why this window does not load an extension, in words for its row in Settings: one made for a later minor of the API
+ * than this client has, or one a person installed that names or uses a proposed part. `dev` comes from the machine's
+ * own dev links, never from the manifest, and a built-in is loaded elsewhere and always may (`built-ins.ts`).
  */
 function notLoadedReason(entry: InstalledClientExtension): string | null {
-    return proposedRefusal(entry.manifest, entry.dev ? 'dev-link' : 'installed');
+    return extensionRunRefusal(entry.manifest, entry.dev ? 'dev-link' : 'installed');
 }
 
 function failed(id: string, e: unknown): void {

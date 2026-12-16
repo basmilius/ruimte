@@ -2,7 +2,7 @@
     "id": "dev.lintel",
     "name": "Lintel",
     "version": "0.1.0",
-    "api": 1,
+    "api": "1.1",
     "publisher": "Ruimte",
     "category": "Code quality",
     "description": "Checks the files of a project against a few fixed rules and lists what it finds with the problems of the editor. Colors its own config files.",
@@ -21,5 +21,5 @@
         "languages": ["lintel"],
         "editorDecorations": ["problems"]
     },
-    "proposed": ["problemSources", "languages", "editorDecorations"]
+    "proposed": ["languages", "editorDecorations"]
 }

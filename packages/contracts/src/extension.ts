@@ -1,8 +1,6 @@
 import { EmptySchema, RuntimeModeSchema } from '@adecore/agent-contracts';
 import { z } from 'zod';
-
-/* What a person's Ruimte promises an extension. It moves only when an extension built for the old one stops working. */
-export const EXTENSION_API_VERSION = 1;
+import { EXTENSION_API_PATTERN, extensionApiOf } from './extension-api.ts';
 
 export const ExtensionIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$/);
 
@@ -16,7 +14,8 @@ export const ExtensionManifestSchema = z.object({
     id: ExtensionIdSchema,
     name: z.string().min(1).max(80),
     version: z.string().regex(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/),
-    api: z.number().int().positive(),
+    // `"<major>.<minor>"` of the API it needs (`supportsExtensionApi`); a bare major is read as its `.0`.
+    api: z.union([z.number().int().positive(), z.string().regex(EXTENSION_API_PATTERN)]),
     description: z.string().max(280).optional(),
     publisher: z.string().max(80).optional(),
     category: z.string().max(40).optional(),
@@ -164,7 +163,10 @@ export function extensionProvenanceOf(value: string | undefined): ExtensionProve
 }
 
 export const ExtensionInfoSchema = z.object({
+    // `api` crosses as its major alone, the whole number a client of before minors reads; `apiVersion` carries the rest.
     manifest: ExtensionManifestSchema,
+    // The manifest's `api` with its minor, such as `1.3`. Absent from a machine of before minors, whose `api` is the version.
+    apiVersion: z.string().regex(EXTENSION_API_PATTERN).optional(),
     hash: z.string().min(1),
     enabled: z.boolean(),
     hasServer: z.boolean(),
@@ -181,6 +183,18 @@ export const ExtensionInfoSchema = z.object({
     refused: z.string().optional()
 });
 export type ExtensionInfo = z.infer<typeof ExtensionInfoSchema>;
+
+/* The manifest and `apiVersion` of an `ExtensionInfo` as a machine sends them, so a client of before minors still reads the list. */
+export function wireManifest(manifest: ExtensionManifest): Pick<ExtensionInfo, 'manifest' | 'apiVersion'> {
+    const version = extensionApiOf(manifest.api);
+
+    return version === null ? { manifest } : { manifest: { ...manifest, api: version.major }, apiVersion: `${version.major}.${version.minor}` };
+}
+
+/* The manifest of an `ExtensionInfo` as its file says it, with the minor `wireManifest` carried apart. */
+export function manifestOfInfo(info: Pick<ExtensionInfo, 'manifest' | 'apiVersion'>): ExtensionManifest {
+    return info.apiVersion === undefined ? info.manifest : { ...info.manifest, api: info.apiVersion };
+}
 
 export const ExtensionListResultSchema = z.object({ extensions: z.array(ExtensionInfoSchema) });
 

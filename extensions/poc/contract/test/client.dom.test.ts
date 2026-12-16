@@ -3,7 +3,7 @@ import * as client from '@ruimte/extension/client';
 import { createTestHost, createTestServer, type TestNode } from '@ruimte/extension/testing';
 import * as ui from '@ruimte/extension/ui';
 import { createElement, useState } from 'react';
-import { clientContract, NAME, SEED, type ComposerOffers, type DefinedKind, type SeedAgent, type WorldSeed } from '../contract/client';
+import { clientContract, NAME, SEED, type DefinedKind, type SeedAgent, type WorldSeed } from '../contract/client';
 import type { ContractServer } from '../server';
 
 async function* streamOf(pieces: string[], end: WorldSeed['streamEnd'], signal: AbortSignal): AsyncGenerator<string> {
@@ -64,6 +64,7 @@ clientContract(async (permissions, seed = {}) => {
             ...(seed.proposed === undefined ? {} : { proposed: seed.proposed }),
             ...(seed.provides === undefined ? {} : { provides: seed.provides })
         },
+        ...(seed.provenance === undefined ? {} : { provenance: seed.provenance }),
         project: { ...SEED.project, views, nodes: [SEED.node, ...nodes] },
         machine: SEED.machine,
         ...(seed.providers === undefined ? {} : { providers: seed.providers }),
@@ -160,18 +161,6 @@ clientContract(async (permissions, seed = {}) => {
             host.definitions.flatMap(({ kind: recorded, definition }) =>
                 recorded === DEFINED_KINDS[kind] ? [String((definition as { id?: string; language?: string }).id ?? definition.language)] : []
             ),
-        composer: () => ({
-            commands: host.definitions.flatMap(({ kind, definition }) => {
-                const command = definition as unknown as { name: string; description: string; run(args: string): string | Promise<string> };
-
-                return kind === 'slashCommand'
-                    ? [{ name: command.name, description: command.description, expand: async (args: string) => command.run(args) }]
-                    : [];
-            }),
-            references: host.definitions.flatMap(({ kind, definition }) =>
-                kind === 'reference' ? [definition as unknown as ComposerOffers['references'][number]] : []
-            )
-        }),
         fromServerEvent: async (name, payload) => host.emit(name, payload),
         sent: () => [...sent],
         notified: () => host.notifications.flatMap(({ text, tone }) => (tone === 'error' ? [] : [text]))

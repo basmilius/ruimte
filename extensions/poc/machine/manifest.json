@@ -2,7 +2,7 @@
     "id": "poc.machine",
     "name": "POC machine",
     "version": "0.1.0",
-    "api": 1,
+    "api": "1.1",
     "publisher": "Ruimte",
     "description": "Palette rows, a language server, launches, routines, artifacts, plans, browsers and devices.",
     "color": "#0891b2",

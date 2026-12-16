@@ -134,20 +134,6 @@ export interface PaletteSourceContribution {
     onFailure?: (text: string) => void;
 }
 
-interface SlashCommandContribution {
-    id: string;
-    name: string;
-    description: string;
-    expand: (args: string) => Promise<string>;
-}
-
-interface ReferenceContribution {
-    id: string;
-    title: string;
-    list: () => Promise<readonly { id: string; name: string }[]>;
-    read: (item: { id: string; name: string }) => Promise<string>;
-}
-
 interface DiffViewerContribution {
     id: string;
     title: string;
@@ -291,9 +277,7 @@ export interface Contributions {
     fileViewers: readonly FileViewerContribution[];
     markdownBlocks: readonly MarkdownBlockContribution[];
     toolResults: readonly ToolResultContribution[];
-    slashCommands: readonly SlashCommandContribution[];
     paletteSources: readonly PaletteSourceContribution[];
-    references: readonly ReferenceContribution[];
     diffViewers: readonly DiffViewerContribution[];
     voiceActions: readonly VoiceActionContribution[];
     sidebarCards: readonly SidebarCardContribution[];
@@ -320,9 +304,7 @@ export const useContributions = create<Contributions>(() => ({
     fileViewers: [],
     markdownBlocks: [],
     toolResults: [],
-    slashCommands: [],
     paletteSources: [],
-    references: [],
     diffViewers: [],
     voiceActions: [],
     sidebarCards: [],

@@ -1,5 +1,5 @@
 import { EXTENSION_ACTIONS } from './extension-permissions.ts';
-import { EXTENSION_SLOT_NAMES } from './extension-vocabularies.generated.ts';
+import { EXTENSION_SLOT_NAMES, EXTENSION_UI_NAMES } from './extension-vocabularies.generated.ts';
 
 /*
  * What the client host of an extension decides without drawing anything: the places of its slots and the permission
@@ -10,6 +10,9 @@ import { EXTENSION_SLOT_NAMES } from './extension-vocabularies.generated.ts';
 /* Every place an extension may put an action, a menu or a widget: the `SlotName` of `@ruimte/extension/client`, read from its `.d.ts`. */
 export { EXTENSION_SLOT_NAMES };
 export type ExtensionSlotName = (typeof EXTENSION_SLOT_NAMES)[number];
+
+/* What `@ruimte/extension/ui` hands an extension, read from its `.d.ts`: the components API 1 promises and no others. */
+export { EXTENSION_UI_NAMES };
 
 export function isExtensionSlotName(name: string): name is ExtensionSlotName {
     return (EXTENSION_SLOT_NAMES as readonly string[]).includes(name);

@@ -2,7 +2,7 @@
     "id": "dev.boardwalk",
     "name": "Boardwalk",
     "version": "0.1.0",
-    "api": 1,
+    "api": "1.1",
     "publisher": "Ruimte",
     "category": "Planning",
     "description": "A planning board on the canvas: cards in columns, boards from your Boardwalk account, and board files you can read.",

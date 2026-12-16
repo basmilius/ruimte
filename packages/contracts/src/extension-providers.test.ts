@@ -3,6 +3,7 @@ import { EXTENSION_PERMISSIONS } from './extension-permissions.ts';
 import {
     allowsProposed,
     EXTENSION_POINTS,
+    EXTENSION_PROPOSED_CONTRACTS,
     EXTENSION_PROPOSED_PARTS,
     extensionPointOf,
     extensionPointRefusal,
@@ -14,6 +15,7 @@ import {
     proposedPartRefusal,
     proposedPartsOf,
     proposedRefusal,
+    proposedSlotRefusal,
     providedIds
 } from './extension-providers.ts';
 
@@ -29,17 +31,20 @@ describe('the points', () => {
         expect(Object.values(EXTENSION_POINTS).filter((point) => !EXTENSION_PERMISSIONS.includes(point.permission))).toEqual([]);
     });
 
-    test('are a proposed part while they are proposed', () => {
-        expect(EXTENSION_PROPOSED_PARTS).toEqual(Object.keys(EXTENSION_POINTS).filter((kind) => EXTENSION_POINTS[kind]?.proposed));
+    test('are a proposed part while they are proposed, beside the contracts that are no point', () => {
+        expect(EXTENSION_PROPOSED_PARTS).toEqual([
+            ...Object.keys(EXTENSION_POINTS).filter((kind) => EXTENSION_POINTS[kind]?.proposed),
+            ...Object.keys(EXTENSION_PROPOSED_CONTRACTS)
+        ]);
         expect(EXTENSION_PROPOSED_PARTS).toContain('terminalProfiles');
-        expect(EXTENSION_PROPOSED_PARTS).toContain('projectSettings');
+        expect(EXTENSION_PROPOSED_PARTS).toContain('viewAccessory');
+        expect(EXTENSION_PROPOSED_PARTS).not.toContain('projectSettings');
     });
 
     test('are found by the define function of their own side only', () => {
         expect(extensionPointOf('client', 'defineLanguage')?.kind).toBe('languages');
         expect(extensionPointOf('server', 'defineLanguage')).toBeNull();
         expect(extensionPointOf('server', 'defineReference')?.kind).toBe('references');
-        // The client's own `defineReference` is deprecated and no point: it lists nothing and needs no permission.
         expect(extensionPointOf('client', 'defineReference')).toBeNull();
     });
 });
@@ -70,14 +75,28 @@ describe('a point of the client', () => {
     });
 
     test('works only once the manifest names it, and never for an extension a person installed', () => {
-        expect(proposedPartRefusal({ proposed: ['projectSettings'] }, 'projectSettings', true)).toBeNull();
-        expect(proposedPartRefusal({}, 'projectSettings', true)).toBe(
-            'defineProjectSettings is still proposed; name projectSettings under proposed in manifest.json'
+        expect(proposedPartRefusal({ proposed: ['editorDecorations'] }, 'editorDecorations', true)).toBeNull();
+        expect(proposedPartRefusal({}, 'editorDecorations', true)).toBe(
+            'defineEditorDecoration is still proposed; name editorDecorations under proposed in manifest.json'
         );
-        expect(proposedPartRefusal({ proposed: ['projectSettings'] }, 'projectSettings', false)).toBe(
-            'defineProjectSettings is still proposed, which an installed extension cannot use'
+        expect(proposedPartRefusal({ proposed: ['editorDecorations'] }, 'editorDecorations', false)).toBe(
+            'defineEditorDecoration is still proposed, which an installed extension cannot use'
         );
         expect(proposedPartRefusal({}, 'machineSources', false)).toBeNull();
+        expect(proposedPartRefusal({}, 'projectSettings', false)).toBeNull();
+    });
+
+    test('holds a surface in a proposed slot as it holds a point', () => {
+        expect(proposedSlotRefusal({}, { viewAccessory: true }, true)).toBe(
+            'The viewAccessory slot is still proposed; name viewAccessory under proposed in manifest.json'
+        );
+        expect(proposedSlotRefusal({ proposed: ['viewAccessory'] }, { viewAccessory: true }, true)).toBeNull();
+        expect(proposedSlotRefusal({ proposed: ['viewAccessory'] }, { viewAccessory: true }, false)).toBe(
+            'The viewAccessory slot is still proposed, which an installed extension cannot use'
+        );
+        expect(proposedSlotRefusal({}, { canvasMenu: true }, false)).toBeNull();
+        expect(extensionProvidesProblems({ proposed: ['viewAccessory', 'canvasFloors'] })).toEqual([]);
+        expect(proposedRefusal({ proposed: ['canvasFloors'] }, 'installed')).toContain('(canvasFloors)');
     });
 
     test('keeps the setting of a project under a key of its own in what the extension stores on the machine', () => {

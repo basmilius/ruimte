@@ -16,6 +16,7 @@ import {
     type ExtensionWords
 } from '@ruimte/contracts/extension-client';
 import { grantedPermissions } from '@ruimte/contracts/extension-permissions';
+import { allowsProposed, extensionRunRefusal } from '@ruimte/contracts/extension-providers';
 import { CANVAS_GRID, DEFAULT_TITLES, groupFrame, NODE_SIZE } from '@ruimte/contracts/node-defaults';
 import type * as PublicClient from '../../../../packages/extension/client';
 import type * as PublicServer from '../../../../packages/extension/server';
@@ -117,7 +118,7 @@ export function wire<Value>(value: unknown): Value {
     return value === undefined ? (undefined as Value) : (JSON.parse(JSON.stringify(value)) as Value);
 }
 
-type TestManifest = NonNullable<Options['manifest']>;
+type TestManifest = NonNullable<Options['manifest']> & { api?: number | string };
 
 function manifestIn(folder: string): TestManifest {
     try {
@@ -181,6 +182,9 @@ export class TestHost {
     readonly calls: PublicTesting.TestCall[] = [];
     readonly terminals: PublicTesting.TestTerminal[] = [];
     readonly manifest: TestManifest & { id: string };
+    readonly proposedAllowed: boolean;
+    // Why a client of Ruimte would not load this extension, as `createTestHost` rejects with it.
+    readonly notLoaded: string | null;
     readonly logs: string[] = [];
     readonly storage: { computer: Record<string, Json>; project: Record<string, Json>; machine: Record<string, Json> };
     readonly settings: Record<string, boolean | string>;
@@ -207,8 +211,13 @@ export class TestHost {
                       folder: options.project?.folder === undefined ? '/test/project' : options.project.folder
                   };
 
+        // An author's own run is a dev link, where a proposed part works; a test names `installed` to see what a person gets.
+        const provenance = options.provenance ?? 'dev-link';
+
         this.id = manifest.id ?? 'test.extension';
         this.manifest = { ...manifest, id: this.id };
+        this.proposedAllowed = allowsProposed(provenance);
+        this.notLoaded = extensionRunRefusal(this.manifest, provenance);
         this.name = manifest.name ?? this.id;
         this.folder = folder;
         this.permissions = grantedPermissions(manifest.permissions);

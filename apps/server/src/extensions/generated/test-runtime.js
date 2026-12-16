@@ -8,6 +8,255 @@ import { afterAll, afterEach } from "bun:test";
 import { realpathSync } from "fs";
 import { createRequire } from "module";
 import { join } from "path";
+
+// packages/contracts/src/extension-permissions.ts
+var EXTENSION_ACTIONS = {
+  "launch.list": "launches.read",
+  "launch.read": "launches.read",
+  "launch.start": "launches.run",
+  "launch.restart": "launches.run",
+  "launch.stop": "launches.run",
+  "launch.create": "launches.write",
+  "launch.edit": "launches.write",
+  "routine.list": "routines.read",
+  "routine.run": "routines.run",
+  "routine.pause": "routines.run",
+  "routine.resume": "routines.run",
+  "artifact.list": "artifacts.read",
+  "artifact.read": "artifacts.read",
+  "artifact.publish": "artifacts.write",
+  "browser.inspect": "browser.control",
+  "browser.navigate": "browser.control",
+  "browser.back": "browser.control",
+  "browser.forward": "browser.control",
+  "browser.reload": "browser.control",
+  "browser.screenshot": "browser.control",
+  "device.list": "devices.control",
+  "device.inspect": "devices.control",
+  "device.screenshot": "devices.control",
+  "device.tap": "devices.control",
+  "device.launch": "devices.control",
+  "chat.inspect": "chats.read"
+};
+var EXTENSION_PERMISSION_ALIASES = {
+  "agents.tools": "tools.provide",
+  "languages.servers": "languages.provide"
+};
+function extensionPermissionName(permission) {
+  return Object.hasOwn(EXTENSION_PERMISSION_ALIASES, permission) ? EXTENSION_PERMISSION_ALIASES[permission] ?? permission : permission;
+}
+function grantedPermissions(permissions) {
+  return new Set(Object.keys(permissions ?? {}).map(extensionPermissionName));
+}
+function hasExtensionPermission(permissions, permission) {
+  return Object.keys(permissions ?? {}).some((asked) => extensionPermissionName(asked) === permission);
+}
+function extensionActionPermission(action) {
+  return Object.hasOwn(EXTENSION_ACTIONS, action) ? EXTENSION_ACTIONS[action] ?? null : null;
+}
+
+// packages/contracts/src/extension-vocabularies.generated.ts
+var EXTENSION_SLOT_NAMES = [
+  "selectionBar",
+  "nodeHeader",
+  "nodeMenu",
+  "canvasMenu",
+  "lineMenu",
+  "viewToolbar",
+  "viewMenu",
+  "panelHeader",
+  "commandPalette",
+  "projectMenu",
+  "sidebarFooter",
+  "editorStatusBar",
+  "sidebarRow",
+  "tabMenu",
+  "emptyCanvas",
+  "startScreen",
+  "projectBanner",
+  "threadHeader",
+  "emptyThread",
+  "toolActions",
+  "fileRowBadge",
+  "fileBreadcrumb",
+  "terminalMenu",
+  "browserMenu",
+  "textMenu",
+  "noteToolbar",
+  "routineMenu",
+  "composer",
+  "messageActions",
+  "fileMenu",
+  "editorToolbar",
+  "editorMenu",
+  "diffToolbar",
+  "terminalToolbar",
+  "browserToolbar",
+  "viewAccessory"
+];
+var EXTENSION_UI_NAMES = [
+  "Banner",
+  "Button",
+  "ErrorBoundary",
+  "Field",
+  "FieldHint",
+  "FormError",
+  "Icon",
+  "IconButton",
+  "Input",
+  "LazyBoundary",
+  "lazyNamed",
+  "ListRow",
+  "Pill",
+  "PromptDialog",
+  "ScrollArea",
+  "Select",
+  "Spinner",
+  "Switch",
+  "TextArea",
+  "Tooltip",
+  "SettingsRow",
+  "SettingsSection"
+];
+
+// packages/contracts/src/extension-client.ts
+function isExtensionSlotName(name) {
+  return EXTENSION_SLOT_NAMES.includes(name);
+}
+var MACHINE_AREAS = {
+  launch: "launches",
+  routine: "routines",
+  artifact: "artifacts",
+  browser: "browser",
+  device: "devices",
+  chat: "chats"
+};
+function extensionActionCall(action) {
+  const dot = action.indexOf(".");
+  return `${MACHINE_AREAS[action.slice(0, dot)] ?? action.slice(0, dot)}${action.slice(dot)}`;
+}
+var EXTENSION_CLIENT_PERMISSIONS = {
+  "files.readText": "files.read",
+  "render.file": "files.read",
+  "files.write": "files.write",
+  "files.list": "files.read",
+  "files.watch": "files.read",
+  "git.status": "git.read",
+  "git.diff": "git.read",
+  "git.log": "git.read",
+  "terminals.read": "terminals.read",
+  "terminals.open": "canvas.write",
+  "terminals.write": "terminals.write",
+  "database.connections": "database.read",
+  "database.query": "database.read",
+  "chats.list": "chats.read",
+  "chats.read": "chats.read",
+  "chats.send": "chats.send",
+  "views.createCanvas": "views.write",
+  "views.rename": "views.write",
+  "context.read": "context.read",
+  "agents.run": "agents.run",
+  "agents.stream": "agents.run",
+  "agents.start": "agents.start",
+  "canvas.createNote": "canvas.write",
+  "canvas.createFile": "canvas.write",
+  "canvas.createBrowser": "canvas.write",
+  "canvas.createNode": "canvas.write",
+  "canvas.update": "canvas.write",
+  "canvas.writeNote": "canvas.write",
+  "canvas.arrange": "canvas.write",
+  "canvas.remove": "canvas.write",
+  "canvas.group": "canvas.write",
+  "canvas.link": "canvas.write",
+  "canvas.unlink": "canvas.write",
+  useAgents: "agents.status",
+  useAgent: "agents.status",
+  useSubagents: "agents.status",
+  useUsageLimits: "usage.read",
+  Chat: "agents.start",
+  ...Object.fromEntries(Object.entries(EXTENSION_ACTIONS).map(([action, permission]) => [extensionActionCall(action), permission]))
+};
+var EXTENSION_SERVER_PERMISSIONS = {
+  "problems.report": "problems.provide",
+  "problems.clear": "problems.provide",
+  "machine.linuxRuntime": "machines.provide"
+};
+function extensionCallPermission(call) {
+  for (const table of [EXTENSION_CLIENT_PERMISSIONS, EXTENSION_SERVER_PERMISSIONS]) {
+    if (Object.hasOwn(table, call)) {
+      return table[call] ?? null;
+    }
+  }
+  return null;
+}
+function missingPermissionMessage(extension, permission) {
+  return `${extension} did not ask for the permission ${permission} in its manifest`;
+}
+function lazyComponentProblem(surface, what) {
+  const { component } = surface;
+  if (surface.frame !== undefined || typeof component === "function" && component.length === 0 && !/^(class|function [A-Z])/.test(String(component))) {
+    return null;
+  }
+  return `${what}: component must be a lazy import, such as () => import('./Panel')`;
+}
+function shortcutProblem(shortcut) {
+  const parts = shortcut.toLowerCase().split("+");
+  return parts.some((part) => part === "mod" || part === "alt") ? null : `${shortcut} has no modifier: a shortcut needs mod or alt`;
+}
+var WINDOWS_ABSOLUTE = /^([A-Za-z]:[\\/]|[\\/]{2})/;
+function splitPath(path, separator) {
+  const drive = /^([A-Za-z]:)[\\/]/.exec(path)?.[1];
+  const root = drive !== undefined ? `${drive}${separator}` : /^[\\/]{2}/.test(path) ? `${separator}${separator}` : /^[\\/]/.test(path) ? separator : "";
+  return {
+    root,
+    parts: path.slice(drive === undefined ? 0 : 2).split(/[\\/]/).filter((part) => part !== "" && part !== ".")
+  };
+}
+function joinedPath({ root, parts }, separator) {
+  return `${root}${parts.join(separator)}`;
+}
+function extensionProjectPath(folder, path) {
+  const windows = WINDOWS_ABSOLUTE.test(folder);
+  const separator = windows ? "\\" : "/";
+  const absolute = path.startsWith("/") || path.startsWith("\\") || WINDOWS_ABSOLUTE.test(path);
+  const inFolder = splitPath(folder, separator);
+  const named = absolute ? splitPath(path, separator) : { root: inFolder.root, parts: [...inFolder.parts, ...splitPath(path, separator).parts] };
+  const root = joinedPath(inFolder, separator);
+  const joined = joinedPath(named, separator);
+  const same = (text) => windows ? text.toLowerCase() : text;
+  const within = same(root.endsWith(separator) ? root : `${root}${separator}`);
+  if (named.parts.includes("..") || same(joined) !== same(root) && !same(joined).startsWith(within)) {
+    return null;
+  }
+  return joined;
+}
+function wordsOver(english, own) {
+  const merged = { ...english };
+  for (const [key, value] of Object.entries(own)) {
+    const under = merged[key];
+    merged[key] = typeof value === "object" && typeof under === "object" ? wordsOver(under, value) : value;
+  }
+  return merged;
+}
+function wordAt(words, key) {
+  const flat = words[key];
+  if (typeof flat === "string") {
+    return flat;
+  }
+  let found = words;
+  for (const part of key.split(".")) {
+    found = typeof found === "object" ? found[part] : undefined;
+  }
+  return typeof found === "string" ? found : undefined;
+}
+function extensionWord(words, language, key, values = {}) {
+  const count = values.count;
+  const plural = typeof count === "number" ? [`${key}_${new Intl.PluralRules(language).select(count)}`, `${key}_other`] : [];
+  const text = [...plural, key].map((each) => wordAt(words, each)).find((each) => each !== undefined) ?? key;
+  return Object.entries(values).reduce((written, [name, value]) => written.replaceAll(`{{${name}}}`, String(value)), text);
+}
+
+// apps/server/src/extensions/test-react.ts
 var nodeContext = null;
 function fromProject(name) {
   try {
@@ -28,8 +277,8 @@ function formatModule() {
   return besideExtension("@adecore/ui/format");
 }
 function uiModule() {
-  const { SettingsRow, SettingsSection } = besideExtension("@adecore/ui/settings");
-  return { ...besideExtension("@adecore/ui"), SettingsRow, SettingsSection };
+  const components = { ...besideExtension("@adecore/ui"), ...besideExtension("@adecore/ui/settings") };
+  return Object.fromEntries(EXTENSION_UI_NAMES.map((name) => [name, components[name]]));
 }
 function chartsModule() {
   return besideExtension("@adecore/charts");
@@ -209,64 +458,44 @@ async function render(target, options = {}) {
 import { existsSync } from "fs";
 import { join as join5, resolve as resolve2 } from "path";
 
-// packages/contracts/src/extension-permissions.ts
-var EXTENSION_ACTIONS = {
-  "launch.list": "launches.read",
-  "launch.read": "launches.read",
-  "launch.start": "launches.run",
-  "launch.restart": "launches.run",
-  "launch.stop": "launches.run",
-  "launch.create": "launches.write",
-  "launch.edit": "launches.write",
-  "routine.list": "routines.read",
-  "routine.run": "routines.run",
-  "routine.pause": "routines.run",
-  "routine.resume": "routines.run",
-  "artifact.list": "artifacts.read",
-  "artifact.read": "artifacts.read",
-  "artifact.publish": "artifacts.write",
-  "browser.inspect": "browser.control",
-  "browser.navigate": "browser.control",
-  "browser.back": "browser.control",
-  "browser.forward": "browser.control",
-  "browser.reload": "browser.control",
-  "browser.screenshot": "browser.control",
-  "device.list": "devices.control",
-  "device.inspect": "devices.control",
-  "device.screenshot": "devices.control",
-  "device.tap": "devices.control",
-  "device.launch": "devices.control",
-  "chat.inspect": "chats.read"
-};
-var EXTENSION_PERMISSION_ALIASES = {
-  "agents.tools": "tools.provide",
-  "languages.servers": "languages.provide"
-};
-function extensionPermissionName(permission) {
-  return Object.hasOwn(EXTENSION_PERMISSION_ALIASES, permission) ? EXTENSION_PERMISSION_ALIASES[permission] ?? permission : permission;
+// packages/contracts/src/extension-api.ts
+var EXTENSION_API_VERSION = "1.1";
+var EXTENSION_API_PATTERN = /^[1-9]\d{0,3}\.(0|[1-9]\d{0,3})$/;
+function extensionApiOf(api) {
+  if (typeof api === "number") {
+    return Number.isInteger(api) && api > 0 ? { major: api, minor: 0 } : null;
+  }
+  if (!EXTENSION_API_PATTERN.test(api)) {
+    return null;
+  }
+  const [major = "", minor = ""] = api.split(".");
+  return { major: Number(major), minor: Number(minor) };
 }
-function grantedPermissions(permissions) {
-  return new Set(Object.keys(permissions ?? {}).map(extensionPermissionName));
+function extensionApiText(api) {
+  const version = extensionApiOf(api);
+  return version === null ? String(api) : `${version.major}.${version.minor}`;
 }
-function hasExtensionPermission(permissions, permission) {
-  return Object.keys(permissions ?? {}).some((asked) => extensionPermissionName(asked) === permission);
+function supportsExtensionApi(api, ours = EXTENSION_API_VERSION) {
+  const asked = extensionApiOf(api);
+  const offered = extensionApiOf(ours);
+  return asked !== null && offered !== null && asked.major === offered.major && asked.minor <= offered.minor;
 }
-function extensionActionPermission(action) {
-  return Object.hasOwn(EXTENSION_ACTIONS, action) ? EXTENSION_ACTIONS[action] ?? null : null;
+function extensionApiRefusal(api) {
+  return supportsExtensionApi(api) ? null : `This extension needs version ${extensionApiText(api)} of the extension API, and this Ruimte has ${EXTENSION_API_VERSION}. Update Ruimte, or install a version of the extension made for this one.`;
 }
 
 // packages/contracts/src/extension-providers.ts
 var EXTENSION_POINTS = {
   terminalProfiles: { define: "defineTerminalProfile", side: "server", permission: "terminals.provide", proposed: true },
   launchSources: { define: "defineLaunchSource", side: "server", permission: "launches.provide", proposed: true },
-  problemSources: { define: "defineProblemSource", side: "server", permission: "problems.provide", proposed: true },
+  problemSources: { define: "defineProblemSource", side: "server", permission: "problems.provide", proposed: false },
   machineSources: { define: "defineMachineSource", side: "server", permission: "machines.provide", proposed: false },
   notificationChannels: { define: "defineNotificationChannel", side: "server", permission: "notifications.provide", proposed: true },
   uiSources: { define: "defineUiSource", side: "server", permission: "ui.provide", proposed: true },
-  references: { define: "defineReference", side: "server", permission: "references.provide", proposed: true },
-  slashCommands: { define: "defineSlashCommand", side: "server", permission: "commands.provide", proposed: true },
+  references: { define: "defineReference", side: "server", permission: "references.provide", proposed: false },
+  slashCommands: { define: "defineSlashCommand", side: "server", permission: "commands.provide", proposed: false },
   agentProviders: { define: "defineAgentProvider", side: "server", permission: "agents.provide", proposed: true },
-  projectSettings: { define: "defineProjectSettings", side: "client", permission: "projects.provide", proposed: true },
+  projectSettings: { define: "defineProjectSettings", side: "client", permission: "projects.provide", proposed: false },
   languages: { define: "defineLanguage", side: "client", permission: "languages.provide", proposed: true },
   editorDecorations: { define: "defineEditorDecoration", side: "client", permission: "editor.provide", proposed: true }
 };
@@ -349,12 +578,22 @@ var MAX_COMPOSER_TEXT = 1e5;
 function uiSourceName(extension, source) {
   return `${extension}/${source}`;
 }
-var EXTENSION_PROPOSED_PARTS = Object.keys(EXTENSION_POINTS).filter((kind) => EXTENSION_POINTS[kind]?.proposed === true);
+var EXTENSION_PROPOSED_CONTRACTS = {
+  viewAccessory: "The viewAccessory slot",
+  canvasFloors: "Reading data-canvas-floor"
+};
+var EXTENSION_PROPOSED_PARTS = [
+  ...Object.keys(EXTENSION_POINTS).filter((kind) => EXTENSION_POINTS[kind]?.proposed === true),
+  ...Object.keys(EXTENSION_PROPOSED_CONTRACTS)
+];
 function projectSettingKey(projectId, key) {
   return `project:${projectId}:setting.${key}`;
 }
 function pointOf(kind) {
   return Object.hasOwn(EXTENSION_POINTS, kind) ? EXTENSION_POINTS[kind] ?? null : null;
+}
+function contractOf(kind) {
+  return Object.hasOwn(EXTENSION_PROPOSED_CONTRACTS, kind) ? EXTENSION_PROPOSED_CONTRACTS[kind] ?? null : null;
 }
 function extensionPointOf(side, define) {
   const kind = Object.keys(EXTENSION_POINTS).find((each) => EXTENSION_POINTS[each]?.define === define && EXTENSION_POINTS[each]?.side === side);
@@ -376,15 +615,22 @@ function proposedRefusal(manifest, provenance) {
   }
   return `This extension uses a part of Ruimte that is not final yet (${parts.join(", ")}). It works while its author develops it, and an installed extension cannot use it.`;
 }
+function extensionRunRefusal(manifest, provenance) {
+  return (manifest.api === undefined ? null : extensionApiRefusal(manifest.api)) ?? proposedRefusal(manifest, provenance);
+}
 function proposedPartRefusal(manifest, kind, proposedAllowed) {
   const point = pointOf(kind);
-  if (point === null || !point.proposed) {
+  const subject = point === null ? contractOf(kind) : point.proposed ? point.define : null;
+  if (subject === null) {
     return null;
   }
   if (!(manifest.proposed ?? []).includes(kind)) {
-    return `${point.define} is still proposed; name ${kind} under proposed in manifest.json`;
+    return `${subject} is still proposed; name ${kind} under proposed in manifest.json`;
   }
-  return proposedAllowed ? null : `${point.define} is still proposed, which an installed extension cannot use`;
+  return proposedAllowed ? null : `${subject} is still proposed, which an installed extension cannot use`;
+}
+function proposedSlotRefusal(manifest, slots, proposedAllowed) {
+  return Object.hasOwn(slots, "viewAccessory") ? proposedPartRefusal(manifest, "viewAccessory", proposedAllowed) : null;
 }
 function extensionPointRefusal(manifest, side, define, id, proposedAllowed) {
   const found = extensionPointOf(side, define);
@@ -6732,183 +6978,6 @@ function parseExtensionActionInput(name, input) {
   return { ok: true, input: parsed.data };
 }
 
-// packages/contracts/src/extension-vocabularies.generated.ts
-var EXTENSION_SLOT_NAMES = [
-  "selectionBar",
-  "nodeHeader",
-  "nodeMenu",
-  "canvasMenu",
-  "lineMenu",
-  "viewToolbar",
-  "viewMenu",
-  "panelHeader",
-  "commandPalette",
-  "projectMenu",
-  "sidebarFooter",
-  "editorStatusBar",
-  "sidebarRow",
-  "tabMenu",
-  "emptyCanvas",
-  "startScreen",
-  "projectBanner",
-  "threadHeader",
-  "emptyThread",
-  "toolActions",
-  "fileRowBadge",
-  "fileBreadcrumb",
-  "terminalMenu",
-  "browserMenu",
-  "textMenu",
-  "noteToolbar",
-  "routineMenu",
-  "composer",
-  "messageActions",
-  "fileMenu",
-  "editorToolbar",
-  "editorMenu",
-  "diffToolbar",
-  "terminalToolbar",
-  "browserToolbar",
-  "viewAccessory"
-];
-
-// packages/contracts/src/extension-client.ts
-function isExtensionSlotName(name) {
-  return EXTENSION_SLOT_NAMES.includes(name);
-}
-var MACHINE_AREAS = {
-  launch: "launches",
-  routine: "routines",
-  artifact: "artifacts",
-  browser: "browser",
-  device: "devices",
-  chat: "chats"
-};
-function extensionActionCall(action) {
-  const dot = action.indexOf(".");
-  return `${MACHINE_AREAS[action.slice(0, dot)] ?? action.slice(0, dot)}${action.slice(dot)}`;
-}
-var EXTENSION_CLIENT_PERMISSIONS = {
-  "files.readText": "files.read",
-  "render.file": "files.read",
-  "files.write": "files.write",
-  "files.list": "files.read",
-  "files.watch": "files.read",
-  "git.status": "git.read",
-  "git.diff": "git.read",
-  "git.log": "git.read",
-  "terminals.read": "terminals.read",
-  "terminals.open": "canvas.write",
-  "terminals.write": "terminals.write",
-  "database.connections": "database.read",
-  "database.query": "database.read",
-  "chats.list": "chats.read",
-  "chats.read": "chats.read",
-  "chats.send": "chats.send",
-  "views.createCanvas": "views.write",
-  "views.rename": "views.write",
-  "context.read": "context.read",
-  "agents.run": "agents.run",
-  "agents.stream": "agents.run",
-  "agents.start": "agents.start",
-  "canvas.createNote": "canvas.write",
-  "canvas.createFile": "canvas.write",
-  "canvas.createBrowser": "canvas.write",
-  "canvas.createNode": "canvas.write",
-  "canvas.update": "canvas.write",
-  "canvas.writeNote": "canvas.write",
-  "canvas.arrange": "canvas.write",
-  "canvas.remove": "canvas.write",
-  "canvas.group": "canvas.write",
-  "canvas.link": "canvas.write",
-  "canvas.unlink": "canvas.write",
-  useAgents: "agents.status",
-  useAgent: "agents.status",
-  useSubagents: "agents.status",
-  useUsageLimits: "usage.read",
-  Chat: "agents.start",
-  ...Object.fromEntries(Object.entries(EXTENSION_ACTIONS).map(([action, permission]) => [extensionActionCall(action), permission]))
-};
-var EXTENSION_SERVER_PERMISSIONS = {
-  "problems.report": "problems.provide",
-  "problems.clear": "problems.provide",
-  "machine.linuxRuntime": "machines.provide"
-};
-function extensionCallPermission(call) {
-  for (const table of [EXTENSION_CLIENT_PERMISSIONS, EXTENSION_SERVER_PERMISSIONS]) {
-    if (Object.hasOwn(table, call)) {
-      return table[call] ?? null;
-    }
-  }
-  return null;
-}
-function missingPermissionMessage(extension, permission) {
-  return `${extension} did not ask for the permission ${permission} in its manifest`;
-}
-function lazyComponentProblem(surface, what) {
-  const { component } = surface;
-  if (surface.frame !== undefined || typeof component === "function" && component.length === 0 && !/^(class|function [A-Z])/.test(String(component))) {
-    return null;
-  }
-  return `${what}: component must be a lazy import, such as () => import('./Panel')`;
-}
-function shortcutProblem(shortcut) {
-  const parts = shortcut.toLowerCase().split("+");
-  return parts.some((part) => part === "mod" || part === "alt") ? null : `${shortcut} has no modifier: a shortcut needs mod or alt`;
-}
-var WINDOWS_ABSOLUTE = /^([A-Za-z]:[\\/]|[\\/]{2})/;
-function splitPath(path, separator) {
-  const drive = /^([A-Za-z]:)[\\/]/.exec(path)?.[1];
-  const root = drive !== undefined ? `${drive}${separator}` : /^[\\/]{2}/.test(path) ? `${separator}${separator}` : /^[\\/]/.test(path) ? separator : "";
-  return {
-    root,
-    parts: path.slice(drive === undefined ? 0 : 2).split(/[\\/]/).filter((part) => part !== "" && part !== ".")
-  };
-}
-function joinedPath({ root, parts }, separator) {
-  return `${root}${parts.join(separator)}`;
-}
-function extensionProjectPath(folder, path) {
-  const windows = WINDOWS_ABSOLUTE.test(folder);
-  const separator = windows ? "\\" : "/";
-  const absolute = path.startsWith("/") || path.startsWith("\\") || WINDOWS_ABSOLUTE.test(path);
-  const inFolder = splitPath(folder, separator);
-  const named = absolute ? splitPath(path, separator) : { root: inFolder.root, parts: [...inFolder.parts, ...splitPath(path, separator).parts] };
-  const root = joinedPath(inFolder, separator);
-  const joined = joinedPath(named, separator);
-  const same = (text) => windows ? text.toLowerCase() : text;
-  const within = same(root.endsWith(separator) ? root : `${root}${separator}`);
-  if (named.parts.includes("..") || same(joined) !== same(root) && !same(joined).startsWith(within)) {
-    return null;
-  }
-  return joined;
-}
-function wordsOver(english, own) {
-  const merged = { ...english };
-  for (const [key, value] of Object.entries(own)) {
-    const under = merged[key];
-    merged[key] = typeof value === "object" && typeof under === "object" ? wordsOver(under, value) : value;
-  }
-  return merged;
-}
-function wordAt(words, key) {
-  const flat = words[key];
-  if (typeof flat === "string") {
-    return flat;
-  }
-  let found = words;
-  for (const part of key.split(".")) {
-    found = typeof found === "object" ? found[part] : undefined;
-  }
-  return typeof found === "string" ? found : undefined;
-}
-function extensionWord(words, language, key, values = {}) {
-  const count = values.count;
-  const plural = typeof count === "number" ? [`${key}_${new Intl.PluralRules(language).select(count)}`, `${key}_other`] : [];
-  const text = [...plural, key].map((each) => wordAt(words, each)).find((each) => each !== undefined) ?? key;
-  return Object.entries(values).reduce((written, [name, value]) => written.replaceAll(`{{${name}}}`, String(value)), text);
-}
-
 // packages/contracts/src/extension-context.ts
 function contextSelection(of) {
   const named = new Set(of.nodeIds ?? []);
@@ -7335,10 +7404,6 @@ function createServerApi(options) {
     },
     projectSettings: {
       async get(project, key) {
-        const refused = proposedPartRefusal(options.provides, "projectSettings", options.proposedAllowed);
-        if (refused !== null) {
-          throw new Error(refused);
-        }
         return await options.storage.get(projectSettingKey(project.id, key));
       }
     },
@@ -7855,7 +7920,7 @@ class TestMachine {
     this.id = manifest.id ?? "test.extension";
     this.manifest = { ...manifest, id: this.id };
     this.proposedAllowed = allowsProposed(provenance);
-    this.notRun = proposedRefusal(this.manifest, provenance);
+    this.notRun = extensionRunRefusal(this.manifest, provenance);
     this.project = { ...TEST_PROJECT, ...options.project };
     this.terminals = (options.terminals ?? []).map((terminal) => ({ openedBy: "person", needsYou: false, written: [], ...terminal }));
     this.permissions = permissionsOf(manifest);
@@ -8497,6 +8562,8 @@ class TestHost {
   calls = [];
   terminals = [];
   manifest;
+  proposedAllowed;
+  notLoaded;
   logs = [];
   storage;
   settings;
@@ -8516,8 +8583,11 @@ class TestHost {
       name: options.project?.name ?? "Test",
       folder: options.project?.folder === undefined ? "/test/project" : options.project.folder
     };
+    const provenance = options.provenance ?? "dev-link";
     this.id = manifest.id ?? "test.extension";
     this.manifest = { ...manifest, id: this.id };
+    this.proposedAllowed = allowsProposed(provenance);
+    this.notLoaded = extensionRunRefusal(this.manifest, provenance);
     this.name = manifest.name ?? this.id;
     this.folder = folder;
     this.permissions = grantedPermissions(manifest.permissions);
@@ -9222,13 +9292,20 @@ function clientApi(host) {
       throw new TypeError(`${what} renders only format 'pdf'`);
     }
   };
-  const entry = (definition, details) => host.addEntry(definition, { ...details, slots: details.slots ?? {} });
+  const entry = (definition, details) => {
+    const slots = details.slots ?? {};
+    const refused = proposedSlotRefusal(host.manifest, slots, host.proposedAllowed);
+    if (refused !== null) {
+      throw new Error(refused);
+    }
+    host.addEntry(definition, { ...details, slots });
+  };
   const mayProvide = (define, provided) => {
     const permission = extensionPointOf("client", define)?.point.permission;
     if (permission !== undefined && !host.permissions.has(permission)) {
       throw new Error(missingPermissionMessage(host.name, permission));
     }
-    const refused = extensionPointRefusal(host.manifest, "client", define, provided, true);
+    const refused = extensionPointRefusal(host.manifest, "client", define, provided, host.proposedAllowed);
     if (refused !== null) {
       throw new Error(refused);
     }
@@ -9340,8 +9417,6 @@ function clientApi(host) {
       host.record("toolResult", result);
     },
     definePaletteSource: (source) => host.record("paletteSource", source),
-    defineSlashCommand: (command) => host.record("slashCommand", command),
-    defineReference: (reference) => host.record("reference", reference),
     defineDiffViewer(viewer) {
       assertLazy(viewer, `defineDiffViewer ${viewer.id}`);
       host.record("diffViewer", viewer);
@@ -9726,7 +9801,7 @@ function clientApi(host) {
       read: (terminal) => host.settle("terminals.read", [terminal], () => host.scripted("terminals.read", [terminal], () => nodeText(host, terminal.id, "terminal"))),
       open: (options = {}) => host.settle("terminals.open", [options], () => {
         const { profile, title, cwd } = options;
-        const refused = profile === undefined ? null : terminalProfileRefusal(host.manifest, profile, true);
+        const refused = profile === undefined ? null : terminalProfileRefusal(host.manifest, profile, host.proposedAllowed);
         if (refused !== null) {
           throw new Refused(refused.code, refused.message);
         }
@@ -10161,6 +10236,7 @@ function publicHost(host, api) {
 }
 var OPTIONS = Object.keys({
   manifest: true,
+  provenance: true,
   entry: true,
   project: true,
   selection: true,
@@ -10223,6 +10299,9 @@ async function createTestHost(options = {}) {
   const api = clientApi(host);
   const entry = entryIn(folder, options.entry);
   current2 = { host, api };
+  if (host.notLoaded !== null) {
+    throw new Error(host.notLoaded);
+  }
   if (entry !== null) {
     await loadFresh(entry, { "@ruimte/extension/client": api });
   }

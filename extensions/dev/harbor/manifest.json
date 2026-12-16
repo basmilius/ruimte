@@ -2,7 +2,7 @@
     "id": "dev.harbor",
     "name": "Harbor",
     "version": "0.1.0",
-    "api": 1,
+    "api": "1.1",
     "publisher": "Ruimte",
     "category": "Containers",
     "description": "The services of a project's harbor.yaml as launches, and a shell in one of them, opened from the menu of a new terminal or with its first command typed.",
@@ -24,5 +24,5 @@
         "machineSources": ["compose-machine"],
         "projectSettings": ["service"]
     },
-    "proposed": ["terminalProfiles", "launchSources", "projectSettings"]
+    "proposed": ["terminalProfiles", "launchSources"]
 }

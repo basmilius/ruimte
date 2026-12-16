@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { parseExtensionActionInput } from '@ruimte/contracts/extension-actions';
 import { extensionProjectPath } from '@ruimte/contracts/extension-client';
 import { EXTENSION_PROBLEM_FILES, EXTENSION_PROBLEMS_PER_FILE, ExtensionProblemsReportSchema } from '@ruimte/contracts/extension-problems';
-import { allowsProposed, extensionAgentKind, projectSettingKey, proposedRefusal, uiSourceName } from '@ruimte/contracts/extension-providers';
+import { allowsProposed, extensionAgentKind, extensionRunRefusal, projectSettingKey, uiSourceName } from '@ruimte/contracts/extension-providers';
 import type * as PublicServer from '../../../../packages/extension/server';
 import type * as PublicTesting from '../../../../packages/extension/testing';
 import {
@@ -85,7 +85,7 @@ function tooManyProblems(file: unknown): boolean {
     return Array.isArray(problems) && problems.length > EXTENSION_PROBLEMS_PER_FILE;
 }
 
-type TestManifest = NonNullable<PublicTesting.TestServerOptions['manifest']>;
+type TestManifest = NonNullable<PublicTesting.TestServerOptions['manifest']> & { api?: number | string };
 
 function manifestIn(folder: string): TestManifest {
     try {
@@ -210,7 +210,7 @@ class TestMachine {
         this.id = manifest.id ?? 'test.extension';
         this.manifest = { ...manifest, id: this.id };
         this.proposedAllowed = allowsProposed(provenance);
-        this.notRun = proposedRefusal(this.manifest, provenance);
+        this.notRun = extensionRunRefusal(this.manifest, provenance);
         this.project = { ...TEST_PROJECT, ...options.project };
         this.terminals = (options.terminals ?? []).map((terminal) => ({ openedBy: 'person', needsYou: false, written: [], ...terminal }));
         this.permissions = permissionsOf(manifest);

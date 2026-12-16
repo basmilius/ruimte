@@ -6,7 +6,14 @@ import { parseExtensionActionInput, type ExtensionActionName } from '@ruimte/con
  */
 import { extensionWord, lazyComponentProblem, missingPermissionMessage, shortcutProblem } from '@ruimte/contracts/extension-client';
 import { contextSelection } from '@ruimte/contracts/extension-context';
-import { extensionPointOf, extensionPointRefusal, languageProblem, projectSettingKey, settingsTabsProblem } from '@ruimte/contracts/extension-providers';
+import {
+    extensionPointOf,
+    extensionPointRefusal,
+    languageProblem,
+    projectSettingKey,
+    proposedSlotRefusal,
+    settingsTabsProblem
+} from '@ruimte/contracts/extension-providers';
 import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
 import type * as PublicClient from '../../../../packages/extension/client';
 import { terminalProfileRefusal, terminalWriteRefusal } from './policy.ts';
@@ -231,9 +238,16 @@ export function clientApi(host: TestHost) {
             throw new TypeError(`${what} renders only format 'pdf'`);
         }
     };
-    const entry = (definition: object, details: Omit<Entry, 'slots'> & { slots?: Slots }): void =>
-        host.addEntry(definition, { ...details, slots: details.slots ?? {} });
-    // A test host runs an author's own code, where a proposed part works once the manifest names it.
+    const entry = (definition: object, details: Omit<Entry, 'slots'> & { slots?: Slots }): void => {
+        const slots = details.slots ?? {};
+        const refused = proposedSlotRefusal(host.manifest, slots, host.proposedAllowed);
+
+        if (refused !== null) {
+            throw new Error(refused);
+        }
+
+        host.addEntry(definition, { ...details, slots });
+    };
     const mayProvide = (define: string, provided: string): void => {
         const permission = extensionPointOf('client', define)?.point.permission;
 
@@ -241,7 +255,7 @@ export function clientApi(host: TestHost) {
             throw new Error(missingPermissionMessage(host.name, permission));
         }
 
-        const refused = extensionPointRefusal(host.manifest, 'client', define, provided, true);
+        const refused = extensionPointRefusal(host.manifest, 'client', define, provided, host.proposedAllowed);
 
         if (refused !== null) {
             throw new Error(refused);
@@ -381,8 +395,6 @@ export function clientApi(host: TestHost) {
             host.record('toolResult', result);
         },
         definePaletteSource: (source: object): void => host.record('paletteSource', source),
-        defineSlashCommand: (command: object): void => host.record('slashCommand', command),
-        defineReference: (reference: object): void => host.record('reference', reference),
         defineDiffViewer(viewer: { id: string; component: unknown }): void {
             assertLazy(viewer, `defineDiffViewer ${viewer.id}`);
             host.record('diffViewer', viewer);
@@ -866,8 +878,7 @@ export function clientApi(host: TestHost) {
             open: (options: { profile?: string; title?: string; cwd?: string; near?: NodeRef[] } = {}) =>
                 host.settle('terminals.open', [options], () => {
                     const { profile, title, cwd } = options;
-                    // A test host runs an author's own code, where a proposed part works.
-                    const refused = profile === undefined ? null : terminalProfileRefusal(host.manifest, profile, true);
+                    const refused = profile === undefined ? null : terminalProfileRefusal(host.manifest, profile, host.proposedAllowed);
 
                     if (refused !== null) {
                         throw new Refused(refused.code, refused.message);

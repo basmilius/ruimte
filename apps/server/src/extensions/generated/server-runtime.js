@@ -97,14 +97,14 @@ function missingPermissionMessage(extension, permission) {
 var EXTENSION_POINTS = {
   terminalProfiles: { define: "defineTerminalProfile", side: "server", permission: "terminals.provide", proposed: true },
   launchSources: { define: "defineLaunchSource", side: "server", permission: "launches.provide", proposed: true },
-  problemSources: { define: "defineProblemSource", side: "server", permission: "problems.provide", proposed: true },
+  problemSources: { define: "defineProblemSource", side: "server", permission: "problems.provide", proposed: false },
   machineSources: { define: "defineMachineSource", side: "server", permission: "machines.provide", proposed: false },
   notificationChannels: { define: "defineNotificationChannel", side: "server", permission: "notifications.provide", proposed: true },
   uiSources: { define: "defineUiSource", side: "server", permission: "ui.provide", proposed: true },
-  references: { define: "defineReference", side: "server", permission: "references.provide", proposed: true },
-  slashCommands: { define: "defineSlashCommand", side: "server", permission: "commands.provide", proposed: true },
+  references: { define: "defineReference", side: "server", permission: "references.provide", proposed: false },
+  slashCommands: { define: "defineSlashCommand", side: "server", permission: "commands.provide", proposed: false },
   agentProviders: { define: "defineAgentProvider", side: "server", permission: "agents.provide", proposed: true },
-  projectSettings: { define: "defineProjectSettings", side: "client", permission: "projects.provide", proposed: true },
+  projectSettings: { define: "defineProjectSettings", side: "client", permission: "projects.provide", proposed: false },
   languages: { define: "defineLanguage", side: "client", permission: "languages.provide", proposed: true },
   editorDecorations: { define: "defineEditorDecoration", side: "client", permission: "editor.provide", proposed: true }
 };
@@ -114,12 +114,22 @@ function extensionAgentKind(extension, provider) {
   return kind.length <= MAX_AGENT_KIND ? kind : null;
 }
 var MAX_LANGUAGE_GRAMMAR_BYTES = 512 * 1024;
-var EXTENSION_PROPOSED_PARTS = Object.keys(EXTENSION_POINTS).filter((kind) => EXTENSION_POINTS[kind]?.proposed === true);
+var EXTENSION_PROPOSED_CONTRACTS = {
+  viewAccessory: "The viewAccessory slot",
+  canvasFloors: "Reading data-canvas-floor"
+};
+var EXTENSION_PROPOSED_PARTS = [
+  ...Object.keys(EXTENSION_POINTS).filter((kind) => EXTENSION_POINTS[kind]?.proposed === true),
+  ...Object.keys(EXTENSION_PROPOSED_CONTRACTS)
+];
 function projectSettingKey(projectId, key) {
   return `project:${projectId}:setting.${key}`;
 }
 function pointOf(kind) {
   return Object.hasOwn(EXTENSION_POINTS, kind) ? EXTENSION_POINTS[kind] ?? null : null;
+}
+function contractOf(kind) {
+  return Object.hasOwn(EXTENSION_PROPOSED_CONTRACTS, kind) ? EXTENSION_PROPOSED_CONTRACTS[kind] ?? null : null;
 }
 function extensionPointOf(side, define) {
   const kind = Object.keys(EXTENSION_POINTS).find((each) => EXTENSION_POINTS[each]?.define === define && EXTENSION_POINTS[each]?.side === side);
@@ -128,13 +138,14 @@ function extensionPointOf(side, define) {
 }
 function proposedPartRefusal(manifest, kind, proposedAllowed) {
   const point = pointOf(kind);
-  if (point === null || !point.proposed) {
+  const subject = point === null ? contractOf(kind) : point.proposed ? point.define : null;
+  if (subject === null) {
     return null;
   }
   if (!(manifest.proposed ?? []).includes(kind)) {
-    return `${point.define} is still proposed; name ${kind} under proposed in manifest.json`;
+    return `${subject} is still proposed; name ${kind} under proposed in manifest.json`;
   }
-  return proposedAllowed ? null : `${point.define} is still proposed, which an installed extension cannot use`;
+  return proposedAllowed ? null : `${subject} is still proposed, which an installed extension cannot use`;
 }
 function extensionPointRefusal(manifest, side, define, id, proposedAllowed) {
   const found = extensionPointOf(side, define);
@@ -419,10 +430,6 @@ function createServerApi(options) {
     },
     projectSettings: {
       async get(project, key) {
-        const refused = proposedPartRefusal(options.provides, "projectSettings", options.proposedAllowed);
-        if (refused !== null) {
-          throw new Error(refused);
-        }
         return await options.storage.get(projectSettingKey(project.id, key));
       }
     },

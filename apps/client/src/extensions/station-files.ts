@@ -1,5 +1,5 @@
 import { KeyedSerializer } from '@adecore/utils/async';
-import type { ExtensionInfo, ExtensionProvenance } from '@ruimte/contracts';
+import { manifestOfInfo, type ExtensionInfo, type ExtensionProvenance } from '@ruimte/contracts';
 import { EXTENSION_FILE_TYPES, EXTENSION_FILES_PATH } from '@ruimte/csp';
 import type { InstalledClientExtension } from '@ruimte/desktop-bridge';
 import { provenanceOf } from '@/extensions/installed';
@@ -188,7 +188,7 @@ async function read(link: Link, root: string): Promise<{ answer: MachineExtensio
                 failures[info.manifest.id] = info.error;
             } else if (outcome?.status === 'fulfilled' && outcome.value !== null) {
                 installed.push({
-                    manifest: info.manifest,
+                    manifest: manifestOfInfo(info),
                     base: outcome.value.base,
                     enabled: info.enabled,
                     hasClient: info.hasClient === true,

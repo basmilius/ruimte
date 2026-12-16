@@ -2,11 +2,12 @@
     "id": "ruimte.pets",
     "name": "Pets",
     "version": "1.0.0",
-    "api": 1,
+    "api": "1.1",
     "publisher": "Ruimte",
     "description": "Small figures that show what your agents do.",
     "color": "#f59e0b",
     "permissions": {
         "agents.status": "Shows when an agent works or waits on you"
-    }
+    },
+    "proposed": ["viewAccessory", "canvasFloors"]
 }

@@ -6,6 +6,7 @@ import {
     extensionPointOf,
     extensionPointRefusal,
     hasExtensionPermission,
+    proposedSlotRefusal,
     editorDecorationsOf,
     languageProblem,
     projectSettingKey,
@@ -659,6 +660,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             permit(permission);
         }
     };
+    const proposedAllowed = extension.dev === true || extension.builtIn === true;
     // A point registers at the top of the module, where a Result has nobody to read it, so one it may not register throws.
     const mayProvide = (define: string, provided: string): void => {
         const permission = extensionPointOf('client', define)?.point.permission;
@@ -667,7 +669,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             throw new Error(missingPermissionMessage(extension.manifest.name, permission));
         }
 
-        const refused = extensionPointRefusal(extension.manifest, 'client', define, provided, extension.dev === true || extension.builtIn === true);
+        const refused = extensionPointRefusal(extension.manifest, 'client', define, provided, proposedAllowed);
 
         if (refused !== null) {
             throw new Error(refused);
@@ -752,9 +754,15 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     })
             ])
         ) as MachineCalls<Name>;
-    /* A slot names its icon by a word; what a host draws is the icon itself. */
-    const slotsOf = (slots: PublicSlots): SlotEntry['slots'] =>
-        Object.fromEntries(
+    /* A slot names its icon by a word; what a host draws is the icon itself. A proposed slot throws as a point does. */
+    const slotsOf = (slots: PublicSlots): SlotEntry['slots'] => {
+        const refused = proposedSlotRefusal(extension.manifest, slots, proposedAllowed);
+
+        if (refused !== null) {
+            throw new Error(refused);
+        }
+
+        return Object.fromEntries(
             Object.entries(slots).map(([place, slot]) => [
                 place,
                 slot === true
@@ -766,6 +774,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                       }
             ])
         ) as SlotEntry['slots'];
+    };
     const hold = (dispose: () => void): void => {
         if (live()) {
             extension.disposers.push(dispose);
@@ -1001,22 +1010,6 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             search: (query: string) => Promise<readonly { id: string; title: string; detail?: string; run: () => void }[]>;
         }) {
             add('paletteSources', { id: `${id}/${source.id}`, title: source.title, search: source.search, onFailure: reportFailure(source.id) });
-        },
-        defineSlashCommand(command: { name: string; description: string; run: (args: string) => string | Promise<string> }) {
-            add('slashCommands', {
-                id: `${id}/${command.name}`,
-                name: command.name,
-                description: command.description,
-                expand: async (args) => command.run(args)
-            });
-        },
-        defineReference(reference: {
-            id: string;
-            title: string;
-            list: () => Promise<readonly { id: string; name: string }[]>;
-            read: (item: { id: string; name: string }) => Promise<string>;
-        }) {
-            add('references', { id: `${id}/${reference.id}`, title: reference.title, list: reference.list, read: reference.read });
         },
         defineDiffViewer(viewer: { id: string; title: string; extensions: string[]; component: LazyComponent<{ file: PublicClient.FileInfo; diff: string }> }) {
             assertLazy(viewer, `defineDiffViewer ${viewer.id}`);

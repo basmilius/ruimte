@@ -1,6 +1,7 @@
+import { EXTENSION_API_VERSION, extensionApiText, supportsExtensionApi } from './extension-api.ts';
 import { extensionPermissionProblems } from './extension-permissions.ts';
 import { extensionProvidesProblems, proposedRefusal } from './extension-providers.ts';
-import { clashingPackPath, EXTENSION_API_VERSION, ExtensionManifestSchema, ExtensionPackSchema, isSafePackPath, type ExtensionManifest } from './extension.ts';
+import { clashingPackPath, ExtensionManifestSchema, ExtensionPackSchema, isSafePackPath, type ExtensionManifest } from './extension.ts';
 
 const TOO_LARGE_MESSAGE = 'This pack unpacks to more than an extension may hold';
 
@@ -33,7 +34,7 @@ export type ExtensionPackReading =
 /* How a refusal of another API version reads where the check runs: the build, the machine and the shell each word it. */
 export type ApiRefusal = (manifest: ExtensionManifest) => string;
 
-const THIS_RUIMTE: ApiRefusal = (manifest) => `${manifest.id} needs API ${manifest.api}; this Ruimte has ${EXTENSION_API_VERSION}`;
+const THIS_RUIMTE: ApiRefusal = (manifest) => `${manifest.id} needs API ${extensionApiText(manifest.api)}; this Ruimte has ${EXTENSION_API_VERSION}`;
 
 interface ManifestWords {
     /* What a refusal of the permissions names; the extension's id by default. */
@@ -42,14 +43,14 @@ interface ManifestWords {
 }
 
 /*
- * What a manifest must meet wherever it comes from: the API version of this Ruimte, permissions it knows, and a
- * `provides` and `proposed` that hold together. Refused when it comes in, never when it loads, so one already installed
- * keeps working on a Ruimte that knows less.
+ * What a manifest must meet wherever it comes from: an API this Ruimte has (`supportsExtensionApi`), permissions it
+ * knows, and a `provides` and `proposed` that hold together. Only the API is checked again when it loads; the rest is
+ * refused when it comes in, so one already installed keeps working on a Ruimte that knows less.
  */
 export function extensionManifestProblem(manifest: ExtensionManifest, words: ManifestWords = {}): ExtensionPackProblem | null {
     const { subject = manifest.id, refusesApi = THIS_RUIMTE } = words;
 
-    if (manifest.api !== EXTENSION_API_VERSION) {
+    if (!supportsExtensionApi(manifest.api)) {
         return { code: 'pack-api', message: refusesApi(manifest) };
     }
 
