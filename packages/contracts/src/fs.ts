@@ -157,7 +157,9 @@ export const FsListResultSchema = z.object({
 export type FsListResult = z.infer<typeof FsListResultSchema>;
 
 export const FsWatchPayloadSchema = z.object({
-    path: z.string().min(1)
+    path: z.string().min(1),
+    // As for `fs.list`.
+    within: z.string().min(1).optional()
 });
 
 // The directories that changed under a watched root, coalesced over a settle window.

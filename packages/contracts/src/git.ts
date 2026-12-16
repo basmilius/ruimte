@@ -154,6 +154,11 @@ export const GitCwdPayloadSchema = z.object({
     cwd: z.string().min(1)
 });
 
+// A folder the real `cwd` must stay in, so a symlink inside it cannot lead to another repository (`outside-project`).
+const gitWithin = z.string().min(1).optional();
+
+export const GitStatusPayloadSchema = GitCwdPayloadSchema.extend({ within: gitWithin });
+
 export const GitWatchPayloadSchema = GitCwdPayloadSchema.extend({
     // Asks for the status read once the watch is up, which spares a first read its own round trip.
     status: z.boolean().optional()
@@ -233,7 +238,8 @@ export const GitDiffPayloadSchema = z.object({
     base: z.string().min(1).optional(),
     // `newText` repeats `oldText` but for what `diff` already says, so a client that can rebuild it asks the
     // daemon to leave it out, and a large file's reply is about half the size.
-    omitNewText: z.boolean().optional()
+    omitNewText: z.boolean().optional(),
+    within: gitWithin
 });
 
 export const GitDiffFileSchema = z.object({
@@ -412,7 +418,8 @@ export const GitLogPayloadSchema = z.object({
     cwd: z.string().min(1),
     limit: z.number().int().positive().max(200).optional(),
     // What a previous answer handed back; opaque to the client, it names where the next page starts.
-    cursor: z.string().optional()
+    cursor: z.string().optional(),
+    within: gitWithin
 });
 
 export const GitLogResultSchema = z.object({
@@ -918,7 +925,7 @@ export const GIT_REQUEST_SCHEMAS = {
     'git.worktree-abort': { payload: GitCwdPayloadSchema, result: EmptySchema },
     'git.worktreeSets': { payload: WorktreeSetsPayloadSchema, result: WorktreeSetsResultSchema },
     'git.worktreeSetRemove': { payload: WorktreeSetRemovePayloadSchema, result: EmptySchema },
-    'git.status': { payload: GitCwdPayloadSchema, result: GitStatusSchema },
+    'git.status': { payload: GitStatusPayloadSchema, result: GitStatusSchema },
     'git.watch': { payload: GitWatchPayloadSchema, result: GitWatchResultSchema },
     'git.unwatch': { payload: GitCwdPayloadSchema, result: EmptySchema },
     'git.compare': { payload: GitComparePayloadSchema, result: GitCompareResultSchema },

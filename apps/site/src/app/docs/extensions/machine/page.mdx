@@ -94,7 +94,7 @@ With `views.write`, `views.createCanvas` and `views.rename` change views; `views
 
 ## Files and git
 
-Paths are relative to the project folder. A path outside it answers `outside-project`.
+Paths are relative to the project folder. A path outside it answers `outside-project`, also one that leads out through a symlink. Nothing in `.git` or `.ruimte` is read, followed, opened or written; such a path answers `refused`, also through a symlink that leads there.
 
 ```ts
 const readme = await files.readText('README.md');
@@ -105,7 +105,7 @@ if (watching.ok) {
 }
 ```
 
-`files.readText`, `readBytes`, `list` and `find` need `files.read`, `write` and `writeBytes` need `files.write`, and `open` shows a file of the project in the editor without either. `open` answers a `Result` too, `outside-project` for a path outside the folder. One read or write carries at most 8 MB, and `readText` at most 2 MB of text; past that, it answers `limit`. A write makes a file that is not there, with its folders, and never writes in `.git` or `.ruimte`.
+`files.readText`, `readBytes`, `list` and `find` need `files.read`, `write` and `writeBytes` need `files.write`, and `open` shows a file of the project in the editor without either. `open` answers a `Result` too, `outside-project` for a path outside the folder, and checks the path without reading the file. `watch` answers once the machine follows the path, and follows a file through its folder, so a save that replaces the file is still heard. One read or write carries at most 8 MB, and `readText` at most 2 MB of text; past that, it answers `limit`. A write makes a file that is not there, with its folders.
 
 To change a file only if nobody else did since you read it, read it with `{ version: true }` and hand that version to the write. The write answers `changed` and leaves the file alone when it changed in between. Every write answers the version it wrote, for the next one:
 
@@ -140,7 +140,7 @@ const log = await git.log({
 });
 ```
 
-`git.diff` reads one file of the working tree, or of the index with `staged: true`. `git.log` answers the newest commits first, each with `at` in milliseconds.
+`repository` is a folder of the project, the project folder by default, held to it past every symlink. `git.diff` reads one file of the working tree, or of the index with `staged: true`. `git.log` answers the newest commits first, each with `at` in milliseconds.
 
 ## Databases
 

@@ -389,7 +389,17 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
                 return writeFile('files.writeBytes', project, path, { kind: 'bytes', data }, options);
             },
             list: (project: Ref, folder: string) => typed<PublicServer.FileEntry[]>('files.list', [project.id, folder]),
-            find: (project: Ref, options: PublicServer.FindFiles = {}) => typed<PublicServer.FoundFiles>('files.find', [{ projectId: project.id, ...options }]),
+            find: (project: Ref, { folder, globs, extensions, limit }: PublicServer.FindFiles = {}) =>
+                // Named one by one, so no key of the options stands in for the project.
+                typed<PublicServer.FoundFiles>('files.find', [
+                    {
+                        ...(folder === undefined ? {} : { folder }),
+                        ...(globs === undefined ? {} : { globs }),
+                        ...(extensions === undefined ? {} : { extensions }),
+                        ...(limit === undefined ? {} : { limit }),
+                        projectId: project.id
+                    }
+                ]),
             async watch(project: Ref, path: string, listener: (change: PublicServer.FileChange) => void) {
                 const watch = nextFileWatch;
 

@@ -25,6 +25,8 @@ export interface WriteBoundary {
     worktreesRoot: string;
     // The worktrees the daemon made for the repository a folder is in; they count wherever they are, since the worktree folder can change.
     registeredWorktrees?: (folder: string) => Promise<string[]>;
+    // More that is closed below a root, by its path there with `/` between names, as an extension's write keeps all of `.ruimte` closed.
+    closed?: (path: string) => boolean;
 }
 
 /*
@@ -121,10 +123,14 @@ export function rootOf(roots: readonly string[], real: string, path: string): st
     return root;
 }
 
-export function assertOpenGround(root: string, real: string, path: string, verb: string): void {
-    const refused = stateRefusal(relative(root, real).split(sep), path, verb);
+export function assertOpenGround(root: string, real: string, path: string, verb: string, closed?: (path: string) => boolean): void {
+    const segments = relative(root, real).split(sep);
+    const refused = stateRefusal(segments, path, verb);
     if (refused !== null) {
         throw new BoundaryError(refused.code, refused.message);
+    }
+    if (closed?.(segments.join('/')) === true) {
+        throw new BoundaryError('ruimte-state', `${path} is closed to this write and is not ${verb} from here`);
     }
 }
 

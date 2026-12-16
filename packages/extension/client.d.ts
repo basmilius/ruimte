@@ -133,7 +133,10 @@ export function defineNode<Data = Json>(
 export function defineCanvasOverlay(
     overlay: { id: string; component: LazyComponent; space?: 'screen' | 'canvas' } | { id: string; component: LazyComponent<{ node: NodeRef }>; space: 'node' }
 ): void;
-/** Opens every file with these extensions in your component, with Ruimte's own view one click away. */
+/**
+ * Opens every file with these extensions in your component, with Ruimte's own view one click away. `text` is null for a
+ * file that is no text, and for one outside the project folder or in `.git` or `.ruimte`, wherever its path leads.
+ */
 export function defineFileViewer(viewer: {
     id: string;
     title: string;
@@ -821,9 +824,10 @@ export interface FileChange {
 }
 
 /**
- * The project folder only, so a path outside it answers `outside-project`. Needs `files.read` or `files.write`, except
- * `open`. A write makes a file that is not there with its folders, and never writes in `.git` or `.ruimte`. One read or
- * write carries at most 8 MB, past which it answers `limit`; `readText` reads text of at most 2 MB.
+ * The project folder only, so a path outside it answers `outside-project`, also through a symlink that leads out. Needs
+ * `files.read` or `files.write`, except `open`. Nothing in `.git` or `.ruimte` is read, followed, opened or written,
+ * also through a symlink that leads there, which answers `refused`. A write makes a file that is not there with its
+ * folders. One read or write carries at most 8 MB, past which it answers `limit`; `readText` reads text of at most 2 MB.
  */
 export const files: {
     readText(path: string): Promise<Result<string>>;
@@ -836,11 +840,14 @@ export const files: {
     list(folder: string): Promise<Result<FileEntry[]>>;
     /** The files of the project a person keeps: what git does not ignore, or outside a repository what a walk finds. */
     find(options?: FindFiles): Promise<Result<FoundFiles>>;
-    /** Calls back when the file or anything under the folder changes, with what changed. Answers how to stop. */
+    /**
+     * Calls back when the file or anything under the folder changes, with what changed. Answers how to stop once the
+     * machine follows it, or why it does not. A file is followed through its folder, so a save that replaces it is heard.
+     */
     watch(path: string, listener: (change: FileChange) => void): Promise<Result<() => void>>;
     /**
      * Opens a file of the project in an editor, or in a viewer an extension registered for it. The machine follows the path
-     * past any symlink first, so one that leads out of the project answers `outside-project`.
+     * past any symlink first, without reading the file, so one that leads out of the project answers `outside-project`.
      */
     open(path: string): Promise<Result<void>>;
 };
@@ -889,7 +896,7 @@ export interface GitCommit {
     refs: string[];
 }
 
-/** Needs `git.read`. `repository` is a folder in the project, the project folder by default. */
+/** Needs `git.read`. `repository` is a folder in the project, the project folder by default, also past any symlink. */
 export const git: {
     status(options?: { repository?: string }): Promise<Result<GitStatus>>;
     /** What changed in one file of the working tree, or in the index with `staged`. */
@@ -1247,6 +1254,7 @@ export const canvas: {
     arrange(nodes: NodeRef[], layout: 'row' | 'column' | 'grid'): Promise<Result<void>>;
     /** A person confirms first; `refused` when they did not. */
     remove(nodes: NodeRef[]): Promise<Result<void>>;
+    /** A file of the project, held to it as `files.open` is. */
     createFile(path: string, options?: { near?: NodeRef[] }): Promise<Result<NodeRef>>;
     createBrowser(url: string, options?: { near?: NodeRef[] }): Promise<Result<NodeRef>>;
     /** A node of this extension's own, by the id it gave `defineNode`. */

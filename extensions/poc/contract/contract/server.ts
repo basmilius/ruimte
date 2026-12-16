@@ -872,7 +872,7 @@ export function serverContract(open: OpenServerWorld): void {
             });
         });
 
-        test('reads, lists and follows no file without files.read, and none outside the project', async () => {
+        test('reads, lists and follows no file without files.read, none outside the project and none in .git or .ruimte', async () => {
             const allowed = await open({ 'files.read': 'Reads' });
             const refused = await open({});
             const outside: Server.Result<unknown> = {
@@ -886,6 +886,14 @@ export function serverContract(open: OpenServerWorld): void {
             expect(await allowed.call('readsFile', allowed.project, '../secret')).toEqual(outside);
             expect(await allowed.call('listsFolder', allowed.project, '../secret')).toEqual(outside);
             expect(await allowed.call('watchesFile', allowed.project, '../secret')).toEqual(outside);
+
+            for (const [call, path] of [
+                ['readsFile', '.git/config'],
+                ['readsBytes', '.ruimte/project.json'],
+                ['watchesFile', 'src/.git']
+            ] as const) {
+                expect(await allowed.call(call, allowed.project, path)).toMatchObject({ ok: true, value: { ok: false, error: { code: 'refused' } } });
+            }
         });
 
         test('hears a launch change and a project open and close in a shape of its own, each only with its permission', async () => {

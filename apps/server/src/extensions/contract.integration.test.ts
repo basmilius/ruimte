@@ -82,8 +82,17 @@ function memoryFiles(folder: string): { port: ExtensionFilesPort; write(path: st
 
         return relative(folder, full);
     };
-    const read = (path: string): { bytes: Uint8Array; version: string } => {
+    const readable = (path: string): string => {
         const key = placed(path);
+
+        if (isClosedToExtensions(key)) {
+            throw new ExtensionRefusal('refused', `${path} is the state of a repository or of Ruimte, which no extension reads or writes`);
+        }
+
+        return key;
+    };
+    const read = (path: string): { bytes: Uint8Array; version: string } => {
+        const key = readable(path);
         const bytes = texts.get(key);
 
         if (bytes === undefined) {
@@ -113,6 +122,15 @@ function memoryFiles(folder: string): { port: ExtensionFilesPort; write(path: st
                 return { text: new TextDecoder().decode(bytes), version };
             },
             readBytes: async (_projectId, path) => read(path),
+            check: async (_projectId, path) => {
+                const key = readable(path);
+
+                if (texts.has(key)) {
+                    return 'file';
+                }
+
+                return key === '' || [...texts.keys()].some((each) => each.startsWith(`${key}/`)) ? 'directory' : 'missing';
+            },
             write: async (_projectId, path, contents, version) => {
                 const key = placed(path);
 
@@ -149,7 +167,7 @@ function memoryFiles(folder: string): { port: ExtensionFilesPort; write(path: st
                     )
                     .map(([name, kind]) => ({ path: join(folder, under, name), name, kind }));
             },
-            watch: async (extensionId, watch, _projectId, path, changed) => void watches.set(`${extensionId}:${watch}`, { path: placed(path), changed }),
+            watch: async (extensionId, watch, _projectId, path, changed) => void watches.set(`${extensionId}:${watch}`, { path: readable(path), changed }),
             unwatch: (extensionId, watch) => void watches.delete(`${extensionId}:${watch}`),
             unwatchAll: (extensionId) => {
                 for (const key of [...watches.keys()].filter((each) => each.startsWith(`${extensionId}:`))) {

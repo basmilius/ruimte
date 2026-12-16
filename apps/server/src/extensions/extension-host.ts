@@ -278,6 +278,8 @@ async function writeWith(port: ExtensionFilesPort, { projectId, path, content, v
 export interface ExtensionFilesPort {
     readText(projectId: string, path: string): Promise<{ text: string; version: string }>;
     readBytes(projectId: string, path: string): Promise<{ bytes: Uint8Array; version: string }>;
+    /* What a path of the project is, judged as a read judges it, without reading it. */
+    check(projectId: string, path: string): Promise<'file' | 'directory' | 'missing'>;
     /* Answers the version it wrote; with `version`, refused as `stale` once the file is another. */
     write(projectId: string, path: string, contents: Uint8Array, version?: string): Promise<string>;
     list(projectId: string, folder: string): Promise<unknown>;
@@ -2029,6 +2031,23 @@ export class ExtensionHost {
         refuse(missingPermission(id, 'files.read', (await this.grantedTo(id)).permissions));
 
         return readWith(this.filesPort(), projectId, path, as);
+    }
+
+    /* A path of the project a client is about to open, follow or place on the canvas, judged as a read without reading it. */
+    async checkFile(id: string, projectId: string, path: string): Promise<{ kind: 'file' | 'directory' | 'missing' }> {
+        await this.grantedTo(id);
+
+        return { kind: await this.filesPort().check(projectId, path) };
+    }
+
+    /*
+     * The text a file viewer of the extension shows, which takes no permission: a person opened the file. It is read as
+     * `files.readText` reads, so a viewer gets nothing outside the project, in `.git` or in `.ruimte`, also on a refresh.
+     */
+    async viewFile(id: string, projectId: string, path: string): Promise<{ text: string; version: string }> {
+        await this.grantedTo(id);
+
+        return this.filesPort().readText(projectId, path);
     }
 
     async writeFile(id: string, write: ExtensionFileWrite): Promise<{ version: string }> {

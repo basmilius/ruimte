@@ -36,7 +36,7 @@ export async function saveFile(path: string, bytes: Uint8Array, boundary: WriteB
         throw new ReadError('not-found', 'That file is not there');
     }
 
-    assertOpenGround(rootOf(await realRoots(boundary), real, path), real, path, 'written');
+    assertOpenGround(rootOf(await realRoots(boundary), real, path), real, path, 'written', boundary.closed);
 
     return await saves.run(`${entry.dev}:${entry.ino}`, async () => {
         const handle = await openForSave(real).catch((e: unknown) => {

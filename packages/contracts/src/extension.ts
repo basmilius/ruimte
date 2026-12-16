@@ -475,6 +475,20 @@ export type ExtensionFileFindOptions = Omit<z.infer<typeof ExtensionFileFindPayl
 export const ExtensionFileFindResultSchema = z.object({ paths: z.array(z.string()), truncated: z.boolean() });
 export type ExtensionFileFindResult = z.infer<typeof ExtensionFileFindResultSchema>;
 
+/*
+ * A path of the project a client is about to open, follow or place on the canvas: the machine judges where it really
+ * leads as it judges a read, inside the project folder and outside `.git` and `.ruimte`, and answers what is there.
+ */
+export const ExtensionFilePathPayloadSchema = z.object({
+    id: ExtensionIdSchema,
+    projectId: z.string().min(1),
+    path: z.string().min(1)
+});
+export const ExtensionFileCheckResultSchema = z.object({ kind: z.enum(['file', 'directory', 'missing']) });
+
+/* The text a file viewer of an extension shows, read as `extension.fileRead` reads text, with no permission: a person opened the file. */
+export const ExtensionFileViewResultSchema = z.object({ text: z.string(), version: z.string().min(1) });
+
 export const EXTENSION_REQUEST_SCHEMAS = {
     'extension.contextRead': { payload: ExtensionContextReadPayloadSchema, result: ExtensionContextReadResultSchema },
     'extension.chatRead': { payload: ExtensionChatReadPayloadSchema, result: ExtensionChatReadResultSchema },
@@ -503,7 +517,9 @@ export const EXTENSION_REQUEST_SCHEMAS = {
     'extension.commandExpand': { payload: ExtensionCommandExpandPayloadSchema, result: ExtensionComposerTextResultSchema },
     'extension.fileRead': { payload: ExtensionFileReadPayloadSchema, result: ExtensionFileReadResultSchema },
     'extension.fileWrite': { payload: ExtensionFileWritePayloadSchema, result: ExtensionFileWriteResultSchema },
-    'extension.fileFind': { payload: ExtensionFileFindPayloadSchema, result: ExtensionFileFindResultSchema }
+    'extension.fileFind': { payload: ExtensionFileFindPayloadSchema, result: ExtensionFileFindResultSchema },
+    'extension.fileCheck': { payload: ExtensionFilePathPayloadSchema, result: ExtensionFileCheckResultSchema },
+    'extension.fileView': { payload: ExtensionFilePathPayloadSchema, result: ExtensionFileViewResultSchema }
 } as const;
 
 export const EXTENSION_EVENT_SCHEMAS = {

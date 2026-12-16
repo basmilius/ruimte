@@ -492,7 +492,15 @@ function createServerApi(options) {
         return writeFile("files.writeBytes", project, path, { kind: "bytes", data }, options);
       },
       list: (project, folder) => typed("files.list", [project.id, folder]),
-      find: (project, options = {}) => typed("files.find", [{ projectId: project.id, ...options }]),
+      find: (project, { folder, globs, extensions, limit } = {}) => typed("files.find", [
+        {
+          ...folder === undefined ? {} : { folder },
+          ...globs === undefined ? {} : { globs },
+          ...extensions === undefined ? {} : { extensions },
+          ...limit === undefined ? {} : { limit },
+          projectId: project.id
+        }
+      ]),
       async watch(project, path, listener) {
         const watch = nextFileWatch;
         nextFileWatch += 1;
