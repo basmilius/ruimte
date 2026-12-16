@@ -17,7 +17,7 @@ client/index.ts
 client/ReviewPanel.tsx
 ```
 
-The manifest asks for no permission; hearing that a chat finished and keeping data per project need none:
+Hearing that a chat finished needs `chats.read`, and keeping data per project needs none:
 
 ```json
 {
@@ -27,7 +27,10 @@ The manifest asks for no permission; hearing that a chat finished and keeping da
     "api": "1.1",
     "publisher": "Acme",
     "description": "A checklist to go through when an agent is done.",
-    "color": "#0891b2"
+    "color": "#0891b2",
+    "permissions": {
+        "chats.read": "Counts the chats that finished since you last looked"
+    }
 }
 ```
 

@@ -49,8 +49,8 @@ export const EXTENSION_CLIENT_PERMISSIONS: Readonly<Record<string, string>> = {
     'git.diff': 'git.read',
     'git.log': 'git.read',
     'terminals.read': 'terminals.read',
-    'terminals.open': 'canvas.write',
-    'terminals.write': 'terminals.write',
+    'terminals.open': 'terminals.control',
+    'terminals.write': 'terminals.control',
     'database.connections': 'database.read',
     'database.query': 'database.read',
     'chats.list': 'chats.read',
@@ -76,11 +76,27 @@ export const EXTENSION_CLIENT_PERMISSIONS: Readonly<Record<string, string>> = {
     useAgents: 'agents.status',
     useAgent: 'agents.status',
     useSubagents: 'agents.status',
+    // The summary `chats.list` answers, of one chat.
+    useChat: 'chats.read',
     useUsageLimits: 'usage.read',
     // It opens the chat when it is not running, so it starts an agent as `agents.start` does.
     Chat: 'agents.start',
     ...Object.fromEntries(Object.entries(EXTENSION_ACTIONS).map(([action, permission]) => [extensionActionCall(action), permission]))
 };
+
+/*
+ * The client events that take a permission, as a `ServerEvents` of `server/` takes the read permission of its area. Every
+ * other event tells what is on screen, and a node in one carries its agent only with `agents.status`, as `useNodes` does.
+ */
+export const EXTENSION_CLIENT_EVENT_PERMISSIONS: Readonly<Record<string, string>> = {
+    'agent.status': 'agents.status',
+    'chat.turnFinished': 'chats.read'
+};
+
+/* The permission a client event takes, or null for one that tells only what is on screen. */
+export function extensionClientEventPermission(event: string): string | null {
+    return Object.hasOwn(EXTENSION_CLIENT_EVENT_PERMISSIONS, event) ? (EXTENSION_CLIENT_EVENT_PERMISSIONS[event] ?? null) : null;
+}
 
 /*
  * The calls of `@ruimte/extension/client` and `/server` that need no permission, named so that a call in neither list is a

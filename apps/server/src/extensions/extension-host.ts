@@ -18,7 +18,6 @@ import {
     extensionRunRefusal,
     extensionPointOf,
     extensionPointRefusal,
-    grantedPermissions,
     wireManifest,
     type ExtensionActionName,
     type ExtensionFileProblems,
@@ -557,7 +556,7 @@ export class ExtensionHost {
     }
 
     /*
-     * After what runs changed: one that runs with the machine starts again, and so does one with `languages.provide`,
+     * After what runs changed: one that runs with the machine starts again, and so does one with `languageServers.provide`,
      * since its language servers left with the change and only its own process adds them again.
      */
     private async startAfterChange(id: string): Promise<void> {
@@ -569,7 +568,7 @@ export class ExtensionHost {
 
         if (startsWithMachine(extension.manifest)) {
             await this.runningFor(id);
-        } else if (permissionsOf(extension.manifest).has('languages.provide')) {
+        } else if (permissionsOf(extension.manifest).has('languageServers.provide')) {
             await this.runningFor(id).catch((e: unknown) => console.warn(`Extension ${id} did not start: ${errorText(e)}`));
         }
     }
@@ -962,7 +961,7 @@ export class ExtensionHost {
                 ...process.env,
                 ...runtime.env,
                 RUIMTE_EXTENSION_ID: id,
-                RUIMTE_EXTENSION_PERMISSIONS: JSON.stringify([...grantedPermissions(extension.manifest.permissions)]),
+                RUIMTE_EXTENSION_PERMISSIONS: JSON.stringify([...permissionsOf(extension.manifest)]),
                 RUIMTE_EXTENSION_PROVIDES: JSON.stringify({ provides: extension.manifest.provides ?? {}, proposed: extension.manifest.proposed ?? [] }),
                 RUIMTE_EXTENSION_PROPOSED: proposedAllowed ? '1' : '0'
             },
@@ -984,7 +983,7 @@ export class ExtensionHost {
                 rejectReady(reason);
             },
             pending: new Map(),
-            permissions: grantedPermissions(extension.manifest.permissions),
+            permissions: permissionsOf(extension.manifest),
             manifest: extension.manifest,
             proposedAllowed,
             profiles: new Map(),
@@ -1701,7 +1700,7 @@ export class ExtensionHost {
     private async openTerminalWith(id: string, grant: Grant, start: ExtensionTerminalStart): Promise<{ nodeId: string }> {
         // A person's own pick asks nothing of the extension but the profile itself.
         if (start.picked !== true) {
-            refuse(missingPermission(id, 'canvas.write', grant.permissions));
+            refuse(missingPermission(id, 'terminals.control', grant.permissions));
         }
 
         if (start.profile !== undefined) {
@@ -1723,7 +1722,7 @@ export class ExtensionHost {
     }
 
     private async writeTerminalWith(id: string, grant: Grant, nodeId: string, text: string): Promise<void> {
-        refuse(missingPermission(id, 'terminals.write', grant.permissions));
+        refuse(missingPermission(id, 'terminals.control', grant.permissions));
         await this.terminalPort().write(id, nodeId, text);
     }
 

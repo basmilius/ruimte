@@ -221,7 +221,7 @@
             {
                 "name": "defineProjectSettings",
                 "kind": "function",
-                "doc": "A section in the settings of a project, for a choice that belongs to one project, such as the service its shells open in. What a person chooses is kept on the machine per project, never in the project file, so every computer that opens the project reads the same. Read a field with `useProjectSetting`, and from `server/` with `projectSettings.get`; the keys of all your sections are one set. Needs `projects.provide`, and the id under `provides.projectSettings` in the manifest.",
+                "doc": "A section in the settings of a project, for a choice that belongs to one project, such as the service its shells open in. What a person chooses is kept on the machine per project, never in the project file, so every computer that opens the project reads the same. Read a field with `useProjectSetting`, and from `server/` with `projectSettings.get`; the keys of all your sections are one set. Needs `projectSettings.provide`, and the id under `provides.projectSettings` in the manifest.",
                 "code": "export function defineProjectSettings(settings: ProjectSettings): void;"
             },
             {
@@ -245,7 +245,7 @@
             {
                 "name": "useChat",
                 "kind": "function",
-                "doc": "The chat of this id on the machine in front, or null when it has none.",
+                "doc": "Needs the permission `chats.read`. The chat of this id on the machine in front, or null when it has none.",
                 "code": "export function useChat(id: string): ChatSummary | null;"
             },
             {
@@ -294,7 +294,7 @@
                 "name": "NodeInfo",
                 "kind": "interface",
                 "doc": null,
-                "code": "export interface NodeInfo {\n    id: string;\n    kind: string;\n    title: string;\n    color: NodeColor | null;\n    bounds: { x: number; y: number; width: number; height: number };\n    groupId: string | null;\n\n    /** A collapsed group hides it. It is on the canvas but not drawn. */\n    hidden: boolean;\n\n    viewId: string;\n    machine: string | null;\n    linkedTo: string[];\n    agent?: AgentInfo;\n    path?: string;\n    url?: string;\n    extension?: { id: string; type: string };\n}"
+                "code": "export interface NodeInfo {\n    id: string;\n    kind: string;\n    title: string;\n    color: NodeColor | null;\n    bounds: { x: number; y: number; width: number; height: number };\n    groupId: string | null;\n\n    /** A collapsed group hides it. It is on the canvas but not drawn. */\n    hidden: boolean;\n\n    viewId: string;\n    machine: string | null;\n    linkedTo: string[];\n\n    /**\n     * The agent in a chat or a terminal, only for an extension with `agents.status`. Everything else of a node is on screen\n     * and needs no permission, wherever a node reaches you: a hook, a slot's context or an event.\n     */\n    agent?: AgentInfo;\n\n    path?: string;\n    url?: string;\n    extension?: { id: string; type: string };\n}"
             },
             {
                 "name": "FileInfo",
@@ -504,18 +504,18 @@
                 "name": "ClientEvents",
                 "kind": "interface",
                 "doc": null,
-                "code": "export interface ClientEvents {\n    'node.added': { node: NodeInfo };\n    'node.removed': { id: string };\n    'node.changed': { node: NodeInfo };\n    'selection.changed': { nodes: NodeInfo[] };\n    'view.changed': { viewId: string | null };\n    'project.opened': { projectId: string };\n    'agent.status': { nodeId: string; status: AgentStatus };\n    'chat.turnFinished': { chatId: string };\n}"
+                "code": "export interface ClientEvents {\n    'node.added': { node: NodeInfo };\n    'node.removed': { id: string };\n    'node.changed': { node: NodeInfo };\n    'selection.changed': { nodes: NodeInfo[] };\n    'view.changed': { viewId: string | null };\n    'project.opened': { projectId: string };\n    /** Needs `agents.status`. */\n    'agent.status': { nodeId: string; status: AgentStatus };\n    /** Needs `chats.read`. */\n    'chat.turnFinished': { chatId: string };\n}"
             },
             {
                 "name": "useEvent",
                 "kind": "function",
-                "doc": null,
+                "doc": "Follows an event of the window. One that needs a permission the manifest does not ask for is never heard, and the reason shows in the terminal of `ruimte extension dev`, as the machine does for `onEvent` of `server/`.",
                 "code": "export function useEvent<Name extends keyof ClientEvents>(name: Name, listener: (event: ClientEvents[Name]) => void): void;"
             },
             {
                 "name": "onEvent",
                 "kind": "function",
-                "doc": null,
+                "doc": "The same as `useEvent` outside a component. Answers how to stop.",
                 "code": "export function onEvent<Name extends keyof ClientEvents>(name: Name, listener: (event: ClientEvents[Name]) => void): () => void;"
             },
             {
@@ -588,7 +588,7 @@
                 "name": "files",
                 "kind": "const",
                 "doc": "The project folder only, so a path outside it answers `outside-project`. Needs `files.read` or `files.write`, except `open`.",
-                "code": "export const files: {\n    readText(path: string): Promise<Result<string>>;\n    write(path: string, text: string): Promise<Result<void>>;\n    list(folder: string): Promise<Result<FileEntry[]>>;\n    /** Calls back when the file or anything under the folder changes. Answers how to stop. */\n    watch(path: string, listener: () => void): Result<() => void>;\n    open(path: string): void;\n};"
+                "code": "export const files: {\n    readText(path: string): Promise<Result<string>>;\n    write(path: string, text: string): Promise<Result<void>>;\n    list(folder: string): Promise<Result<FileEntry[]>>;\n    /** Calls back when the file or anything under the folder changes. Answers how to stop. */\n    watch(path: string, listener: () => void): Result<() => void>;\n    /** Opens a file of the project in an editor, or in a viewer an extension registered for it. */\n    open(path: string): Result<void>;\n};"
             },
             {
                 "name": "GitFileStatus",
@@ -731,20 +731,20 @@
             {
                 "name": "browser",
                 "kind": "const",
-                "doc": "Needs `browser.control`.",
+                "doc": "`inspect` and `screenshot` need `browser.read`, the rest `browser.control`.",
                 "code": "export const browser: {\n    inspect(input: MachineInput<'browser.inspect'>): Promise<Result<MachineOutput<'browser.inspect'>>>;\n    navigate(input: MachineInput<'browser.navigate'>): Promise<Result<MachineOutput<'browser.navigate'>>>;\n    back(input: MachineInput<'browser.back'>): Promise<Result<MachineOutput<'browser.back'>>>;\n    forward(input: MachineInput<'browser.forward'>): Promise<Result<MachineOutput<'browser.forward'>>>;\n    reload(input: MachineInput<'browser.reload'>): Promise<Result<MachineOutput<'browser.reload'>>>;\n    screenshot(input: MachineInput<'browser.screenshot'>): Promise<Result<MachineOutput<'browser.screenshot'>>>;\n};"
             },
             {
                 "name": "devices",
                 "kind": "const",
-                "doc": "Needs `devices.control`.",
+                "doc": "`list`, `inspect` and `screenshot` need `devices.read`, `tap` and `launch` `devices.control`.",
                 "code": "export const devices: {\n    list(): Promise<Result<MachineOutput<'device.list'>>>;\n    inspect(input: MachineInput<'device.inspect'>): Promise<Result<MachineOutput<'device.inspect'>>>;\n    screenshot(input: MachineInput<'device.screenshot'>): Promise<Result<MachineOutput<'device.screenshot'>>>;\n    tap(input: MachineInput<'device.tap'>): Promise<Result<MachineOutput<'device.tap'>>>;\n    launch(input: MachineInput<'device.launch'>): Promise<Result<MachineOutput<'device.launch'>>>;\n};"
             },
             {
                 "name": "terminals",
                 "kind": "const",
                 "doc": null,
-                "code": "export const terminals: {\n    /** Needs `terminals.read`. What the terminal shows now. */\n    read(terminal: NodeRef): Promise<Result<string>>;\n    /**\n     * Needs `canvas.write`. Opens a terminal on the canvas in front, beside the first of `near`, and starts it, so `write` reaches it\n     * at once. With `profile` it runs that terminal profile of this extension instead of a plain shell.\n     */\n    open(options?: { profile?: string; title?: string; cwd?: string; near?: NodeRef[] }): Promise<Result<NodeRef>>;\n    /**\n     * Needs `terminals.write`. Types `text` as it is, so end a line with `\\n` to run it. Answers `refused` for a terminal this\n     * extension did not open itself, and while an agent in it waits for the person.\n     */\n    write(terminal: NodeRef, text: string): Promise<Result<void>>;\n};"
+                "code": "export const terminals: {\n    /** Needs `terminals.read`. What the terminal shows now. */\n    read(terminal: NodeRef): Promise<Result<string>>;\n    /**\n     * Needs `terminals.control`. Opens a terminal on the canvas in front, beside the first of `near`, and starts it, so `write`\n     * reaches it at once. With `profile` it runs that terminal profile of this extension instead of a plain shell.\n     */\n    open(options?: { profile?: string; title?: string; cwd?: string; near?: NodeRef[] }): Promise<Result<NodeRef>>;\n    /**\n     * Needs `terminals.control`. Types `text` as it is, so end a line with `\\n` to run it. Answers `refused` for a terminal this\n     * extension did not open itself, and while an agent in it waits for the person.\n     */\n    write(terminal: NodeRef, text: string): Promise<Result<void>>;\n};"
             },
             {
                 "name": "DatabaseValue",
@@ -880,7 +880,7 @@
             {
                 "name": "defineAgentTool",
                 "kind": "function",
-                "doc": "Needs `tools.provide`, which an older manifest asks for as `agents.tools`. Any agent Ruimte starts on this machine can then find it with `tool_list` and call it with `tool_run`. Having it starts `server/` with the machine, since an agent can only find what is running. It answers in text. Type `Input` after `parameters`, a JSON Schema.",
+                "doc": "Needs `tools.provide`. Any agent Ruimte starts on this machine can then find it with `tool_list` and call it with `tool_run`. Having it starts `server/` with the machine, since an agent can only find what is running. It answers in text. Type `Input` after `parameters`, a JSON Schema.",
                 "code": "export function defineAgentTool<Input extends object = { [key: string]: Json | undefined }>(tool: {\n    id: string;\n    description: string;\n    parameters?: object;\n    run(input: Input, context: { caller: string }): string | Promise<string>;\n}): void;"
             },
             {
@@ -1000,7 +1000,7 @@
             {
                 "name": "defineSlashCommand",
                 "kind": "function",
-                "doc": "Needs `commands.provide`, and the name under `provides.slashCommands` in the manifest. After `/` in a chat, from the machine. `name` is of lowercase letters, digits and dashes. It expands into the prompt, at most 100,000 characters, and the person still sends it: a command starts nothing and sends nothing. Of two extensions with one name, the first keeps it. Throws for a name the manifest does not list.",
+                "doc": "Needs `slashCommands.provide`, and the name under `provides.slashCommands` in the manifest. After `/` in a chat, from the machine. `name` is of lowercase letters, digits and dashes. It expands into the prompt, at most 100,000 characters, and the person still sends it: a command starts nothing and sends nothing. Of two extensions with one name, the first keeps it. Throws for a name the manifest does not list.",
                 "code": "export function defineSlashCommand(command: {\n    name: string;\n    description: string;\n    run(args: string, context: { project: ProjectInfo }): string | Promise<string>;\n}): void;"
             },
             {
@@ -1049,7 +1049,7 @@
                 "name": "terminals",
                 "kind": "const",
                 "doc": null,
-                "code": "export const terminals: {\n    /** Needs `terminals.read`. What the terminal shows now. */\n    read(terminal: NodeRef): Promise<Result<string>>;\n    /** Needs `canvas.write`. Opens a terminal and starts it, so `write` reaches it at once. */\n    open(options: OpenTerminal): Promise<Result<NodeRef>>;\n    /**\n     * Needs `terminals.write`. Types `text` as it is, so end a line with `\\n` to run it. Answers `refused` for a terminal this\n     * extension did not open itself, and while an agent in it waits for the person.\n     */\n    write(terminal: NodeRef, text: string): Promise<Result<void>>;\n};"
+                "code": "export const terminals: {\n    /** Needs `terminals.read`. What the terminal shows now. */\n    read(terminal: NodeRef): Promise<Result<string>>;\n    /** Needs `terminals.control`. Opens a terminal and starts it, so `write` reaches it at once. */\n    open(options: OpenTerminal): Promise<Result<NodeRef>>;\n    /**\n     * Needs `terminals.control`. Types `text` as it is, so end a line with `\\n` to run it. Answers `refused` for a terminal this\n     * extension did not open itself, and while an agent in it waits for the person.\n     */\n    write(terminal: NodeRef, text: string): Promise<Result<void>>;\n};"
             },
             {
                 "name": "storage",
@@ -1090,7 +1090,7 @@
             {
                 "name": "defineLanguageServer",
                 "kind": "function",
-                "doc": "Needs `languages.provide`, which an older manifest asks for as `languages.servers`. Adds a server, listed in Settings like one a person added, and started without asking: installing the extension was the approval. Calling it again with the same name changes it, and removing the extension removes it unless a person edited it.",
+                "doc": "Needs `languageServers.provide`, apart from `languages.provide` of a grammar, since a server is a program that runs. Adds a server, listed in Settings like one a person added, and started without asking: installing the extension was the approval. Calling it again with the same name changes it, and removing the extension removes it unless a person edited it.",
                 "code": "export function defineLanguageServer(server: {\n    name: string;\n    command: string;\n    args?: string[];\n    env?: Record<string, string>;\n    languages: string[];\n    patterns: string[];\n}): Promise<Result<void>>;"
             },
             {

@@ -173,14 +173,6 @@ describe('installing from a file', () => {
         await until(() => installs.length === 1);
     });
 
-    test('shows a permission asked for under the name of an earlier api under the name it has now', async () => {
-        await previewPack({ id: 'acme.local', name: 'Local pack', version: '0.2.0', api: 1, permissions: { 'agents.tools': 'Looks up an issue' } });
-
-        expect(mounted.host.textContent).toContain('Looks up an issue');
-        expect(mounted.host.textContent).toContain('tools.provide');
-        expect(mounted.host.textContent).not.toContain('agents.tools');
-    });
-
     test('says which installed extension a pack with its id updates, and installs it on one click from the same publisher', async () => {
         const installs = await previewPack({ id: 'acme.store', name: 'Store pack', version: '2.0.0', api: 1, publisher: 'Acme' });
 
@@ -208,6 +200,15 @@ describe('installing from a file', () => {
 
         await chooseFile(manifestOf({ 'files.read': 'Reads your notes', 'ui.canvasOverlay': 'Walks over the canvas' }));
         // The install of the test before can still toast after this one began, so the toast is found by what it says.
+        await until(refused);
+
+        expect(mounted.host.textContent).not.toContain('Local pack');
+    });
+
+    test('refuses a pack that asks for a permission under its earlier name, and names the one to ask for', async () => {
+        const refused = () => useToasts.getState().toasts.some((toast) => toast.description?.includes('agents.tools is called tools.provide now'));
+
+        await chooseFile(manifestOf({ 'files.read': 'Reads your notes', 'agents.tools': 'Looks up an issue' }));
         await until(refused);
 
         expect(mounted.host.textContent).not.toContain('Local pack');

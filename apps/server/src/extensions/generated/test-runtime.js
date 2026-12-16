@@ -25,31 +25,21 @@ var EXTENSION_ACTIONS = {
   "artifact.list": "artifacts.read",
   "artifact.read": "artifacts.read",
   "artifact.publish": "artifacts.write",
-  "browser.inspect": "browser.control",
+  "browser.inspect": "browser.read",
   "browser.navigate": "browser.control",
   "browser.back": "browser.control",
   "browser.forward": "browser.control",
   "browser.reload": "browser.control",
-  "browser.screenshot": "browser.control",
-  "device.list": "devices.control",
-  "device.inspect": "devices.control",
-  "device.screenshot": "devices.control",
+  "browser.screenshot": "browser.read",
+  "device.list": "devices.read",
+  "device.inspect": "devices.read",
+  "device.screenshot": "devices.read",
   "device.tap": "devices.control",
   "device.launch": "devices.control",
   "chat.inspect": "chats.read"
 };
-var EXTENSION_PERMISSION_ALIASES = {
-  "agents.tools": "tools.provide",
-  "languages.servers": "languages.provide"
-};
-function extensionPermissionName(permission) {
-  return Object.hasOwn(EXTENSION_PERMISSION_ALIASES, permission) ? EXTENSION_PERMISSION_ALIASES[permission] ?? permission : permission;
-}
-function grantedPermissions(permissions) {
-  return new Set(Object.keys(permissions ?? {}).map(extensionPermissionName));
-}
 function hasExtensionPermission(permissions, permission) {
-  return Object.keys(permissions ?? {}).some((asked) => extensionPermissionName(asked) === permission);
+  return Object.hasOwn(permissions ?? {}, permission);
 }
 function extensionActionPermission(action) {
   return Object.hasOwn(EXTENSION_ACTIONS, action) ? EXTENSION_ACTIONS[action] ?? null : null;
@@ -145,8 +135,8 @@ var EXTENSION_CLIENT_PERMISSIONS = {
   "git.diff": "git.read",
   "git.log": "git.read",
   "terminals.read": "terminals.read",
-  "terminals.open": "canvas.write",
-  "terminals.write": "terminals.write",
+  "terminals.open": "terminals.control",
+  "terminals.write": "terminals.control",
   "database.connections": "database.read",
   "database.query": "database.read",
   "chats.list": "chats.read",
@@ -172,10 +162,18 @@ var EXTENSION_CLIENT_PERMISSIONS = {
   useAgents: "agents.status",
   useAgent: "agents.status",
   useSubagents: "agents.status",
+  useChat: "chats.read",
   useUsageLimits: "usage.read",
   Chat: "agents.start",
   ...Object.fromEntries(Object.entries(EXTENSION_ACTIONS).map(([action, permission]) => [extensionActionCall(action), permission]))
 };
+var EXTENSION_CLIENT_EVENT_PERMISSIONS = {
+  "agent.status": "agents.status",
+  "chat.turnFinished": "chats.read"
+};
+function extensionClientEventPermission(event) {
+  return Object.hasOwn(EXTENSION_CLIENT_EVENT_PERMISSIONS, event) ? EXTENSION_CLIENT_EVENT_PERMISSIONS[event] ?? null : null;
+}
 var EXTENSION_SERVER_PERMISSIONS = {
   "problems.report": "problems.provide",
   "problems.clear": "problems.provide",
@@ -493,9 +491,9 @@ var EXTENSION_POINTS = {
   notificationChannels: { define: "defineNotificationChannel", side: "server", permission: "notifications.provide", proposed: true },
   uiSources: { define: "defineUiSource", side: "server", permission: "ui.provide", proposed: true },
   references: { define: "defineReference", side: "server", permission: "references.provide", proposed: false },
-  slashCommands: { define: "defineSlashCommand", side: "server", permission: "commands.provide", proposed: false },
+  slashCommands: { define: "defineSlashCommand", side: "server", permission: "slashCommands.provide", proposed: false },
   agentProviders: { define: "defineAgentProvider", side: "server", permission: "agents.provide", proposed: true },
-  projectSettings: { define: "defineProjectSettings", side: "client", permission: "projects.provide", proposed: false },
+  projectSettings: { define: "defineProjectSettings", side: "client", permission: "projectSettings.provide", proposed: false },
   languages: { define: "defineLanguage", side: "client", permission: "languages.provide", proposed: true },
   editorDecorations: { define: "defineEditorDecoration", side: "client", permission: "editor.provide", proposed: true }
 };
@@ -7060,7 +7058,7 @@ function serverEvent(name) {
   return Object.hasOwn(SERVER_EVENTS, name) ? SERVER_EVENTS[name] ?? null : null;
 }
 function permissionsOf(manifest) {
-  return grantedPermissions(manifest?.permissions);
+  return new Set(Object.keys(manifest?.permissions ?? {}));
 }
 function eventRefusal(name, permissions) {
   const event = serverEvent(name);
@@ -7091,7 +7089,7 @@ function askRefusal(id, method, args, permissions) {
     return actionRefusal(id, String(args[1]), permissions);
   }
   if (method === "languages.add") {
-    return missingPermission(id, "languages.provide", permissions);
+    return missingPermission(id, "languageServers.provide", permissions);
   }
   if (method === "files.unwatch") {
     return missingPermission(id, "files.read", permissions);
@@ -8590,7 +8588,7 @@ class TestHost {
     this.notLoaded = extensionRunRefusal(this.manifest, provenance);
     this.name = manifest.name ?? this.id;
     this.folder = folder;
-    this.permissions = grantedPermissions(manifest.permissions);
+    this.permissions = permissionsOf(manifest);
     this.answers = options.answers ?? {};
     this.language = options.language ?? "en";
     this.theme = options.theme ?? "dark";
@@ -8716,6 +8714,16 @@ class TestHost {
     if (permission !== null && !this.permissions.has(permission)) {
       throw new Error(missingPermissionMessage(this.name, permission));
     }
+  }
+  follow(what, event, listener) {
+    const permission = extensionClientEventPermission(event);
+    if (permission !== null && !this.permissions.has(permission)) {
+      this.logs.push(`${what} ${event}: ${missingPermissionMessage(this.name, permission)}`);
+      return () => {
+        return;
+      };
+    }
+    return this.listen(event, listener);
   }
   refusalOf(what, args, e) {
     if (e instanceof TypeError) {
@@ -8930,7 +8938,7 @@ class TestHost {
     if (node === undefined) {
       return this.unknownNode(id, this.activeViewId ?? "");
     }
-    const agent = agentIn(node.kind, node.agent);
+    const agent = this.permissions.has("agents.status") ? this.nodeAgent(id) : undefined;
     return {
       id,
       kind: node.kind,
@@ -8948,10 +8956,14 @@ class TestHost {
       ...node.extension === undefined ? {} : { extension: { ...node.extension } }
     };
   }
+  nodeAgent(id) {
+    const node = this.nodes.get(id);
+    return node === undefined ? undefined : agentIn(node.kind, node.agent);
+  }
   agentOf(id, canvas) {
     const node = this.nodes.get(id);
     if (node !== undefined) {
-      return node.viewId === canvas ? this.info(id).agent ?? null : null;
+      return node.viewId === canvas ? this.nodeAgent(id) ?? null : null;
     }
     const view = this.views.find((each) => each.id === id);
     return view === undefined ? null : agentIn(view.kind, this.viewAgents.get(id)?.agent) ?? null;
@@ -9577,12 +9589,13 @@ function clientApi(host) {
     useMachine: () => ({ id: host.machineId }),
     useTheme: () => ({ side: host.theme }),
     useChat(chatId) {
+      host.hookPermission("useChat");
       useHost(host);
       const chat = host.chats.get(chatId);
       if (chat === undefined) {
         return null;
       }
-      const agent = host.nodes.has(chatId) ? host.info(chatId).agent : undefined;
+      const agent = host.nodeAgent(chatId);
       return {
         id: chatId,
         provider: agent?.provider ?? chat.provider,
@@ -9622,9 +9635,9 @@ function clientApi(host) {
       };
     },
     useEvent(name, listener) {
-      react().useEffect(() => host.listen(name, listener), [name, listener]);
+      react().useEffect(() => host.follow("useEvent", name, listener), [name, listener]);
     },
-    onEvent: (name, listener) => host.listen(name, listener),
+    onEvent: (name, listener) => host.follow("onEvent", name, listener),
     useAgents() {
       host.hookPermission("useAgents");
       useHost(host);
@@ -9762,9 +9775,10 @@ function clientApi(host) {
           host.watches.delete(watch);
         };
       }),
-      open(path) {
+      open: (path) => host.attempt("files.open", [path], () => {
+        host.inProject(path);
         host.opened.push({ kind: "file", id: path });
-      }
+      })
     },
     git: {
       status: (options = {}) => inFolder("git.status", options.repository ?? ".", [options]),

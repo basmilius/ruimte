@@ -17,7 +17,7 @@ client/index.ts
 client/AgentsCard.tsx
 ```
 
-Hearing events needs no permission. Reading every agent's status for the card does:
+Hearing that a chat finished takes `chats.read`, and reading every agent's status for the card takes `agents.status`:
 
 ```json
 {
@@ -29,7 +29,8 @@ Hearing events needs no permission. Reading every agent's status for the card do
     "description": "Tells you when an agent is done.",
     "color": "#16a34a",
     "permissions": {
-        "agents.status": "Shows which agents need you"
+        "agents.status": "Shows which agents need you",
+        "chats.read": "Tells you when a chat finishes"
     }
 }
 ```

@@ -64,7 +64,7 @@ defineReference({
 });
 ```
 
-Both come from the machine, so a window that did not load your client part offers them too. They need `commands.provide` and `references.provide` ([References and slash commands](/docs/extensions/server#references-and-slash-commands)). The app on a phone does not offer them yet.
+Both come from the machine, so a window that did not load your client part offers them too. They need `slashCommands.provide` and `references.provide` ([References and slash commands](/docs/extensions/server#references-and-slash-commands)). The app on a phone does not offer them yet.
 
 ## Running an agent
 
@@ -148,7 +148,7 @@ For the pieces of a chat without an agent behind them, such as the answer of `ag
 
 ## Reading and waking chats
 
-With `chats.read`, `chats.list()` and `chats.read(id)` read every chat. With `chats.send`, `chats.send(id, text)` sends a message that wakes the chat. `useChat(id)` follows one chat's status in a component, and `useAgents()` (with `agents.status`) every agent on the canvas. A status is one of `idle`, `running`, `needsYou` and `stopped`, the same word in the client and the server part.
+With `chats.read`, `chats.list()` and `chats.read(id)` read every chat. With `chats.send`, `chats.send(id, text)` sends a message that wakes the chat. `useChat(id)` (also with `chats.read`) follows one chat's status in a component, and `useAgents()` (with `agents.status`) every agent on the canvas. A status is one of `idle`, `running`, `needsYou` and `stopped`, the same word in the client and the server part.
 
 `chats.inspect({ chat })`, also with `chats.read`, says what a chat of the project runs on: its provider, model and permission mode, whether a turn runs, how many messages are queued, and how many sub-agents and background commands it has. `waitsOn` is `approval`, `question` or `null`. You learn that the agent waits, never what it asked, because answering is the person's. From `server/` it is `machine.run(project, 'chat.inspect', { chat })`.
 

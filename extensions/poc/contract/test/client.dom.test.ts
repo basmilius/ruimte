@@ -130,6 +130,10 @@ clientContract(async (permissions, seed = {}) => {
         run: (action, place, extra) => host.run(host.action(action), place, extra),
         select: (ids) => host.select(ids),
         showChat: (id) => host.showChat(id),
+        finishTurn: async (chatId) => {
+            host.fire('agent.status', { nodeId: chatId, status: 'idle' });
+            host.fire('chat.turnFinished', { chatId });
+        },
         notes: () => host.canvas.notes().map(({ title, text }) => ({ title, text })),
         links: () => host.canvas.links(),
         failures: () => host.notifications.flatMap(({ text, detail }) => (detail === undefined ? [] : [{ text, detail }])),

@@ -4,7 +4,7 @@
  */
 import type { AgentInfo, ChatInfo, ExtensionManifest, LaunchStatus } from '@ruimte/contracts';
 import { extensionCallPermission, missingPermissionMessage } from '@ruimte/contracts/extension-client';
-import { extensionActionPermission, grantedPermissions } from '@ruimte/contracts/extension-permissions';
+import { extensionActionPermission } from '@ruimte/contracts/extension-permissions';
 import { EXTENSION_POINTS, providedIds } from '@ruimte/contracts/extension-providers';
 import { extensionAgentStatus, extensionChatOf, type ExtensionErrorCode } from '@ruimte/contracts/extension-results';
 
@@ -55,9 +55,8 @@ function serverEvent(name: string): (typeof SERVER_EVENTS)[string] | null {
     return Object.hasOwn(SERVER_EVENTS, name) ? (SERVER_EVENTS[name] ?? null) : null;
 }
 
-/* The permissions a manifest asks for, by the names they go by now (`grantedPermissions`). */
 export function permissionsOf(manifest: Pick<ExtensionManifest, 'permissions'> | null | undefined): ReadonlySet<string> {
-    return grantedPermissions(manifest?.permissions);
+    return new Set(Object.keys(manifest?.permissions ?? {}));
 }
 
 /* A tool only exists once its process said so, and an agent cannot ask for what it does not see. */
@@ -112,7 +111,7 @@ export function askRefusal(id: string, method: string, args: readonly unknown[],
     }
 
     if (method === 'languages.add') {
-        return missingPermission(id, 'languages.provide', permissions);
+        return missingPermission(id, 'languageServers.provide', permissions);
     }
 
     // Stopping a watch is part of having one.

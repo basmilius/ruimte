@@ -19,15 +19,15 @@ export const EXTENSION_ACTIONS: Readonly<Record<ExtensionActionName, string>> = 
     'artifact.list': 'artifacts.read',
     'artifact.read': 'artifacts.read',
     'artifact.publish': 'artifacts.write',
-    'browser.inspect': 'browser.control',
+    'browser.inspect': 'browser.read',
     'browser.navigate': 'browser.control',
     'browser.back': 'browser.control',
     'browser.forward': 'browser.control',
     'browser.reload': 'browser.control',
-    'browser.screenshot': 'browser.control',
-    'device.list': 'devices.control',
-    'device.inspect': 'devices.control',
-    'device.screenshot': 'devices.control',
+    'browser.screenshot': 'browser.read',
+    'device.list': 'devices.read',
+    'device.inspect': 'devices.read',
+    'device.screenshot': 'devices.read',
     'device.tap': 'devices.control',
     'device.launch': 'devices.control',
     'chat.inspect': 'chats.read'
@@ -35,19 +35,23 @@ export const EXTENSION_ACTIONS: Readonly<Record<ExtensionActionName, string>> = 
 
 /*
  * Every permission a manifest may ask for, beside `net:<host>`. Each opens something; a name not here opens nothing. One
- * that lets an extension supply something is `<area>.provide`.
+ * that lets an extension supply something is `<area>.provide`. An area an extension both reads and drives splits them
+ * into `<area>.read` and `<area>.control`, and neither opens the other.
  */
 export const EXTENSION_PERMISSIONS: readonly string[] = [
     'canvas.write',
     'views.write',
     'artifacts.read',
     'artifacts.write',
+    'browser.read',
     'browser.control',
     'context.read',
     'database.read',
+    'devices.read',
     'devices.control',
     'editor.provide',
     'languages.provide',
+    'languageServers.provide',
     'launches.read',
     'launches.run',
     'launches.write',
@@ -59,11 +63,11 @@ export const EXTENSION_PERMISSIONS: readonly string[] = [
     'notifications.provide',
     'ui.provide',
     'references.provide',
-    'commands.provide',
+    'slashCommands.provide',
     'projects.read',
-    'projects.provide',
+    'projectSettings.provide',
     'terminals.read',
-    'terminals.write',
+    'terminals.control',
     'terminals.provide',
     'files.read',
     'files.write',
@@ -80,27 +84,20 @@ export const EXTENSION_PERMISSIONS: readonly string[] = [
 ];
 
 /*
- * The names of an earlier `api` that a manifest may still ask for, each with the permission it is now. It opens what the
- * new name opens and Settings shows the new one. The next `api` drops them.
+ * Names an earlier preview of `api` 1 had, each with the permission that took its place. None opens anything; they are
+ * here so the refusal of a manifest that still asks for one names what to ask for instead.
  */
-export const EXTENSION_PERMISSION_ALIASES: Readonly<Record<string, string>> = {
+export const RENAMED_EXTENSION_PERMISSIONS: Readonly<Record<string, string>> = {
     'agents.tools': 'tools.provide',
-    'languages.servers': 'languages.provide'
+    'languages.servers': 'languageServers.provide',
+    'commands.provide': 'slashCommands.provide',
+    'projects.provide': 'projectSettings.provide',
+    'terminals.write': 'terminals.control'
 };
 
-/* The name a permission goes by now: the one it stands for when it is an alias, otherwise itself. */
-export function extensionPermissionName(permission: string): string {
-    return Object.hasOwn(EXTENSION_PERMISSION_ALIASES, permission) ? (EXTENSION_PERMISSION_ALIASES[permission] ?? permission) : permission;
-}
-
-/* The permissions a manifest asks for, by the names they go by now, so one asked for under an alias opens the same. */
-export function grantedPermissions(permissions: Readonly<Record<string, string>> | undefined): ReadonlySet<string> {
-    return new Set(Object.keys(permissions ?? {}).map(extensionPermissionName));
-}
-
-/* Whether a manifest asks for a permission, under its name or under an alias of it. */
+/* Whether a manifest asks for a permission. */
 export function hasExtensionPermission(permissions: Readonly<Record<string, string>> | undefined, permission: string): boolean {
-    return Object.keys(permissions ?? {}).some((asked) => extensionPermissionName(asked) === permission);
+    return Object.hasOwn(permissions ?? {}, permission);
 }
 
 const NET_PREFIX = 'net:';
@@ -119,20 +116,30 @@ export function extensionFrameHost(permission: string): string | null {
     return host.length <= 253 && FRAME_HOST.test(host) ? host : null;
 }
 
-/* Whether a permission opens something: one of the list or an alias of one, or `net:` with a host name. */
+/* Whether a permission opens something: one of the list, or `net:` with a host name. */
 export function isExtensionPermission(permission: string): boolean {
-    return EXTENSION_PERMISSIONS.includes(extensionPermissionName(permission)) || extensionFrameHost(permission) !== null;
+    return EXTENSION_PERMISSIONS.includes(permission) || extensionFrameHost(permission) !== null;
+}
+
+function permissionProblem(permission: string): string {
+    if (permission.startsWith(NET_PREFIX)) {
+        return `${permission} does not name a host; write net:example.com`;
+    }
+
+    const renamed = Object.hasOwn(RENAMED_EXTENSION_PERMISSIONS, permission) ? RENAMED_EXTENSION_PERMISSIONS[permission] : undefined;
+
+    if (renamed !== undefined) {
+        return `${permission} is called ${renamed} now; ask for ${renamed} instead`;
+    }
+
+    return `${permission} is not a permission this Ruimte knows (${EXTENSION_PERMISSIONS.join(', ')} or net:<host>)`;
 }
 
 /* What a manifest asks for that this Ruimte does not know, one line per permission. */
 export function extensionPermissionProblems(permissions: Readonly<Record<string, string>> | undefined): string[] {
     return Object.keys(permissions ?? {})
         .filter((permission) => !isExtensionPermission(permission))
-        .map((permission) =>
-            permission.startsWith(NET_PREFIX)
-                ? `${permission} does not name a host; write net:example.com`
-                : `${permission} is not a permission this Ruimte knows (${EXTENSION_PERMISSIONS.join(', ')} or net:<host>)`
-        );
+        .map(permissionProblem);
 }
 
 /* The permission an action needs, or null for one an extension cannot name. */

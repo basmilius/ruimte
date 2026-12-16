@@ -6,11 +6,23 @@ export const metadata = { title: 'Changes to the API' };
 
 API version `1` is a preview. It goes to a small group of invited developers first, and it can still change before Ruimte offers extensions to everyone. Every change lands on this page, newest first, with what an extension has to do about it. Each heading starts with the minor that brought it: `1.0` is API 1 as the releases of Ruimte before minors had it, and `1.1` is everything after.
 
+## 1.1, preview, permissions that mean the same everywhere (December 2026)
+
+- A node's `agent` (its status, account, folder, branch and worktree) needs `agents.status` now, wherever a node reaches you: `useNode`, `useNodes`, `useSelection`, the context of a slot, an action's `run`, a menu's items, a widget and an event. Without it the node comes without `agent`.
+- `useChat` needs `chats.read`. Following the event `agent.status` needs `agents.status`, and `chat.turnFinished` needs `chats.read`; without it `onEvent` and `useEvent` hear nothing of it.
+- `browser.read` and `devices.read` are new. `browser.inspect` and `browser.screenshot` need `browser.read`, and `devices.list`, `devices.inspect` and `devices.screenshot` need `devices.read`. `browser.control` and `devices.control` keep the calls that drive.
+- `terminals.control` takes the place of `terminals.write`, and `terminals.open` needs it instead of `canvas.write`, also from `server/`.
+- `languageServers.provide` takes the place of `languages.provide` for `defineLanguageServer`. `languages.provide` keeps `defineLanguage`.
+- `commands.provide` is `slashCommands.provide`, and `projects.provide` is `projectSettings.provide`.
+- The earlier names `agents.tools` and `languages.servers` no longer work. A manifest that asks for any earlier name is refused, with a message that names the new one.
+- `files.open` opens only a file in the project folder, and answers a `Result`: `outside-project` for any other path.
+- An extension that reads `agent` of a node, `useChat` or one of those two events adds the permission to its manifest. One that asks for a renamed permission asks for the new name, and one that opens a terminal asks for `terminals.control` instead of `canvas.write` and `terminals.write`. One that only reads a browser or a device can move from `browser.control` or `devices.control` to the read permission.
+
 ## 1.1, preview, a minor for the API, and what API 1 promises (December 2026)
 
 - `api` in the manifest takes a minor, such as `"1.1"`. An extension installs and loads when its major is Ruimte's and its minor is at most Ruimte's, so one that needs a newer call says so and an older Ruimte refuses it with a reason, instead of loading it without that call. A bare `1` reads as `"1.0"`. See [The API version](/docs/extensions/manifest#the-api-version).
 - `problemSources`, `references`, `slashCommands` and `projectSettings` are no longer proposed parts, so an installed extension can use them. A manifest that still names them under `proposed` keeps working.
-- `defineReference` and `defineSlashCommand` of `client/` are gone. Use the ones of `server/`, with `references.provide` and `commands.provide` and their ids and names under `provides`.
+- `defineReference` and `defineSlashCommand` of `client/` are gone. Use the ones of `server/`, with `references.provide` and `slashCommands.provide` and their ids and names under `provides`.
 - `createTestHost` takes `provenance: 'installed'`, as `createTestServer` does, and rejects an extension that uses a proposed part with what a person reads in Settings.
 - `@ruimte/extension/ui` lists the components it has instead of handing on all of ADE CORE. They are the ones in [the reference](/docs/extensions/reference/ui). `@ruimte/extension/charts` and `@ruimte/extension/agents-ui` promise nothing between releases.
 - `format` of `useLocale` is `LocaleFormat`, with the numbers, dates and spans of time it promises.

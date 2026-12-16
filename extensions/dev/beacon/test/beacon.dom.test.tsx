@@ -108,12 +108,12 @@ describe('Beacon', () => {
         expect(published).toEqual([]);
     });
 
-    test('refuses a check without browser.control, and shows the person why', async () => {
+    test('refuses a check without browser.read, and shows the person why', async () => {
         const { host } = await hostWith({ manifest: { permissions: { 'artifacts.write': 'Keeps' } } });
 
         expect(await host.run(host.action('check-page'), 'nodeHeader', { node: { id: 'browser-1' } })).toEqual({
             ok: false,
-            error: { code: 'failed', message: 'Beacon did not ask for the permission browser.control in its manifest' }
+            error: { code: 'failed', message: 'Beacon did not ask for the permission browser.read in its manifest' }
         });
     });
 
