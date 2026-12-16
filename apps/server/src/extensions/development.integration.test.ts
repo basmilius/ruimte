@@ -15,7 +15,7 @@ const PROPOSED = [
     ['dev/beacon', 'dev.beacon', 'agentProviders'],
     ['dev/harbor', 'dev.harbor', 'terminalProfiles, launchSources'],
     ['dev/lintel', 'dev.lintel', 'languages, editorDecorations'],
-    ['dev/pulseboard', 'dev.pulseboard', 'notificationChannels'],
+    ['dev/pulseboard', 'dev.pulseboard', 'notificationChannels, charts'],
     ['dev/trackline', 'dev.trackline', 'uiSources'],
     ['poc/surfaces', 'poc.surfaces', 'viewAccessory']
 ] as const;
