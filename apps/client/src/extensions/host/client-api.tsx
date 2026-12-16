@@ -3,7 +3,6 @@ import { useChats, useProvidersStore } from '@adecore/agents-react/state';
 import { ErrorBoundary } from '@adecore/ui';
 import * as format from '@adecore/ui/format';
 import {
-    BYTES_READ_MAX_BYTES,
     extensionPointOf,
     extensionPointRefusal,
     hasExtensionPermission,
@@ -72,6 +71,7 @@ import { sendDevLog } from '@/extensions/dev-log';
 import { DevReport } from '@/extensions/DevReport';
 import { ExtensionGlyph } from '@/extensions/ExtensionTile';
 import { addFileIcons } from '@/extensions/file-icons';
+import { projectImageReader } from '@/extensions/host/document-images';
 import {
     readExtensionStorage,
     removeExtensionStorage,
@@ -123,7 +123,6 @@ import { decodeBase64 } from '@/transport-api/piece';
 import { fireAndForget } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
 import { hostLink } from '@/transport/host-transport';
-import { readMachineFile } from '@/transport/machine-url';
 import { useFocusedMachine } from '@/workspace/connections';
 import { useWindow } from '@/workspace/window';
 import type * as PublicClient from '../../../../../packages/extension/client';
@@ -376,57 +375,6 @@ function assertBoundedFiles(link: Transport): void {
     if (!machineAnswers(link.connection, 'extension.call')) {
         throw new Refused('unavailable', 'This machine cannot keep a file request inside the project folder');
     }
-}
-
-/*
- * An absolute path with its `.` and `..` folded in, as a document's `../logo.png` beside it names it, which the check of
- * the project folder refuses unfolded. Null for one that climbs above its root.
- */
-function withoutDotSegments(path: string): string | null {
-    const separator = path.includes('\\') && !path.includes('/') ? '\\' : '/';
-    const [root = '', ...parts] = path.split(/[\\/]/);
-    const kept: string[] = [];
-
-    for (const part of parts) {
-        if (part === '..') {
-            if (kept.pop() === undefined) {
-                return null;
-            }
-        } else if (part !== '.') {
-            kept.push(part);
-        }
-    }
-
-    return [root, ...kept].join(separator);
-}
-
-/*
- * An image of a rendered document, read on the machine and in the project the render began in. The machine holds its
- * real path, past any symlink, to the real project folder, and the bytes are read at the version that check answered.
- */
-function projectImageReader(scope: CallScope, folder: string): (path: string) => Promise<Blob> {
-    return async (path) => {
-        const resolved = withoutDotSegments(path);
-        const full = resolved === null ? null : extensionProjectPath(folder, resolved);
-
-        if (full === null) {
-            throw new Refused('outside-project', `The image ${path} is outside the project folder`);
-        }
-
-        const answer = await scope.link.request('fs.read', { path: full, within: folder });
-
-        if (answer.kind === 'text' && /\.svg$/i.test(full)) {
-            return new Blob([answer.text], { type: 'image/svg+xml' });
-        }
-
-        if (answer.kind !== 'binary' || !answer.mime.startsWith('image/')) {
-            throw new Refused('unsupported', `${path} is no image`);
-        }
-
-        const bytes = await readMachineFile(scope.endpointId, { path: full, mtime: answer.mtime, size: answer.size }, BYTES_READ_MAX_BYTES);
-
-        return new Blob([bytes], { type: answer.mime });
-    };
 }
 
 function assertRenderOptions(what: string, options: RenderOptions): void {
@@ -1866,7 +1814,8 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     const folder = projectFolder();
                     // By its full path, so an image beside it resolves to the same place it does in the file's node.
                     const full = inProject(path);
-                    const document = fileDocumentOf(full, await readProjectText(path), projectImageReader(scope, folder));
+                    const readImage = projectImageReader(scope.link, { id, projectId: currentProjectId(), folder });
+                    const document = fileDocumentOf(full, await readProjectText(path), readImage);
 
                     if (document === null) {
                         throw new Refused('unsupported', `${path} has no document view to render in this window`);
