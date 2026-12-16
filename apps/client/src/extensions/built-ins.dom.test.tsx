@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 function manifest(id: string, permissions: Record<string, string> = {}): ExtensionManifest {
-    return { id, name: id, version: '1.0.0', api: 1, permissions };
+    return { id, name: id, version: '1.0.0', api: '1.0', permissions };
 }
 
 /* The API as a built-in's `@ruimte/extension/client` reaches it. */

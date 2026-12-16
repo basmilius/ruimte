@@ -61,7 +61,7 @@ function hostWith(
     const folder = mkdtempSync(join(root, 'extension-'));
     const children: FakeChild[] = [];
     const extension: StoredExtension = {
-        manifest: { id: 'acme.builds', name: 'Builds', version: '0.1.0', api: 1, ...manifest },
+        manifest: { id: 'acme.builds', name: 'Builds', version: '0.1.0', api: '1.0', ...manifest },
         hash: 'hash',
         enabled: true,
         folder,
@@ -447,6 +447,16 @@ describe('ExtensionHost', () => {
         await expect(host.call('acme.builds', 'add', [])).rejects.toMatchObject({ code: 'unavailable', message: reason });
         await expect(host.runAction('acme.builds', 'project-1', 'launch.list', {})).rejects.toMatchObject({ code: 'unavailable', message: reason });
         expect(await host.terminalProfiles(PROJECT)).toEqual([]);
+        expect(children).toEqual([]);
+    });
+
+    test('an extension whose api is a bare number, from an earlier preview, does not run, and its row still reads', async () => {
+        const { host, children } = hostWith({ api: 1 });
+        const [row] = await host.list();
+
+        expect(row).toMatchObject({ manifest: { api: 1 }, refused: expect.stringContaining('earlier preview of the extension API; rebuild it for 1.0') });
+        expect(row?.apiVersion).toBeUndefined();
+        await expect(host.call('acme.builds', 'add', [])).rejects.toMatchObject({ code: 'unavailable' });
         expect(children).toEqual([]);
     });
 

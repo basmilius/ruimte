@@ -25,7 +25,7 @@ let workspace: FakeWorkspace | null = null;
 let page: Mounted | null = null;
 
 beforeAll(() => {
-    const manifest: ExtensionManifest = { id: 'acme.views', name: 'Views', version: '0.1.0', api: 1, permissions: { 'agents.start': 'Draws a chat' } };
+    const manifest: ExtensionManifest = { id: 'acme.views', name: 'Views', version: '0.1.0', api: '1.0', permissions: { 'agents.start': 'Draws a chat' } };
     const extension = { manifest, base: '/', disposers: [], settings: null };
     const api = clientApiFor(extension);
 

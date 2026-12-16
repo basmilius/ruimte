@@ -34,7 +34,7 @@ describe('the grammar of a language an extension defines', () => {
             id: 'acme.pack',
             name: 'Pack',
             version: '0.1.0',
-            api: 1,
+            api: '1.0',
             permissions: { 'languages.provide': 'Colors its files' },
             provides: { languages: ['pack-probe'] },
             proposed: ['languages']

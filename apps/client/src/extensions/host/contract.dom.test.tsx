@@ -193,7 +193,7 @@ clientContract(async (permissions, seed = {}) => {
         id: ID,
         name: NAME,
         version: '0.1.0',
-        api: 1,
+        api: '1.0',
         permissions,
         ...(seed.proposed === undefined ? {} : { proposed: seed.proposed }),
         ...(seed.provides === undefined ? {} : { provides: seed.provides })

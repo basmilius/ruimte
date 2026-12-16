@@ -1,4 +1,4 @@
-import { EXTENSION_API_VERSION, extensionApiText, supportsExtensionApi } from './extension-api.ts';
+import { earlierApiPreviewRefusal, EXTENSION_API_VERSION, extensionApiText, supportsExtensionApi } from './extension-api.ts';
 import { extensionPermissionProblems } from './extension-permissions.ts';
 import { extensionProvidesProblems, proposedRefusal } from './extension-providers.ts';
 import { clashingPackPath, ExtensionManifestSchema, ExtensionPackSchema, isSafePackPath, type ExtensionManifest } from './extension.ts';
@@ -49,6 +49,10 @@ interface ManifestWords {
  */
 export function extensionManifestProblem(manifest: ExtensionManifest, words: ManifestWords = {}): ExtensionPackProblem | null {
     const { subject = manifest.id, refusesApi = THIS_RUIMTE } = words;
+
+    if (typeof manifest.api === 'number') {
+        return { code: 'pack-api', message: earlierApiPreviewRefusal(manifest.name) };
+    }
 
     if (!supportsExtensionApi(manifest.api)) {
         return { code: 'pack-api', message: refusesApi(manifest) };

@@ -6,7 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import { buildExtension, BUILD_FOLDER, packExtension } from './pack.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'ruimte-pack-'));
-const manifest = JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '0.1.0', api: 1 });
+const manifest = JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '0.1.0', api: '1.0' });
 
 function project(name: string, files: Record<string, string>): string {
     const folder = join(root, name);
@@ -102,7 +102,7 @@ describe('building an extension', () => {
 
     test('refuses an icon that is no svg', async () => {
         const folder = project('icon', {
-            'manifest.json': JSON.stringify({ id: 'acme.icon', name: 'Icon', version: '0.1.0', api: 1, color: '#123456', themes: [] }),
+            'manifest.json': JSON.stringify({ id: 'acme.icon', name: 'Icon', version: '0.1.0', api: '1.0', color: '#123456', themes: [] }),
             'client/index.ts': 'export {};',
             'assets/icon.svg': 'not a picture'
         });

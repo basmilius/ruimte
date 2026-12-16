@@ -20,7 +20,7 @@ async function loadDevelopment(folder: string, id: string, name: string): Promis
         id,
         name,
         version: '0.1.0',
-        api: 1,
+        api: '1.0',
         permissions: supplies,
         ...(written.provides === undefined ? {} : { provides: written.provides }),
         ...(proposed.length === 0 ? {} : { proposed })

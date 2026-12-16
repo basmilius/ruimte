@@ -567,10 +567,7 @@ import { join as join5, resolve as resolve2 } from "path";
 var EXTENSION_API_VERSION = "1.0";
 var EXTENSION_API_PATTERN = /^[1-9]\d{0,3}\.(0|[1-9]\d{0,3})$/;
 function extensionApiOf(api) {
-  if (typeof api === "number") {
-    return Number.isInteger(api) && api > 0 ? { major: api, minor: 0 } : null;
-  }
-  if (!EXTENSION_API_PATTERN.test(api)) {
+  if (typeof api === "number" || !EXTENSION_API_PATTERN.test(api)) {
     return null;
   }
   const [major = "", minor = ""] = api.split(".");
@@ -585,7 +582,13 @@ function supportsExtensionApi(api, ours = EXTENSION_API_VERSION) {
   const offered = extensionApiOf(ours);
   return asked !== null && offered !== null && asked.major === offered.major && asked.minor <= offered.minor;
 }
-function extensionApiRefusal(api) {
+function earlierApiPreviewRefusal(name) {
+  return `${name} is built for an earlier preview of the extension API; rebuild it for ${EXTENSION_API_VERSION} ("api": "${EXTENSION_API_VERSION}" in its manifest.json).`;
+}
+function extensionApiRefusal(api, name = "This extension") {
+  if (typeof api === "number") {
+    return earlierApiPreviewRefusal(name);
+  }
   return supportsExtensionApi(api) ? null : `This extension needs version ${extensionApiText(api)} of the extension API, and this Ruimte has ${EXTENSION_API_VERSION}. Update Ruimte, or install a version of the extension made for this one.`;
 }
 

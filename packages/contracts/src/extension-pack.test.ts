@@ -104,9 +104,18 @@ describe('a pack read whole', () => {
 });
 
 test('a manifest names itself in what it is refused for', () => {
-    const manifest = { id: 'acme.pack', name: 'Pack', version: '0.1.0', api: 2 };
+    const manifest = { id: 'acme.pack', name: 'Pack', version: '0.1.0', api: '2.0' };
 
     expect(extensionManifestProblem(manifest)?.message).toBe(`acme.pack needs API 2.0; this Ruimte has ${EXTENSION_API_VERSION}`);
     expect(extensionManifestProblem(manifest, { refusesApi: (refused) => `${refused.name} is too new` })?.message).toBe('Pack is too new');
     expect(extensionManifestProblem({ ...manifest, api: EXTENSION_API_VERSION }, { subject: 'manifest.json' })).toBeNull();
+});
+
+test('a manifest whose api is a bare number, from an earlier preview, is told to rebuild for this one', () => {
+    const problem = extensionManifestProblem({ id: 'acme.pack', name: 'Pack', version: '0.1.0', api: 1 }, { refusesApi: () => 'needs another Ruimte' });
+
+    expect(problem).toEqual({
+        code: 'pack-api',
+        message: `Pack is built for an earlier preview of the extension API; rebuild it for ${EXTENSION_API_VERSION} ("api": "${EXTENSION_API_VERSION}" in its manifest.json).`
+    });
 });

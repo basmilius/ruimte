@@ -15,7 +15,8 @@ export const ExtensionManifestSchema = z.object({
     id: ExtensionIdSchema,
     name: z.string().min(1).max(80),
     version: z.string().regex(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/),
-    // `"<major>.<minor>"` of the API it needs (`supportsExtensionApi`); a bare major is read as its `.0`.
+    // `"<major>.<minor>"` of the API it needs (`supportsExtensionApi`). A bare major parses, since `extension.list` sends one,
+    // and is refused at install, link and load (`earlierApiPreviewRefusal`).
     api: z.union([z.number().int().positive(), z.string().regex(EXTENSION_API_PATTERN)]),
     description: z.string().max(280).optional(),
     publisher: z.string().max(80).optional(),

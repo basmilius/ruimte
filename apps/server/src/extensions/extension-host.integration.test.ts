@@ -21,7 +21,7 @@ async function packOf(name: string, server: string, manifest: object = {}): Prom
     const folder = join(root, `project-${name}`);
 
     mkdirSync(join(folder, 'server'), { recursive: true });
-    writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '0.1.0', api: 1, ...manifest }));
+    writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '0.1.0', api: '1.0', ...manifest }));
     writeFileSync(join(folder, 'server', 'index.ts'), server);
 
     const { path } = await packExtension(folder);
@@ -69,7 +69,7 @@ describe('a built-in of the machine', () => {
                 id: 'ruimte.fixture',
                 name: 'Fixture',
                 version: '0.1.0',
-                api: 1,
+                api: '1.0',
                 permissions: { 'machines.provide': 'Starts machines' },
                 provides: { machineSources: ['boxes'] },
                 proposed: ['machineSources']
@@ -189,7 +189,7 @@ describe('an extension with a server part', () => {
 
         await host.install(await packOf('unlink', SERVER, { autostart: true }));
         mkdirSync(join(folder, 'server'), { recursive: true });
-        writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '0.2.0', api: 1 }));
+        writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '0.2.0', api: '1.0' }));
         writeFileSync(join(folder, 'server', 'index.js'), `export default { async ping() { return 'pong'; } };`);
 
         await host.linked(folder);
@@ -208,7 +208,7 @@ describe('an extension with a server part', () => {
         const folder = join(root, 'linked');
 
         mkdirSync(join(folder, 'server'), { recursive: true });
-        writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ id: 'acme.linked', name: 'Linked', version: '0.1.0', api: 1 }));
+        writeFileSync(join(folder, 'manifest.json'), JSON.stringify({ id: 'acme.linked', name: 'Linked', version: '0.1.0', api: '1.0' }));
         writeFileSync(join(folder, 'server', 'index.js'), `export default { async ping() { return 'pong'; } };`);
 
         await host.linked(folder);

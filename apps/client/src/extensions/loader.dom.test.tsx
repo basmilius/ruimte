@@ -58,7 +58,7 @@ function hasCommand(id: string, command = 'hello'): boolean {
 /* An entry and a lazy panel that share a chunk, where the bundler puts the API and the top-level registration. */
 async function buildSplit(): Promise<InstalledClientExtension> {
     const project = join(folder, 'acme.split');
-    const manifest: ExtensionManifest = { id: 'acme.split', name: 'Split', version: '0.1.0', api: 1, permissions: {} };
+    const manifest: ExtensionManifest = { id: 'acme.split', name: 'Split', version: '0.1.0', api: '1.0', permissions: {} };
     const files: Record<string, string> = {
         'manifest.json': JSON.stringify(manifest),
         'client/index.ts': [

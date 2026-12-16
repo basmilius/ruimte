@@ -60,7 +60,7 @@ function twoMachines(first: FakeMachine, second: FakeMachine): () => void {
 }
 
 function loaded(permissions: Record<string, string> = {}): { extension: LoadedExtension; api: ReturnType<typeof clientApiFor> } {
-    const manifest: ExtensionManifest = { id: 'acme.probe', name: 'Probe', version: '0.1.0', api: 1, permissions };
+    const manifest: ExtensionManifest = { id: 'acme.probe', name: 'Probe', version: '0.1.0', api: '1.0', permissions };
     const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null };
 
     registerExtension(extension);
@@ -404,7 +404,7 @@ describe('the client API', () => {
             id: 'acme.probe',
             name: 'Probe',
             version: '0.1.0',
-            api: 1,
+            api: '1.0',
             permissions: { 'files.read': 'Reads', 'agents.run': 'Answers' }
         };
         const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null };
@@ -441,7 +441,7 @@ describe('the client API', () => {
             id: 'acme.probe',
             name: 'Probe',
             version: '0.1.0',
-            api: 1,
+            api: '1.0',
             permissions: { 'files.read': 'Reads', 'files.write': 'Writes', 'canvas.write': 'Tidies up' }
         };
         const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null };

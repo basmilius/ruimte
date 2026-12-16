@@ -6,6 +6,12 @@ export const metadata = { title: 'Changes to the API' };
 
 API version `1` is a preview. It goes to a small group of invited developers first, and it can still change before Ruimte offers extensions to everyone. Every change lands on this page, newest first, with what an extension has to do about it. Each heading starts with the minor that brought it.
 
+## 1.0, preview, the API version and machines of an earlier release (December 2026)
+
+- A manifest whose `api` is a bare number, such as `1`, no longer installs, links or loads. It was built for an earlier preview, and its row in Settings says to rebuild it for `"1.0"`.
+- On a machine of 0.32.0-beta.13, `browser.screenshot` and `devices.screenshot` answer `unsupported`, since that machine sends no picture.
+- An extension sets `"api": "1.0"` and builds again. Nothing else changes.
+
 ## 1.0, preview, the server part on the canvas, chats since a seq and typed events (December 2026)
 
 - `canvas.nodes` and `canvas.update` in `server/` read and change the nodes of your own types in a project, also with no window open. `update` needs `canvas.write`. See [Your nodes without a window](/docs/extensions/server#your-nodes-without-a-window).

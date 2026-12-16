@@ -7,7 +7,7 @@ import { useToasts } from '@/state/toasts';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 
 function installed(id: string, name: string, dev: boolean): InstalledClientExtension {
-    return { manifest: { id, name, version: '1.0.0', api: 1, publisher: 'Acme' }, base: `/__extensions/${id}/x/`, enabled: true, hasClient: false, dev };
+    return { manifest: { id, name, version: '1.0.0', api: '1.0', publisher: 'Acme' }, base: `/__extensions/${id}/x/`, enabled: true, hasClient: false, dev };
 }
 
 const INSTALLED = [installed('acme.store', 'From the store', false), installed('acme.dev', 'Being built', true), installed('poc.probe', 'Probe', true)];
@@ -62,7 +62,7 @@ afterEach(async () => {
 
 describe('the list of extensions', () => {
     test('lists a built-in of the machine once under Built-in, with its server part on that machine', async () => {
-        const manifest = { id: 'ruimte.fixture', name: 'Fixture', version: '1.0.0', api: 1, publisher: 'Ruimte' };
+        const manifest = { id: 'ruimte.fixture', name: 'Fixture', version: '1.0.0', api: '1.0', publisher: 'Ruimte' };
 
         useInstalledExtensions.setState({
             machineBuiltIns: [
@@ -135,7 +135,7 @@ describe('the list of extensions', () => {
 });
 
 function manifestOf(permissions: Record<string, string>) {
-    return { id: 'acme.local', name: 'Local pack', version: '0.2.0', api: 1, permissions };
+    return { id: 'acme.local', name: 'Local pack', version: '0.2.0', api: '1.0', permissions };
 }
 
 async function chooseFile(manifest: object): Promise<void> {
@@ -160,7 +160,7 @@ describe('installing from a file', () => {
             id: 'acme.local',
             name: 'Local pack',
             version: '0.2.0',
-            api: 1,
+            api: '1.0',
             permissions: { 'files.read': 'Reads your notes' }
         });
 
@@ -174,7 +174,7 @@ describe('installing from a file', () => {
     });
 
     test('says which installed extension a pack with its id updates, and installs it on one click from the same publisher', async () => {
-        const installs = await previewPack({ id: 'acme.store', name: 'Store pack', version: '2.0.0', api: 1, publisher: 'Acme' });
+        const installs = await previewPack({ id: 'acme.store', name: 'Store pack', version: '2.0.0', api: '1.0', publisher: 'Acme' });
 
         expect(mounted.host.textContent).toContain('acme.store');
         expect(mounted.host.textContent).toContain('Updates From the store to version 2.0.0.');
@@ -184,7 +184,7 @@ describe('installing from a file', () => {
     });
 
     test('asks again before a pack from another publisher takes over an installed extension', async () => {
-        const installs = await previewPack({ id: 'acme.store', name: 'Look-alike', version: '2.0.0', api: 1, publisher: 'Mallory' });
+        const installs = await previewPack({ id: 'acme.store', name: 'Look-alike', version: '2.0.0', api: '1.0', publisher: 'Mallory' });
 
         await clickOn(buttonNamed(mounted.host, 'Install') ?? null);
         await until(() => document.body.textContent?.includes('comes from Acme, this pack from Mallory') ?? false);
