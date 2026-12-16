@@ -116,6 +116,19 @@ export type ServerEventArgs<Events extends object> = {
  */
 export function emit<Events extends object = Record<string, Json | undefined>>(...event: ServerEventArgs<Events>): void;
 
+/** What `server/` says, typed once by the events it names. */
+export interface ServerEventEmitter<Events extends object> {
+    /** As {@link emit}, with the name and the payload checked against `Events`. */
+    emit(...event: ServerEventArgs<Events>): void;
+}
+
+/**
+ * The events `server/` says with their types, made once so no `emit` names its type again:
+ * `const events = serverEvents<TracklineEvents>()`, then `events.emit('issues.changed', { open })`. The client hears them
+ * through its own `serverEvents` of the same type.
+ */
+export function serverEvents<Events extends object>(): ServerEventEmitter<Events>;
+
 /**
  * Runs once Ruimte stops this process: the extension is turned off, changed or removed, or the machine stops. Ruimte waits
  * for what a listener answers, 5 seconds at most for all of them together, then ends the process. The machine answers

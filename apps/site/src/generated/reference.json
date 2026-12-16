@@ -443,13 +443,13 @@
             {
                 "name": "ServerEventHooks",
                 "kind": "interface",
-                "doc": "What a component hears of `server/`, typed by the events `server/` hands `emit`.",
-                "code": "export interface ServerEventHooks<Events extends object> {\n    /** As {@link useServerEvent}, with the payload of `name`. */\n    useEvent<Name extends keyof Events & string>(name: Name, listener: (payload: Events[Name]) => void): void;\n}"
+                "doc": "What the client hears of `server/`, typed by the events `server/` says through `serverEvents<Events>().emit`.",
+                "code": "export interface ServerEventHooks<Events extends object> {\n    /** As {@link useServerEvent}, with the payload of `name`. */\n    useEvent<Name extends keyof Events & string>(name: Name, listener: (payload: Events[Name]) => void): void;\n    /** As {@link onServerEvent}, outside a component, with the payload of `name`. Answers how to stop. */\n    on<Name extends keyof Events & string>(name: Name, listener: (payload: Events[Name]) => void): () => void;\n}"
             },
             {
                 "name": "serverEvents",
                 "kind": "function",
-                "doc": "The events of `server/` with their types, made once beside the components that hear them: `const events = serverEvents<TracklineEvents>()`, then `events.useEvent('issues.changed', ...)` in a component.",
+                "doc": "The events of `server/` with their types, made once beside the code that hears them, from the same type `server/` hands its own `serverEvents`: `const events = serverEvents<TracklineEvents>()`, then `events.useEvent('issues.changed', ...)` in a component or `events.on('issues.changed', ...)` outside one.",
                 "code": "export function serverEvents<Events extends object>(): ServerEventHooks<Events>;"
             },
             {
@@ -1020,6 +1020,18 @@
                 "kind": "function",
                 "doc": "Says something to every client of this machine, where `useServerEvent(name)` hears `payload`, or undefined without one. Name what `server/` says in one type, such as `{ 'issues.changed': { open: number } }`, and hand it to `emit` here and to `useServerEvent` and `useServer` in `client/`, so both sides check the name and the payload.",
                 "code": "export function emit<Events extends object = Record<string, Json | undefined>>(...event: ServerEventArgs<Events>): void;"
+            },
+            {
+                "name": "ServerEventEmitter",
+                "kind": "interface",
+                "doc": "What `server/` says, typed once by the events it names.",
+                "code": "export interface ServerEventEmitter<Events extends object> {\n    /** As {@link emit}, with the name and the payload checked against `Events`. */\n    emit(...event: ServerEventArgs<Events>): void;\n}"
+            },
+            {
+                "name": "serverEvents",
+                "kind": "function",
+                "doc": "The events `server/` says with their types, made once so no `emit` names its type again: `const events = serverEvents<TracklineEvents>()`, then `events.emit('issues.changed', { open })`. The client hears them through its own `serverEvents` of the same type.",
+                "code": "export function serverEvents<Events extends object>(): ServerEventEmitter<Events>;"
             },
             {
                 "name": "onDispose",

@@ -231,6 +231,7 @@ export const EXTENSION_API_INVENTORY = {
     'server/call/secrets.delete': {},
     'server/call/secrets.get': {},
     'server/call/secrets.set': {},
+    'server/call/serverEvents': {},
     'server/call/storage.machine.delete': {},
     'server/call/storage.machine.get': {},
     'server/call/storage.machine.set': {},

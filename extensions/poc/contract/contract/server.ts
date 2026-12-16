@@ -321,7 +321,7 @@ export function serverContract(open: OpenServerWorld): void {
             });
         });
 
-        test('says an event without a payload as one a client hears with none', async () => {
+        test('says an event without a payload as one a client hears with none, and one typed once', async () => {
             const world = await open({});
 
             expect(await world.call('finish')).toEqual({ ok: true, value: null });

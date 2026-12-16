@@ -34,6 +34,7 @@ const NOT_ASKED = 'refuses what the manifest does not ask for, in the words of t
 const CHAT = 'starts a chat a person sees with agents.start, and none without it';
 const TOOL = 'answers an agent through its tool with tools.provide, and has no tool without it';
 const ASKS = 'asks an agent and lists the chats, each only with its permission';
+const EMITS = 'says an event without a payload as one a client hears with none, and one typed once';
 const OWN_NODES = 'reads its own nodes of a project with no window open, and changes one only with canvas.write';
 const RELOADS = 'asks server/ again for what .use() kept after reload, an event it reloads on, and the connection coming back';
 const SECRET = 'keeps a secret apart from what it stores, and writes what it logs';
@@ -215,7 +216,8 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'server/call/canvas.update': { scenario: OWN_NODES, refusal: OWN_NODES },
     'server/call/onDispose': { scenario: 'runs what it set to run once Ruimte stops its process' },
     'server/call/chats.send': { scenario: SENDS, refusal: NOT_ASKED },
-    'server/call/emit': { scenario: 'says an event without a payload as one a client hears with none' },
+    'server/call/emit': { scenario: EMITS },
+    'server/call/serverEvents': { scenario: EMITS },
     'server/call/files.find': { scenario: FINDS, refusal: NO_WRITES },
     'server/call/files.list': { scenario: FILES, refusal: NO_FILES },
     'server/call/files.readBytes': { scenario: WRITES, refusal: NO_WRITES },

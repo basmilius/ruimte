@@ -459,6 +459,9 @@ function createServerApi(options) {
     emit(...[name, payload]) {
       send({ type: "emit", name, payload });
     },
+    serverEvents: () => ({
+      emit: (...[name, payload]) => send({ type: "emit", name, payload })
+    }),
     onDispose(listener) {
       disposers.push(listener);
     },

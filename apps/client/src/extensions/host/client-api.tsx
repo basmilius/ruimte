@@ -49,6 +49,7 @@ import {
     use,
     useContext,
     useEffect,
+    useEffectEvent,
     useRef,
     useState,
     useSyncExternalStore,
@@ -122,7 +123,7 @@ import { IS_STATION } from '@/station';
 import { openFileLink } from '@/surface/panels/file-links';
 import { machineTransport, TransportError, type Transport } from '@/transport';
 import { decodeBase64 } from '@/transport-api/piece';
-import { fireAndForget } from '@/transport-api/transport';
+import { fireAndForget, orNull } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
 import { hostLink } from '@/transport/host-transport';
 import { useFocusedMachine } from '@/workspace/connections';
@@ -615,6 +616,38 @@ async function serverLinkOf<Link extends Pick<Transport, 'request' | 'connection
 }
 
 /*
+ * What `emit` of `server/` says, heard on the machine its calls go to, so an event comes from the `server/` a call just
+ * changed. A link to the quiet machine that does not open is logged, and nothing is heard until the next follow.
+ */
+function onServerMessages(id: string, transport: Transport, listener: (name: string, payload: unknown) => void): () => void {
+    const follow = (link: Transport): (() => void) =>
+        link.on('extension.message', (message) => {
+            if (message.id === id) {
+                listener(message.name, message.payload);
+            }
+        });
+
+    // At once where no quiet machine holds it, so nothing said right after the call is missed.
+    if (useInstalledExtensions.getState().onHost?.includes(id) !== true) {
+        return follow(transport);
+    }
+
+    let stopped = false;
+    let stopListening = (): void => undefined;
+
+    void orNull('extension server events', serverLinkOf(id, transport)).then((link) => {
+        if (!stopped && link !== null) {
+            stopListening = follow(link);
+        }
+    });
+
+    return () => {
+        stopped = true;
+        stopListening();
+    };
+}
+
+/*
  * The `.use()` of a server method suspends, so its answers are kept by what was asked. `reload` drops one, and the link
  * coming back drops them all, a failure too, so every surface that read one asks again.
  */
@@ -877,16 +910,20 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
     const useServerEvent = <Payload,>(name: string, listener: (payload: Payload) => void): void => {
         const extensionNow = useExtension();
         const { transport } = useFocusedMachine();
+        // A listener written inline is another one each draw, so it is read when the event comes rather than followed anew.
+        const heard = useEffectEvent((payload: unknown): void => {
+            // What `emit` was given in `server/`, which only the extension knows the shape of.
+            listener(payload as Payload);
+        });
 
         useEffect(
             () =>
-                transport.on('extension.message', (message) => {
-                    if (message.id === extensionNow.manifest.id && message.name === name) {
-                        // What `emit` was given in `server/`, which only the extension knows the shape of.
-                        listener(message.payload as Payload);
+                onServerMessages(extensionNow.manifest.id, transport, (said, payload) => {
+                    if (said === name) {
+                        heard(payload);
                     }
                 }),
-            [extensionNow, transport, name, listener]
+            [extensionNow, transport, name]
         );
     };
     const hold = (dispose: () => void): void => {
@@ -895,6 +932,47 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         } else {
             dispose();
         }
+    };
+    const onServerEvent = <Payload,>(name: string, listener: (payload: Payload) => void): (() => void) => {
+        let link: Transport | null = null;
+        let stopListening = (): void => undefined;
+        // Each machine runs `server/` of its own, so only the one in front is heard, as `useServerEvent` hears it.
+        const follow = (): void => {
+            const next = machineTransport(currentEndpointId());
+
+            if (next === link) {
+                return;
+            }
+
+            stopListening();
+            link = next;
+            stopListening = onServerMessages(id, next, (said, payload) => {
+                if (said !== name || !live()) {
+                    return;
+                }
+
+                try {
+                    listener(payload as Payload);
+                } catch (e) {
+                    reportFailure(`onServerEvent ${name}`)(e instanceof Error ? e.message : String(e));
+                }
+            });
+        };
+
+        follow();
+
+        // `useWindow` names the machine of the workspace on screen, and `useEndpoints` the one of the start screen.
+        const stopWindow = useWindow.subscribe(follow);
+        const stopEndpoints = useEndpoints.subscribe(follow);
+        const stop = (): void => {
+            stopWindow();
+            stopEndpoints();
+            stopListening();
+        };
+
+        hold(stop);
+
+        return stop;
     };
     // Where `useStorage` keeps a key on this computer, which `storage` reads and writes too.
     const computerKey = (key: string): string => `ruimte.extension.${id}.${key}`;
@@ -1411,8 +1489,8 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     return undefined;
                 }
 
-                return transport.on('extension.message', (message) => {
-                    if (message.id === extensionNow.manifest.id && names.has(message.name)) {
+                return onServerMessages(extensionNow.manifest.id, transport, (said) => {
+                    if (names.has(said)) {
                         kept.reloadAll();
                     }
                 });
@@ -1438,8 +1516,8 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             return methods as PublicClient.ServerCalls<Server>;
         },
         useServerEvent,
-        // Only types tell the two apart, so the hook is the same one.
-        serverEvents: () => ({ useEvent: useServerEvent }),
+        // Only types tell them apart from `useServerEvent` and `onServerEvent`, so they are the same ones.
+        serverEvents: <Events extends object>(): PublicClient.ServerEventHooks<Events> => ({ useEvent: useServerEvent, on: onServerEvent }),
         onDispose(listener: () => void | Promise<void>) {
             hold(() => {
                 const failed = (e: unknown): void => reportFailure('onDispose')(e instanceof Error ? e.message : String(e));
@@ -1451,47 +1529,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 }
             });
         },
-        onServerEvent<Payload>(name: string, listener: (payload: Payload) => void): () => void {
-            let link: Transport | null = null;
-            let stopListening = (): void => undefined;
-            // Each machine runs `server/` of its own, so only the one in front is heard, as `useServerEvent` hears it.
-            const follow = (): void => {
-                const next = machineTransport(currentEndpointId());
-
-                if (next === link) {
-                    return;
-                }
-
-                stopListening();
-                link = next;
-                stopListening = next.on('extension.message', (message) => {
-                    if (message.id !== id || message.name !== name || !live()) {
-                        return;
-                    }
-
-                    try {
-                        listener(message.payload as Payload);
-                    } catch (e) {
-                        reportFailure(`onServerEvent ${name}`)(e instanceof Error ? e.message : String(e));
-                    }
-                });
-            };
-
-            follow();
-
-            // `useWindow` names the machine of the workspace on screen, and `useEndpoints` the one of the start screen.
-            const stopWindow = useWindow.subscribe(follow);
-            const stopEndpoints = useEndpoints.subscribe(follow);
-            const stop = (): void => {
-                stopWindow();
-                stopEndpoints();
-                stopListening();
-            };
-
-            hold(stop);
-
-            return stop;
-        },
+        onServerEvent,
         useUsageLimits() {
             hookPermission(useExtension(), 'useUsageLimits');
 

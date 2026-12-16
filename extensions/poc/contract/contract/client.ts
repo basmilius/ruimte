@@ -1810,13 +1810,15 @@ export function clientContract(open: OpenClientWorld): void {
             const world = await open({});
             const heard: number[] = [];
             const stop = world.api.onServerEvent<{ count: number }>('counted', ({ count }) => void heard.push(count));
+            const stopTyped = world.api.serverEvents<{ counted: { count: number } }>().on('counted', ({ count }) => void heard.push(count * 10));
 
             await world.fromServerEvent('counted', { count: 1 });
             await world.fromServerEvent('other', { count: 9 });
             stop();
+            stopTyped();
             await world.fromServerEvent('counted', { count: 2 });
 
-            expect(heard).toEqual([1]);
+            expect(heard).toEqual([1, 10]);
         });
 
         test('reads the agents of the canvas in front and the plan windows of the machine with their permission', async () => {

@@ -76,9 +76,9 @@ import { onServerEvent } from '@ruimte/extension/client';
 const stop = onServerEvent<{ open: number }>('issues.changed', ({ open }) => panel.setBadge(String(open)));
 ```
 
-Both hear the server part of the machine in front, and follow the window when it moves to another machine.
+Both hear the server part the calls of `useServer` and `getServer` reach: the one of the machine in front, and follow the window when it moves to another machine. In the app without a machine of its own, that is the quiet machine Ruimte runs for your server part, so an event comes from the server part a call just changed.
 
-Name the events in one type in the server part and import it in the client, so both sides check the name and the payload. `serverEvents` makes the hook typed, and `reloadOn` of `useServer` asks the server part again for every answer `.use()` kept once one of those events comes:
+Name the events in one type in the server part and import it in the client, so both sides check the name and the payload. `serverEvents<Events>()` gives the client `useEvent` in a component and `on` outside one, both typed, and the server part `emit`, typed the same way. `reloadOn` `reloadOn` of `useServer` asks the server part again for every answer `.use()` kept once one of those events comes:
 
 ```tsx
 import { serverEvents, useServer } from '@ruimte/extension/client';
@@ -99,6 +99,8 @@ export default function Tickets() {
     return <span>{tickets.ok ? tickets.value.length : tickets.error.message}</span>;
 }
 ```
+
+Outside a component, `events.on('tickets.changed', listener)` hears the same, and answers how to stop.
 
 `reloadOn` drops what every surface of your extension kept, not only this one's, so each asks again as it draws.
 

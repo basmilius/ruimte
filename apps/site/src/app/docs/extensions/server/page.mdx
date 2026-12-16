@@ -43,6 +43,16 @@ export interface Events {
 emit<Events>('tickets.changed', { open: 3 });
 ```
 
+`serverEvents<Events>()` names the type once, so no `emit` names it again:
+
+```ts
+import { serverEvents } from '@ruimte/extension/server';
+
+const events = serverEvents<Events>();
+
+events.emit('tickets.changed', { open: 3 });
+```
+
 `onEvent(name, listener)` follows the machine's own events:
 
 ```ts

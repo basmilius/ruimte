@@ -323,6 +323,8 @@ export function clientApi(host: TestHost) {
     const useServerEvent = <Payload>(name: string, listener: (payload: Payload) => void): void => {
         react().useEffect(() => host.listen(`server:${name}`, listener as (payload: never) => void), [name, listener]);
     };
+    const onServerEvent = <Payload>(name: string, listener: (payload: Payload) => void): (() => void) =>
+        host.listen(`server:${name}`, listener as (payload: never) => void);
     const actionHandle = (id: string): PublicClient.ActionHandle & { actionId: string } => ({
         actionId: id,
         run: async (context?: object) => {
@@ -601,11 +603,11 @@ export function clientApi(host: TestHost) {
         },
         getServer: <Server>(): PublicClient.ServerCalls<Server> => serverClient(host) as PublicClient.ServerCalls<Server>,
         useServerEvent,
-        serverEvents: () => ({ useEvent: useServerEvent }),
+        serverEvents: () => ({ useEvent: useServerEvent, on: onServerEvent }),
         onDispose(listener: () => void | Promise<void>): void {
             host.disposers.push(listener);
         },
-        onServerEvent: <Payload>(name: string, listener: (payload: Payload) => void) => host.listen(`server:${name}`, listener as (payload: never) => void),
+        onServerEvent,
         useUsageLimits(): ReturnType<typeof PublicClient.useUsageLimits> {
             host.hookPermission('useUsageLimits');
 

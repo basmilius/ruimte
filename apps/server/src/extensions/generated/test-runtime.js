@@ -7509,6 +7509,9 @@ function createServerApi(options) {
     emit(...[name, payload]) {
       send({ type: "emit", name, payload });
     },
+    serverEvents: () => ({
+      emit: (...[name, payload]) => send({ type: "emit", name, payload })
+    }),
     onDispose(listener) {
       disposers.push(listener);
     },
@@ -9600,6 +9603,7 @@ function clientApi(host) {
   const useServerEvent = (name, listener) => {
     react().useEffect(() => host.listen(`server:${name}`, listener), [name, listener]);
   };
+  const onServerEvent = (name, listener) => host.listen(`server:${name}`, listener);
   const actionHandle = (id) => ({
     actionId: id,
     run: async (context) => {
@@ -9825,11 +9829,11 @@ function clientApi(host) {
     },
     getServer: () => serverClient(host),
     useServerEvent,
-    serverEvents: () => ({ useEvent: useServerEvent }),
+    serverEvents: () => ({ useEvent: useServerEvent, on: onServerEvent }),
     onDispose(listener) {
       host.disposers.push(listener);
     },
-    onServerEvent: (name, listener) => host.listen(`server:${name}`, listener),
+    onServerEvent,
     useUsageLimits() {
       host.hookPermission("useUsageLimits");
       return host.answers["usage.limits"] ?? [];
@@ -10718,6 +10722,7 @@ var server = {
   defineServer: through("defineServer"),
   onEvent: through("onEvent"),
   emit: through("emit"),
+  serverEvents: through("serverEvents"),
   onDispose: through("onDispose"),
   defineNodeContext: through("defineNodeContext"),
   defineAgentTool: through("defineAgentTool"),

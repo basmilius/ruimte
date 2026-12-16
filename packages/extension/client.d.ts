@@ -516,15 +516,18 @@ export function getServer<Server>(): ServerCalls<Server>;
  */
 export function useServerEvent<Payload = Json | undefined>(name: string, listener: (payload: Payload) => void): void;
 
-/** What a component hears of `server/`, typed by the events `server/` hands `emit`. */
+/** What the client hears of `server/`, typed by the events `server/` says through `serverEvents<Events>().emit`. */
 export interface ServerEventHooks<Events extends object> {
     /** As {@link useServerEvent}, with the payload of `name`. */
     useEvent<Name extends keyof Events & string>(name: Name, listener: (payload: Events[Name]) => void): void;
+    /** As {@link onServerEvent}, outside a component, with the payload of `name`. Answers how to stop. */
+    on<Name extends keyof Events & string>(name: Name, listener: (payload: Events[Name]) => void): () => void;
 }
 
 /**
- * The events of `server/` with their types, made once beside the components that hear them:
- * `const events = serverEvents<TracklineEvents>()`, then `events.useEvent('issues.changed', ...)` in a component.
+ * The events of `server/` with their types, made once beside the code that hears them, from the same type `server/`
+ * hands its own `serverEvents`: `const events = serverEvents<TracklineEvents>()`, then `events.useEvent('issues.changed', ...)`
+ * in a component or `events.on('issues.changed', ...)` outside one.
  */
 export function serverEvents<Events extends object>(): ServerEventHooks<Events>;
 

@@ -35,6 +35,7 @@ const server = {
     defineServer: through('defineServer'),
     onEvent: through('onEvent'),
     emit: through('emit'),
+    serverEvents: through('serverEvents'),
     onDispose: through('onDispose'),
     defineNodeContext: through('defineNodeContext'),
     defineAgentTool: through('defineAgentTool'),

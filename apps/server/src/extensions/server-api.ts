@@ -461,6 +461,10 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
         emit<Events extends object>(...[name, payload]: PublicServer.ServerEventArgs<Events>): void {
             send({ type: 'emit', name, payload });
         },
+        // Only types tell it apart from `emit`, so it says the same.
+        serverEvents: <Events extends object>(): PublicServer.ServerEventEmitter<Events> => ({
+            emit: (...[name, payload]: PublicServer.ServerEventArgs<Events>) => send({ type: 'emit', name, payload })
+        }),
         onDispose(listener: () => unknown): void {
             disposers.push(listener);
         },
