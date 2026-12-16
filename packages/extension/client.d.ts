@@ -731,7 +731,10 @@ export interface RenderOptions {
     theme?: 'light' | 'dark';
     /** The page, which also sets the width it draws at: A4 portrait by default, with the default margins. */
     page?: { size?: 'A4' | 'A3' | 'Letter' | 'Legal'; landscape?: boolean; margins?: 'default' | 'none' };
-    /** Styles of your own, such as rules for page breaks. They reach only what the render draws, never the rest of the window. */
+    /**
+     * Styles of your own, such as rules for page breaks. They reach only what the render draws, never the rest of the window.
+     * `@page` and `@font-face` apply too.
+     */
     css?: string;
     /** Stops the render, waiting or running, which then answers `cancelled`. */
     signal?: AbortSignal;

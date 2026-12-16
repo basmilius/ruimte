@@ -642,7 +642,7 @@
                 "name": "RenderOptions",
                 "kind": "interface",
                 "doc": null,
-                "code": "export interface RenderOptions {\n    format: 'pdf';\n    /** The theme it draws in, whatever the app shows. The app's own by default. */\n    theme?: 'light' | 'dark';\n    /** The page, which also sets the width it draws at: A4 portrait by default, with the default margins. */\n    page?: { size?: 'A4' | 'A3' | 'Letter' | 'Legal'; landscape?: boolean; margins?: 'default' | 'none' };\n    /** Styles of your own, such as rules for page breaks. They reach only what the render draws, never the rest of the window. */\n    css?: string;\n    /** Stops the render, waiting or running, which then answers `cancelled`. */\n    signal?: AbortSignal;\n}"
+                "code": "export interface RenderOptions {\n    format: 'pdf';\n    /** The theme it draws in, whatever the app shows. The app's own by default. */\n    theme?: 'light' | 'dark';\n    /** The page, which also sets the width it draws at: A4 portrait by default, with the default margins. */\n    page?: { size?: 'A4' | 'A3' | 'Letter' | 'Legal'; landscape?: boolean; margins?: 'default' | 'none' };\n    /**\n     * Styles of your own, such as rules for page breaks. They reach only what the render draws, never the rest of the window.\n     * `@page` and `@font-face` apply too.\n     */\n    css?: string;\n    /** Stops the render, waiting or running, which then answers `cancelled`. */\n    signal?: AbortSignal;\n}"
             },
             {
                 "name": "Rendered",

@@ -11,6 +11,7 @@ API version `1` is a preview. It goes to a small group of invited developers fir
 - Every call that takes a `signal` answers `cancelled` once the signal stops it, before or while it runs. `agents.run`, on both sides, answers `{ ok: false, error: { code: 'cancelled' } }` where it rejected with the signal's reason. `agents.stream` ends with `cancelled` as its last piece, where it ended without a word.
 - `files.writeBytes` in `server/` answers `limit` for more than 8 MB, as the client does, where it threw a `TypeError`. The test server answers `limit` for such a write too, where it wrote it.
 - `canvas.update` in `server/` answers `limit` for `data` of more than 256 KB as JSON, in Ruimte and in the test server.
+- `@page` and `@font-face` in the `css` of a render apply, where they were dropped.
 - `host.pickFile` answers `refused` when it does not follow a click or key press, where it never answered, and null when the person closes the picker in a page that tells no `cancel`.
 - An extension that caught the rejection of `agents.run` reads the error of its `Result` instead. One that reads `agents.stream` to its end and shows every failed piece skips `cancelled` when it stopped the stream itself.
 

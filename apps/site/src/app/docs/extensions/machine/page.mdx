@@ -308,7 +308,7 @@ if (pdf.ok) {
 }
 ```
 
-The page size and orientation set how wide it draws. `css` adds rules of your own, such as page breaks, and reaches only what the render draws. Ruimte keeps a heading, a diagram and a table row on one page.
+The page size and orientation set how wide it draws. `css` adds rules of your own, such as page breaks, and reaches only what the render draws. `@page` and `@font-face` in it apply too. Ruimte keeps a heading, a diagram and a table row on one page.
 
 A render prints once its lazy parts loaded, fonts and images are drawn, and every component that called `useRenderReady` said it is ready. Call it in a component that loads after it mounts, such as one that fetches in an effect, and call `ready()` once it is drawn:
 
