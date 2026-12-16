@@ -8358,7 +8358,7 @@ class TestMachine {
     if (!("key" in at)) {
       return at;
     }
-    if (method !== "files.list" && isClosedToExtensions(at.key)) {
+    if (isClosedToExtensions(at.key)) {
       return this.refused(method, {
         code: "refused",
         message: `${String(args[1])} is the state of a repository or of Ruimte, which no extension reads or writes`
@@ -10248,7 +10248,10 @@ function clientApi(host) {
         }
         return written("files.writeBytes", path, bytes, options);
       }),
-      list: (folder) => inFolder("files.list", folder, [folder]),
+      list: (folder) => host.settle("files.list", [folder], () => {
+        host.readableInProject(folder);
+        return host.scripted("files.list", [folder]);
+      }),
       find: async (options = {}) => {
         if (options.extensions !== undefined) {
           assertFileExtensions("files.find", options.extensions);

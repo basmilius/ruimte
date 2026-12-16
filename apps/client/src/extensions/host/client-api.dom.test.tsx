@@ -120,6 +120,26 @@ describe('the client API', () => {
         expect(machine.requests('fs.list')).toEqual([{ path: '/work/a/src', within: '/work/a' }]);
     });
 
+    test('lists no folder the machine holds to be the state of a repository or of Ruimte', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({ 'files.read': 'Reads notes' });
+
+        machine.answer('extension.fileCheck', ({ path }) => {
+            if (path === '/work/a/repo') {
+                throw new TransportError('refused', 'repo is the state of a repository or of Ruimte, which no extension reads or writes');
+            }
+
+            return { kind: 'directory' as const };
+        });
+        machine.answer('fs.list', () => ({ path: '/work/a/src', entries: [], truncated: false }));
+        disconnect = connectFakeMachine(machine);
+        useProject.setState({ current: PROJECT });
+
+        expect(await api.files.list('repo')).toMatchObject({ ok: false, error: { code: 'refused' } });
+        expect(await api.files.list('src')).toMatchObject({ ok: true });
+        expect(machine.requests('fs.list')).toEqual([{ path: '/work/a/src', within: '/work/a' }]);
+    });
+
     test('opens no file a symlink in the project leads out of, and none that is a folder, without reading it', async () => {
         const machine = new FakeMachine();
         const { api } = loaded();

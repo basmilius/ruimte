@@ -2039,6 +2039,11 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
                     assertBoundedFiles(link);
 
+                    // Judged on the machine as a read is, so no folder of `.git` or `.ruimte` is listed. A machine before `extension.fileCheck` closes no read there either.
+                    if (machineAnswers(link.connection, 'extension.fileCheck')) {
+                        await checkOnMachine(link, folder);
+                    }
+
                     const { entries } = await link.request('fs.list', list);
 
                     return entries.map((entry) => ({ path: entry.path, name: entry.name, kind: entry.kind }));

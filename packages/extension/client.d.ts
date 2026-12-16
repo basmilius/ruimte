@@ -861,7 +861,7 @@ export interface FileChange {
 
 /**
  * The project folder only, so a path outside it answers `outside-project`, also through a symlink that leads out. Needs
- * `files.read` or `files.write`, except `open`. Nothing in `.git` or `.ruimte` is read, followed, opened or written,
+ * `files.read` or `files.write`, except `open`. Nothing in `.git` or `.ruimte` is read, listed, followed, opened or written,
  * also through a symlink that leads there, which answers `refused`. A write makes a file that is not there with its
  * folders. One read or write carries at most 8 MB, past which it answers `limit`; `readText` reads text of at most 2 MB.
  */

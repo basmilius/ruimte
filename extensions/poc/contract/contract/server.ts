@@ -895,6 +895,8 @@ export function serverContract(open: OpenServerWorld): void {
             for (const [call, path] of [
                 ['readsFile', '.git/config'],
                 ['readsBytes', '.ruimte/project.json'],
+                ['listsFolder', '.git'],
+                ['listsFolder', '.ruimte'],
                 ['watchesFile', 'src/.git']
             ] as const) {
                 expect(await allowed.call(call, allowed.project, path)).toMatchObject({ ok: true, value: { ok: false, error: { code: 'refused' } } });

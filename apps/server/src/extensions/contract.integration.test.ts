@@ -150,7 +150,8 @@ function memoryFiles(folder: string): { port: ExtensionFilesPort; write(path: st
                 return { paths: matched.slice(0, limit), truncated: matched.length > limit };
             },
             list: async (_projectId, listed) => {
-                const under = placed(listed) === '' ? '' : `${placed(listed)}/`;
+                const key = readable(listed);
+                const under = key === '' ? '' : `${key}/`;
                 const names = new Map<string, 'file' | 'directory'>();
 
                 for (const path of texts.keys()) {

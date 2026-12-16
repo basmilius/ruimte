@@ -94,7 +94,7 @@ With `views.write`, `views.createCanvas` and `views.rename` change views; `views
 
 ## Files and git
 
-Paths are relative to the project folder. A path outside it answers `outside-project`, also one that leads out through a symlink. Nothing in `.git` or `.ruimte` is read, followed, opened or written; such a path answers `refused`, also through a symlink that leads there.
+Paths are relative to the project folder. A path outside it answers `outside-project`, also one that leads out through a symlink. Nothing in `.git` or `.ruimte` is read, listed, followed, opened or written; such a path answers `refused`, also through a symlink that leads there.
 
 ```ts
 const readme = await files.readText('README.md');

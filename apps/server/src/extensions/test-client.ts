@@ -975,7 +975,12 @@ export function clientApi(host: TestHost) {
 
                     return written('files.writeBytes', path, bytes, options);
                 }),
-            list: (folder: string) => inFolder<PublicClient.FileEntry[]>('files.list', folder, [folder]),
+            list: (folder: string) =>
+                host.settle('files.list', [folder], () => {
+                    host.readableInProject(folder);
+
+                    return host.scripted<PublicClient.FileEntry[]>('files.list', [folder]);
+                }),
             find: async (options: PublicClient.FindFiles = {}) => {
                 if (options.extensions !== undefined) {
                     assertFileExtensions('files.find', options.extensions);

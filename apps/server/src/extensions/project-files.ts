@@ -233,6 +233,9 @@ export function extensionProjectFiles({ folderOf, machineHome, watcher, listFile
             return saveFile(full, contents, boundary, version);
         },
         async list(projectId, folder) {
+            // Judged as a read is, so no folder of `.git` or `.ruimte` is listed, also through a link that leads there.
+            await check(projectId, folder);
+
             const { entries } = await listDirectory(await placed(projectId, folder), { policy: await machineHome.policy() });
 
             return entries.map((entry) => ({ path: entry.path, name: entry.name, kind: entry.kind }));

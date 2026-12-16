@@ -79,6 +79,10 @@ describe('the files of a project as an extension reads them', () => {
             await expect(files.check('p1', path)).rejects.toMatchObject({ code: 'refused' });
         }
 
+        for (const path of ['.git', '.ruimte/private', 'repo', 'mine']) {
+            await expect(files.list('p1', path)).rejects.toMatchObject({ code: 'refused' });
+        }
+
         await expect(files.watch('dev.harbor', 1, 'p1', 'repo', () => undefined)).rejects.toMatchObject({ code: 'refused' });
     });
 
