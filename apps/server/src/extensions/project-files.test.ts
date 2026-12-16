@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
+import { EXTENSION_FILE_MAX_BYTES } from '@ruimte/contracts';
 import { MachineHome } from '../disk/machine-home.ts';
 import { SharedWatch } from '../disk/shared-watch.ts';
 import { FolderWatcher } from '../fs/watch.ts';
@@ -31,7 +32,12 @@ beforeEach(async () => {
         folderOf: (projectId) => (projectId === 'p1' ? folder : null),
         machineHome: new MachineHome(join(root, 'home')),
         // As the daemon wires it: one platform watcher per folder, shared by every watch of it.
-        watcher: new FolderWatcher('darwin', new SharedWatch({ platform: 'darwin', seams: fake }), 0)
+        watcher: new FolderWatcher('darwin', new SharedWatch({ platform: 'darwin', seams: fake }), 0),
+        // What git would list of the project, without a process of its own.
+        listFiles: async () => ({
+            files: ['harbor.yaml', 'src/app.ts', 'src/deep/util.ts', 'docs/guide.md', '.ruimte/project.json', 'logo.png'],
+            truncated: false
+        })
     });
 });
 
@@ -43,8 +49,8 @@ afterEach(async () => {
 
 describe('the files of a project as an extension reads them', () => {
     test('are text files and folders inside the project folder', async () => {
-        expect(await files.readText('p1', 'harbor.yaml')).toBe('services:\n');
-        expect(await files.readText('p1', join(folder, 'src', 'app.ts'))).toBe('export {};\n');
+        expect(await files.readText('p1', 'harbor.yaml')).toMatchObject({ text: 'services:\n' });
+        expect(await files.readText('p1', join(folder, 'src', 'app.ts'))).toMatchObject({ text: 'export {};\n' });
         expect(await files.list('p1', 'src')).toEqual([{ path: join(folder, 'src', 'app.ts'), name: 'app.ts', kind: 'file' }]);
         await expect(files.readText('p1', 'logo.png')).rejects.toMatchObject({ code: 'refused', message: 'logo.png is not a text file' });
     });
@@ -64,7 +70,8 @@ describe('the files of a project as an extension reads them', () => {
         const linked = extensionProjectFiles({
             folderOf: () => join(root, 'linked-project'),
             machineHome: new MachineHome(join(root, 'home')),
-            watcher: new FolderWatcher('darwin', new SharedWatch({ platform: 'darwin', seams: fake }), 0)
+            watcher: new FolderWatcher('darwin', new SharedWatch({ platform: 'darwin', seams: fake }), 0),
+            listFiles: async () => ({ files: [], truncated: false })
         });
 
         await expect(linked.readText('p1', 'later.yaml')).rejects.not.toMatchObject({ code: 'outside-project' });
@@ -116,12 +123,84 @@ describe('the files of a project as an extension reads them', () => {
     });
 
     test('tell a watch of a burst that names no file, since it may have touched what the watch follows', async () => {
-        let harbor = 0;
+        const heard: (string[] | null)[] = [];
 
-        await files.watch('dev.harbor', 1, 'p1', 'harbor.yaml', () => (harbor += 1));
+        await files.watch('dev.harbor', 1, 'p1', 'harbor.yaml', (paths) => heard.push(paths));
         fake.on(folder).emit(null);
         await fake.settle();
 
-        expect(harbor).toBe(1);
+        expect(heard).toEqual([null]);
+    });
+
+    test('tell a watch of a folder which files under it changed, relative to the project folder', async () => {
+        const heard: (string[] | null)[] = [];
+
+        await files.watch('dev.lintel', 1, 'p1', 'src', (paths) => heard.push(paths));
+        fake.on(join(folder, 'src')).emit('app.ts');
+        await fake.settle();
+
+        expect(heard).toEqual([['src/app.ts']]);
+    });
+});
+
+describe('the files of a project as an extension writes them', () => {
+    test('are text or bytes, over a file or as a new one with its folders, each answering the version it wrote', async () => {
+        const over = await files.write('p1', 'harbor.yaml', new TextEncoder().encode('services: {}\n'));
+        const made = await files.write('p1', 'assets/icons/logo.png', new Uint8Array([0x89, 0x50, 0, 0xff]));
+
+        expect(await readFile(join(folder, 'harbor.yaml'), 'utf8')).toBe('services: {}\n');
+        expect([...(await readFile(join(folder, 'assets', 'icons', 'logo.png')))]).toEqual([0x89, 0x50, 0, 0xff]);
+        expect(await files.readText('p1', 'harbor.yaml')).toEqual({ text: 'services: {}\n', version: over });
+        expect(await files.readBytes('p1', 'assets/icons/logo.png')).toEqual({ bytes: new Uint8Array([0x89, 0x50, 0, 0xff]), version: made });
+    });
+
+    test('change only the version a read named, and refuse it once the file changed, was swapped or is gone', async () => {
+        const { version } = await files.readText('p1', 'harbor.yaml');
+        const next = await files.write('p1', 'harbor.yaml', new TextEncoder().encode('one\n'), version);
+
+        expect(next).not.toBe(version);
+        await expect(files.write('p1', 'harbor.yaml', new TextEncoder().encode('two\n'), version)).rejects.toMatchObject({ code: 'stale' });
+
+        await rm(join(folder, 'harbor.yaml'));
+
+        await expect(files.write('p1', 'harbor.yaml', new TextEncoder().encode('three\n'), next)).rejects.toMatchObject({ code: 'stale' });
+        expect(await readFile(join(folder, 'src', 'app.ts'), 'utf8')).toBe('export {};\n');
+    });
+
+    test('never leave the project, follow a link or touch the state of a repository or of Ruimte', async () => {
+        const bytes = new Uint8Array([1]);
+
+        await expect(files.write('p1', '../secret.txt', bytes)).rejects.toMatchObject({ code: 'outside-project' });
+        await expect(files.write('p1', 'linked.txt', bytes)).rejects.toMatchObject({ code: 'outside-project' });
+        await expect(files.write('p1', 'machine/local.key', bytes)).rejects.toThrow();
+        await expect(files.write('p1', '.git/config', bytes)).rejects.toMatchObject({ code: 'refused' });
+        await expect(files.write('p1', '.ruimte/designs/a.json', bytes)).rejects.toMatchObject({ code: 'refused' });
+        await expect(files.readBytes('p1', 'linked.txt')).rejects.toMatchObject({ code: 'outside-project' });
+        expect(await readFile(join(root, 'secret.txt'), 'utf8')).toBe('Not of the project');
+    });
+
+    test('carry at most 8 MB in one read or write', async () => {
+        await expect(files.write('p1', 'big.bin', new Uint8Array(EXTENSION_FILE_MAX_BYTES + 1))).rejects.toMatchObject({ code: 'limit' });
+    });
+});
+
+describe('the files of a project as an extension finds them', () => {
+    test('are what git lists, by end and glob under a folder, sorted, and never the state of Ruimte', async () => {
+        await mkdir(join(folder, 'src', 'deep'), { recursive: true });
+        await mkdir(join(folder, 'docs'));
+        await writeFile(join(folder, 'src', 'deep', 'util.ts'), '');
+        await writeFile(join(folder, 'docs', 'guide.md'), '');
+
+        expect(await files.find('p1', { extensions: ['.ts'] })).toEqual({ paths: ['src/app.ts', 'src/deep/util.ts'], truncated: false });
+        expect(await files.find('p1', { globs: ['**/*.md', '*.yaml'] })).toEqual({ paths: ['docs/guide.md', 'harbor.yaml'], truncated: false });
+        expect(await files.find('p1', { folder: 'src', limit: 1 })).toEqual({ paths: ['src/app.ts'], truncated: true });
+        expect((await files.find('p1', {})).paths).not.toContain('.ruimte/project.json');
+        await expect(files.find('p1', { folder: '..' })).rejects.toMatchObject({ code: 'outside-project' });
+    });
+
+    test('leave out a listed file that is no longer there', async () => {
+        await rm(join(folder, 'logo.png'));
+
+        expect((await files.find('p1', {})).paths).not.toContain('logo.png');
     });
 });

@@ -3,9 +3,10 @@ import type { ComponentType, ReactElement } from 'react';
 /**
  * Why a call came back without its answer. `permission-denied`: the manifest does not ask for the permission. `no-project`: no
  * project with a folder is open. `no-canvas`: no canvas is in front. `not-found`: what it names is not there. `outside-project`: a
- * path leaves the project folder. `refused`: the machine or the person said no. `limit`: too many calls in a while. `timeout`: no
- * answer in time. `unavailable`: the machine, or `server/`, cannot answer now. `unsupported`: this host cannot do it at all, such as a
- * render in a browser. `cancelled`: the call's `signal` stopped it. `failed`: anything else, with its message.
+ * path leaves the project folder. `refused`: the machine or the person said no. `changed`: a file is no longer the version a write
+ * named. `limit`: too many calls in a while, or more than one call takes. `timeout`: no answer in time. `unavailable`: the machine,
+ * or `server/`, cannot answer now. `unsupported`: this host cannot do it at all, such as a render in a browser. `cancelled`: the
+ * call's `signal` stopped it. `failed`: anything else, with its message.
  */
 export type ExtensionErrorCode =
     | 'permission-denied'
@@ -14,6 +15,7 @@ export type ExtensionErrorCode =
     | 'not-found'
     | 'outside-project'
     | 'refused'
+    | 'changed'
     | 'limit'
     | 'timeout'
     | 'unavailable'
@@ -748,13 +750,63 @@ export interface FileEntry {
     kind: 'file' | 'directory' | 'symlink' | 'other';
 }
 
-/** The project folder only, so a path outside it answers `outside-project`. Needs `files.read` or `files.write`, except `open`. */
+/** What a read answers with `{ version: true }`: the contents, and the version a write names to change only this one. */
+export interface VersionedText {
+    text: string;
+    version: string;
+}
+
+export interface VersionedBytes {
+    bytes: Uint8Array;
+    version: string;
+}
+
+export interface WriteOptions {
+    /** The version a read answered. The write answers `changed` once the file is another, or gone, and changes nothing. */
+    version?: string;
+}
+
+export interface FindFiles {
+    /** The folder of the project to look under; the project folder by default. */
+    folder?: string;
+    /** Globs, such as `*.md` or `src/**`, of which a path relative to the project folder matches one. */
+    globs?: string[];
+    /** Ends of a name, such as `.ts`, of which a file ends in one. */
+    extensions?: string[];
+    /** 1000 by default and 5000 at most. */
+    limit?: number;
+}
+
+export interface FoundFiles {
+    /** Relative to the project folder, with `/` between names. */
+    paths: string[];
+    /** More files matched than `limit`, or the project is larger than Ruimte walks. */
+    truncated: boolean;
+}
+
+export interface FileChange {
+    /** What changed under the path a watch follows, relative to the project folder; null when the machine could not name it all. */
+    paths: string[] | null;
+}
+
+/**
+ * The project folder only, so a path outside it answers `outside-project`. Needs `files.read` or `files.write`, except
+ * `open`. A write makes a file that is not there with its folders, and never writes in `.git` or `.ruimte`. One read or
+ * write carries at most 8 MB, past which it answers `limit`; `readText` reads text of at most 2 MB.
+ */
 export const files: {
     readText(path: string): Promise<Result<string>>;
-    write(path: string, text: string): Promise<Result<void>>;
+    readText(path: string, options: { version: true }): Promise<Result<VersionedText>>;
+    readBytes(path: string): Promise<Result<Uint8Array>>;
+    readBytes(path: string, options: { version: true }): Promise<Result<VersionedBytes>>;
+    /** Answers the version it wrote, for the next write. */
+    write(path: string, text: string, options?: WriteOptions): Promise<Result<string>>;
+    writeBytes(path: string, bytes: Uint8Array, options?: WriteOptions): Promise<Result<string>>;
     list(folder: string): Promise<Result<FileEntry[]>>;
-    /** Calls back when the file or anything under the folder changes. Answers how to stop. */
-    watch(path: string, listener: () => void): Promise<Result<() => void>>;
+    /** The files of the project a person keeps: what git does not ignore, or outside a repository what a walk finds. */
+    find(options?: FindFiles): Promise<Result<FoundFiles>>;
+    /** Calls back when the file or anything under the folder changes, with what changed. Answers how to stop. */
+    watch(path: string, listener: (change: FileChange) => void): Promise<Result<() => void>>;
     /** Opens a file of the project in an editor, or in a viewer an extension registered for it. */
     open(path: string): Result<void>;
 };

@@ -110,6 +110,9 @@ var EXTENSION_UI_NAMES = [
 ];
 
 // packages/contracts/src/extension-client.ts
+var EXTENSION_FILE_MAX_BYTES = 8 * 1024 * 1024;
+var EXTENSION_FIND_DEFAULT_LIMIT = 1000;
+var EXTENSION_FIND_MAX_LIMIT = 5000;
 function isExtensionSlotName(name) {
   return EXTENSION_SLOT_NAMES.includes(name);
 }
@@ -158,9 +161,12 @@ function extensionActionOutputToWire(output) {
 }
 var EXTENSION_CLIENT_PERMISSIONS = {
   "files.readText": "files.read",
+  "files.readBytes": "files.read",
   "render.file": "files.read",
   "files.write": "files.write",
+  "files.writeBytes": "files.write",
   "files.list": "files.read",
+  "files.find": "files.read",
   "files.watch": "files.read",
   "git.status": "git.read",
   "git.diff": "git.read",
@@ -7222,6 +7228,10 @@ function createServerApi(options) {
   const fileWatches = new Map;
   let nextFileWatch = 1;
   const typed = (method, args) => ask(method, args);
+  const writeFile = async (method, project, path, content, options) => {
+    const version = options?.version === undefined ? {} : { version: options.version };
+    return mapResult(await typed(method, [{ projectId: project.id, path, content, ...version }]), (written) => written.version);
+  };
   const mayDefine = (define, id) => {
     const permission = extensionPointOf("server", define)?.point.permission;
     if (permission !== undefined && !permissions.has(permission)) {
@@ -7363,8 +7373,21 @@ function createServerApi(options) {
       })
     },
     files: {
-      readText: (project, path) => typed("files.readText", [project.id, path]),
+      readText: async (project, path, options) => mapResult(await typed("files.readText", [project.id, path]), ({ text, version }) => options?.version === true ? { text, version } : text),
+      readBytes: async (project, path, options) => mapResult(await typed("files.readBytes", [project.id, path]), ({ data, version }) => {
+        const bytes = new Uint8Array(Buffer.from(data, "base64"));
+        return options?.version === true ? { bytes, version } : bytes;
+      }),
+      write: (project, path, text, options) => writeFile("files.write", project, path, { kind: "text", text }, options),
+      writeBytes: (project, path, bytes, options) => {
+        if (!(bytes instanceof Uint8Array)) {
+          throw new TypeError("files.writeBytes takes a Uint8Array");
+        }
+        const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
+        return writeFile("files.writeBytes", project, path, { kind: "bytes", data }, options);
+      },
       list: (project, folder) => typed("files.list", [project.id, folder]),
+      find: (project, options = {}) => typed("files.find", [{ projectId: project.id, ...options }]),
       async watch(project, path, listener) {
         const watch = nextFileWatch;
         nextFileWatch += 1;
@@ -7560,8 +7583,8 @@ ${project.id}`;
         listener(payload);
       }
     },
-    fileChanged(watch) {
-      fileWatches.get(watch)?.();
+    fileChanged(watch, paths) {
+      fileWatches.get(watch)?.({ paths });
     }
   };
 }
@@ -7783,6 +7806,17 @@ function composerTextRead(answer) {
   return answer;
 }
 
+// apps/server/src/extensions/file-rules.ts
+function isClosedToExtensions(path) {
+  const segments = path.split("/");
+  return segments.includes(".git") || segments[0] === ".ruimte";
+}
+function findsFile(options) {
+  const patterns = options.globs?.map((glob) => new Bun.Glob(glob));
+  const under = options.folder === "" ? "" : `${options.folder}/`;
+  return (path) => path.startsWith(under) && !isClosedToExtensions(path) && (options.extensions === undefined || options.extensions.some((end) => path.endsWith(end))) && (patterns === undefined || patterns.some((pattern) => pattern.match(path)));
+}
+
 // apps/server/src/extensions/test-loader.ts
 import { mkdirSync, mkdtempSync, rmSync } from "fs";
 import { join as join2, relative } from "path";
@@ -7956,6 +7990,7 @@ class TestMachine {
   tools = new Map;
   scheduled = [];
   fileWatches = new Map;
+  fileVersions = new Map;
   sends;
   now = 0;
   constructor(options, folder) {
@@ -8102,10 +8137,19 @@ class TestMachine {
       key: full.slice(this.project.folder.length).replace(/^[\\/]+/, "").replaceAll("\\", "/")
     };
   }
+  versionOf(key) {
+    return String(this.fileVersions.get(key) ?? 1);
+  }
   answerFiles(method, args) {
     if (method === "files.unwatch") {
       this.fileWatches.delete(Number(args[0]));
       return { ok: true, value: null };
+    }
+    if (method === "files.write" || method === "files.writeBytes") {
+      return this.writeOwnFile(method, args[0]);
+    }
+    if (method === "files.find") {
+      return this.findFiles(method, args[0]);
     }
     const at = this.fileKey(method, args[0], args[1]);
     if (!("key" in at)) {
@@ -8115,8 +8159,17 @@ class TestMachine {
       this.fileWatches.set(Number(args[2]), at.key);
       return { ok: true, value: null };
     }
-    if (method === "files.readText") {
-      return Object.hasOwn(this.files, at.key) ? { ok: true, value: this.files[at.key] } : this.refused(method, { code: "not-found", message: `No file ${String(args[1])} in the project` });
+    if (method === "files.readText" || method === "files.readBytes") {
+      const contents = this.files[at.key];
+      if (!Object.hasOwn(this.files, at.key) || contents === undefined) {
+        return this.refused(method, { code: "not-found", message: `No file ${String(args[1])} in the project` });
+      }
+      const version = this.versionOf(at.key);
+      if (method === "files.readBytes") {
+        const bytes = typeof contents === "string" ? new TextEncoder().encode(contents) : contents;
+        return { ok: true, value: { data: Buffer.from(bytes).toString("base64"), version } };
+      }
+      return typeof contents === "string" ? { ok: true, value: { text: contents, version } } : this.refused(method, { code: "refused", message: `${String(args[1])} is not a text file` });
     }
     const under = at.key === "" ? "" : `${at.key}/`;
     const names = new Map;
@@ -8131,15 +8184,42 @@ class TestMachine {
       value: [...names].sort(([left, leftKind], [right, rightKind]) => leftKind === rightKind ? left.localeCompare(right) : leftKind === "directory" ? -1 : 1).map(([name, kind]) => ({ path: `${this.project.folder}/${under}${name}`, name, kind }))
     };
   }
-  writeFile(path, text) {
-    if (text === null) {
+  writeOwnFile(method, { projectId, path, content, version }) {
+    const at = this.fileKey(method, projectId, path);
+    if (!("key" in at)) {
+      return at;
+    }
+    if (isClosedToExtensions(at.key)) {
+      return this.refused(method, { code: "refused", message: `${path} is the state of a repository or of Ruimte, which no extension writes` });
+    }
+    if (version !== undefined && (!Object.hasOwn(this.files, at.key) || this.versionOf(at.key) !== version)) {
+      return this.refused(method, { code: "changed", message: "That file changed since it was read" });
+    }
+    this.writeFile(at.key, content.kind === "text" ? content.text : new Uint8Array(Buffer.from(content.data, "base64")));
+    return { ok: true, value: { version: this.versionOf(at.key) } };
+  }
+  findFiles(method, { projectId, folder = ".", globs, extensions, limit = EXTENSION_FIND_DEFAULT_LIMIT }) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > EXTENSION_FIND_MAX_LIMIT) {
+      this.logs.push(`${method} answered invalid-input: limit is a whole number from 1 to ${EXTENSION_FIND_MAX_LIMIT}`);
+      throw new TypeError(`files.find takes a limit from 1 to ${EXTENSION_FIND_MAX_LIMIT}`);
+    }
+    const at = this.fileKey(method, projectId, folder);
+    if (!("key" in at)) {
+      return at;
+    }
+    const matched = Object.keys(this.files).filter(findsFile({ folder: at.key, globs, extensions })).sort();
+    return { ok: true, value: { paths: matched.slice(0, limit), truncated: matched.length > limit } };
+  }
+  writeFile(path, contents) {
+    if (contents === null) {
       delete this.files[path];
     } else {
-      this.files[path] = text;
+      this.files[path] = contents;
     }
+    this.fileVersions.set(path, Number(this.versionOf(path)) + 1);
     for (const [watch, watched] of [...this.fileWatches]) {
       if (watched === "" || watched === path || path.startsWith(`${watched}/`)) {
-        this.core.fileChanged(watch);
+        this.core.fileChanged(watch, [path]);
       }
     }
   }
@@ -8889,10 +8969,11 @@ class TestHost {
   }
   changeFile(path) {
     const full = this.inProject(path);
+    const inProject = full.slice(this.project?.folder?.length ?? 0).replace(/^[\\/]+/, "").replaceAll("\\", "/");
     for (const watch of [...this.watches]) {
       const folder = /[\\/]$/.test(watch.path) ? watch.path : `${watch.path}/`;
       if (full === watch.path || full.startsWith(folder) || full.startsWith(folder.replace(/\/$/, "\\"))) {
-        watch.listener();
+        watch.listener({ paths: [inProject] });
       }
     }
   }
@@ -9337,6 +9418,13 @@ function clientApi(host) {
     host.inProject(path);
     return host.scripted(what, args);
   });
+  const readBytes = async (path) => {
+    const answer = host.answers["files.readBytes"];
+    if (answer === undefined) {
+      throw new Refused("unavailable", "Nothing answers files.readBytes in this test. Give it under answers");
+    }
+    return new Uint8Array(await answer(path));
+  };
   const rendered = async (what, args, signal) => {
     const answer = host.answers[what];
     const stop = () => {
@@ -9353,6 +9441,15 @@ function clientApi(host) {
       stop();
     }
     return { bytes, mime: "application/pdf" };
+  };
+  const written = async (what, path, contents, options) => {
+    host.inProject(path);
+    const answer = host.answers[what];
+    if (answer === undefined) {
+      throw new Refused("unavailable", `Nothing answers ${what} in this test. Give it under answers`);
+    }
+    const version = await answer(path, typeof contents === "string" ? contents : new Uint8Array(contents), ...options === undefined ? [] : [wire2(options)]);
+    return typeof version === "string" ? version : "2";
   };
   const renderOptions = (what, options) => {
     if (options?.format !== "pdf") {
@@ -9849,12 +9946,26 @@ function clientApi(host) {
       })
     },
     files: {
-      readText: (path) => inFolder("files.readText", path, [path]),
-      write: (path, text) => host.settle("files.write", [path, text], async () => {
+      readText: (path, options) => host.settle("files.readText", [path], async () => {
         host.inProject(path);
-        await host.scripted("files.write", [path, text]);
+        const read = await host.scripted("files.readText", options === undefined ? [path] : [path, options]);
+        const versioned = typeof read === "string" ? { text: read, version: "1" } : read;
+        return options?.version === true ? versioned : versioned.text;
+      }),
+      readBytes: (path, options) => host.settle("files.readBytes", [path], async () => {
+        host.inProject(path);
+        const bytes = await readBytes(path);
+        return options?.version === true ? { bytes, version: "1" } : bytes;
+      }),
+      write: (path, text, options) => host.settle("files.write", [path, text], () => written("files.write", path, text, options)),
+      writeBytes: (path, bytes, options) => host.settle("files.writeBytes", [path], () => {
+        if (!(bytes instanceof Uint8Array)) {
+          throw new TypeError("files.writeBytes takes a Uint8Array");
+        }
+        return written("files.writeBytes", path, bytes, options);
       }),
       list: (folder) => inFolder("files.list", folder, [folder]),
+      find: (options = {}) => inFolder("files.find", options.folder ?? ".", [options]),
       watch: (path, listener) => host.settle("files.watch", [path], () => {
         const watch = { path: host.inProject(path), listener };
         host.watches.add(watch);
@@ -10364,10 +10475,13 @@ var ANSWERS = Object.keys({
   "chats.list": true,
   "chats.send": true,
   "files.readText": true,
+  "files.readBytes": true,
   "render.file": true,
   "render.component": true,
   "files.write": true,
+  "files.writeBytes": true,
   "files.list": true,
+  "files.find": true,
   "git.status": true,
   "git.diff": true,
   "git.log": true,

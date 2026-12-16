@@ -161,6 +161,20 @@ describe('the client API', () => {
         expect(heard).toBe(1);
     });
 
+    test('tells a watch of a folder which files under it changed, relative to the project folder', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({ 'files.read': 'Follows notes' });
+        const heard: (string[] | null)[] = [];
+
+        disconnect = connectFakeMachine(machine);
+        useProject.setState({ current: PROJECT });
+        api.files.watch('notes', (change) => heard.push(change.paths));
+        machine.emit('fs.changed', { root: '/work/a', paths: ['/work/a'], changedPaths: ['/work/a/notes/today.md', '/work/a/src/main.ts'] });
+        machine.emit('fs.changed', { root: '/work/a', paths: ['/work/a'] });
+
+        expect(heard).toEqual([['notes/today.md'], null]);
+    });
+
     test('reads, lists and writes no file on a machine that would leave out the project folder it is held to', async () => {
         const machine = new FakeMachine();
         const { api } = loaded({ 'files.read': 'Reads notes', 'files.write': 'Writes notes' });
@@ -269,25 +283,51 @@ describe('the client API', () => {
         expect(machine.requests('extension.agentStop')).toHaveLength(1);
     });
 
-    test('writes nothing once the window moves to another machine between reading the file and writing it', async () => {
-        const first = new FakeMachine();
-        const second = new FakeMachine();
-        const { api } = loaded({ 'files.write': 'Writes notes' });
-        let answerRead = (): void => undefined;
+    test('reads and writes bytes and text through the machine, which holds a write to the version a read named', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({ 'files.read': 'Reads', 'files.write': 'Writes' });
 
-        first.answer('fs.read', () => new Promise((resolve) => (answerRead = () => resolve({ kind: 'text', text: 'Old', mtime: 7 } as never))));
-        disconnect = twoMachines(first, second);
+        machine.answer('extension.fileRead', ({ as }) =>
+            as === 'bytes' ? { kind: 'bytes' as const, data: 'iVBORwD/', version: 'v1' } : { kind: 'text' as const, text: 'Old', version: 'v1' }
+        );
+        machine.answer('extension.fileWrite', ({ version }) => {
+            if (version === 'v0') {
+                throw new TransportError('stale', 'That file changed on disk since it was read');
+            }
+
+            return { version: 'v2' };
+        });
+        disconnect = connectFakeMachine(machine);
         useProject.setState({ current: PROJECT });
 
-        const written = api.files.write('notes.md', 'New');
+        expect(await api.files.readBytes('logo.png')).toEqual({ ok: true, value: new Uint8Array([137, 80, 78, 71, 0, 255]) });
+        expect(await api.files.readText('notes.md', { version: true })).toEqual({ ok: true, value: { text: 'Old', version: 'v1' } });
+        expect(await api.files.writeBytes('logo.png', new Uint8Array([1, 2]))).toEqual({ ok: true, value: 'v2' });
+        expect(await api.files.write('notes.md', 'New', { version: 'v0' })).toEqual({
+            ok: false,
+            error: { code: 'changed', message: 'That file changed on disk since it was read' }
+        });
+        expect(machine.requests('extension.fileWrite')).toEqual([
+            { id: 'acme.probe', projectId: PROJECT.projectId, path: 'logo.png', content: { kind: 'bytes', data: 'AQI=' } },
+            { id: 'acme.probe', projectId: PROJECT.projectId, path: 'notes.md', content: { kind: 'text', text: 'New' }, version: 'v0' }
+        ]);
+    });
 
-        await until(() => first.requests('fs.read').length === 1);
-        useEndpoints.getState().setActive(SECOND.id);
-        answerRead();
+    test('finds files through the machine, and answers unavailable on a machine that does not', async () => {
+        const machine = new FakeMachine();
+        const { api } = loaded({ 'files.read': 'Reads' });
 
-        expect(await written).toMatchObject({ ok: false, error: { code: 'unavailable' } });
-        expect(first.sent.filter((request) => request.type === 'fs.write' || request.type === 'fs.create')).toEqual([]);
-        expect(second.sent.filter((request) => request.type.startsWith('fs.'))).toEqual([]);
+        machine.answer('extension.fileFind', () => ({ paths: ['src/app.ts'], truncated: false }));
+        disconnect = connectFakeMachine(machine);
+        useProject.setState({ current: PROJECT });
+
+        expect(await api.files.find({ extensions: ['.ts'] })).toEqual({ ok: true, value: { paths: ['src/app.ts'], truncated: false } });
+        expect(machine.requests('extension.fileFind')).toEqual([{ id: 'acme.probe', projectId: PROJECT.projectId, extensions: ['.ts'] }]);
+        expect(await api.files.find({ folder: '../elsewhere' })).toMatchObject({ ok: false, error: { code: 'outside-project' } });
+
+        machine.answersOnly(['fs.read']);
+
+        expect(await api.files.find()).toMatchObject({ ok: false, error: { code: 'unavailable' } });
     });
 
     test('keeps a stream on the machine it began on: its chunks still come and its stop goes there after a switch', async () => {
@@ -401,7 +441,7 @@ describe('the client API', () => {
         focusedCanvas().setState({ viewId: 'view-1', nodes: { one: node }, selection: [] });
 
         const action = api.defineAction({ id: 'tidy', title: 'Tidy', run: () => void (runs += 1) });
-        const write = api.files.write('notes.md', 'New');
+        const read = api.files.readText('notes.md');
         const removing = api.canvas.remove([{ id: 'one' }]);
 
         await until(() => machine.requests('fs.read').length === 1 && useHostDialog.getState().request !== null);
@@ -411,10 +451,8 @@ describe('the client API', () => {
         await action.run();
         api.canvas.select([{ id: 'one' }]);
 
-        expect(await write).toMatchObject({ ok: false, error: { code: 'unavailable' } });
+        expect(await read).toMatchObject({ ok: false, error: { code: 'unavailable' } });
         expect(await removing).toMatchObject({ ok: false, error: { code: 'unavailable' } });
-        expect(machine.requests('fs.write')).toEqual([]);
-        expect(machine.requests('fs.create')).toEqual([]);
         expect(focusedCanvas().getState().nodes.one).toBeDefined();
         expect(focusedCanvas().getState().selection).toEqual([]);
         expect(runs).toBe(0);

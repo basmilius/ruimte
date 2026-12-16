@@ -80,7 +80,7 @@ const host = await createTestHost({
 });
 ```
 
-`changeFile(path)` changes a file of the project as the machine sees it, which calls back every `files.watch` of that file or of a folder above it. `setStorage(scope, key, value)` writes a key as another window or your server part would, and `undefined` deletes it.
+`changeFile(path)` changes a file of the project as the machine sees it, which calls back every `files.watch` of that file or of a folder above it with that path. Answer `files.readBytes` with a `Uint8Array`, which reaches the extension as it came. A read with `{ version: true }` of an answer without one reads as version `1`, and a write whose answer names no version answers `2`. `setStorage(scope, key, value)` writes a key as another window or your server part would, and `undefined` deletes it.
 
 ## A surface
 
@@ -167,7 +167,7 @@ expect(await machine.profile('service-shell').spawn()).toMatchObject({
 });
 ```
 
-Give the project's text files under `files`, by path. `files.readText`, `files.list` and `files.watch` read them, and `writeFile(path, text)` changes one and tells every watch that follows it. `launchSource(id)` asks a launch source what the machine asks it, and `problems` holds what the problem sources reported:
+Give the project's files under `files`, by path, as text or as a `Uint8Array`. Every call of `files` reads them, a write of the server part changes them, and `writeFile(path, contents)` changes one as a person would and tells every watch that follows it which path changed. A file's version starts at `1` and moves with every write, so a write against an old version answers `changed`. `launchSource(id)` asks a launch source what the machine asks it, and `problems` holds what the problem sources reported:
 
 ```ts
 const machine = await createTestServer<typeof server>({

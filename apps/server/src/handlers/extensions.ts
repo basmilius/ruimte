@@ -336,6 +336,10 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
 
     dispatcher.register('extension.call', async (payload) => ({ result: await host.call(payload.id, payload.method, payload.args) }));
 
+    dispatcher.register('extension.fileRead', ({ id, projectId, path, as }) => host.readFile(id, projectId, path, as));
+    dispatcher.register('extension.fileWrite', ({ id, ...write }) => host.writeFile(id, write));
+    dispatcher.register('extension.fileFind', ({ id, projectId, ...options }) => host.findFiles(id, projectId, options));
+
     dispatcher.register('extension.storageGet', async (payload) => ({ value: await host.storageGet(payload.id, payload.key) }));
     dispatcher.register('extension.storageSet', async (payload) => {
         await host.storageSet(payload.id, payload.key, payload.value);

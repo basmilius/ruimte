@@ -1,6 +1,7 @@
 import { EmptySchema, RuntimeModeSchema } from '@adecore/agent-contracts';
 import { z } from 'zod';
 import { EXTENSION_API_PATTERN, extensionApiOf } from './extension-api.ts';
+import { EXTENSION_FILE_MAX_BYTES, EXTENSION_FIND_MAX_LIMIT } from './extension-client.ts';
 
 export const ExtensionIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$/);
 
@@ -405,6 +406,51 @@ export const ExtensionTerminalWritePayloadSchema = z.object({
     text: z.string().min(1).max(EXTENSION_TERMINAL_TEXT_MAX)
 });
 
+/*
+ * A file of the project an extension reads, as text or as base64 bytes, with the version a write may name. The machine
+ * holds it to the extension's permission and to the project folder, past every symlink.
+ */
+export const ExtensionFileReadPayloadSchema = z.object({
+    id: ExtensionIdSchema,
+    projectId: z.string().min(1),
+    path: z.string().min(1),
+    as: z.enum(['text', 'bytes'])
+});
+export const ExtensionFileReadResultSchema = z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('text'), text: z.string(), version: z.string().min(1) }),
+    z.object({ kind: z.literal('bytes'), data: z.string(), version: z.string().min(1) })
+]);
+export type ExtensionFileReadResult = z.infer<typeof ExtensionFileReadResultSchema>;
+
+/*
+ * A file of the project an extension writes, made with its folders when it is not there. With `version`, refused as
+ * `changed` once the file is no longer the one that read answered. `.git`, `.ruimte` and the machine's own state stay closed.
+ */
+export const ExtensionFileWritePayloadSchema = z.object({
+    id: ExtensionIdSchema,
+    projectId: z.string().min(1),
+    path: z.string().min(1),
+    content: z.discriminatedUnion('kind', [
+        z.object({ kind: z.literal('text'), text: z.string() }),
+        z.object({ kind: z.literal('bytes'), data: z.string().max(Math.ceil(EXTENSION_FILE_MAX_BYTES / 3) * 4) })
+    ]),
+    version: z.string().min(1).optional()
+});
+export const ExtensionFileWriteResultSchema = z.object({ version: z.string().min(1) });
+
+/* The files under a folder of the project whose path matches a glob or ends in an extension, relative to the project folder. */
+export const ExtensionFileFindPayloadSchema = z.object({
+    id: ExtensionIdSchema,
+    projectId: z.string().min(1),
+    folder: z.string().min(1).optional(),
+    globs: z.array(z.string().min(1).max(512)).max(50).optional(),
+    extensions: z.array(z.string().min(1).max(64)).max(50).optional(),
+    limit: z.number().int().positive().max(EXTENSION_FIND_MAX_LIMIT).optional()
+});
+export type ExtensionFileFindOptions = Omit<z.infer<typeof ExtensionFileFindPayloadSchema>, 'id' | 'projectId'>;
+export const ExtensionFileFindResultSchema = z.object({ paths: z.array(z.string()), truncated: z.boolean() });
+export type ExtensionFileFindResult = z.infer<typeof ExtensionFileFindResultSchema>;
+
 export const EXTENSION_REQUEST_SCHEMAS = {
     'extension.contextRead': { payload: ExtensionContextReadPayloadSchema, result: ExtensionContextReadResultSchema },
     'extension.chatRead': { payload: ExtensionChatReadPayloadSchema, result: ExtensionChatReadResultSchema },
@@ -430,7 +476,10 @@ export const EXTENSION_REQUEST_SCHEMAS = {
     'extension.notificationChannelSet': { payload: ExtensionNotificationChannelSetPayloadSchema, result: EmptySchema },
     'extension.composerItems': { payload: ExtensionComposerItemsPayloadSchema, result: ExtensionComposerItemsResultSchema },
     'extension.referenceRead': { payload: ExtensionReferenceReadPayloadSchema, result: ExtensionComposerTextResultSchema },
-    'extension.commandExpand': { payload: ExtensionCommandExpandPayloadSchema, result: ExtensionComposerTextResultSchema }
+    'extension.commandExpand': { payload: ExtensionCommandExpandPayloadSchema, result: ExtensionComposerTextResultSchema },
+    'extension.fileRead': { payload: ExtensionFileReadPayloadSchema, result: ExtensionFileReadResultSchema },
+    'extension.fileWrite': { payload: ExtensionFileWritePayloadSchema, result: ExtensionFileWriteResultSchema },
+    'extension.fileFind': { payload: ExtensionFileFindPayloadSchema, result: ExtensionFileFindResultSchema }
 } as const;
 
 export const EXTENSION_EVENT_SCHEMAS = {

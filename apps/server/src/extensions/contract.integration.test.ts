@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import type { ChatProvider } from '@adecore/agents/providers';
 import { ManualClock } from '@adecore/agents/testing';
-import { ExtensionMessageEventSchema, extensionAgentKind, extensionProjectPath, type ProjectContent } from '@ruimte/contracts';
+import { EXTENSION_FIND_DEFAULT_LIMIT, ExtensionMessageEventSchema, extensionAgentKind, extensionProjectPath, type ProjectContent } from '@ruimte/contracts';
 import { serverContract, ID } from '../../../../extensions/poc/contract/contract/server.ts';
 import { serverActions } from '../actions/server-actions-test-helpers.ts';
 import { markDrawnChat } from '../projects/drawn-chat.ts';
@@ -15,6 +15,7 @@ import { bootTestDaemon, type TestDaemon } from '../testing/test-daemon.ts';
 import { ExtensionAgentProviders } from './agent-providers.ts';
 import { extensionChatStarter } from './extension-chat.ts';
 import { ExtensionHost, type ExtensionFilesPort } from './extension-host.ts';
+import { findsFile, isClosedToExtensions } from './file-rules.ts';
 import { runMachineAction } from './machine-actions.ts';
 import { buildExtension, packExtension } from './pack.ts';
 import { terminalWriteRefusal } from './policy.ts';
@@ -60,8 +61,10 @@ afterAll(async () => {
  * a scenario writes it and no watcher of the disk decides when. `project-files.test.ts` holds the real port.
  */
 function memoryFiles(folder: string): { port: ExtensionFilesPort; write(path: string, text: string): void } {
-    const texts = new Map<string, string>();
-    const watches = new Map<string, { path: string; changed(): void }>();
+    const texts = new Map<string, Uint8Array>();
+    // Moves with every write, so a version is the count of writes a file has seen.
+    const versions = new Map<string, number>();
+    const watches = new Map<string, { path: string; changed(paths: string[] | null): void }>();
     const placed = (path: string): string => {
         const full = extensionProjectPath(folder, path);
 
@@ -71,17 +74,54 @@ function memoryFiles(folder: string): { port: ExtensionFilesPort; write(path: st
 
         return relative(folder, full);
     };
+    const read = (path: string): { bytes: Uint8Array; version: string } => {
+        const key = placed(path);
+        const bytes = texts.get(key);
+
+        if (bytes === undefined) {
+            throw new ExtensionRefusal('not-found', `No file ${path} in the project`);
+        }
+
+        return { bytes, version: String(versions.get(key) ?? 0) };
+    };
+    const store = (path: string, bytes: Uint8Array): string => {
+        texts.set(path, bytes);
+        versions.set(path, (versions.get(path) ?? 0) + 1);
+
+        for (const watch of [...watches.values()]) {
+            if (watch.path === '' || watch.path === path || path.startsWith(`${watch.path}/`)) {
+                watch.changed([path]);
+            }
+        }
+
+        return String(versions.get(path));
+    };
 
     return {
         port: {
             readText: async (_projectId, path) => {
-                const text = texts.get(placed(path));
+                const { bytes, version } = read(path);
 
-                if (text === undefined) {
-                    throw new ExtensionRefusal('not-found', `No file ${path} in the project`);
+                return { text: new TextDecoder().decode(bytes), version };
+            },
+            readBytes: async (_projectId, path) => read(path),
+            write: async (_projectId, path, contents, version) => {
+                const key = placed(path);
+
+                if (isClosedToExtensions(key)) {
+                    throw new ExtensionRefusal('refused', `${path} is the state of a repository or of Ruimte, which no extension writes`);
                 }
 
-                return text;
+                if (version !== undefined && (!texts.has(key) || String(versions.get(key)) !== version)) {
+                    throw new ExtensionRefusal('changed', 'That file changed since it was read');
+                }
+
+                return store(key, contents);
+            },
+            find: async (_projectId, { folder: under = '.', globs, extensions, limit = EXTENSION_FIND_DEFAULT_LIMIT }) => {
+                const matched = [...texts.keys()].filter(findsFile({ folder: placed(under), globs, extensions })).sort();
+
+                return { paths: matched.slice(0, limit), truncated: matched.length > limit };
             },
             list: async (_projectId, listed) => {
                 const under = placed(listed) === '' ? '' : `${placed(listed)}/`;
@@ -109,15 +149,7 @@ function memoryFiles(folder: string): { port: ExtensionFilesPort; write(path: st
                 }
             }
         },
-        write: (path, text) => {
-            texts.set(path, text);
-
-            for (const watch of [...watches.values()]) {
-                if (watch.path === '' || watch.path === path || path.startsWith(`${watch.path}/`)) {
-                    watch.changed();
-                }
-            }
-        }
+        write: (path, text) => void store(path, new TextEncoder().encode(text))
     };
 }
 

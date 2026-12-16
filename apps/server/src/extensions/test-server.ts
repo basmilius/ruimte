@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseExtensionActionInput } from '@ruimte/contracts/extension-actions';
-import { extensionActionOutputToWire, extensionProjectPath } from '@ruimte/contracts/extension-client';
+import { EXTENSION_FIND_DEFAULT_LIMIT, EXTENSION_FIND_MAX_LIMIT, extensionActionOutputToWire, extensionProjectPath } from '@ruimte/contracts/extension-client';
 import { EXTENSION_PROBLEM_FILES, EXTENSION_PROBLEMS_PER_FILE, ExtensionProblemsReportSchema } from '@ruimte/contracts/extension-problems';
 import { allowsProposed, extensionAgentKind, extensionRunRefusal, projectSettingKey, uiSourceName } from '@ruimte/contracts/extension-providers';
 import type * as PublicServer from '../../../../packages/extension/server';
@@ -23,6 +23,7 @@ import {
     type AgentProviderDescription,
     type UiSourceDescription
 } from './descriptions.ts';
+import { findsFile, isClosedToExtensions } from './file-rules.ts';
 import {
     askRefusal,
     eventRefusal,
@@ -40,6 +41,9 @@ type Result<Value> = PublicServer.Result<Value>;
 type Json = PublicServer.Json;
 type Ask = PublicTesting.TestAsk;
 type Answers = PublicTesting.TestServerAnswers;
+// What `server-api.ts` sends for a write and a find, which the machine reads with `ExtensionFileWritePayloadSchema` and its find twin.
+type FileWriteAsk = { projectId: string; path: string; content: { kind: 'text'; text: string } | { kind: 'bytes'; data: string }; version?: string };
+type FileFindAsk = { projectId: string } & PublicServer.FindFiles;
 
 const DURATION_UNITS: Readonly<Record<string, number>> = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 };
 
@@ -187,7 +191,7 @@ class TestMachine {
     readonly machineReports = new Map<number, string[]>();
     nextMachineStart = 1;
     readonly problems: { source: string; files: PublicServer.FileProblems[] }[] = [];
-    readonly files: Record<string, string>;
+    readonly files: Record<string, string | Uint8Array>;
     readonly project: PublicServer.ProjectInfo;
     readonly core: ServerCore;
     // Why the machine would not run this extension at all, such as a proposed part in one a person installed.
@@ -202,6 +206,7 @@ class TestMachine {
     private readonly scheduled: Scheduled[] = [];
     // The files and folders `files.watch` follows, by the number each asked under, as the path in the project.
     private readonly fileWatches = new Map<number, string>();
+    private readonly fileVersions = new Map<string, number>();
     private readonly sends: SendLimit;
     private now = 0;
 
@@ -392,11 +397,24 @@ class TestMachine {
         };
     }
 
+    /* Starts at 1 for a file the test gave, and moves with every write, also one that removed the file. */
+    private versionOf(key: string): string {
+        return String(this.fileVersions.get(key) ?? 1);
+    }
+
     private answerFiles(method: string, args: unknown[]): Result<unknown> {
         if (method === 'files.unwatch') {
             this.fileWatches.delete(Number(args[0]));
 
             return { ok: true, value: null };
+        }
+
+        if (method === 'files.write' || method === 'files.writeBytes') {
+            return this.writeOwnFile(method, args[0] as FileWriteAsk);
+        }
+
+        if (method === 'files.find') {
+            return this.findFiles(method, args[0] as FileFindAsk);
         }
 
         const at = this.fileKey(method, args[0], args[1]);
@@ -411,10 +429,24 @@ class TestMachine {
             return { ok: true, value: null };
         }
 
-        if (method === 'files.readText') {
-            return Object.hasOwn(this.files, at.key)
-                ? { ok: true, value: this.files[at.key] }
-                : this.refused(method, { code: 'not-found', message: `No file ${String(args[1])} in the project` });
+        if (method === 'files.readText' || method === 'files.readBytes') {
+            const contents = this.files[at.key];
+
+            if (!Object.hasOwn(this.files, at.key) || contents === undefined) {
+                return this.refused(method, { code: 'not-found', message: `No file ${String(args[1])} in the project` });
+            }
+
+            const version = this.versionOf(at.key);
+
+            if (method === 'files.readBytes') {
+                const bytes = typeof contents === 'string' ? new TextEncoder().encode(contents) : contents;
+
+                return { ok: true, value: { data: Buffer.from(bytes).toString('base64'), version } };
+            }
+
+            return typeof contents === 'string'
+                ? { ok: true, value: { text: contents, version } }
+                : this.refused(method, { code: 'refused', message: `${String(args[1])} is not a text file` });
         }
 
         const under = at.key === '' ? '' : `${at.key}/`;
@@ -436,17 +468,60 @@ class TestMachine {
         };
     }
 
-    /* A test's change to a file of the project, told to every watch of it or of a folder above it. */
-    writeFile(path: string, text: string | null): void {
-        if (text === null) {
+    /* A write of `server/` itself, held to what the machine holds it to. */
+    private writeOwnFile(method: string, { projectId, path, content, version }: FileWriteAsk): Result<unknown> {
+        const at = this.fileKey(method, projectId, path);
+
+        if (!('key' in at)) {
+            return at;
+        }
+
+        if (isClosedToExtensions(at.key)) {
+            return this.refused(method, { code: 'refused', message: `${path} is the state of a repository or of Ruimte, which no extension writes` });
+        }
+
+        if (version !== undefined && (!Object.hasOwn(this.files, at.key) || this.versionOf(at.key) !== version)) {
+            return this.refused(method, { code: 'changed', message: 'That file changed since it was read' });
+        }
+
+        this.writeFile(at.key, content.kind === 'text' ? content.text : new Uint8Array(Buffer.from(content.data, 'base64')));
+
+        return { ok: true, value: { version: this.versionOf(at.key) } };
+    }
+
+    private findFiles(method: string, { projectId, folder = '.', globs, extensions, limit = EXTENSION_FIND_DEFAULT_LIMIT }: FileFindAsk): Result<unknown> {
+        if (!Number.isInteger(limit) || limit < 1 || limit > EXTENSION_FIND_MAX_LIMIT) {
+            this.logs.push(`${method} answered invalid-input: limit is a whole number from 1 to ${EXTENSION_FIND_MAX_LIMIT}`);
+
+            throw new TypeError(`files.find takes a limit from 1 to ${EXTENSION_FIND_MAX_LIMIT}`);
+        }
+
+        const at = this.fileKey(method, projectId, folder);
+
+        if (!('key' in at)) {
+            return at;
+        }
+
+        const matched = Object.keys(this.files)
+            .filter(findsFile({ folder: at.key, globs, extensions }))
+            .sort();
+
+        return { ok: true, value: { paths: matched.slice(0, limit), truncated: matched.length > limit } };
+    }
+
+    /* A change to a file of the project, told to every watch of it or of a folder above it with its path. */
+    writeFile(path: string, contents: string | Uint8Array | null): void {
+        if (contents === null) {
             delete this.files[path];
         } else {
-            this.files[path] = text;
+            this.files[path] = contents;
         }
+
+        this.fileVersions.set(path, Number(this.versionOf(path)) + 1);
 
         for (const [watch, watched] of [...this.fileWatches]) {
             if (watched === '' || watched === path || path.startsWith(`${watched}/`)) {
-                this.core.fileChanged(watch);
+                this.core.fileChanged(watch, [path]);
             }
         }
     }

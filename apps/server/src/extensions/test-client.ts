@@ -233,7 +233,16 @@ export function clientApi(host: TestHost) {
 
             return host.scripted<Value>(what, args);
         });
-    // Bytes do not survive the JSON a scripted answer otherwise goes through, so a render answers them as they came.
+    // Bytes do not survive the JSON a scripted answer otherwise goes through, so a read or a render answers them as they came.
+    const readBytes = async (path: string): Promise<Uint8Array> => {
+        const answer = host.answers['files.readBytes'];
+
+        if (answer === undefined) {
+            throw new Refused('unavailable', 'Nothing answers files.readBytes in this test. Give it under answers');
+        }
+
+        return new Uint8Array(await answer(path));
+    };
     const rendered = async (what: 'render.file' | 'render.component', args: unknown[], signal: AbortSignal | undefined): Promise<PublicClient.Rendered> => {
         const answer = host.answers[what] as ((...values: unknown[]) => Uint8Array | Promise<Uint8Array>) | undefined;
         const stop = (): never => {
@@ -255,6 +264,24 @@ export function clientApi(host: TestHost) {
         }
 
         return { bytes, mime: 'application/pdf' };
+    };
+    // A write answers the version it wrote, `2` when the test's answer names none.
+    const written = async (what: 'files.write' | 'files.writeBytes', path: string, contents: string | Uint8Array, options?: PublicClient.WriteOptions) => {
+        host.inProject(path);
+
+        const answer = host.answers[what] as ((...values: unknown[]) => unknown) | undefined;
+
+        if (answer === undefined) {
+            throw new Refused('unavailable', `Nothing answers ${what} in this test. Give it under answers`);
+        }
+
+        const version = await answer(
+            path,
+            typeof contents === 'string' ? contents : new Uint8Array(contents),
+            ...(options === undefined ? [] : [wire(options)])
+        );
+
+        return typeof version === 'string' ? version : '2';
     };
     const renderOptions = (what: string, options: PublicClient.RenderOptions): Omit<PublicClient.RenderOptions, 'signal'> => {
         if (options?.format !== 'pdf') {
@@ -888,15 +915,37 @@ export function clientApi(host: TestHost) {
                 })
         },
         files: {
-            readText: (path: string) => inFolder<string>('files.readText', path, [path]),
-            write: (path: string, text: string) =>
-                host.settle('files.write', [path, text], async () => {
+            readText: ((path: string, options?: { version: true }) =>
+                host.settle('files.readText', [path], async () => {
                     host.inProject(path);
-                    await host.scripted<void>('files.write', [path, text]);
+
+                    const read = await host.scripted<string | PublicClient.VersionedText>('files.readText', options === undefined ? [path] : [path, options]);
+                    const versioned = typeof read === 'string' ? { text: read, version: '1' } : read;
+
+                    return options?.version === true ? versioned : versioned.text;
+                })) as typeof PublicClient.files.readText,
+            readBytes: ((path: string, options?: { version: true }) =>
+                host.settle('files.readBytes', [path], async () => {
+                    host.inProject(path);
+
+                    const bytes = await readBytes(path);
+
+                    return options?.version === true ? { bytes, version: '1' } : bytes;
+                })) as typeof PublicClient.files.readBytes,
+            write: (path: string, text: string, options?: PublicClient.WriteOptions) =>
+                host.settle('files.write', [path, text], () => written('files.write', path, text, options)),
+            writeBytes: (path: string, bytes: Uint8Array, options?: PublicClient.WriteOptions) =>
+                host.settle('files.writeBytes', [path], () => {
+                    if (!(bytes instanceof Uint8Array)) {
+                        throw new TypeError('files.writeBytes takes a Uint8Array');
+                    }
+
+                    return written('files.writeBytes', path, bytes, options);
                 }),
             list: (folder: string) => inFolder<PublicClient.FileEntry[]>('files.list', folder, [folder]),
+            find: (options: PublicClient.FindFiles = {}) => inFolder<PublicClient.FoundFiles>('files.find', options.folder ?? '.', [options]),
             // Called back by `changeFile` of the test host, for this path or anything under it.
-            watch: (path: string, listener: () => void) =>
+            watch: (path: string, listener: (change: PublicClient.FileChange) => void) =>
                 host.settle('files.watch', [path], () => {
                     const watch = { path: host.inProject(path), listener };
 

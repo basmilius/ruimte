@@ -6,6 +6,17 @@ export const metadata = { title: 'Changes to the API' };
 
 API version `1` is a preview. It goes to a small group of invited developers first, and it can still change before Ruimte offers extensions to everyone. Every change lands on this page, newest first, with what an extension has to do about it. Each heading starts with the minor that brought it: `1.0` is API 1 as the releases of Ruimte before minors had it, and `1.1` is everything after.
 
+## 1.1, preview, bytes, versions, find and changed paths (December 2026)
+
+- `files.readBytes` and `files.writeBytes` read and write a file that is no text, in the client and the server part, with `files.read` and `files.write`. One call carries at most 8 MB.
+- `files.write` is in the server part too. A write makes a file that is not there with its folders, and never writes in `.git` or `.ruimte`.
+- `readText` and `readBytes` take `{ version: true }` and answer the version beside the contents. `write` and `writeBytes` take `{ version }` and answer `changed`, a new error code, when the file is no longer that version. Every write answers the version it wrote, where the client's `write` answered nothing before.
+- `files.find` lists the files of the project by `folder`, `extensions` and `globs`, up to a `limit`, with `files.read`.
+- The listener of `files.watch` gets `{ paths }`: what changed, relative to the project folder, or `null` when Ruimte could not name it all.
+- `readText` answers `limit` for more than 2 MB of text, where it answered `refused` before.
+- In the test host, `files.readBytes`, `files.writeBytes` and `files.find` go under `answers`, and an answer of `files.write` may name the version it wrote. In the test server, `files` takes bytes too, and `writeFile(path, contents)` takes bytes or text.
+- A listener of `files.watch` that takes no argument, and code that ignores what `write` answers, need no change. On a machine of an earlier release, the client's `write`, `readBytes`, `writeBytes`, `find` and a read with a version answer `unavailable`. Code that compares an error code against a full list adds `changed`.
+
 ## 1.1, preview, saving, copying, rendering and screenshots answer a Result (December 2026)
 
 - `host.saveFile` answers a `Result`, so a failed write is an error rather than a rejection. Its option `bytes` is called `data`. The answer holds the name the person gave the file and `finished`, which is false for a download in a browser that only started; `path` is gone. Rename `bytes` to `data`, and read `.value` of the answer.

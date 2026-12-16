@@ -180,9 +180,12 @@ const CHAT = { id: 'chat-1' };
 /* An argument for every call of the permission table that is no hook, so a call it gains is held here too. */
 const CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
     'files.readText': (api) => api.files.readText('notes.md'),
+    'files.readBytes': (api) => api.files.readBytes('logo.png'),
     'render.file': (api) => api.render.file('notes.md', { format: 'pdf' }),
     'files.write': (api) => api.files.write('notes.md', 'Hi'),
+    'files.writeBytes': (api) => api.files.writeBytes('logo.png', new Uint8Array([1])),
     'files.list': (api) => api.files.list('.'),
+    'files.find': (api) => api.files.find({ extensions: ['.md'] }),
     'files.watch': (api) => api.files.watch('notes.md', () => undefined),
     'git.status': (api) => api.git.status(),
     'git.diff': (api) => api.git.diff({ path: 'notes.md' }),

@@ -17,6 +17,7 @@ import { ExtensionRefusal } from '../extensions/refusal.ts';
 import { ExtensionStore } from '../extensions/store.ts';
 import { ExtensionTerminals, extensionTerminalOpener, insideProject } from '../extensions/terminals.ts';
 import { ExtensionUiSources } from '../extensions/ui-sources.ts';
+import { listSearchableFiles } from '../fs/search.ts';
 import { runExtensionPrompt, type ExtensionHandlerDeps } from '../handlers/extensions.ts';
 import { HostFolders } from '../host-role.ts';
 import { LaunchSources } from '../launches/sources.ts';
@@ -181,7 +182,8 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
             // A machine source on the quiet machine reads the folder the app picked, which is no project there.
             folderOf: (projectId) => hostFolders?.get(projectId)?.folder ?? index().folderOf(projectId),
             machineHome: later.machine().machineHome,
-            watcher: later.git().folders
+            watcher: later.git().folders,
+            listFiles: listSearchableFiles
         });
 
         return files;

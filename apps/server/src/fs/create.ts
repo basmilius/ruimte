@@ -81,7 +81,8 @@ export async function createEntry(payload: FsCreatePayload, boundary: WriteBound
  * Windows, which has no `O_NOFOLLOW`.
  */
 export async function planCreate(
-    payload: FsCreatePayload,
+    // `bytes` stands for `text` where a caller writes a file that is no text, held to a limit of its own.
+    payload: FsCreatePayload & { bytes?: Uint8Array },
     boundary: WriteBoundary,
     noFollow: number = constants.O_NOFOLLOW ?? 0
 ): Promise<{ run(): Promise<FsCreateResult> }> {
@@ -103,8 +104,8 @@ export async function planCreate(
     assertOpenGround(root, real, target, 'created');
     const rootInfo = await stat(root);
     const parents = relative(root, dirname(real)).split(sep).filter(Boolean);
-    const bytes = kind === 'file' ? new TextEncoder().encode(payload.text ?? '') : null;
-    if (bytes !== null && bytes.length > FS_READ_MAX_TEXT_BYTES) {
+    const bytes = kind === 'file' ? (payload.bytes ?? new TextEncoder().encode(payload.text ?? '')) : null;
+    if (bytes !== null && payload.bytes === undefined && bytes.length > FS_READ_MAX_TEXT_BYTES) {
         throw new CreateError('too-large', 'That text is too large to create from here');
     }
     return {

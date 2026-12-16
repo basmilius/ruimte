@@ -21,6 +21,8 @@ import {
     extensionErrorCodeOf,
     extensionProjectPath,
     extensionWord,
+    EXTENSION_FILE_MAX_BYTES,
+    relativeTo,
     wordsOver,
     type ExtensionWords,
     isArgumentErrorCode,
@@ -55,6 +57,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { create } from 'zustand';
+import { base64Of } from '@/base64';
 import { accentColor } from '@/canvas-model/accents';
 import { registerGrammar } from '@/code-highlighter';
 import { folderWatches } from '@/controllers/fs-watch';
@@ -116,7 +119,8 @@ import { useUi } from '@/state/ui';
 import { IS_STATION } from '@/station';
 import { openFileLink } from '@/surface/panels/file-links';
 import { machineTransport, TransportError, type Transport } from '@/transport';
-import { fireAndForget, orNull } from '@/transport-api/transport';
+import { decodeBase64 } from '@/transport-api/piece';
+import { fireAndForget } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
 import { hostLink } from '@/transport/host-transport';
 import { readMachineFile } from '@/transport/machine-url';
@@ -326,12 +330,6 @@ function callScope(): CallScope {
 // The transport, not the id, says which machine: a row that learns its daemon id keeps its transport under the new name.
 function inScope(scope: CallScope): boolean {
     return machineTransport(currentEndpointId()) === scope.link && (useProject.getState().current?.projectId ?? null) === scope.projectId;
-}
-
-function assertScope(scope: CallScope): void {
-    if (!inScope(scope)) {
-        throw new Refused('unavailable', 'The window moved to another machine or project during this call');
-    }
 }
 
 function currentProjectId(): string {
@@ -850,6 +848,10 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
         const answer = await link.request('fs.read', read);
 
+        if (answer.kind === 'too-large') {
+            throw new Refused('limit', `${path} is more text than one read carries`);
+        }
+
         if (answer.kind !== 'text') {
             throw new Refused('refused', `${path} is not a text file`);
         }
@@ -858,6 +860,24 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
     };
     const rendered = (node: ReactNode, options: RenderOptions, scope: CallScope): Promise<Rendered> =>
         renderPdf(node, options, { current: () => live() && inScope(scope) });
+    // The machine holds these to the extension's permission and the project folder itself, past every symlink.
+    const readOnMachine = (path: string, as: 'text' | 'bytes') => {
+        inProject(path);
+
+        return extensionRequest(callScope().link, 'extension.fileRead', { id, projectId: currentProjectId(), path, as });
+    };
+    const writeOnMachine = async (
+        path: string,
+        content: { kind: 'text'; text: string } | { kind: 'bytes'; data: string },
+        options: PublicClient.WriteOptions | undefined
+    ): Promise<string> => {
+        inProject(path);
+
+        const version = options?.version === undefined ? {} : { version: options.version };
+        const written = await extensionRequest(callScope().link, 'extension.fileWrite', { id, projectId: currentProjectId(), path, content, ...version });
+
+        return written.version;
+    };
     const machineActions = <Name extends ExtensionActionName>(names: readonly Name[]): MachineCalls<Name> =>
         Object.fromEntries(
             names.map((action) => [
@@ -1824,26 +1844,42 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 })
         },
         files: {
-            readText: (path: string) => settle('files.readText', () => readProjectText(path)),
-            write: (path: string, text: string) =>
-                settle('files.write', async () => {
-                    const scope = callScope();
-                    const full = inProject(path);
-                    const within = projectFolder();
-
-                    assertBoundedFiles(scope.link);
-
-                    const existing = await orNull('fs.read', scope.link.request('fs.read', { path: full, within }));
-
-                    // The path and mtime are of the first machine's file; written on another, they could overwrite a file there.
-                    assertScope(scope);
-                    assertLive();
-
-                    if (existing?.kind !== 'text') {
-                        await scope.link.request('fs.create', { path: full, kind: 'file', text, within });
-                    } else {
-                        await scope.link.request('fs.write', { path: full, text, expectedMtime: existing.mtime, within });
+            readText: ((path: string, options?: { version: true }) =>
+                settle('files.readText', async () => {
+                    if (options?.version !== true) {
+                        return readProjectText(path);
                     }
+
+                    const read = await readOnMachine(path, 'text');
+
+                    return read.kind === 'text' ? { text: read.text, version: read.version } : read;
+                })) as typeof PublicClient.files.readText,
+            readBytes: ((path: string, options?: { version: true }) =>
+                settle('files.readBytes', async () => {
+                    const read = await readOnMachine(path, 'bytes');
+                    const bytes = read.kind === 'bytes' ? decodeBase64(read.data) : new TextEncoder().encode(read.text);
+
+                    return options?.version === true ? { bytes, version: read.version } : bytes;
+                })) as typeof PublicClient.files.readBytes,
+            write: (path: string, text: string, options?: PublicClient.WriteOptions) =>
+                settle('files.write', () => writeOnMachine(path, { kind: 'text', text }, options)),
+            writeBytes: (path: string, bytes: Uint8Array, options?: PublicClient.WriteOptions) =>
+                settle('files.writeBytes', () => {
+                    if (!(bytes instanceof Uint8Array)) {
+                        throw new TypeError('files.writeBytes takes a Uint8Array');
+                    }
+
+                    if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+                        throw new Refused('limit', `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes`);
+                    }
+
+                    return writeOnMachine(path, { kind: 'bytes', data: base64Of(bytes) }, options);
+                }),
+            find: (options: PublicClient.FindFiles = {}) =>
+                settle('files.find', async () => {
+                    inProject(options.folder ?? '.');
+
+                    return extensionRequest(callScope().link, 'extension.fileFind', { id, projectId: currentProjectId(), ...options });
                 }),
             list: (folder: string) =>
                 settle('files.list', async () => {
@@ -1856,21 +1892,30 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
                     return entries.map((entry) => ({ path: entry.path, name: entry.name, kind: entry.kind }));
                 }),
-            watch: (path: string, listener: () => void) =>
+            watch: (path: string, listener: (change: PublicClient.FileChange) => void) =>
                 settle('files.watch', () => {
                     const scope = callScope();
                     const full = inProject(path);
+                    const folder = projectFolder();
                     // On the machine that holds the watch, so a path of the same name on another never wakes it.
                     const stopListening = scope.link.on('fs.changed', ({ root, changedPaths }) => {
                         // A watcher above it that could not name every change may have changed it too.
-                        const unnamed = changedPaths === undefined && isUnderFolder(full, root);
+                        if (changedPaths === undefined) {
+                            if (root === full || isUnderFolder(full, root) || isUnderFolder(root, full)) {
+                                listener({ paths: null });
+                            }
 
-                        if (root === full || unnamed || changedPaths?.some((changed) => changed === full || isUnderFolder(changed, full))) {
-                            listener();
+                            return;
+                        }
+
+                        const touched = changedPaths.filter((changed) => changed === full || isUnderFolder(changed, full));
+
+                        if (touched.length > 0) {
+                            listener({ paths: touched.map((changed) => relativeTo(folder, changed)) });
                         }
                     });
                     // Counted with every other reader of the folder, so letting go of it leaves the files panel's watch alone.
-                    const held = folderWatches.watch(scope.endpointId, full, listener);
+                    const held = folderWatches.watch(scope.endpointId, full, () => listener({ paths: null }));
                     const stop = (): void => {
                         stopListening();
                         held.release();

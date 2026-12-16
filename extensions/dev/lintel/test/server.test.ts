@@ -63,6 +63,19 @@ describe('Lintel on the machine', () => {
         expect(await server.call('found', PROJECT.id)).toEqual({ ok: true, value: { files: 2, problems: 3 } });
     });
 
+    test('reads again only the files a change names', async () => {
+        const server = await opened();
+        const asked = server.asked.length;
+
+        server.writeFile('src/clean.ts', '// TODO: now\n');
+        await server.call('found', PROJECT.id);
+
+        const reads = server.asked.slice(asked).filter((ask) => ask.method === 'files.readText' || ask.method === 'files.find');
+
+        expect(reads.map((ask) => [ask.method, ask.args[1]])).toEqual([['files.readText', 'src/clean.ts']]);
+        expect(await server.call('found', PROJECT.id)).toEqual({ ok: true, value: { files: 3, problems: 4 } });
+    });
+
     test('checks again when a file changes, and takes back what it said of a file that is clean or gone', async () => {
         const server = await opened();
 
@@ -126,7 +139,7 @@ describe('Lintel on the machine', () => {
         expect(unfollowed.logs).toContain('project.opened needs the permission projects.read in manifest.json');
         expect(await unread.call('found', PROJECT.id)).toEqual({ ok: true, value: { files: 0, problems: 0 } });
         expect(unread.problems).toEqual([{ source: 'rules', files: [] }]);
-        expect(unread.logs).toContain('files.list answered permission-denied: dev.lintel did not ask for the permission files.read in its manifest');
+        expect(unread.logs).toContain('files.find answered permission-denied: dev.lintel did not ask for the permission files.read in its manifest');
     });
 
     test('names no source its manifest does not list or ask the permission for', async () => {
