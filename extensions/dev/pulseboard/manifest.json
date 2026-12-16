@@ -12,10 +12,10 @@
         "agents.status": "Shows which agents work and which wait for you, and counts the turns your chats and terminals start",
         "usage.read": "Shows how much of each plan window you have used",
         "chats.read": "Shows whether a waiting chat wants an approval or an answer",
-            "notificationChannels.provide": "Keeps a list of what Ruimte told you while you were away"
+        "notificationChannels.provide": "Keeps a list of what Ruimte told you while you were away"
     },
     "provides": {
         "notificationChannels": ["log"]
     },
-    "proposed": ["notificationChannels"]
+    "proposed": ["notificationChannels", "charts"]
 }

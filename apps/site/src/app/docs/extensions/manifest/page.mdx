@@ -103,6 +103,8 @@ The machine decides this on where it knows an extension came from, never on the 
 | `editorDecorations` | `provides.editorDecorations` and [`defineEditorDecoration`](/docs/extensions/surfaces#marks-in-the-editors-margin) in `client/` |
 | `viewAccessory` | The `viewAccessory` slot, with where the composer's card lies in pixels |
 | `canvasFloors` | Reading the `data-canvas-floor` marks under a canvas overlay. Nothing can hold a read of the page, so naming it only keeps the pack from an install. |
+| `charts` | Importing `@ruimte/extension/charts` |
+| `agentsUi` | Importing `@ruimte/extension/agents-ui` |
 
 A proposed part of `client/` follows the same rules as one of `server/`: its permission, its name under `proposed` and its ids under `provides`.
 

@@ -151,7 +151,9 @@ function extensionAgentKind(extension, provider) {
 var MAX_LANGUAGE_GRAMMAR_BYTES = 512 * 1024;
 var EXTENSION_PROPOSED_CONTRACTS = {
   viewAccessory: "The viewAccessory slot",
-  canvasFloors: "Reading data-canvas-floor"
+  canvasFloors: "Reading data-canvas-floor",
+  charts: "Importing @ruimte/extension/charts",
+  agentsUi: "Importing @ruimte/extension/agents-ui"
 };
 var EXTENSION_PROPOSED_PARTS = [
   ...Object.keys(EXTENSION_POINTS).filter((kind) => EXTENSION_POINTS[kind]?.proposed === true),

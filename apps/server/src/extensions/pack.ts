@@ -12,6 +12,7 @@ import {
     ExtensionThemeSchema,
     extensionThemeCssProblem,
     isSafePackPath,
+    proposedModuleRefusal,
     MAX_THEME_THUMBNAIL_BYTES,
     type ExtensionManifest,
     type ExtensionPack
@@ -126,13 +127,32 @@ function realPathOf(path: string): string {
  * only types cross. Checked on every file the bundle loads, by its real path, so no absolute import, alias or link
  * carries `server/` and its secrets into the public client bundle.
  */
-function hostPlugin(id: string, hosted: Readonly<Record<string, string>>, forbidden: string, part: string, violations: string[]): BunPlugin {
+function hostPlugin(
+    manifest: Pick<ExtensionManifest, 'id' | 'proposed'>,
+    hosted: Readonly<Record<string, string>>,
+    forbidden: string,
+    part: string,
+    violations: string[]
+): BunPlugin {
+    const { id } = manifest;
     const forbiddenFolder = realPathOf(forbidden);
 
     return {
         name: 'ruimte-extension-host',
         setup(build) {
-            build.onResolve({ filter: /.*/ }, (args) => (hosted[args.path] !== undefined ? { path: args.path, namespace: 'ruimte-host' } : undefined));
+            build.onResolve({ filter: /.*/ }, (args) => {
+                if (hosted[args.path] === undefined) {
+                    return undefined;
+                }
+
+                const refused = proposedModuleRefusal(manifest, args.path);
+
+                if (refused !== null && !violations.includes(refused)) {
+                    violations.push(refused);
+                }
+
+                return { path: args.path, namespace: 'ruimte-host' };
+            });
             build.onLoad({ filter: /.*/, namespace: 'file' }, (args) => {
                 const target = realPathOf(args.path);
 
@@ -209,7 +229,7 @@ export async function bundleServerModule(folder: string): Promise<{ manifest: Ex
         format: 'esm',
         minify: false,
         define: { 'process.env.NODE_ENV': '"production"' },
-        plugins: [hostPlugin(manifest.id, SERVER_HOSTED, join(root, 'client'), 'server/', violations)],
+        plugins: [hostPlugin(manifest, SERVER_HOSTED, join(root, 'client'), 'server/', violations)],
         throw: false
     });
     const [output] = result.outputs;
@@ -273,7 +293,7 @@ async function buildInto(root: string, manifest: ExtensionManifest, outdir: stri
             clientEntry,
             join(outdir, 'client'),
             'browser',
-            hostPlugin(manifest.id, CLIENT_HOSTED, join(root, 'server'), 'client/', violations),
+            hostPlugin(manifest, CLIENT_HOSTED, join(root, 'server'), 'client/', violations),
             violations,
             // Shadows the page's, so what an extension in development logs also reaches its terminal.
             `const console = globalThis.__ruimteExtension.for(${JSON.stringify(manifest.id)}, import.meta.url).console;`
@@ -281,13 +301,7 @@ async function buildInto(root: string, manifest: ExtensionManifest, outdir: stri
     }
 
     if (serverEntry !== null) {
-        await bundle(
-            serverEntry,
-            join(outdir, 'server'),
-            'bun',
-            hostPlugin(manifest.id, SERVER_HOSTED, join(root, 'client'), 'server/', violations),
-            violations
-        );
+        await bundle(serverEntry, join(outdir, 'server'), 'bun', hostPlugin(manifest, SERVER_HOSTED, join(root, 'client'), 'server/', violations), violations);
     }
 
     copyFileSync(join(root, 'manifest.json'), join(outdir, 'manifest.json'));

@@ -232,12 +232,29 @@ export function sourcedLaunchId(extension: string, source: string, launch: strin
  * Proposed parts that are no point: a contract of the window that one built-in leans on and that may change in any
  * release, by what a refusal calls it. A manifest names one under `proposed` as it does a point. `viewAccessory` is
  * held where a surface asks for the slot; `canvasFloors`, the `data-canvas-floor` marks under a canvas overlay, is read
- * from the page, where nothing can hold it, so naming it only keeps the pack from a store install.
+ * from the page, where nothing can hold it, so naming it only keeps the pack from a store install. `charts` and
+ * `agentsUi` are the modules of `EXTENSION_PROPOSED_MODULES`, which follow ADE CORE with no promise between releases;
+ * the pack and the test runtime refuse an import of one the manifest does not name.
  */
 export const EXTENSION_PROPOSED_CONTRACTS: Readonly<Record<string, string>> = {
     viewAccessory: 'The viewAccessory slot',
-    canvasFloors: 'Reading data-canvas-floor'
+    canvasFloors: 'Reading data-canvas-floor',
+    charts: 'Importing @ruimte/extension/charts',
+    agentsUi: 'Importing @ruimte/extension/agents-ui'
 };
+
+/* The modules of `@ruimte/extension` that are a proposed part, each by the name a manifest lists under `proposed`. */
+export const EXTENSION_PROPOSED_MODULES: Readonly<Record<string, string>> = {
+    '@ruimte/extension/charts': 'charts',
+    '@ruimte/extension/agents-ui': 'agentsUi'
+};
+
+/* Why an extension may not import this module, or null for one that is no proposed part or that it names under `proposed`. */
+export function proposedModuleRefusal(manifest: { readonly proposed?: readonly string[] | undefined }, module: string): string | null {
+    const kind = Object.hasOwn(EXTENSION_PROPOSED_MODULES, module) ? EXTENSION_PROPOSED_MODULES[module] : undefined;
+
+    return kind === undefined ? null : proposedPartRefusal(manifest, kind, true);
+}
 
 /* The names a manifest may list under `proposed`. */
 export const EXTENSION_PROPOSED_PARTS: readonly string[] = [
