@@ -15,6 +15,7 @@ import type {
     GitStatus,
     NodeColor,
     NodeInfo,
+    RenderOptions,
     Returned,
     SlotContexts,
     SlotName,
@@ -92,6 +93,10 @@ export interface TestHostAnswers {
     /** The label of the item the person picks, as `label` wrote it. Null, by default, is a dismissed picker. */
     pick?: string | null | ((options: { title: string; labels: string[] }) => string | null);
     pickFolder?: string | null;
+    /** Where the person saves `host.saveFile` to. Null, by default, is a closed dialog. */
+    saveFile?: string | null;
+    /** The file the person picks for `host.pickFile`. Null, by default, is a closed picker. */
+    pickFile?: { name: string; bytes: Uint8Array } | null;
     /** What an overlay closes with, by the id it gave `defineOverlay`. Null, by default, is a dismissed one. */
     overlays?: Record<string, (params: never) => unknown>;
     /**
@@ -118,6 +123,10 @@ export interface TestHostAnswers {
     'chats.list'?(): Answer<ChatSummary[]>;
     'chats.send'?(chatId: string, text: string): Answer<void>;
     'files.readText'?(path: string): Answer<string>;
+    /** The PDF `render.file` answers. Without it the call answers `unavailable`, as a browser does. */
+    'render.file'?(path: string, options: RenderOptions): Uint8Array | Promise<Uint8Array>;
+    /** The PDF `render.component` answers. Without it the call answers `unavailable`, as a browser does. */
+    'render.component'?(options: RenderOptions): Uint8Array | Promise<Uint8Array>;
     'files.write'?(path: string, text: string): Answer<void>;
     'files.list'?(folder: string): Answer<FileEntry[]>;
     'git.status'?(options: { repository?: string }): Answer<GitStatus>;
@@ -295,12 +304,16 @@ export interface TestHost {
     /** What `host.notify` said, and each failure a person was shown. */
     notifications: { text: string; detail?: string; tone: 'neutral' | 'error'; action?: string }[];
     /** Each question the person was asked, with their answer. */
-    dialogs: { kind: 'confirm' | 'prompt' | 'pick' | 'folder'; title: string; body?: string; answer: unknown }[];
+    dialogs: { kind: 'confirm' | 'prompt' | 'pick' | 'folder' | 'save' | 'file'; title: string; body?: string; answer: unknown }[];
     /** What opened: a panel, view or overlay of the extension by its id, a file by its path, a url, or settings. */
     opened: { kind: 'panel' | 'view' | 'overlay' | 'file' | 'url' | 'settings'; id?: string; params?: unknown }[];
     /** Each panel's state, by the id it gave `definePanel`. */
     panels: Record<string, { title: string; badge: string | null; open: boolean; params: unknown }>;
     copied: string[];
+    /** What `host.copyRich` put on the clipboard. */
+    copiedRich: { text?: string; html?: string; png?: Uint8Array }[];
+    /** Each file `host.saveFile` saved, where the person did not close the dialog. */
+    saved: { name: string; mime: string; path: string; bytes: Uint8Array }[];
     server: { calls: TestCall[] };
     agents: { calls: TestCall[] };
     /** Every call that answered a Result, in order. */

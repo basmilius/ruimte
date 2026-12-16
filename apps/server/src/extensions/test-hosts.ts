@@ -185,6 +185,8 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
         opened: host.opened,
         panels: host.panels,
         copied: host.copied,
+        copiedRich: host.copiedRich,
+        saved: host.saved,
         server: {
             get calls() {
                 return host.calls.filter((call) => call.method.startsWith('server '));
@@ -223,6 +225,8 @@ const ANSWERS = Object.keys({
     prompt: true,
     pick: true,
     pickFolder: true,
+    saveFile: true,
+    pickFile: true,
     overlays: true,
     server: true,
     'agents.run': true,
@@ -231,6 +235,8 @@ const ANSWERS = Object.keys({
     'chats.list': true,
     'chats.send': true,
     'files.readText': true,
+    'render.file': true,
+    'render.component': true,
     'files.write': true,
     'files.list': true,
     'git.status': true,

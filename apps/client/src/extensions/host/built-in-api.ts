@@ -93,6 +93,7 @@ export const useSubagents = call('useSubagents');
 export const useProviders = call('useProviders');
 export const host = object('host');
 export const files = object('files');
+export const render = object('render');
 export const git = object('git');
 export const launches = object('launches');
 export const routines = object('routines');

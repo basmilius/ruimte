@@ -235,6 +235,44 @@ const confirmed = await host.confirm({
 
 `host.prompt`, `host.pick`, `host.pickFolder`, `host.openUrl`, `host.copy` and `host.openSettings` do what their names say.
 
+## Saving and copying
+
+`host.saveFile` opens the app's save dialog, or starts a download in a browser. The person picks the place, so it needs no permission. The file lands on the computer the window runs on, which is not always the machine. It answers null when the person closed the dialog.
+
+```ts
+const saved = await host.saveFile({
+    name: 'plan.pdf',
+    bytes: pdf,
+    mime: 'application/pdf'
+});
+```
+
+`host.pickFile` answers the name and the bytes of a file the person picks, or null. `host.copyRich` puts text, HTML and a PNG on the clipboard as one item, so a chat app takes the picture and an editor takes the HTML.
+
+## Rendering to PDF
+
+`render` draws something the way Ruimte draws it and answers it as a PDF. With `files.read`, `render.file` takes a markdown file of the project as its node shows it. `render.component` takes a component of your own, whose hooks work as in a panel.
+
+```ts
+const pdf = await render.file('docs/plan.md', {
+    format: 'pdf',
+    theme: 'light',
+    page: {
+        size: 'A4'
+    }
+});
+
+if (pdf.ok) {
+    await host.saveFile({
+        name: 'plan.pdf',
+        bytes: pdf.value,
+        mime: 'application/pdf'
+    });
+}
+```
+
+Ruimte waits until fonts, images and diagrams are drawn, and keeps a heading, a diagram and a table row on one page. `css` adds rules of your own, such as page breaks. Only the desktop app renders: in a browser the call answers `unavailable`, and one that takes too long answers `timeout`. One render runs at a time.
+
 ## Usage
 
 With `usage.read`, `useUsageLimits()` reads how much of each plan window the person used, from 0 to 1.

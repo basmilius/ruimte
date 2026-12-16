@@ -6790,6 +6790,7 @@ function extensionActionCall(action) {
 }
 var EXTENSION_CLIENT_PERMISSIONS = {
   "files.readText": "files.read",
+  "render.file": "files.read",
   "files.write": "files.write",
   "files.list": "files.read",
   "files.watch": "files.read",
@@ -8491,6 +8492,8 @@ class TestHost {
   opened = [];
   panels = {};
   copied = [];
+  copiedRich = [];
+  saved = [];
   calls = [];
   terminals = [];
   manifest;
@@ -9207,6 +9210,18 @@ function clientApi(host) {
     host.inProject(path);
     return host.scripted(what, args);
   });
+  const rendered = async (what, args) => {
+    const answer = host.answers[what];
+    if (answer === undefined) {
+      throw new Refused("unavailable", `Nothing answers ${what} in this test. Give it under answers`);
+    }
+    return new Uint8Array(await answer(...wire2(args)));
+  };
+  const renderOptions = (what, options) => {
+    if (options?.format !== "pdf") {
+      throw new TypeError(`${what} renders only format 'pdf'`);
+    }
+  };
   const entry = (definition, details) => host.addEntry(definition, { ...details, slots: details.slots ?? {} });
   const mayProvide = (define, provided) => {
     const permission = extensionPointOf("client", define)?.point.permission;
@@ -9626,7 +9641,37 @@ function clientApi(host) {
       },
       copy(text) {
         host.copied.push(text);
-      }
+      },
+      async saveFile(options) {
+        const path = host.ask("save", options.name, host.answers.saveFile ?? null);
+        if (path === null) {
+          return null;
+        }
+        const bytes = typeof options.bytes === "string" ? new TextEncoder().encode(options.bytes) : options.bytes;
+        host.saved.push({ name: options.name, mime: options.mime, path, bytes });
+        return { name: options.name, path };
+      },
+      pickFile: async (options) => host.ask("file", (options?.extensions ?? []).join(", "), host.answers.pickFile ?? null),
+      copyRich: (content) => host.settle("host.copyRich", [content], async () => {
+        if (content.text === undefined && content.html === undefined && content.png === undefined) {
+          throw new TypeError("host.copyRich: give text, html or png");
+        }
+        host.copiedRich.push(content);
+      })
+    },
+    render: {
+      file: (path, options) => host.settle("render.file", [path, options], async () => {
+        renderOptions("render.file", options);
+        host.inProject(path);
+        return rendered("render.file", [path, options]);
+      }),
+      component: (component, options) => host.settle("render.component", [options], async () => {
+        renderOptions("render.component", options);
+        if (typeof component !== "function") {
+          throw new TypeError("render.component takes a function that imports a component");
+        }
+        return rendered("render.component", [options]);
+      })
     },
     files: {
       readText: (path) => inFolder("files.readText", path, [path]),
@@ -10095,6 +10140,8 @@ function publicHost(host, api) {
     opened: host.opened,
     panels: host.panels,
     copied: host.copied,
+    copiedRich: host.copiedRich,
+    saved: host.saved,
     server: {
       get calls() {
         return host.calls.filter((call) => call.method.startsWith("server "));
@@ -10131,6 +10178,8 @@ var ANSWERS = Object.keys({
   prompt: true,
   pick: true,
   pickFolder: true,
+  saveFile: true,
+  pickFile: true,
   overlays: true,
   server: true,
   "agents.run": true,
@@ -10139,6 +10188,8 @@ var ANSWERS = Object.keys({
   "chats.list": true,
   "chats.send": true,
   "files.readText": true,
+  "render.file": true,
+  "render.component": true,
   "files.write": true,
   "files.list": true,
   "git.status": true,

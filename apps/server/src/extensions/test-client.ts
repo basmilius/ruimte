@@ -216,6 +216,21 @@ export function clientApi(host: TestHost) {
 
             return host.scripted<Value>(what, args);
         });
+    // Bytes do not survive the JSON a scripted answer otherwise goes through, so a render answers them as they came.
+    const rendered = async (what: 'render.file' | 'render.component', args: unknown[]): Promise<Uint8Array> => {
+        const answer = host.answers[what] as ((...values: unknown[]) => Uint8Array | Promise<Uint8Array>) | undefined;
+
+        if (answer === undefined) {
+            throw new Refused('unavailable', `Nothing answers ${what} in this test. Give it under answers`);
+        }
+
+        return new Uint8Array(await answer(...wire<unknown[]>(args)));
+    };
+    const renderOptions = (what: string, options: PublicClient.RenderOptions): void => {
+        if (options?.format !== 'pdf') {
+            throw new TypeError(`${what} renders only format 'pdf'`);
+        }
+    };
     const entry = (definition: object, details: Omit<Entry, 'slots'> & { slots?: Slots }): void =>
         host.addEntry(definition, { ...details, slots: details.slots ?? {} });
     // A test host runs an author's own code, where a proposed part works once the manifest names it.
@@ -747,7 +762,48 @@ export function clientApi(host: TestHost) {
             },
             copy(text: string): void {
                 host.copied.push(text);
-            }
+            },
+            async saveFile(options: { name: string; bytes: Uint8Array | string; mime: string }) {
+                const path = host.ask('save', options.name, host.answers.saveFile ?? null);
+
+                if (path === null) {
+                    return null;
+                }
+
+                const bytes = typeof options.bytes === 'string' ? new TextEncoder().encode(options.bytes) : options.bytes;
+
+                host.saved.push({ name: options.name, mime: options.mime, path, bytes });
+
+                return { name: options.name, path };
+            },
+            pickFile: async (options?: { extensions?: string[] }) => host.ask('file', (options?.extensions ?? []).join(', '), host.answers.pickFile ?? null),
+            copyRich: (content: { text?: string; html?: string; png?: Uint8Array }) =>
+                host.settle('host.copyRich', [content], async () => {
+                    if (content.text === undefined && content.html === undefined && content.png === undefined) {
+                        throw new TypeError('host.copyRich: give text, html or png');
+                    }
+
+                    host.copiedRich.push(content);
+                })
+        },
+        render: {
+            file: (path: string, options: PublicClient.RenderOptions) =>
+                host.settle('render.file', [path, options], async () => {
+                    renderOptions('render.file', options);
+                    host.inProject(path);
+
+                    return rendered('render.file', [path, options]);
+                }),
+            component: (component: PublicClient.LazyComponent, options: PublicClient.RenderOptions) =>
+                host.settle('render.component', [options], async () => {
+                    renderOptions('render.component', options);
+
+                    if (typeof component !== 'function') {
+                        throw new TypeError('render.component takes a function that imports a component');
+                    }
+
+                    return rendered('render.component', [options]);
+                })
         },
         files: {
             readText: (path: string) => inFolder<string>('files.readText', path, [path]),

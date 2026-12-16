@@ -26,6 +26,7 @@ import { installMachineMode } from './main/machine-mode';
 import { installMachinePorts } from './main/machine-ports';
 import { installMenu } from './main/menu';
 import { installPower } from './main/power';
+import { installPrint } from './main/print';
 import { installQuickLook } from './main/quick-look';
 import { inSafeMode, installSafeMode, startsInSafeMode } from './main/safe-mode';
 import { installSecrets } from './main/secrets';
@@ -368,6 +369,7 @@ function sealAppSession(): void {
 
 const guests = installGuests(ipc, { windowOf: (contents) => windows.fromContents(contents) });
 installDialogs(ipc, () => interfaceLanguage.current() ?? undefined);
+installPrint(ipc);
 installExtensions(ipc, clientExtensions);
 const secrets = installSecrets(
     ipc,

@@ -136,6 +136,7 @@ const bridge = {
         end: (id) => invoke('save-stream:end', id),
         abort: (id) => invoke('save-stream:abort', id)
     },
+    printToPdf: (options) => invoke('print:to-pdf', options),
     openImage: (suggestedName, bytes, mime) => invoke('image:open', suggestedName, bytes, mime),
     chooseSavePath: (request) => invoke('dialog:choose-save-path', request),
     chooseOpenPath: (request) => invoke('dialog:choose-open-path', request),

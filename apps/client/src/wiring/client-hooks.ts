@@ -1,5 +1,6 @@
 import type { ActionRegistry } from '@ruimte/actions';
 import { provideClientActionLoader } from '@/action-port/client-action-loader';
+import { provideExtensionFileDocument } from '@/files/file-document';
 import { watchNewClients } from '@/machine-ui/new-clients';
 import { provideExtensionChat } from '@/nodes/extension-chat';
 import { PlanSync } from '@/plan/plans';
@@ -50,6 +51,7 @@ export function installClientHooks(): ClientHooks {
     }
     provideClientActionLoader(loadActions);
     provideExtensionChat();
+    provideExtensionFileDocument();
     installCommands();
     installSettingsSections();
     installWindowDialogs();

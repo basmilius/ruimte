@@ -17,6 +17,7 @@ import type { MachinePortsOpened, MachinePortsRequest, MachinePortsToPage, Machi
 import type { MachineStopPreview } from './machine.ts';
 import type { MenuSpec } from './menu.ts';
 import type { KeepAwakeRequest, SystemIdleState } from './power.ts';
+import type { PrintToPdfOptions } from './print.ts';
 import type { BackgroundServiceState } from './service.ts';
 import type { SpeechEvent, SpeechState } from './speech.ts';
 import type { AgentActivity, ReleaseNotesState, UpdateState, UpdateTrack } from './update.ts';
@@ -78,6 +79,7 @@ export const IPC_INVOKE = {
     'browser:capture': invoke<[webContentsId: number], Uint8Array | null>(),
     'dialog:pick-folder': invoke<[initialPath?: string], string | null>(),
     'dialog:save-file': invoke<[suggestedName: string, bytes: Uint8Array, mime: string], string | null>(),
+    'print:to-pdf': invoke<[options: PrintToPdfOptions], Uint8Array>(),
     'dialog:choose-save-path': invoke<[request: SavePathRequest], string | null>(),
     'dialog:choose-open-path': invoke<[request: OpenPathRequest], string | null>(),
     'shell:open-external': invoke<[url: string]>(),

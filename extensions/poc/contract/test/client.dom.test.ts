@@ -245,4 +245,29 @@ describe('a test host', () => {
         await server.call('keep', 'count', 5);
         await screen.until(() => screen.text() === 'count 5');
     });
+
+    test('answers a save, a picked file and a rich copy as the person did, and keeps what each got', async () => {
+        const picked = { name: 'notes.txt', bytes: new TextEncoder().encode('Hi') };
+        const host = await createTestHost({ answers: { saveFile: '/Users/me/report.pdf', pickFile: picked } });
+
+        expect(await client.host.saveFile({ name: 'report.pdf', bytes: 'PDF', mime: 'application/pdf' })).toEqual({
+            name: 'report.pdf',
+            path: '/Users/me/report.pdf'
+        });
+        expect(await client.host.pickFile({ extensions: ['txt'] })).toEqual(picked);
+        expect(await client.host.copyRich({ text: 'Hi', html: '<b>Hi</b>' })).toEqual({ ok: true, value: undefined });
+        expect(host.saved.map(({ name, mime, path }) => ({ name, mime, path }))).toEqual([
+            { name: 'report.pdf', mime: 'application/pdf', path: '/Users/me/report.pdf' }
+        ]);
+        expect(host.copiedRich).toEqual([{ text: 'Hi', html: '<b>Hi</b>' }]);
+        expect(host.dialogs.map((dialog) => dialog.kind)).toEqual(['save', 'file']);
+    });
+
+    test('answers null for a save and a pick the person closed, and keeps nothing', async () => {
+        const host = await createTestHost();
+
+        expect(await client.host.saveFile({ name: 'report.pdf', bytes: 'PDF', mime: 'application/pdf' })).toBeNull();
+        expect(await client.host.pickFile()).toBeNull();
+        expect(host.saved).toEqual([]);
+    });
 });

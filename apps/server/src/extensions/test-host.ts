@@ -176,6 +176,8 @@ export class TestHost {
     readonly opened: PublicTesting.TestHost['opened'] = [];
     readonly panels: PublicTesting.TestHost['panels'] = {};
     readonly copied: string[] = [];
+    readonly copiedRich: PublicTesting.TestHost['copiedRich'] = [];
+    readonly saved: PublicTesting.TestHost['saved'] = [];
     readonly calls: PublicTesting.TestCall[] = [];
     readonly terminals: PublicTesting.TestTerminal[] = [];
     readonly manifest: TestManifest & { id: string };
@@ -981,7 +983,7 @@ export class TestHost {
         });
     }
 
-    ask<Value>(kind: 'confirm' | 'prompt' | 'pick' | 'folder', title: string, answer: Value, body?: string): Value {
+    ask<Value>(kind: PublicTesting.TestHost['dialogs'][number]['kind'], title: string, answer: Value, body?: string): Value {
         this.dialogs.push({ kind, title, ...(body === undefined ? {} : { body }), answer });
 
         return answer;

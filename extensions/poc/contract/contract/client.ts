@@ -188,6 +188,7 @@ const REF = { id: 'note-1' };
 /* An argument for every call of the permission table that is no hook, so a call it gains is held here too. */
 const CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
     'files.readText': (api) => api.files.readText('notes.md'),
+    'render.file': (api) => api.render.file('notes.md', { format: 'pdf' }),
     'files.write': (api) => api.files.write('notes.md', 'Hi'),
     'files.list': (api) => api.files.list('.'),
     'files.watch': (api) => api.files.watch('notes.md', () => undefined),
@@ -544,6 +545,13 @@ export function clientContract(open: OpenClientWorld): void {
             world.showChat('chat-2');
 
             expect(shown).toEqual(['chat-1']);
+        });
+
+        test('answers unavailable for a PDF where no desktop app prints it', async () => {
+            const world = await open({});
+            const pdf = await world.api.render.component(async () => ({ default: () => null }), { format: 'pdf' });
+
+            expect(pdf).toMatchObject({ ok: false, error: { code: 'unavailable' } });
         });
 
         test('makes a node of its own with the size and data its definition starts with', async () => {

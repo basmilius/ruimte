@@ -36,7 +36,20 @@ import {
 } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { Package, type LucideIcon } from 'lucide-react';
-import { createContext, createElement, lazy, Suspense, use, useContext, useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
+import {
+    createContext,
+    createElement,
+    lazy,
+    Suspense,
+    use,
+    useContext,
+    useEffect,
+    useRef,
+    useState,
+    useSyncExternalStore,
+    type ComponentType,
+    type ReactNode
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { create } from 'zustand';
 import { accentColor } from '@/canvas-model/accents';
@@ -62,9 +75,11 @@ import {
     writeExtensionStorage
 } from '@/extensions/host/extension-storage';
 import { ExtensionChat } from '@/extensions/host/ExtensionChat';
+import { copyRich, pickFile, saveFile, type RichContent } from '@/extensions/host/files-out';
 import { askHost, openOverlay, type OpenOverlay } from '@/extensions/host/host-dialog-state';
 import { useMachineStorage } from '@/extensions/host/machine-storage';
 import { namedIcon } from '@/extensions/host/named-icon';
+import { fileDocumentOf, RenderRefusal, renderPdf, type RenderOptions } from '@/extensions/host/print-render';
 import { useInstalledExtensions } from '@/extensions/installed';
 import { fetchGrammar } from '@/extensions/languages';
 import { extensionRequest } from '@/extensions/machine-request';
@@ -696,6 +711,32 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             return { ok: true, value };
         } catch (e) {
             return refusalOf(what, e);
+        }
+    };
+    const readProjectText = async (path: string): Promise<string> => {
+        const { link } = callScope();
+        const read = readInProject(path);
+
+        assertBoundedFiles(link);
+
+        const answer = await link.request('fs.read', read);
+
+        if (answer.kind !== 'text') {
+            throw new Refused('refused', `${path} is not a text file`);
+        }
+
+        return answer.text;
+    };
+    const assertPdf = (what: string, options: RenderOptions): void => {
+        if (options?.format !== 'pdf') {
+            throw new TypeError(`${what} renders only format 'pdf'`);
+        }
+    };
+    const rendered = async (node: ReactNode, options: RenderOptions): Promise<Uint8Array> => {
+        try {
+            return await renderPdf(node, options);
+        } catch (e) {
+            throw e instanceof RenderRefusal ? new Refused(e.code, e.message) : e;
         }
     };
     const machineActions = <Name extends ExtensionActionName>(names: readonly Name[]): MachineCalls<Name> =>
@@ -1542,24 +1583,44 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             }),
             copy: whileLive((text: string) => {
                 void navigator.clipboard.writeText(text);
-            })
+            }),
+            saveFile: (options: { name: string; bytes: Uint8Array | string; mime: string }) => (live() ? saveFile(options) : Promise.resolve(null)),
+            pickFile: (options?: { extensions?: string[] }) => (live() ? pickFile(options) : Promise.resolve(null)),
+            copyRich: (content: RichContent) =>
+                settle('host.copyRich', async () => {
+                    const refusal = await copyRich(content);
+
+                    if (refusal !== null) {
+                        throw new Refused(refusal.code, refusal.message);
+                    }
+                })
         },
-        files: {
-            readText: (path: string) =>
-                settle('files.readText', async () => {
-                    const { link } = callScope();
-                    const read = readInProject(path);
+        render: {
+            file: (path: string, options: RenderOptions) =>
+                settle('render.file', async () => {
+                    assertPdf('render.file', options);
 
-                    assertBoundedFiles(link);
+                    const document = fileDocumentOf(path, await readProjectText(path));
 
-                    const answer = await link.request('fs.read', read);
-
-                    if (answer.kind !== 'text') {
-                        throw new Refused('refused', `${path} is not a text file`);
+                    if (document === null) {
+                        throw new Refused('unavailable', `${path} has no document view to render, only a markdown file has one`);
                     }
 
-                    return answer.text;
+                    return rendered(document, options);
                 }),
+            component: (component: LazyComponent, options: RenderOptions) =>
+                settle('render.component', async () => {
+                    assertPdf('render.component', options);
+
+                    if (typeof component !== 'function') {
+                        throw new TypeError('render.component takes a function that imports a component');
+                    }
+
+                    return rendered(createElement(surfaceOf(extension, { component }) as ComponentType), options);
+                })
+        },
+        files: {
+            readText: (path: string) => settle('files.readText', () => readProjectText(path)),
             write: (path: string, text: string) =>
                 settle('files.write', async () => {
                     const scope = callScope();

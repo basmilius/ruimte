@@ -50,6 +50,7 @@ function extensionActionCall(action) {
 }
 var EXTENSION_CLIENT_PERMISSIONS = {
   "files.readText": "files.read",
+  "render.file": "files.read",
   "files.write": "files.write",
   "files.list": "files.read",
   "files.watch": "files.read",

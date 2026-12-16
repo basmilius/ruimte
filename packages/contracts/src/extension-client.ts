@@ -38,6 +38,7 @@ export function extensionActionCall(action: string): string {
  */
 export const EXTENSION_CLIENT_PERMISSIONS: Readonly<Record<string, string>> = {
     'files.readText': 'files.read',
+    'render.file': 'files.read',
     'files.write': 'files.write',
     'files.list': 'files.read',
     'files.watch': 'files.read',
@@ -92,6 +93,12 @@ export const EXTENSION_CALLS_WITHOUT_PERMISSION: readonly string[] = [
     'host.pick',
     'host.openUrl',
     'host.copy',
+    // The person picks the place or the file, and the clipboard is theirs to paste from.
+    'host.saveFile',
+    'host.pickFile',
+    'host.copyRich',
+    // What it draws is its own, and the PDF goes nowhere until the extension hands it on.
+    'render.component',
     'files.open',
     'views.open',
     'views.focus',

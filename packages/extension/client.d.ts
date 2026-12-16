@@ -580,7 +580,48 @@ export const host: {
     pick<Item>(options: { title: string; items: readonly Item[]; label(item: Item): string }): Promise<Item | null>;
     openUrl(url: string): void;
     copy(text: string): void;
+    /**
+     * The app's save dialog, or the browser's download in a page without the app. The person picks the place, so it needs
+     * no permission. It lands on the computer of the window, which may not be the machine; `path` is absent for a download.
+     * Null when the person closed the dialog.
+     */
+    saveFile(options: { name: string; bytes: Uint8Array | string; mime: string }): Promise<SavedFile | null>;
+    /** A file the person picks on the computer of the window, by its name and bytes. Null when the person closed the picker. */
+    pickFile(options?: { extensions?: string[] }): Promise<PickedFile | null>;
+    /** Puts text, HTML and a PNG on the clipboard as one item, for whatever a person pastes it into. */
+    copyRich(content: { text?: string; html?: string; png?: Uint8Array }): Promise<Result<void>>;
 };
+
+export interface SavedFile {
+    name: string;
+    path?: string;
+}
+
+export interface RenderOptions {
+    format: 'pdf';
+    /** The theme it draws in, whatever the app shows. The app's own by default. */
+    theme?: 'light' | 'dark';
+    page?: { size?: 'A4' | 'A3' | 'Letter' | 'Legal'; landscape?: boolean; margins?: 'default' | 'none' };
+    /** Styles of your own beside Ruimte's, such as rules for page breaks. */
+    css?: string;
+}
+
+/**
+ * Draws something the way Ruimte draws it, in this window, and answers it as a PDF. Ruimte waits until fonts, images and
+ * diagrams in it are drawn, and keeps a heading, a diagram and a table row on one page. Only the desktop app renders; a
+ * browser answers `unavailable`. One render runs at a time.
+ */
+export const render: {
+    /** A markdown file of the project as its node draws it. Needs the permission `files.read`. */
+    file(path: string, options: RenderOptions): Promise<Result<Uint8Array>>;
+    /** A component of your own, with your hooks working as in a panel. */
+    component(component: LazyComponent, options: RenderOptions): Promise<Result<Uint8Array>>;
+};
+
+export interface PickedFile {
+    name: string;
+    bytes: Uint8Array;
+}
 
 export interface FileEntry {
     path: string;
