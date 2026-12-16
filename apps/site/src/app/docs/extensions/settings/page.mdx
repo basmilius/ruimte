@@ -269,6 +269,8 @@ const token = unwrap(await secrets.get('token'));
 
 Ask for the value in a component of your settings page, or with `host.prompt({ title, masked: true })`, and send it to the server part, which stores it with `secrets.set`. `secrets.delete` forgets it again. A field of `defineExtensionSettings` has no secret kind: settings stay on the computer, where the client reads them, and a secret belongs on the machine.
 
+The client part has no `secrets`, also for an extension that is a client part alone. Your client part runs in every window that loads it, on other computers too and in a browser, so a key it could read would travel to each of those pages. Keep it out of `storage` as well: the computer's storage is the page's, which every extension in it can read. Give the extension a small server part instead, which keeps the key with `secrets` and makes the calls that need it, so only their answers leave the machine. [Server and secrets](/docs/extensions/how-to/server) builds one.
+
 ## Words
 
 Put your words in `locales/<language>.json`, with `en.json` as the fallback:

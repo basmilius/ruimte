@@ -560,7 +560,8 @@ export function useNodeData<Data>(): [Data, (next: Data) => void];
 export type StorageScope = 'computer' | 'project' | 'machine';
 export function useStorage<Value>(key: string, initial: Value, scope: StorageScope): [Value, (next: Value) => void];
 /**
- * What an extension keeps outside a component, by the scopes of `useStorage`, which reads and writes the same keys. Every
+ * What an extension keeps outside a component, by the scopes of `useStorage`, which reads and writes the same keys. No
+ * key or password: those go to `secrets` of `server/`, since every page that loads the extension reads its storage. Every
  * call answers a promise of a `Result`, whichever store it reaches, as `storage.machine` does in `server/`. `get` answers
  * undefined for a key never written or deleted, and `watch` calls back when anyone, this window too, changed the key, and
  * answers how to stop.
