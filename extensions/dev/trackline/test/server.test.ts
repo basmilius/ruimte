@@ -8,7 +8,7 @@ const WITHOUT_CHATS = {
     clock: 'Checks',
     'ui.provide': 'Shows',
     'references.provide': 'Offers',
-    'commands.provide': 'Offers'
+    'slashCommands.provide': 'Offers'
 };
 
 function connected(options: Parameters<typeof createTestServer>[0] = {}) {

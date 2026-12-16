@@ -1,5 +1,5 @@
 import { mock } from 'bun:test';
-import { EXTENSION_POINTS, extensionPermissionName, type ExtensionManifest } from '@ruimte/contracts';
+import { EXTENSION_POINTS, type ExtensionManifest } from '@ruimte/contracts';
 import { clientApiFor, type LoadedExtension } from '@/extensions/host/client-api';
 import * as ui from '@/extensions/host/extension-ui';
 
@@ -14,9 +14,7 @@ async function loadDevelopment(folder: string, id: string, name: string): Promis
     const proposed = written.proposed ?? [];
     // What it supplies registers as the module loads, so the permissions of its points come along; the rest waits for a test.
     const supplies = Object.fromEntries(
-        Object.entries(written.permissions ?? {}).filter(([permission]) =>
-            Object.values(EXTENSION_POINTS).some((point) => point.permission === extensionPermissionName(permission))
-        )
+        Object.entries(written.permissions ?? {}).filter(([permission]) => Object.values(EXTENSION_POINTS).some((point) => point.permission === permission))
     );
     const manifest: ExtensionManifest = {
         id,

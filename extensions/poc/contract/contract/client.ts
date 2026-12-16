@@ -142,6 +142,8 @@ export interface ClientWorld {
     select(ids: string[]): void;
     /* A person opening a chat this extension draws itself, as from "Needs you". */
     showChat(id: string): void;
+    /* A chat of the seed that runs a turn ending it, so its agent goes idle. */
+    finishTurn(chatId: string): Promise<void>;
     notes(): { title: string; text: string }[];
     links(): { from: string; to: string }[];
     /* What a person was shown of a failed action: its title and why. */
@@ -180,7 +182,7 @@ export interface ClientWorld {
 export type OpenClientWorld = (permissions: Record<string, string>, seed?: WorldSeed) => Promise<ClientWorld>;
 
 const ALL = { 'canvas.write': 'Writes' };
-const PROJECT_SECTION = { 'projects.provide': 'Adds a section to the settings of a project' };
+const PROJECT_SECTION = { 'projectSettings.provide': 'Adds a section to the settings of a project' };
 const LANGUAGES = { 'languages.provide': 'Colors its files' };
 const MARKS = { 'editor.provide': 'Marks lines in the margin' };
 const REF = { id: 'note-1' };
@@ -253,13 +255,14 @@ const CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
     'devices.launch': (api) => api.devices.launch({ node: REF, app: 'app.ruimte' }),
     'chats.inspect': (api) => api.chats.inspect({ chat: 'chat-1' })
 };
-const HOOKS = new Set(['useAgents', 'useAgent', 'useSubagents', 'useUsageLimits', 'Chat']);
+const HOOKS = new Set(['useAgents', 'useAgent', 'useSubagents', 'useChat', 'useUsageLimits', 'Chat']);
 
 /* Each hook of the permission table, called as a surface calls it. */
 const HOOK_CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
     useAgents: (api) => api.useAgents(),
     useAgent: (api) => api.useAgent(REF),
     useSubagents: (api) => api.useSubagents(REF),
+    useChat: (api) => api.useChat('chat-1'),
     useUsageLimits: (api) => api.useUsageLimits(),
     // A component, which a surface draws; called as a function it runs in the surface that calls it.
     Chat: (api) => api.Chat({ id: 'chat-1' })
@@ -609,7 +612,7 @@ export function clientContract(open: OpenClientWorld): void {
 
         test('opens a terminal on the canvas in front, and types only into a terminal it opened itself', async () => {
             const world = await open(
-                { 'canvas.write': 'Opens', 'terminals.write': 'Types' },
+                { 'terminals.control': 'Opens and types' },
                 { nodes: [{ id: 'shell-1', kind: 'terminal', title: 'Shell', text: 'The screen' }] }
             );
             const opened = await world.api.terminals.open({ title: 'Build', near: [{ id: 'shell-1' }] });
@@ -1008,6 +1011,87 @@ export function clientContract(open: OpenClientWorld): void {
             expect(screen.text()).toBe('running chat-2, running none');
         });
 
+        test("reads a node's agent only with agents.status, in a hook, a slot's context, a run and an event alike", async () => {
+            const seed: WorldSeed = { nodes: [{ id: 'chat-1', kind: 'chat', title: 'Chat', text: '', agent: { provider: 'codex', doing: 'turn' } }] };
+            const agentsOf = (nodes: readonly Client.NodeInfo[]): string => nodes.map((node) => `${node.id} ${node.agent?.status ?? 'none'}`).join(', ');
+
+            for (const [permissions, agent] of [
+                [{ 'chats.read': 'Reads' }, 'none'],
+                [{ 'chats.read': 'Reads', 'agents.status': 'Shows' }, 'running']
+            ] as const) {
+                const world = await open(permissions, seed);
+                const { api, createElement: h } = world;
+                const told: string[] = [];
+
+                api.defineAction({
+                    id: 'probe',
+                    title: 'Probe',
+                    slots: {
+                        nodeHeader: ({ node }) => {
+                            told.push(`slot ${agentsOf([node])}`);
+
+                            return true;
+                        }
+                    },
+                    run: ({ node }) => void told.push(`run ${agentsOf([node])}`)
+                });
+                api.onEvent('selection.changed', ({ nodes }) => void told.push(`event ${agentsOf(nodes)}`));
+
+                // A chat it reads with `chats.read` runs, so its agent would be there to read by then.
+                const Nodes = () => h('p', null, `${api.useChat('chat-1')?.status} | ${agentsOf(api.useNodes())} | ${agentsOf([api.useNode('chat-1')])}`);
+                const screen = await world.render(Nodes);
+
+                await screen.until(() => screen.text().startsWith('running'));
+                await screen.until(() => screen.text().endsWith(`chat-1 ${agent}`));
+
+                expect({ permissions, shows: screen.text() }).toEqual({ permissions, shows: `running | note-1 none, chat-1 ${agent} | chat-1 ${agent}` });
+
+                told.length = 0;
+                world.slot('probe', 'nodeHeader', { node: { id: 'chat-1' } });
+                await world.run('probe', 'nodeHeader', { node: { id: 'chat-1' } });
+                world.select(['chat-1']);
+                await screen.until(() => told.some((line) => line.startsWith('event')));
+
+                expect({ permissions, told: [...new Set(told)] }).toEqual({
+                    permissions,
+                    told: [`slot chat-1 ${agent}`, `run chat-1 ${agent}`, `event chat-1 ${agent}`]
+                });
+            }
+        });
+
+        test('hears agent.status only with agents.status and chat.turnFinished only with chats.read, and a module without them still loads', async () => {
+            const seed: WorldSeed = { nodes: [{ id: 'chat-1', kind: 'chat', title: 'Chat', text: '', agent: { provider: 'codex', doing: 'turn' } }] };
+
+            for (const [permissions, heard] of [
+                [{}, []],
+                [{ 'agents.status': 'Shows' }, ['agent.status chat-1 idle']],
+                [{ 'chats.read': 'Reads' }, ['chat.turnFinished chat-1']],
+                [{ 'agents.status': 'Shows', 'chats.read': 'Reads' }, ['agent.status chat-1 idle', 'chat.turnFinished chat-1']]
+            ] as const) {
+                const world = await open(permissions, seed);
+                const told: string[] = [];
+                const stops = [
+                    world.api.onEvent('agent.status', ({ nodeId, status }) => void told.push(`agent.status ${nodeId} ${status}`)),
+                    world.api.onEvent('chat.turnFinished', ({ chatId }) => void told.push(`chat.turnFinished ${chatId}`))
+                ];
+
+                await world.finishTurn('chat-1');
+                stops.forEach((stop) => stop());
+
+                expect({ permissions, told }).toEqual({ permissions, told: [...heard] });
+            }
+        });
+
+        test('opens a file of the project, and none outside the project folder', async () => {
+            const { api } = await open({});
+
+            expect(api.files.open('notes.md')).toStrictEqual({ ok: true, value: undefined });
+
+            for (const path of ['/elsewhere/notes.md', '../notes.md']) {
+                expect(api.files.open(path)).toStrictEqual({ ok: false, error: { code: 'outside-project', message: `${path} is outside the project folder` } });
+            }
+        });
+
         test('reads a node a collapsed group hides as hidden, and its color by its accent and as it is drawn', async () => {
             const world = await open(
                 {},
@@ -1200,12 +1284,12 @@ export function clientContract(open: OpenClientWorld): void {
             await screen.until(() => screen.text() === `${SEED.project.id} ${SEED.project.name}: service db`);
         });
 
-        test("puts no section in a project's settings without projects.provide, the part named as proposed and the section listed", async () => {
+        test("puts no section in a project's settings without projectSettings.provide, the part named as proposed and the section listed", async () => {
             const section = { id: 'probe', fields: [] };
             const listed = { proposed: ['projectSettings'], provides: { projectSettings: ['probe'] } };
 
             for (const [permissions, seed, refused] of [
-                [{}, listed, `${NAME} did not ask for the permission projects.provide in its manifest`],
+                [{}, listed, `${NAME} did not ask for the permission projectSettings.provide in its manifest`],
                 [
                     PROJECT_SECTION,
                     { provides: listed.provides },
@@ -1585,7 +1669,10 @@ export function clientContract(open: OpenClientWorld): void {
         });
 
         test('reads the machine, the theme, the nodes, a chat and its words in a surface, and hears an event there and what server/ says', async () => {
-            const world = await open({}, { nodes: [{ id: 'chat-1', kind: 'chat', title: 'Chat', text: '', agent: { provider: 'codex', doing: 'turn' } }] });
+            const world = await open(
+                { 'chats.read': 'Reads' },
+                { nodes: [{ id: 'chat-1', kind: 'chat', title: 'Chat', text: '', agent: { provider: 'codex', doing: 'turn' } }] }
+            );
             const { api, createElement: h } = world;
             const heard: string[] = [];
             const Surface = () => {

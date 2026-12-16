@@ -93,17 +93,17 @@ describe('Harbor on the machine', () => {
         expect(shell?.written).toHaveLength(1);
     });
 
-    test('opens no terminal and types into none without the permission of each', async () => {
+    test('opens no terminal and types into none without terminals.control', async () => {
         const permissions = { 'launches.provide': 'Lists', 'machines.provide': 'Lists', 'terminals.provide': 'Adds a shell' };
         const server = await createTestServer<HarborServer>({ manifest: { permissions } });
 
         expect(await server.call('openShell', 'project-1')).toEqual({
             ok: false,
-            error: { code: 'failed', message: 'dev.harbor did not ask for the permission canvas.write in its manifest' }
+            error: { code: 'failed', message: 'dev.harbor did not ask for the permission terminals.control in its manifest' }
         });
         expect(await server.call('type', 'shell-1', 'ls\n')).toEqual({
             ok: true,
-            value: { code: 'permission-denied', message: 'dev.harbor did not ask for the permission terminals.write in its manifest' }
+            value: { code: 'permission-denied', message: 'dev.harbor did not ask for the permission terminals.control in its manifest' }
         });
         expect(server.terminals).toEqual([]);
     });

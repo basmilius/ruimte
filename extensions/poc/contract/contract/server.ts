@@ -88,7 +88,7 @@ export interface WorldManifest {
 export type OpenServerWorld = (permissions: Record<string, string>, manifest?: WorldManifest) => Promise<ServerWorld>;
 
 const SENDS = { 'chats.send': 'Says hello' };
-const TERMINALS = { 'canvas.write': 'Opens', 'terminals.write': 'Types', 'terminals.provide': 'Adds a shell' };
+const TERMINALS = { 'terminals.control': 'Opens and types', 'terminals.provide': 'Adds a shell' };
 const PROFILE: WorldManifest = { provides: { terminalProfiles: ['probe-shell'] }, proposed: ['terminalProfiles'] };
 const PROVIDES = { 'launches.provide': 'Lists launches', 'problems.provide': 'Reports problems' };
 const SOURCES: WorldManifest = {
@@ -101,7 +101,7 @@ const NOTIFIES = { 'notifications.provide': 'Tells you elsewhere' };
 const CHANNELS: WorldManifest = { provides: { notificationChannels: ['probe-channel'] }, proposed: ['notificationChannels'] };
 const SHOWS = { 'ui.provide': 'Gives a chat rows to draw' };
 const UI_SOURCES: WorldManifest = { provides: { uiSources: ['probe-rows', 'probe-vague'] }, proposed: ['uiSources'] };
-const COMPOSES = { 'references.provide': 'Offers things in a chat', 'commands.provide': 'Offers commands in a chat' };
+const COMPOSES = { 'references.provide': 'Offers things in a chat', 'slashCommands.provide': 'Offers commands in a chat' };
 const COMPOSER: WorldManifest = {
     provides: { references: ['probe-things'], slashCommands: ['probe-echo'] },
     proposed: ['references', 'slashCommands']
@@ -212,13 +212,11 @@ export function serverContract(open: OpenServerWorld): void {
             expect(await world.call('loads')).toEqual({ ok: true, value: [1, 1] });
         });
 
-        test('answers an agent through its tool, with tools.provide or the agents.tools of an earlier api, and has no tool without either', async () => {
+        test('answers an agent through its tool with tools.provide, and has no tool without it', async () => {
             const offered = await open({ 'tools.provide': 'Offers' });
-            const earlier = await open({ 'agents.tools': 'Offers' });
             const hidden = await open({});
 
             expect(await offered.tool('echo', { text: 'Hi' }, 'chat-9')).toBe('Hi, for chat-9');
-            expect(await earlier.tool('echo', { text: 'Hi' }, 'chat-9')).toBe('Hi, for chat-9');
             await expect(hidden.tool('echo', { text: 'Hi' }, 'chat-9')).rejects.toThrow(`No tool ${ID}/echo. tool_list says what there is`);
         });
 
@@ -324,8 +322,8 @@ export function serverContract(open: OpenServerWorld): void {
 
             expect(await allowed.call('reads', allowed.personTerminal)).toEqual({ ok: true, value: { ok: true, value: 'The screen' } });
             expect(await refused.call('reads', refused.personTerminal)).toEqual(denied('terminals.read'));
-            expect(await refused.call('opensPlain', refused.project)).toEqual(denied('canvas.write'));
-            expect(await refused.call('types', refused.personTerminal, 'ls\n')).toEqual(denied('terminals.write'));
+            expect(await refused.call('opensPlain', refused.project)).toEqual(denied('terminals.control'));
+            expect(await refused.call('types', refused.personTerminal, 'ls\n')).toEqual(denied('terminals.control'));
         });
 
         test('defines a terminal profile only when its manifest asks for it, names it as proposed and lists it', async () => {
@@ -544,7 +542,7 @@ export function serverContract(open: OpenServerWorld): void {
                 ok: true,
                 value: {
                     reference: `${ID} did not ask for the permission references.provide in its manifest`,
-                    command: `${ID} did not ask for the permission commands.provide in its manifest`
+                    command: `${ID} did not ask for the permission slashCommands.provide in its manifest`
                 }
             });
             expect(await unnamed.call('composerRefused')).toEqual({

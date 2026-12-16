@@ -281,7 +281,7 @@ describe('ExtensionHost', () => {
     test('a turn off or a removal whose language servers stay saved says so, and every client hears of it all the same', async () => {
         const heard: unknown[] = [];
         const hosted = hostWith(
-            { permissions: { 'languages.servers': 'Adds one' } },
+            { permissions: { 'languageServers.provide': 'Adds one' } },
             {
                 removeLanguageServers: async () => {
                     throw new Error('custom.json is read-only');
@@ -301,7 +301,7 @@ describe('ExtensionHost', () => {
     test('turning it off takes its language servers away, and turning it on starts it to add them again', async () => {
         const removed: string[] = [];
         const { host, children } = hostWith(
-            { permissions: { 'languages.servers': 'Adds one' } },
+            { permissions: { 'languageServers.provide': 'Adds one' } },
             { removeLanguageServers: async (id) => void removed.push(id) }
         );
 
@@ -501,7 +501,7 @@ describe('ExtensionHost', () => {
         await expect(hosted.host.profileSpawn('acme.builds', 'another', context)).rejects.toMatchObject({ code: 'not-found' });
     });
 
-    test('a terminal opens and takes text only within the manifest, and a person picks a profile without canvas.write', async () => {
+    test('a terminal opens and takes text only within the manifest, and a person picks a profile without terminals.control', async () => {
         const opened: unknown[] = [];
         const typed: unknown[] = [];
         const terminals = {

@@ -36,9 +36,9 @@ export const EXTENSION_POINTS: Readonly<Record<string, ExtensionPoint>> = {
     notificationChannels: { define: 'defineNotificationChannel', side: 'server', permission: 'notifications.provide', proposed: true },
     uiSources: { define: 'defineUiSource', side: 'server', permission: 'ui.provide', proposed: true },
     references: { define: 'defineReference', side: 'server', permission: 'references.provide', proposed: true },
-    slashCommands: { define: 'defineSlashCommand', side: 'server', permission: 'commands.provide', proposed: true },
+    slashCommands: { define: 'defineSlashCommand', side: 'server', permission: 'slashCommands.provide', proposed: true },
     agentProviders: { define: 'defineAgentProvider', side: 'server', permission: 'agents.provide', proposed: true },
-    projectSettings: { define: 'defineProjectSettings', side: 'client', permission: 'projects.provide', proposed: true },
+    projectSettings: { define: 'defineProjectSettings', side: 'client', permission: 'projectSettings.provide', proposed: true },
     languages: { define: 'defineLanguage', side: 'client', permission: 'languages.provide', proposed: true },
     editorDecorations: { define: 'defineEditorDecoration', side: 'client', permission: 'editor.provide', proposed: true }
 };

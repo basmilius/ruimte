@@ -583,6 +583,7 @@ export function clientApi(host: TestHost) {
         useTheme: () => ({ side: host.theme }),
         // Any chat of the machine, on a canvas or in a view of its own, as the client reads it from the chats it hears of.
         useChat(chatId: string): PublicClient.ChatSummary | null {
+            host.hookPermission('useChat');
             useHost(host);
 
             const chat = host.chats.get(chatId);
@@ -591,7 +592,7 @@ export function clientApi(host: TestHost) {
                 return null;
             }
 
-            const agent = host.nodes.has(chatId) ? host.info(chatId).agent : undefined;
+            const agent = host.nodeAgent(chatId);
 
             return {
                 id: chatId,
@@ -644,10 +645,10 @@ export function clientApi(host: TestHost) {
             };
         },
         useEvent<Name extends keyof PublicClient.ClientEvents>(name: Name, listener: (event: PublicClient.ClientEvents[Name]) => void): void {
-            react().useEffect(() => host.listen(name, listener as (payload: never) => void), [name, listener]);
+            react().useEffect(() => host.follow('useEvent', name, listener as (payload: never) => void), [name, listener]);
         },
         onEvent: <Name extends keyof PublicClient.ClientEvents>(name: Name, listener: (event: PublicClient.ClientEvents[Name]) => void) =>
-            host.listen(name, listener as (payload: never) => void),
+            host.follow('onEvent', name, listener as (payload: never) => void),
         useAgents() {
             host.hookPermission('useAgents');
             useHost(host);
@@ -824,9 +825,11 @@ export function clientApi(host: TestHost) {
                         host.watches.delete(watch);
                     };
                 }),
-            open(path: string): void {
-                host.opened.push({ kind: 'file', id: path });
-            }
+            open: (path: string) =>
+                host.attempt('files.open', [path], () => {
+                    host.inProject(path);
+                    host.opened.push({ kind: 'file', id: path });
+                })
         },
         git: {
             status: (options: { repository?: string } = {}) => inFolder<PublicClient.GitStatus>('git.status', options.repository ?? '.', [options]),

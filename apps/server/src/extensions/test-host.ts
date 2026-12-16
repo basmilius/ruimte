@@ -9,17 +9,18 @@ import { join } from 'node:path';
 import {
     EXTENSION_SLOT_NAMES,
     extensionCallPermission,
+    extensionClientEventPermission,
     extensionProjectPath,
     isExtensionSlotName,
     missingPermissionMessage,
     wordsOver,
     type ExtensionWords
 } from '@ruimte/contracts/extension-client';
-import { grantedPermissions } from '@ruimte/contracts/extension-permissions';
 import { CANVAS_GRID, DEFAULT_TITLES, groupFrame, NODE_SIZE } from '@ruimte/contracts/node-defaults';
 import type * as PublicClient from '../../../../packages/extension/client';
 import type * as PublicServer from '../../../../packages/extension/server';
 import type * as PublicTesting from '../../../../packages/extension/testing';
+import { permissionsOf } from './policy.ts';
 import { machineStorageOf, TestRefusal } from './test-server.ts';
 
 type Result<Value> = PublicClient.Result<Value>;
@@ -211,7 +212,7 @@ export class TestHost {
         this.manifest = { ...manifest, id: this.id };
         this.name = manifest.name ?? this.id;
         this.folder = folder;
-        this.permissions = grantedPermissions(manifest.permissions);
+        this.permissions = permissionsOf(manifest);
         this.answers = options.answers ?? {};
         this.language = options.language ?? 'en';
         this.theme = options.theme ?? 'dark';
@@ -366,12 +367,25 @@ export class TestHost {
         }
     }
 
-    hookPermission(hook: 'useAgents' | 'useAgent' | 'useSubagents' | 'useUsageLimits' | 'Chat'): void {
+    hookPermission(hook: 'useAgents' | 'useAgent' | 'useSubagents' | 'useUsageLimits' | 'useChat' | 'Chat'): void {
         const permission = extensionCallPermission(hook);
 
         if (permission !== null && !this.permissions.has(permission)) {
             throw new Error(missingPermissionMessage(this.name, permission));
         }
+    }
+
+    /* As the client host follows an event: one without its permission hears nothing, and the reason goes to `logs`. */
+    follow(what: 'useEvent' | 'onEvent', event: string, listener: Listener): () => void {
+        const permission = extensionClientEventPermission(event);
+
+        if (permission !== null && !this.permissions.has(permission)) {
+            this.logs.push(`${what} ${event}: ${missingPermissionMessage(this.name, permission)}`);
+
+            return () => undefined;
+        }
+
+        return this.listen(event, listener);
     }
 
     private refusalOf(what: string, args: unknown[], e: unknown): Result<never> {
@@ -686,7 +700,10 @@ export class TestHost {
         };
     }
 
-    /* A readable copy, as the client host hands out: an extension never holds the host's own node. */
+    /*
+     * A readable copy, as the client host hands out: an extension never holds the host's own node, and reads its agent
+     * only with `agents.status`.
+     */
     info(id: string): NodeInfo {
         const node = this.nodes.get(id);
 
@@ -694,7 +711,7 @@ export class TestHost {
             return this.unknownNode(id, this.activeViewId ?? '');
         }
 
-        const agent = agentIn(node.kind, node.agent);
+        const agent = this.permissions.has('agents.status') ? this.nodeAgent(id) : undefined;
 
         return {
             id,
@@ -715,12 +732,18 @@ export class TestHost {
         };
     }
 
+    nodeAgent(id: string): PublicClient.AgentInfo | undefined {
+        const node = this.nodes.get(id);
+
+        return node === undefined ? undefined : agentIn(node.kind, node.agent);
+    }
+
     /* The agent of a node on this canvas, or of a chat or terminal open as a view of its own. */
     agentOf(id: string, canvas: string): PublicClient.AgentInfo | null {
         const node = this.nodes.get(id);
 
         if (node !== undefined) {
-            return node.viewId === canvas ? (this.info(id).agent ?? null) : null;
+            return node.viewId === canvas ? (this.nodeAgent(id) ?? null) : null;
         }
 
         const view = this.views.find((each) => each.id === id);

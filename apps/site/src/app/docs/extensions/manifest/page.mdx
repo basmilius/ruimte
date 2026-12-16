@@ -69,9 +69,9 @@ Ruimte reads the list without starting your code, so a person sees what an exten
 | `notificationChannels` | [`defineNotificationChannel`](/docs/extensions/server#notification-channels) | `server/` | `notifications.provide` |
 | `uiSources` | [`defineUiSource`](/docs/extensions/server#live-data-for-a-chat) | `server/` | `ui.provide` |
 | `references` | [`defineReference`](/docs/extensions/server#references-and-slash-commands) | `server/` | `references.provide` |
-| `slashCommands` | [`defineSlashCommand`](/docs/extensions/server#references-and-slash-commands) | `server/` | `commands.provide` |
+| `slashCommands` | [`defineSlashCommand`](/docs/extensions/server#references-and-slash-commands) | `server/` | `slashCommands.provide` |
 | `agentProviders` | [`defineAgentProvider`](/docs/extensions/server#agent-providers) | `server/` | `agents.provide` |
-| `projectSettings` | [`defineProjectSettings`](/docs/extensions/settings#settings-of-a-project) | `client/` | `projects.provide` |
+| `projectSettings` | [`defineProjectSettings`](/docs/extensions/settings#settings-of-a-project) | `client/` | `projectSettings.provide` |
 | `languages` | [`defineLanguage`](/docs/extensions/surfaces#languages) | `client/` | `languages.provide` |
 | `editorDecorations` | [`defineEditorDecoration`](/docs/extensions/surfaces#marks-in-the-editors-margin) | `client/` | `editor.provide` |
 
@@ -120,18 +120,18 @@ Reading what is on screen needs no permission. Everything else does, and the API
 
 | Permission | What it allows |
 | --- | --- |
-| `canvas.write` | Create, change, link and arrange nodes. Opening a terminal also needs it. |
+| `canvas.write` | Create, change, link and arrange nodes. |
 | `views.write` | Create and rename views. |
 | `files.read` | Read, list and follow files in the project folder. |
 | `files.write` | Write files in the project folder. |
 | `git.read` | Read status, diffs and the log. |
 | `database.read` | Run one read-only `SELECT` or `WITH` statement on a project's database. |
 | `context.read` | Read what an agent would read of nodes and views. |
-| `chats.read` | List chats, read their threads and see what each runs on and whether it waits. |
+| `chats.read` | List chats, read their threads and see what each runs on and whether it waits, also with `useChat` and the event `chat.turnFinished`. |
 | `chats.send` | Send a message to a chat, which wakes it. |
 | `agents.run` | Run a hidden prompt on one of the person's CLIs. |
 | `agents.start` | Start a chat a person sees. |
-| `agents.status` | Read what every agent is doing. |
+| `agents.status` | Read what every agent is doing, also the `agent` of a node and the event `agent.status`. |
 | `tools.provide` | Offer agents a tool. |
 | `agents.provide` | Offer an agent of your own in the model pickers, which Ruimte starts for a chat. |
 | `usage.read` | Read how much of their plans the person used. |
@@ -144,31 +144,37 @@ Reading what is on screen needs no permission. Everything else does, and the API
 | `notifications.provide` | Deliver what Ruimte tells the person about their agents, once they turned the channel on. |
 | `ui.provide` | Give the blocks an agent writes in a chat live data to draw. |
 | `references.provide` | Offer things after `#` in a chat from the machine. |
-| `commands.provide` | Offer commands after `/` in a chat from the machine. |
+| `slashCommands.provide` | Offer commands after `/` in a chat from the machine. |
 | `projects.read` | Hear when a project opens and closes. |
-| `projects.provide` | Add a section to the settings of a project. |
+| `projectSettings.provide` | Add a section to the settings of a project. |
 | `editor.provide` | Mark lines in the margin of the editor. |
-| `languages.provide` | Color the files of a language of your own, and add a language server, which starts without asking. |
+| `languages.provide` | Color the files of a language of your own. |
+| `languageServers.provide` | Add a language server, a program that starts without asking. |
 | `routines.read` | List routines. |
 | `routines.run` | Run, pause and resume routines. |
 | `artifacts.read` | List and read what is in Output. |
 | `artifacts.write` | Publish to Output. |
-| `browser.control` | Read and drive any browser node of the project. |
-| `devices.control` | Read and operate any simulator or phone node of the project. |
+| `browser.read` | Read the page of any browser node of the project, and take a picture of it. |
+| `browser.control` | Drive any browser node of the project: navigate, go back and forward, reload. |
+| `devices.read` | List the simulators and phones, read their state and take a picture of the screen. |
+| `devices.control` | Operate a simulator or phone: tap and launch apps. |
 | `terminals.read` | Read a terminal's screen. |
-| `terminals.write` | Type into a terminal the extension opened itself. |
+| `terminals.control` | Open a terminal, and type into one the extension opened itself. |
 | `terminals.provide` | Add a kind of terminal to the menu of a new terminal. |
 | `clock` | Run work on a clock of its own. |
 | `net:<host>` | Let a `frame` surface reach that host over HTTPS, such as `net:api.example.com`. |
 
-A permission that lets an extension supply something is called `<area>.provide`. Two of them had another name in API version `1`, and that name still works until the next version of the API:
+A permission that lets an extension supply something is called `<area>.provide`. An area you can both read and drive has `<area>.read` and `<area>.control`, and neither includes the other.
+
+Some permissions had another name earlier in API version `1`. The earlier name opens nothing, and a manifest that asks for it is refused with a message that names the new one:
 
 | Earlier name | Now |
 | --- | --- |
 | `agents.tools` | `tools.provide` |
-| `languages.servers` | `languages.provide` |
-
-A manifest that asks for the earlier name gets what the new one opens, and Settings, Extensions shows the new name. Write the new one in a manifest of your own.
+| `languages.servers` | `languageServers.provide` |
+| `commands.provide` | `slashCommands.provide` |
+| `projects.provide` | `projectSettings.provide` |
+| `terminals.write` | `terminals.control` |
 
 `ruimte extension pack` refuses a name that is not in these tables, a `net:` that names no host, and a `provides` or `proposed` that names something Ruimte does not know. Ruimte refuses to install such a pack as well.
 

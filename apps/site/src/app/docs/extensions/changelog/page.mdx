@@ -6,6 +6,18 @@ export const metadata = { title: 'Changes to the API' };
 
 API version `1` is a preview. It goes to a small group of invited developers first, and it can still change before Ruimte offers extensions to everyone. Every change lands on this page, newest first, with what an extension has to do about it.
 
+## 1, preview, permissions that mean the same everywhere (December 2026)
+
+- A node's `agent` (its status, account, folder, branch and worktree) needs `agents.status` now, wherever a node reaches you: `useNode`, `useNodes`, `useSelection`, the context of a slot, an action's `run`, a menu's items, a widget and an event. Without it the node comes without `agent`.
+- `useChat` needs `chats.read`. Following the event `agent.status` needs `agents.status`, and `chat.turnFinished` needs `chats.read`; without it `onEvent` and `useEvent` hear nothing of it.
+- `browser.read` and `devices.read` are new. `browser.inspect` and `browser.screenshot` need `browser.read`, and `devices.list`, `devices.inspect` and `devices.screenshot` need `devices.read`. `browser.control` and `devices.control` keep the calls that drive.
+- `terminals.control` takes the place of `terminals.write`, and `terminals.open` needs it instead of `canvas.write`, also from `server/`.
+- `languageServers.provide` takes the place of `languages.provide` for `defineLanguageServer`. `languages.provide` keeps `defineLanguage`.
+- `commands.provide` is `slashCommands.provide`, and `projects.provide` is `projectSettings.provide`.
+- The earlier names `agents.tools` and `languages.servers` no longer work. A manifest that asks for any earlier name is refused, with a message that names the new one.
+- `files.open` opens only a file in the project folder, and answers a `Result`: `outside-project` for any other path.
+- An extension that reads `agent` of a node, `useChat` or one of those two events adds the permission to its manifest. One that asks for a renamed permission asks for the new name, and one that opens a terminal asks for `terminals.control` instead of `canvas.write` and `terminals.write`. One that only reads a browser or a device can move from `browser.control` or `devices.control` to the read permission.
+
 ## 1, preview, save, copy and render to PDF (December 2026)
 
 - `host.saveFile` saves bytes where the person picks, through the app's save dialog or a download in a browser. `host.pickFile` answers a file the person picks, by its name and bytes. Neither needs a permission.

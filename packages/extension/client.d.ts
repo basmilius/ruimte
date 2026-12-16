@@ -260,7 +260,7 @@ export type ProjectSettings = {
  * A section in the settings of a project, for a choice that belongs to one project, such as the service its shells open
  * in. What a person chooses is kept on the machine per project, never in the project file, so every computer that opens
  * the project reads the same. Read a field with `useProjectSetting`, and from `server/` with `projectSettings.get`; the
- * keys of all your sections are one set. Needs `projects.provide`. Proposed: name `projectSettings` under `proposed` in
+ * keys of all your sections are one set. Needs `projectSettings.provide`. Proposed: name `projectSettings` under `proposed` in
  * the manifest, and the id under `provides.projectSettings`.
  */
 export function defineProjectSettings(settings: ProjectSettings): void;
@@ -268,7 +268,7 @@ export function defineProjectSettings(settings: ProjectSettings): void;
 export function useProjectSetting<Value extends boolean | string>(key: string): Value;
 export function useMachine(): { id: string };
 export function useTheme(): { side: 'light' | 'dark' };
-/** The chat of this id on the machine in front, or null when it has none. */
+/** Needs the permission `chats.read`. The chat of this id on the machine in front, or null when it has none. */
 export function useChat(id: string): ChatSummary | null;
 /**
  * Needs `agents.start`, since it opens the chat again when it is not running. A chat of the project in front as Ruimte draws it,
@@ -332,7 +332,13 @@ export interface NodeInfo {
     viewId: string;
     machine: string | null;
     linkedTo: string[];
+
+    /**
+     * The agent in a chat or a terminal, only for an extension with `agents.status`. Everything else of a node is on screen
+     * and needs no permission, wherever a node reaches you: a hook, a slot's context or an event.
+     */
     agent?: AgentInfo;
+
     path?: string;
     url?: string;
     extension?: { id: string; type: string };
@@ -539,11 +545,18 @@ export interface ClientEvents {
     'selection.changed': { nodes: NodeInfo[] };
     'view.changed': { viewId: string | null };
     'project.opened': { projectId: string };
+    /** Needs `agents.status`. */
     'agent.status': { nodeId: string; status: AgentStatus };
+    /** Needs `chats.read`. */
     'chat.turnFinished': { chatId: string };
 }
 
+/**
+ * Follows an event of the window. One that needs a permission the manifest does not ask for is never heard, and the reason
+ * shows in the terminal of `ruimte extension dev`, as the machine does for `onEvent` of `server/`.
+ */
 export function useEvent<Name extends keyof ClientEvents>(name: Name, listener: (event: ClientEvents[Name]) => void): void;
+/** The same as `useEvent` outside a component. Answers how to stop. */
 export function onEvent<Name extends keyof ClientEvents>(name: Name, listener: (event: ClientEvents[Name]) => void): () => void;
 /**
  * Needs the permission `agents.status`. Every chat and terminal on the canvas; a terminal whose command is no agent reads as
@@ -636,7 +649,8 @@ export const files: {
     list(folder: string): Promise<Result<FileEntry[]>>;
     /** Calls back when the file or anything under the folder changes. Answers how to stop. */
     watch(path: string, listener: () => void): Result<() => void>;
-    open(path: string): void;
+    /** Opens a file of the project in an editor, or in a viewer an extension registered for it. */
+    open(path: string): Result<void>;
 };
 
 export interface GitFileStatus {
@@ -894,7 +908,7 @@ export const artifacts: {
     read(input: MachineInput<'artifact.read'>): Promise<Result<MachineOutput<'artifact.read'>>>;
     publish(input: MachineInput<'artifact.publish'>): Promise<Result<MachineOutput<'artifact.publish'>>>;
 };
-/** Needs `browser.control`. */
+/** `inspect` and `screenshot` need `browser.read`, the rest `browser.control`. */
 export const browser: {
     inspect(input: MachineInput<'browser.inspect'>): Promise<Result<MachineOutput<'browser.inspect'>>>;
     navigate(input: MachineInput<'browser.navigate'>): Promise<Result<MachineOutput<'browser.navigate'>>>;
@@ -903,7 +917,7 @@ export const browser: {
     reload(input: MachineInput<'browser.reload'>): Promise<Result<MachineOutput<'browser.reload'>>>;
     screenshot(input: MachineInput<'browser.screenshot'>): Promise<Result<MachineOutput<'browser.screenshot'>>>;
 };
-/** Needs `devices.control`. */
+/** `list`, `inspect` and `screenshot` need `devices.read`, `tap` and `launch` `devices.control`. */
 export const devices: {
     list(): Promise<Result<MachineOutput<'device.list'>>>;
     inspect(input: MachineInput<'device.inspect'>): Promise<Result<MachineOutput<'device.inspect'>>>;
@@ -916,12 +930,12 @@ export const terminals: {
     /** Needs `terminals.read`. What the terminal shows now. */
     read(terminal: NodeRef): Promise<Result<string>>;
     /**
-     * Needs `canvas.write`. Opens a terminal on the canvas in front, beside the first of `near`, and starts it, so `write` reaches it
-     * at once. With `profile` it runs that terminal profile of this extension instead of a plain shell.
+     * Needs `terminals.control`. Opens a terminal on the canvas in front, beside the first of `near`, and starts it, so `write`
+     * reaches it at once. With `profile` it runs that terminal profile of this extension instead of a plain shell.
      */
     open(options?: { profile?: string; title?: string; cwd?: string; near?: NodeRef[] }): Promise<Result<NodeRef>>;
     /**
-     * Needs `terminals.write`. Types `text` as it is, so end a line with `\n` to run it. Answers `refused` for a terminal this
+     * Needs `terminals.control`. Types `text` as it is, so end a line with `\n` to run it. Answers `refused` for a terminal this
      * extension did not open itself, and while an agent in it waits for the person.
      */
     write(terminal: NodeRef, text: string): Promise<Result<void>>;

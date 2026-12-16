@@ -517,6 +517,20 @@ clientContract(async (permissions, seed = {}) => {
         },
         select: (ids) => focusedCanvas().getState().select(ids),
         showChat: (id) => void showDrawnChat(ID, id),
+        finishTurn: async (chatId) => {
+            const key = endpointKey(currentEndpointId(), chatId);
+            const set = (patch: { status: 'running' | 'idle'; activeTurnId: string | null }): void =>
+                useChats.setState((state) => {
+                    const row = state.statusByKey[key];
+
+                    return row === undefined ? state : { statusByKey: { ...state.statusByKey, [key]: { ...row, info: { ...row.info, ...patch } } } };
+                });
+
+            await act(async () => {
+                set({ status: 'running', activeTurnId: 'turn-1' });
+                set({ status: 'idle', activeTurnId: null });
+            });
+        },
         notes: () =>
             Object.values(focusedCanvas().getState().nodes)
                 .filter((node) => node.kind === 'note' && node.id !== SEED.node.id)

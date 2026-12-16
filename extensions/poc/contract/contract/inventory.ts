@@ -31,7 +31,7 @@ const LOADS = 'answers what its module awaits as it loads, and keeps what it sto
 const SENDS = 'sends a chat at most 20 messages an hour, each with value undefined';
 const NOT_ASKED = 'refuses what the manifest does not ask for, in the words of the machine';
 const CHAT = 'starts a chat a person sees with agents.start, and none without it';
-const TOOL = 'answers an agent through its tool, with tools.provide or the agents.tools of an earlier api, and has no tool without either';
+const TOOL = 'answers an agent through its tool with tools.provide, and has no tool without it';
 const ASKS = 'asks an agent and lists the chats, each only with its permission';
 const SECRET = 'keeps a secret apart from what it stores, and writes what it logs';
 const OWN_TERMINAL = 'opens a terminal on the canvas in front, and types only into a terminal it opened itself';
@@ -47,7 +47,7 @@ const FILES = 'reads and lists the files of a project, and hears a file change u
 const NO_FILES = 'reads, lists and follows no file without files.read, and none outside the project';
 const FOLLOWS = 'hears a launch change and a project open and close in a shape of its own, each only with its permission';
 const PROJECT_SETTING = "puts a section in a project's settings, whose field a surface reads for the project in front";
-const NO_PROJECT_SETTING = "puts no section in a project's settings without projects.provide, the part named as proposed and the section listed";
+const NO_PROJECT_SETTING = "puts no section in a project's settings without projectSettings.provide, the part named as proposed and the section listed";
 const CHOSEN = "reads what a person chose in a project's settings, and nothing while its manifest does not name the part";
 const EVERY_SLOT = 'tells an action in every slot what is true at its place, and hands the same to run';
 const MACHINE = 'answers each action of the machine with what the machine answered, in the shape its type promises';
@@ -57,6 +57,7 @@ const THROUGH_MACHINE = 'asks an agent once, lists the chats of the machine and 
 const SURFACE = 'reads the machine, the theme, the nodes, a chat and its words in a surface, and hears an event there and what server/ says';
 const AGENTS_AND_LIMITS = 'reads the agents of the canvas in front and the plan windows of the machine with their permission';
 const HOOK_REFUSED = 'fails a surface that calls a hook without its permission, in the words of Ruimte';
+const FOLLOWS_AGENTS = 'hears agent.status only with agents.status and chat.turnFinished only with chats.read, and a module without them still loads';
 const REGISTERS = 'registers each surface, source and command where Ruimte keeps it, by the id it was given';
 const ASKS_PERSON = 'asks a person through the dialogs of Ruimte and an overlay of its own, and tells them what it did';
 const DEPRECATED = 'still offers a slash command and a reference of client/, which are deprecated for those of server/';
@@ -91,10 +92,7 @@ const GENERATED: Readonly<Partial<Record<ExtensionApiRow, ExtensionApiCoverage>>
     ),
     ...Object.fromEntries(['agents.run', 'chats.list', 'chats.send'].map((call) => [`client/call/${call}`, { scenario: THROUGH_MACHINE, refusal: REFUSES }])),
     ...Object.fromEntries(
-        ['useChat', 'useEvent', 'useLocale', 'useMachine', 'useNodes', 'useServerEvent', 'useTheme'].map((hook) => [
-            `client/hook/${hook}`,
-            { scenario: SURFACE }
-        ])
+        ['useEvent', 'useLocale', 'useMachine', 'useNodes', 'useServerEvent', 'useTheme'].map((hook) => [`client/hook/${hook}`, { scenario: SURFACE }])
     ),
     ...Object.fromEntries(['node.added', 'node.changed', 'node.removed'].map((event) => [`client/event/${event}`, { scenario: CANVAS_WRITES }])),
     ...Object.fromEntries(['confirm', 'prompt', 'pick', 'notify'].map((call) => [`client/call/host.${call}`, { scenario: ASKS_PERSON }]))
@@ -110,6 +108,8 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
         refusal: HOOK_REFUSED
     },
     'client/hook/useSubagents': { scenario: 'reads the sub-agents a chat has at work, with the node of a task it gave', refusal: HOOK_REFUSED },
+    'client/hook/useChat': { scenario: SURFACE, refusal: HOOK_REFUSED },
+    'client/call/files.open': { scenario: 'opens a file of the project, and none outside the project folder' },
     'client/provider/defineOverlay': { scenario: ASKS_PERSON },
     'client/provider/defineReference': { scenario: DEPRECATED },
     'client/provider/defineSlashCommand': { scenario: DEPRECATED },
@@ -151,6 +151,8 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'client/call/views.focus': { scenario: KEYBOARD },
     'client/call/views.open': { scenario: IN_FRONT },
     'client/event/selection.changed': { scenario: EVENT },
+    'client/event/agent.status': { scenario: FOLLOWS_AGENTS, refusal: FOLLOWS_AGENTS },
+    'client/event/chat.turnFinished': { scenario: FOLLOWS_AGENTS, refusal: FOLLOWS_AGENTS },
     'client/event/view.changed': { scenario: IN_FRONT },
     'client/hook/useActiveView': { scenario: NEW_CANVAS },
     'client/hook/useCanvasView': { scenario: ON_SCREEN },
@@ -284,16 +286,9 @@ export const EXTENSION_API_KNOWN_GAPS: Readonly<Partial<Record<ExtensionApiRow, 
         'client/call/host.saveFile'
     ]),
     ...gaps('Shows a spinner on nodes while work runs, and a world of the suite reads back no spinner yet.', ['client/call/host.busy']),
-    ...gaps('Moves the camera or an editor without an answer, and a world of the suite reads back neither for it yet.', [
-        'client/call/canvas.reveal',
-        'client/call/files.open'
-    ]),
+    ...gaps('Moves the camera without an answer, and a world of the suite reads it back for no call yet.', ['client/call/canvas.reveal']),
     ...gaps(`Draws Ruimte's own chat on a chat core no world of the suite runs. Its refusal is held: ${HOOK_REFUSED}.`, ['client/call/Chat']),
-    ...gaps('No world of the suite makes this happen yet: it needs an agent to change or a project to open in front.', [
-        'client/event/agent.status',
-        'client/event/chat.turnFinished',
-        'client/event/project.opened'
-    ]),
+    ...gaps('No world of the suite makes this happen yet: it needs a project to open in front.', ['client/event/project.opened']),
     ...gaps("Adds an icon to a set of the client's own, which a world of the suite does not read yet.", ['client/provider/defineFileIcon']),
     ...gaps('Read by the pack, the store or the loader before any code of the extension runs, and a world of the suite starts after that.', [
         'manifest/contribution/activation',

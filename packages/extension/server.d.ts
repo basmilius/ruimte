@@ -89,7 +89,7 @@ export function emit<Payload>(name: string, payload?: Payload): void;
 export function defineNodeContext<Data>(nodeType: string, read: (node: { data: Data }) => Promise<{ text: string }[]> | { text: string }[]): void;
 
 /**
- * Needs `tools.provide`, which an older manifest asks for as `agents.tools`. Any agent Ruimte starts on this machine can then find it with `tool_list` and call it with `tool_run`.
+ * Needs `tools.provide`. Any agent Ruimte starts on this machine can then find it with `tool_list` and call it with `tool_run`.
  * Having it starts `server/` with the machine, since an agent can only find what is running. It answers in text. Type `Input`
  * after `parameters`, a JSON Schema.
  */
@@ -339,7 +339,7 @@ export function defineReference(reference: {
 }): void;
 
 /**
- * Needs `commands.provide`. Proposed: name `slashCommands` under `proposed` in the manifest, and the name under
+ * Needs `slashCommands.provide`. Proposed: name `slashCommands` under `proposed` in the manifest, and the name under
  * `provides.slashCommands`. After `/` in a chat, from the machine, in the place of the deprecated one of `client/`.
  * `name` is of lowercase letters, digits and dashes. It expands into the prompt, at most 100,000 characters, and the
  * person still sends it: a command starts nothing and sends nothing. A command both parts define under one name shows
@@ -419,10 +419,10 @@ export interface OpenTerminal {
 export const terminals: {
     /** Needs `terminals.read`. What the terminal shows now. */
     read(terminal: NodeRef): Promise<Result<string>>;
-    /** Needs `canvas.write`. Opens a terminal and starts it, so `write` reaches it at once. */
+    /** Needs `terminals.control`. Opens a terminal and starts it, so `write` reaches it at once. */
     open(options: OpenTerminal): Promise<Result<NodeRef>>;
     /**
-     * Needs `terminals.write`. Types `text` as it is, so end a line with `\n` to run it. Answers `refused` for a terminal this
+     * Needs `terminals.control`. Types `text` as it is, so end a line with `\n` to run it. Answers `refused` for a terminal this
      * extension did not open itself, and while an agent in it waits for the person.
      */
     write(terminal: NodeRef, text: string): Promise<Result<void>>;
@@ -476,8 +476,8 @@ export const machine: {
 };
 
 /**
- * Needs `languages.provide`, which an older manifest asks for as `languages.servers`. Adds a server, listed in Settings like one a person added, and started without asking: installing the extension
- * was the approval. Calling it again with the same name changes it, and removing the extension removes it unless a person edited it.
+ * Needs `languageServers.provide`, apart from `languages.provide` of a grammar, since a server is a program that runs. Adds a
+ * server, listed in Settings like one a person added, and started without asking: installing the extension was the approval. Calling it again with the same name changes it, and removing the extension removes it unless a person edited it.
  */
 export function defineLanguageServer(server: {
     name: string;

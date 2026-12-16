@@ -12,6 +12,7 @@ import {
     extensionActionCall,
     extensionAgentStatus,
     extensionCallPermission,
+    extensionClientEventPermission,
     extensionTerminalStatus,
     extensionChatOf,
     extensionErrorCodeOf,
@@ -84,7 +85,7 @@ import { useInstalledExtensions } from '@/extensions/installed';
 import { fetchGrammar } from '@/extensions/languages';
 import { extensionRequest } from '@/extensions/machine-request';
 import { ProjectSchemaSettings } from '@/extensions/ProjectSchemaSettings';
-import { baseContext, nodeInfoIn, useNodeInfo, useNodeSources, type NodeInfo } from '@/extensions/slots';
+import { baseContext, nodeInfoIn, useNodeInfo, useNodeSources, withoutAgents, type NodeInfo } from '@/extensions/slots';
 import { focusView } from '@/extensions/view-focus';
 import { isUnderFolder } from '@/paths/file-path';
 import { revealNode } from '@/project/views';
@@ -175,6 +176,11 @@ function useExtension(): LoadedExtension {
     }
 
     return extension;
+}
+
+/* The extension a hook that reads what is on screen answers for: the one that draws, else the one whose API it is. */
+function useReader(fallback: LoadedExtension): LoadedExtension {
+    return useContext(ExtensionContext) ?? fallback;
 }
 
 function frameHostFor(extension: LoadedExtension, path: string): ComponentType {
@@ -497,12 +503,27 @@ function hasPermission(extension: LoadedExtension, permission: string): boolean 
 }
 
 /* A hook has no Result to answer, so a missing permission fails the surface that draws it. */
-function hookPermission(extension: LoadedExtension, hook: 'useAgents' | 'useAgent' | 'useSubagents' | 'useUsageLimits' | 'Chat'): void {
+function hookPermission(extension: LoadedExtension, hook: 'useAgents' | 'useAgent' | 'useSubagents' | 'useUsageLimits' | 'useChat' | 'Chat'): void {
     const permission = extensionCallPermission(hook);
 
     if (permission !== null && !hasPermission(extension, permission)) {
         throw new Error(missingPermissionMessage(extension.manifest.name, permission));
     }
+}
+
+/*
+ * Why an extension hears nothing of an event, or null when it may follow it. As the machine does for `server/`, one without
+ * the permission is told nothing and the reason goes to its log, so a module that follows it still loads.
+ */
+function eventRefusal(extension: LoadedExtension, event: string): string | null {
+    const permission = extensionClientEventPermission(event);
+
+    return permission === null || hasPermission(extension, permission) ? null : missingPermissionMessage(extension.manifest.name, permission);
+}
+
+/* What an extension reads of the nodes in a value: their agent only with `agents.status`. */
+function readableBy<Value>(extension: LoadedExtension, value: Value): Value {
+    return hasPermission(extension, 'agents.status') ? value : withoutAgents(value);
 }
 
 type Settle = <Value>(what: string, run: () => Promise<Value>) => Promise<ExtensionResult<Value>>;
@@ -760,7 +781,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 slot === true
                     ? true
                     : (context: object) => {
-                          const answer = (slot as (context: object) => boolean | { icon?: string })(context);
+                          const answer = (slot as (context: object) => boolean | { icon?: string })(readableBy(extension, context));
 
                           return typeof answer === 'object' && answer.icon !== undefined ? { ...answer, icon: iconOf(answer.icon, extension) } : answer;
                       }
@@ -1224,7 +1245,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 ...(action.icon === undefined ? {} : { icon: iconOf(action.icon, extension) }),
                 ...(action.shortcut === undefined ? {} : { shortcut: action.shortcut }),
                 slots: slotsOf(action.slots ?? {}),
-                run: action.run as (context: object) => void | Promise<void>,
+                run: (context: object) => action.run(readableBy(extension, context) as never),
                 onFailure: reportFailure(action.id)
             };
 
@@ -1243,6 +1264,8 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             slots: PublicClient.Slots<Place>;
             items: PublicClient.MenuItem[] | ((context: PublicClient.ContextOf<Place>) => PublicClient.MenuItem[]);
         }) {
+            const { items } = menu;
+
             add('slotEntries', {
                 id: `${id}/${menu.id}`,
                 kind: 'menu',
@@ -1250,7 +1273,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 ...(menu.icon === undefined ? {} : { icon: iconOf(menu.icon, extension) }),
                 slots: slotsOf(menu.slots as PublicSlots),
                 // An item is a handle this host made, a separator or a plain row, whatever the slot.
-                items: menu.items as SlotEntry['items'],
+                items: (typeof items === 'function' ? (context: object) => items(readableBy(extension, context) as never) : items) as SlotEntry['items'],
                 onFailure: reportFailure(menu.id)
             });
         },
@@ -1260,12 +1283,17 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             component: LazyComponent<{ context: PublicClient.ContextOf<Place> }>;
         }) {
             assertLazy(widget, `defineWidget ${widget.id}`);
+
+            const Body = surfaceOf(extension, widget) as ComponentType<{ context: object; nodeId?: string | undefined }>;
+
             add('slotEntries', {
                 id: `${id}/${widget.id}`,
                 kind: 'widget',
                 title: widget.id,
                 slots: slotsOf(widget.slots as PublicSlots),
-                component: surfaceOf(extension, widget) as ComponentType<{ context: object; nodeId?: string | undefined }>,
+                component: function ExtensionWidget(props: { context: object; nodeId?: string | undefined }) {
+                    return <Body {...props} context={readableBy(extension, props.context)} />;
+                },
                 onFailure: reportFailure(widget.id)
             });
         },
@@ -1391,10 +1419,14 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             return { id: useDocument((state) => state.activeViewId ?? '') };
         },
         useSelection() {
+            const extensionNow = useReader(extension);
             const selection = useCanvas((state) => state.selection);
             const sources = useNodeSources();
 
-            return selection.map((id) => nodeInfoIn(sources, id));
+            return readableBy(
+                extensionNow,
+                selection.map((id) => nodeInfoIn(sources, id))
+            );
         },
         useSetting<Value>(key: string): Value {
             const extensionNow = useExtension();
@@ -1429,13 +1461,15 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             return <ExtensionChat {...props} />;
         },
         useChat(chatId: string) {
+            hookPermission(useReader(extension), 'useChat');
+
             const endpointId = useEndpointId();
             const info = useChats((state) => state.statusByKey[endpointKey(endpointId, chatId)]?.info);
 
             return info === undefined ? null : extensionChatOf(info);
         },
         useNode(nodeId: string) {
-            return useNodeInfo(nodeId);
+            return readableBy(useReader(extension), useNodeInfo(nodeId));
         },
         useCanvasView<Value>(select: (view: PublicClient.CanvasView) => Value): Value {
             return useCanvasViewOf(select);
@@ -1453,8 +1487,12 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             return value;
         },
         useNodes(filter?: (node: NodeInfo) => boolean) {
+            const extensionNow = useReader(extension);
             const sources = useNodeSources();
-            const nodes = Object.keys(sources.canvas.nodes).map((id) => nodeInfoIn(sources, id));
+            const nodes = readableBy(
+                extensionNow,
+                Object.keys(sources.canvas.nodes).map((id) => nodeInfoIn(sources, id))
+            );
 
             return filter === undefined ? nodes : nodes.filter(filter);
         },
@@ -1473,13 +1511,33 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             };
         },
         useEvent<Name extends keyof ClientEvents>(name: Name, listener: (event: ClientEvents[Name]) => void) {
-            useEffect(() => onClientEvent(name, listener), [name, listener]);
+            const extensionNow = useReader(extension);
+
+            useEffect(() => {
+                const refusal = eventRefusal(extensionNow, name);
+
+                if (refusal !== null) {
+                    reportFailure(`useEvent ${name}`)(refusal);
+
+                    return undefined;
+                }
+
+                return onClientEvent(name, (event) => listener(readableBy(extensionNow, event)));
+            }, [extensionNow, name, listener]);
         },
         // Stopped with the extension too, or one turned off or built again keeps listening.
         onEvent<Name extends keyof ClientEvents>(name: Name, listener: (event: ClientEvents[Name]) => void): () => void {
+            const refusal = eventRefusal(extension, name);
+
+            if (refusal !== null) {
+                reportFailure(`onEvent ${name}`)(refusal);
+
+                return () => undefined;
+            }
+
             const stop = onClientEvent(name, (event) => {
                 try {
-                    listener(event);
+                    listener(readableBy(extension, event));
                 } catch (e) {
                     reportFailure(`onEvent ${name}`)(e instanceof Error ? e.message : String(e));
 
@@ -1676,9 +1734,10 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
                     return stop;
                 }),
-            open: whileLive((path: string) => {
-                void openFileLink(useProject.getState().current?.folder ?? null, { path, directory: false }, currentEndpointId());
-            })
+            open: (path: string) =>
+                attempt('files.open', () => {
+                    void openFileLink(projectFolder(), { path: inProject(path), directory: false }, currentEndpointId());
+                })
         },
         git: {
             status: (options?: { repository?: string }) =>
