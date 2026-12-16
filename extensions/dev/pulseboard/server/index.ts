@@ -1,4 +1,4 @@
-import { defineNotificationChannel, defineServer, onEvent, storage } from '@ruimte/extension/server';
+import { defineNotificationChannel, defineServer, onEvent, storage, unwrap } from '@ruimte/extension/server';
 import { HISTORY } from './service';
 
 /* The keys the client reads as `machine` storage, so a count shows without a call. */
@@ -32,7 +32,9 @@ function count(key: string, id: string, isRunning: boolean): void {
     }
 
     running.add(id);
-    counted = counted.then(async () => storage.set(key, ((await storage.get<number>(key)) ?? 0) + 1));
+    counted = counted.then(async () => {
+        unwrap(await storage.set(key, (unwrap(await storage.get<number>(key)) ?? 0) + 1));
+    });
 }
 
 onEvent('chat.status', ({ chat }) => count(CHAT_TURNS, chat.id, chat.status === 'running'));
@@ -43,7 +45,9 @@ defineNotificationChannel({
     id: 'log',
     title: 'Pulseboard',
     deliver({ title, body, reason }) {
-        counted = counted.then(async () => storage.set(TOLD, [{ title, body, reason }, ...((await storage.get<Told[]>(TOLD)) ?? [])].slice(0, TOLD_KEPT)));
+        counted = counted.then(async () => {
+            unwrap(await storage.set(TOLD, [{ title, body, reason }, ...(unwrap(await storage.get<Told[]>(TOLD)) ?? [])].slice(0, TOLD_KEPT)));
+        });
 
         return counted;
     }
@@ -57,7 +61,7 @@ const api = defineServer({
     async counts() {
         await counted;
 
-        return { chats: (await storage.get<number>(CHAT_TURNS)) ?? 0, terminals: (await storage.get<number>(TERMINAL_TURNS)) ?? 0 };
+        return { chats: unwrap(await storage.get<number>(CHAT_TURNS)) ?? 0, terminals: unwrap(await storage.get<number>(TERMINAL_TURNS)) ?? 0 };
     }
 });
 

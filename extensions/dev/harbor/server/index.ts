@@ -10,6 +10,7 @@ import {
     projectSettings,
     terminals,
     type ProjectRef,
+    unwrap,
     type SpawnDescription
 } from '@ruimte/extension/server';
 import { COMPOSE_FILE, fingerprintOf, machineIn, servicesIn, type ComposeMachine, type ComposeService } from './compose';
@@ -23,7 +24,7 @@ export const MACHINE_SOURCE = 'compose-machine';
 export const SERVICE_SETTING = 'service';
 
 async function serviceOf(projectId: string): Promise<Service> {
-    return serviceNamed(await projectSettings.get<string>({ id: projectId }, SERVICE_SETTING));
+    return serviceNamed(unwrap(await projectSettings.get<string>({ id: projectId }, SERVICE_SETTING)));
 }
 
 /* What a person reads first in a shell Harbor opened: which service it stands in. */

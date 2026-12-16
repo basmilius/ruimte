@@ -3,17 +3,18 @@
  * daemon, its clock, where it says things and where it keeps its values. The process an extension runs in hands in
  * pipes and files (`server-runtime.ts`); `createTestServer` hands in memory and a clock a test turns.
  */
-import { missingPermissionMessage } from '@ruimte/contracts/extension-client';
+import { missingPermissionMessage, unwrapExtensionResult } from '@ruimte/contracts/extension-client';
 import { extensionAgentKind, extensionPointOf, extensionPointRefusal, projectSettingKey, proposedPartRefusal } from '@ruimte/contracts/extension-providers';
 import type * as PublicServer from '../../../../packages/extension/server';
 import { everyMs, SCHEDULE_NEEDS_CLOCK } from './policy.ts';
 
 type Result<Value> = PublicServer.Result<Value>;
 
+/* Where `storage` and `secrets` keep their values. A failure to read or write answers as a Result, never a throw. */
 export interface KeyValues {
-    get(key: string): Promise<unknown>;
-    set(key: string, value: unknown): Promise<void>;
-    delete(key: string): Promise<void>;
+    get(key: string): Promise<Result<unknown>>;
+    set(key: string, value: unknown): Promise<Result<void>>;
+    delete(key: string): Promise<Result<void>>;
 }
 
 interface ServerClock {
@@ -422,7 +423,7 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
         },
         storage: {
             // What was set under the key, which only the extension knows the shape of.
-            get: async <Value>(key: string) => (await options.storage.get(key)) as Value | undefined,
+            get: async <Value>(key: string) => (await options.storage.get(key)) as Result<Value | undefined>,
             set: <Value>(key: string, value: Value) => options.storage.set(key, value),
             delete: (key: string) => options.storage.delete(key)
         },
@@ -431,17 +432,20 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
             async get<Value extends boolean | string>(project: Ref, key: string) {
                 const refused = proposedPartRefusal(options.provides, 'projectSettings', options.proposedAllowed);
 
+                // A manifest that does not name the part is the extension's own mistake, as for a registration.
                 if (refused !== null) {
                     throw new Error(refused);
                 }
 
-                return (await options.storage.get(projectSettingKey(project.id, key))) as Value | undefined;
+                return (await options.storage.get(projectSettingKey(project.id, key))) as Result<Value | undefined>;
             }
         },
         secrets: {
-            get: async (key: string) => (await options.secrets.get(key)) as string | undefined,
-            set: (key: string, value: string) => options.secrets.set(key, value)
+            get: async (key: string) => (await options.secrets.get(key)) as Result<string | undefined>,
+            set: (key: string, value: string) => options.secrets.set(key, value),
+            delete: (key: string) => options.secrets.delete(key)
         },
+        unwrap: unwrapExtensionResult,
         log: options.log
         // Held to the public types, so a change to one side breaks the check rather than an extension.
     } satisfies typeof PublicServer;

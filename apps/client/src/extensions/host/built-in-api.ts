@@ -84,6 +84,7 @@ export const useViews = call('useViews');
 export const useCanvasView = call('useCanvasView');
 export const useInView = call('useInView');
 export const nodeColorValue = call('nodeColorValue');
+export const unwrap = call('unwrap');
 export const useLocale = call('useLocale');
 export const useEvent = call('useEvent');
 export const onEvent = call('onEvent');

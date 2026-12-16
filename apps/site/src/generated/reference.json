@@ -11,8 +11,20 @@
             {
                 "name": "Result",
                 "kind": "type",
-                "doc": "What a call that can fail answers: its value, or why not. Only a wrong argument throws. A call with nothing to answer, a `Result<void>`, answers `{ ok: true, value: undefined }` with the key `value` there.",
+                "doc": "What a call that can fail answers: its value, or why not. Only a wrong argument or an invalid registration throws, and a person's dismissal answers `null`. A call with nothing to answer, a `Result<void>`, answers `{ ok: true, value: undefined }` with the key `value` there.",
                 "code": "export type Result<Value, Code extends string = ExtensionErrorCode> = { ok: true; value: Value } | { ok: false; error: { code: Code; message: string } };"
+            },
+            {
+                "name": "ExtensionError",
+                "kind": "interface",
+                "doc": "What {@link unwrap} throws: the error of a Result, with its `code`.",
+                "code": "export interface ExtensionError<Code extends string = ExtensionErrorCode> extends Error {\n    code: Code;\n}"
+            },
+            {
+                "name": "unwrap",
+                "kind": "function",
+                "doc": "The value of a Result, or a throw of its error as an {@link ExtensionError}. For code where a failure ends the work, such as the `run` of an action, whose throw reaches the person as a toast.",
+                "code": "export function unwrap<Value, Code extends string = ExtensionErrorCode>(result: Result<Value, Code>): Value;"
             },
             {
                 "name": "Json",
@@ -431,8 +443,8 @@
             {
                 "name": "storage",
                 "kind": "const",
-                "doc": "The `computer` storage of `useStorage` outside a component, which every window of this computer shares. `set` answers `limit` when the computer refused to keep it; `watch` calls back when any window, this one too, changed the key.",
-                "code": "export const storage: {\n    get<Value extends Json>(key: string): Value | undefined;\n    set(key: string, value: Json): Result<void>;\n    delete(key: string): Result<void>;\n    watch(key: string, listener: () => void): () => void;\n};"
+                "doc": "The `computer` storage of `useStorage` outside a component, which every window of this computer shares. `get` answers undefined for a key never written, `set` answers `limit` when the computer refused to keep it; `watch` calls back when any window, this one too, changed the key.",
+                "code": "export const storage: {\n    get<Value extends Json>(key: string): Result<Value | undefined>;\n    set(key: string, value: Json): Result<void>;\n    delete(key: string): Result<void>;\n    watch(key: string, listener: () => void): () => void;\n};"
             },
             {
                 "name": "useProject",
@@ -558,7 +570,7 @@
                 "name": "host",
                 "kind": "const",
                 "doc": null,
-                "code": "export const host: {\n    /** Marks work that is no action as busy: a spinner on `nodes` until it is done, which also stops it through the signal. */\n    busy<Value>(work: { title: string; nodes?: NodeRef[] }, run: (signal: AbortSignal) => Value | Promise<Value>): Promise<Value>;\n    notify(text: string, options?: { tone?: 'neutral' | 'error'; action?: { title: string; run(): void } }): void;\n    /** Null when the person closed the picker. */\n    pickFolder(initial?: string): Promise<string | null>;\n    openSettings(): void;\n    confirm(options: { title: string; body: string; danger?: boolean }): Promise<boolean>;\n    /** Null when the person dismissed it. */\n    prompt(options: { title: string; placeholder?: string; initial?: string }): Promise<string | null>;\n    /** Null when the person dismissed it. */\n    pick<Item>(options: { title: string; items: readonly Item[]; label(item: Item): string }): Promise<Item | null>;\n    openUrl(url: string): void;\n    copy(text: string): void;\n    /**\n     * The app's save dialog, or the browser's download in a page without the app. The person picks the place, so it needs\n     * no permission. It lands on the computer of the window, which may not be the machine; `path` is absent for a download.\n     * Null when the person closed the dialog.\n     */\n    saveFile(options: { name: string; bytes: Uint8Array | string; mime: string }): Promise<SavedFile | null>;\n    /** A file the person picks on the computer of the window, by its name and bytes. Null when the person closed the picker. */\n    pickFile(options?: { extensions?: string[] }): Promise<PickedFile | null>;\n    /** Puts text, HTML and a PNG on the clipboard as one item, for whatever a person pastes it into. */\n    copyRich(content: { text?: string; html?: string; png?: Uint8Array }): Promise<Result<void>>;\n};"
+                "code": "export const host: {\n    /** Marks work that is no action as busy: a spinner on `nodes` until it is done, which also stops it through the signal. */\n    busy<Value>(work: { title: string; nodes?: NodeRef[] }, run: (signal: AbortSignal) => Value | Promise<Value>): Promise<Value>;\n    notify(text: string, options?: { tone?: 'neutral' | 'error'; action?: { title: string; run(): void } }): void;\n    /** Null when the person closed the picker. */\n    pickFolder(initial?: string): Promise<string | null>;\n    openSettings(): void;\n    confirm(options: { title: string; body: string; danger?: boolean }): Promise<boolean>;\n    /** `masked` hides what the person types, for a key or a password. Null when the person dismissed it. */\n    prompt(options: { title: string; placeholder?: string; initial?: string; masked?: boolean }): Promise<string | null>;\n    /** Null when the person dismissed it. */\n    pick<Item>(options: { title: string; items: readonly Item[]; label(item: Item): string }): Promise<Item | null>;\n    openUrl(url: string): void;\n    copy(text: string): void;\n    /**\n     * The app's save dialog, or the browser's download in a page without the app. The person picks the place, so it needs\n     * no permission. It lands on the computer of the window, which may not be the machine; `path` is absent for a download.\n     * Null when the person closed the dialog.\n     */\n    saveFile(options: { name: string; bytes: Uint8Array | string; mime: string }): Promise<SavedFile | null>;\n    /** A file the person picks on the computer of the window, by its name and bytes. Null when the person closed the picker. */\n    pickFile(options?: { extensions?: string[] }): Promise<PickedFile | null>;\n    /** Puts text, HTML and a PNG on the clipboard as one item, for whatever a person pastes it into. */\n    copyRich(content: { text?: string; html?: string; png?: Uint8Array }): Promise<Result<void>>;\n};"
             },
             {
                 "name": "SavedFile",
@@ -814,8 +826,20 @@
             {
                 "name": "Result",
                 "kind": "type",
-                "doc": "What a call that can fail answers: its value, or why not. Only a wrong argument throws. A call with nothing to answer, a `Result<void>`, answers `{ ok: true, value: undefined }` with the key `value` there.",
+                "doc": "What a call that can fail answers: its value, or why not. Only a wrong argument or an invalid registration throws, and a person's dismissal answers `null`. A call with nothing to answer, a `Result<void>`, answers `{ ok: true, value: undefined }` with the key `value` there.",
                 "code": "export type Result<Value, Code extends string = ExtensionErrorCode> = { ok: true; value: Value } | { ok: false; error: { code: Code; message: string } };"
+            },
+            {
+                "name": "ExtensionError",
+                "kind": "interface",
+                "doc": "What {@link unwrap} throws: the error of a Result, with its `code`.",
+                "code": "export interface ExtensionError<Code extends string = ExtensionErrorCode> extends Error {\n    code: Code;\n}"
+            },
+            {
+                "name": "unwrap",
+                "kind": "function",
+                "doc": "The value of a Result, or a throw of its error as an {@link ExtensionError}. For code where a failure ends the work, such as a method of `defineServer`, whose throw the client reads as `failed` with its message.",
+                "code": "export function unwrap<Value, Code extends string = ExtensionErrorCode>(result: Result<Value, Code>): Value;"
             },
             {
                 "name": "Json",
@@ -1060,20 +1084,20 @@
             {
                 "name": "storage",
                 "kind": "const",
-                "doc": null,
-                "code": "export const storage: {\n    get<Value>(key: string): Promise<Value | undefined>;\n    set<Value>(key: string, value: Value): Promise<void>;\n    delete(key: string): Promise<void>;\n};"
+                "doc": "The `machine` storage of `useStorage` in `client/`. `get` answers undefined for a key never written.",
+                "code": "export const storage: {\n    get<Value>(key: string): Promise<Result<Value | undefined>>;\n    set<Value>(key: string, value: Value): Promise<Result<void>>;\n    delete(key: string): Promise<Result<void>>;\n};"
             },
             {
                 "name": "projectSettings",
                 "kind": "const",
-                "doc": "What a person chose in the section `defineProjectSettings` of `client/` put in a project's settings. Undefined for a field nobody changed, since its default lives in `client/`. Proposed: name `projectSettings` under `proposed` in the manifest.",
-                "code": "export const projectSettings: {\n    get<Value extends boolean | string>(project: ProjectRef, key: string): Promise<Value | undefined>;\n};"
+                "doc": "What a person chose in the section `defineProjectSettings` of `client/` put in a project's settings. Undefined for a field nobody changed, since its default lives in `client/`. Proposed: name `projectSettings` under `proposed` in the manifest, or `get` throws.",
+                "code": "export const projectSettings: {\n    get<Value extends boolean | string>(project: ProjectRef, key: string): Promise<Result<Value | undefined>>;\n};"
             },
             {
                 "name": "secrets",
                 "kind": "const",
-                "doc": "Kept readable only by the person who runs the machine.",
-                "code": "export const secrets: {\n    get(key: string): Promise<string | undefined>;\n    set(key: string, value: string): Promise<void>;\n};"
+                "doc": "Kept readable only by the person who runs the machine. `get` answers undefined for a key never written or deleted.",
+                "code": "export const secrets: {\n    get(key: string): Promise<Result<string | undefined>>;\n    set(key: string, value: string): Promise<Result<void>>;\n    delete(key: string): Promise<Result<void>>;\n};"
             },
             {
                 "name": "LinuxArch",
@@ -1165,7 +1189,7 @@
                 "name": "TestHostAnswers",
                 "kind": "interface",
                 "doc": "What the machine and the person answer the client in a test. A call that asks the machine gets what it was asked and returns the value; throw `refusal(code, message)` to answer a failure. A call nothing answers is `unavailable`, except where the test host keeps the state itself: the canvas, views, storage, settings, and what an agent reads of a node with `text`.",
-                "code": "export interface TestHostAnswers {\n    /** How the person answers `host.confirm` and the question before `canvas.remove`. Yes by default. */\n    confirm?: boolean | ((options: { title: string; body: string }) => boolean);\n    /** Null, by default, is a dismissed prompt. */\n    prompt?: string | null | ((options: { title: string; placeholder?: string; initial?: string }) => string | null);\n    /** The label of the item the person picks, as `label` wrote it. Null, by default, is a dismissed picker. */\n    pick?: string | null | ((options: { title: string; labels: string[] }) => string | null);\n    pickFolder?: string | null;\n    /** Where the person saves `host.saveFile` to. Null, by default, is a closed dialog. */\n    saveFile?: string | null;\n    /** The file the person picks for `host.pickFile`. Null, by default, is a closed picker. */\n    pickFile?: { name: string; bytes: Uint8Array } | null;\n    /** What an overlay closes with, by the id it gave `defineOverlay`. Null, by default, is a dismissed one. */\n    overlays?: Record<string, (params: never) => unknown>;\n    /**\n     * `server/` as `useServer` reaches it: methods that answer, or a test server from `createTestServer`, whose `storage` is\n     * then the `machine` storage of `useStorage`, as on one machine.\n     */\n    server?: Record<string, (...args: never[]) => unknown> | TestServer<unknown>;\n    'agents.run'?(options: { prompt: string; context?: string[]; provider?: string }): Answer<{ text: string }>;\n    /**\n     * The pieces of the answer, in order. An async iterable is read piece by piece: a throw after some pieces ends the\n     * stream with that failure, and `signal` aborts once the extension stops the stream, which then yields no more.\n     */\n    'agents.stream'?(options: { prompt: string; context?: string[]; provider?: string; signal: AbortSignal }): Answer<string[]> | AsyncIterable<string>;\n    /** A chat node on the canvas in front by default. */\n    'agents.start'?(options: {\n        prompt?: string;\n        provider?: string;\n        title?: string;\n        mode?: AgentMode;\n        near?: NodeRef[];\n        folder?: string;\n        hidden?: boolean;\n    }): Answer<NodeRef>;\n    'chats.list'?(): Answer<ChatSummary[]>;\n    'chats.send'?(chatId: string, text: string): Answer<void>;\n    'files.readText'?(path: string): Answer<string>;\n    /** The PDF `render.file` answers. Without it the call answers `unavailable`, as a browser does. */\n    'render.file'?(path: string, options: RenderOptions): Uint8Array | Promise<Uint8Array>;\n    /** The PDF `render.component` answers. Without it the call answers `unavailable`, as a browser does. */\n    'render.component'?(options: RenderOptions): Uint8Array | Promise<Uint8Array>;\n    'files.write'?(path: string, text: string): Answer<void>;\n    'files.list'?(folder: string): Answer<FileEntry[]>;\n    'git.status'?(options: { repository?: string }): Answer<GitStatus>;\n    'git.diff'?(options: { path: string; repository?: string; staged?: boolean }): Answer<GitFileDiff>;\n    'git.log'?(options: { repository?: string; limit?: number }): Answer<GitCommit[]>;\n    'database.connections'?(): Answer<{ id: string; name: string }[]>;\n    'database.query'?(connection: string, sql: string): Answer<{ columns: string[]; rows: DatabaseValue[][]; hasMore: boolean }>;\n    /** What `context.read` answers; by default the `text` of each node it names and of every node on the view it names. */\n    'context.read'?(of: { nodes?: NodeRef[]; view?: ViewRef }): Answer<ContextSource[]>;\n    /** `launches`, `routines`, `artifacts`, `browser` and `devices`, by the action each call is: `launches.start` is `launch.start`. */\n    'machine.run'?: { [Name in MachineActionName]?: (input: MachineInput<Name>, project: ProjectRef) => Answer<MachineOutput<Name>> };\n    'usage.limits'?: ReturnType<typeof useUsageLimits>;\n}"
+                "code": "export interface TestHostAnswers {\n    /** How the person answers `host.confirm` and the question before `canvas.remove`. Yes by default. */\n    confirm?: boolean | ((options: { title: string; body: string }) => boolean);\n    /** Null, by default, is a dismissed prompt. */\n    prompt?: string | null | ((options: { title: string; placeholder?: string; initial?: string; masked?: boolean }) => string | null);\n    /** The label of the item the person picks, as `label` wrote it. Null, by default, is a dismissed picker. */\n    pick?: string | null | ((options: { title: string; labels: string[] }) => string | null);\n    pickFolder?: string | null;\n    /** Where the person saves `host.saveFile` to. Null, by default, is a closed dialog. */\n    saveFile?: string | null;\n    /** The file the person picks for `host.pickFile`. Null, by default, is a closed picker. */\n    pickFile?: { name: string; bytes: Uint8Array } | null;\n    /** What an overlay closes with, by the id it gave `defineOverlay`. Null, by default, is a dismissed one. */\n    overlays?: Record<string, (params: never) => unknown>;\n    /**\n     * `server/` as `useServer` reaches it: methods that answer, or a test server from `createTestServer`, whose `storage` is\n     * then the `machine` storage of `useStorage`, as on one machine.\n     */\n    server?: Record<string, (...args: never[]) => unknown> | TestServer<unknown>;\n    'agents.run'?(options: { prompt: string; context?: string[]; provider?: string }): Answer<{ text: string }>;\n    /**\n     * The pieces of the answer, in order. An async iterable is read piece by piece: a throw after some pieces ends the\n     * stream with that failure, and `signal` aborts once the extension stops the stream, which then yields no more.\n     */\n    'agents.stream'?(options: { prompt: string; context?: string[]; provider?: string; signal: AbortSignal }): Answer<string[]> | AsyncIterable<string>;\n    /** A chat node on the canvas in front by default. */\n    'agents.start'?(options: {\n        prompt?: string;\n        provider?: string;\n        title?: string;\n        mode?: AgentMode;\n        near?: NodeRef[];\n        folder?: string;\n        hidden?: boolean;\n    }): Answer<NodeRef>;\n    'chats.list'?(): Answer<ChatSummary[]>;\n    'chats.send'?(chatId: string, text: string): Answer<void>;\n    'files.readText'?(path: string): Answer<string>;\n    /** The PDF `render.file` answers. Without it the call answers `unavailable`, as a browser does. */\n    'render.file'?(path: string, options: RenderOptions): Uint8Array | Promise<Uint8Array>;\n    /** The PDF `render.component` answers. Without it the call answers `unavailable`, as a browser does. */\n    'render.component'?(options: RenderOptions): Uint8Array | Promise<Uint8Array>;\n    'files.write'?(path: string, text: string): Answer<void>;\n    'files.list'?(folder: string): Answer<FileEntry[]>;\n    'git.status'?(options: { repository?: string }): Answer<GitStatus>;\n    'git.diff'?(options: { path: string; repository?: string; staged?: boolean }): Answer<GitFileDiff>;\n    'git.log'?(options: { repository?: string; limit?: number }): Answer<GitCommit[]>;\n    'database.connections'?(): Answer<{ id: string; name: string }[]>;\n    'database.query'?(connection: string, sql: string): Answer<{ columns: string[]; rows: DatabaseValue[][]; hasMore: boolean }>;\n    /** What `context.read` answers; by default the `text` of each node it names and of every node on the view it names. */\n    'context.read'?(of: { nodes?: NodeRef[]; view?: ViewRef }): Answer<ContextSource[]>;\n    /** `launches`, `routines`, `artifacts`, `browser` and `devices`, by the action each call is: `launches.start` is `launch.start`. */\n    'machine.run'?: { [Name in MachineActionName]?: (input: MachineInput<Name>, project: ProjectRef) => Answer<MachineOutput<Name>> };\n    'usage.limits'?: ReturnType<typeof useUsageLimits>;\n}"
             },
             {
                 "name": "TestHostOptions",

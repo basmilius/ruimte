@@ -14,10 +14,10 @@ import {
     files,
     getServer,
     host,
+    unwrap,
     views,
     type NodeInfo,
-    type NodeRef,
-    type Result
+    type NodeRef
 } from '@ruimte/extension/client';
 import type { BoardwalkServer } from '../server/index';
 import { boardOf, boardText, CARD_NODE, migrateCard, NEW_CARD, type CardData } from './board';
@@ -25,21 +25,12 @@ import { boardOf, boardText, CARD_NODE, migrateCard, NEW_CARD, type CardData } f
 const BOARD_FILE = 'boardwalk.board';
 const server = getServer<BoardwalkServer>();
 
-/* An action that throws shows the person why, so a refusal ends one that way. */
-function valueOf<Value>(result: Result<Value>): Value {
-    if (!result.ok) {
-        throw new Error(result.error.message);
-    }
-
-    return result.value;
-}
-
 function isCard(node: NodeInfo): boolean {
     return node.extension?.type === CARD_NODE;
 }
 
 function addCard(card: CardData, near?: NodeRef[]): NodeRef {
-    return valueOf(canvas.createNode(CARD_NODE, { data: card, title: card.title, ...(near === undefined ? {} : { near }) }));
+    return unwrap(canvas.createNode(CARD_NODE, { data: card, title: card.title, ...(near === undefined ? {} : { near }) }));
 }
 
 defineNode<CardData>({
@@ -63,7 +54,7 @@ defineTemplate({
     title: 'Sprint board',
     icon: 'kanban',
     create: async ({ at }) => {
-        const sprint = valueOf(await server.board());
+        const sprint = unwrap(await server.board());
         const cards = sprint.cards.map((card) => addCard(card));
         const [first] = cards;
 
@@ -72,8 +63,8 @@ defineTemplate({
         }
 
         // The grid grows from its first card, so that one goes to the spot a person clicked.
-        valueOf(canvas.update(first, { x: at.x, y: at.y }));
-        valueOf(canvas.arrange(cards, 'grid'));
+        unwrap(canvas.update(first, { x: at.x, y: at.y }));
+        unwrap(canvas.arrange(cards, 'grid'));
     }
 });
 
@@ -106,7 +97,7 @@ defineAction({
 
         const next = addCard(card, [node]);
 
-        valueOf(canvas.link(node, next));
+        unwrap(canvas.link(node, next));
         canvas.reveal(next);
     }
 });
@@ -117,8 +108,8 @@ defineAction({
     icon: 'rows-3',
     slots: { selectionBar: ({ nodes }) => nodes.length > 1 && nodes.every(isCard) },
     run: ({ nodes }) => {
-        valueOf(canvas.arrange(nodes, 'column'));
-        valueOf(canvas.group(nodes));
+        unwrap(canvas.arrange(nodes, 'column'));
+        unwrap(canvas.group(nodes));
     }
 });
 
@@ -127,7 +118,7 @@ defineAction({
     title: 'These cards no longer follow each other',
     icon: 'unlink',
     slots: { lineMenu: ({ from, to }) => isCard(from) && isCard(to) },
-    run: ({ from, to }) => void valueOf(canvas.unlink(from, to))
+    run: ({ from, to }) => void unwrap(canvas.unlink(from, to))
 });
 
 defineAction({
@@ -156,7 +147,7 @@ const newBoard = defineAction({
             return;
         }
 
-        views.open(valueOf(views.createCanvas(name.trim())));
+        views.open(unwrap(views.createCanvas(name.trim())));
     }
 });
 
@@ -169,7 +160,7 @@ defineAction({
         const name = await host.prompt({ title: 'Rename the board' });
 
         if (name !== null && name.trim() !== '') {
-            valueOf(views.rename(target, name.trim()));
+            unwrap(views.rename(target, name.trim()));
         }
     }
 });
@@ -178,13 +169,13 @@ const exportBoard = defineAction({
     id: 'export',
     title: `Write the board to ${BOARD_FILE}`,
     run: async () => {
-        const sprint = valueOf(await server.board());
+        const sprint = unwrap(await server.board());
 
         if (!(await host.confirm({ title: 'Write the board to a file', body: `Writes ${sprint.name} to ${BOARD_FILE} in the project folder.` }))) {
             return;
         }
 
-        valueOf(await files.write(BOARD_FILE, boardText(boardOf(sprint.name, sprint.columns, sprint.cards))));
+        unwrap(await files.write(BOARD_FILE, boardText(boardOf(sprint.name, sprint.columns, sprint.cards))));
         files.open(BOARD_FILE);
     }
 });

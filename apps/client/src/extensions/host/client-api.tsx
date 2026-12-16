@@ -23,6 +23,7 @@ import {
     lazyComponentProblem,
     missingPermissionMessage,
     settingsTabsProblem,
+    unwrapExtensionResult,
     type ExtensionActionInput,
     type ExtensionActionName,
     type ExtensionActionOutput,
@@ -1452,6 +1453,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
             return value;
         },
+        unwrap: unwrapExtensionResult,
         useNodes(filter?: (node: NodeInfo) => boolean) {
             const sources = useNodeSources();
             const nodes = Object.keys(sources.canvas.nodes).map((id) => nodeInfoIn(sources, id));
@@ -1512,9 +1514,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 });
         },
         storage: {
-            get<Value extends PublicClient.Json>(key: string): Value | undefined {
-                return readExtensionStorage(computerKey(key)) as Value | undefined;
-            },
+            get: <Value extends PublicClient.Json>(key: string) => attempt('storage.get', () => readExtensionStorage(computerKey(key)) as Value | undefined),
             set: (key: string, value: PublicClient.Json) =>
                 attempt('storage.set', () => {
                     if (!writeExtensionStorage(computerKey(key), value)) {
@@ -1570,8 +1570,15 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             }),
             confirm: async ({ title, body, danger }: { title: string; body: string; danger?: boolean }) =>
                 (await ask({ title, body, ...(danger === undefined ? {} : { danger }) })) !== null,
-            prompt: ({ title, placeholder, initial }: { title: string; placeholder?: string; initial?: string }) =>
-                ask({ title, field: { ...(placeholder === undefined ? {} : { placeholder }), ...(initial === undefined ? {} : { initial }) } }),
+            prompt: ({ title, placeholder, initial, masked }: { title: string; placeholder?: string; initial?: string; masked?: boolean }) =>
+                ask({
+                    title,
+                    field: {
+                        ...(placeholder === undefined ? {} : { placeholder }),
+                        ...(initial === undefined ? {} : { initial }),
+                        ...(masked === true ? { masked } : {})
+                    }
+                }),
             async pick<Item>({ title, items, label }: { title: string; items: readonly Item[]; label: (item: Item) => string }) {
                 const words = items.map(label);
                 const answer = await ask({ title, choices: words });

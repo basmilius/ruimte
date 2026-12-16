@@ -19,10 +19,22 @@ export type ExtensionErrorCode =
     | 'failed';
 
 /**
- * What a call that can fail answers: its value, or why not. Only a wrong argument throws. A call with nothing to answer,
- * a `Result<void>`, answers `{ ok: true, value: undefined }` with the key `value` there.
+ * What a call that can fail answers: its value, or why not. Only a wrong argument or an invalid registration throws, and a
+ * person's dismissal answers `null`. A call with nothing to answer, a `Result<void>`, answers `{ ok: true, value: undefined }`
+ * with the key `value` there.
  */
 export type Result<Value, Code extends string = ExtensionErrorCode> = { ok: true; value: Value } | { ok: false; error: { code: Code; message: string } };
+
+/** What {@link unwrap} throws: the error of a Result, with its `code`. */
+export interface ExtensionError<Code extends string = ExtensionErrorCode> extends Error {
+    code: Code;
+}
+
+/**
+ * The value of a Result, or a throw of its error as an {@link ExtensionError}. For code where a failure ends the work, such
+ * as the `run` of an action, whose throw reaches the person as a toast.
+ */
+export function unwrap<Value, Code extends string = ExtensionErrorCode>(result: Result<Value, Code>): Value;
 
 /** A value as it crosses to the machine and back. */
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json | undefined };
@@ -481,11 +493,12 @@ export function useNodeData<Data>(): [Data, (next: Data) => void];
 /** `computer` stays on this computer. `project` and `machine` live on the machine, where `server/` reads `machine` keys too. */
 export function useStorage<Value>(key: string, initial: Value, scope?: 'computer' | 'project' | 'machine'): [Value, (next: Value) => void];
 /**
- * The `computer` storage of `useStorage` outside a component, which every window of this computer shares. `set` answers
- * `limit` when the computer refused to keep it; `watch` calls back when any window, this one too, changed the key.
+ * The `computer` storage of `useStorage` outside a component, which every window of this computer shares. `get` answers
+ * undefined for a key never written, `set` answers `limit` when the computer refused to keep it; `watch` calls back when any
+ * window, this one too, changed the key.
  */
 export const storage: {
-    get<Value extends Json>(key: string): Value | undefined;
+    get<Value extends Json>(key: string): Result<Value | undefined>;
     set(key: string, value: Json): Result<void>;
     delete(key: string): Result<void>;
     watch(key: string, listener: () => void): () => void;
@@ -574,8 +587,8 @@ export const host: {
     pickFolder(initial?: string): Promise<string | null>;
     openSettings(): void;
     confirm(options: { title: string; body: string; danger?: boolean }): Promise<boolean>;
-    /** Null when the person dismissed it. */
-    prompt(options: { title: string; placeholder?: string; initial?: string }): Promise<string | null>;
+    /** `masked` hides what the person types, for a key or a password. Null when the person dismissed it. */
+    prompt(options: { title: string; placeholder?: string; initial?: string; masked?: boolean }): Promise<string | null>;
     /** Null when the person dismissed it. */
     pick<Item>(options: { title: string; items: readonly Item[]; label(item: Item): string }): Promise<Item | null>;
     openUrl(url: string): void;

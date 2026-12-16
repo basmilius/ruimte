@@ -1085,9 +1085,9 @@ export function clientContract(open: OpenClientWorld): void {
                 heard += 1;
             });
 
-            expect(api.storage.get('count')).toBeUndefined();
+            expect(api.storage.get('count')).toStrictEqual({ ok: true, value: undefined });
             expect(api.storage.set('count', 2)).toStrictEqual({ ok: true, value: undefined });
-            expect(api.storage.get('count')).toBe(2);
+            expect(api.storage.get('count')).toStrictEqual({ ok: true, value: 2 });
 
             const Count = () => h('p', null, `count ${api.useStorage('count', 0)[0]}`);
             const screen = await world.render(Count);
@@ -1107,7 +1107,17 @@ export function clientContract(open: OpenClientWorld): void {
 
             expect(screen.text()).toBe('count 4');
             expect(heard).toBe(3);
-            expect(api.storage.get('count')).toBe(4);
+            expect(api.storage.get('count')).toStrictEqual({ ok: true, value: 4 });
+        });
+
+        test('unwraps an answer to its value, and a refusal to a throw that keeps its code', async () => {
+            const { api } = await open({});
+            const refused = await api.agents.run({ prompt: 'Hi' });
+
+            expect(api.unwrap(api.storage.set('count', 5))).toBeUndefined();
+            expect(api.unwrap(api.storage.get('count'))).toBe(5);
+            expect(() => api.unwrap(refused)).toThrow(`${NAME} did not ask for the permission agents.run in its manifest`);
+            expect(() => api.unwrap(refused)).toThrow(expect.objectContaining({ code: 'permission-denied' }));
         });
 
         test('keeps the settings page of an extension Ruimte does not ship under Extensions, also when it asks for a section', async () => {
@@ -1701,6 +1711,7 @@ export function clientContract(open: OpenClientWorld): void {
 
             expect(await api.host.confirm({ title: 'Remove it?', body: 'It goes for good' })).toBe(true);
             expect(await api.host.prompt({ title: 'Its name?' })).toBe('Typed');
+            expect(await api.host.prompt({ title: 'Its key?', masked: true })).toBe('Typed');
             expect(await api.host.pick({ title: 'Which?', items: [{ at: 1 }, { at: 2 }], label: ({ at }) => (at === 1 ? 'First' : 'Second') })).toEqual({
                 at: 2
             });

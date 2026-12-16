@@ -1,4 +1,4 @@
-import { CloseButton, Dialog, PromptDialog, ScrollArea, Select } from '@adecore/ui';
+import { CloseButton, Dialog, Field, Input, PromptDialog, ScrollArea, Select } from '@adecore/ui';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { removeOverlay, useHostDialog, useOverlays, type OpenOverlay } from '@/extensions/host/host-dialog-state';
@@ -61,25 +61,61 @@ export function HostDialogs() {
     const { t } = useTranslation('common');
     const request = useHostDialog((state) => state.request);
     const [choice, setChoice] = useState('');
+    // What was typed into a masked field, for the question it was typed for, so the next question starts from its own.
+    const [typed, setTyped] = useState<{ request: object | null; value: string }>({ request: null, value: '' });
 
     if (request === null) {
         return null;
     }
 
     const picked = choice !== '' && request.choices?.includes(choice) === true ? choice : (request.choices?.[0] ?? '');
+    // `PromptDialog` has no hidden field, so a masked question draws its own input as the body.
+    const masked = request.field?.masked === true;
+    const { masked: _masked, ...field } = request.field ?? {};
+    const secret = typed.request === request ? typed.value : (field.initial ?? '');
+
+    const confirmSecret = (): void => {
+        if (secret.trim() !== '') {
+            request.answer(secret.trim());
+        }
+    };
 
     return (
         <PromptDialog
             open
             title={request.title}
             {...(request.body === undefined ? {} : { description: request.body })}
-            {...(request.field === undefined ? {} : { field: { ariaLabel: request.title, ...request.field } })}
+            {...(request.field === undefined || masked ? {} : { field: { ariaLabel: request.title, ...field } })}
             confirmLabel={t('action.ok')}
             danger={request.danger === true}
-            onConfirm={(value) => request.answer(request.choices === undefined ? value : picked)}
+            confirmDisabled={masked && secret.trim() === ''}
+            onConfirm={(value) => (masked ? confirmSecret() : request.answer(request.choices === undefined ? value : picked))}
             onOpenChange={() => request.answer(null)}
         >
             {request.choices !== undefined && <ChoiceBody choices={request.choices} value={picked} onChange={setChoice} />}
+            {masked && (
+                <Field className="mt-4">
+                    <Input
+                        autoFocus
+                        type="password"
+                        autoComplete="off"
+                        aria-label={request.title}
+                        spellCheck={false}
+                        placeholder={field.placeholder}
+                        value={secret}
+                        onChange={(event) => setTyped({ request, value: event.target.value })}
+                        onKeyDown={(event) => {
+                            // Whatever listens on the window has keys of its own, and a key may hold any of them.
+                            event.stopPropagation();
+
+                            if (event.key === 'Enter') {
+                                event.preventDefault();
+                                confirmSecret();
+                            }
+                        }}
+                    />
+                </Field>
+            )}
         </PromptDialog>
     );
 }

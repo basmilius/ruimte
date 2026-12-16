@@ -13,12 +13,12 @@ Ruimte starts it on the first call from a client, and stops it with the machine.
 The default export lists what a client may call. Every method is async, and its arguments and answer must survive JSON.
 
 ```ts
-import { defineServer, storage } from '@ruimte/extension/server';
+import { defineServer, storage, unwrap } from '@ruimte/extension/server';
 
 const api = defineServer({
     async count() {
-        const next = ((await storage.get<number>('count')) ?? 0) + 1;
-        await storage.set('count', next);
+        const next = (unwrap(await storage.get<number>('count')) ?? 0) + 1;
+        unwrap(await storage.set('count', next));
         return next;
     }
 });
@@ -88,7 +88,7 @@ if (watching.ok) {
 
 ## Storage and secrets
 
-`storage` keeps JSON per extension on the machine. `secrets` keeps strings in a file only the person who runs the machine can read, such as an API key.
+`storage` keeps JSON per extension on the machine. `secrets` keeps strings in a file only the person who runs the machine can read, such as an API key. `secrets.delete` forgets one, such as when a person disconnects. Every call answers a `Result`, so a file the machine cannot read or write answers `failed` with the reason. `get` answers `undefined` for a key nobody wrote. `unwrap` throws the error instead, which a client reads as `failed` with its message.
 
 `machine.dataFolder` is a folder of the extension's own for anything bigger.
 
@@ -432,7 +432,7 @@ defineNotificationChannel({
     id: 'room',
     title: 'Team room',
     async deliver({ title, body, reason }) {
-        const hook = await secrets.get('hook');
+        const hook = unwrap(await secrets.get('hook'));
 
         if (hook === undefined) {
             throw new Error('Connect the team room first');

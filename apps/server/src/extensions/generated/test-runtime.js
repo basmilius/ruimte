@@ -6842,6 +6842,12 @@ function extensionCallPermission(call) {
   }
   return null;
 }
+function unwrapExtensionResult(result) {
+  if (result.ok) {
+    return result.value;
+  }
+  throw Object.assign(new Error(result.error.message), { code: result.error.code });
+}
 function missingPermissionMessage(extension, permission) {
   return `${extension} did not ask for the permission ${permission} in its manifest`;
 }
@@ -7344,8 +7350,10 @@ function createServerApi(options) {
     },
     secrets: {
       get: async (key) => await options.secrets.get(key),
-      set: (key, value) => options.secrets.set(key, value)
+      set: (key, value) => options.secrets.set(key, value),
+      delete: (key) => options.secrets.delete(key)
     },
+    unwrap: unwrapExtensionResult,
     log: options.log
   };
   return {
@@ -7777,7 +7785,7 @@ function memory(values, changed = () => {
   return;
 }) {
   return {
-    get: async (key) => Object.hasOwn(values, key) ? wire(values[key]) : undefined,
+    get: async (key) => ({ ok: true, value: Object.hasOwn(values, key) ? wire(values[key]) : undefined }),
     set: async (key, value) => {
       if (value === undefined) {
         delete values[key];
@@ -7785,10 +7793,12 @@ function memory(values, changed = () => {
         values[key] = wire(value);
       }
       changed();
+      return { ok: true, value: undefined };
     },
     delete: async (key) => {
       delete values[key];
       changed();
+      return { ok: true, value: undefined };
     }
   };
 }
@@ -9570,10 +9580,10 @@ function clientApi(host) {
       return host.providers.map((provider) => ({ ...provider }));
     },
     storage: {
-      get(key) {
+      get: (key) => host.attempt("storage.get", [key], () => {
         const values = host.storage.computer;
         return Object.hasOwn(values, key) ? values[key] : undefined;
-      },
+      }),
       set: (key, value) => host.attempt("storage.set", [key, value], () => {
         host.storage.computer[key] = wire2(value);
         host.changed();
@@ -9610,6 +9620,7 @@ function clientApi(host) {
       }
       return value;
     },
+    unwrap: unwrapExtensionResult,
     host: {
       async busy(work, run) {
         const tracked = { actionId: null, nodeIds: (work.nodes ?? []).map((node) => node.id) };
@@ -10268,7 +10279,8 @@ var server = {
   projectSettings: forwarded2("projectSettings"),
   secrets: forwarded2("secrets"),
   machine: forwarded2("machine"),
-  log: forwarded2("log")
+  log: forwarded2("log"),
+  unwrap: through("unwrap")
 };
 var testing = { createTestHost, createTestServer, refusal };
 afterEach(unmountAll);

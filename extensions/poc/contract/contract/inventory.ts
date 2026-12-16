@@ -34,6 +34,7 @@ const CHAT = 'starts a chat a person sees with agents.start, and none without it
 const TOOL = 'answers an agent through its tool, with tools.provide or the agents.tools of an earlier api, and has no tool without either';
 const ASKS = 'asks an agent and lists the chats, each only with its permission';
 const SECRET = 'keeps a secret apart from what it stores, and writes what it logs';
+const UNWRAPS = 'unwraps an answer to its value, and a refusal to a throw that keeps its code';
 const OWN_TERMINAL = 'opens a terminal on the canvas in front, and types only into a terminal it opened itself';
 const PROFILE = 'opens a terminal with its profile, and types only into a terminal it opened itself';
 const EACH_TERMINAL = 'opens, types into and reads a terminal each only with its permission';
@@ -144,6 +145,7 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'client/call/storage.get': { scenario: COMPUTER },
     'client/call/storage.set': { scenario: COMPUTER },
     'client/call/storage.watch': { scenario: COMPUTER, cleanup: COMPUTER },
+    'client/call/unwrap': { scenario: UNWRAPS },
     'client/call/terminals.open': { scenario: OWN_TERMINAL, refusal: REFUSES },
     'client/call/terminals.read': { scenario: OTHER_KIND, refusal: REFUSES },
     'client/call/terminals.write': { scenario: OWN_TERMINAL, refusal: REFUSES },
@@ -242,12 +244,14 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'server/call/onEvent': { scenario: HEARS, cleanup: DEAF },
     'server/call/secrets.get': { scenario: SECRET },
     'server/call/secrets.set': { scenario: SECRET },
+    'server/call/secrets.delete': { scenario: 'reads a secret it deleted as one it never kept' },
     'server/call/storage.delete': { scenario: 'reads a key it deleted as one it never wrote' },
     'server/call/storage.get': { scenario: LOADS },
     'server/call/storage.set': { scenario: LOADS },
     'server/call/terminals.open': { scenario: PROFILE, refusal: EACH_TERMINAL },
     'server/call/terminals.read': { scenario: EACH_TERMINAL, refusal: EACH_TERMINAL },
     'server/call/terminals.write': { scenario: PROFILE, refusal: EACH_TERMINAL },
+    'server/call/unwrap': { scenario: UNWRAPS },
     'server/event/chat.event': { scenario: HEARS, refusal: HEARS },
     'server/provider/defineAgentTool': { scenario: TOOL, refusal: TOOL },
     'server/provider/defineTerminalProfile': { scenario: PROFILE, refusal: DEFINES },

@@ -21,16 +21,18 @@ import {
     projectSettings,
     secrets,
     storage,
-    terminals
+    terminals,
+    unwrap,
+    type ExtensionError
 } from '@ruimte/extension/server';
 import { hear, heard } from './heard';
 
 const SHELL = 'probe-shell';
 
 // As the module loads, as an extension that sets itself up from what it kept does.
-const loads = ((await storage.get<number>('loads')) ?? 0) + 1;
+const loads = (unwrap(await storage.get<number>('loads')) ?? 0) + 1;
 
-await storage.set('loads', loads);
+unwrap(await storage.set('loads', loads));
 
 const stopHearing = onEvent('chat.event', ({ chatId }) => hear(chatId));
 
@@ -49,28 +51,28 @@ const api = defineServer({
         stopHearing();
     },
     async loads() {
-        return [loads, await storage.get<number>('loads')];
+        return [loads, unwrap(await storage.get<number>('loads'))];
     },
     async finish() {
         emit('done', undefined);
         emit('counted', { count: loads });
     },
     async keep(key: string, value: number) {
-        await storage.set(key, value);
+        unwrap(await storage.set(key, value));
     },
     async kept(key: string) {
-        return (await storage.get<number>(key)) ?? null;
+        return unwrap(await storage.get<number>(key)) ?? null;
     },
     // What a person chose for a project, or why the read was refused: a proposed part throws, where a Result would go unread.
     async chosen(projectId: string, key: string) {
         try {
-            return (await projectSettings.get<string>({ id: projectId }, key)) ?? null;
+            return unwrap(await projectSettings.get<string>({ id: projectId }, key)) ?? null;
         } catch (e) {
             return `refused: ${(e as Error).message}`;
         }
     },
     async forget(key: string) {
-        await storage.delete(key);
+        unwrap(await storage.delete(key));
     },
     // What an extension prints is its own, also a line that reads as JSON.
     async prints() {
@@ -98,11 +100,24 @@ const api = defineServer({
     },
     // Beside what storage holds under the same key, which a secret never reaches.
     async hide(value: string) {
-        await secrets.set('token', value);
+        unwrap(await secrets.set('token', value));
         log.info('Kept a secret');
         log.error('Kept it badly');
 
-        return [(await secrets.get('token')) ?? null, (await storage.get<string>('token')) ?? null];
+        return [unwrap(await secrets.get('token')) ?? null, unwrap(await storage.get<string>('token')) ?? null];
+    },
+    async unhide() {
+        unwrap(await secrets.delete('token'));
+
+        return unwrap(await secrets.get('token')) ?? null;
+    },
+    // The value of an answer, or the code and message of a refusal, as `unwrap` throws it.
+    async unwraps(prompt: string) {
+        try {
+            return unwrap(await agents.run({ prompt })).text;
+        } catch (e) {
+            return { code: (e as ExtensionError).code, message: (e as ExtensionError).message };
+        }
     },
     async startsChat(projectId: string) {
         return agents.start({ project: { id: projectId }, prompt: 'Hello', title: 'Helper' });

@@ -82,7 +82,8 @@ export function petSettingsFrom(stored: Record<string, unknown>): PetSettings {
 }
 
 function read(): PetSettings {
-    const stored = storage.get<Json>(PET_SETTINGS_KEY);
+    const kept = storage.get<Json>(PET_SETTINGS_KEY);
+    const stored = kept.ok ? kept.value : undefined;
 
     return petSettingsFrom(typeof stored === 'object' && stored !== null && !Array.isArray(stored) ? stored : {});
 }

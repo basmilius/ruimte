@@ -5,7 +5,7 @@ interface DialogRequest {
     title: string;
     body?: string;
     danger?: boolean;
-    field?: { placeholder?: string; initial?: string };
+    field?: { placeholder?: string; initial?: string; masked?: boolean };
     choices?: readonly string[];
     answer(value: string | null): void;
 }

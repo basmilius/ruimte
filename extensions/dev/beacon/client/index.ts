@@ -1,17 +1,9 @@
-import { chats, defineAction, definePanel, defineWidget, host, storage, type Result } from '@ruimte/extension/client';
+import { chats, defineAction, definePanel, defineWidget, host, storage, unwrap } from '@ruimte/extension/client';
 import { checkDevice, checkPage, lastReport, notes, NOTES, reportMessage, type LastReport } from './checks';
 
 const TEST_PLAN = 'Write a test plan for this project: the flows a person goes through, and what to check in each.';
 
 const panel = definePanel({ id: 'beacon', title: 'Beacon', component: () => import('./BeaconPanel') });
-
-function valueOf<Value>(result: Result<Value>): Value {
-    if (!result.ok) {
-        throw new Error(result.error.message);
-    }
-
-    return result.value;
-}
 
 function tell(report: LastReport): void {
     const count = report.findings.length;
@@ -48,7 +40,7 @@ defineAction<'composer'>({
         const report = lastReport();
 
         if (report !== null) {
-            valueOf(await chats.send(chat.id, reportMessage(report)));
+            unwrap(await chats.send(chat.id, reportMessage(report)));
         }
     }
 });
@@ -58,7 +50,7 @@ defineAction({
     title: 'Ask for a test plan',
     icon: 'list-checks',
     slots: { emptyThread: true },
-    run: async ({ chat }) => valueOf(await chats.send(chat.id, TEST_PLAN))
+    run: async ({ chat }) => unwrap(await chats.send(chat.id, TEST_PLAN))
 });
 
 defineAction({
@@ -67,7 +59,7 @@ defineAction({
     icon: 'notebook-pen',
     slots: { messageActions: ({ message }) => message.kind === 'assistant' },
     run: ({ message }) => {
-        valueOf(storage.set(NOTES, [...notes(), message.text]));
+        unwrap(storage.set(NOTES, [...notes(), message.text]));
         host.notify('Added to the next report');
     }
 });

@@ -57,7 +57,8 @@ const server = {
     projectSettings: forwarded('projectSettings'),
     secrets: forwarded('secrets'),
     machine: forwarded('machine'),
-    log: forwarded('log')
+    log: forwarded('log'),
+    unwrap: through('unwrap')
 } satisfies Server;
 
 const testing = { createTestHost, createTestServer, refusal } satisfies typeof PublicTesting;

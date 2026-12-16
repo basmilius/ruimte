@@ -180,7 +180,7 @@ function keptSprites(entries: readonly unknown[]): CustomPetSprite[] {
 function readSprites(): CustomPetSprite[] {
     const stored = storage.get<Json>(PET_SPRITES_KEY);
 
-    return Array.isArray(stored) ? keptSprites(stored) : [];
+    return stored.ok && Array.isArray(stored.value) ? keptSprites(stored.value) : [];
 }
 
 function stripJson({ image, frameSize, frames }: PetStrip): Json {

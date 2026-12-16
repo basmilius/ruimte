@@ -39,7 +39,15 @@ render(readme.value);
 | `unavailable` | The machine, or your server part, cannot answer now. |
 | `failed` | Anything else; `message` says what. |
 
-A call throws only for an argument of the wrong shape, which is a mistake in your code. Hooks such as `useNodes`, the `define*` functions and `host.notify`, `host.copy` and `host.openUrl` answer no Result. While `ruimte extension dev` runs, every failed call also shows in its terminal.
+Where a failure ends the work, such as in the `run` of an action, `unwrap` gives the value or throws the error with its `code` on it. An action shows the person what it throws:
+
+```ts
+import { files, unwrap } from '@ruimte/extension/client';
+
+const text = unwrap(await files.readText('README.md'));
+```
+
+A call throws only for an argument of the wrong shape or a registration Ruimte cannot take, which are mistakes in your code. A dialog the person dismissed answers `null`. Hooks such as `useNodes`, the `define*` functions and `host.notify`, `host.copy` and `host.openUrl` answer no Result. While `ruimte extension dev` runs, every failed call also shows in its terminal.
 
 ## What is on screen
 
@@ -233,7 +241,7 @@ const confirmed = await host.confirm({
 });
 ```
 
-`host.prompt`, `host.pick`, `host.pickFolder`, `host.openUrl`, `host.copy` and `host.openSettings` do what their names say.
+`host.prompt`, `host.pick`, `host.pickFolder`, `host.openUrl`, `host.copy` and `host.openSettings` do what their names say. For a key or a password, `host.prompt` takes `masked: true`, and the field hides what the person types.
 
 ## Saving and copying
 

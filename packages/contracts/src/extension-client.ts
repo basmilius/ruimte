@@ -112,6 +112,7 @@ export const EXTENSION_CALLS_WITHOUT_PERMISSION: readonly string[] = [
     'storage.watch',
     'secrets.get',
     'secrets.set',
+    'secrets.delete',
     'projectSettings.get',
     'machine.run',
     'log.info',
@@ -136,6 +137,17 @@ export function extensionCallPermission(call: string): string | null {
     }
 
     return null;
+}
+
+/* The `unwrap` of `@ruimte/extension/client` and `/server`: the value of a Result, or its error thrown with the code on it. */
+export function unwrapExtensionResult<Value, Code extends string>(
+    result: { ok: true; value: Value } | { ok: false; error: { code: Code; message: string } }
+): Value {
+    if (result.ok) {
+        return result.value;
+    }
+
+    throw Object.assign(new Error(result.error.message), { code: result.error.code });
 }
 
 /* What an extension reads when its manifest does not ask for a permission, on the client and on the machine alike. */
