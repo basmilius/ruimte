@@ -9,7 +9,7 @@
     "color": "#1d4ed8",
     "permissions": {
         "files.read": "Reads devcontainer.json and the Dockerfile it names in the project folder",
-        "machines.provide": "Lists the dev container of a project as a place Ruimte can start a machine in"
+        "machineSources.provide": "Lists the dev container of a project as a place Ruimte can start a machine in"
     },
     "provides": {
         "machineSources": ["devcontainer"]

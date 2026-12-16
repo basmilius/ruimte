@@ -70,7 +70,7 @@ describe('a built-in of the machine', () => {
                 name: 'Fixture',
                 version: '0.1.0',
                 api: 1,
-                permissions: { 'machines.provide': 'Starts machines' },
+                permissions: { 'machineSources.provide': 'Starts machines' },
                 provides: { machineSources: ['boxes'] },
                 proposed: ['machineSources']
             })

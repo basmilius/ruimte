@@ -6,7 +6,7 @@ const KEY = 'trk_demo1234';
 const WITHOUT_CHATS = {
     'tools.provide': 'Looks up',
     clock: 'Checks',
-    'ui.provide': 'Shows',
+    'uiSources.provide': 'Shows',
     'references.provide': 'Offers',
     'slashCommands.provide': 'Offers'
 };

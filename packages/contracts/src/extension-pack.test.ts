@@ -74,7 +74,7 @@ describe('a pack read whole', () => {
 
     test('refuses a pack that uses a proposed part, since a pack is read to install it', async () => {
         const proposed = {
-            permissions: { 'terminals.provide': 'Adds a shell' },
+            permissions: { 'terminalProfiles.provide': 'Adds a shell' },
             provides: { terminalProfiles: ['service-shell'] },
             proposed: ['terminalProfiles']
         };
@@ -94,7 +94,7 @@ describe('a pack read whole', () => {
             ok: false,
             code: 'pack-manifest',
             message:
-                'acme.pack: provides.terminalProfiles needs the permission terminals.provide; provides.terminalProfiles is still proposed; name terminalProfiles under proposed'
+                'acme.pack: provides.terminalProfiles needs the permission terminalProfiles.provide; provides.terminalProfiles is still proposed; name terminalProfiles under proposed'
         });
         expect(await readExtensionPack(packOf({ 'manifest.json': manifestOf({ proposed: ['teleport'] }) }), gunzip)).toMatchObject({
             ok: false,

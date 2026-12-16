@@ -206,9 +206,9 @@ export const EXTENSION_CALLS_WITHOUT_PERMISSION: readonly string[] = [
  * `files.readText`, takes the permission the client's table names.
  */
 export const EXTENSION_SERVER_PERMISSIONS: Readonly<Record<string, string>> = {
-    'problems.report': 'problems.provide',
-    'problems.clear': 'problems.provide',
-    'machine.linuxRuntime': 'machines.provide',
+    'problems.report': 'problemSources.provide',
+    'problems.clear': 'problemSources.provide',
+    'machine.linuxRuntime': 'machineSources.provide',
     'languageServers.add': 'languageServers.provide'
 };
 

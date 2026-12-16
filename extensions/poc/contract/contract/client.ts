@@ -175,7 +175,7 @@ export type OpenClientWorld = (permissions: Record<string, string>, seed?: World
 const ALL = { 'canvas.write': 'Writes' };
 const PROJECT_SECTION = { 'projectSettings.provide': 'Adds a section to the settings of a project' };
 const LANGUAGES = { 'languages.provide': 'Colors its files' };
-const MARKS = { 'editor.provide': 'Marks lines in the margin' };
+const MARKS = { 'editorDecorations.provide': 'Marks lines in the margin' };
 const REF = { id: 'note-1' };
 const CHAT = { id: 'chat-1' };
 
@@ -1454,12 +1454,12 @@ export function clientContract(open: OpenClientWorld): void {
             expect(told).toHaveLength(2);
         });
 
-        test('marks nothing in the margin without editor.provide, the part named as proposed and the decoration listed', async () => {
+        test('marks nothing in the margin without editorDecorations.provide, the part named as proposed and the decoration listed', async () => {
             const decoration = { id: 'probe', provide: (): Client.EditorDecoration[] => [{ line: 1, kind: 'info' }] };
             const listed = { proposed: ['editorDecorations'], provides: { editorDecorations: ['probe'] } };
 
             for (const [permissions, seed, refused] of [
-                [{}, listed, `${NAME} did not ask for the permission editor.provide in its manifest`],
+                [{}, listed, `${NAME} did not ask for the permission editorDecorations.provide in its manifest`],
                 [MARKS, { provides: listed.provides }, 'defineEditorDecoration is still proposed; name editorDecorations under proposed in manifest.json'],
                 [MARKS, { proposed: listed.proposed }, 'defineEditorDecoration got probe, which manifest.json does not list under provides.editorDecorations']
             ] as const) {

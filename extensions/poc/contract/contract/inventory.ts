@@ -188,7 +188,7 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     },
     'client/provider/defineEditorDecoration': {
         scenario: 'marks lines in the margin of an open file, told only which file, and is asked again after it says they changed until the editor goes',
-        refusal: 'marks nothing in the margin without editor.provide, the part named as proposed and the decoration listed',
+        refusal: 'marks nothing in the margin without editorDecorations.provide, the part named as proposed and the decoration listed',
         cleanup: 'marks lines in the margin of an open file, told only which file, and is asked again after it says they changed until the editor goes'
     },
     'client/provider/defineLanguage': {
@@ -259,8 +259,8 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'server/call/log.info': { scenario: SECRET },
     'server/call/machine.run': { scenario: "checks a machine action's input, and throws for one of the wrong shape" },
     'server/call/machine.linuxRuntime': {
-        scenario: 'tells a machine source where Ruimte for Linux comes from, only with machines.provide',
-        refusal: 'tells a machine source where Ruimte for Linux comes from, only with machines.provide'
+        scenario: 'tells a machine source where Ruimte for Linux comes from, only with machineSources.provide',
+        refusal: 'tells a machine source where Ruimte for Linux comes from, only with machineSources.provide'
     },
     'server/call/onEvent': { scenario: HEARS, cleanup: DEAF },
     'server/call/secrets.get': { scenario: SECRET },

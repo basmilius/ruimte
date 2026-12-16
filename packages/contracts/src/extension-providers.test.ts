@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { EXTENSION_PERMISSIONS } from './extension-permissions.ts';
+import { EXTENSION_PERMISSIONS, extensionPermissionProblems } from './extension-permissions.ts';
 import {
     allowsProposed,
     EXTENSION_POINTS,
@@ -21,7 +21,7 @@ import {
 
 const HARBOR = {
     id: 'dev.harbor',
-    permissions: { 'terminals.provide': 'Adds a shell' },
+    permissions: { 'terminalProfiles.provide': 'Adds a shell' },
     provides: { terminalProfiles: ['service-shell'] },
     proposed: ['terminalProfiles']
 };
@@ -29,6 +29,16 @@ const HARBOR = {
 describe('the points', () => {
     test('each take a permission a manifest may ask for', () => {
         expect(Object.values(EXTENSION_POINTS).filter((point) => !EXTENSION_PERMISSIONS.includes(point.permission))).toEqual([]);
+    });
+
+    test('each take the permission named after the point', () => {
+        expect(Object.entries(EXTENSION_POINTS).filter(([kind, point]) => point.permission !== `${kind}.provide`)).toEqual([]);
+    });
+
+    test('refuse a permission named after an area as it was before, naming the one to ask for', () => {
+        expect(extensionPermissionProblems({ 'problems.provide': 'Lists' })).toEqual([
+            'problems.provide is called problemSources.provide now; ask for problemSources.provide instead'
+        ]);
     });
 
     test('are a proposed part while they are proposed, beside the contracts that are no point', () => {
@@ -116,7 +126,7 @@ describe('what a manifest provides', () => {
             `provides.machines is not something this Ruimte takes from an extension (${Object.keys(EXTENSION_POINTS).join(', ')})`
         ]);
         expect(extensionProvidesProblems({ provides: HARBOR.provides })).toEqual([
-            'provides.terminalProfiles needs the permission terminals.provide',
+            'provides.terminalProfiles needs the permission terminalProfiles.provide',
             'provides.terminalProfiles is still proposed; name terminalProfiles under proposed'
         ]);
     });
@@ -182,7 +192,7 @@ describe('a proposed part', () => {
 describe('a host on the computer of the app', () => {
     const SOURCE = {
         id: 'acme.machines',
-        permissions: { 'machines.provide': 'Starts machines' },
+        permissions: { 'machineSources.provide': 'Starts machines' },
         provides: { machineSources: ['boxes'] }
     };
 

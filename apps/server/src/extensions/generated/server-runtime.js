@@ -114,18 +114,18 @@ function missingPermissionMessage(extension, permission) {
 
 // packages/contracts/src/extension-providers.ts
 var EXTENSION_POINTS = {
-  terminalProfiles: { define: "defineTerminalProfile", side: "server", permission: "terminals.provide", proposed: true },
-  launchSources: { define: "defineLaunchSource", side: "server", permission: "launches.provide", proposed: true },
-  problemSources: { define: "defineProblemSource", side: "server", permission: "problems.provide", proposed: false },
-  machineSources: { define: "defineMachineSource", side: "server", permission: "machines.provide", proposed: false },
-  notificationChannels: { define: "defineNotificationChannel", side: "server", permission: "notifications.provide", proposed: true },
-  uiSources: { define: "defineUiSource", side: "server", permission: "ui.provide", proposed: true },
+  terminalProfiles: { define: "defineTerminalProfile", side: "server", permission: "terminalProfiles.provide", proposed: true },
+  launchSources: { define: "defineLaunchSource", side: "server", permission: "launchSources.provide", proposed: true },
+  problemSources: { define: "defineProblemSource", side: "server", permission: "problemSources.provide", proposed: false },
+  machineSources: { define: "defineMachineSource", side: "server", permission: "machineSources.provide", proposed: false },
+  notificationChannels: { define: "defineNotificationChannel", side: "server", permission: "notificationChannels.provide", proposed: true },
+  uiSources: { define: "defineUiSource", side: "server", permission: "uiSources.provide", proposed: true },
   references: { define: "defineReference", side: "server", permission: "references.provide", proposed: false },
   slashCommands: { define: "defineSlashCommand", side: "server", permission: "slashCommands.provide", proposed: false },
-  agentProviders: { define: "defineAgentProvider", side: "server", permission: "agents.provide", proposed: true },
+  agentProviders: { define: "defineAgentProvider", side: "server", permission: "agentProviders.provide", proposed: true },
   projectSettings: { define: "defineProjectSettings", side: "client", permission: "projectSettings.provide", proposed: false },
   languages: { define: "defineLanguage", side: "client", permission: "languages.provide", proposed: true },
-  editorDecorations: { define: "defineEditorDecoration", side: "client", permission: "editor.provide", proposed: true }
+  editorDecorations: { define: "defineEditorDecoration", side: "client", permission: "editorDecorations.provide", proposed: true }
 };
 var MAX_AGENT_KIND = 32;
 function extensionAgentKind(extension, provider) {

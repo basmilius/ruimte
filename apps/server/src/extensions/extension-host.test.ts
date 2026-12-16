@@ -144,7 +144,7 @@ async function runningChild({ host, children }: Hosted, whileReady: (child: Fake
 
 const PROJECT = { id: 'project-1', name: 'Project', folder: '/work' };
 const PROFILES: Partial<ExtensionManifest> = {
-    permissions: { 'terminals.provide': 'Adds a shell' },
+    permissions: { 'terminalProfiles.provide': 'Adds a shell' },
     provides: { terminalProfiles: ['build-shell'] },
     proposed: ['terminalProfiles']
 };

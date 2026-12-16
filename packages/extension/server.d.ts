@@ -231,7 +231,7 @@ export interface SpawnDescription {
 }
 
 /**
- * Needs `terminals.provide`. Proposed: name `terminalProfiles` under `proposed` in the manifest, and the id under
+ * Needs `terminalProfiles.provide`. Proposed: name `terminalProfiles` under `proposed` in the manifest, and the id under
  * `provides.terminalProfiles`, which is how the menu of a new terminal lists it before `server/` runs. Picking it
  * starts `server/` and asks `spawn`; `available` hides it in a project where it has nothing to open, asked while
  * `server/` runs. Throws for an id the manifest does not list.
@@ -260,7 +260,7 @@ export interface LaunchDescription {
 }
 
 /**
- * Needs `launches.provide`. Proposed: name `launchSources` under `proposed` in the manifest, and the id under
+ * Needs `launchSources.provide`. Proposed: name `launchSources` under `proposed` in the manifest, and the id under
  * `provides.launchSources`, which starts `server/` once a project's launches are read. Its launches show beside a person's
  * own, under `title`, and start only after a person approved them on this machine: the command, the folder, the variables
  * and the fingerprint together. At most 64 launches per source. Throws for an id the manifest does not list.
@@ -324,7 +324,7 @@ export interface PrepareContext {
 }
 
 /**
- * Needs `machines.provide`, and the id under `provides.machineSources`. Its places show in Settings, Machines of the app
+ * Needs `machineSources.provide`, and the id under `provides.machineSources`. Its places show in Settings, Machines of the app
  * on this computer, under `title`; an app that runs no machine of its own asks them about a folder a person picked. A start
  * asks `start` what to run, and runs it only after a person approved the programs, their folder, their variables and
  * the fingerprint together. The new machine has an identity of its own and signs itself onto the account of the machine
@@ -352,7 +352,7 @@ export interface Notification {
 }
 
 /**
- * Needs `notifications.provide`. Proposed: name `notificationChannels` under `proposed` in the manifest, and the id under
+ * Needs `notificationChannels.provide`. Proposed: name `notificationChannels` under `proposed` in the manifest, and the id under
  * `provides.notificationChannels`. A channel shows under Settings, Notifications of the app on this computer and is off
  * until a person turns it on. Ruimte decides when: `deliver` runs when a phone would get the push, so it waits while
  * the person is at a desktop and skips what they read or snoozed there. The channel only delivers. One that throws or
@@ -362,7 +362,7 @@ export interface Notification {
 export function defineNotificationChannel(channel: { id: string; title: string; deliver(notification: Notification): void | Promise<void> }): void;
 
 /**
- * Needs `ui.provide`. Proposed: name `uiSources` under `proposed` in the manifest, and the id under
+ * Needs `uiSources.provide`. Proposed: name `uiSources` under `proposed` in the manifest, and the id under
  * `provides.uiSources`. Live data for a block an agent writes in a chat: the agent reads it as
  * `@Query("extension", { source: "<extension id>/<id>", args: { ... } })` and the components Ruimte already has draw
  * the answer. `description` (at most 200 characters) and `parameters`, a JSON Schema of `args` (at most 2 KB), are what
@@ -379,7 +379,7 @@ export function defineUiSource(source: {
 }): void;
 
 /**
- * Needs `agents.provide`. Proposed: name `agentProviders` under `proposed` in the manifest, and the id under
+ * Needs `agentProviders.provide`. Proposed: name `agentProviders` under `proposed` in the manifest, and the id under
  * `provides.agentProviders`. An agent that speaks the Agent Client Protocol on its standard input and output, offered in
  * the model pickers beside the agents Ruimte knows. You describe and Ruimte starts: `spawn` answers the program once, as
  * your server part loads, and Ruimte runs it for each chat in that chat's own folder, so `cwd` of the description is not
@@ -447,13 +447,13 @@ export interface FileProblems {
 }
 
 /**
- * Needs `problems.provide`, and the id under `provides.problemSources` in the manifest. Names a source `problems.report` speaks for; its problems show under `title`. Throws for
+ * Needs `problemSources.provide`, and the id under `provides.problemSources` in the manifest. Names a source `problems.report` speaks for; its problems show under `title`. Throws for
  * an id the manifest does not list.
  */
 export function defineProblemSource(source: { id: string; title: string }): void;
 
 /**
- * Needs `problems.provide`. The problems of a source show with the editor's own and in what an agent reads of the project.
+ * Needs `problemSources.provide`. The problems of a source show with the editor's own and in what an agent reads of the project.
  * The machine keeps them in memory, until the project closes or the extension is turned off, changed or removed.
  */
 export const problems: {
@@ -602,7 +602,7 @@ export const machine: {
     /** An action of the machine in a project, such as `launch.start`, within what your manifest asks for. */
     run<Name extends MachineActionName>(project: ProjectRef, action: Name, input: MachineInput<Name>): Promise<Result<MachineOutput<Name>>>;
     /**
-     * Needs `machines.provide`. Where Ruimte for Linux of this machine's version comes from, for `arch` (this computer's
+     * Needs `machineSources.provide`. Where Ruimte for Linux of this machine's version comes from, for `arch` (this computer's
      * own without one). Answers `unavailable`, with a reason a person reads, when that version has none to get.
      */
     linuxRuntime(options?: { arch?: LinuxArch }): Promise<Result<LinuxRuntime>>;

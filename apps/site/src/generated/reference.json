@@ -185,7 +185,7 @@
             {
                 "name": "defineEditorDecoration",
                 "kind": "function",
-                "doc": "Marks in the margin of the editor, such as coverage or what a linter found. Ruimte asks `provide` for a file when it opens in an editor, and again for every open file after `refresh()`. It reads only: you are told which file, never its text or the selection, and change nothing in it. At most 2000 marks per file; a mark with a line below 1 or a kind Ruimte does not know is left out. Needs `editor.provide`. Proposed: name `editorDecorations` under `proposed` in the manifest, and the id under `provides.editorDecorations`.",
+                "doc": "Marks in the margin of the editor, such as coverage or what a linter found. Ruimte asks `provide` for a file when it opens in an editor, and again for every open file after `refresh()`. It reads only: you are told which file, never its text or the selection, and change nothing in it. At most 2000 marks per file; a mark with a line below 1 or a kind Ruimte does not know is left out. Needs `editorDecorations.provide`. Proposed: name `editorDecorations` under `proposed` in the manifest, and the id under `provides.editorDecorations`.",
                 "code": "export function defineEditorDecoration(decoration: { id: string; provide(file: FileInfo): EditorDecoration[] | Promise<EditorDecoration[]> }): {\n    /** The marks changed: Ruimte asks `provide` again for every file that is open in an editor. */\n    refresh(): void;\n};"
             },
             {
@@ -1090,7 +1090,7 @@
             {
                 "name": "defineTerminalProfile",
                 "kind": "function",
-                "doc": "Needs `terminals.provide`. Proposed: name `terminalProfiles` under `proposed` in the manifest, and the id under `provides.terminalProfiles`, which is how the menu of a new terminal lists it before `server/` runs. Picking it starts `server/` and asks `spawn`; `available` hides it in a project where it has nothing to open, asked while `server/` runs. Throws for an id the manifest does not list.",
+                "doc": "Needs `terminalProfiles.provide`. Proposed: name `terminalProfiles` under `proposed` in the manifest, and the id under `provides.terminalProfiles`, which is how the menu of a new terminal lists it before `server/` runs. Picking it starts `server/` and asks `spawn`; `available` hides it in a project where it has nothing to open, asked while `server/` runs. Throws for an id the manifest does not list.",
                 "code": "export function defineTerminalProfile(profile: {\n    id: string;\n    title: string;\n    /** A Lucide name. */\n    icon?: string;\n    available?(project: ProjectInfo): boolean | Promise<boolean>;\n    spawn(context: { project: ProjectInfo; cwd: string }): SpawnDescription | Promise<SpawnDescription>;\n}): void;"
             },
             {
@@ -1102,7 +1102,7 @@
             {
                 "name": "defineLaunchSource",
                 "kind": "function",
-                "doc": "Needs `launches.provide`. Proposed: name `launchSources` under `proposed` in the manifest, and the id under `provides.launchSources`, which starts `server/` once a project's launches are read. Its launches show beside a person's own, under `title`, and start only after a person approved them on this machine: the command, the folder, the variables and the fingerprint together. At most 64 launches per source. Throws for an id the manifest does not list.",
+                "doc": "Needs `launchSources.provide`. Proposed: name `launchSources` under `proposed` in the manifest, and the id under `provides.launchSources`, which starts `server/` once a project's launches are read. Its launches show beside a person's own, under `title`, and start only after a person approved them on this machine: the command, the folder, the variables and the fingerprint together. At most 64 launches per source. Throws for an id the manifest does not list.",
                 "code": "export function defineLaunchSource(source: {\n    id: string;\n    title: string;\n    list(project: ProjectInfo): LaunchDescription[] | Promise<LaunchDescription[]>;\n    /** Call `changed` when the list should be read again, such as after the file it comes from changed. Answers how to stop. */\n    watch?(project: ProjectInfo, changed: () => void): (() => void) | Promise<() => void>;\n}): void;"
             },
             {
@@ -1132,7 +1132,7 @@
             {
                 "name": "defineMachineSource",
                 "kind": "function",
-                "doc": "Needs `machines.provide`, and the id under `provides.machineSources`. Its places show in Settings, Machines of the app on this computer, under `title`; an app that runs no machine of its own asks them about a folder a person picked. A start asks `start` what to run, and runs it only after a person approved the programs, their folder, their variables and the fingerprint together. The new machine has an identity of its own and signs itself onto the account of the machine that started it, through `inside`, on that same approval: no call hands an extension a key, a token, a registration or a connection to it, and nothing mounts the login of a CLI on this computer into it. A start with `inside` on a machine that is on no account ends before anything runs. Ruimte stops or removes nothing a start made. At most 16 places per source. Throws for an id the manifest does not list.",
+                "doc": "Needs `machineSources.provide`, and the id under `provides.machineSources`. Its places show in Settings, Machines of the app on this computer, under `title`; an app that runs no machine of its own asks them about a folder a person picked. A start asks `start` what to run, and runs it only after a person approved the programs, their folder, their variables and the fingerprint together. The new machine has an identity of its own and signs itself onto the account of the machine that started it, through `inside`, on that same approval: no call hands an extension a key, a token, a registration or a connection to it, and nothing mounts the login of a CLI on this computer into it. A start with `inside` on a machine that is on no account ends before anything runs. Ruimte stops or removes nothing a start made. At most 16 places per source. Throws for an id the manifest does not list.",
                 "code": "export function defineMachineSource(source: {\n    id: string;\n    title: string;\n    list(project: ProjectInfo): MachineCandidate[] | Promise<MachineCandidate[]>;\n    start(candidate: MachineCandidate, context: PrepareContext): MachineStart | Promise<MachineStart>;\n}): void;"
             },
             {
@@ -1144,19 +1144,19 @@
             {
                 "name": "defineNotificationChannel",
                 "kind": "function",
-                "doc": "Needs `notifications.provide`. Proposed: name `notificationChannels` under `proposed` in the manifest, and the id under `provides.notificationChannels`. A channel shows under Settings, Notifications of the app on this computer and is off until a person turns it on. Ruimte decides when: `deliver` runs when a phone would get the push, so it waits while the person is at a desktop and skips what they read or snoozed there. The channel only delivers. One that throws or does not settle in time loses that one notification, with a line in the extension's log. Throws for an id the manifest does not list.",
+                "doc": "Needs `notificationChannels.provide`. Proposed: name `notificationChannels` under `proposed` in the manifest, and the id under `provides.notificationChannels`. A channel shows under Settings, Notifications of the app on this computer and is off until a person turns it on. Ruimte decides when: `deliver` runs when a phone would get the push, so it waits while the person is at a desktop and skips what they read or snoozed there. The channel only delivers. One that throws or does not settle in time loses that one notification, with a line in the extension's log. Throws for an id the manifest does not list.",
                 "code": "export function defineNotificationChannel(channel: { id: string; title: string; deliver(notification: Notification): void | Promise<void> }): void;"
             },
             {
                 "name": "defineUiSource",
                 "kind": "function",
-                "doc": "Needs `ui.provide`. Proposed: name `uiSources` under `proposed` in the manifest, and the id under `provides.uiSources`. Live data for a block an agent writes in a chat: the agent reads it as `@Query(\"extension\", { source: \"<extension id>/<id>\", args: { ... } })` and the components Ruimte already has draw the answer. `description` (at most 200 characters) and `parameters`, a JSON Schema of `args` (at most 2 KB), are what the agent is told. `read` gets the arguments as the block wrote them, so check them, and the project of the chat that wrote the block. It only reads: a block is read again on its own, by every client that shows it. Its answer is JSON of at most 32 KB; a larger one, a throw and an answer that takes too long show as a failed read in the block. Throws for an id the manifest does not list.",
+                "doc": "Needs `uiSources.provide`. Proposed: name `uiSources` under `proposed` in the manifest, and the id under `provides.uiSources`. Live data for a block an agent writes in a chat: the agent reads it as `@Query(\"extension\", { source: \"<extension id>/<id>\", args: { ... } })` and the components Ruimte already has draw the answer. `description` (at most 200 characters) and `parameters`, a JSON Schema of `args` (at most 2 KB), are what the agent is told. `read` gets the arguments as the block wrote them, so check them, and the project of the chat that wrote the block. It only reads: a block is read again on its own, by every client that shows it. Its answer is JSON of at most 32 KB; a larger one, a throw and an answer that takes too long show as a failed read in the block. Throws for an id the manifest does not list.",
                 "code": "export function defineUiSource(source: {\n    id: string;\n    description: string;\n    parameters?: object;\n    read(args: Record<string, Json>, context: { project: ProjectInfo }): Json | Promise<Json>;\n}): void;"
             },
             {
                 "name": "defineAgentProvider",
                 "kind": "function",
-                "doc": "Needs `agents.provide`. Proposed: name `agentProviders` under `proposed` in the manifest, and the id under `provides.agentProviders`. An agent that speaks the Agent Client Protocol on its standard input and output, offered in the model pickers beside the agents Ruimte knows. You describe and Ruimte starts: `spawn` answers the program once, as your server part loads, and Ruimte runs it for each chat in that chat's own folder, so `cwd` of the description is not used. `models` names what the picker offers until the agent reports its own in a chat, at most 64; without it the picker has one entry, Default. Ruimte hands the agent no key and reads none: it signs in the way it does on its own. The extension's id and this id together are at most 29 characters. Throws for an id the manifest does not list.",
+                "doc": "Needs `agentProviders.provide`. Proposed: name `agentProviders` under `proposed` in the manifest, and the id under `provides.agentProviders`. An agent that speaks the Agent Client Protocol on its standard input and output, offered in the model pickers beside the agents Ruimte knows. You describe and Ruimte starts: `spawn` answers the program once, as your server part loads, and Ruimte runs it for each chat in that chat's own folder, so `cwd` of the description is not used. `models` names what the picker offers until the agent reports its own in a chat, at most 64; without it the picker has one entry, Default. Ruimte hands the agent no key and reads none: it signs in the way it does on its own. The extension's id and this id together are at most 29 characters. Throws for an id the manifest does not list.",
                 "code": "export function defineAgentProvider(provider: {\n    id: string;\n    name: string;\n    protocol: 'acp';\n    spawn(): SpawnDescription;\n    models?(): { id: string; name: string }[] | Promise<{ id: string; name: string }[]>;\n}): void;"
             },
             {
@@ -1192,13 +1192,13 @@
             {
                 "name": "defineProblemSource",
                 "kind": "function",
-                "doc": "Needs `problems.provide`, and the id under `provides.problemSources` in the manifest. Names a source `problems.report` speaks for; its problems show under `title`. Throws for an id the manifest does not list.",
+                "doc": "Needs `problemSources.provide`, and the id under `provides.problemSources` in the manifest. Names a source `problems.report` speaks for; its problems show under `title`. Throws for an id the manifest does not list.",
                 "code": "export function defineProblemSource(source: { id: string; title: string }): void;"
             },
             {
                 "name": "problems",
                 "kind": "const",
-                "doc": "Needs `problems.provide`. The problems of a source show with the editor's own and in what an agent reads of the project. The machine keeps them in memory, until the project closes or the extension is turned off, changed or removed.",
+                "doc": "Needs `problemSources.provide`. The problems of a source show with the editor's own and in what an agent reads of the project. The machine keeps them in memory, until the project closes or the extension is turned off, changed or removed.",
                 "code": "export const problems: {\n    /**\n     * Replaces everything this source said about these files; a file with no problems is cleared. At most 200 problems\n     * per file and 500 files per source in a project, past which it answers `limit`.\n     */\n    report(project: ProjectRef, source: string, files: FileProblems[]): Promise<Result<void>>;\n    /** Takes back everything this source said in the project. */\n    clear(project: ProjectRef, source: string): Promise<Result<void>>;\n};"
             },
             {
@@ -1295,7 +1295,7 @@
                 "name": "machine",
                 "kind": "const",
                 "doc": null,
-                "code": "export const machine: {\n    platform: string;\n    dataFolder: string;\n    /** An action of the machine in a project, such as `launch.start`, within what your manifest asks for. */\n    run<Name extends MachineActionName>(project: ProjectRef, action: Name, input: MachineInput<Name>): Promise<Result<MachineOutput<Name>>>;\n    /**\n     * Needs `machines.provide`. Where Ruimte for Linux of this machine's version comes from, for `arch` (this computer's\n     * own without one). Answers `unavailable`, with a reason a person reads, when that version has none to get.\n     */\n    linuxRuntime(options?: { arch?: LinuxArch }): Promise<Result<LinuxRuntime>>;\n};"
+                "code": "export const machine: {\n    platform: string;\n    dataFolder: string;\n    /** An action of the machine in a project, such as `launch.start`, within what your manifest asks for. */\n    run<Name extends MachineActionName>(project: ProjectRef, action: Name, input: MachineInput<Name>): Promise<Result<MachineOutput<Name>>>;\n    /**\n     * Needs `machineSources.provide`. Where Ruimte for Linux of this machine's version comes from, for `arch` (this computer's\n     * own without one). Answers `unavailable`, with a reason a person reads, when that version has none to get.\n     */\n    linuxRuntime(options?: { arch?: LinuxArch }): Promise<Result<LinuxRuntime>>;\n};"
             },
             {
                 "name": "LanguageServer",

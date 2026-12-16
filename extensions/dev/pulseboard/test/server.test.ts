@@ -21,7 +21,7 @@ describe('Pulseboard on the machine', () => {
     });
 
     test('counts only what its manifest lets it follow', async () => {
-        const server = await createTestServer<PulseboardServer>({ manifest: { permissions: { 'chats.read': 'Counts', 'notifications.provide': 'Lists' } } });
+        const server = await createTestServer<PulseboardServer>({ manifest: { permissions: { 'chats.read': 'Counts', 'notificationChannels.provide': 'Lists' } } });
 
         server.fire('chat.status', { chat: CHAT });
         server.fire('session.status', { node: { id: 'terminal-1' }, status: 'running' });

@@ -210,7 +210,7 @@ if (opened.ok) {
 
 ## Terminal profiles
 
-A terminal profile is a kind of terminal your extension adds to the menu of a new terminal. It is a [proposed part](/docs/extensions/manifest#proposed-parts): name `terminalProfiles` under `proposed`, list the id under `provides.terminalProfiles` and ask for `terminals.provide`.
+A terminal profile is a kind of terminal your extension adds to the menu of a new terminal. It is a [proposed part](/docs/extensions/manifest#proposed-parts): name `terminalProfiles` under `proposed`, list the id under `provides.terminalProfiles` and ask for `terminalProfiles.provide`.
 
 ```ts
 defineTerminalProfile({
@@ -241,7 +241,7 @@ A terminal a person opened with your profile is theirs: `terminals.write` refuse
 
 ## Launch sources
 
-A launch source lists launches Ruimte finds for a project, such as the services of a compose file or the scripts of a build tool. They show in the launch menu under the title of the source, beside the launches a person made, and agents see them in `launch_list`. It is a [proposed part](/docs/extensions/manifest#proposed-parts): name `launchSources` under `proposed`, list the id under `provides.launchSources` and ask for `launches.provide`.
+A launch source lists launches Ruimte finds for a project, such as the services of a compose file or the scripts of a build tool. They show in the launch menu under the title of the source, beside the launches a person made, and agents see them in `launch_list`. It is a [proposed part](/docs/extensions/manifest#proposed-parts): name `launchSources` under `proposed`, list the id under `provides.launchSources` and ask for `launchSources.provide`.
 
 ```ts
 defineLaunchSource({
@@ -288,7 +288,7 @@ No extension call approves a launch, and neither does an agent.
 
 ## Machine sources
 
-A machine source lists places where a Ruimte machine can run for a project, such as a container or a volume the machine on this computer cannot work in. Each place shows in Settings, Machines of the app on that computer, under the title of the source. List the id under `provides.machineSources` and ask for `machines.provide`.
+A machine source lists places where a Ruimte machine can run for a project, such as a container or a volume the machine on this computer cannot work in. Each place shows in Settings, Machines of the app on that computer, under the title of the source. List the id under `provides.machineSources` and ask for `machineSources.provide`.
 
 The app also runs without a machine of its own. There your source runs on a small machine Ruimte starts on that computer for extensions alone, and `list` and `start` are asked about a folder the person picked instead of an open project. The code is the same.
 
@@ -367,7 +367,7 @@ defineMachineSource({
 
 ### Ruimte for Linux
 
-A machine in a container needs Ruimte for Linux. `machine.linuxRuntime` says where it comes from: a folder on this computer to mount read only, and a step that puts it there. Put the step first among your steps. It needs `machines.provide`.
+A machine in a container needs Ruimte for Linux. `machine.linuxRuntime` says where it comes from: a folder on this computer to mount read only, and a step that puts it there. Put the step first among your steps. It needs `machineSources.provide`.
 
 ```ts
 const runtime = await machine.linuxRuntime();
@@ -437,7 +437,7 @@ defineSlashCommand({
 
 ## Live data for a chat
 
-An agent answers with blocks: a table, a chart, a list of entries. A UI source gives those blocks live data of your extension, so the agent writes where the rows come from and Ruimte reads them again while the chat is on screen. It is a [proposed part](/docs/extensions/manifest#proposed-parts): name `uiSources` under `proposed`, list the id under `provides.uiSources` and ask for `ui.provide`.
+An agent answers with blocks: a table, a chart, a list of entries. A UI source gives those blocks live data of your extension, so the agent writes where the rows come from and Ruimte reads them again while the chat is on screen. It is a [proposed part](/docs/extensions/manifest#proposed-parts): name `uiSources` under `proposed`, list the id under `provides.uiSources` and ask for `uiSources.provide`.
 
 ```ts
 defineUiSource({
@@ -472,7 +472,7 @@ The agent reads it in a block as `@Query("extension", { source: "acme.builds/che
 
 ## Notification channels
 
-A notification channel delivers what Ruimte tells a person about their agents somewhere else, such as a chat room or a pager. It is a [proposed part](/docs/extensions/manifest#proposed-parts): name `notificationChannels` under `proposed`, list the id under `provides.notificationChannels` and ask for `notifications.provide`.
+A notification channel delivers what Ruimte tells a person about their agents somewhere else, such as a chat room or a pager. It is a [proposed part](/docs/extensions/manifest#proposed-parts): name `notificationChannels` under `proposed`, list the id under `provides.notificationChannels` and ask for `notificationChannels.provide`.
 
 ```ts
 defineNotificationChannel({
@@ -505,7 +505,7 @@ Ruimte decides when, and your channel only delivers.
 
 ## Agent providers
 
-An agent provider offers an agent of your own in the model pickers, beside the agents Ruimte knows. The agent has to speak the Agent Client Protocol (ACP) on its standard input and output. It is a [proposed part](/docs/extensions/manifest#proposed-parts): name `agentProviders` under `proposed`, list the id under `provides.agentProviders` and ask for `agents.provide`.
+An agent provider offers an agent of your own in the model pickers, beside the agents Ruimte knows. The agent has to speak the Agent Client Protocol (ACP) on its standard input and output. It is a [proposed part](/docs/extensions/manifest#proposed-parts): name `agentProviders` under `proposed`, list the id under `provides.agentProviders` and ask for `agentProviders.provide`.
 
 ```ts
 import { defineAgentProvider } from '@ruimte/extension/server';
@@ -543,7 +543,7 @@ In a test, `server.agentProvider(id)` answers what the machine takes of your des
 
 ## Problems
 
-A problem source reports what a linter or a scanner found. Its problems show with the editor's own in the Problems panel, under the title of the source, and agents read them with `language_problems`. List the id under `provides.problemSources` and ask for `problems.provide`.
+A problem source reports what a linter or a scanner found. Its problems show with the editor's own in the Problems panel, under the title of the source, and agents read them with `language_problems`. List the id under `provides.problemSources` and ask for `problemSources.provide`.
 
 ```ts
 defineProblemSource({

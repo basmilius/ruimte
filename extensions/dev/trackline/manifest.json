@@ -15,7 +15,7 @@
         "slashCommands.provide": "Offers /issue and /triage in a chat, also on your phone",
         "references.provide": "Offers your issues after # in a chat, also on your phone",
         "tools.provide": "Lets your agents look up an issue",
-        "ui.provide": "Lets an agent show your issues as a live list in a chat"
+        "uiSources.provide": "Lets an agent show your issues as a live list in a chat"
     },
     "provides": {
         "uiSources": ["issues"],

@@ -128,7 +128,7 @@ describe('Lintel on the machine', () => {
     });
 
     test('checks no project without the permission to follow them, and reports nothing without the one to read files', async () => {
-        const base = { 'problems.provide': 'Lists', clock: 'Checks again' };
+        const base = { 'problemSources.provide': 'Lists', clock: 'Checks again' };
         const unfollowed = await createTestServer<LintelServer>({ manifest: { permissions: base }, files: FILES });
         const unread = await createTestServer<LintelServer>({ manifest: { permissions: { ...base, 'projects.read': 'Follows' } }, files: FILES });
 
@@ -147,7 +147,7 @@ describe('Lintel on the machine', () => {
             'defineProblemSource got rules, which manifest.json does not list under provides.problemSources'
         );
         await expect(createTestServer<LintelServer>({ manifest: { permissions: {} } })).rejects.toThrow(
-            'dev.lintel did not ask for the permission problems.provide in its manifest'
+            'dev.lintel did not ask for the permission problemSources.provide in its manifest'
         );
         await expect(createTestServer<LintelServer>({ provenance: 'installed' })).rejects.toThrow(
             'This extension uses a part of Ruimte that is not final yet (languages, editorDecorations)'

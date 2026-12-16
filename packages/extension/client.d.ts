@@ -188,7 +188,7 @@ export interface EditorDecoration {
  * Marks in the margin of the editor, such as coverage or what a linter found. Ruimte asks `provide` for a file when it
  * opens in an editor, and again for every open file after `refresh()`. It reads only: you are told which file, never
  * its text or the selection, and change nothing in it. At most 2000 marks per file; a mark with a line below 1 or a
- * kind Ruimte does not know is left out. Needs `editor.provide`. Proposed: name `editorDecorations` under `proposed` in
+ * kind Ruimte does not know is left out. Needs `editorDecorations.provide`. Proposed: name `editorDecorations` under `proposed` in
  * the manifest, and the id under `provides.editorDecorations`.
  */
 export function defineEditorDecoration(decoration: { id: string; provide(file: FileInfo): EditorDecoration[] | Promise<EditorDecoration[]> }): {

@@ -93,22 +93,22 @@ export interface WorldManifest {
 export type OpenServerWorld = (permissions: Record<string, string>, manifest?: WorldManifest) => Promise<ServerWorld>;
 
 const SENDS = { 'chats.send': 'Says hello' };
-const TERMINALS = { 'terminals.control': 'Opens and types', 'terminals.provide': 'Adds a shell' };
+const TERMINALS = { 'terminals.control': 'Opens and types', 'terminalProfiles.provide': 'Adds a shell' };
 const PROFILE: WorldManifest = { provides: { terminalProfiles: ['probe-shell'] }, proposed: ['terminalProfiles'] };
-const PROVIDES = { 'launches.provide': 'Lists launches', 'problems.provide': 'Reports problems' };
+const PROVIDES = { 'launchSources.provide': 'Lists launches', 'problemSources.provide': 'Reports problems' };
 const SOURCES: WorldManifest = {
     provides: { launchSources: ['probe-launches'], problemSources: ['probe-problems'] },
     proposed: ['launchSources']
 };
-const MACHINES = { 'machines.provide': 'Lists machines' };
+const MACHINES = { 'machineSources.provide': 'Lists machines' };
 const MACHINE_SOURCES: WorldManifest = { provides: { machineSources: ['probe-machines'] } };
-const NOTIFIES = { 'notifications.provide': 'Tells you elsewhere' };
+const NOTIFIES = { 'notificationChannels.provide': 'Tells you elsewhere' };
 const CHANNELS: WorldManifest = { provides: { notificationChannels: ['probe-channel'] }, proposed: ['notificationChannels'] };
-const SHOWS = { 'ui.provide': 'Gives a chat rows to draw' };
+const SHOWS = { 'uiSources.provide': 'Gives a chat rows to draw' };
 const UI_SOURCES: WorldManifest = { provides: { uiSources: ['probe-rows', 'probe-vague'] }, proposed: ['uiSources'] };
 const COMPOSES = { 'references.provide': 'Offers things in a chat', 'slashCommands.provide': 'Offers commands in a chat' };
 const COMPOSER: WorldManifest = { provides: { references: ['probe-things'], slashCommands: ['probe-echo'] } };
-const AGENTS = { 'agents.provide': 'Offers an agent' };
+const AGENTS = { 'agentProviders.provide': 'Offers an agent' };
 const AGENT_PROVIDERS: WorldManifest = { provides: { agentProviders: ['probe-agent'] }, proposed: ['agentProviders'] };
 const NOT_FINAL =
     'This extension uses a part of Ruimte that is not final yet (terminalProfiles). It works while its author develops it, and an installed extension cannot use it.';
@@ -389,7 +389,7 @@ export function serverContract(open: OpenServerWorld): void {
             expect(await allowed.call('profileRefused')).toEqual({ ok: true, value: null });
             expect(await unasked.call('profileRefused')).toEqual({
                 ok: true,
-                value: `${ID} did not ask for the permission terminals.provide in its manifest`
+                value: `${ID} did not ask for the permission terminalProfiles.provide in its manifest`
             });
             expect(await unnamed.call('profileRefused')).toEqual({
                 ok: true,
@@ -441,8 +441,8 @@ export function serverContract(open: OpenServerWorld): void {
             expect(await unasked.call('sourcesRefused')).toEqual({
                 ok: true,
                 value: {
-                    launches: `${ID} did not ask for the permission launches.provide in its manifest`,
-                    problems: `${ID} did not ask for the permission problems.provide in its manifest`
+                    launches: `${ID} did not ask for the permission launchSources.provide in its manifest`,
+                    problems: `${ID} did not ask for the permission problemSources.provide in its manifest`
                 }
             });
             expect(await unnamed.call('sourcesRefused')).toEqual({
@@ -514,7 +514,7 @@ export function serverContract(open: OpenServerWorld): void {
 
             expect(await unasked.call('agentProviderRefused')).toEqual({
                 ok: true,
-                value: `${ID} did not ask for the permission agents.provide in its manifest`
+                value: `${ID} did not ask for the permission agentProviders.provide in its manifest`
             });
             expect(await unnamed.call('agentProviderRefused')).toEqual({
                 ok: true,
@@ -541,7 +541,7 @@ export function serverContract(open: OpenServerWorld): void {
             expect((await installed.machines('probe-machines')).title).toBe('Probe machines');
             expect(await unasked.call('machineSourceRefused')).toEqual({
                 ok: true,
-                value: `${ID} did not ask for the permission machines.provide in its manifest`
+                value: `${ID} did not ask for the permission machineSources.provide in its manifest`
             });
             expect(await unlisted.call('machineSourceRefused')).toEqual({
                 ok: true,
@@ -550,7 +550,7 @@ export function serverContract(open: OpenServerWorld): void {
             await expect(unlisted.machines('probe-machines')).rejects.toThrow();
         });
 
-        test('tells a machine source where Ruimte for Linux comes from, only with machines.provide', async () => {
+        test('tells a machine source where Ruimte for Linux comes from, only with machineSources.provide', async () => {
             const allowed = await open(MACHINES, MACHINE_SOURCES);
             const unasked = await open({});
 
@@ -566,7 +566,7 @@ export function serverContract(open: OpenServerWorld): void {
                 }
             });
             expect(await allowed.call('linuxRuntime')).toMatchObject({ ok: true, value: { ok: true, value: { folder: '/runtimes/linux-arm64' } } });
-            expect(await unasked.call('linuxRuntime', 'x64')).toEqual(denied('machines.provide'));
+            expect(await unasked.call('linuxRuntime', 'x64')).toEqual(denied('machineSources.provide'));
         });
 
         test('offers a reference and a slash command of server/ in a chat, and puts what each answers in the prompt', async () => {
@@ -635,7 +635,7 @@ export function serverContract(open: OpenServerWorld): void {
             const unlisted = await open(SHOWS, { provides: { uiSources: ['another'] }, proposed: ['uiSources'] });
 
             expect(await allowed.call('uiSourceRefused')).toEqual({ ok: true, value: null });
-            expect(await unasked.call('uiSourceRefused')).toEqual({ ok: true, value: `${ID} did not ask for the permission ui.provide in its manifest` });
+            expect(await unasked.call('uiSourceRefused')).toEqual({ ok: true, value: `${ID} did not ask for the permission uiSources.provide in its manifest` });
             expect(await unnamed.call('uiSourceRefused')).toEqual({
                 ok: true,
                 value: 'defineUiSource is still proposed; name uiSources under proposed in manifest.json'
@@ -678,7 +678,7 @@ export function serverContract(open: OpenServerWorld): void {
             expect(await allowed.call('channelRefused')).toEqual({ ok: true, value: null });
             expect(await unasked.call('channelRefused')).toEqual({
                 ok: true,
-                value: `${ID} did not ask for the permission notifications.provide in its manifest`
+                value: `${ID} did not ask for the permission notificationChannels.provide in its manifest`
             });
             expect(await unnamed.call('channelRefused')).toEqual({
                 ok: true,
@@ -730,8 +730,8 @@ export function serverContract(open: OpenServerWorld): void {
             const refused = await open({});
             const many = Array.from({ length: 201 }, (_, index) => ({ line: index + 1, severity: 'hint', message: 'Too much' }));
 
-            expect(await refused.call('reports', refused.project, 'probe-problems', [])).toEqual(denied('problems.provide'));
-            expect(await refused.call('clears', refused.project, 'probe-problems')).toEqual(denied('problems.provide'));
+            expect(await refused.call('reports', refused.project, 'probe-problems', [])).toEqual(denied('problemSources.provide'));
+            expect(await refused.call('clears', refused.project, 'probe-problems')).toEqual(denied('problemSources.provide'));
             expect(await world.call('reports', world.project, 'probe-problems', [{ path: '../elsewhere.ts', problems: [many[0]] }])).toEqual({
                 ok: true,
                 value: { ok: false, error: { code: 'outside-project', message: '../elsewhere.ts is outside the project folder' } }
