@@ -30,6 +30,10 @@ export function extensionErrorCodeOf(code: string): ExtensionErrorCode {
         return 'permission-denied';
     }
 
+    if (code === 'stale') {
+        return 'changed';
+    }
+
     if (code === 'not-connected' || code === 'unknown-request' || code === 'closed' || code === 'extension-unknown') {
         return 'unavailable';
     }

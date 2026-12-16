@@ -163,7 +163,7 @@ export class TestHost {
     // What asks the decorations of each editor a test opened again, which `refresh` of a decoration runs.
     readonly editors = new Set<() => void>();
     canvasView: PublicClient.CanvasView;
-    readonly watches = new Set<{ path: string; listener: () => void }>();
+    readonly watches = new Set<{ path: string; listener: (change: PublicClient.FileChange) => void }>();
     readonly edges: { from: string; to: string }[] = [];
     readonly createdIds: string[] = [];
     readonly notes: string[] = [];
@@ -560,12 +560,16 @@ export class TestHost {
 
     changeFile(path: string): void {
         const full = this.inProject(path);
+        const inProject = full
+            .slice(this.project?.folder?.length ?? 0)
+            .replace(/^[\\/]+/, '')
+            .replaceAll('\\', '/');
 
         for (const watch of [...this.watches]) {
             const folder = /[\\/]$/.test(watch.path) ? watch.path : `${watch.path}/`;
 
             if (full === watch.path || full.startsWith(folder) || full.startsWith(folder.replace(/\/$/, '\\'))) {
-                watch.listener();
+                watch.listener({ paths: [inProject] });
             }
         }
     }

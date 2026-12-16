@@ -88,14 +88,37 @@ Paths are relative to the project folder. A path outside it answers `outside-pro
 
 ```ts
 const readme = await files.readText('README.md');
-const watching = files.watch('src', () => refresh());
+const watching = files.watch('src', ({ paths }) => refresh(paths));
 
 if (watching.ok) {
     stopLater(watching.value);
 }
 ```
 
-`files.readText` and `list` need `files.read`, `write` needs `files.write`, and `open` shows a file in the editor without either. `git.status`, `git.diff` and `git.log` need `git.read`:
+`files.readText`, `readBytes`, `list` and `find` need `files.read`, `write` and `writeBytes` need `files.write`, and `open` shows a file in the editor without either. One read or write carries at most 8 MB, and `readText` at most 2 MB of text; past that, it answers `limit`. A write makes a file that is not there, with its folders, and never writes in `.git` or `.ruimte`.
+
+To change a file only if nobody else did since you read it, read it with `{ version: true }` and hand that version to the write. The write answers `changed` and leaves the file alone when it changed in between. Every write answers the version it wrote, for the next one:
+
+```ts
+const read = await files.readText('notes.md', { version: true });
+
+if (read.ok) {
+    const written = await files.write('notes.md', `${read.value.text}\nOne more line`, { version: read.value.version });
+
+    if (!written.ok && written.error.code === 'changed') {
+        // Read it again and redo the change.
+    }
+}
+```
+
+`files.find` lists the files of the project a person keeps, sorted: what git does not ignore, or outside a repository what a walk finds. Narrow it with `folder`, `extensions` and `globs`; it answers at most `limit` paths, 1000 unless you name another and 5000 at most, and says with `truncated` that there were more. A watch tells its listener which paths changed under what it follows, or `null` when Ruimte could not name them all, so rescan everything then:
+
+```ts
+const found = await files.find({ folder: 'src', extensions: ['.ts', '.tsx'] });
+const logo = await files.readBytes('assets/logo.png');
+```
+
+`git.status`, `git.diff` and `git.log` need `git.read`:
 
 ```ts
 const status = await git.status();

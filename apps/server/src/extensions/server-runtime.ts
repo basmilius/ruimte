@@ -190,6 +190,7 @@ interface Incoming {
     source: string;
     channel: string;
     watch: number;
+    paths?: string[] | null;
     run: number;
     input: unknown;
     // The daemon answers under a code of `ExtensionErrorCode`, or `invalid-input` for an argument of the wrong shape.
@@ -272,7 +273,7 @@ function handle(message: Incoming): void {
         // Behind the same wait as the start it stops, so a stop that came in with its ask still finds it.
         void loaded.then(() => core.abortMachineStart(message.run));
     } else if (message.type === 'fileChanged') {
-        core.fileChanged(message.watch);
+        core.fileChanged(message.watch, message.paths ?? null);
     } else if (message.type === 'nodeContext') {
         void answer(message.id, async () => {
             await loaded;

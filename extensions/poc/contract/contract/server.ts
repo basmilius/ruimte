@@ -722,6 +722,90 @@ export function serverContract(open: OpenServerWorld): void {
             expect(await world.call('fileChanges', 'notes/today.md')).toEqual({ ok: true, value: 1 });
         });
 
+        test('hears which files changed under a folder it follows', async () => {
+            const world = await open({ 'files.read': 'Reads' });
+
+            await world.writeFile('notes/today.md', 'Hello');
+
+            expect(await world.call('watchesFile', world.project, 'notes')).toEqual({ ok: true, value: null });
+
+            await world.writeFile('notes/sub/deep.md', 'Deep');
+
+            expect(await world.call('fileChangedPaths', 'notes')).toEqual({ ok: true, value: [['notes/sub/deep.md']] });
+        });
+
+        test('writes text and bytes into a project, and refuses a write over a file that changed since it was read', async () => {
+            const world = await open({ 'files.read': 'Reads', 'files.write': 'Writes' });
+
+            await world.writeFile('notes/today.md', 'Hello');
+
+            expect(await world.call('writesBytes', world.project, 'assets/logo.png', [137, 80, 78, 71, 0, 255])).toEqual({
+                ok: true,
+                value: { ok: true, value: 'string' }
+            });
+            expect(await world.call('readsBytes', world.project, 'assets/logo.png')).toEqual({
+                ok: true,
+                value: { ok: true, value: [137, 80, 78, 71, 0, 255] }
+            });
+            expect(await world.call('writesText', world.project, 'notes/new.md', 'New')).toEqual({ ok: true, value: { ok: true, value: 'string' } });
+            expect(await world.call('readsFile', world.project, 'notes/new.md')).toEqual({ ok: true, value: { ok: true, value: 'New' } });
+            expect(await world.call('readsVersion', world.project, 'notes/today.md')).toEqual({ ok: true, value: { ok: true, value: 'Hello' } });
+            expect(await world.call('writesOverRead', world.project, 'notes/today.md', 'Mine')).toEqual({ ok: true, value: { ok: true, value: null } });
+            expect(await world.call('writesOverRead', world.project, 'notes/today.md', 'Mine again')).toEqual({ ok: true, value: { ok: true, value: null } });
+
+            await world.writeFile('notes/today.md', 'A person wrote this');
+
+            expect(await world.call('writesOverRead', world.project, 'notes/today.md', 'Over it')).toEqual({
+                ok: true,
+                value: { ok: false, error: { code: 'changed', message: 'That file changed since it was read' } }
+            });
+            expect(await world.call('readsFile', world.project, 'notes/today.md')).toEqual({ ok: true, value: { ok: true, value: 'A person wrote this' } });
+        });
+
+        test('finds the files of a project by glob and end, under a folder and up to a limit', async () => {
+            const world = await open({ 'files.read': 'Reads' });
+
+            for (const path of ['src/app.ts', 'src/view.tsx', 'src/deep/util.ts', 'README.md', 'docs/guide.md']) {
+                await world.writeFile(path, 'x');
+            }
+
+            expect(await world.call('findsFiles', world.project, { extensions: ['.ts'] })).toEqual({
+                ok: true,
+                value: { ok: true, value: { paths: ['src/app.ts', 'src/deep/util.ts'], truncated: false } }
+            });
+            expect(await world.call('findsFiles', world.project, { globs: ['**/*.md'] })).toEqual({
+                ok: true,
+                value: { ok: true, value: { paths: ['README.md', 'docs/guide.md'], truncated: false } }
+            });
+            expect(await world.call('findsFiles', world.project, { folder: 'src', limit: 2 })).toEqual({
+                ok: true,
+                value: { ok: true, value: { paths: ['src/app.ts', 'src/deep/util.ts'], truncated: true } }
+            });
+        });
+
+        test('writes and finds no file without its permission, and writes none outside the project or in .git or .ruimte', async () => {
+            const reads = await open({ 'files.read': 'Reads' });
+            const refused = await open({});
+            const writes = await open({ 'files.read': 'Reads', 'files.write': 'Writes' });
+
+            expect(await reads.call('writesText', reads.project, 'notes.md', 'Hi')).toEqual(denied('files.write'));
+            expect(await reads.call('writesBytes', reads.project, 'notes.md', [1])).toEqual(denied('files.write'));
+            expect(await refused.call('readsBytes', refused.project, 'notes.md')).toEqual(denied('files.read'));
+            expect(await refused.call('findsFiles', refused.project, {})).toEqual(denied('files.read'));
+            expect(await writes.call('writesText', writes.project, '../secret', 'Hi')).toEqual({
+                ok: true,
+                value: { ok: false, error: { code: 'outside-project', message: '../secret is outside the project folder' } }
+            });
+            expect(await writes.call('writesText', writes.project, '.git/config', 'Hi')).toMatchObject({
+                ok: true,
+                value: { ok: false, error: { code: 'refused' } }
+            });
+            expect(await writes.call('writesBytes', writes.project, '.ruimte/project.json', [1])).toMatchObject({
+                ok: true,
+                value: { ok: false, error: { code: 'refused' } }
+            });
+        });
+
         test('reads, lists and follows no file without files.read, and none outside the project', async () => {
             const allowed = await open({ 'files.read': 'Reads' });
             const refused = await open({});

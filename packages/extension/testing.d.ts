@@ -10,6 +10,8 @@ import type {
     DatabaseValue,
     EditorDecoration,
     FileEntry,
+    FindFiles,
+    FoundFiles,
     GitCommit,
     GitFileDiff,
     GitStatus,
@@ -17,6 +19,8 @@ import type {
     NodeInfo,
     RenderOptions,
     Returned,
+    VersionedText,
+    WriteOptions,
     SlotContexts,
     SlotName,
     useUsageLimits
@@ -122,13 +126,19 @@ export interface TestHostAnswers {
     }): Answer<NodeRef>;
     'chats.list'?(): Answer<ChatSummary[]>;
     'chats.send'?(chatId: string, text: string): Answer<void>;
-    'files.readText'?(path: string): Answer<string>;
+    /** With `{ version: true }` a plain text answer reads as version `1`. */
+    'files.readText'?(path: string, options?: { version: true }): Answer<string | VersionedText>;
+    /** Bytes as they came, never through JSON. With `{ version: true }` they read as version `1`. */
+    'files.readBytes'?(path: string): Uint8Array | Promise<Uint8Array>;
     /** The PDF `render.file` answers. Without it the call answers `unavailable`, as a browser does. */
     'render.file'?(path: string, options: RenderOptions): Uint8Array | Promise<Uint8Array>;
     /** The PDF `render.component` answers. Without it the call answers `unavailable`, as a browser does. */
     'render.component'?(options: RenderOptions): Uint8Array | Promise<Uint8Array>;
-    'files.write'?(path: string, text: string): Answer<void>;
+    /** The version it wrote; `2` without one. */
+    'files.write'?(path: string, text: string, options?: WriteOptions): Answer<string | void>;
+    'files.writeBytes'?(path: string, bytes: Uint8Array, options?: WriteOptions): Answer<string | void>;
     'files.list'?(folder: string): Answer<FileEntry[]>;
+    'files.find'?(options: FindFiles): Answer<FoundFiles>;
     'git.status'?(options: { repository?: string }): Answer<GitStatus>;
     'git.diff'?(options: { path: string; repository?: string; staged?: boolean }): Answer<GitFileDiff>;
     'git.log'?(options: { repository?: string; limit?: number }): Answer<GitCommit[]>;
@@ -275,7 +285,7 @@ export interface TestHost {
     focused: string[];
     /** Writes a stored value as another window or `server/` would, and draws again what reads it. Undefined deletes the key. */
     setStorage(scope: 'computer' | 'project' | 'machine', key: string, value: Json | undefined): void;
-    /** A file of the project changing on the machine, which calls back each `files.watch` of it or of a folder above it. */
+    /** A file of the project changing on the machine, which calls back each `files.watch` of it or of a folder above it with its path. */
     changeFile(path: string): void;
     /** The connection to the machine dropping and coming back: every answer `.use()` kept is dropped, so what read one asks again. */
     reconnect(): void;
@@ -390,8 +400,8 @@ export interface TestServerOptions {
     project?: Partial<ProjectInfo>;
     /** Terminals that are there already, opened by a person unless one says otherwise. */
     terminals?: (Pick<TestTerminal, 'id'> & Partial<TestTerminal>)[];
-    /** The text files of the project `files` reads, by their path in the project folder. */
-    files?: Record<string, string>;
+    /** The files of the project `files` reads, by their path in the project folder: text, or bytes. */
+    files?: Record<string, string | Uint8Array>;
     /** `server/index.ts` by default. */
     entry?: string;
     storage?: Record<string, Json>;
@@ -411,7 +421,11 @@ export interface TestAsk {
         | 'terminals.open'
         | 'terminals.write'
         | 'files.readText'
+        | 'files.readBytes'
+        | 'files.write'
+        | 'files.writeBytes'
         | 'files.list'
+        | 'files.find'
         | 'files.watch'
         | 'problems.report'
         | 'problems.clear'
@@ -517,9 +531,12 @@ export interface TestServer<Api> {
     notificationChannel(id: string): { title: string; deliver(notification?: Partial<Notification>): Promise<boolean> };
     /** What the problem sources hold now, as `problems.report` and `problems.clear` left it: per source, the files with problems. */
     problems: { source: string; files: FileProblems[] }[];
-    /** The text files of the project, by path. `writeFile` changes one, or removes it with null, and tells every `files.watch` that follows it. */
-    files: Record<string, string>;
-    writeFile(path: string, text: string | null): void;
+    /**
+     * The files of the project, by path, which a write of `server/` changes too. `writeFile` changes one as a person would, or
+     * removes it with null, and tells every `files.watch` that follows it.
+     */
+    files: Record<string, string | Uint8Array>;
+    writeFile(path: string, contents: string | Uint8Array | null): void;
     /** A person choosing a field of `defineProjectSettings` in the settings of a project, the test's own unless it names another. */
     setProjectSetting(key: string, value: boolean | string, project?: { id?: string }): void;
     /** An agent's call of a tool `defineAgentTool` named, by the id it gave, answered in text. */

@@ -8,6 +8,7 @@ export const EXTENSION_ERROR_CODES = [
     'not-found',
     'outside-project',
     'refused',
+    'changed',
     'limit',
     'timeout',
     'unavailable',

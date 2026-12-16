@@ -87,8 +87,8 @@ export interface ServerCore {
     askReference(id: string, method: 'list' | 'read', input: ReferenceAsk): unknown;
     /* Asks a slash command what it puts in the prompt. */
     expandCommand(name: string, args: string, project: PublicServer.ProjectInfo): unknown;
-    /* A file or folder `files.watch` follows changed, by the number the watch asked under. */
-    fileChanged(watch: number): void;
+    /* A file or folder `files.watch` follows changed, by the number the watch asked under; null paths when the machine could not name them. */
+    fileChanged(watch: number, paths: string[] | null): void;
 }
 
 export type LaunchSourceMethod = 'list' | 'watch' | 'unwatch';
@@ -168,9 +168,20 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
     const slashCommands = new Map<string, SlashCommand>();
     // Settles once every agent provider that lists its models said what it is.
     let agentsDescribed: Promise<void> = Promise.resolve();
-    const fileWatches = new Map<number, () => void>();
+    const fileWatches = new Map<number, (change: PublicServer.FileChange) => void>();
     let nextFileWatch = 1;
     const typed = <Value>(method: string, args: unknown[]) => ask(method, args) as Promise<Result<Value>>;
+    const writeFile = async (
+        method: 'files.write' | 'files.writeBytes',
+        project: Ref,
+        path: string,
+        content: { kind: 'text'; text: string } | { kind: 'bytes'; data: string },
+        options: PublicServer.WriteOptions | undefined
+    ): Promise<Result<string>> => {
+        const version = options?.version === undefined ? {} : { version: options.version };
+
+        return mapResult(await typed<{ version: string }>(method, [{ projectId: project.id, path, content, ...version }]), (written) => written.version);
+    };
 
     /* A provider registers at the top of the module, where a Result has nobody to read it, so one it may not register throws. */
     const mayDefine = (define: string, id: string): void => {
@@ -329,9 +340,30 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
             clear: async (project: Ref, source: string) => mapResult(await ask('problems.clear', [project.id, source]), () => undefined)
         },
         files: {
-            readText: (project: Ref, path: string) => typed<string>('files.readText', [project.id, path]),
+            readText: (async (project: Ref, path: string, options?: { version?: boolean }) =>
+                mapResult(await typed<{ text: string; version: string }>('files.readText', [project.id, path]), ({ text, version }) =>
+                    options?.version === true ? { text, version } : text
+                )) as typeof PublicServer.files.readText,
+            readBytes: (async (project: Ref, path: string, options?: { version?: boolean }) =>
+                mapResult(await typed<{ data: string; version: string }>('files.readBytes', [project.id, path]), ({ data, version }) => {
+                    const bytes = new Uint8Array(Buffer.from(data, 'base64'));
+
+                    return options?.version === true ? { bytes, version } : bytes;
+                })) as typeof PublicServer.files.readBytes,
+            write: (project: Ref, path: string, text: string, options?: PublicServer.WriteOptions) =>
+                writeFile('files.write', project, path, { kind: 'text', text }, options),
+            writeBytes: (project: Ref, path: string, bytes: Uint8Array, options?: PublicServer.WriteOptions) => {
+                if (!(bytes instanceof Uint8Array)) {
+                    throw new TypeError('files.writeBytes takes a Uint8Array');
+                }
+
+                const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
+
+                return writeFile('files.writeBytes', project, path, { kind: 'bytes', data }, options);
+            },
             list: (project: Ref, folder: string) => typed<PublicServer.FileEntry[]>('files.list', [project.id, folder]),
-            async watch(project: Ref, path: string, listener: () => void) {
+            find: (project: Ref, options: PublicServer.FindFiles = {}) => typed<PublicServer.FoundFiles>('files.find', [{ projectId: project.id, ...options }]),
+            async watch(project: Ref, path: string, listener: (change: PublicServer.FileChange) => void) {
                 const watch = nextFileWatch;
 
                 nextFileWatch += 1;
@@ -579,8 +611,8 @@ export function createServerApi(options: ServerApiOptions): ServerCore {
                 listener(payload);
             }
         },
-        fileChanged(watch) {
-            fileWatches.get(watch)?.();
+        fileChanged(watch, paths) {
+            fileWatches.get(watch)?.({ paths });
         }
     };
 }

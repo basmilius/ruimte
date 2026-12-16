@@ -7,6 +7,13 @@ import { EXTENSION_SLOT_NAMES } from './extension-vocabularies.generated.ts';
  * with no import that needs zod.
  */
 
+// The most bytes one read or write of an extension's `files` carries, in one frame as base64.
+export const EXTENSION_FILE_MAX_BYTES = 8 * 1024 * 1024;
+
+// Paths `files.find` answers when an extension names no limit, and the most it ever answers.
+export const EXTENSION_FIND_DEFAULT_LIMIT = 1000;
+export const EXTENSION_FIND_MAX_LIMIT = 5000;
+
 /* Every place an extension may put an action, a menu or a widget: the `SlotName` of `@ruimte/extension/client`, read from its `.d.ts`. */
 export { EXTENSION_SLOT_NAMES };
 export type ExtensionSlotName = (typeof EXTENSION_SLOT_NAMES)[number];
@@ -38,9 +45,12 @@ export function extensionActionCall(action: string): string {
  */
 export const EXTENSION_CLIENT_PERMISSIONS: Readonly<Record<string, string>> = {
     'files.readText': 'files.read',
+    'files.readBytes': 'files.read',
     'render.file': 'files.read',
     'files.write': 'files.write',
+    'files.writeBytes': 'files.write',
     'files.list': 'files.read',
+    'files.find': 'files.read',
     'files.watch': 'files.read',
     'git.status': 'git.read',
     'git.diff': 'git.read',

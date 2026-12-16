@@ -36,6 +36,7 @@ var EXTENSION_ACTIONS = {
 };
 
 // packages/contracts/src/extension-client.ts
+var EXTENSION_FILE_MAX_BYTES = 8 * 1024 * 1024;
 var MACHINE_AREAS = {
   launch: "launches",
   routine: "routines",
@@ -50,9 +51,12 @@ function extensionActionCall(action) {
 }
 var EXTENSION_CLIENT_PERMISSIONS = {
   "files.readText": "files.read",
+  "files.readBytes": "files.read",
   "render.file": "files.read",
   "files.write": "files.write",
+  "files.writeBytes": "files.write",
   "files.list": "files.read",
+  "files.find": "files.read",
   "files.watch": "files.read",
   "git.status": "git.read",
   "git.diff": "git.read",
@@ -201,6 +205,10 @@ function createServerApi(options) {
   const fileWatches = new Map;
   let nextFileWatch = 1;
   const typed = (method, args) => ask(method, args);
+  const writeFile = async (method, project, path, content, options) => {
+    const version = options?.version === undefined ? {} : { version: options.version };
+    return mapResult(await typed(method, [{ projectId: project.id, path, content, ...version }]), (written) => written.version);
+  };
   const mayDefine = (define, id) => {
     const permission = extensionPointOf("server", define)?.point.permission;
     if (permission !== undefined && !permissions.has(permission)) {
@@ -340,8 +348,21 @@ function createServerApi(options) {
       })
     },
     files: {
-      readText: (project, path) => typed("files.readText", [project.id, path]),
+      readText: async (project, path, options) => mapResult(await typed("files.readText", [project.id, path]), ({ text, version }) => options?.version === true ? { text, version } : text),
+      readBytes: async (project, path, options) => mapResult(await typed("files.readBytes", [project.id, path]), ({ data, version }) => {
+        const bytes = new Uint8Array(Buffer.from(data, "base64"));
+        return options?.version === true ? { bytes, version } : bytes;
+      }),
+      write: (project, path, text, options) => writeFile("files.write", project, path, { kind: "text", text }, options),
+      writeBytes: (project, path, bytes, options) => {
+        if (!(bytes instanceof Uint8Array)) {
+          throw new TypeError("files.writeBytes takes a Uint8Array");
+        }
+        const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
+        return writeFile("files.writeBytes", project, path, { kind: "bytes", data }, options);
+      },
       list: (project, folder) => typed("files.list", [project.id, folder]),
+      find: (project, options = {}) => typed("files.find", [{ projectId: project.id, ...options }]),
       async watch(project, path, listener) {
         const watch = nextFileWatch;
         nextFileWatch += 1;
@@ -537,8 +558,8 @@ ${project.id}`;
         listener(payload);
       }
     },
-    fileChanged(watch) {
-      fileWatches.get(watch)?.();
+    fileChanged(watch, paths) {
+      fileWatches.get(watch)?.({ paths });
     }
   };
 }
@@ -723,7 +744,7 @@ function handle(message) {
   } else if (message.type === "machineAbort") {
     loaded.then(() => core.abortMachineStart(message.run));
   } else if (message.type === "fileChanged") {
-    core.fileChanged(message.watch);
+    core.fileChanged(message.watch, message.paths ?? null);
   } else if (message.type === "nodeContext") {
     answer(message.id, async () => {
       await loaded;

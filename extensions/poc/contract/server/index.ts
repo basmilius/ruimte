@@ -331,7 +331,10 @@ onEvent('launch.status', (event) => void heardElsewhere.push(event), { project: 
 
 // What each watch of a file heard, by the path it follows, and how to stop it.
 const fileChanges = new Map<string, number>();
+const fileChangedPaths = new Map<string, (string[] | null)[]>();
 const fileWatches = new Map<string, () => void>();
+// The version each file read last, which a write against it names.
+const readVersions = new Map<string, string>();
 
 const providerApi = defineServer({
     async sourcesRefused() {
@@ -383,7 +386,10 @@ const providerApi = defineServer({
         return listed.ok ? listed.value.map((entry) => `${entry.kind} ${entry.name}`) : listed;
     },
     async watchesFile(projectId: string, path: string) {
-        const watching = await files.watch({ id: projectId }, path, () => fileChanges.set(path, (fileChanges.get(path) ?? 0) + 1));
+        const watching = await files.watch({ id: projectId }, path, (change) => {
+            fileChanges.set(path, (fileChanges.get(path) ?? 0) + 1);
+            fileChangedPaths.set(path, [...(fileChangedPaths.get(path) ?? []), change.paths]);
+        });
 
         if (!watching.ok) {
             return watching;
@@ -398,6 +404,50 @@ const providerApi = defineServer({
     },
     async fileChanges(path: string) {
         return fileChanges.get(path) ?? 0;
+    },
+    async fileChangedPaths(path: string) {
+        return fileChangedPaths.get(path) ?? [];
+    },
+    async readsBytes(projectId: string, path: string) {
+        const read = await files.readBytes({ id: projectId }, path);
+
+        return read.ok ? { ok: true, value: [...read.value] } : read;
+    },
+    // Keeps the version it read, so `writesOverRead` changes only that one.
+    async readsVersion(projectId: string, path: string) {
+        const read = await files.readText({ id: projectId }, path, { version: true });
+
+        if (!read.ok) {
+            return read;
+        }
+
+        readVersions.set(path, read.value.version);
+
+        return { ok: true, value: read.value.text };
+    },
+    async writesOverRead(projectId: string, path: string, text: string) {
+        const written = await files.write({ id: projectId }, path, text, { version: readVersions.get(path) ?? 'never-read' });
+
+        if (!written.ok) {
+            return written;
+        }
+
+        readVersions.set(path, written.value);
+
+        return { ok: true, value: null };
+    },
+    async writesText(projectId: string, path: string, text: string) {
+        const written = await files.write({ id: projectId }, path, text);
+
+        return written.ok ? { ok: true, value: typeof written.value } : written;
+    },
+    async writesBytes(projectId: string, path: string, bytes: number[]) {
+        const written = await files.writeBytes({ id: projectId }, path, new Uint8Array(bytes));
+
+        return written.ok ? { ok: true, value: typeof written.value } : written;
+    },
+    async findsFiles(projectId: string, options: { folder?: string; globs?: string[]; extensions?: string[]; limit?: number }) {
+        return files.find({ id: projectId }, options);
     }
 });
 

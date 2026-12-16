@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { ExtensionManifest } from '@ruimte/contracts';
-import { ExtensionHost, type ExtensionHostOptions } from './extension-host.ts';
+import { ExtensionHost, type ExtensionFilesPort, type ExtensionHostOptions } from './extension-host.ts';
 import type { ExtensionStore, StoredExtension } from './store.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'ruimte-extension-host-unit-'));
@@ -50,7 +50,10 @@ interface Hosted {
 function hostWith(
     manifest: Partial<ExtensionManifest>,
     options: Partial<
-        Pick<ExtensionHostOptions, 'removeLanguageServers' | 'asks' | 'now' | 'files' | 'runAction' | 'startChat' | 'terminals' | 'openProjects'>
+        Pick<
+            ExtensionHostOptions,
+            'removeLanguageServers' | 'asks' | 'now' | 'files' | 'runAction' | 'startChat' | 'terminals' | 'openProjects' | 'projectFiles'
+        >
     > = {},
     // With `devFolder` it is a dev link, where a proposed part works; without, one a person installed.
     stored: Partial<Pick<StoredExtension, 'devFolder'>> = {}
@@ -522,6 +525,30 @@ describe('ExtensionHost', () => {
         expect(await host.openTerminal('acme.builds', { ...start, picked: true })).toEqual({ nodeId: 'terminal-1' });
         expect(opened).toEqual([{ id: 'acme.builds', ...start, picked: true }]);
         expect(typed).toEqual([]);
+    });
+
+    test('a client reads, writes and finds the files of a project only within the manifest, its bytes as base64', async () => {
+        const written: unknown[] = [];
+        const port = {
+            readText: async () => ({ text: 'Hi', version: 'v1' }),
+            readBytes: async () => ({ bytes: new Uint8Array([0, 255]), version: 'v1' }),
+            write: async (...args: unknown[]) => {
+                written.push(args);
+
+                return 'v2';
+            },
+            find: async () => ({ paths: ['a.ts'], truncated: false })
+        } as unknown as ExtensionFilesPort;
+        const reads = hostWith({ permissions: { 'files.read': 'Reads' } }, { projectFiles: () => port });
+        const writes = hostWith({ permissions: { 'files.write': 'Writes' } }, { projectFiles: () => port });
+        const write = { projectId: 'project-1', path: 'logo.png', content: { kind: 'bytes' as const, data: 'AP8=' }, version: 'v1' };
+
+        expect(await reads.host.readFile('acme.builds', 'project-1', 'logo.png', 'bytes')).toEqual({ kind: 'bytes', data: 'AP8=', version: 'v1' });
+        expect(await reads.host.findFiles('acme.builds', 'project-1', { extensions: ['.ts'] })).toEqual({ paths: ['a.ts'], truncated: false });
+        await expect(reads.host.writeFile('acme.builds', write)).rejects.toMatchObject({ code: 'permission-denied' });
+        await expect(writes.host.readFile('acme.builds', 'project-1', 'notes.md', 'text')).rejects.toMatchObject({ code: 'permission-denied' });
+        expect(await writes.host.writeFile('acme.builds', write)).toEqual({ version: 'v2' });
+        expect(written).toEqual([['project-1', 'logo.png', new Uint8Array([0, 255]), 'v1']]);
     });
 
     test('a line on stdout that is no message neither stops the machine nor the extension', async () => {

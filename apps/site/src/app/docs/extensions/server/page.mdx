@@ -76,7 +76,8 @@ const project = {
 };
 const read = await files.readText(project, 'compose.yaml');
 const listed = await files.list(project, 'src');
-const watching = await files.watch(project, 'compose.yaml', () => log.info('compose.yaml changed'));
+const found = await files.find(project, { extensions: ['.yaml', '.yml'] });
+const watching = await files.watch(project, 'src', ({ paths }) => log.info('Changed:', paths ?? 'more than Ruimte could name'));
 
 if (watching.ok) {
     // Later, to stop following it.
@@ -84,7 +85,9 @@ if (watching.ok) {
 }
 ```
 
-`watch` follows one file, or everything under a folder. It also tells of a file that is not there yet, once someone writes it. Ruimte lets go of every watch when the server part stops.
+`watch` follows one file, or everything under a folder. It also tells of a file that is not there yet, once someone writes it, and hands the listener the paths that changed, relative to the project folder, or `null` when Ruimte could not name them all. Ruimte lets go of every watch when the server part stops.
+
+`find` lists the files a person keeps, as the client's does, and `readBytes` reads a file that is no text. With `files.write` as well, `write` and `writeBytes` change a file or make one with its folders, never in `.git` or `.ruimte`. Each read takes `{ version: true }` and each write `{ version }`, which refuses the write as `changed` when the file is no longer the one you read. [Files and git](/docs/extensions/machine#files-and-git) has the details.
 
 ## Storage and secrets
 

@@ -10,12 +10,12 @@ import { ReadError, UTF8_BOM, inspect } from './read.ts';
 
 type WriteErrorCode = 'stale' | 'too-large' | 'not-text' | 'ruimte-state' | 'not-writable';
 
-class WriteError extends CodedError<WriteErrorCode> {}
+export class WriteError extends CodedError<WriteErrorCode> {}
 
 class BoundaryError extends CodedError<'outside-project' | 'git-state' | 'ruimte-state'> {}
 
 /* Keyed on dev and inode, so a hard link to a file shares the queue of the file itself. */
-const saves = new KeyedSerializer();
+export const saves = new KeyedSerializer();
 
 export interface WriteBoundary {
     folders: string[];
@@ -129,7 +129,7 @@ export function assertOpenGround(root: string, real: string, path: string, verb:
 }
 
 /* What opening the file for writing may run into after the checks passed, in the codes a read answers with. */
-function openError(e: unknown, path: string): unknown {
+export function openError(e: unknown, path: string): unknown {
     const code = (e as NodeJS.ErrnoException).code;
     if (code === 'ENOENT') {
         return new ReadError('not-found', 'That file is not there');

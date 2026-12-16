@@ -45,6 +45,10 @@ const REPORTS = 'reports the problems of a source file by file, replaces what it
 const NO_REPORT = 'reports no problem without its permission, outside the project or past what the machine holds of one file';
 const FILES = 'reads and lists the files of a project, and hears a file change until it stops following it';
 const NO_FILES = 'reads, lists and follows no file without files.read, and none outside the project';
+const CHANGED_PATHS = 'hears which files changed under a folder it follows';
+const WRITES = 'writes text and bytes into a project, and refuses a write over a file that changed since it was read';
+const FINDS = 'finds the files of a project by glob and end, under a folder and up to a limit';
+const NO_WRITES = 'writes and finds no file without its permission, and writes none outside the project or in .git or .ruimte';
 const FOLLOWS = 'hears a launch change and a project open and close in a shape of its own, each only with its permission';
 const PROJECT_SETTING = "puts a section in a project's settings, whose field a surface reads for the project in front";
 const NO_PROJECT_SETTING = "puts no section in a project's settings without projects.provide, the part named as proposed and the section listed";
@@ -197,9 +201,13 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'server/call/chats.read': { scenario: ASKS, refusal: ASKS },
     'server/call/chats.send': { scenario: SENDS, refusal: NOT_ASKED },
     'server/call/emit': { scenario: 'says an event without a payload as one a client hears with none' },
+    'server/call/files.find': { scenario: FINDS, refusal: NO_WRITES },
     'server/call/files.list': { scenario: FILES, refusal: NO_FILES },
+    'server/call/files.readBytes': { scenario: WRITES, refusal: NO_WRITES },
     'server/call/files.readText': { scenario: FILES, refusal: NO_FILES },
-    'server/call/files.watch': { scenario: FILES, refusal: NO_FILES, cleanup: FILES },
+    'server/call/files.watch': { scenario: CHANGED_PATHS, refusal: NO_FILES, cleanup: FILES },
+    'server/call/files.write': { scenario: WRITES, refusal: NO_WRITES },
+    'server/call/files.writeBytes': { scenario: WRITES, refusal: NO_WRITES },
     'server/call/problems.clear': { scenario: REPORTS, refusal: NO_REPORT },
     'server/call/projectSettings.get': { scenario: CHOSEN, refusal: CHOSEN },
     'server/call/problems.report': { scenario: REPORTS, refusal: NO_REPORT },
@@ -264,9 +272,12 @@ function gaps(reason: string, rows: readonly ExtensionApiRow[]): Partial<Record<
  */
 export const EXTENSION_API_KNOWN_GAPS: Readonly<Partial<Record<ExtensionApiRow, string>>> = {
     ...gaps('Only its refusal is held: the worlds of the suite answer no file, repository or database of the machine yet.', [
+        'client/call/files.find',
         'client/call/files.list',
+        'client/call/files.readBytes',
         'client/call/files.readText',
         'client/call/files.write',
+        'client/call/files.writeBytes',
         'client/call/render.file',
         'client/call/git.diff',
         'client/call/git.log',
