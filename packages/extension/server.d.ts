@@ -65,7 +65,8 @@ export type AgentStatus = 'idle' | 'running' | 'needsYou' | 'stopped';
 export interface ChatSummary {
     id: string;
     provider: string;
-    status: AgentStatus;
+    /** What its agent is doing, only for an extension with `agents.status`. */
+    status?: AgentStatus;
     model: string | null;
     cwd: string;
 }
@@ -75,15 +76,15 @@ export function defineServer<Api extends Record<string, (...args: never[]) => Pr
 
 /** The machine's events `server/` can follow, with what each says, each named by a ref as the client's events are. */
 export interface ServerEvents {
-    /** A chat changed what it is doing. Needs `chats.read`. */
-    'chat.status': { chat: ChatSummary };
+    /** The agent in a chat changed what it is doing. Needs `agents.status`. */
+    'chat.status': { chat: NodeRef; status: AgentStatus };
     /**
      * Something new in a chat's thread: an `item` (a message, a tool call or another part) came or changed, an item's `text`
      * grew, the chat's `info` (its status or model) changed, or a `reset` replaced its thread. `item` is the id of the item,
      * null for `info` and `reset`. `chats.read` with `since` reads only what came after a `seq`. Needs `chats.read`.
      */
     'chat.event': { chat: NodeRef; seq: number; change: 'item' | 'text' | 'info' | 'reset'; item: string | null };
-    /** The agent in a terminal changed what it is doing. Needs `terminals.read`. */
+    /** The agent in a terminal changed what it is doing. Needs `agents.status`. */
     'session.status': { node: NodeRef; status: AgentStatus };
     /** A launch started, came up, is being stopped or ended. `exitCode` is null until it ended. Needs `launches.read`. */
     'launch.status': { project: ProjectRef; launch: LaunchRef; state: 'starting' | 'running' | 'stopping' | 'exited'; exitCode: number | null };

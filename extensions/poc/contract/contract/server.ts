@@ -243,14 +243,16 @@ export function serverContract(open: OpenServerWorld): void {
 
         test('asks an agent and lists the chats, each only with its permission', async () => {
             const allowed = await open({ 'agents.run': 'Asks', 'chats.read': 'Lists' });
+            const withStatus = await open({ 'chats.read': 'Lists', 'agents.status': 'Shows' });
             const refused = await open({});
 
             expect(await allowed.call('asks', 'Hi')).toEqual({ ok: true, value: { ok: true, value: { text: 'Answer to Hi' } } });
-            expect(await allowed.call('chatIds')).toEqual({ ok: true, value: ['chat-1'] });
+            expect(await allowed.call('listsChats')).toEqual({ ok: true, value: ['chat-1 none'] });
+            expect(await withStatus.call('listsChats')).toEqual({ ok: true, value: ['chat-1 idle'] });
             expect(await allowed.call('readsChat', 'chat-1')).toEqual({ ok: true, value: { ok: true, value: { text: 'The thread', seq: 4, whole: true } } });
             expect(await allowed.call('readsChat', 'chat-1', 3)).toEqual({ ok: true, value: { ok: true, value: { text: 'After 3', seq: 4, whole: false } } });
             expect(await refused.call('asks', 'Hi')).toEqual(denied('agents.run'));
-            expect(await refused.call('chatIds')).toEqual(denied('chats.read'));
+            expect(await refused.call('listsChats')).toEqual(denied('chats.read'));
             expect(await refused.call('readsChat', 'chat-1')).toEqual(denied('chats.read'));
         });
 

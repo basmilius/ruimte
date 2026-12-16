@@ -2,17 +2,17 @@ import { describe, expect, test } from 'bun:test';
 import { createTestServer } from '@ruimte/extension/testing';
 import type { PulseboardServer } from '../server';
 
-const CHAT = { id: 'chat-1', provider: 'claude', status: 'running' as const, model: null, cwd: '/work' };
+const CHAT = { id: 'chat-1' };
 
 describe('Pulseboard on the machine', () => {
     test('counts a turn each time a chat or a terminal starts to work, once however often it is said', async () => {
         const server = await createTestServer<PulseboardServer>({ storage: { chatTurns: 5 } });
 
-        server.fire('chat.status', { chat: CHAT });
-        server.fire('chat.status', { chat: CHAT });
-        server.fire('chat.status', { chat: { ...CHAT, id: 'chat-2' } });
-        server.fire('chat.status', { chat: { ...CHAT, status: 'idle' } });
-        server.fire('chat.status', { chat: CHAT });
+        server.fire('chat.status', { chat: CHAT, status: 'running' });
+        server.fire('chat.status', { chat: CHAT, status: 'running' });
+        server.fire('chat.status', { chat: { id: 'chat-2' }, status: 'running' });
+        server.fire('chat.status', { chat: CHAT, status: 'idle' });
+        server.fire('chat.status', { chat: CHAT, status: 'running' });
         server.fire('session.status', { node: { id: 'terminal-1' }, status: 'running' });
         server.fire('session.status', { node: { id: 'terminal-1' }, status: 'needsYou' });
 
@@ -22,14 +22,14 @@ describe('Pulseboard on the machine', () => {
 
     test('counts only what its manifest lets it follow', async () => {
         const server = await createTestServer<PulseboardServer>({
-            manifest: { permissions: { 'chats.read': 'Counts', 'notificationChannels.provide': 'Lists' } }
+            manifest: { permissions: { 'chats.read': 'Shows', 'notificationChannels.provide': 'Lists' } }
         });
 
-        server.fire('chat.status', { chat: CHAT });
+        server.fire('chat.status', { chat: CHAT, status: 'running' });
         server.fire('session.status', { node: { id: 'terminal-1' }, status: 'running' });
 
-        expect(await server.call('counts')).toEqual({ ok: true, value: { chats: 1, terminals: 0 } });
-        expect(server.logs).toContain('session.status needs the permission terminals.read in manifest.json');
+        expect(await server.call('counts')).toEqual({ ok: true, value: { chats: 0, terminals: 0 } });
+        expect(server.logs).toContain('session.status needs the permission agents.status in manifest.json');
     });
 
     test('keeps what Ruimte told the person through its channel, newest first and at most twenty', async () => {

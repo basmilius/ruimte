@@ -16,6 +16,7 @@ import {
     extensionCallPermission,
     extensionClientEventPermission,
     extensionTerminalStatus,
+    extensionChatFor,
     extensionChatOf,
     extensionErrorCodeOf,
     extensionProjectPath,
@@ -1611,12 +1612,14 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             return <ExtensionChat id={chat.id} />;
         },
         useChat(chat: { id: string }) {
-            hookPermission(useReader(extension), 'useChat');
+            const reader = useReader(extension);
+
+            hookPermission(reader, 'useChat');
 
             const endpointId = useEndpointId();
             const info = useChats((state) => state.statusByKey[endpointKey(endpointId, chat.id)]?.info);
 
-            return info === undefined ? null : extensionChatOf(info);
+            return info === undefined ? null : extensionChatFor(extensionChatOf(info), hasPermission(reader, 'agents.status'));
         },
         useNode(node: { id: string }) {
             return readableBy(useReader(extension), useNodeInfo(node.id));
@@ -2064,7 +2067,9 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 settle('chats.list', async () => {
                     const { chats } = await callScope().link.request('chat.list', { omitCommands: true });
 
-                    return chats.filter((chat) => chat.hidden !== true).map(extensionChatOf);
+                    const seesStatus = hasPermission(extension, 'agents.status');
+
+                    return chats.filter((chat) => chat.hidden !== true).map((chat) => extensionChatFor(extensionChatOf(chat), seesStatus));
                 }),
             read: (chat: { id: string }, options: { since?: number } = {}) =>
                 settle('chats.read', () => {

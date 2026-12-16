@@ -97,10 +97,10 @@ const api = defineServer({
     async asks(prompt: string) {
         return agents.run({ prompt });
     },
-    async chatIds() {
+    async listsChats() {
         const listed = await chats.list();
 
-        return listed.ok ? listed.value.map((chat) => chat.id) : listed;
+        return listed.ok ? listed.value.map((chat) => `${chat.id} ${chat.status ?? 'none'}`) : listed;
     },
     async readsChat(chatId: string, since?: number) {
         return chats.read({ id: chatId }, since === undefined ? {} : { since });

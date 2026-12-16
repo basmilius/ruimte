@@ -7060,6 +7060,23 @@ function contextSelection(of) {
   const named = new Set(of.nodeIds ?? []);
   return (nodeId, viewId) => viewId === of.viewId || named.has(nodeId);
 }
+// packages/contracts/src/extension-results.ts
+function extensionAgentStatus(status, needsYou = false) {
+  if (needsYou || status === "needs-you") {
+    return "needsYou";
+  }
+  if (status === "running") {
+    return "running";
+  }
+  return status === "idle" ? "idle" : "stopped";
+}
+function extensionChatFor(summary, seesStatus) {
+  if (seesStatus) {
+    return summary;
+  }
+  const { status: _status, ...rest } = summary;
+  return rest;
+}
 
 // packages/contracts/src/node-accents.ts
 var NODE_ACCENT_COLORS = {
@@ -7081,38 +7098,22 @@ var NODE_ACCENT_COLORS = {
   pink: "#e60076",
   rose: "#ec003f"
 };
-// packages/contracts/src/extension-results.ts
-function extensionAgentStatus(status, needsYou = false) {
-  if (needsYou || status === "needs-you") {
-    return "needsYou";
-  }
-  if (status === "running") {
-    return "running";
-  }
-  return status === "idle" ? "idle" : "stopped";
-}
-function extensionChatOf(info) {
-  return {
-    id: info.chatId,
-    provider: info.provider,
-    status: extensionAgentStatus(info.status, (info.requests?.length ?? 0) > 0),
-    model: info.model,
-    cwd: info.cwd
-  };
-}
 
 // apps/server/src/extensions/policy.ts
 var SERVER_EVENTS = {
   "chat.status": {
-    permission: "chats.read",
-    payload: ({ info }) => ({ chat: extensionChatOf(info) })
+    permission: "agents.status",
+    payload: ({ info }) => ({
+      chat: { id: info.chatId },
+      status: extensionAgentStatus(info.status, (info.requests?.length ?? 0) > 0)
+    })
   },
   "chat.event": {
     permission: "chats.read",
     payload: chatEventPayload
   },
   "session.status": {
-    permission: "terminals.read",
+    permission: "agents.status",
     payload: ({ sessionId, agent }) => ({
       node: { id: sessionId },
       status: extensionAgentStatus(agent?.status, (agent?.requests?.length ?? 0) > 0)
@@ -8428,6 +8429,10 @@ class TestMachine {
     }
     try {
       const value = await answer();
+      if (method === "chats.list") {
+        const seesStatus = this.permissions.has("agents.status");
+        return { ok: true, value: wire(value.map((chat) => extensionChatFor(chat, seesStatus))) };
+      }
       return { ok: true, value: wire(method === "agents.start" ? { nodeId: value.id } : value) };
     } catch (e) {
       if (e instanceof TestRefusal) {
@@ -9894,13 +9899,14 @@ function clientApi(host) {
         return null;
       }
       const agent = host.nodeAgent(chatId);
-      return {
+      const summary = {
         id: chatId,
         provider: agent?.provider ?? chat.provider,
         status: agent?.status ?? chat.status,
         model: null,
         cwd: agent?.cwd ?? host.project?.folder ?? ""
       };
+      return extensionChatFor(summary, host.permissions.has("agents.status"));
     },
     Chat({ chat: { id } }) {
       host.hookPermission("Chat");
@@ -10185,7 +10191,10 @@ function clientApi(host) {
       })
     },
     chats: {
-      list: () => host.settle("chats.list", [], () => host.scripted("chats.list", [])),
+      list: () => host.settle("chats.list", [], async () => {
+        const seesStatus = host.permissions.has("agents.status");
+        return (await host.scripted("chats.list", [])).map((chat) => extensionChatFor(chat, seesStatus));
+      }),
       read: (chat, options = {}) => host.settle("chats.read", options.since === undefined ? [chat] : [chat, options], () => host.scripted("chats.read", [chat, options], () => ({
         text: nodeText(host, chat.id, "chat"),
         seq: 0,

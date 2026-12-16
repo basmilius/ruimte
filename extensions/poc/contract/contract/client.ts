@@ -1062,7 +1062,7 @@ export function clientContract(open: OpenClientWorld): void {
             expect(screen.text()).toBe('running chat-2, running none');
         });
 
-        test("reads a node's agent only with agents.status, in a hook, a slot's context, a run and an event alike", async () => {
+        test("reads a node's agent and a chat's status only with agents.status, in a hook, a slot's context, a run and an event alike", async () => {
             const seed: WorldSeed = { nodes: [{ id: 'chat-1', kind: 'chat', title: 'Chat', text: '', agent: { provider: 'codex', doing: 'turn' } }] };
             const agentsOf = (nodes: readonly Client.NodeInfo[]): string => nodes.map((node) => `${node.id} ${node.agent?.status ?? 'none'}`).join(', ');
 
@@ -1088,15 +1088,22 @@ export function clientContract(open: OpenClientWorld): void {
                 });
                 api.onEvent('selection.changed', ({ nodes }) => void told.push(`event ${agentsOf(nodes)}`));
 
-                // A chat it reads with `chats.read` runs, so its agent would be there to read by then.
-                const Nodes = () =>
-                    h('p', null, `${api.useChat({ id: 'chat-1' })?.status} | ${agentsOf(api.useNodes())} | ${agentsOf([api.useNode({ id: 'chat-1' })])}`);
+                // Once the chat it reads with `chats.read` is there, its agent would be there to read too.
+                const Nodes = () => {
+                    const chat = api.useChat({ id: 'chat-1' });
+
+                    return h(
+                        'p',
+                        null,
+                        `${chat === null ? 'unknown' : (chat.status ?? 'none')} | ${agentsOf(api.useNodes())} | ${agentsOf([api.useNode({ id: 'chat-1' })])}`
+                    );
+                };
                 const screen = await world.render(Nodes);
 
-                await screen.until(() => screen.text().startsWith('running'));
+                await screen.until(() => !screen.text().startsWith('unknown'));
                 await screen.until(() => screen.text().endsWith(`chat-1 ${agent}`));
 
-                expect({ permissions, shows: screen.text() }).toEqual({ permissions, shows: `running | note-1 none, chat-1 ${agent} | chat-1 ${agent}` });
+                expect({ permissions, shows: screen.text() }).toEqual({ permissions, shows: `${agent} | note-1 none, chat-1 ${agent} | chat-1 ${agent}` });
 
                 told.length = 0;
                 world.slot('probe', 'nodeHeader', { node: { id: 'chat-1' } });
@@ -1734,16 +1741,26 @@ export function clientContract(open: OpenClientWorld): void {
                 }
             );
             const listed = await world.api.chats.list();
+            const summaries = (result: typeof listed) =>
+                result.ok ? result.value.map((chat) => `${chat.id} ${chat.provider} ${chat.status ?? 'none'}`) : result;
 
             expect(await world.api.agents.run({ prompt: 'Hi' })).toStrictEqual({ ok: true, value: { text: 'Hello there' } });
-            expect(listed.ok ? listed.value.map((chat) => `${chat.id} ${chat.provider} ${chat.status}`) : listed).toEqual(['chat-1 claude running']);
+            expect(summaries(listed)).toEqual(['chat-1 claude none']);
             expect(await world.api.chats.send({ id: 'chat-1' }, 'Go on')).toStrictEqual({ ok: true, value: undefined });
             expect(world.sent()).toEqual([{ chat: 'chat-1', text: 'Go on' }]);
+
+            // What its agent is doing comes only with `agents.status`, as the agent of a node.
+            const withStatus = await open(
+                { 'chats.read': 'Lists', 'agents.status': 'Shows' },
+                { nodes: [{ id: 'chat-1', kind: 'chat', title: 'Chat', text: '', agent: { provider: 'claude', doing: 'turn' } }] }
+            );
+
+            expect(summaries(await withStatus.api.chats.list())).toEqual(['chat-1 claude running']);
         });
 
         test('reads the machine, the theme, the nodes, a chat and its words in a surface, and hears an event there and what server/ says', async () => {
             const world = await open(
-                { 'chats.read': 'Reads' },
+                { 'chats.read': 'Reads', 'agents.status': 'Shows' },
                 { nodes: [{ id: 'chat-1', kind: 'chat', title: 'Chat', text: '', agent: { provider: 'codex', doing: 'turn' } }] }
             );
             const { api, createElement: h } = world;

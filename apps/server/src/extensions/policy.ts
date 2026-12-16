@@ -6,7 +6,7 @@ import type { AgentInfo, ChatInfo, ExtensionManifest, LaunchStatus } from '@ruim
 import { EXTENSION_CALLS_WITHOUT_PERMISSION, extensionCallPermission, missingPermissionMessage } from '@ruimte/contracts/extension-client';
 import { extensionActionPermission } from '@ruimte/contracts/extension-permissions';
 import { EXTENSION_POINTS, providedIds } from '@ruimte/contracts/extension-providers';
-import { extensionAgentStatus, extensionChatOf, type ExtensionErrorCode } from '@ruimte/contracts/extension-results';
+import { extensionAgentStatus, type ExtensionErrorCode } from '@ruimte/contracts/extension-results';
 
 /* Why the host does not do what an extension asked, under the code it reads. */
 export interface Refusal {
@@ -16,19 +16,23 @@ export interface Refusal {
 
 /*
  * The machine events `server/` may follow, the `ServerEvents` of `@ruimte/extension`: the permission each takes, and
- * what of the event it hears. A chat's thread or a terminal's state says as much as reading it, so it takes that permission.
+ * what of the event it hears. A chat's thread says as much as reading it, so it takes that permission; what an agent is
+ * doing takes `agents.status`, as the agent of a node does in `client/`.
  */
 const SERVER_EVENTS: Readonly<Record<string, { permission: string; payload(payload: never): object | null }>> = {
     'chat.status': {
-        permission: 'chats.read',
-        payload: ({ info }: { info: ChatInfo }) => ({ chat: extensionChatOf(info) })
+        permission: 'agents.status',
+        payload: ({ info }: { info: ChatInfo }) => ({
+            chat: { id: info.chatId },
+            status: extensionAgentStatus(info.status, (info.requests?.length ?? 0) > 0)
+        })
     },
     'chat.event': {
         permission: 'chats.read',
         payload: chatEventPayload
     },
     'session.status': {
-        permission: 'terminals.read',
+        permission: 'agents.status',
         payload: ({ sessionId, agent }: { sessionId: string; agent: AgentInfo | null }) => ({
             node: { id: sessionId },
             status: extensionAgentStatus(agent?.status, (agent?.requests?.length ?? 0) > 0)

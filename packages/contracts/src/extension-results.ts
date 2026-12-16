@@ -88,6 +88,20 @@ export interface ExtensionChatSummary {
     cwd: string;
 }
 
+/* A chat as an extension reads it: what its agent is doing only with `agents.status`, as the agent of a node. */
+export function extensionChatFor<Summary extends { status?: ExtensionAgentStatus }>(
+    summary: Summary,
+    seesStatus: boolean
+): Omit<Summary, 'status'> & { status?: ExtensionAgentStatus } {
+    if (seesStatus) {
+        return summary;
+    }
+
+    const { status: _status, ...rest } = summary;
+
+    return rest;
+}
+
 export function extensionChatOf(
     info: Pick<ChatInfo, 'chatId' | 'provider' | 'model' | 'cwd'> & { readonly status: string; readonly requests?: readonly unknown[] }
 ): ExtensionChatSummary {

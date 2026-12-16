@@ -3,7 +3,7 @@ import { createTestServer } from '@ruimte/extension/testing';
 import type { TracklineServer } from '../server';
 
 const KEY = 'trk_demo1234';
-const WITHOUT_CHATS = {
+const WITHOUT_STATUS = {
     'tools.provide': 'Looks up',
     clock: 'Checks',
     'uiSources.provide': 'Shows',
@@ -91,23 +91,23 @@ describe('Trackline on the machine', () => {
         expect(server.storage).toEqual({ chats: { 'TRK-101': 'chat-1' } });
     });
 
-    test('marks an issue as worked on while its chat runs, only with chats.read', async () => {
-        const chat = { id: 'chat-1', provider: 'claude', status: 'running' as const, model: null, cwd: '/work' };
+    test('marks an issue as worked on while its chat runs, only with agents.status', async () => {
+        const chat = { id: 'chat-1' };
         const working = async (server: Awaited<ReturnType<typeof connected>>) => {
             const issues = await server.call('issues');
 
             return issues.ok && issues.value[0]?.working;
         };
         const allowed = await connected({ storage: { chats: { 'TRK-101': 'chat-1' } } });
-        const refused = await connected({ storage: { chats: { 'TRK-101': 'chat-1' } }, manifest: { permissions: WITHOUT_CHATS } });
+        const refused = await connected({ storage: { chats: { 'TRK-101': 'chat-1' } }, manifest: { permissions: WITHOUT_STATUS } });
 
-        allowed.fire('chat.status', { chat });
-        refused.fire('chat.status', { chat });
+        allowed.fire('chat.status', { chat, status: 'running' });
+        refused.fire('chat.status', { chat, status: 'running' });
 
         expect(await working(allowed)).toBe(true);
         expect(await working(refused)).toBe(false);
 
-        allowed.fire('chat.status', { chat: { ...chat, status: 'idle' } });
+        allowed.fire('chat.status', { chat, status: 'idle' });
 
         expect(await working(allowed)).toBe(false);
         expect(allowed.emitted).toEqual([{ name: 'issues.changed' }, { name: 'issues.changed' }]);

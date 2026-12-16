@@ -183,25 +183,24 @@ describe('ExtensionHost', () => {
     });
 
     test('hands on only the events its permissions cover, as much of them as the API names', async () => {
-        const hosted = hostWith({ permissions: { 'chats.read': 'Counts your chats' } });
+        const hosted = hostWith({ permissions: { 'agents.status': 'Shows what your agents do' } });
         const child = await runningChild(hosted, (ready) => {
             ready.say({ type: 'subscribe', name: 'chat.status' });
-            ready.say({ type: 'subscribe', name: 'session.status' });
+            ready.say({ type: 'subscribe', name: 'chat.event' });
             ready.say({ type: 'subscribe', name: 'session.output' });
         });
         const info = { chatId: 'chat-1', provider: 'claude', status: 'needs-you', model: 'opus', cwd: '/work', requests: [], agentSessionId: 'secret' };
 
         hosted.host.forwardEvent('chat.status', { chatId: 'chat-1', info });
-        hosted.host.forwardEvent('session.status', { sessionId: 'term-1', agent: null });
         hosted.host.forwardEvent('session.output', { sessionId: 'term-1', data: 'ls' });
         await until(() => child.told.some((message) => message.type === 'event'));
 
         expect(child.told.filter((message) => message.type === 'event')).toEqual([
-            { type: 'event', name: 'chat.status', payload: { chat: { id: 'chat-1', provider: 'claude', status: 'needsYou', model: 'opus', cwd: '/work' } } }
+            { type: 'event', name: 'chat.status', payload: { chat: { id: 'chat-1' }, status: 'needsYou' } }
         ]);
         // The two refusals reach the log in either order, so wait for both.
-        await until(() => hosted.log().includes('session.output') && hosted.log().includes('session.status'));
-        expect(hosted.log()).toContain('session.status needs the permission terminals.read');
+        await until(() => hosted.log().includes('session.output') && hosted.log().includes('chat.event'));
+        expect(hosted.log()).toContain('chat.event needs the permission chats.read');
         expect(hosted.log()).toContain('session.output is no event an extension can follow');
     });
 

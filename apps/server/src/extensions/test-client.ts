@@ -24,6 +24,7 @@ import {
     proposedSlotRefusal,
     settingsTabsProblem
 } from '@ruimte/contracts/extension-providers';
+import { extensionChatFor } from '@ruimte/contracts/extension-results';
 import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
 import type * as PublicClient from '../../../../packages/extension/client';
 import { terminalProfileRefusal, terminalWriteRefusal } from './policy.ts';
@@ -694,14 +695,15 @@ export function clientApi(host: TestHost) {
             }
 
             const agent = host.nodeAgent(chatId);
-
-            return {
+            const summary = {
                 id: chatId,
                 provider: agent?.provider ?? chat.provider,
                 status: agent?.status ?? chat.status,
                 model: null,
                 cwd: agent?.cwd ?? host.project?.folder ?? ''
             };
+
+            return extensionChatFor(summary, host.permissions.has('agents.status'));
         },
         // A chat as a test reads it: its thread as text under its title, or that the machine has no chat of that id.
         Chat({ chat: { id } }: { chat: NodeRef }) {
@@ -1071,7 +1073,12 @@ export function clientApi(host: TestHost) {
                 })
         },
         chats: {
-            list: () => host.settle('chats.list', [], () => host.scripted<PublicClient.ChatSummary[]>('chats.list', [])),
+            list: () =>
+                host.settle('chats.list', [], async () => {
+                    const seesStatus = host.permissions.has('agents.status');
+
+                    return (await host.scripted<PublicClient.ChatSummary[]>('chats.list', [])).map((chat) => extensionChatFor(chat, seesStatus));
+                }),
             // A test host keeps no seq of a chat, so it reads the whole thread, as a machine does for a `since` it cannot answer.
             read: (chat: NodeRef, options: { since?: number } = {}) =>
                 host.settle('chats.read', options.since === undefined ? [chat] : [chat, options], () =>

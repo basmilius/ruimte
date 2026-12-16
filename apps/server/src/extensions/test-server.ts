@@ -9,6 +9,7 @@ import { parseExtensionActionInput } from '@ruimte/contracts/extension-actions';
 import { EXTENSION_FIND_DEFAULT_LIMIT, EXTENSION_FIND_MAX_LIMIT, extensionActionOutputToWire, extensionProjectPath } from '@ruimte/contracts/extension-client';
 import { EXTENSION_PROBLEM_FILES, EXTENSION_PROBLEMS_PER_FILE, ExtensionProblemsReportSchema } from '@ruimte/contracts/extension-problems';
 import { allowsProposed, extensionAgentKind, extensionRunRefusal, projectSettingKey, uiSourceName } from '@ruimte/contracts/extension-providers';
+import { extensionChatFor } from '@ruimte/contracts/extension-results';
 import type * as PublicServer from '../../../../packages/extension/server';
 import type * as PublicTesting from '../../../../packages/extension/testing';
 import {
@@ -712,6 +713,12 @@ class TestMachine {
 
         try {
             const value = await answer();
+
+            if (method === 'chats.list') {
+                const seesStatus = this.permissions.has('agents.status');
+
+                return { ok: true, value: wire((value as PublicServer.ChatSummary[]).map((chat) => extensionChatFor(chat, seesStatus))) };
+            }
 
             return { ok: true, value: wire(method === 'agents.start' ? { nodeId: (value as PublicServer.NodeRef).id } : value) };
         } catch (e) {

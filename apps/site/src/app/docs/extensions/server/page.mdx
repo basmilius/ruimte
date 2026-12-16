@@ -46,8 +46,8 @@ emit<Events>('tickets.changed', { open: 3 });
 `onEvent(name, listener)` follows the machine's own events:
 
 ```ts
-onEvent('chat.status', ({ chat }) => {
-    if (chat.status === 'needsYou') {
+onEvent('chat.status', ({ chat, status }) => {
+    if (status === 'needsYou') {
         log.info(`${chat.id} waits for the person`);
     }
 });
@@ -55,9 +55,9 @@ onEvent('chat.status', ({ chat }) => {
 
 | Event | What it says | Permission |
 | --- | --- | --- |
-| `chat.status` | `{ chat }`, a chat that changed what it is doing | `chats.read` |
+| `chat.status` | `{ chat, status }`, the agent in a chat | `agents.status` |
 | `chat.event` | `{ chat, seq, change, item }`, something new in a chat's thread: `change` is `item`, `text`, `info` or `reset` | `chats.read` |
-| `session.status` | `{ node, status }`, the agent in a terminal | `terminals.read` |
+| `session.status` | `{ node, status }`, the agent in a terminal | `agents.status` |
 | `launch.status` | `{ project, launch, state, exitCode }`, a launch that started, came up, is being stopped or ended | `launches.read` |
 | `project.opened` | `{ project }`, with its name and folder, when the first client opens a project | `projects.read` |
 | `project.closed` | `{ project }`, when the last client closed it and nothing of it runs any more | `projects.read` |

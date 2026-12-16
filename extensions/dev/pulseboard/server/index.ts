@@ -37,7 +37,7 @@ function count(key: string, id: string, isRunning: boolean): void {
     });
 }
 
-onEvent('chat.status', ({ chat }) => count(CHAT_TURNS, chat.id, chat.status === 'running'));
+onEvent('chat.status', ({ chat, status }) => count(CHAT_TURNS, chat.id, status === 'running'));
 onEvent('session.status', ({ node, status }) => count(TERMINAL_TURNS, node.id, status === 'running'));
 
 // Pulseboard reaches nobody outside Ruimte: its channel is the list itself, newest first.

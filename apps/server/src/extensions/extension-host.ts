@@ -15,6 +15,7 @@ import {
     ExtensionProblemsReportSchema,
     ExtensionProvidedIdSchema,
     providedIds,
+    extensionChatFor,
     extensionRunRefusal,
     extensionPointOf,
     extensionPointRefusal,
@@ -22,6 +23,7 @@ import {
     ExtensionFileFindPayloadSchema,
     ExtensionFileWritePayloadSchema,
     type ExtensionActionName,
+    type ExtensionChatSummary,
     type ExtensionFileFindOptions,
     type ExtensionFileFindResult,
     type ExtensionFileProblems,
@@ -1986,6 +1988,12 @@ export class ExtensionHost {
         // Only a run of a CLI is worth stopping; every other ask is over before an extension could let go of it.
         if (method === 'agents.run') {
             return (run as (options: unknown, signal: AbortSignal) => Promise<unknown>)(args[0], signal);
+        }
+
+        if (method === 'chats.list') {
+            const seesStatus = grant.permissions.has('agents.status');
+
+            return ((await run()) as ExtensionChatSummary[]).map((chat) => extensionChatFor(chat, seesStatus));
         }
 
         return (run as (...values: unknown[]) => Promise<unknown>)(...args);
