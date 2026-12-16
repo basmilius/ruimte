@@ -62,6 +62,8 @@ interface DeclaredCall {
 function declaredCalls(module: 'client' | 'server', options: { functions: boolean }): DeclaredCall[] {
     const calls: DeclaredCall[] = [];
     let area: { name: string; documented: string | null } | null = null;
+    // An object within an area, such as `computer` of `storage`.
+    let inner: string | null = null;
     let doc = '';
     let inDoc = false;
 
@@ -79,15 +81,21 @@ function declaredCalls(module: 'client' | 'server', options: { functions: boolea
         const open = /^export const (\w+): \{$/.exec(line);
         doc = '';
 
+        const openInner = area !== null && inner === null ? /^ {4}(\w+): \{$/.exec(line) : null;
+
         if (open !== null) {
             area = { name: open[1] as string, documented: objectDocumented };
+        } else if (openInner !== null) {
+            inner = openInner[1] as string;
+        } else if (inner !== null && line === '    };') {
+            inner = null;
         } else if (line === '};') {
             area = null;
         } else if (area !== null) {
-            const member = /^ {4}(\w+)[(<]/.exec(line)?.[1];
+            const member = (inner === null ? /^ {4}(\w+)[(<]/ : /^ {8}(\w+)[(<]/).exec(line)?.[1];
 
             if (member !== undefined) {
-                calls.push({ call: `${area.name}.${member}`, documented: documented ?? area.documented });
+                calls.push({ call: [area.name, inner, member].filter((part) => part !== null).join('.'), documented: documented ?? area.documented });
             }
         } else if (options.functions) {
             const name = /^export function (\w+)/.exec(line)?.[1];

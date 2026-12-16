@@ -60,7 +60,7 @@ describe('Pulseboard', () => {
         await card.until(() => card.find('Report waits for your approval') !== null);
 
         // Only the one that waits is asked about.
-        expect(asked).toEqual([{ chat: 'chat-3' }]);
+        expect(asked).toEqual([{ chat: { id: 'chat-3' } }]);
 
         const refused = await hostWith({
             manifest: { permissions: { 'agents.status': 'Shows agents' } },
@@ -98,8 +98,8 @@ describe('Pulseboard', () => {
         expect(view.text()).toContain('2 of 14 days reached the goal');
 
         await view.click('Fewer');
-        host.fire('chat.turnFinished', { chatId: 'chat-2' });
-        host.fire('chat.turnFinished', { chatId: 'chat-2' });
+        host.fire('chat.turnFinished', { chat: { id: 'chat-2' } });
+        host.fire('chat.turnFinished', { chat: { id: 'chat-2' } });
         await view.until(() => view.find('2 turns ended while this computer watched') !== null);
 
         expect(host.storage).toEqual({ computer: { finished: 2 }, project: { goal: 25 }, machine: { chatTurns: 7 } });

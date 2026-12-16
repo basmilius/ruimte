@@ -26,6 +26,7 @@ import type {
     ExtensionErrorCode,
     FileProblems,
     Json,
+    LanguageServer,
     LaunchDescription,
     LinuxArch,
     LinuxRuntime,
@@ -121,7 +122,7 @@ export interface TestHostAnswers {
         hidden?: boolean;
     }): Answer<NodeRef>;
     'chats.list'?(): Answer<ChatSummary[]>;
-    'chats.send'?(chatId: string, text: string): Answer<void>;
+    'chats.send'?(chat: NodeRef, text: string): Answer<void>;
     'files.readText'?(path: string): Answer<string>;
     /** The PDF `render.file` answers. Without it the call answers `unavailable`, as a browser does. */
     'render.file'?(path: string, options: RenderOptions): Uint8Array | Promise<Uint8Array>;
@@ -353,8 +354,8 @@ export interface TestServerAnswers {
         hidden?: boolean;
     }): Answer<NodeRef>;
     'chats.list'?(): Answer<ChatSummary[]>;
-    'chats.read'?(chatId: string): Answer<string>;
-    'chats.send'?(chatId: string, text: string): Answer<void>;
+    'chats.read'?(chat: NodeRef): Answer<string>;
+    'chats.send'?(chat: NodeRef, text: string): Answer<void>;
     'terminals.read'?(terminal: NodeRef): Answer<string>;
     'machine.run'?: { [Name in MachineActionName]?: (input: MachineInput<Name>, project: ProjectRef) => Answer<MachineOutput<Name>> };
     /** What `machine.linuxRuntime` answers, with `arch` as `server/` gave it. */
@@ -417,7 +418,7 @@ export interface TestAsk {
         | 'problems.clear'
         | 'machine.run'
         | 'machine.linuxRuntime'
-        | 'defineLanguageServer';
+        | 'languageServers.add';
     args: Json[];
     result: Result<unknown>;
 }
@@ -429,7 +430,7 @@ type Method<Api, Name extends keyof Api> = Api[Name] extends (...args: infer Arg
 export interface TestServer<Api> {
     /** Calls a method of `server/index.ts` as the client does: its arguments and answer cross as JSON, a throw answers `failed`. */
     call<Name extends keyof Api & string>(method: Name, ...args: Parameters<Method<Api, Name>>): ReturnType<Method<Api, Name>>;
-    /** What `storage` and `secrets` hold now, changed in place. */
+    /** What `storage.machine` and `secrets` hold now, changed in place. */
     storage: Record<string, Json>;
     secrets: Record<string, string>;
     /** A clock of its own, from 0: `advance('5m')` runs every `schedule` task that falls due on the way, in order, and waits for each. */
@@ -440,8 +441,8 @@ export interface TestServer<Api> {
     emitted: { name: string; payload?: Json }[];
     /** What `server/` asked the machine, in order. */
     asked: TestAsk[];
-    /** What `defineLanguageServer` added. */
-    languageServers: object[];
+    /** What `languageServers.add` added. */
+    languageServers: LanguageServer[];
     /** What `log` wrote, and every refusal, as `ruimte extension dev` prints it. */
     logs: string[];
     /** The terminals of the machine: those the options gave, and each one `terminals.open` opened, with what was typed into it. */

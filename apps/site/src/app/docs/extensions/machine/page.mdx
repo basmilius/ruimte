@@ -66,19 +66,19 @@ const aiming = useCanvasView((view) => view.gesture === 'line');
 With `canvas.write`:
 
 ```ts
-const note = canvas.createNote({
+const note = await canvas.createNote({
     title: 'Summary',
     text,
     near: selection
 });
 
 if (note.ok) {
-    canvas.link(selection[0], note.value);
-    canvas.arrange(selection, 'grid');
+    await canvas.link(selection[0], note.value);
+    await canvas.arrange(selection, 'grid');
 }
 ```
 
-`canvas` also creates file, browser and your own nodes, groups and moves nodes, and links and unlinks them. Each answers a `Result`, with `no-canvas` when no canvas is in front. `canvas.remove` asks the person first and answers `refused` when they keep the nodes. `select` and `reveal` need no permission.
+`canvas` also creates file, browser and your own nodes, groups and moves nodes, and links and unlinks them. Each answers a promise of a `Result`, with `no-canvas` when no canvas is in front. `canvas.remove` asks the person first and answers `refused` when they keep the nodes. `select` and `reveal` need no permission.
 
 With `views.write`, `views.createCanvas` and `views.rename` change views; `views.open` needs nothing. Neither does `views.focus`, which hands the keyboard to a chat or terminal on screen: a chat's open question, or else the field to write in.
 
@@ -88,7 +88,7 @@ Paths are relative to the project folder. A path outside it answers `outside-pro
 
 ```ts
 const readme = await files.readText('README.md');
-const watching = files.watch('src', () => refresh());
+const watching = await files.watch('src', () => refresh());
 
 if (watching.ok) {
     stopLater(watching.value);
@@ -137,7 +137,7 @@ A query answers at most 500 rows. `hasMore` says whether there were more.
 
 ## What the machine runs
 
-Each of these calls the machine action of the same name, so `launches.start({ launch: 'web' })` is `launch.start`. Each answers a `Result` with a typed `value`, listed under `MachineActions` in the [reference](/docs/extensions/reference/client).
+Each of these calls the machine action of the same name, so `launches.start({ launch: { id: 'web' } })` is `launch.start`. A launch, routine or piece of Output goes by a ref, `{ id }`, with the id its `list` answers. Each answers a `Result` with a typed `value`, listed under `MachineActions` in the [reference](/docs/extensions/reference/client).
 
 | Object | Calls | Permissions |
 | --- | --- | --- |

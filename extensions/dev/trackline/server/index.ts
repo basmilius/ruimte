@@ -39,7 +39,7 @@ async function service(): Promise<TracklineService> {
 }
 
 async function chatsByIssue(): Promise<Record<string, string>> {
-    return (await storage.get<Record<string, string>>(CHATS)) ?? {};
+    return (await storage.machine.get<Record<string, string>>(CHATS)) ?? {};
 }
 
 async function textOf(key: string): Promise<string> {
@@ -195,7 +195,7 @@ const api = defineServer({
     },
     /* Remembers the chat a person started on an issue. */
     async assign(key: string, chat: string) {
-        await storage.set(CHATS, { ...(await chatsByIssue()), [key]: chat });
+        await storage.machine.set(CHATS, { ...(await chatsByIssue()), [key]: chat });
         emit('issues.changed');
     }
 });

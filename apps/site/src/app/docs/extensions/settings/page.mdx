@@ -231,22 +231,20 @@ This is a [proposed part](/docs/extensions/manifest#proposed-parts): name `proje
 const [count, setCount] = useStorage('count', 0, 'project');
 ```
 
-The third argument says where the value lives:
+The third argument says where the value lives, and every call names it:
 
 | Scope | Where | Use it for |
 | --- | --- | --- |
-| `computer` (default) | This computer only | View preferences, what was last open |
+| `computer` | This computer only | View preferences, what was last open |
 | `project` | The machine, per project | Data that belongs to a project, on every computer that opens it |
 | `machine` | The machine, for all projects | Data the server part also reads |
 
-The server part reads and writes `machine` values with `storage.get` and `storage.set`.
-
-Outside a component, such as in `client/index.ts` or a store of your own, `storage` from `@ruimte/extension/client` reads and writes the `computer` values:
+Outside a component, `storage` names the scope the same way. The server part reads and writes `machine` values with `storage.machine.get` and `storage.machine.set`. In `client/index.ts` or a store of your own, `storage.computer` from `@ruimte/extension/client` reads and writes the `computer` values:
 
 ```ts
 import { storage } from '@ruimte/extension/client';
 
-const stop = storage.watch('layout', () => reload(storage.get('layout')));
+const stop = storage.computer.watch('layout', () => reload(storage.computer.get('layout')));
 ```
 
 `set` and `delete` answer a `Result`, with `limit` when the computer refused to keep the value. `watch` calls back when any window changed the key, this one included, and answers a function that stops it.

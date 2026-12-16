@@ -67,7 +67,7 @@ defineAction({
             throw new Error(answer.error.message);
         }
 
-        canvas.createNote({
+        await canvas.createNote({
             title: 'Why it fails',
             text: answer.value.text,
             near: [node]
@@ -116,7 +116,7 @@ defineAction({
             throw new Error(answer.error.message);
         }
 
-        const note = canvas.createNote({
+        const note = await canvas.createNote({
             title: 'Summary',
             text: answer.value.text
         });

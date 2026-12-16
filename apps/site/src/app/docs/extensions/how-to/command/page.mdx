@@ -121,7 +121,7 @@ defineAction({
             throw new Error(answer.error.message);
         }
 
-        canvas.createNote({
+        await canvas.createNote({
             title: 'Standup',
             text: answer.value.text
         });

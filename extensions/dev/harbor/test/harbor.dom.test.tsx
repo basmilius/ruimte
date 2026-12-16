@@ -72,7 +72,12 @@ describe('Harbor', () => {
         const card = await host.render(host.card('service'));
         // A launch changes on the machine, and what `server/` then says reaches the card as a client hears it.
         const launchIs = (state: 'running' | 'exited'): void => {
-            server.fire('launch.status', { project: { id: 'project-1' }, launch: 'dev.harbor:compose:web', state, exitCode: state === 'exited' ? 0 : null });
+            server.fire('launch.status', {
+                project: { id: 'project-1' },
+                launch: { id: 'dev.harbor:compose:web' },
+                state,
+                exitCode: state === 'exited' ? 0 : null
+            });
 
             const said = server.emitted.at(-1);
 

@@ -110,7 +110,7 @@ test('the panel greets, and counts per project', async () => {
 
 `click` and `type` take the words a person reads, or an element. Each waits for what React does after it. `until(check)` waits until `check` neither throws nor answers false. Pass `node` for the node `useNodeData` reads, and `params` for what a panel or view gets. A surface that throws while it draws makes `render` reject, as a missing permission for `useAgents` does.
 
-`answers.server` stands in for your server part as `useServer` and `getServer` reach it. It goes under `answers`, never beside it. Give it methods, or a test server from `createTestServer`, so the client and the server part run together in one test. With a test server, its `storage` is the `machine` storage of `useStorage`, as on one machine.
+`answers.server` stands in for your server part as `useServer` and `getServer` reach it. It goes under `answers`, never beside it. Give it methods, or a test server from `createTestServer`, so the client and the server part run together in one test. With a test server, its `storage` is what `storage.machine` keeps, the `machine` storage of `useStorage`, as on one machine.
 
 The page needs `@happy-dom/global-registrator`, which a new project already has:
 

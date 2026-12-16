@@ -83,7 +83,7 @@ describe('the client API', () => {
         const { api } = loaded();
         const heard: (string | null)[] = [];
 
-        api.onEvent('view.changed', ({ viewId }) => heard.push(viewId));
+        api.onEvent('view.changed', ({ view }) => heard.push(view?.id ?? null));
         useDocument.setState({ activeViewId: 'one' });
         forgetExtension('acme.probe');
         useDocument.setState({ activeViewId: 'two' });
@@ -127,7 +127,7 @@ describe('the client API', () => {
         useProject.setState({ current: PROJECT });
 
         const panel = folderWatches.watch(currentEndpointId(), '/work/a');
-        const watched = api.files.watch('.', () => undefined);
+        const watched = await api.files.watch('.', () => undefined);
 
         expect(watched.ok).toBe(true);
 
@@ -208,14 +208,14 @@ describe('the client API', () => {
         expect(machine.sent.filter((request) => request.type.startsWith('extension.'))).toEqual([]);
     });
 
-    test('answers no-canvas for a node with no canvas in front, and makes it once there is one', () => {
+    test('answers no-canvas for a node with no canvas in front, and makes it once there is one', async () => {
         const { api } = loaded({ 'canvas.write': 'Writes notes' });
 
-        expect(api.canvas.createNote({ text: 'Hello' })).toMatchObject({ ok: false, error: { code: 'no-canvas' } });
+        expect(await api.canvas.createNote({ text: 'Hello' })).toMatchObject({ ok: false, error: { code: 'no-canvas' } });
 
         focusedCanvas().setState({ viewId: 'view-1' });
 
-        const note = api.canvas.createNote({ text: 'Hello' });
+        const note = await api.canvas.createNote({ text: 'Hello' });
 
         expect(note.ok).toBe(true);
         expect(note.ok && focusedCanvas().getState().nodes[note.value.id]?.body).toBe('Hello');
@@ -231,9 +231,9 @@ describe('the client API', () => {
             throw new TransportError(text === '' ? 'bad-request' : 'forbidden', 'No');
         });
 
-        expect(await api.chats.send('chat-1', 'Hello')).toEqual({ ok: false, error: { code: 'permission-denied', message: 'No' } });
+        expect(await api.chats.send({ id: 'chat-1' }, 'Hello')).toEqual({ ok: false, error: { code: 'permission-denied', message: 'No' } });
         expect(machine.requests('extension.log').map(({ text }) => text)).toEqual(['[client] error: chats.send: permission-denied: No']);
-        await expect(api.chats.send('chat-1', '')).rejects.toThrow(TypeError);
+        await expect(api.chats.send({ id: 'chat-1' }, '')).rejects.toThrow(TypeError);
     });
 
     test('stops the run behind a stream that a loop broke off, and only that once', async () => {
@@ -476,7 +476,7 @@ describe('the client API', () => {
         const Reader = ({ id }: { id: 'one' | 'two' }) => {
             renders[id] += 1;
 
-            return createElement('p', null, `${id} ${api.useNode(id).bounds.x}`);
+            return createElement('p', null, `${id} ${api.useNode({ id }).bounds.x}`);
         };
         const Both = () => createElement('div', null, createElement(Reader, { id: 'one' }), createElement(Reader, { id: 'two' }));
 
@@ -503,7 +503,7 @@ describe('the client API', () => {
         expect(nodeInfoOf('one')).toBe(first);
     });
 
-    test('renames a node of an extension, whose title lives in what the extension stored', () => {
+    test('renames a node of an extension, whose title lives in what the extension stored', async () => {
         const { api } = loaded({ 'canvas.write': 'Renames' });
         const raw = { kind: 'extension', id: 'node-1', extension: 'acme.probe', type: 'counter', title: 'Counter' };
 
@@ -515,7 +515,7 @@ describe('the client API', () => {
         });
 
         try {
-            expect(api.canvas.update({ id: 'node-1' }, { title: 'Tally' })).toEqual({ ok: true, value: undefined });
+            expect(await api.canvas.update({ id: 'node-1' }, { title: 'Tally' })).toEqual({ ok: true, value: undefined });
             expect(canvas.getState().nodes['node-1']).toMatchObject({ title: 'Tally', raw: { title: 'Tally' } });
         } finally {
             defaultCanvases.release('view-rename');

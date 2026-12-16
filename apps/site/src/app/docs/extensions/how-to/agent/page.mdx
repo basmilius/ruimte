@@ -41,11 +41,11 @@ In `client/index.ts`, `onEvent` listens for as long as the extension runs, and a
 ```ts
 import { canvas, defineSidebarCard, host, onEvent } from '@ruimte/extension/client';
 
-onEvent('chat.turnFinished', ({ chatId }) => {
+onEvent('chat.turnFinished', ({ chat }) => {
     host.notify('A chat finished its turn', {
         action: {
             title: 'Show',
-            run: () => canvas.reveal({ id: chatId })
+            run: () => canvas.reveal(chat)
         }
     });
 });
@@ -57,11 +57,11 @@ defineSidebarCard({
 });
 ```
 
-A chat's id is the id of its node, so `canvas.reveal` brings the chat into view. `reveal` needs no permission.
+A chat is named by the ref of its node, so `canvas.reveal` takes it as it is and brings the chat into view. `reveal` needs no permission.
 
 <AgentFinished />
 
-`chat.turnFinished` comes when an AI chat goes from working to done. `agent.status` comes on every change of a chat's or a terminal's status, with `nodeId` and `status`. [Events](/docs/extensions/events) lists the rest.
+`chat.turnFinished` comes when an AI chat goes from working to done. `agent.status` comes on every change of a chat's or a terminal's status, with `node` and `status`. [Events](/docs/extensions/events) lists the rest.
 
 ## A card of agents
 
@@ -95,7 +95,7 @@ Ruimte draws the card at the foot of the sidebar, in a border of its own. The `t
 
 ## In a component
 
-Inside a component, `useEvent` listens while the component is on screen and stops by itself. `useChat(id)` follows one chat's `status`:
+Inside a component, `useEvent` listens while the component is on screen and stops by itself. `useChat(chat)` follows one chat's `status`:
 
 ```tsx
 import { useState } from 'react';

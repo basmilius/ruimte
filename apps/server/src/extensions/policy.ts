@@ -25,19 +25,19 @@ const SERVER_EVENTS: Readonly<Record<string, { permission: string; payload(paylo
     },
     'chat.event': {
         permission: 'chats.read',
-        payload: ({ chatId }: { chatId: string }) => ({ chatId })
+        payload: ({ chatId }: { chatId: string }) => ({ chat: { id: chatId } })
     },
     'session.status': {
         permission: 'terminals.read',
         payload: ({ sessionId, agent }: { sessionId: string; agent: AgentInfo | null }) => ({
-            nodeId: sessionId,
+            node: { id: sessionId },
             status: extensionAgentStatus(agent?.status, (agent?.requests?.length ?? 0) > 0)
         })
     },
     // Not the session it runs in nor where: its output is `launch.read`'s to give.
     'launch.status': {
         permission: 'launches.read',
-        payload: ({ projectId, launchId, state, exitCode }: LaunchStatus) => ({ project: { id: projectId }, launch: launchId, state, exitCode })
+        payload: ({ projectId, launchId, state, exitCode }: LaunchStatus) => ({ project: { id: projectId }, launch: { id: launchId }, state, exitCode })
     },
     'project.opened': {
         permission: 'projects.read',

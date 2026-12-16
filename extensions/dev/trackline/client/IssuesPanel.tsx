@@ -3,8 +3,8 @@ import { Button } from '@ruimte/extension/ui';
 import type { TracklineServer } from '../server/index';
 import { ISSUE_NODE, shownIssues } from './issues';
 
-function putOnCanvas(key: string): void {
-    const node = canvas.createNode(ISSUE_NODE, { data: { key }, title: key });
+async function putOnCanvas(key: string): Promise<void> {
+    const node = await canvas.createNode(ISSUE_NODE, { data: { key }, title: key });
 
     if (!node.ok) {
         host.notify(node.error.message, { tone: 'error' });

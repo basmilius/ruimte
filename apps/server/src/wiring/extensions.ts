@@ -220,7 +220,7 @@ export function wireExtensions({ home, hostRole }: { home: string; hostRole: boo
             const input = CustomLanguageServerInputSchema.safeParse({ args: [], ...server, id: undefined });
 
             if (!input.success) {
-                throw new ExtensionRefusal('invalid-input', `defineLanguageServer takes another shape: ${input.error.issues[0]?.message ?? 'invalid'}`);
+                throw new ExtensionRefusal('invalid-input', `languageServers.add takes another shape: ${input.error.issues[0]?.message ?? 'invalid'}`);
             }
 
             await later.language().host.customSaveFor(id, input.data);

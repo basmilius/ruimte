@@ -6,6 +6,17 @@ export const metadata = { title: 'Changes to the API' };
 
 API version `1` is a preview. It goes to a small group of invited developers first, and it can still change before Ruimte offers extensions to everyone. Every change lands on this page, newest first, with what an extension has to do about it.
 
+## 1, preview, names and shapes you can predict (December 2026)
+
+- `storage` names where a value lives. In `client/` it is `storage.computer`, and in `server/` it is `storage.machine`, with the same calls as before. `useStorage` takes its scope every time, so `useStorage('count', 0)` is `useStorage('count', 0, 'computer')`.
+- A chat, node, launch, routine or piece of Output goes by a ref, `{ id }`, everywhere. `chats.read(chat)`, `chats.send(chat, text)`, `useChat(chat)`, `useNode(node)` and `<Chat chat={chat} />` take the ref `agents.start` answers, and `chats.inspect({ chat })` takes it too. The machine actions take `{ launch: { id } }`, `{ routine: { id } }` and `{ artifact: { id } }`, and `members` of a group launch is a list of refs, each with the id `launches.list` answers.
+- Every event names what it is about by a ref, in the client and in `server/`. `node.removed` tells `node`, `view.changed` tells `view` or null, `agent.status` tells `node`, `chat.turnFinished` and `chat.event` tell `chat`, `session.status` tells `node`, and `launch.status` tells `launch` as a ref. `project.opened` in the client tells `project` with its `id`, `name` and `folder`, the same payload as in `server/`.
+- Every write of `canvas` answers a promise, as `canvas.remove` did, so a write can go through the machine later. So do `views.createCanvas`, `views.rename` and `files.watch` of `client/`. `select` and `reveal` stay as they are.
+- `defineLanguageServer` in `server/` is `languageServers.add`, with the same server and answer. It is a call and no define, since it answers whether the machine took the server, and the server stays in Settings when `server/` stops.
+- `onServerEvent` in `client/` hears what `server/` says outside a component, as `useServerEvent` does inside one, and answers how to stop.
+- In the test host, `chats.send` and `chats.read` under `answers` get the ref. In the test server, `asked` names `languageServers.add` and `languageServers` lists what it added.
+- An extension renames `storage` to `storage.computer` or `storage.machine`, gives `useStorage` its scope, hands refs where it handed ids, reads the ref of an event where it read an id, and awaits each `canvas` write, `views.createCanvas`, `views.rename` and `files.watch` of `client/`. One that added a language server calls `languageServers.add`.
+
 ## 1, preview, save, copy and render to PDF (December 2026)
 
 - `host.saveFile` saves bytes where the person picks, through the app's save dialog or a download in a browser. `host.pickFile` answers a file the person picks, by its name and bytes. Neither needs a permission.

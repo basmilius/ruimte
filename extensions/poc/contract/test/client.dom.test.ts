@@ -71,7 +71,7 @@ clientContract(async (permissions, seed = {}) => {
         answers: {
             'agents.run': () => ({ text: (seed.stream ?? []).join('') }),
             'chats.list': () => chats,
-            'chats.send': (chat: string, text: string) => void sent.push({ chat, text }),
+            'chats.send': (chat, text) => void sent.push({ chat: chat.id, text }),
             ...(seed.limits === undefined ? {} : { 'usage.limits': seed.limits }),
             ...(seed.person === undefined
                 ? {}

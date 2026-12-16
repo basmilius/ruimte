@@ -167,7 +167,7 @@ class TestMachine {
     readonly emitted: { name: string; payload?: Json }[] = [];
     readonly storageListeners = new Set<() => void>();
     readonly asked: Ask[] = [];
-    readonly languageServers: object[] = [];
+    readonly languageServers: PublicServer.LanguageServer[] = [];
     readonly logs: string[] = [];
     readonly terminals: PublicTesting.TestTerminal[];
     readonly profiles = new Map<string, { title: string; icon?: string }>();
@@ -540,7 +540,7 @@ class TestMachine {
         }
 
         if (method === 'languages.add') {
-            return ['defineLanguageServer', args];
+            return ['languageServers.add', args];
         }
 
         if (method === 'agents.start') {
@@ -553,7 +553,7 @@ class TestMachine {
             return ['terminals.open', [{ project: { id: projectId }, ...rest, ...(beside === undefined ? {} : { near: [{ id: beside }] }) }]];
         }
 
-        if (method === 'terminals.write' || method === 'terminals.read') {
+        if (method === 'terminals.write' || method === 'terminals.read' || method === 'chats.read' || method === 'chats.send') {
             return [method, [{ id: args[0] }, ...args.slice(1)]];
         }
 
@@ -691,8 +691,9 @@ class TestMachine {
             return null;
         }
 
-        if (method === 'terminals.read') {
-            return () => run({ id: args[0] });
+        // The pipe carries the id; an answer gets the ref the extension gave.
+        if (method === 'terminals.read' || method === 'chats.read' || method === 'chats.send') {
+            return () => run({ id: args[0] }, ...wire<unknown[]>(args.slice(1)));
         }
 
         return method === 'agents.start' ? () => run(startOptions(args[0] as Parameters<typeof startOptions>[0])) : () => run(...wire<unknown[]>(args));

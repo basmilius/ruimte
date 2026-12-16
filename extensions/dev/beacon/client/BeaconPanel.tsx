@@ -35,7 +35,7 @@ async function devicesNow(): Promise<string[]> {
 }
 
 export default function BeaconPanel() {
-    const [last] = useStorage<LastReport | null>(LAST, null);
+    const [last] = useStorage<LastReport | null>(LAST, null, 'computer');
     const [explained, setExplained] = useState('');
     const [lines, setLines] = useState<string[]>([]);
     const stop = useRef<AbortController | null>(null);

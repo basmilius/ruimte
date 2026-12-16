@@ -30,7 +30,7 @@ export async function startChat(node: NodeRef, key: string): Promise<Result<Node
         return chat;
     }
 
-    const linked = canvas.link(node, chat.value);
+    const linked = await canvas.link(node, chat.value);
 
     if (!linked.ok) {
         return linked;

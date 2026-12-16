@@ -38,8 +38,8 @@ function isCard(node: NodeInfo): boolean {
     return node.extension?.type === CARD_NODE;
 }
 
-function addCard(card: CardData, near?: NodeRef[]): NodeRef {
-    return valueOf(canvas.createNode(CARD_NODE, { data: card, title: card.title, ...(near === undefined ? {} : { near }) }));
+async function addCard(card: CardData, near?: NodeRef[]): Promise<NodeRef> {
+    return valueOf(await canvas.createNode(CARD_NODE, { data: card, title: card.title, ...(near === undefined ? {} : { near }) }));
 }
 
 defineNode<CardData>({
@@ -64,7 +64,13 @@ defineTemplate({
     icon: 'kanban',
     create: async ({ at }) => {
         const sprint = valueOf(await server.board());
-        const cards = sprint.cards.map((card) => addCard(card));
+        const cards: NodeRef[] = [];
+
+        // One after the other, so each card stands beside the one before it.
+        for (const card of sprint.cards) {
+            cards.push(await addCard(card));
+        }
+
         const [first] = cards;
 
         if (first === undefined) {
@@ -72,8 +78,8 @@ defineTemplate({
         }
 
         // The grid grows from its first card, so that one goes to the spot a person clicked.
-        valueOf(canvas.update(first, { x: at.x, y: at.y }));
-        valueOf(canvas.arrange(cards, 'grid'));
+        valueOf(await canvas.update(first, { x: at.x, y: at.y }));
+        valueOf(await canvas.arrange(cards, 'grid'));
     }
 });
 
@@ -87,7 +93,7 @@ const add = defineAction({
         const card = await newCard.open({ after: null });
 
         if (card !== null) {
-            canvas.reveal(addCard(card));
+            canvas.reveal(await addCard(card));
         }
     }
 });
@@ -104,9 +110,9 @@ defineAction({
             return;
         }
 
-        const next = addCard(card, [node]);
+        const next = await addCard(card, [node]);
 
-        valueOf(canvas.link(node, next));
+        valueOf(await canvas.link(node, next));
         canvas.reveal(next);
     }
 });
@@ -116,9 +122,9 @@ defineAction({
     title: 'Stack as a column',
     icon: 'rows-3',
     slots: { selectionBar: ({ nodes }) => nodes.length > 1 && nodes.every(isCard) },
-    run: ({ nodes }) => {
-        valueOf(canvas.arrange(nodes, 'column'));
-        valueOf(canvas.group(nodes));
+    run: async ({ nodes }) => {
+        valueOf(await canvas.arrange(nodes, 'column'));
+        valueOf(await canvas.group(nodes));
     }
 });
 
@@ -127,7 +133,7 @@ defineAction({
     title: 'These cards no longer follow each other',
     icon: 'unlink',
     slots: { lineMenu: ({ from, to }) => isCard(from) && isCard(to) },
-    run: ({ from, to }) => void valueOf(canvas.unlink(from, to))
+    run: async ({ from, to }) => void valueOf(await canvas.unlink(from, to))
 });
 
 defineAction({
@@ -135,7 +141,7 @@ defineAction({
     title: 'Turn into a card',
     icon: 'sticky-note',
     slots: { noteToolbar: true },
-    run: ({ node }) => canvas.reveal(addCard({ ...NEW_CARD, title: node.title }, [node]))
+    run: async ({ node }) => canvas.reveal(await addCard({ ...NEW_CARD, title: node.title }, [node]))
 });
 
 const openBoard = defineAction({
@@ -156,7 +162,7 @@ const newBoard = defineAction({
             return;
         }
 
-        views.open(valueOf(views.createCanvas(name.trim())));
+        views.open(valueOf(await views.createCanvas(name.trim())));
     }
 });
 
@@ -169,7 +175,7 @@ defineAction({
         const name = await host.prompt({ title: 'Rename the board' });
 
         if (name !== null && name.trim() !== '') {
-            valueOf(views.rename(target, name.trim()));
+            valueOf(await views.rename(target, name.trim()));
         }
     }
 });

@@ -162,7 +162,7 @@ defineCanvasOverlay({
 });
 
 export default function Badge({ node }: { node: NodeRef }) {
-    const { bounds } = useNode(node.id);
+    const { bounds } = useNode(node);
 
     return (
         <span

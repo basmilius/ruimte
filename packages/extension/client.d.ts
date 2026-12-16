@@ -53,6 +53,27 @@ export interface ProjectRef {
     id: string;
 }
 
+/** A launch of the project, by the id `launches.list` answers. */
+export interface LaunchRef {
+    id: string;
+}
+
+/** A routine of the project, by the id `routines.list` answers. */
+export interface RoutineRef {
+    id: string;
+}
+
+/** Something in the project's Output, by the id `artifacts.list` answers. */
+export interface ArtifactRef {
+    id: string;
+}
+
+/** A project as an event tells of it. `folder` is null for a project with no folder a person sees, such as Chats. */
+export interface ProjectInfo extends ProjectRef {
+    name: string;
+    folder: string | null;
+}
+
 /** `icon` names a Lucide icon. Without one, a surface shows the extension's `assets/icon.svg`. */
 export function definePanel<Params = void>(
     panel: { id: string; title: string; icon?: string; minWidth?: number } & Surface<{ params: Params | undefined }>
@@ -268,13 +289,13 @@ export function defineProjectSettings(settings: ProjectSettings): void;
 export function useProjectSetting<Value extends boolean | string>(key: string): Value;
 export function useMachine(): { id: string };
 export function useTheme(): { side: 'light' | 'dark' };
-/** The chat of this id on the machine in front, or null when it has none. */
-export function useChat(id: string): ChatSummary | null;
+/** The chat on the machine in front, or null when it has none. */
+export function useChat(chat: NodeRef): ChatSummary | null;
 /**
  * Needs `agents.start`, since it opens the chat again when it is not running. A chat of the project in front as Ruimte draws it,
- * its thread and its composer, by the id `agents.start` answered without a `folder`.
+ * its thread and its composer, by the ref `agents.start` answered without a `folder`.
  */
-export function Chat(props: { id: string }): ReactElement;
+export function Chat(props: { chat: NodeRef }): ReactElement;
 
 /** What an agent may do without asking, from asking for everything to asking for nothing. */
 export type AgentMode = 'supervised' | 'auto-accept-edits' | 'auto' | 'full-access';
@@ -376,18 +397,18 @@ export interface SlotContexts {
     emptyCanvas: {};
     startScreen: {};
     projectBanner: {};
-    threadHeader: { chat: { id: string }; node: NodeInfo };
-    emptyThread: { chat: { id: string } };
-    toolActions: { chat: { id: string }; tool: ToolCall };
+    threadHeader: { chat: NodeRef; node: NodeInfo };
+    emptyThread: { chat: NodeRef };
+    toolActions: { chat: NodeRef; tool: ToolCall };
     fileRowBadge: { file: FileInfo };
     fileBreadcrumb: { file: FileInfo };
     terminalMenu: { node: NodeInfo };
     browserMenu: {};
     textMenu: { text: { id: string } };
     noteToolbar: { node: NodeInfo };
-    routineMenu: { routine: { id: string } };
-    composer: { chat: { id: string }; node: NodeInfo };
-    messageActions: { chat: { id: string }; message: { id: string; kind: 'user' | 'assistant'; text: string } };
+    routineMenu: { routine: RoutineRef };
+    composer: { chat: NodeRef; node: NodeInfo };
+    messageActions: { chat: NodeRef; message: { id: string; kind: 'user' | 'assistant'; text: string } };
     fileMenu: { file: FileInfo; files: FileInfo[] };
     editorToolbar: { file: FileInfo };
     editorMenu: { file: FileInfo; files: FileInfo[] };
@@ -475,26 +496,39 @@ export type ServerCalls<Server> = {
 
 /** `server/` outside a component, such as in the `run` of a command or an action. Each call goes to the machine in front when it is made. */
 export function getServer<Server>(): ServerCalls<Server>;
-/** Hears what `emit` says in `server/`, with the payload it was given. */
+/** Hears what `emit` says in `server/` on the machine in front, with the payload it was given, while the component is drawn. */
 export function useServerEvent<Payload>(name: string, listener: (payload: Payload) => void): void;
-export function useNodeData<Data>(): [Data, (next: Data) => void];
-/** `computer` stays on this computer. `project` and `machine` live on the machine, where `server/` reads `machine` keys too. */
-export function useStorage<Value>(key: string, initial: Value, scope?: 'computer' | 'project' | 'machine'): [Value, (next: Value) => void];
 /**
- * The `computer` storage of `useStorage` outside a component, which every window of this computer shares. `set` answers
- * `limit` when the computer refused to keep it; `watch` calls back when any window, this one too, changed the key.
+ * {@link useServerEvent} outside a component, such as at the top of `client/index.ts`. It follows the machine in front
+ * as the window moves to another, and stops with the extension. Answers how to stop.
  */
+export function onServerEvent<Payload>(name: string, listener: (payload: Payload) => void): () => void;
+export function useNodeData<Data>(): [Data, (next: Data) => void];
+/**
+ * Where a key lives: `computer` on this computer, shared by its windows and read outside a component through
+ * `storage.computer`; `machine` on the machine in front, where `storage.machine` of `server/` reads the same key;
+ * `project` on that machine too, for the project in front alone.
+ */
+export type StorageScope = 'computer' | 'project' | 'machine';
+export function useStorage<Value>(key: string, initial: Value, scope: StorageScope): [Value, (next: Value) => void];
+/** What an extension keeps outside a component, named by where it lives, as `storage.machine` is in `server/`. */
 export const storage: {
-    get<Value extends Json>(key: string): Value | undefined;
-    set(key: string, value: Json): Result<void>;
-    delete(key: string): Result<void>;
-    watch(key: string, listener: () => void): () => void;
+    /**
+     * The `computer` scope of `useStorage`, which every window of this computer shares. `set` answers `limit` when the
+     * computer refused to keep it; `watch` calls back when any window, this one too, changed the key.
+     */
+    computer: {
+        get<Value extends Json>(key: string): Value | undefined;
+        set(key: string, value: Json): Result<void>;
+        delete(key: string): Result<void>;
+        watch(key: string, listener: () => void): () => void;
+    };
 };
 export function useProject(): ProjectRef & { name: string };
 export function useActiveView(): ViewRef;
 export function useViews(): { id: string; kind: string; name: string }[];
 export function useSelection(): NodeInfo[];
-export function useNode(id: string): NodeInfo;
+export function useNode(node: NodeRef): NodeInfo;
 export function useNodes(filter?: (node: NodeInfo) => boolean): NodeInfo[];
 
 /** A part of a canvas, in its own coordinates. */
@@ -532,15 +566,18 @@ export function useLocale(): {
     format: typeof import('@adecore/ui/format');
 };
 
+/** What happens in this window, each named by a ref, as `server/` hears its events of the machine. */
 export interface ClientEvents {
     'node.added': { node: NodeInfo };
-    'node.removed': { id: string };
+    'node.removed': { node: NodeRef };
     'node.changed': { node: NodeInfo };
     'selection.changed': { nodes: NodeInfo[] };
-    'view.changed': { viewId: string | null };
-    'project.opened': { projectId: string };
-    'agent.status': { nodeId: string; status: AgentStatus };
-    'chat.turnFinished': { chatId: string };
+    /** Null while no view is in front. */
+    'view.changed': { view: ViewRef | null };
+    /** The window opened another project. The same payload as the `project.opened` of `server/`. */
+    'project.opened': { project: ProjectInfo };
+    'agent.status': { node: NodeRef; status: AgentStatus };
+    'chat.turnFinished': { chat: NodeRef };
 }
 
 export function useEvent<Name extends keyof ClientEvents>(name: Name, listener: (event: ClientEvents[Name]) => void): void;
@@ -635,7 +672,7 @@ export const files: {
     write(path: string, text: string): Promise<Result<void>>;
     list(folder: string): Promise<Result<FileEntry[]>>;
     /** Calls back when the file or anything under the folder changes. Answers how to stop. */
-    watch(path: string, listener: () => void): Result<() => void>;
+    watch(path: string, listener: () => void): Promise<Result<() => void>>;
     open(path: string): void;
 };
 
@@ -696,8 +733,8 @@ export const git: {
 export const chats: {
     list(): Promise<Result<ChatSummary[]>>;
     /** The thread as text, as an agent reads it. */
-    read(chatId: string): Promise<Result<string>>;
-    send(chatId: string, text: string): Promise<Result<void>>;
+    read(chat: NodeRef): Promise<Result<string>>;
+    send(chat: NodeRef, text: string): Promise<Result<void>>;
     /** The machine's `chat.inspect`, for a chat of the project in front. */
     inspect(input: MachineInput<'chat.inspect'>): Promise<Result<MachineOutput<'chat.inspect'>>>;
 };
@@ -727,8 +764,8 @@ export interface LaunchFields {
     /** The address of a service, whose port tells when it is up. */
     url?: string;
     env?: Record<string, string | null>;
-    /** The launches a group starts, by id or name, in order. */
-    members?: string[];
+    /** The launches a group starts, in order. */
+    members?: LaunchRef[];
 }
 
 export interface RoutineSummary {
@@ -792,26 +829,26 @@ export interface DeviceState {
 /** Each action of the machine an extension may call, with what it takes and answers. */
 export interface MachineActions {
     'launch.list': { input: {}; output: { launches: LaunchSummary[] } };
-    /** `launch` is an id, or a name no other launch carries. `tail` keeps the last lines. */
-    'launch.read': { input: { launch: string; tail?: number }; output: { id: string; name: string; text: string | null } };
-    'launch.start': { input: { launch: string }; output: { id: string; name: string } };
-    'launch.restart': { input: { launch: string }; output: { id: string; name: string } };
-    'launch.stop': { input: { launch: string }; output: { id: string; name: string; stopping: number } };
+    /** `tail` keeps the last lines. */
+    'launch.read': { input: { launch: LaunchRef; tail?: number }; output: { id: string; name: string; text: string | null } };
+    'launch.start': { input: { launch: LaunchRef }; output: { id: string; name: string } };
+    'launch.restart': { input: { launch: LaunchRef }; output: { id: string; name: string } };
+    'launch.stop': { input: { launch: LaunchRef }; output: { id: string; name: string; stopping: number } };
     /**
      * Adds a launch to this person's own launches. It starts only after a person approved it on this machine, so `launch.start`
      * answers `refused` until then.
      */
     'launch.create': { input: { name: string; kind: 'service' | 'task' | 'group' } & LaunchFields; output: { id: string; name: string } };
     /** Changes a launch of the project's files. A change to what it runs waits for a person's approval again. */
-    'launch.edit': { input: { launch: string; name?: string } & LaunchFields; output: { id: string; name: string } };
+    'launch.edit': { input: { launch: LaunchRef; name?: string } & LaunchFields; output: { id: string; name: string } };
     'routine.list': { input: {}; output: { routines: RoutineSummary[] } };
-    'routine.run': { input: { routine: string }; output: { id: string; title: string; runId: string } };
-    'routine.pause': { input: { routine: string }; output: { id: string; title: string } };
-    'routine.resume': { input: { routine: string }; output: { id: string; title: string } };
+    'routine.run': { input: { routine: RoutineRef }; output: { id: string; title: string; runId: string } };
+    'routine.pause': { input: { routine: RoutineRef }; output: { id: string; title: string } };
+    'routine.resume': { input: { routine: RoutineRef }; output: { id: string; title: string } };
     'artifact.list': { input: {}; output: { artifacts: ArtifactSummary[] } };
     /** The latest version and its first file unless `version` and `file` say otherwise. `text` is null for a file that is no text. */
     'artifact.read': {
-        input: { artifact: string; version?: string; file?: number };
+        input: { artifact: ArtifactRef; version?: string; file?: number };
         output: { artifact: ArtifactInfo; version: { id: string; number: number }; file: ArtifactFileInfo; text: string | null; truncated: boolean };
     };
     /**
@@ -848,7 +885,7 @@ export interface MachineActions {
      * a question or wants an approval, never what it asked: answering is the person's. `mode` is its permission mode, `queued` the
      * messages that wait for its turn to end, `background` the commands it left running.
      */
-    'chat.inspect': { input: { chat: string }; output: ChatState };
+    'chat.inspect': { input: { chat: NodeRef }; output: ChatState };
 }
 
 export interface ChatState {
@@ -950,8 +987,8 @@ export const views: {
     open(view: ViewRef): void;
     /** Hands the keyboard to a view on screen: a chat's open question, or else its field to write in, or a terminal. */
     focus(view: ViewRef): void;
-    createCanvas(name: string): Result<ViewRef>;
-    rename(view: ViewRef, name: string): Result<void>;
+    createCanvas(name: string): Promise<Result<ViewRef>>;
+    rename(view: ViewRef, name: string): Promise<Result<void>>;
 };
 
 export interface ContextSource {
@@ -1015,21 +1052,25 @@ export type NodeColor =
     | 'pink'
     | 'rose';
 
-/** Needs `canvas.write`, except `reveal` and `select`. What makes a node answers `no-canvas` without a canvas in front. */
+/**
+ * Needs `canvas.write`, except `reveal` and `select`. What makes a node answers `no-canvas` without a canvas in front. Every
+ * write answers a promise, also where this window makes the change at once, so a write may go through the machine later.
+ * `select` and `reveal` only move what this window shows.
+ */
 export const canvas: {
-    createNote(note: { title?: string; text: string; near?: NodeRef[]; color?: NodeColor }): Result<NodeRef>;
-    arrange(nodes: NodeRef[], layout: 'row' | 'column' | 'grid'): Result<void>;
+    createNote(note: { title?: string; text: string; near?: NodeRef[]; color?: NodeColor }): Promise<Result<NodeRef>>;
+    arrange(nodes: NodeRef[], layout: 'row' | 'column' | 'grid'): Promise<Result<void>>;
     /** A person confirms first; `refused` when they did not. */
     remove(nodes: NodeRef[]): Promise<Result<void>>;
-    createFile(path: string, options?: { near?: NodeRef[] }): Result<NodeRef>;
-    createBrowser(url: string, options?: { near?: NodeRef[] }): Result<NodeRef>;
+    createFile(path: string, options?: { near?: NodeRef[] }): Promise<Result<NodeRef>>;
+    createBrowser(url: string, options?: { near?: NodeRef[] }): Promise<Result<NodeRef>>;
     /** A node of this extension's own, by the id it gave `defineNode`. */
-    createNode<Data>(type: string, options?: { data?: Data; title?: string; near?: NodeRef[] }): Result<NodeRef>;
-    update(node: NodeRef, patch: { title?: string; x?: number; y?: number; width?: number; height?: number }): Result<void>;
-    writeNote(node: NodeRef, text: string): Result<void>;
-    group(nodes: NodeRef[]): Result<NodeRef>;
-    link(from: NodeRef, to: NodeRef): Result<void>;
-    unlink(from: NodeRef, to: NodeRef): Result<void>;
+    createNode<Data>(type: string, options?: { data?: Data; title?: string; near?: NodeRef[] }): Promise<Result<NodeRef>>;
+    update(node: NodeRef, patch: { title?: string; x?: number; y?: number; width?: number; height?: number }): Promise<Result<void>>;
+    writeNote(node: NodeRef, text: string): Promise<Result<void>>;
+    group(nodes: NodeRef[]): Promise<Result<NodeRef>>;
+    link(from: NodeRef, to: NodeRef): Promise<Result<void>>;
+    unlink(from: NodeRef, to: NodeRef): Promise<Result<void>>;
     select(nodes: NodeRef[]): void;
     reveal(target: NodeRef): void;
 };

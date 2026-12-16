@@ -28,7 +28,7 @@ export default defineServer({
         return before;
     },
     async keep(value: string) {
-        await storage.set('kept', value);
+        await storage.machine.set('kept', value);
     }
 });
 `

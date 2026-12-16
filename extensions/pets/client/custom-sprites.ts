@@ -178,7 +178,7 @@ function keptSprites(entries: readonly unknown[]): CustomPetSprite[] {
 }
 
 function readSprites(): CustomPetSprite[] {
-    const stored = storage.get<Json>(PET_SPRITES_KEY);
+    const stored = storage.computer.get<Json>(PET_SPRITES_KEY);
 
     return Array.isArray(stored) ? keptSprites(stored) : [];
 }
@@ -202,7 +202,7 @@ function spriteJson(sprite: CustomPetSprite): Json {
 
 /* False when this computer refused to keep them. */
 function writeSprites(sprites: readonly CustomPetSprite[]): boolean {
-    return storage.set(PET_SPRITES_KEY, sprites.map(spriteJson)).ok;
+    return storage.computer.set(PET_SPRITES_KEY, sprites.map(spriteJson)).ok;
 }
 
 export function stripFor(sprite: CustomPetSprite, pose: PetPose): { pose: PetPose; strip: PetStrip } {

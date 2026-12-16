@@ -31,7 +31,7 @@ beforeAll(() => {
 
     registerExtension(extension);
     api.defineView({ id: 'board', title: 'Board view', component: async () => ({ default: BoardBody }) });
-    api.defineView({ id: 'chat', title: 'Chat view', component: async () => ({ default: () => <api.Chat id="plans-chat" /> }) });
+    api.defineView({ id: 'chat', title: 'Chat view', component: async () => ({ default: () => <api.Chat chat={{ id: 'plans-chat' }} /> }) });
 });
 afterAll(() => forgetExtension('acme.views'));
 afterEach(async () => {

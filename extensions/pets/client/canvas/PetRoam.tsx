@@ -101,7 +101,7 @@ function RoamingKid({
 /* One pet along the bottom, placed on each beat by the layer's `Roam`, which this tells its mood, with the kids of its sub-agents behind it. */
 function RoamingPet({ id, ownPets, roam, onElement, gone }: { id: string; ownPets: ReadonlySet<string>; roam: Roam; onElement: OnElement; gone: boolean }) {
     const { t } = useLocale();
-    const info = useNode(id);
+    const info = useNode({ id });
     const node = info.kind === 'unknown' ? undefined : info;
     const agent = useAgent({ id });
     const subagents = useSubagents({ id });

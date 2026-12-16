@@ -28,11 +28,11 @@ import { hear, heard } from './heard';
 const SHELL = 'probe-shell';
 
 // As the module loads, as an extension that sets itself up from what it kept does.
-const loads = ((await storage.get<number>('loads')) ?? 0) + 1;
+const loads = ((await storage.machine.get<number>('loads')) ?? 0) + 1;
 
-await storage.set('loads', loads);
+await storage.machine.set('loads', loads);
 
-const stopHearing = onEvent('chat.event', ({ chatId }) => hear(chatId));
+const stopHearing = onEvent('chat.event', ({ chat }) => hear(chat.id));
 
 defineAgentTool<{ text: string }>({
     id: 'echo',
@@ -49,17 +49,17 @@ const api = defineServer({
         stopHearing();
     },
     async loads() {
-        return [loads, await storage.get<number>('loads')];
+        return [loads, await storage.machine.get<number>('loads')];
     },
     async finish() {
         emit('done', undefined);
         emit('counted', { count: loads });
     },
     async keep(key: string, value: number) {
-        await storage.set(key, value);
+        await storage.machine.set(key, value);
     },
     async kept(key: string) {
-        return (await storage.get<number>(key)) ?? null;
+        return (await storage.machine.get<number>(key)) ?? null;
     },
     // What a person chose for a project, or why the read was refused: a proposed part throws, where a Result would go unread.
     async chosen(projectId: string, key: string) {
@@ -70,7 +70,7 @@ const api = defineServer({
         }
     },
     async forget(key: string) {
-        await storage.delete(key);
+        await storage.machine.delete(key);
     },
     // What an extension prints is its own, also a line that reads as JSON.
     async prints() {
@@ -81,7 +81,7 @@ const api = defineServer({
     },
     // The keys go back too: a Result crosses as JSON, which drops a key set to undefined.
     async send(chatId: string) {
-        const sent = await chats.send(chatId, 'Hello');
+        const sent = await chats.send({ id: chatId }, 'Hello');
 
         return sent.ok ? { ok: true, keys: Object.keys(sent), value: String(sent.value) } : sent;
     },
@@ -94,7 +94,7 @@ const api = defineServer({
         return listed.ok ? listed.value.map((chat) => chat.id) : listed;
     },
     async readsChat(chatId: string) {
-        return chats.read(chatId);
+        return chats.read({ id: chatId });
     },
     // Beside what storage holds under the same key, which a secret never reaches.
     async hide(value: string) {
@@ -102,14 +102,14 @@ const api = defineServer({
         log.info('Kept a secret');
         log.error('Kept it badly');
 
-        return [(await secrets.get('token')) ?? null, (await storage.get<string>('token')) ?? null];
+        return [(await secrets.get('token')) ?? null, (await storage.machine.get<string>('token')) ?? null];
     },
     async startsChat(projectId: string) {
         return agents.start({ project: { id: projectId }, prompt: 'Hello', title: 'Helper' });
     },
     async start(input: object) {
         try {
-            return await machine.run({ id: 'project-a' }, 'launch.start', input as { launch: string });
+            return await machine.run({ id: 'project-a' }, 'launch.start', input as { launch: { id: string } });
         } catch (e) {
             return `${(e as Error).name}: ${(e as Error).message}`;
         }

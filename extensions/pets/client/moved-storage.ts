@@ -18,7 +18,7 @@ export const PETS_IN_APP_SETTINGS: SharedBefore = {
  * that key, `shared` names the blob it was carved out of; its fields are copied, and the blob is never written.
  */
 export function movedFromBefore(legacyKey: string, key: string, shared?: SharedBefore): void {
-    if (storage.get(key) !== undefined || typeof localStorage === 'undefined') {
+    if (storage.computer.get(key) !== undefined || typeof localStorage === 'undefined') {
         return;
     }
 
@@ -34,7 +34,7 @@ export function movedFromBefore(legacyKey: string, key: string, shared?: SharedB
         }
 
         // Copied, never removed: a Ruimte from before the move, started on the same profile again, still finds its pets.
-        storage.set(key, JSON.parse(text) as Json);
+        storage.computer.set(key, JSON.parse(text) as Json);
     } catch {
         // A key that does not read as JSON, or storage the browser refuses, leaves nothing to move.
     }
@@ -56,6 +56,6 @@ function copiedFrom(shared: SharedBefore, key: string): void {
     const fields = Object.entries(blob).filter(([field]) => shared.fields.includes(field));
 
     if (fields.length > 0) {
-        storage.set(key, Object.fromEntries(fields) as Json);
+        storage.computer.set(key, Object.fromEntries(fields) as Json);
     }
 }

@@ -17,7 +17,7 @@ function useWaitsOn(id: string, waits: boolean): keyof typeof WAITS | null {
             return;
         }
 
-        void chats.inspect({ chat: id }).then((state) => {
+        void chats.inspect({ chat: { id } }).then((state) => {
             if (current) {
                 setAnswer({ id, waitsOn: state.ok ? state.value.waitsOn : null });
             }

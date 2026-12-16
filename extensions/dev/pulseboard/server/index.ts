@@ -32,18 +32,20 @@ function count(key: string, id: string, isRunning: boolean): void {
     }
 
     running.add(id);
-    counted = counted.then(async () => storage.set(key, ((await storage.get<number>(key)) ?? 0) + 1));
+    counted = counted.then(async () => storage.machine.set(key, ((await storage.machine.get<number>(key)) ?? 0) + 1));
 }
 
 onEvent('chat.status', ({ chat }) => count(CHAT_TURNS, chat.id, chat.status === 'running'));
-onEvent('session.status', ({ nodeId, status }) => count(TERMINAL_TURNS, nodeId, status === 'running'));
+onEvent('session.status', ({ node, status }) => count(TERMINAL_TURNS, node.id, status === 'running'));
 
 // Pulseboard reaches nobody outside Ruimte: its channel is the list itself, newest first.
 defineNotificationChannel({
     id: 'log',
     title: 'Pulseboard',
     deliver({ title, body, reason }) {
-        counted = counted.then(async () => storage.set(TOLD, [{ title, body, reason }, ...((await storage.get<Told[]>(TOLD)) ?? [])].slice(0, TOLD_KEPT)));
+        counted = counted.then(async () =>
+            storage.machine.set(TOLD, [{ title, body, reason }, ...((await storage.machine.get<Told[]>(TOLD)) ?? [])].slice(0, TOLD_KEPT))
+        );
 
         return counted;
     }
@@ -57,7 +59,7 @@ const api = defineServer({
     async counts() {
         await counted;
 
-        return { chats: (await storage.get<number>(CHAT_TURNS)) ?? 0, terminals: (await storage.get<number>(TERMINAL_TURNS)) ?? 0 };
+        return { chats: (await storage.machine.get<number>(CHAT_TURNS)) ?? 0, terminals: (await storage.machine.get<number>(TERMINAL_TURNS)) ?? 0 };
     }
 });
 

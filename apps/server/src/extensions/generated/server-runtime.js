@@ -218,9 +218,11 @@ function createServerApi(options) {
       run: (project, action, input) => typed("action", [project.id, action, input ?? {}]),
       linuxRuntime: (wanted = {}) => typed("machine.linuxRuntime", [wanted])
     },
-    defineLanguageServer: async (languageServer) => mapResult(await ask("languages.add", [languageServer]), () => {
-      return;
-    }),
+    languageServers: {
+      add: async (languageServer) => mapResult(await ask("languages.add", [languageServer]), () => {
+        return;
+      })
+    },
     agents: {
       run: (runOptions) => typed("agents.run", [runOptions]),
       async start({
@@ -257,8 +259,8 @@ function createServerApi(options) {
     },
     chats: {
       list: () => typed("chats.list", []),
-      read: (chatId) => typed("chats.read", [chatId]),
-      send: async (chatId, text) => mapResult(await ask("chats.send", [chatId, text]), () => {
+      read: (chat) => typed("chats.read", [chat.id]),
+      send: async (chat, text) => mapResult(await ask("chats.send", [chat.id, text]), () => {
         return;
       })
     },
@@ -413,9 +415,11 @@ function createServerApi(options) {
       nodeContexts.set(nodeType, read);
     },
     storage: {
-      get: async (key) => await options.storage.get(key),
-      set: (key, value) => options.storage.set(key, value),
-      delete: (key) => options.storage.delete(key)
+      machine: {
+        get: async (key) => await options.storage.get(key),
+        set: (key, value) => options.storage.set(key, value),
+        delete: (key) => options.storage.delete(key)
+      }
     },
     projectSettings: {
       async get(project, key) {

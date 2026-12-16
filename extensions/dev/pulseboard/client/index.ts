@@ -9,13 +9,13 @@ const view = defineView({ id: 'activity', title: 'Pulseboard', icon: 'activity',
 defineSidebarCard({ id: 'now', title: 'Pulseboard', component: () => import('./NowCard') });
 defineCommand({ id: 'open', title: 'Pulseboard: open the activity', run: () => view.open() });
 
-onEvent('chat.turnFinished', () => void storage.set(FINISHED, (storage.get<number>(FINISHED) ?? 0) + 1));
+onEvent('chat.turnFinished', () => void storage.computer.set(FINISHED, (storage.computer.get<number>(FINISHED) ?? 0) + 1));
 
 defineVoiceAction({
     id: 'activity',
     description: 'Says how many turns the agents of this machine started, and how many ended while this computer watched',
     run: async () => {
-        const finished = storage.get<number>(FINISHED) ?? 0;
+        const finished = storage.computer.get<number>(FINISHED) ?? 0;
         const counts = await getServer<PulseboardServer>().counts();
 
         if (!counts.ok) {

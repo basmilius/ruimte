@@ -12,6 +12,7 @@ const REFUSES = 'refuses every call without its permission, before anything else
 const SLOT = 'tells a slot what is true at its place, and hands the same to run';
 const NOTE = 'writes a note beside a node and links the two, with value undefined for a link';
 const EVENT = 'hands a client event to what listens, until it stops';
+const SERVER_EVENT = 'hears what server/ says outside a component, until it stops';
 const SHOWN = 'hands the chat a person opens under Needs you to what listens, until it stops';
 const NODE = 'makes a node of its own with the size and data its definition starts with';
 const OTHER_KIND = 'reads nothing of another kind: a chat with terminals.read, a terminal with chats.read';
@@ -138,12 +139,13 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'client/call/getServer': { scenario: 'calls server/ outside a component with getServer, answering as useServer does' },
     'client/call/nodeColorValue': { scenario: 'reads a node a collapsed group hides as hidden, and its color by its accent and as it is drawn' },
     'client/call/onEvent': { scenario: EVENT, cleanup: EVENT },
+    'client/call/onServerEvent': { scenario: SERVER_EVENT, cleanup: SERVER_EVENT },
     'client/call/agents.onShow': { scenario: SHOWN, cleanup: SHOWN },
     'client/call/render.component': { scenario: 'answers unavailable for a PDF where no desktop app prints it' },
-    'client/call/storage.delete': { scenario: COMPUTER },
-    'client/call/storage.get': { scenario: COMPUTER },
-    'client/call/storage.set': { scenario: COMPUTER },
-    'client/call/storage.watch': { scenario: COMPUTER, cleanup: COMPUTER },
+    'client/call/storage.computer.delete': { scenario: COMPUTER },
+    'client/call/storage.computer.get': { scenario: COMPUTER },
+    'client/call/storage.computer.set': { scenario: COMPUTER },
+    'client/call/storage.computer.watch': { scenario: COMPUTER, cleanup: COMPUTER },
     'client/call/terminals.open': { scenario: OWN_TERMINAL, refusal: REFUSES },
     'client/call/terminals.read': { scenario: OTHER_KIND, refusal: REFUSES },
     'client/call/terminals.write': { scenario: OWN_TERMINAL, refusal: REFUSES },
@@ -242,9 +244,9 @@ export const EXTENSION_API_SCENARIOS: Readonly<Partial<Record<ExtensionApiRow, E
     'server/call/onEvent': { scenario: HEARS, cleanup: DEAF },
     'server/call/secrets.get': { scenario: SECRET },
     'server/call/secrets.set': { scenario: SECRET },
-    'server/call/storage.delete': { scenario: 'reads a key it deleted as one it never wrote' },
-    'server/call/storage.get': { scenario: LOADS },
-    'server/call/storage.set': { scenario: LOADS },
+    'server/call/storage.machine.delete': { scenario: 'reads a key it deleted as one it never wrote' },
+    'server/call/storage.machine.get': { scenario: LOADS },
+    'server/call/storage.machine.set': { scenario: LOADS },
     'server/call/terminals.open': { scenario: PROFILE, refusal: EACH_TERMINAL },
     'server/call/terminals.read': { scenario: EACH_TERMINAL, refusal: EACH_TERMINAL },
     'server/call/terminals.write': { scenario: PROFILE, refusal: EACH_TERMINAL },
@@ -307,10 +309,10 @@ export const EXTENSION_API_KNOWN_GAPS: Readonly<Partial<Record<ExtensionApiRow, 
         'manifest/contribution/version'
     ]),
     ...gaps("The probe's `server/` does not use it yet.", [
+        'server/call/languageServers.add',
         'server/call/schedule',
         'server/event/chat.status',
         'server/event/session.status',
-        'server/provider/defineLanguageServer',
         'server/provider/defineNodeContext'
     ])
 };

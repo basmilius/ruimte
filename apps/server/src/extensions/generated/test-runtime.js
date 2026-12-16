@@ -6674,18 +6674,18 @@ var ArtifactCleanupResultSchema = object({
 });
 
 // packages/contracts/src/extension-actions.ts
-var NodeRefSchema = object({ id: string2().min(1) });
-var nodeInput = object({ node: NodeRefSchema });
-var launchInput = object({ launch: string2().trim().min(1) });
+var RefSchema = object({ id: string2().min(1) });
+var nodeInput = object({ node: RefSchema });
+var launchInput = object({ launch: RefSchema });
 var launchFieldName = string2().trim().min(1).max(200);
 var launchRunInput = {
   command: string2().trim().min(1).optional(),
   cwd: string2().trim().min(1).optional(),
   url: string2().trim().min(1).optional(),
   env: record(string2().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), string2().nullable()).optional(),
-  members: array(string2().trim().min(1)).min(1).optional()
+  members: array(RefSchema).min(1).optional()
 };
-var routineInput = object({ routine: string2().min(1) });
+var routineInput = object({ routine: RefSchema });
 var publishedName = string2().min(1).max(ARTIFACT_LIMITS.fileNameLength);
 var PublishedTextSchema = object({ name: publishedName, text: string2() });
 var PublishedBytesSchema = object({ name: publishedName, base64: base642() });
@@ -6703,7 +6703,7 @@ var EXTENSION_ACTION_INPUTS = {
   "routine.pause": routineInput,
   "routine.resume": routineInput,
   "artifact.list": object({}),
-  "artifact.read": object({ artifact: string2().min(1), version: string2().min(1).optional(), file: number2().int().nonnegative().optional() }),
+  "artifact.read": object({ artifact: RefSchema, version: string2().min(1).optional(), file: number2().int().nonnegative().optional() }),
   "artifact.publish": object({
     files: array(union([PublishedTextSchema, PublishedBytesSchema])).min(1).max(ARTIFACT_LIMITS.filesPerVersion),
     title: string2().trim().min(1).max(ARTIFACT_LIMITS.titleLength).optional(),
@@ -6722,7 +6722,7 @@ var EXTENSION_ACTION_INPUTS = {
   "device.screenshot": nodeInput,
   "device.tap": nodeInput.extend({ x: number2().min(0), y: number2().min(0) }),
   "device.launch": nodeInput.extend({ app: string2().trim().min(1).max(256) }),
-  "chat.inspect": object({ chat: string2().min(1) })
+  "chat.inspect": object({ chat: RefSchema })
 };
 function parseExtensionActionInput(name, input) {
   const parsed = EXTENSION_ACTION_INPUTS[name].safeParse(input ?? {});
@@ -6832,7 +6832,8 @@ var EXTENSION_CLIENT_PERMISSIONS = {
 var EXTENSION_SERVER_PERMISSIONS = {
   "problems.report": "problems.provide",
   "problems.clear": "problems.provide",
-  "machine.linuxRuntime": "machines.provide"
+  "machine.linuxRuntime": "machines.provide",
+  "languageServers.add": "languages.provide"
 };
 function extensionCallPermission(call) {
   for (const table of [EXTENSION_CLIENT_PERMISSIONS, EXTENSION_SERVER_PERMISSIONS]) {
@@ -6963,18 +6964,18 @@ var SERVER_EVENTS = {
   },
   "chat.event": {
     permission: "chats.read",
-    payload: ({ chatId }) => ({ chatId })
+    payload: ({ chatId }) => ({ chat: { id: chatId } })
   },
   "session.status": {
     permission: "terminals.read",
     payload: ({ sessionId, agent }) => ({
-      nodeId: sessionId,
+      node: { id: sessionId },
       status: extensionAgentStatus(agent?.status, (agent?.requests?.length ?? 0) > 0)
     })
   },
   "launch.status": {
     permission: "launches.read",
-    payload: ({ projectId, launchId, state, exitCode }) => ({ project: { id: projectId }, launch: launchId, state, exitCode })
+    payload: ({ projectId, launchId, state, exitCode }) => ({ project: { id: projectId }, launch: { id: launchId }, state, exitCode })
   },
   "project.opened": {
     permission: "projects.read",
@@ -7134,9 +7135,11 @@ function createServerApi(options) {
       run: (project, action, input) => typed("action", [project.id, action, input ?? {}]),
       linuxRuntime: (wanted = {}) => typed("machine.linuxRuntime", [wanted])
     },
-    defineLanguageServer: async (languageServer) => mapResult(await ask("languages.add", [languageServer]), () => {
-      return;
-    }),
+    languageServers: {
+      add: async (languageServer) => mapResult(await ask("languages.add", [languageServer]), () => {
+        return;
+      })
+    },
     agents: {
       run: (runOptions) => typed("agents.run", [runOptions]),
       async start({
@@ -7173,8 +7176,8 @@ function createServerApi(options) {
     },
     chats: {
       list: () => typed("chats.list", []),
-      read: (chatId) => typed("chats.read", [chatId]),
-      send: async (chatId, text) => mapResult(await ask("chats.send", [chatId, text]), () => {
+      read: (chat) => typed("chats.read", [chat.id]),
+      send: async (chat, text) => mapResult(await ask("chats.send", [chat.id, text]), () => {
         return;
       })
     },
@@ -7329,9 +7332,11 @@ function createServerApi(options) {
       nodeContexts.set(nodeType, read);
     },
     storage: {
-      get: async (key) => await options.storage.get(key),
-      set: (key, value) => options.storage.set(key, value),
-      delete: (key) => options.storage.delete(key)
+      machine: {
+        get: async (key) => await options.storage.get(key),
+        set: (key, value) => options.storage.set(key, value),
+        delete: (key) => options.storage.delete(key)
+      }
     },
     projectSettings: {
       async get(project, key) {
@@ -8101,7 +8106,7 @@ class TestMachine {
       return ["machine.run", [{ id: args[0] }, args[1], args[2]]];
     }
     if (method === "languages.add") {
-      return ["defineLanguageServer", args];
+      return ["languageServers.add", args];
     }
     if (method === "agents.start") {
       return ["agents.start", [startOptions(args[0])]];
@@ -8110,7 +8115,7 @@ class TestMachine {
       const { projectId, beside, ...rest } = args[0];
       return ["terminals.open", [{ project: { id: projectId }, ...rest, ...beside === undefined ? {} : { near: [{ id: beside }] } }]];
     }
-    if (method === "terminals.write" || method === "terminals.read") {
+    if (method === "terminals.write" || method === "terminals.read" || method === "chats.read" || method === "chats.send") {
       return [method, [{ id: args[0] }, ...args.slice(1)]];
     }
     if (method === "files.watch") {
@@ -8208,8 +8213,8 @@ class TestMachine {
     if (run === undefined) {
       return null;
     }
-    if (method === "terminals.read") {
-      return () => run({ id: args[0] });
+    if (method === "terminals.read" || method === "chats.read" || method === "chats.send") {
+      return () => run({ id: args[0] }, ...wire(args.slice(1)));
     }
     return method === "agents.start" ? () => run(startOptions(args[0])) : () => run(...wire(args));
   }
@@ -8823,7 +8828,7 @@ class TestHost {
     const gone = ids.filter((id) => this.nodes.get(id)?.viewId === viewId);
     for (const id of gone) {
       this.nodes.delete(id);
-      this.deliver("node.removed", { id });
+      this.deliver("node.removed", { node: { id } });
     }
     this.edges.splice(0, this.edges.length, ...this.edges.filter((edge) => !gone.includes(edge.from) && !gone.includes(edge.to)));
     this.select([]);
@@ -8839,7 +8844,7 @@ class TestHost {
     }
     this.activeViewId = id;
     this.changed();
-    this.deliver("view.changed", { viewId: id });
+    this.deliver("view.changed", { view: { id } });
   }
   unknownNode(id, viewId) {
     return {
@@ -9446,6 +9451,7 @@ function clientApi(host) {
     useServerEvent(name, listener) {
       react().useEffect(() => host.listen(`server:${name}`, listener), [name, listener]);
     },
+    onServerEvent: (name, listener) => host.listen(`server:${name}`, listener),
     useUsageLimits() {
       host.hookPermission("useUsageLimits");
       return host.answers["usage.limits"] ?? [];
@@ -9459,7 +9465,10 @@ function clientApi(host) {
       }
       return [host.nodes.get(nodeId)?.data, (next) => host.changeNode(nodeId, { data: wire2(next) })];
     },
-    useStorage(key, initial, scope = "computer") {
+    useStorage(key, initial, scope) {
+      if (!Object.hasOwn(host.storage, scope)) {
+        throw new TypeError(`useStorage ${key}: scope is computer, project or machine`);
+      }
       useHost(host);
       const values = host.storage[scope];
       return [
@@ -9501,7 +9510,7 @@ function clientApi(host) {
     },
     useMachine: () => ({ id: host.machineId }),
     useTheme: () => ({ side: host.theme }),
-    useChat(chatId) {
+    useChat({ id: chatId }) {
       useHost(host);
       const chat = host.chats.get(chatId);
       if (chat === undefined) {
@@ -9516,13 +9525,13 @@ function clientApi(host) {
         cwd: agent?.cwd ?? host.project?.folder ?? ""
       };
     },
-    Chat({ id }) {
+    Chat({ chat: { id } }) {
       host.hookPermission("Chat");
       useHost(host);
       const chat = host.chats.get(id);
       return react().createElement("section", { "aria-label": chat?.title ?? id }, chat === undefined ? `No chat ${id}` : chat.text);
     },
-    useNode: (id) => {
+    useNode: ({ id }) => {
       useHost(host);
       const canvas = useSurfaceCanvas(host);
       return host.nodes.get(id)?.viewId === canvas ? host.info(id) : host.unknownNode(id, canvas);
@@ -9570,27 +9579,29 @@ function clientApi(host) {
       return host.providers.map((provider) => ({ ...provider }));
     },
     storage: {
-      get(key) {
-        const values = host.storage.computer;
-        return Object.hasOwn(values, key) ? values[key] : undefined;
-      },
-      set: (key, value) => host.attempt("storage.set", [key, value], () => {
-        host.storage.computer[key] = wire2(value);
-        host.changed();
-      }),
-      delete: (key) => host.attempt("storage.delete", [key], () => {
-        delete host.storage.computer[key];
-        host.changed();
-      }),
-      watch(key, listener) {
-        let text = JSON.stringify(host.storage.computer[key] ?? null);
-        return host.subscribe(() => {
-          const next = JSON.stringify(host.storage.computer[key] ?? null);
-          if (next !== text) {
-            text = next;
-            listener();
-          }
-        });
+      computer: {
+        get(key) {
+          const values = host.storage.computer;
+          return Object.hasOwn(values, key) ? values[key] : undefined;
+        },
+        set: (key, value) => host.attempt("storage.computer.set", [key, value], () => {
+          host.storage.computer[key] = wire2(value);
+          host.changed();
+        }),
+        delete: (key) => host.attempt("storage.computer.delete", [key], () => {
+          delete host.storage.computer[key];
+          host.changed();
+        }),
+        watch(key, listener) {
+          let text = JSON.stringify(host.storage.computer[key] ?? null);
+          return host.subscribe(() => {
+            const next = JSON.stringify(host.storage.computer[key] ?? null);
+            if (next !== text) {
+              text = next;
+              listener();
+            }
+          });
+        }
       }
     },
     useCanvasView(select) {
@@ -9680,7 +9691,7 @@ function clientApi(host) {
         await host.scripted("files.write", [path, text]);
       }),
       list: (folder) => inFolder("files.list", folder, [folder]),
-      watch: (path, listener) => host.attempt("files.watch", [path], () => {
+      watch: (path, listener) => host.settle("files.watch", [path], () => {
         const watch = { path: host.inProject(path), listener };
         host.watches.add(watch);
         return () => {
@@ -9765,9 +9776,9 @@ function clientApi(host) {
     },
     chats: {
       list: () => host.settle("chats.list", [], () => host.scripted("chats.list", [])),
-      read: (chatId) => host.settle("chats.read", [chatId], () => host.scripted("chats.read", [chatId], () => nodeText(host, chatId, "chat"))),
-      send: (chatId, text) => host.settle("chats.send", [chatId, text], async () => {
-        await host.scripted("chats.send", [chatId, text]);
+      read: (chat) => host.settle("chats.read", [chat], () => host.scripted("chats.read", [chat], () => nodeText(host, chat.id, "chat"))),
+      send: (chat, text) => host.settle("chats.send", [chat, text], async () => {
+        await host.scripted("chats.send", [chat, text]);
       }),
       ...machineCalls(host, "chats", ["chat.inspect"])
     },
@@ -9778,13 +9789,13 @@ function clientApi(host) {
       focus(view) {
         host.focused.push(view.id);
       },
-      createCanvas: (name) => host.attempt("views.createCanvas", [name], () => {
+      createCanvas: (name) => host.settle("views.createCanvas", [name], () => {
         host.projectId();
         const view = host.addView("canvas", name);
         host.openView(view.id);
         return view;
       }),
-      rename: (view, name) => host.attempt("views.rename", [view, name], () => {
+      rename: (view, name) => host.settle("views.rename", [view, name], () => {
         const found = host.views.find((each) => each.id === view.id);
         if (found === undefined) {
           throw new Refused("not-found", `No view ${view.id} in this project`);
@@ -9905,7 +9916,7 @@ function clientApi(host) {
       })
     },
     canvas: {
-      createNote: (note) => host.attempt("canvas.createNote", [note], () => {
+      createNote: (note) => host.settle("canvas.createNote", [note], () => {
         const created = host.addNode("note", host.beside(note.near), {
           ...note.title === undefined ? {} : { title: note.title },
           text: note.text,
@@ -9914,33 +9925,33 @@ function clientApi(host) {
         host.notes.push(created.id);
         return created;
       }),
-      createFile: (path, options = {}) => host.attempt("canvas.createFile", [path, options], () => host.addNode("file", host.beside(options.near), { path })),
-      createBrowser: (url, options = {}) => host.attempt("canvas.createBrowser", [url, options], () => host.addNode("browser", host.beside(options.near), { url })),
+      createFile: (path, options = {}) => host.settle("canvas.createFile", [path, options], () => host.addNode("file", host.beside(options.near), { path })),
+      createBrowser: (url, options = {}) => host.settle("canvas.createBrowser", [url, options], () => host.addNode("browser", host.beside(options.near), { url })),
       createNode: (type, options = {}) => {
         const node = host.definitions.find((each) => each.kind === "node" && each.definition.id === type);
         if (node === undefined) {
           throw new TypeError(`${host.name} has no node ${type}`);
         }
         const defined = node.definition;
-        return host.attempt("canvas.createNode", [type, options], () => host.addNode("extension", options.near === undefined ? { x: 0, y: 0 } : host.beside(options.near), {
+        return host.settle("canvas.createNode", [type, options], () => host.addNode("extension", options.near === undefined ? { x: 0, y: 0 } : host.beside(options.near), {
           title: options.title ?? defined.title,
           extension: { id: host.id, type },
           data: wire2(options.data ?? defined.initialData ?? {}),
           ...defined.dataVersion === undefined ? {} : { dataVersion: defined.dataVersion }
         }, defined.size ?? NEW_NODE));
       },
-      update: (node, patch) => host.attempt("canvas.update", [node, patch], () => {
+      update: (node, patch) => host.settle("canvas.update", [node, patch], () => {
         const { bounds, title } = host.nodeOnCanvas(node);
         host.changeNode(node.id, {
           title: patch.title ?? title,
           bounds: { x: patch.x ?? bounds.x, y: patch.y ?? bounds.y, width: patch.width ?? bounds.width, height: patch.height ?? bounds.height }
         });
       }),
-      writeNote: (node, text) => host.attempt("canvas.writeNote", [node, text], () => {
+      writeNote: (node, text) => host.settle("canvas.writeNote", [node, text], () => {
         host.nodeOnCanvas(node);
         host.changeNode(node.id, { text });
       }),
-      arrange: (nodes, layout) => host.attempt("canvas.arrange", [nodes, layout], () => {
+      arrange: (nodes, layout) => host.settle("canvas.arrange", [nodes, layout], () => {
         const viewId = host.canvasInFront();
         const placed = nodes.flatMap((node) => {
           const found = host.nodes.get(node.id);
@@ -9973,19 +9984,19 @@ function clientApi(host) {
         }
         host.remove(nodes.map((node) => node.id));
       }),
-      group: (nodes) => host.attempt("canvas.group", [nodes], () => {
+      group: (nodes) => host.settle("canvas.group", [nodes], () => {
         const group = host.addGroup(nodes.map((node) => node.id));
         if (group === null) {
           throw new Refused("refused", "These nodes make no group on the canvas in front");
         }
         return group;
       }),
-      link: (from, to) => host.attempt("canvas.link", [from, to], () => {
+      link: (from, to) => host.settle("canvas.link", [from, to], () => {
         host.nodeOnCanvas(from);
         host.addEdge(from.id, to.id);
         host.changed();
       }),
-      unlink: (from, to) => host.attempt("canvas.unlink", [from, to], () => {
+      unlink: (from, to) => host.settle("canvas.unlink", [from, to], () => {
         host.nodeOnCanvas(from);
         const at = host.edges.findIndex((edge) => edge.from === from.id && edge.to === to.id || edge.from === to.id && edge.to === from.id);
         if (at >= 0) {
@@ -10249,7 +10260,6 @@ var server = {
   defineNodeContext: through("defineNodeContext"),
   defineAgentTool: through("defineAgentTool"),
   schedule: through("schedule"),
-  defineLanguageServer: through("defineLanguageServer"),
   defineTerminalProfile: through("defineTerminalProfile"),
   defineLaunchSource: through("defineLaunchSource"),
   defineProblemSource: through("defineProblemSource"),
@@ -10268,6 +10278,7 @@ var server = {
   projectSettings: forwarded2("projectSettings"),
   secrets: forwarded2("secrets"),
   machine: forwarded2("machine"),
+  languageServers: forwarded2("languageServers"),
   log: forwarded2("log")
 };
 var testing = { createTestHost, createTestServer, refusal };

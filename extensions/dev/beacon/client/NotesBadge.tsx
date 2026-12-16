@@ -2,7 +2,7 @@ import { useStorage } from '@ruimte/extension/client';
 import { NOTES } from './checks';
 
 export default function NotesBadge() {
-    const [kept] = useStorage<string[]>(NOTES, []);
+    const [kept] = useStorage<string[]>(NOTES, [], 'computer');
 
     if (kept.length === 0) {
         return null;

@@ -9,6 +9,7 @@ import {
     onEvent,
     projectSettings,
     terminals,
+    type LaunchRef,
     type ProjectRef,
     type SpawnDescription
 } from '@ruimte/extension/server';
@@ -140,10 +141,10 @@ defineMachineSource({
 const running = new Map<string, Set<string>>();
 
 /* The service a launch of this source runs, read off the id Ruimte lists it under. */
-function serviceOfLaunch(launch: string): string | null {
+function serviceOfLaunch(launch: LaunchRef): string | null {
     const prefix = `dev.harbor:${COMPOSE_SOURCE}:`;
 
-    return launch.startsWith(prefix) ? launch.slice(prefix.length) : null;
+    return launch.id.startsWith(prefix) ? launch.id.slice(prefix.length) : null;
 }
 
 onEvent('launch.status', ({ project, launch, state }) => {

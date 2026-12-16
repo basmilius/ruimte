@@ -25,18 +25,33 @@ const marks = defineEditorDecoration({
 });
 
 let unfollow = (): void => undefined;
+let following = 0;
 
 /* A save changes what the rules find, so the margin asks again when a file of the project in front changes. */
-function follow(): void {
+async function follow(): Promise<void> {
+    const turn = ++following;
+
     unfollow();
+    unfollow = () => undefined;
 
-    const watching = files.watch('.', () => marks.refresh());
+    const watching = await files.watch('.', () => marks.refresh());
 
-    unfollow = watching.ok ? watching.value : () => undefined;
+    if (!watching.ok) {
+        return;
+    }
+
+    // Another project opened while this watch was asked for, so only the newest one stays.
+    if (turn !== following) {
+        watching.value();
+
+        return;
+    }
+
+    unfollow = watching.value;
 }
 
-follow();
-onEvent('project.opened', follow);
+void follow();
+onEvent('project.opened', () => void follow());
 
 // Where a person works on a file: its toolbar, its status bar and the menus of the editor and of the file's row.
 defineAction({

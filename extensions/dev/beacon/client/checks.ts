@@ -34,11 +34,11 @@ export function keyOf(subject: string): string {
 }
 
 export function lastReport(): LastReport | null {
-    return storage.get<LastReport>(LAST) ?? null;
+    return storage.computer.get<LastReport>(LAST) ?? null;
 }
 
 export function notes(): string[] {
-    return storage.get<string[]>(NOTES) ?? [];
+    return storage.computer.get<string[]>(NOTES) ?? [];
 }
 
 /* The last report as a chat reads it. */
@@ -71,8 +71,8 @@ async function keep(title: string, subject: string, state: string[], findings: F
     const published = valueOf(await artifacts.publish({ files: [{ name: 'report.md', text }], title, kind: 'report', key: keyOf(subject) }));
     const report = { title, subject, findings, summary, artifact: published.artifact.id };
 
-    valueOf(storage.set(LAST, report));
-    valueOf(storage.delete(NOTES));
+    valueOf(storage.computer.set(LAST, report));
+    valueOf(storage.computer.delete(NOTES));
 
     return report;
 }

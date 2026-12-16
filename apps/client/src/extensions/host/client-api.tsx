@@ -92,6 +92,7 @@ import { canvasOfNode, focusedCanvas, useCanvas, useCanvasStore, type CanvasStat
 import { currentEndpointId, useEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { onDrawnChatShow } from '@/state/drawn-chat-shows';
+import { useEndpoints } from '@/state/endpoints';
 import {
     contribute,
     useContributions,
@@ -115,6 +116,7 @@ import { fireAndForget, orNull } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
 import { hostLink } from '@/transport/host-transport';
 import { useFocusedMachine } from '@/workspace/connections';
+import { useWindow } from '@/workspace/window';
 import type * as PublicClient from '../../../../../packages/extension/client';
 
 export interface LoadedExtension {
@@ -505,7 +507,7 @@ function hookPermission(extension: LoadedExtension, hook: 'useAgents' | 'useAgen
     }
 }
 
-type Settle = <Value>(what: string, run: () => Promise<Value>) => Promise<ExtensionResult<Value>>;
+type Settle = <Value>(what: string, run: () => Value | Promise<Value>) => Promise<ExtensionResult<Value>>;
 
 interface KeptServer {
     methods: unknown;
@@ -1320,6 +1322,47 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 [extensionNow, transport, name, listener]
             );
         },
+        onServerEvent<Payload>(name: string, listener: (payload: Payload) => void): () => void {
+            let link: Transport | null = null;
+            let stopListening = (): void => undefined;
+            // Each machine runs `server/` of its own, so only the one in front is heard, as `useServerEvent` hears it.
+            const follow = (): void => {
+                const next = machineTransport(currentEndpointId());
+
+                if (next === link) {
+                    return;
+                }
+
+                stopListening();
+                link = next;
+                stopListening = next.on('extension.message', (message) => {
+                    if (message.id !== id || message.name !== name || !live()) {
+                        return;
+                    }
+
+                    try {
+                        listener(message.payload as Payload);
+                    } catch (e) {
+                        reportFailure(`onServerEvent ${name}`)(e instanceof Error ? e.message : String(e));
+                    }
+                });
+            };
+
+            follow();
+
+            // `useWindow` names the machine of the workspace on screen, and `useEndpoints` the one of the start screen.
+            const stopWindow = useWindow.subscribe(follow);
+            const stopEndpoints = useEndpoints.subscribe(follow);
+            const stop = (): void => {
+                stopWindow();
+                stopEndpoints();
+                stopListening();
+            };
+
+            hold(stop);
+
+            return stop;
+        },
         useUsageLimits() {
             hookPermission(useExtension(), 'useUsageLimits');
 
@@ -1365,7 +1408,11 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
             return [data, whileLive((next: Data) => store.getState().updateExtensionNode(nodeId, { data: next }))];
         },
-        useStorage<Value>(key: string, initial: Value, scope: 'computer' | 'project' | 'machine' = 'computer'): [Value, (next: Value) => void] {
+        useStorage<Value>(key: string, initial: Value, scope: PublicClient.StorageScope): [Value, (next: Value) => void] {
+            if (scope !== 'computer' && scope !== 'project' && scope !== 'machine') {
+                throw new TypeError(`useStorage ${key}: scope is computer, project or machine`);
+            }
+
             const extensionNow = useExtension();
             const full = `ruimte.extension.${extensionNow.manifest.id}.${key}`;
             const local = useExtensionStorage(full, initial);
@@ -1423,19 +1470,19 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         useTheme() {
             return { side: useUiTheme((state) => state.resolved) };
         },
-        Chat(props: { id: string }) {
+        Chat({ chat }: { chat: { id: string } }) {
             hookPermission(useExtension(), 'Chat');
 
-            return <ExtensionChat {...props} />;
+            return <ExtensionChat id={chat.id} />;
         },
-        useChat(chatId: string) {
+        useChat(chat: { id: string }) {
             const endpointId = useEndpointId();
-            const info = useChats((state) => state.statusByKey[endpointKey(endpointId, chatId)]?.info);
+            const info = useChats((state) => state.statusByKey[endpointKey(endpointId, chat.id)]?.info);
 
             return info === undefined ? null : extensionChatOf(info);
         },
-        useNode(nodeId: string) {
-            return useNodeInfo(nodeId);
+        useNode(node: { id: string }) {
+            return useNodeInfo(node.id);
         },
         useCanvasView<Value>(select: (view: PublicClient.CanvasView) => Value): Value {
             return useCanvasViewOf(select);
@@ -1512,22 +1559,24 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 });
         },
         storage: {
-            get<Value extends PublicClient.Json>(key: string): Value | undefined {
-                return readExtensionStorage(computerKey(key)) as Value | undefined;
-            },
-            set: (key: string, value: PublicClient.Json) =>
-                attempt('storage.set', () => {
-                    if (!writeExtensionStorage(computerKey(key), value)) {
-                        throw new Refused('limit', `storage ${key}: this computer refused to keep it`);
-                    }
-                }),
-            delete: (key: string) => attempt('storage.delete', () => removeExtensionStorage(computerKey(key))),
-            watch(key: string, listener: () => void): () => void {
-                const stop = watchExtensionStorage(computerKey(key), whileLive(listener));
+            computer: {
+                get<Value extends PublicClient.Json>(key: string): Value | undefined {
+                    return readExtensionStorage(computerKey(key)) as Value | undefined;
+                },
+                set: (key: string, value: PublicClient.Json) =>
+                    attempt('storage.computer.set', () => {
+                        if (!writeExtensionStorage(computerKey(key), value)) {
+                            throw new Refused('limit', `storage ${key}: this computer refused to keep it`);
+                        }
+                    }),
+                delete: (key: string) => attempt('storage.computer.delete', () => removeExtensionStorage(computerKey(key))),
+                watch(key: string, listener: () => void): () => void {
+                    const stop = watchExtensionStorage(computerKey(key), whileLive(listener));
 
-                hold(stop);
+                    hold(stop);
 
-                return stop;
+                    return stop;
+                }
             }
         },
         useAgent(target: { id: string }) {
@@ -1653,7 +1702,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     return entries.map((entry) => ({ path: entry.path, name: entry.name, kind: entry.kind }));
                 }),
             watch: (path: string, listener: () => void) =>
-                attempt('files.watch', () => {
+                settle('files.watch', () => {
                     const scope = callScope();
                     const full = inProject(path);
                     // On the machine that holds the watch, so a path of the same name on another never wakes it.
@@ -1810,13 +1859,13 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
                     return chats.filter((chat) => chat.hidden !== true).map(extensionChatOf);
                 }),
-            read: (chatId: string) =>
+            read: (chat: { id: string }) =>
                 settle('chats.read', () => {
-                    return readChatText(chatId);
+                    return readChatText(chat.id);
                 }),
-            send: (chatId: string, text: string) =>
+            send: (chat: { id: string }, text: string) =>
                 settle('chats.send', async () => {
-                    await callScope().link.request('chat.send', { chatId, text });
+                    await callScope().link.request('chat.send', { chatId: chat.id, text });
                 }),
             ...machineActions(['chat.inspect'])
         },
@@ -1826,13 +1875,13 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             }),
             focus: whileLive((view: { id: string }) => focusView(view.id)),
             createCanvas: (name: string) =>
-                attempt('views.createCanvas', () => {
+                settle('views.createCanvas', () => {
                     currentProjectId();
 
                     return { id: useDocument.getState().addCanvasView(name) };
                 }),
             rename: (view: { id: string }, name: string) =>
-                attempt('views.rename', () => {
+                settle('views.rename', () => {
                     if (!useDocument.getState().views.some((each) => each.id === view.id)) {
                         throw new Refused('not-found', `No view ${view.id} in this project`);
                     }
@@ -2005,7 +2054,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         },
         canvas: {
             createNote: (note: { title?: string; text: string; near?: { id: string }[]; color?: NodeAccent }) =>
-                attempt('canvas.createNote', () => {
+                settle('canvas.createNote', () => {
                     const canvas = canvasInFront();
                     const created = createdNode(canvas.addNode('note', besideNode(note.near?.[0]?.id), note.title === undefined ? {} : { title: note.title }));
 
@@ -2018,11 +2067,11 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     return created;
                 }),
             createFile: (path: string, options?: { near?: { id: string }[] }) =>
-                attempt('canvas.createFile', () => {
+                settle('canvas.createFile', () => {
                     return createdNode(canvasInFront().addNode('file', besideNode(options?.near?.[0]?.id), { path }));
                 }),
             createBrowser: (url: string, options?: { near?: { id: string }[] }) =>
-                attempt('canvas.createBrowser', () => {
+                settle('canvas.createBrowser', () => {
                     return createdNode(canvasInFront().addNode('browser', besideNode(options?.near?.[0]?.id), { url }));
                 }),
             createNode: <Data,>(type: string, options?: { data?: Data; title?: string; near?: { id: string }[] }) => {
@@ -2033,7 +2082,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     throw new TypeError(`${extension.manifest.name} has no node ${type}`);
                 }
 
-                return attempt('canvas.createNode', () => {
+                return settle('canvas.createNode', () => {
                     return createdNode(
                         canvasInFront().addExtensionNode(
                             id,
@@ -2048,7 +2097,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 });
             },
             update: (node: { id: string }, patch: { title?: string; x?: number; y?: number; width?: number; height?: number }) =>
-                attempt('canvas.update', () => {
+                settle('canvas.update', () => {
                     const store = nodeStore(node);
                     const current = store.nodes[node.id];
 
@@ -2066,11 +2115,11 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     store.resizeNode(node.id, { x: patch.x ?? current.x, y: patch.y ?? current.y, w: patch.width ?? current.w, h: patch.height ?? current.h });
                 }),
             writeNote: (node: { id: string }, text: string) =>
-                attempt('canvas.writeNote', () => {
+                settle('canvas.writeNote', () => {
                     nodeStore(node).updateNode(node.id, { body: text });
                 }),
             arrange: (nodes: { id: string }[], layout: 'row' | 'column' | 'grid') =>
-                attempt('canvas.arrange', () => {
+                settle('canvas.arrange', () => {
                     const store = canvasInFront();
                     const placed = nodes.flatMap((node) => {
                         const current = store.nodes[node.id];
@@ -2118,7 +2167,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     store.deleteSelected();
                 }),
             group: (nodes: { id: string }[]) =>
-                attempt('canvas.group', () => {
+                settle('canvas.group', () => {
                     const store = canvasInFront();
 
                     const groupId = store.groupSelection(nodes.map((node) => node.id));
@@ -2130,11 +2179,11 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     return { id: groupId };
                 }),
             link: (from: { id: string }, to: { id: string }) =>
-                attempt('canvas.link', () => {
+                settle('canvas.link', () => {
                     nodeStore(from).addEdge(from.id, to.id);
                 }),
             unlink: (from: { id: string }, to: { id: string }) =>
-                attempt('canvas.unlink', () => {
+                settle('canvas.unlink', () => {
                     const store = nodeStore(from);
                     const edge = store.edges.find((each) => (each.from === from.id && each.to === to.id) || (each.from === to.id && each.to === from.id));
 

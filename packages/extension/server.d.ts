@@ -1,6 +1,6 @@
-import type { AgentMode, MachineActionName, MachineInput, MachineOutput } from './client';
+import type { AgentMode, LaunchRef, MachineActionName, MachineInput, MachineOutput } from './client';
 
-export type { AgentMode, MachineActionName, MachineActions, MachineInput, MachineOutput } from './client';
+export type { AgentMode, ArtifactRef, LaunchRef, MachineActionName, MachineActions, MachineInput, MachineOutput, RoutineRef } from './client';
 
 /**
  * Why a call came back without its answer. `permission-denied`: the manifest does not ask for the permission. `no-project`: no
@@ -56,16 +56,16 @@ export interface ChatSummary {
 /** What the client can call. The default export of `server/index.ts`. A method that throws reaches the client as `failed`, with its message. */
 export function defineServer<Api extends Record<string, (...args: never[]) => Promise<unknown>>>(api: Api): Api;
 
-/** The machine's events `server/` can follow, with what each says. */
+/** The machine's events `server/` can follow, with what each says, each named by a ref as the client's events are. */
 export interface ServerEvents {
     /** A chat changed what it is doing. Needs `chats.read`. */
     'chat.status': { chat: ChatSummary };
     /** Something new in a chat's thread; `chats.read` reads it. Needs `chats.read`. */
-    'chat.event': { chatId: string };
+    'chat.event': { chat: NodeRef };
     /** The agent in a terminal changed what it is doing. Needs `terminals.read`. */
-    'session.status': { nodeId: string; status: AgentStatus };
+    'session.status': { node: NodeRef; status: AgentStatus };
     /** A launch started, came up, is being stopped or ended. `exitCode` is null until it ended. Needs `launches.read`. */
-    'launch.status': { project: ProjectRef; launch: string; state: 'starting' | 'running' | 'stopping' | 'exited'; exitCode: number | null };
+    'launch.status': { project: ProjectRef; launch: LaunchRef; state: 'starting' | 'running' | 'stopping' | 'exited'; exitCode: number | null };
     /** The first client opened a project on this machine. A project already open when you start to follow comes first. Needs `projects.read`. */
     'project.opened': { project: ProjectInfo };
     /** The last client closed a project, so nothing of it runs here any more. Needs `projects.read`. */
@@ -128,9 +128,9 @@ export const agents: {
 export const chats: {
     list(): Promise<Result<ChatSummary[]>>;
     /** The thread as text, as an agent reads it. */
-    read(chatId: string): Promise<Result<string>>;
+    read(chat: NodeRef): Promise<Result<string>>;
     /** Wakes the chat. At most 20 messages per chat per hour, past which it answers `limit`. */
-    send(chatId: string, text: string): Promise<Result<void>>;
+    send(chat: NodeRef, text: string): Promise<Result<void>>;
 };
 
 /** A project of this machine, as a provider is asked about it. */
@@ -428,10 +428,16 @@ export const terminals: {
     write(terminal: NodeRef, text: string): Promise<Result<void>>;
 };
 
+/**
+ * What an extension keeps, named by where it lives. `machine` is this machine's, the keys a client reads and writes with the
+ * `machine` scope of `useStorage`. A key of the `computer` scope stays on that computer, out of reach of `server/`.
+ */
 export const storage: {
-    get<Value>(key: string): Promise<Value | undefined>;
-    set<Value>(key: string, value: Value): Promise<void>;
-    delete(key: string): Promise<void>;
+    machine: {
+        get<Value>(key: string): Promise<Value | undefined>;
+        set<Value>(key: string, value: Value): Promise<void>;
+        delete(key: string): Promise<void>;
+    };
 };
 
 /**
@@ -475,18 +481,26 @@ export const machine: {
     linuxRuntime(options?: { arch?: LinuxArch }): Promise<Result<LinuxRuntime>>;
 };
 
-/**
- * Needs `languages.provide`, which an older manifest asks for as `languages.servers`. Adds a server, listed in Settings like one a person added, and started without asking: installing the extension
- * was the approval. Calling it again with the same name changes it, and removing the extension removes it unless a person edited it.
- */
-export function defineLanguageServer(server: {
+/** A language server as Settings, Language servers lists it, and as an extension adds it there. */
+export interface LanguageServer {
     name: string;
     command: string;
     args?: string[];
     env?: Record<string, string>;
+    /** The ids of the languages it serves, such as one `defineLanguage` of `client/` names. */
     languages: string[];
     patterns: string[];
-}): Promise<Result<void>>;
+}
+
+/** The language servers of Settings, which outlive the process of `server/`. */
+export const languageServers: {
+    /**
+     * Needs `languages.provide`. Adds a server to Settings, listed like one a person added and started without asking:
+     * installing the extension was the approval. Adding one again under the same name changes it. It stays when `server/`
+     * stops, and goes when the extension is removed, unless a person edited it.
+     */
+    add(server: LanguageServer): Promise<Result<void>>;
+};
 
 export const log: {
     info(message: string): void;

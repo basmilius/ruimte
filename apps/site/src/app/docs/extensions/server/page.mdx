@@ -17,8 +17,8 @@ import { defineServer, storage } from '@ruimte/extension/server';
 
 const api = defineServer({
     async count() {
-        const next = ((await storage.get<number>('count')) ?? 0) + 1;
-        await storage.set('count', next);
+        const next = ((await storage.machine.get<number>('count')) ?? 0) + 1;
+        await storage.machine.set('count', next);
         return next;
     }
 });
@@ -46,18 +46,18 @@ onEvent('chat.status', ({ chat }) => {
 | Event | What it says | Permission |
 | --- | --- | --- |
 | `chat.status` | `{ chat }`, a chat that changed what it is doing | `chats.read` |
-| `chat.event` | `{ chatId }`, something new in a chat's thread | `chats.read` |
-| `session.status` | `{ nodeId, status }`, the agent in a terminal | `terminals.read` |
+| `chat.event` | `{ chat }`, something new in a chat's thread | `chats.read` |
+| `session.status` | `{ node, status }`, the agent in a terminal | `terminals.read` |
 | `launch.status` | `{ project, launch, state, exitCode }`, a launch that started, came up, is being stopped or ended | `launches.read` |
 | `project.opened` | `{ project }`, with its name and folder, when the first client opens a project | `projects.read` |
 | `project.closed` | `{ project }`, when the last client closed it and nothing of it runs any more | `projects.read` |
 
 Any other name is refused, and the log says why. To follow them while no client is open, set `"autostart": true` in the manifest.
 
-Each event has a shape of its own, smaller than what Ruimte's clients hear. A third argument narrows an event to one project:
+Each event has a shape of its own, smaller than what Ruimte's clients hear. It names a chat, node, launch or project by a ref, `{ id }`, as the client's events do, and `project.opened` tells the same `project` as the client's event of that name. A third argument narrows an event to one project:
 
 ```ts
-onEvent('launch.status', ({ launch, state }) => log.info(`${launch} is ${state}`), {
+onEvent('launch.status', ({ launch, state }) => log.info(`${launch.id} is ${state}`), {
     project: {
         id: projectId
     }
@@ -88,7 +88,7 @@ if (watching.ok) {
 
 ## Storage and secrets
 
-`storage` keeps JSON per extension on the machine. `secrets` keeps strings in a file only the person who runs the machine can read, such as an API key.
+`storage.machine` keeps JSON per extension on the machine, the same keys a client reads with the `machine` scope of `useStorage`. `secrets` keeps strings in a file only the person who runs the machine can read, such as an API key.
 
 `machine.dataFolder` is a folder of the extension's own for anything bigger.
 
@@ -139,7 +139,9 @@ const project = {
     id: projectId
 };
 const started = await machine.run(project, 'launch.start', {
-    launch: 'web'
+    launch: {
+        id: 'web'
+    }
 });
 ```
 
@@ -530,10 +532,10 @@ const reported = await problems.report(project, 'rules', [
 
 ## Language servers
 
-With `languages.provide`, an extension adds a language server for a language Ruimte does not know. A manifest of an earlier API may ask for it as `languages.servers`.
+With `languages.provide`, `languageServers.add` adds a language server for a language Ruimte does not know to Settings. A manifest of an earlier API may ask for it as `languages.servers`.
 
 ```ts
-const added = await defineLanguageServer({
+const added = await languageServers.add({
     name: 'Zig',
     command: 'zls',
     languages: ['zig'],
@@ -545,7 +547,7 @@ if (!added.ok) {
 }
 ```
 
-It shows in Settings like one the person added and starts without asking, since installing the extension was the approval. Calling it again with the same name changes it, and removing the extension removes it, unless the person edited it.
+It shows in Settings like one the person added and starts without asking, since installing the extension was the approval. Adding it again under the same name changes it. It stays when the server part stops, and goes when the extension is removed, unless the person edited it. It is a call and no define, since it answers whether the machine took the server and what it adds outlives the server part.
 
 ## Logging
 
