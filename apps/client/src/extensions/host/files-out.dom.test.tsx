@@ -8,21 +8,29 @@ afterEach(() => {
     jest.restoreAllMocks();
 });
 
-/* The input the picker opens from, caught as it is clicked, since a page in a test opens no picker. */
+/* The input the picker opens from, caught as it is made, since a page in a test opens no picker. */
 function catchPicker(): { input: () => HTMLInputElement } {
-    let clicked: HTMLInputElement | null = null;
+    const create = document.createElement.bind(document);
+    const clicks = spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
+    let made: HTMLInputElement | null = null;
 
-    spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
-        clicked = this;
-    });
+    spyOn(document, 'createElement').mockImplementation(((tag: string) => {
+        const element = create(tag);
+
+        if (element instanceof HTMLInputElement) {
+            made = element;
+        }
+
+        return element;
+    }) as typeof document.createElement);
 
     return {
         input: () => {
-            if (clicked === null) {
+            if (made === null || clicks.mock.calls.length === 0) {
                 throw new Error('No picker opened');
             }
 
-            return clicked;
+            return made;
         }
     };
 }
