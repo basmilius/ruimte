@@ -818,17 +818,17 @@ class TestMachine {
             return null;
         }
 
-        // The pipe carries the id; an answer gets the ref the extension gave.
-        if (method === 'terminals.read' || method === 'chats.read' || method === 'chats.send') {
+        // The pipe carries the id and a bare `since`; an answer gets the ref the extension gave and the options it named.
+        if (method === 'chats.read') {
+            return () => run({ id: args[0] }, args[1] === undefined ? {} : { since: args[1] });
+        }
+
+        if (method === 'terminals.read' || method === 'chats.send') {
             return () => run({ id: args[0] }, ...wire<unknown[]>(args.slice(1)));
         }
 
         if (method === 'agents.run') {
             return () => run({ ...wire<object>(args[0]), signal });
-        }
-
-        if (method === 'chats.read') {
-            return () => run(args[0], args[1] === undefined ? {} : { since: args[1] });
         }
 
         return method === 'agents.start' ? () => run(startOptions(args[0] as Parameters<typeof startOptions>[0])) : () => run(...wire<unknown[]>(args));

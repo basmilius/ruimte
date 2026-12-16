@@ -8501,14 +8501,14 @@ class TestMachine {
     if (run === undefined) {
       return null;
     }
-    if (method === "terminals.read" || method === "chats.read" || method === "chats.send") {
+    if (method === "chats.read") {
+      return () => run({ id: args[0] }, args[1] === undefined ? {} : { since: args[1] });
+    }
+    if (method === "terminals.read" || method === "chats.send") {
       return () => run({ id: args[0] }, ...wire(args.slice(1)));
     }
     if (method === "agents.run") {
       return () => run({ ...wire(args[0]), signal });
-    }
-    if (method === "chats.read") {
-      return () => run(args[0], args[1] === undefined ? {} : { since: args[1] });
     }
     return method === "agents.start" ? () => run(startOptions(args[0])) : () => run(...wire(args));
   }
