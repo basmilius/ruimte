@@ -142,12 +142,40 @@ function isCopyContent(content) {
   }
   return text !== undefined || html !== undefined || png !== undefined;
 }
+var ID_ON_THE_WIRE = ["launch", "routine", "artifact"];
+function extensionActionInputToWire(action, input) {
+  const field = action.slice(0, action.indexOf("."));
+  if (!ID_ON_THE_WIRE.includes(field) || typeof input !== "object" || input === null || !(field in input)) {
+    return input;
+  }
+  const ref = input[field];
+  if (typeof ref !== "object" || ref === null || !("id" in ref) || typeof ref.id !== "string") {
+    return input;
+  }
+  return { ...input, [field]: ref.id };
+}
 var PICTURE_ACTIONS = ["browser.screenshot", "device.screenshot"];
+function extensionActionOutputGap(action, output) {
+  if (!PICTURE_ACTIONS.includes(action) || typeof output !== "object" || output === null || "png" in output) {
+    return null;
+  }
+  return `This machine answers ${action} without the picture; update Ruimte on it`;
+}
 function extensionActionOutputOf(action, output) {
-  if (!PICTURE_ACTIONS.includes(action) || typeof output !== "object" || output === null || !("png" in output) || typeof output.png !== "string") {
+  if (typeof output !== "object" || output === null) {
     return output;
   }
-  return { ...output, png: Uint8Array.from(atob(output.png), (char) => char.charCodeAt(0)) };
+  if (action === "launch.list" && "launches" in output && Array.isArray(output.launches)) {
+    return { ...output, launches: output.launches.map((launch) => ({ source: null, ...launch })) };
+  }
+  if (!PICTURE_ACTIONS.includes(action)) {
+    return output;
+  }
+  const { path: _path, ...picture } = output;
+  if (typeof picture.png !== "string") {
+    return picture;
+  }
+  return { ...picture, png: Uint8Array.from(atob(picture.png), (char) => char.charCodeAt(0)) };
 }
 function extensionActionOutputToWire(output) {
   if (typeof output !== "object" || output === null || !("png" in output) || !(output.png instanceof Uint8Array)) {
@@ -6998,17 +7026,21 @@ var ArtifactCleanupResultSchema = object({
 
 // packages/contracts/src/extension-actions.ts
 var RefSchema = object({ id: string2().min(1) });
+var IdOrRefSchema = union([
+  string2().trim().min(1).transform((id) => ({ id })),
+  RefSchema
+]);
 var nodeInput = object({ node: RefSchema });
-var launchInput = object({ launch: RefSchema });
+var launchInput = object({ launch: IdOrRefSchema });
 var launchFieldName = string2().trim().min(1).max(200);
 var launchRunInput = {
   command: string2().trim().min(1).optional(),
   cwd: string2().trim().min(1).optional(),
   url: string2().trim().min(1).optional(),
   env: record(string2().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), string2().nullable()).optional(),
-  members: array(RefSchema).min(1).optional()
+  members: array(IdOrRefSchema).min(1).optional()
 };
-var routineInput = object({ routine: RefSchema });
+var routineInput = object({ routine: IdOrRefSchema });
 var publishedName = string2().min(1).max(ARTIFACT_LIMITS.fileNameLength);
 var PublishedTextSchema = object({ name: publishedName, text: string2() });
 var PublishedBytesSchema = object({ name: publishedName, base64: base642() });
@@ -7026,7 +7058,7 @@ var EXTENSION_ACTION_INPUTS = {
   "routine.pause": routineInput,
   "routine.resume": routineInput,
   "artifact.list": object({}),
-  "artifact.read": object({ artifact: RefSchema, version: string2().min(1).optional(), file: number2().int().nonnegative().optional() }),
+  "artifact.read": object({ artifact: IdOrRefSchema, version: string2().min(1).optional(), file: number2().int().nonnegative().optional() }),
   "artifact.publish": object({
     files: array(union([PublishedTextSchema, PublishedBytesSchema])).min(1).max(ARTIFACT_LIMITS.filesPerVersion),
     title: string2().trim().min(1).max(ARTIFACT_LIMITS.titleLength).optional(),
@@ -7045,7 +7077,7 @@ var EXTENSION_ACTION_INPUTS = {
   "device.screenshot": nodeInput,
   "device.tap": nodeInput.extend({ x: number2().min(0), y: number2().min(0) }),
   "device.launch": nodeInput.extend({ app: string2().trim().min(1).max(256) }),
-  "chat.inspect": object({ chat: RefSchema })
+  "chat.inspect": object({ chat: IdOrRefSchema })
 };
 function parseExtensionActionInput(name, input) {
   const parsed = EXTENSION_ACTION_INPUTS[name].safeParse(input ?? {});
@@ -9477,7 +9509,7 @@ function machineCalls(host, area, names) {
       verb,
       (input = {}) => host.settle(path, [input], async () => {
         const project = host.projectId();
-        const parsed = parseExtensionActionInput(action, wire2(input));
+        const parsed = parseExtensionActionInput(action, wire2(extensionActionInputToWire(action, input)));
         if (!parsed.ok) {
           throw new TypeError(`${path}: ${parsed.message}`);
         }
@@ -9485,7 +9517,12 @@ function machineCalls(host, area, names) {
         if (run === undefined) {
           throw new Refused("unavailable", `Nothing answers ${action} in this test. Give it under answers['machine.run']`);
         }
-        return extensionActionOutputOf(action, wire2(extensionActionOutputToWire(await run(parsed.input, { id: project }))));
+        const output = wire2(extensionActionOutputToWire(await run(parsed.input, { id: project })));
+        const gap = extensionActionOutputGap(action, output);
+        if (gap !== null) {
+          throw new Refused("unsupported", gap);
+        }
+        return extensionActionOutputOf(action, output);
       })
     ];
   }));

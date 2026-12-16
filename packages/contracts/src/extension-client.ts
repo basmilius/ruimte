@@ -65,15 +65,64 @@ export function isCopyContent(content: unknown): boolean {
     return text !== undefined || html !== undefined || png !== undefined;
 }
 
+// The prefixes of the actions whose launch, routine or artifact a machine of 0.32.0-beta.13 takes as a bare id, in the field of that name.
+const ID_ON_THE_WIRE: readonly string[] = ['launch', 'routine', 'artifact'];
+
+/*
+ * An action's input as a client sends it: a ref where a machine of 0.32.0-beta.13 took a bare id goes as that id, which
+ * every later machine takes too, so a client never has to tell the two apart.
+ */
+export function extensionActionInputToWire(action: string, input: unknown): unknown {
+    const field = action.slice(0, action.indexOf('.'));
+
+    if (!ID_ON_THE_WIRE.includes(field) || typeof input !== 'object' || input === null || !(field in input)) {
+        return input;
+    }
+
+    const ref: unknown = (input as Record<string, unknown>)[field];
+
+    if (typeof ref !== 'object' || ref === null || !('id' in ref) || typeof ref.id !== 'string') {
+        return input;
+    }
+
+    return { ...input, [field]: ref.id };
+}
+
 const PICTURE_ACTIONS: readonly string[] = ['browser.screenshot', 'device.screenshot'];
 
-/* An action's output as an extension reads it: a picture that crossed JSON as base64 becomes its bytes again. */
+/* Why an action's output lacks what this API promises: a machine of 0.32.0-beta.13 answers a screenshot with a path on it, not the picture. */
+export function extensionActionOutputGap(action: string, output: unknown): string | null {
+    if (!PICTURE_ACTIONS.includes(action) || typeof output !== 'object' || output === null || 'png' in output) {
+        return null;
+    }
+
+    return `This machine answers ${action} without the picture; update Ruimte on it`;
+}
+
+/*
+ * An action's output as an extension reads it: a picture that crossed JSON as base64 becomes its bytes again, the `path`
+ * a machine keeps beside it for a client of 0.32.0-beta.13 goes, and a launch of such a machine names no source.
+ */
 export function extensionActionOutputOf(action: string, output: unknown): unknown {
-    if (!PICTURE_ACTIONS.includes(action) || typeof output !== 'object' || output === null || !('png' in output) || typeof output.png !== 'string') {
+    if (typeof output !== 'object' || output === null) {
         return output;
     }
 
-    return { ...output, png: Uint8Array.from(atob(output.png), (char) => char.charCodeAt(0)) };
+    if (action === 'launch.list' && 'launches' in output && Array.isArray(output.launches)) {
+        return { ...output, launches: output.launches.map((launch: object) => ({ source: null, ...launch })) };
+    }
+
+    if (!PICTURE_ACTIONS.includes(action)) {
+        return output;
+    }
+
+    const { path: _path, ...picture } = output as { path?: unknown; png?: unknown };
+
+    if (typeof picture.png !== 'string') {
+        return picture;
+    }
+
+    return { ...picture, png: Uint8Array.from(atob(picture.png), (char) => char.charCodeAt(0)) };
 }
 
 /* The other way, for a test host whose author answers a picture as bytes, so it crosses JSON as a machine sends it. */

@@ -224,12 +224,17 @@ async function publishOf(input: ExtensionActionInput<'artifact.publish'>, publis
 /* Reads a picture an action wrote on this machine, outside any project, which an extension gets as its bytes instead of a path. */
 export type ReadPicture = (path: string) => Promise<Uint8Array>;
 
+// `path` stays beside the picture for a client of 0.32.0-beta.13, which reads a screenshot as where it is.
 async function withPicture(output: unknown, readPicture: ReadPicture): Promise<unknown> {
-    if (typeof output !== 'object' || output === null || !('png' in output) || typeof output.png !== 'string') {
+    if (typeof output !== 'object' || output === null || !('png' in output)) {
         return output;
     }
 
-    return { ...output, png: Buffer.from(await readPicture(output.png)).toString('base64') };
+    if (typeof output.png !== 'string') {
+        return { ...output, path: null };
+    }
+
+    return { ...output, path: output.png, png: Buffer.from(await readPicture(output.png)).toString('base64') };
 }
 
 export async function runMachineAction(

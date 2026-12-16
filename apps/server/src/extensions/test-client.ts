@@ -6,6 +6,8 @@ import { parseExtensionActionInput, type ExtensionActionName } from '@ruimte/con
  */
 import {
     EXTENSION_PICK_MAX_BYTES,
+    extensionActionInputToWire,
+    extensionActionOutputGap,
     extensionActionOutputOf,
     extensionActionOutputToWire,
     extensionWord,
@@ -153,7 +155,7 @@ function machineCalls<Name extends ExtensionActionName>(
                 (input: object = {}) =>
                     host.settle(path, [input], async () => {
                         const project = host.projectId();
-                        const parsed = parseExtensionActionInput(action, wire(input));
+                        const parsed = parseExtensionActionInput(action, wire(extensionActionInputToWire(action, input)));
 
                         if (!parsed.ok) {
                             throw new TypeError(`${path}: ${parsed.message}`);
@@ -167,7 +169,14 @@ function machineCalls<Name extends ExtensionActionName>(
                             throw new Refused('unavailable', `Nothing answers ${action} in this test. Give it under answers['machine.run']`);
                         }
 
-                        return extensionActionOutputOf(action, wire(extensionActionOutputToWire(await run(parsed.input, { id: project }))));
+                        const output = wire(extensionActionOutputToWire(await run(parsed.input, { id: project })));
+                        const gap = extensionActionOutputGap(action, output);
+
+                        if (gap !== null) {
+                            throw new Refused('unsupported', gap);
+                        }
+
+                        return extensionActionOutputOf(action, output);
                     })
             ];
         })

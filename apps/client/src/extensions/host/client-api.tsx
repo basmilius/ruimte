@@ -11,6 +11,8 @@ import {
     languageProblem,
     projectSettingKey,
     extensionActionCall,
+    extensionActionInputToWire,
+    extensionActionOutputGap,
     extensionActionOutputOf,
     extensionAgentStatus,
     extensionCallPermission,
@@ -846,7 +848,17 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 (input: object = {}) =>
                     // The machine checks the permission too; this one only saves the trip.
                     settle(extensionActionCall(action), async () => {
-                        const { output } = await extensionRequest(callScope().link, 'extension.action', { id, projectId: currentProjectId(), action, input });
+                        const { output } = await extensionRequest(callScope().link, 'extension.action', {
+                            id,
+                            projectId: currentProjectId(),
+                            action,
+                            input: extensionActionInputToWire(action, input)
+                        });
+                        const gap = extensionActionOutputGap(action, output);
+
+                        if (gap !== null) {
+                            throw new Refused('unsupported', gap);
+                        }
 
                         return extensionActionOutputOf(action, output);
                     })

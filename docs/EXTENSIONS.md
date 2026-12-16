@@ -203,6 +203,8 @@ From `basmilius/ruimte-plans#49`. `host.saveFile`, `host.pickFile` and `host.cop
 
 `browser.screenshot` and `device.screenshot` answer the PNG as `png`. The machine reads the file the action wrote outside the project (`ReadPicture` in `machine-actions.ts`) and sends it as base64 in the JSON; `extensionActionOutputOf` in the client, `server/` and the test host makes it bytes again.
 
+`extension.action` leaves `input` and `output` open on the wire, so the wire fixture sees none of their shapes, and they follow the wire's rule by hand. 0.32.0-beta.13 took a launch, a routine and an artifact as a bare id and answered a screenshot with its `path`. Every client sends those as the id (`extensionActionInputToWire`), which every machine takes, so a client never has to tell machines apart, and the machine takes `{ id }` there too. A machine keeps `path` beside `png` for a client of that release, and `extensionActionOutputOf` drops it. A screenshot without `png`, from a machine of that release, answers `unsupported` (`extensionActionOutputGap`), and a launch from it names `source: null`. `packages/contracts/src/extension-actions.test.ts` holds the released inputs and outputs against today's, so a change to an action's shape fails there.
+
 Left for later from the issue: PNG and SVG of nodes and views, the `html` format, `host.print`, and the public `FileDocument` and `ThemeScope`.
 
 ## Terminals

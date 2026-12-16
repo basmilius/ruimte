@@ -52,10 +52,20 @@ function extensionActionCall(action) {
 var EXTENSION_PICK_MAX_BYTES = 32 * 1024 * 1024;
 var PICTURE_ACTIONS = ["browser.screenshot", "device.screenshot"];
 function extensionActionOutputOf(action, output) {
-  if (!PICTURE_ACTIONS.includes(action) || typeof output !== "object" || output === null || !("png" in output) || typeof output.png !== "string") {
+  if (typeof output !== "object" || output === null) {
     return output;
   }
-  return { ...output, png: Uint8Array.from(atob(output.png), (char) => char.charCodeAt(0)) };
+  if (action === "launch.list" && "launches" in output && Array.isArray(output.launches)) {
+    return { ...output, launches: output.launches.map((launch) => ({ source: null, ...launch })) };
+  }
+  if (!PICTURE_ACTIONS.includes(action)) {
+    return output;
+  }
+  const { path: _path, ...picture } = output;
+  if (typeof picture.png !== "string") {
+    return picture;
+  }
+  return { ...picture, png: Uint8Array.from(atob(picture.png), (char) => char.charCodeAt(0)) };
 }
 var EXTENSION_CLIENT_PERMISSIONS = {
   "files.readText": "files.read",

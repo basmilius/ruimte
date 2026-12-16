@@ -2,6 +2,7 @@ import { afterEach } from 'bun:test';
 import { useChats, useProvidersStore } from '@adecore/agents-react/state';
 import { FakeEditor } from '@adecore/editor/fake';
 import { REQUEST_SCHEMAS, type ChatSubagentItem, type ExtensionManifest, type ProjectView, type RequestMap, type RequestType } from '@ruimte/contracts';
+import { parseExtensionActionInput, type ExtensionActionName } from '@ruimte/contracts/extension-actions';
 import { extensionActionOutputToWire } from '@ruimte/contracts/extension-client';
 import { contextSelection } from '@ruimte/contracts/extension-context';
 import { definedLanguageOf, extensionRunRefusal, projectSettingKey } from '@ruimte/contracts/extension-providers';
@@ -349,8 +350,14 @@ clientContract(async (permissions, seed = {}) => {
             throw new TransportError('unavailable', `This machine does not run ${action} for an extension`);
         }
 
+        const parsed = parseExtensionActionInput(action as ExtensionActionName, input);
+
+        if (!parsed.ok) {
+            throw new TransportError('invalid-input', parsed.message);
+        }
+
         // As a machine sends it, with a picture as base64.
-        return { output: extensionActionOutputToWire(run(input)) };
+        return { output: extensionActionOutputToWire(run(parsed.input)) };
     });
     answer('extension.agentStream', async ({ runId }) => {
         asked.resolve();

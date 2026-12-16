@@ -11,7 +11,7 @@ const noPicture: ReadPicture = async (path) => {
 };
 
 describe('runMachineAction', () => {
-    test('hands the action ids for refs and answers the shape of the extension API, with the picture instead of where it is', async () => {
+    test('hands the action ids for refs and answers the picture, beside where it is for a client of the last release', async () => {
         const asked: unknown[] = [];
         const read: string[] = [];
         const execute = (async (action: string, input: unknown) => {
@@ -26,8 +26,14 @@ describe('runMachineAction', () => {
         };
         const output = await runMachineAction('browser.screenshot', { node: { id: 'browser-1' } }, execute, noPublish, readPicture);
 
-        expect(output).toEqual({ node: { id: 'browser-1' }, open: true, page: null, error: null, png: 'iVBORw==' });
-        expect(extensionActionOutputOf('browser.screenshot', output)).toMatchObject({ png: new Uint8Array([137, 80, 78, 71]) });
+        expect(output).toEqual({ node: { id: 'browser-1' }, open: true, page: null, error: null, path: '/tmp/shot.png', png: 'iVBORw==' });
+        expect(extensionActionOutputOf('browser.screenshot', output)).toEqual({
+            node: { id: 'browser-1' },
+            open: true,
+            page: null,
+            error: null,
+            png: new Uint8Array([137, 80, 78, 71])
+        });
         expect(asked).toEqual([{ action: 'browser.screenshot', input: { nodeId: 'browser-1' } }]);
         expect(read).toEqual(['/tmp/shot.png']);
     });
@@ -35,7 +41,31 @@ describe('runMachineAction', () => {
     test('reads no picture for a page nobody has open', async () => {
         const execute = (async () => ({ nodeId: 'browser-1', open: false, page: null, error: null, path: null })) as ExecuteAction;
 
-        expect(await runMachineAction('browser.screenshot', { node: { id: 'browser-1' } }, execute, noPublish, noPicture)).toMatchObject({ png: null });
+        expect(await runMachineAction('browser.screenshot', { node: { id: 'browser-1' } }, execute, noPublish, noPicture)).toMatchObject({
+            png: null,
+            path: null
+        });
+    });
+
+    test('runs what a client of the last release asks with a bare id as what one of today asks with a ref', async () => {
+        const asked: unknown[] = [];
+        const execute = (async (action: string, input: unknown) => {
+            asked.push({ action, input });
+
+            return { launchId: 'web', name: 'Web', routineId: 'nightly', title: 'Nightly', runId: 'run-1' };
+        }) as ExecuteAction;
+
+        await runMachineAction('launch.start', { launch: 'web' }, execute, noPublish, noPicture);
+        await runMachineAction('launch.start', { launch: { id: 'web' } }, execute, noPublish, noPicture);
+        await runMachineAction('routine.run', { routine: 'nightly' }, execute, noPublish, noPicture);
+        await runMachineAction('routine.run', { routine: { id: 'nightly' } }, execute, noPublish, noPicture);
+
+        expect(asked).toEqual([
+            { action: 'launch.start', input: { launch: 'web' } },
+            { action: 'launch.start', input: { launch: 'web' } },
+            { action: 'routine.run', input: { routineId: 'nightly' } },
+            { action: 'routine.run', input: { routineId: 'nightly' } }
+        ]);
     });
 
     test('says of a chat what it runs on and that something waits in it, without a word of what waits or what is queued', async () => {

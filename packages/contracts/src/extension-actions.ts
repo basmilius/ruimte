@@ -7,8 +7,17 @@ import { ARTIFACT_LIMITS, ArtifactKeySchema, ArtifactRequestIdSchema, KnownArtif
  */
 // A node, chat, launch, routine or artifact, named by its id as everywhere in the API.
 const RefSchema = z.object({ id: z.string().min(1) });
+// Where a ref replaced a bare id: a client of 0.32.0-beta.13 still sends the id, and every client sends it to a machine (`extensionActionInputToWire`).
+const IdOrRefSchema = z.union([
+    z
+        .string()
+        .trim()
+        .min(1)
+        .transform((id) => ({ id })),
+    RefSchema
+]);
 const nodeInput = z.object({ node: RefSchema });
-const launchInput = z.object({ launch: RefSchema });
+const launchInput = z.object({ launch: IdOrRefSchema });
 const launchFieldName = z.string().trim().min(1).max(200);
 // What an extension gives a launch it adds or changes. Which file it lives in stays a person's, and so does a variable that holds a secret.
 const launchRunInput = {
@@ -16,9 +25,9 @@ const launchRunInput = {
     cwd: z.string().trim().min(1).optional(),
     url: z.string().trim().min(1).optional(),
     env: z.record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), z.string().nullable()).optional(),
-    members: z.array(RefSchema).min(1).optional()
+    members: z.array(IdOrRefSchema).min(1).optional()
 };
-const routineInput = z.object({ routine: RefSchema });
+const routineInput = z.object({ routine: IdOrRefSchema });
 const publishedName = z.string().min(1).max(ARTIFACT_LIMITS.fileNameLength);
 // A file an extension publishes goes in the call itself: it has no upload route of its own.
 const PublishedTextSchema = z.object({ name: publishedName, text: z.string() });
@@ -40,7 +49,7 @@ export const EXTENSION_ACTION_INPUTS = {
     'routine.pause': routineInput,
     'routine.resume': routineInput,
     'artifact.list': z.object({}),
-    'artifact.read': z.object({ artifact: RefSchema, version: z.string().min(1).optional(), file: z.number().int().nonnegative().optional() }),
+    'artifact.read': z.object({ artifact: IdOrRefSchema, version: z.string().min(1).optional(), file: z.number().int().nonnegative().optional() }),
     'artifact.publish': z.object({
         files: z
             .array(z.union([PublishedTextSchema, PublishedBytesSchema]))
@@ -62,7 +71,7 @@ export const EXTENSION_ACTION_INPUTS = {
     'device.screenshot': nodeInput,
     'device.tap': nodeInput.extend({ x: z.number().min(0), y: z.number().min(0) }),
     'device.launch': nodeInput.extend({ app: z.string().trim().min(1).max(256) }),
-    'chat.inspect': z.object({ chat: RefSchema })
+    'chat.inspect': z.object({ chat: IdOrRefSchema })
 } as const;
 
 export type ExtensionActionName = keyof typeof EXTENSION_ACTION_INPUTS;

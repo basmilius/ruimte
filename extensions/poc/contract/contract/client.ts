@@ -1576,6 +1576,16 @@ export function clientContract(open: OpenClientWorld): void {
             expect(asked).toEqual([{ chat: { id: 'chat-1' } }]);
         });
 
+        test('answers a screenshot of a machine that names where the picture is instead of the picture as unsupported', async () => {
+            const world = await open(
+                { 'devices.read': 'Takes screenshots' },
+                { actions: { 'device.screenshot': () => ({ node: { id: 'device-1' }, path: '/tmp/shot.png', width: 390, height: 844 }) } }
+            );
+            const shot = await world.api.devices.screenshot({ node: { id: 'device-1' } });
+
+            expect(shot.ok ? null : shot.error.code).toBe('unsupported');
+        });
+
         test('tells a watch of a folder that a file under it changed, until it stops', async () => {
             const world = await open({ 'files.read': 'Reads' });
             let heard = 0;
