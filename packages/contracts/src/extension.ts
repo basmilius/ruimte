@@ -281,14 +281,25 @@ export const ExtensionContextReadResultSchema = z.object({
 });
 
 /* A chat as `chats.read` in `server/` reads it, also one in a view of its own. */
-export const ExtensionChatReadPayloadSchema = z.object({ chatId: z.string().min(1) });
+export const ExtensionChatReadPayloadSchema = z.object({
+    chatId: z.string().min(1),
+    // Only what changed after this seq of the chat, when the machine still knows what that is.
+    since: z.number().int().nonnegative().optional()
+});
 
-export const ExtensionChatReadResultSchema = z.object({ text: z.string() });
+export const ExtensionChatReadResultSchema = z.object({
+    text: z.string(),
+    // The newest seq of the chat the answer holds, and whether it is the whole thread; a machine from before reads it whole.
+    seq: z.number().int().nonnegative().optional(),
+    whole: z.boolean().optional()
+});
 
 export const ExtensionAgentRunPayloadSchema = z.object({
     prompt: z.string().min(1),
     projectId: z.string().min(1),
-    provider: z.string().min(1).optional()
+    provider: z.string().min(1).optional(),
+    // Set when the extension may let go of the answer, so `extension.agentStop` with it stops the CLI.
+    runId: z.string().min(1).max(64).optional()
 });
 
 export const ExtensionAgentRunResultSchema = z.object({ text: z.string() });

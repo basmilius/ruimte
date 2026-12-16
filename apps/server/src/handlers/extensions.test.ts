@@ -52,7 +52,7 @@ function contextRead(reads: string[] = []): (of: { nodeIds?: string[]; viewId?: 
         }
     } as unknown as ExtensionHandlerDeps;
 
-    extensionsArea({ host: {} as ExtensionHost, ...deps, readChat: async () => '' }).handlers?.(dispatcher);
+    extensionsArea({ host: {} as ExtensionHost, ...deps, readChat: async () => ({ text: '', seq: 0, whole: true }) }).handlers?.(dispatcher);
 
     return async (of) => {
         const { sources } = (await (handlers.get('extension.contextRead') as Handler)({ projectId: 'project-1', ...of }, {})) as { sources: { id: string }[] };
@@ -90,7 +90,7 @@ describe('extension.agentStream', () => {
         const provider = { kind: 'claude', name: 'Probe', command: ['ruimte-no-such-cli'], oneShotArgs: (prompt: string) => [prompt] };
         const deps = { providers: { oneShotProvider: () => looked }, folderOf: () => null } as unknown as ExtensionHandlerDeps;
 
-        extensionsArea({ host: {} as ExtensionHost, ...deps, readChat: async () => '' }).handlers?.(dispatcher);
+        extensionsArea({ host: {} as ExtensionHost, ...deps, readChat: async () => ({ text: '', seq: 0, whole: true }) }).handlers?.(dispatcher);
 
         const stream = (handlers.get('extension.agentStream') as Handler)({ runId: 'run-1', prompt: 'Hi', projectId: 'project-1' }, {});
 

@@ -186,6 +186,7 @@ export class TestHost {
     readonly settings: Record<string, boolean | string>;
     readonly words: ExtensionWords;
     readonly serverCache = new Map<string, Promise<Result<unknown>>>();
+    readonly disposers: (() => void | Promise<void>)[] = [];
     readonly runs: { actionId: string | null; nodeIds: readonly string[] }[] = [];
 
     activeViewId: string | null;

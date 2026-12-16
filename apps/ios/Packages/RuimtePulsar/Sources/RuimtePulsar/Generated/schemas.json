@@ -46595,6 +46595,11 @@
       "provider": {
         "type": "string",
         "minLength": 1
+      },
+      "runId": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
       }
     },
     "required": [
@@ -46771,6 +46776,11 @@
       "chatId": {
         "type": "string",
         "minLength": 1
+      },
+      "since": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
       }
     },
     "required": [
@@ -46783,6 +46793,14 @@
     "properties": {
       "text": {
         "type": "string"
+      },
+      "seq": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "whole": {
+        "type": "boolean"
       }
     },
     "required": [

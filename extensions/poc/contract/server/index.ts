@@ -1,5 +1,8 @@
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
     agents,
+    canvas,
     chats,
     defineAgentProvider,
     defineAgentTool,
@@ -16,6 +19,7 @@ import {
     files,
     log,
     machine,
+    onDispose,
     onEvent,
     problems,
     projectSettings,
@@ -32,7 +36,10 @@ const loads = ((await storage.get<number>('loads')) ?? 0) + 1;
 
 await storage.set('loads', loads);
 
-const stopHearing = onEvent('chat.event', ({ chatId }) => hear(chatId));
+const stopHearing = onEvent('chat.event', ({ chat, seq, change, item }) => hear(`${chat.id} ${seq} ${change} ${item}`));
+
+// In the folder that outlives the process, since the machine answers nothing it asks by now.
+onDispose(() => writeFileSync(join(machine.dataFolder, 'disposed'), 'yes'));
 
 defineAgentTool<{ text: string }>({
     id: 'echo',
@@ -93,8 +100,31 @@ const api = defineServer({
 
         return listed.ok ? listed.value.map((chat) => chat.id) : listed;
     },
-    async readsChat(chatId: string) {
-        return chats.read(chatId);
+    async readsChat(chatId: string, since?: number) {
+        return chats.read(chatId, since === undefined ? {} : { since });
+    },
+    // Whether an earlier process of it ran its `onDispose`, which writes in the folder that outlives it.
+    async disposed() {
+        return existsSync(join(machine.dataFolder, 'disposed'));
+    },
+    // Lets go of the answer at once, as a person who moved on does.
+    async asksAndLetsGo(prompt: string) {
+        const controller = new AbortController();
+        const asked = agents.run({ prompt, signal: controller.signal });
+
+        controller.abort(new Error('Not needed'));
+
+        try {
+            return await asked;
+        } catch (e) {
+            return `let go: ${(e as Error).message}`;
+        }
+    },
+    async ownNodes(projectId: string) {
+        return canvas.nodes<{ count: number }>({ id: projectId }, { type: 'probe' });
+    },
+    async updateNode(projectId: string, nodeId: string, count: number) {
+        return canvas.update({ id: projectId }, { id: nodeId }, { title: `Probe ${count}`, data: { count }, dataVersion: 2 });
     },
     // Beside what storage holds under the same key, which a secret never reaches.
     async hide(value: string) {

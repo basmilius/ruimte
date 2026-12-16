@@ -23,7 +23,9 @@ import type {
 } from './client';
 import type {
     ChatSummary,
+    ChatThread,
     ExtensionErrorCode,
+    ExtensionNode,
     FileProblems,
     Json,
     LaunchDescription,
@@ -104,7 +106,8 @@ export interface TestHostAnswers {
      * then the `machine` storage of `useStorage`, as on one machine.
      */
     server?: Record<string, (...args: never[]) => unknown> | TestServer<unknown>;
-    'agents.run'?(options: { prompt: string; context?: string[]; provider?: string }): Answer<{ text: string }>;
+    /** `signal` aborts once the extension lets go of the call, as the CLI on the machine stops then. */
+    'agents.run'?(options: { prompt: string; context?: string[]; provider?: string; signal: AbortSignal }): Answer<{ text: string }>;
     /**
      * The pieces of the answer, in order. An async iterable is read piece by piece: a throw after some pieces ends the
      * stream with that failure, and `signal` aborts once the extension stops the stream, which then yields no more.
@@ -279,6 +282,8 @@ export interface TestHost {
     changeFile(path: string): void;
     /** The connection to the machine dropping and coming back: every answer `.use()` kept is dropped, so what read one asks again. */
     reconnect(): void;
+    /** Runs every `onDispose` listener, as the window does when it lets go of the extension, and settles once all did. */
+    dispose(): Promise<void>;
     /**
      * Draws a panel, view, node, widget or card, or a component of your own, into the page, and waits for its lazy import and
      * whatever it suspends on. `node` is the node `useNodeData` reads, `params` what a panel or view gets, `context` a widget's.
@@ -339,7 +344,8 @@ export function createTestHost(options?: TestHostOptions): Promise<TestHost>;
  * to answer a failure. A call nothing answers is `unavailable`.
  */
 export interface TestServerAnswers {
-    'agents.run'?(options: { prompt: string; context?: string[]; provider?: string }): Answer<{ text: string }>;
+    /** `signal` aborts once `server/` lets go of the call, as the CLI on the machine stops then. */
+    'agents.run'?(options: { prompt: string; context?: string[]; provider?: string; signal: AbortSignal }): Answer<{ text: string }>;
     /** `near` holds only the first node, as the machine only uses that one. */
     'agents.start'?(options: {
         project?: ProjectRef;
@@ -353,7 +359,7 @@ export interface TestServerAnswers {
         hidden?: boolean;
     }): Answer<NodeRef>;
     'chats.list'?(): Answer<ChatSummary[]>;
-    'chats.read'?(chatId: string): Answer<string>;
+    'chats.read'?(chatId: string, options: { since?: number }): Answer<ChatThread>;
     'chats.send'?(chatId: string, text: string): Answer<void>;
     'terminals.read'?(terminal: NodeRef): Answer<string>;
     'machine.run'?: { [Name in MachineActionName]?: (input: MachineInput<Name>, project: ProjectRef) => Answer<MachineOutput<Name>> };
@@ -392,6 +398,8 @@ export interface TestServerOptions {
     terminals?: (Pick<TestTerminal, 'id'> & Partial<TestTerminal>)[];
     /** The text files of the project `files` reads, by their path in the project folder. */
     files?: Record<string, string>;
+    /** The nodes of this extension's own in the project `canvas.nodes` reads: on the view `view-1`, titled by their type, with null data, unless one says otherwise. */
+    nodes?: (Pick<ExtensionNode, 'id' | 'type'> & Partial<ExtensionNode>)[];
     /** `server/index.ts` by default. */
     entry?: string;
     storage?: Record<string, Json>;
@@ -417,6 +425,8 @@ export interface TestAsk {
         | 'problems.clear'
         | 'machine.run'
         | 'machine.linuxRuntime'
+        | 'canvas.nodes'
+        | 'canvas.update'
         | 'defineLanguageServer';
     args: Json[];
     result: Result<unknown>;
@@ -520,6 +530,10 @@ export interface TestServer<Api> {
     /** The text files of the project, by path. `writeFile` changes one, or removes it with null, and tells every `files.watch` that follows it. */
     files: Record<string, string>;
     writeFile(path: string, text: string | null): void;
+    /** The nodes of this extension's own in the project, as `canvas.update` left them. */
+    nodes: ExtensionNode[];
+    /** Runs every `onDispose` listener, as a stop of the process does, and settles once all did. */
+    dispose(): Promise<void>;
     /** A person choosing a field of `defineProjectSettings` in the settings of a project, the test's own unless it names another. */
     setProjectSetting(key: string, value: boolean | string, project?: { id?: string }): void;
     /** An agent's call of a tool `defineAgentTool` named, by the id it gave, answered in text. */

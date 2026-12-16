@@ -80,7 +80,7 @@ const host = await createTestHost({
 });
 ```
 
-`changeFile(path)` changes a file of the project as the machine sees it, which calls back every `files.watch` of that file or of a folder above it. `setStorage(scope, key, value)` writes a key as another window or your server part would, and `undefined` deletes it.
+`changeFile(path)` changes a file of the project as the machine sees it, which calls back every `files.watch` of that file or of a folder above it. `setStorage(scope, key, value)` writes a key as another window or your server part would, and `undefined` deletes it. `dispose()` runs every `onDispose`, as the window does when it lets go of your extension. An answer under `agents.run` gets a `signal` that aborts once your extension lets go of the run.
 
 ## A surface
 
@@ -187,6 +187,20 @@ expect(after?.fingerprint).not.toBe(before?.fingerprint);
 ```
 
 `list` leaves out a launch the machine would not take, and `logs` says why. `fire('project.opened', { project })` and `fire('launch.status', ...)` hand over the machine events of the same name.
+
+Give the nodes of your own types in the test's project under `nodes`. `canvas.nodes` reads them and `canvas.update` changes them in place, so `nodes` shows what a sync wrote. `dispose()` runs every `onDispose`, as a stop of the process does:
+
+```ts
+const machine = await createTestServer<typeof server>({
+    nodes: [{ id: 'issue-1', type: 'issue', data: { key: 'TRK-1' } }]
+});
+
+await machine.clock.advance('5m');
+
+expect(machine.nodes[0]?.data).toEqual({ key: 'TRK-1', state: 'closed' });
+```
+
+An answer under `agents.run` gets a `signal` that aborts once the server part lets go of the call, and one under `chats.read` gets the `since` it was asked with.
 
 `machineSource(id)` asks a machine source the same way. `start` takes the id of a place and answers the description with the lines the source reported. It runs nothing:
 

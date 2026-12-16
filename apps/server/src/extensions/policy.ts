@@ -3,7 +3,7 @@
  * author's code to the same answers. Pure, so both carry it, and it imports nothing that needs zod.
  */
 import type { AgentInfo, ChatInfo, ExtensionManifest, LaunchStatus } from '@ruimte/contracts';
-import { extensionCallPermission, missingPermissionMessage } from '@ruimte/contracts/extension-client';
+import { EXTENSION_CALLS_WITHOUT_PERMISSION, extensionCallPermission, missingPermissionMessage } from '@ruimte/contracts/extension-client';
 import { extensionActionPermission, grantedPermissions } from '@ruimte/contracts/extension-permissions';
 import { EXTENSION_POINTS, providedIds } from '@ruimte/contracts/extension-providers';
 import { extensionAgentStatus, extensionChatOf, type ExtensionErrorCode } from '@ruimte/contracts/extension-results';
@@ -18,14 +18,14 @@ export interface Refusal {
  * The machine events `server/` may follow, the `ServerEvents` of `@ruimte/extension`: the permission each takes, and
  * what of the event it hears. A chat's thread or a terminal's state says as much as reading it, so it takes that permission.
  */
-const SERVER_EVENTS: Readonly<Record<string, { permission: string; payload(payload: never): object }>> = {
+const SERVER_EVENTS: Readonly<Record<string, { permission: string; payload(payload: never): object | null }>> = {
     'chat.status': {
         permission: 'chats.read',
         payload: ({ info }: { info: ChatInfo }) => ({ chat: extensionChatOf(info) })
     },
     'chat.event': {
         permission: 'chats.read',
-        payload: ({ chatId }: { chatId: string }) => ({ chatId })
+        payload: chatEventPayload
     },
     'session.status': {
         permission: 'terminals.read',
@@ -50,6 +50,27 @@ const SERVER_EVENTS: Readonly<Record<string, { permission: string; payload(paylo
         payload: ({ projectId }: { projectId: string }) => ({ project: { id: projectId } })
     }
 };
+
+/* What changed in a chat, never what was said: that is `chats.read`'s to give. An event the chat's log did not number is left out, since no `since` reaches it. */
+function chatEventPayload({ chatId, event, seq }: { chatId: string; event: { type: string; item?: { id?: unknown }; itemId?: unknown }; seq?: number }) {
+    if (seq === undefined) {
+        return null;
+    }
+
+    const chat = { id: chatId };
+
+    switch (event.type) {
+        case 'item':
+            return { chat, seq, change: 'item', item: typeof event.item?.id === 'string' ? event.item.id : null };
+        case 'delta':
+            return { chat, seq, change: 'text', item: typeof event.itemId === 'string' ? event.itemId : null };
+        case 'info':
+        case 'reset':
+            return { chat, seq, change: event.type, item: null };
+        default:
+            return null;
+    }
+}
 
 function serverEvent(name: string): (typeof SERVER_EVENTS)[string] | null {
     return Object.hasOwn(SERVER_EVENTS, name) ? (SERVER_EVENTS[name] ?? null) : null;
@@ -103,7 +124,7 @@ const STORAGE_ASKS: ReadonlySet<string> = new Set(['storage.get', 'storage.set',
 
 /* What `server/` asks the host, each behind the permission it names: `action` takes the action's own. */
 export function askRefusal(id: string, method: string, args: readonly unknown[], permissions: ReadonlySet<string>): Refusal | null {
-    if (STORAGE_ASKS.has(method)) {
+    if (STORAGE_ASKS.has(method) || EXTENSION_CALLS_WITHOUT_PERMISSION.includes(method)) {
         return null;
     }
 

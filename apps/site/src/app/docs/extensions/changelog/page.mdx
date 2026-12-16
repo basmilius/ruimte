@@ -6,6 +6,17 @@ export const metadata = { title: 'Changes to the API' };
 
 API version `1` is a preview. It goes to a small group of invited developers first, and it can still change before Ruimte offers extensions to everyone. Every change lands on this page, newest first, with what an extension has to do about it.
 
+## 1, preview, the server part on the canvas, chats since a seq and typed events (December 2026)
+
+- `canvas.nodes` and `canvas.update` in `server/` read and change the nodes of your own types in a project, also with no window open. `update` needs `canvas.write`. See [Your nodes without a window](/docs/extensions/server#your-nodes-without-a-window).
+- `chat.event` in `server/` says what changed: `{ chat, seq, change, item }` in place of `{ chatId }`. `change` is `item`, `text`, `info` or `reset`, and `item` is the id of the item that changed.
+- `chats.read` takes `{ since }` and answers `{ text, seq, whole }` in place of the text, on both sides. With `since` it reads only the items that came or changed after that seq.
+- `agents.run` takes a `signal` on both sides. Once it aborts, the CLI stops and the call rejects with the signal's reason.
+- `emit<Events>` in `server/` checks the name and the payload against a type of your own, and `serverEvents<Events>()` in `client/` hears them typed. `useServer<Api, Events>({ reloadOn })` asks the server part again for what `.use()` kept once one of those events comes.
+- `onDispose` runs once Ruimte lets go of your extension, in `client/` and in `server/`.
+- In the test server, `nodes` holds the nodes `canvas.nodes` reads and `dispose()` runs `onDispose`; the answer under `chats.read` gets `(chatId, { since })` and answers a thread. The test host has `dispose()` too.
+- An extension that follows `chat.event` reads `chat.id` instead of `chatId`. One that calls `chats.read` reads `.value.text` instead of `.value`, and a test server's answer under `chats.read` answers `{ text, seq, whole }`. One that calls `useServerEvent` and then `.reload()` on what it read can hand `reloadOn` to `useServer` instead.
+
 ## 1, preview, save, copy and render to PDF (December 2026)
 
 - `host.saveFile` saves bytes where the person picks, through the app's save dialog or a download in a browser. `host.pickFile` answers a file the person picks, by its name and bytes. Neither needs a permission.

@@ -104,6 +104,8 @@ export const EXTENSION_CALLS_WITHOUT_PERMISSION: readonly string[] = [
     'views.focus',
     'canvas.select',
     'canvas.reveal',
+    // Only the extension's own nodes, whose data it wrote, as `useNodeData` reads it.
+    'canvas.nodes',
     // It only hears of chats the extension started hidden, which took `agents.start`.
     'agents.onShow',
     'storage.get',

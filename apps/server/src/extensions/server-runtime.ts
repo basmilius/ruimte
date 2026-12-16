@@ -66,13 +66,33 @@ process.stdout.write = process.stderr.write.bind(process.stderr) as typeof proce
 const asked = new Map<number, { resolve(value: Result<unknown>): void; reject(error: Error): void }>();
 let nextAsk = 1;
 
-function ask(method: string, args: unknown[]): Promise<Result<unknown>> {
+function ask(method: string, args: unknown[], signal?: AbortSignal): Promise<Result<unknown>> {
     const id = nextAsk;
 
     nextAsk += 1;
 
+    if (signal?.aborted === true) {
+        return Promise.reject(signal.reason as Error);
+    }
+
     return new Promise((resolve, reject) => {
-        asked.set(id, { resolve, reject });
+        const abandon = (): void => {
+            asked.delete(id);
+            send({ type: 'abandon', id });
+            reject(signal?.reason as Error);
+        };
+
+        signal?.addEventListener('abort', abandon, { once: true });
+        asked.set(id, {
+            resolve: (value) => {
+                signal?.removeEventListener('abort', abandon);
+                resolve(value);
+            },
+            reject: (error) => {
+                signal?.removeEventListener('abort', abandon);
+                reject(error);
+            }
+        });
         send({ type: 'ask', id, method, args });
     });
 }
@@ -165,6 +185,11 @@ const core = createServerApi({
 (globalThis as Record<string, unknown>).__ruimteExtension = {
     for: () => ({ server: core.server })
 };
+
+// A stop is one SIGTERM, with a SIGKILL from the daemon after its wait, so the listeners get that long.
+process.once('SIGTERM', () => {
+    void core.dispose().finally(() => process.exit(0));
+});
 
 const { promise: loaded, resolve: resolveLoaded } = Promise.withResolvers<Readonly<Record<string, unknown>>>();
 

@@ -60,8 +60,12 @@ export function defineServer<Api extends Record<string, (...args: never[]) => Pr
 export interface ServerEvents {
     /** A chat changed what it is doing. Needs `chats.read`. */
     'chat.status': { chat: ChatSummary };
-    /** Something new in a chat's thread; `chats.read` reads it. Needs `chats.read`. */
-    'chat.event': { chatId: string };
+    /**
+     * Something new in a chat's thread: an `item` (a message, a tool call or another part) came or changed, an item's `text`
+     * grew, the chat's `info` (its status or model) changed, or a `reset` replaced its thread. `item` is the id of the item,
+     * null for `info` and `reset`. `chats.read` with `since` reads only what came after a `seq`. Needs `chats.read`.
+     */
+    'chat.event': { chat: NodeRef; seq: number; change: 'item' | 'text' | 'info' | 'reset'; item: string | null };
     /** The agent in a terminal changed what it is doing. Needs `terminals.read`. */
     'session.status': { nodeId: string; status: AgentStatus };
     /** A launch started, came up, is being stopped or ended. `exitCode` is null until it ended. Needs `launches.read`. */
@@ -82,11 +86,55 @@ export function onEvent<Name extends keyof ServerEvents>(
     filter?: { project?: ProjectRef }
 ): () => void;
 
-/** Says something to every client of this machine, where `useServerEvent(name)` hears `payload`, or undefined without one. */
-export function emit<Payload>(name: string, payload?: Payload): void;
+/** The arguments of `emit` for a map of event names to their payloads: a payload that may be undefined may be left out. */
+export type ServerEventArgs<Events extends object> = {
+    [Name in keyof Events & string]: undefined extends Events[Name] ? [name: Name, payload?: Events[Name]] : [name: Name, payload: Events[Name]];
+}[keyof Events & string];
+
+/**
+ * Says something to every client of this machine, where `useServerEvent(name)` hears `payload`, or undefined without one.
+ * Name what `server/` says in one type, such as `{ 'issues.changed': { open: number } }`, and hand it to `emit` here and to
+ * `useServerEvent` and `useServer` in `client/`, so both sides check the name and the payload.
+ */
+export function emit<Events extends object = Record<string, Json | undefined>>(...event: ServerEventArgs<Events>): void;
+
+/**
+ * Runs once Ruimte stops this process: the extension is turned off, changed or removed, or the machine stops. Ruimte waits
+ * for what a listener answers, 5 seconds at most for all of them together, then ends the process. The machine answers
+ * nothing it asks by then, so a listener lets go of what it holds itself: a timer, a socket, a process it started. Not on
+ * Windows, where a stop ends the process at once.
+ */
+export function onDispose(listener: () => void | Promise<void>): void;
 
 /** What an agent reads of a node along a line, also with no client open. */
 export function defineNodeContext<Data>(nodeType: string, read: (node: { data: Data }) => Promise<{ text: string }[]> | { text: string }[]): void;
+
+/** A node of this extension's own on a canvas, as `canvas.nodes` answers it. */
+export interface ExtensionNode<Data = Json> extends NodeRef {
+    /** The id it gave `defineNode`. */
+    type: string;
+    title: string;
+    /** As it was stored: a client migrates data of an older `dataVersion` only once it draws the node. */
+    data: Data;
+    /** The `dataVersion` of `defineNode` the data was written in, 1 for a node from before any version. */
+    dataVersion: number;
+    /** The canvas it stands on. */
+    view: ViewRef;
+}
+
+/**
+ * The nodes of this extension's own in a project, also with no client open, such as from a `schedule` task. A client that
+ * has the project open shows a change at once. A node of Ruimte or of another extension answers `not-found`.
+ */
+export const canvas: {
+    /** Every node of this extension's own on the canvases of the project, of `type` only with one. */
+    nodes<Data = Json>(project: ProjectRef, options?: { type?: string }): Promise<Result<ExtensionNode<Data>[]>>;
+    /**
+     * Needs `canvas.write`. `data` takes the place of what the node held, as the setter of `useNodeData` does. Give the
+     * `dataVersion` its shape belongs to, so a client does not migrate it again; without one the node keeps the version it had.
+     */
+    update<Data = Json>(project: ProjectRef, node: NodeRef, patch: { title?: string; data?: Data; dataVersion?: number }): Promise<Result<void>>;
+};
 
 /**
  * Needs `tools.provide`, which an older manifest asks for as `agents.tools`. Any agent Ruimte starts on this machine can then find it with `tool_list` and call it with `tool_run`.
@@ -104,8 +152,11 @@ export function defineAgentTool<Input extends object = { [key: string]: Json | u
 export function schedule(task: { id: string; every: string; run(): void | Promise<void> }): void;
 
 export const agents: {
-    /** Needs `agents.run`. One hidden prompt on a CLI of the person, with the answer whole. */
-    run(options: { prompt: string; context?: string[]; provider?: string }): Promise<Result<{ text: string }>>;
+    /**
+     * Needs `agents.run`. One hidden prompt on a CLI of the person, with the answer whole. Once `signal` aborts, the CLI stops
+     * and the call rejects with the signal's reason, as `fetch` does.
+     */
+    run(options: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }): Promise<Result<{ text: string }>>;
     /**
      * Needs `agents.start`. A chat a person sees: on the canvas `view`, beside `near`, or a view of its own in the sidebar without one.
      * It starts in `mode`, or without one in the CLI's own default, and the person changes it from there.
@@ -124,11 +175,21 @@ export const agents: {
     ): Promise<Result<NodeRef>>;
 };
 
+/** A chat's thread as `chats.read` answers it. */
+export interface ChatThread {
+    /** As an agent reads it. With `since`, only the items that came or changed after it. */
+    text: string;
+    /** The newest change in the chat the answer holds, to hand over as `since` next time. 0 when the machine heard nothing of the chat since it started. */
+    seq: number;
+    /** The whole thread: asked without `since`, or with one from before what the machine keeps, such as from before it restarted. */
+    whole: boolean;
+}
+
 /** `list` and `read` need `chats.read`, `send` needs `chats.send`. */
 export const chats: {
     list(): Promise<Result<ChatSummary[]>>;
-    /** The thread as text, as an agent reads it. */
-    read(chatId: string): Promise<Result<string>>;
+    /** The thread as text, as an agent reads it. With `since`, the `seq` of an earlier answer or of a `chat.event`, only what changed after it. */
+    read(chatId: string, options?: { since?: number }): Promise<Result<ChatThread>>;
     /** Wakes the chat. At most 20 messages per chat per hour, past which it answers `limit`. */
     send(chatId: string, text: string): Promise<Result<void>>;
 };

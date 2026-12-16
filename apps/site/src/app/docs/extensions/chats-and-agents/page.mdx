@@ -100,6 +100,15 @@ if (sources.ok) {
 
 The agent runs in the project folder, on the person's own CLI and plan.
 
+Hand `agents.run` a `signal` to let go of an answer you no longer need, as with `fetch`. Once it aborts, the CLI stops and the call rejects with the signal's reason:
+
+```ts
+const controller = new AbortController();
+const answer = agents.run({ prompt: 'Summarize these notes', signal: controller.signal });
+
+controller.abort(new Error('The person closed the panel'));
+```
+
 `agents.start` starts a chat a person sees and can stop. It lands beside `near` on the canvas in front, or as a view of its own when no canvas is open, and answers the chat's node. It needs `agents.start`.
 
 The chat starts in the mode the person picked for new chats. Give it a `mode` to start it in another one, such as `auto` for a chat that edits files on its own. The person can change the mode in the chat afterward, and the chat keeps it.
@@ -148,7 +157,28 @@ For the pieces of a chat without an agent behind them, such as the answer of `ag
 
 ## Reading and waking chats
 
-With `chats.read`, `chats.list()` and `chats.read(id)` read every chat. With `chats.send`, `chats.send(id, text)` sends a message that wakes the chat. `useChat(id)` follows one chat's status in a component, and `useAgents()` (with `agents.status`) every agent on the canvas. A status is one of `idle`, `running`, `needsYou` and `stopped`, the same word in the client and the server part.
+With `chats.read`, `chats.list()` and `chats.read(id)` read every chat. With `chats.send`, `chats.send(id, text)` sends a message that wakes the chat.
+
+`chats.read` answers the thread as an agent reads it, with the `seq` of the newest change it holds. Hand that back as `since` to read only the items that came or changed after it. `whole` says the answer is the whole thread anyway, as it is after the machine restarted. In the server part, `chat.event` says which item changed under which `seq`, so a follower reads only that:
+
+```ts
+const seen = new Map<string, number>();
+
+onEvent('chat.event', async ({ chat, seq }) => {
+    const since = seen.get(chat.id);
+
+    if (since !== undefined && seq <= since) {
+        return;
+    }
+
+    const thread = await chats.read(chat.id, since === undefined ? {} : { since });
+
+    if (thread.ok) {
+        seen.set(chat.id, thread.value.seq);
+        append(chat.id, thread.value.text);
+    }
+});
+``` `useChat(id)` follows one chat's status in a component, and `useAgents()` (with `agents.status`) every agent on the canvas. A status is one of `idle`, `running`, `needsYou` and `stopped`, the same word in the client and the server part.
 
 `chats.inspect({ chat })`, also with `chats.read`, says what a chat of the project runs on: its provider, model and permission mode, whether a turn runs, how many messages are queued, and how many sub-agents and background commands it has. `waitsOn` is `approval`, `question` or `null`. You learn that the agent waits, never what it asked, because answering is the person's. From `server/` it is `machine.run(project, 'chat.inspect', { chat })`.
 

@@ -69,3 +69,39 @@ These happen in the window. To follow the machine while no window is open, use `
 ## Between your parts
 
 The server part tells every window with `emit(name, payload)`, and a component hears it with `useServerEvent(name, listener)`.
+
+Name the events in one type in the server part and import it in the client, so both sides check the name and the payload. `serverEvents` makes the hook typed, and `reloadOn` of `useServer` asks the server part again for every answer `.use()` kept once one of those events comes:
+
+```tsx
+import { serverEvents, useServer } from '@ruimte/extension/client';
+import type { Api, Events } from '../server';
+
+const events = serverEvents<Events>();
+
+export default function Tickets() {
+    const server = useServer<Api, Events>({ reloadOn: ['tickets.changed'] });
+    const tickets = server.tickets.use();
+
+    events.useEvent('tickets.changed', (payload) => {
+        if (payload !== undefined) {
+            console.info(`${payload.open} open`);
+        }
+    });
+
+    return <span>{tickets.ok ? tickets.value.length : tickets.error.message}</span>;
+}
+```
+
+`reloadOn` drops what every surface of your extension kept, not only this one's, so each asks again as it draws.
+
+## When your extension stops
+
+`onDispose` runs once Ruimte lets go of your extension. In the client that is when a person turns it off or removes it, or `ruimte extension dev` loads a new build; closing or reloading a window does not. Ruimte does not wait for a promise it answers. The server part has its own `onDispose`, see [When Ruimte stops it](/docs/extensions/server#when-ruimte-stops-it).
+
+```ts
+const timer = setInterval(refresh, 60_000);
+
+onDispose(() => clearInterval(timer));
+```
+
+What a `define*` call or `onEvent` added goes with the extension by itself, so `onDispose` is for what Ruimte does not know of.

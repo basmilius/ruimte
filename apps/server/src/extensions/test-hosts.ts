@@ -156,6 +156,16 @@ function publicHost(host: TestHost, api: ClientApi): PublicTesting.TestHost {
             host.serverCache.clear();
             host.changed();
         },
+        async dispose() {
+            // As the window lets go of the extension: each listener once, and a throw only in the log.
+            for (const listener of host.disposers.splice(0)) {
+                try {
+                    await listener();
+                } catch (e) {
+                    host.logs.push(`onDispose: ${e instanceof Error ? e.message : String(e)}`);
+                }
+            }
+        },
         // A component of the test's own draws against the host it is drawn on.
         render: (drawable, options) => {
             current = { host, api };

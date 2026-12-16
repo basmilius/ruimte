@@ -6829,6 +6829,38 @@ var EXTENSION_CLIENT_PERMISSIONS = {
   Chat: "agents.start",
   ...Object.fromEntries(Object.entries(EXTENSION_ACTIONS).map(([action, permission]) => [extensionActionCall(action), permission]))
 };
+var EXTENSION_CALLS_WITHOUT_PERMISSION = [
+  "host.busy",
+  "host.notify",
+  "host.pickFolder",
+  "host.openSettings",
+  "host.confirm",
+  "host.prompt",
+  "host.pick",
+  "host.openUrl",
+  "host.copy",
+  "host.saveFile",
+  "host.pickFile",
+  "host.copyRich",
+  "render.component",
+  "files.open",
+  "views.open",
+  "views.focus",
+  "canvas.select",
+  "canvas.reveal",
+  "canvas.nodes",
+  "agents.onShow",
+  "storage.get",
+  "storage.set",
+  "storage.delete",
+  "storage.watch",
+  "secrets.get",
+  "secrets.set",
+  "projectSettings.get",
+  "machine.run",
+  "log.info",
+  "log.error"
+];
 var EXTENSION_SERVER_PERMISSIONS = {
   "problems.report": "problems.provide",
   "problems.clear": "problems.provide",
@@ -6963,7 +6995,7 @@ var SERVER_EVENTS = {
   },
   "chat.event": {
     permission: "chats.read",
-    payload: ({ chatId }) => ({ chatId })
+    payload: chatEventPayload
   },
   "session.status": {
     permission: "terminals.read",
@@ -6987,6 +7019,23 @@ var SERVER_EVENTS = {
     payload: ({ projectId }) => ({ project: { id: projectId } })
   }
 };
+function chatEventPayload({ chatId, event, seq }) {
+  if (seq === undefined) {
+    return null;
+  }
+  const chat = { id: chatId };
+  switch (event.type) {
+    case "item":
+      return { chat, seq, change: "item", item: typeof event.item?.id === "string" ? event.item.id : null };
+    case "delta":
+      return { chat, seq, change: "text", item: typeof event.itemId === "string" ? event.itemId : null };
+    case "info":
+    case "reset":
+      return { chat, seq, change: event.type, item: null };
+    default:
+      return null;
+  }
+}
 function serverEvent(name) {
   return Object.hasOwn(SERVER_EVENTS, name) ? SERVER_EVENTS[name] ?? null : null;
 }
@@ -7015,7 +7064,7 @@ function actionRefusal(id, action, permissions) {
 }
 var STORAGE_ASKS = new Set(["storage.get", "storage.set", "storage.delete"]);
 function askRefusal(id, method, args, permissions) {
-  if (STORAGE_ASKS.has(method)) {
+  if (STORAGE_ASKS.has(method) || EXTENSION_CALLS_WITHOUT_PERMISSION.includes(method)) {
     return null;
   }
   if (method === "action") {
@@ -7116,7 +7165,8 @@ function createServerApi(options) {
   let agentsDescribed = Promise.resolve();
   const fileWatches = new Map;
   let nextFileWatch = 1;
-  const typed = (method, args) => ask(method, args);
+  const disposers = [];
+  const typed = (method, args, signal) => ask(method, args, signal);
   const mayDefine = (define, id) => {
     const permission = extensionPointOf("server", define)?.point.permission;
     if (permission !== undefined && !permissions.has(permission)) {
@@ -7138,7 +7188,7 @@ function createServerApi(options) {
       return;
     }),
     agents: {
-      run: (runOptions) => typed("agents.run", [runOptions]),
+      run: ({ signal, ...runOptions }) => typed("agents.run", [runOptions], signal),
       async start({
         project,
         folder,
@@ -7173,7 +7223,7 @@ function createServerApi(options) {
     },
     chats: {
       list: () => typed("chats.list", []),
-      read: (chatId) => typed("chats.read", [chatId]),
+      read: (chatId, readOptions = {}) => typed("chats.read", readOptions.since === undefined ? [chatId] : [chatId, readOptions.since]),
       send: async (chatId, text) => mapResult(await ask("chats.send", [chatId, text]), () => {
         return;
       })
@@ -7322,8 +7372,17 @@ function createServerApi(options) {
         group.delete(heard);
       };
     },
-    emit(name, payload) {
+    emit(...[name, payload]) {
       send({ type: "emit", name, payload });
+    },
+    onDispose(listener) {
+      disposers.push(listener);
+    },
+    canvas: {
+      nodes: (project, nodesOptions = {}) => typed("canvas.nodes", nodesOptions.type === undefined ? [project.id] : [project.id, nodesOptions.type]),
+      update: async (project, node, patch) => mapResult(await ask("canvas.update", [project.id, node.id, patch]), () => {
+        return;
+      })
     },
     defineNodeContext(nodeType, read) {
       nodeContexts.set(nodeType, read);
@@ -7455,6 +7514,15 @@ ${project.id}`;
     },
     fileChanged(watch) {
       fileWatches.get(watch)?.();
+    },
+    async dispose() {
+      await Promise.all(disposers.map(async (dispose) => {
+        try {
+          await dispose();
+        } catch (e) {
+          options.log.error("onDispose failed:", e);
+        }
+      }));
     }
   };
 }
@@ -7751,6 +7819,11 @@ function wire(value) {
 function failure2(code, message) {
   return { ok: false, error: { code, message } };
 }
+function abandoned(signal) {
+  return new Promise((_resolve, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+}
 function durationMs(duration) {
   if (typeof duration === "number") {
     return duration;
@@ -7836,6 +7909,7 @@ class TestMachine {
   nextMachineStart = 1;
   problems = [];
   files;
+  nodes;
   project;
   core;
   notRun;
@@ -7862,6 +7936,7 @@ class TestMachine {
     this.answers = options.answers ?? {};
     this.storage = wire(options.storage ?? {});
     this.files = { ...options.files };
+    this.nodes = (options.nodes ?? []).map((node) => wire({ title: node.type, data: null, dataVersion: 1, view: { id: "view-1" }, ...node }));
     this.secrets = { ...options.secrets };
     this.sends = new SendLimit(() => this.now);
     const dataFolder = mkdtempSync2(join3(tmpdir(), `ruimte-extension-test-${this.id}-`));
@@ -7872,7 +7947,7 @@ class TestMachine {
       permissions: this.permissions,
       provides: this.manifest,
       proposedAllowed: this.proposedAllowed,
-      ask: (method, args) => this.ask(method, args),
+      ask: (method, args, signal) => this.ask(method, args, signal),
       clock: {
         every: (every, run) => {
           this.scheduled.push({ every, due: this.now + every, run });
@@ -7969,13 +8044,15 @@ class TestMachine {
       }
     }
   }
-  async ask(method, args) {
+  async ask(method, args, signal) {
+    signal?.throwIfAborted();
     const refused = askRefusal(this.id, method, args, this.permissions);
     if (refused === null && method === "action") {
       args = [args[0], args[1], this.actionInput(args[1], args[2])];
     }
     const [name, recorded] = this.named(method, args);
-    const result = refused === null ? await this.answer(method, args) : this.refused(method, refused);
+    const answered = refused === null ? this.answer(method, args, signal ?? new AbortController().signal) : Promise.resolve(this.refused(method, refused));
+    const result = await (signal === undefined ? answered : Promise.race([answered, abandoned(signal)]));
     if (method !== "files.unwatch") {
       this.asked.push({ method: name, args: wire(recorded), result });
     }
@@ -8103,6 +8180,12 @@ class TestMachine {
     if (method === "languages.add") {
       return ["defineLanguageServer", args];
     }
+    if (method === "canvas.nodes") {
+      return [method, [{ id: args[0] }, ...args[1] === undefined ? [] : [{ type: args[1] }]]];
+    }
+    if (method === "canvas.update") {
+      return [method, [{ id: args[0] }, { id: args[1] }, args[2]]];
+    }
     if (method === "agents.start") {
       return ["agents.start", [startOptions(args[0])]];
     }
@@ -8121,7 +8204,10 @@ class TestMachine {
     }
     return [method, args];
   }
-  async answer(method, args) {
+  async answer(method, args, signal) {
+    if (method === "canvas.nodes" || method === "canvas.update") {
+      return this.answerNodes(method, args);
+    }
     if (method === "languages.add") {
       this.languageServers.push(wire(args[0]));
       return { ok: true, value: null };
@@ -8138,7 +8224,7 @@ class TestMachine {
     if (method.startsWith("problems.")) {
       return this.answerProblems(method, args);
     }
-    const answer = this.scripted(method, args);
+    const answer = this.scripted(method, args, signal);
     if (answer === null) {
       return this.refused(method, { code: "unavailable", message: `Nothing answers ${method} in this test. Give it under answers` });
     }
@@ -8197,7 +8283,22 @@ class TestMachine {
     terminal?.written.push(text);
     return { ok: true, value: null };
   }
-  scripted(method, args) {
+  answerNodes(method, args) {
+    const [projectId, second, patch] = args;
+    if (projectId !== this.project.id) {
+      return this.refused(method, { code: "not-found", message: `No project ${projectId} on this machine` });
+    }
+    if (method === "canvas.nodes") {
+      return { ok: true, value: wire(this.nodes.filter((node) => second === undefined || node.type === second)) };
+    }
+    const node = this.nodes.find((candidate) => candidate.id === second);
+    if (node === undefined) {
+      return this.refused(method, { code: "not-found", message: `No node ${second} of ${this.id} in this project` });
+    }
+    Object.assign(node, wire(patch ?? {}));
+    return { ok: true, value: null };
+  }
+  scripted(method, args, signal) {
     const answers = this.answers;
     if (method === "action") {
       const [projectId, action, input] = args;
@@ -8210,6 +8311,12 @@ class TestMachine {
     }
     if (method === "terminals.read") {
       return () => run({ id: args[0] });
+    }
+    if (method === "agents.run") {
+      return () => run({ ...wire(args[0]), signal });
+    }
+    if (method === "chats.read") {
+      return () => run(args[0], args[1] === undefined ? {} : { since: args[1] });
     }
     return method === "agents.start" ? () => run(startOptions(args[0])) : () => run(...wire(args));
   }
@@ -8390,6 +8497,8 @@ async function createTestServer(options = {}) {
     problems: machine.problems,
     files: machine.files,
     writeFile: (path, text) => machine.writeFile(path, text),
+    nodes: machine.nodes,
+    dispose: () => machine.core.dispose(),
     setProjectSetting(key, value, project = {}) {
       machine.storage[projectSettingKey(project.id ?? machine.project.id, key)] = value;
       for (const listener of [...machine.storageListeners]) {
@@ -8502,6 +8611,7 @@ class TestHost {
   settings;
   words;
   serverCache = new Map;
+  disposers = [];
   runs = [];
   activeViewId;
   selection;
@@ -9233,6 +9343,9 @@ function clientApi(host) {
       throw new Error(refused);
     }
   };
+  const useServerEvent = (name, listener) => {
+    react().useEffect(() => host.listen(`server:${name}`, listener), [name, listener]);
+  };
   const actionHandle = (id) => ({
     actionId: id,
     run: async (context) => {
@@ -9438,13 +9551,31 @@ function clientApi(host) {
       host.record("widget", widget);
       entry(widget, { id: fullId(widget.id), kind: "widget", title: widget.id, slots: widget.slots });
     },
-    useServer: () => {
+    useServer: (options = {}) => {
       useHost(host);
+      const reloadOn = (options.reloadOn ?? []).join(`
+`);
+      react().useEffect(() => {
+        const stops = (reloadOn === "" ? [] : reloadOn.split(`
+`)).map((name) => host.listen(`server:${name}`, () => {
+          if (host.serverCache.size > 0) {
+            host.serverCache.clear();
+            host.changed();
+          }
+        }));
+        return () => {
+          for (const stop of stops) {
+            stop();
+          }
+        };
+      }, [reloadOn]);
       return serverClient(host);
     },
     getServer: () => serverClient(host),
-    useServerEvent(name, listener) {
-      react().useEffect(() => host.listen(`server:${name}`, listener), [name, listener]);
+    useServerEvent,
+    serverEvents: () => ({ useEvent: useServerEvent }),
+    onDispose(listener) {
+      host.disposers.push(listener);
     },
     useUsageLimits() {
       host.hookPermission("useUsageLimits");
@@ -9765,7 +9896,11 @@ function clientApi(host) {
     },
     chats: {
       list: () => host.settle("chats.list", [], () => host.scripted("chats.list", [])),
-      read: (chatId) => host.settle("chats.read", [chatId], () => host.scripted("chats.read", [chatId], () => nodeText(host, chatId, "chat"))),
+      read: (chatId, options = {}) => host.settle("chats.read", options.since === undefined ? [chatId] : [chatId, options], async () => ({
+        text: nodeText(host, chatId, "chat"),
+        seq: 0,
+        whole: true
+      })),
       send: (chatId, text) => host.settle("chats.send", [chatId, text], async () => {
         await host.scripted("chats.send", [chatId, text]);
       }),
@@ -9803,10 +9938,33 @@ function clientApi(host) {
       })
     },
     agents: {
-      run: (options) => host.settle("agents.run", [options], () => {
-        host.projectId();
-        return host.scripted("agents.run", [options]);
-      }),
+      async run(options) {
+        const { signal, ...asked } = options;
+        signal?.throwIfAborted();
+        const stop = new AbortController;
+        const answered = host.settle("agents.run", [asked], () => {
+          host.projectId();
+          const answer = host.answers["agents.run"];
+          if (answer === undefined) {
+            return host.scripted("agents.run", [asked]);
+          }
+          return Promise.resolve(answer({ ...wire2(asked), signal: stop.signal })).then((value) => wire2(value));
+        });
+        if (signal === undefined) {
+          return answered;
+        }
+        const { promise: aborted, reject } = Promise.withResolvers();
+        const abort = () => {
+          stop.abort(signal.reason);
+          reject(signal.reason);
+        };
+        signal.addEventListener("abort", abort, { once: true });
+        try {
+          return await Promise.race([answered, aborted]);
+        } finally {
+          signal.removeEventListener("abort", abort);
+        }
+      },
       async* stream(options) {
         const { signal, ...asked } = options;
         const refused = () => {
@@ -10116,6 +10274,15 @@ function publicHost(host, api) {
       host.serverCache.clear();
       host.changed();
     },
+    async dispose() {
+      for (const listener of host.disposers.splice(0)) {
+        try {
+          await listener();
+        } catch (e) {
+          host.logs.push(`onDispose: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+    },
     render: (drawable, options) => {
       current2 = { host, api };
       if (options?.node !== undefined) {
@@ -10246,6 +10413,7 @@ var server = {
   defineServer: through("defineServer"),
   onEvent: through("onEvent"),
   emit: through("emit"),
+  onDispose: through("onDispose"),
   defineNodeContext: through("defineNodeContext"),
   defineAgentTool: through("defineAgentTool"),
   schedule: through("schedule"),
@@ -10261,6 +10429,7 @@ var server = {
   defineAgentProvider: through("defineAgentProvider"),
   problems: forwarded2("problems"),
   files: forwarded2("files"),
+  canvas: forwarded2("canvas"),
   terminals: forwarded2("terminals"),
   agents: forwarded2("agents"),
   chats: forwarded2("chats"),

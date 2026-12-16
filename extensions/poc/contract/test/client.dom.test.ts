@@ -69,7 +69,21 @@ clientContract(async (permissions, seed = {}) => {
         ...(seed.providers === undefined ? {} : { providers: seed.providers }),
         ...(seed.visible === undefined ? {} : { canvas: { visible: seed.visible } }),
         answers: {
-            'agents.run': () => ({ text: (seed.stream ?? []).join('') }),
+            'agents.run': ({ signal }) => {
+                asked.resolve();
+
+                if (seed.streamEnd !== 'waits') {
+                    return { text: (seed.stream ?? []).join('') };
+                }
+
+                // A run that waits ends once it is stopped, as the machine's own run does.
+                return new Promise((resolve) => {
+                    signal.addEventListener('abort', () => {
+                        stopped = true;
+                        resolve({ text: '' });
+                    });
+                });
+            },
             'chats.list': () => chats,
             'chats.send': (chat: string, text: string) => void sent.push({ chat, text }),
             ...(seed.limits === undefined ? {} : { 'usage.limits': seed.limits }),
@@ -105,6 +119,7 @@ clientContract(async (permissions, seed = {}) => {
         render: (component) => host.render(component as () => null),
         renderNode: (type, nodeId) => host.render(host.node(type), { node: nodeId }),
         reconnect: async () => host.reconnect(),
+        letGo: () => host.dispose(),
         fromOtherWindow: async (write) => {
             if ('storage' in write) {
                 host.setStorage('computer', write.storage, write.value);

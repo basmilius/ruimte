@@ -121,6 +121,8 @@ export interface ClientWorld {
     render(component: () => unknown): Promise<ContractScreen>;
     renderNode(type: string, nodeId: string): Promise<ContractScreen>;
     reconnect(): Promise<void>;
+    /* The window letting go of the extension, as when a person turns it off. */
+    letGo(): Promise<void>;
     /* Another window of the same computer writing a key of this extension's storage or a setting. */
     fromOtherWindow(write: { storage: string; value: Client.Json } | { setting: string; value: boolean | string }): Promise<void>;
     /* `server/` writing a key of the machine's storage, or deleting it without a value. */
@@ -184,6 +186,12 @@ const PROJECT_SECTION = { 'projects.provide': 'Adds a section to the settings of
 const LANGUAGES = { 'languages.provide': 'Colors its files' };
 const MARKS = { 'editor.provide': 'Marks lines in the margin' };
 const REF = { id: 'note-1' };
+
+/* What the `server/` of a scenario says, as an extension names it once for `emit` and `serverEvents`. */
+interface CountEvents {
+    'count.changed': { by: number };
+    other: null;
+}
 
 /* An argument for every call of the permission table that is no hook, so a call it gains is held here too. */
 const CALLS: Readonly<Record<string, (api: typeof Client) => unknown>> = {
@@ -599,7 +607,7 @@ export function clientContract(open: OpenClientWorld): void {
             );
 
             expect(await api.terminals.read({ id: 'shell-1' })).toStrictEqual({ ok: true, value: 'The screen' });
-            expect(await api.chats.read('chat-1')).toStrictEqual({ ok: true, value: 'The thread' });
+            expect(await api.chats.read('chat-1')).toStrictEqual({ ok: true, value: { text: 'The thread', seq: 0, whole: true } });
             expect(await api.terminals.read({ id: 'chat-1' })).toStrictEqual({
                 ok: false,
                 error: { code: 'not-found', message: 'No terminal chat-1 in this project' }
@@ -665,7 +673,7 @@ export function clientContract(open: OpenClientWorld): void {
             expect(screen.text()).toBe('Save');
         });
 
-        test('asks server/ again for what .use() kept after reload, and after the connection to the machine comes back', async () => {
+        test('asks server/ again for what .use() kept after reload, an event it reloads on, and the connection coming back', async () => {
             let calls = 0;
             const world = await open(
                 {},
@@ -680,9 +688,13 @@ export function clientContract(open: OpenClientWorld): void {
                 }
             );
             const { api, createElement: h } = world;
+            const events = api.serverEvents<CountEvents>();
+            const heard: number[] = [];
             const Count = () => {
-                const server = api.useServer<{ count(): Promise<number> }>();
+                const server = api.useServer<{ count(): Promise<number> }, CountEvents>({ reloadOn: ['count.changed'] });
                 const count = server.count.use();
+
+                events.useEvent('count.changed', (payload) => void heard.push(payload.by));
 
                 return h('button', { type: 'button', onClick: () => server.count.reload() }, `call ${count.ok ? count.value : count.error.code}`);
             };
@@ -693,6 +705,42 @@ export function clientContract(open: OpenClientWorld): void {
             await screen.until(() => screen.text() === 'call 2');
             await world.reconnect();
             await screen.until(() => screen.text() === 'call 3');
+            await world.fromServerEvent('count.changed', { by: 2 });
+            await screen.until(() => screen.text() === 'call 4');
+            await world.fromServerEvent('other', null);
+
+            expect(heard).toEqual([2]);
+            expect(screen.text()).toBe('call 4');
+        });
+
+        test('runs what it set to run once the window lets go of it, and keeps a throw of one from the next', async () => {
+            const world = await open({});
+            const gone: string[] = [];
+
+            world.api.onDispose(() => {
+                gone.push('first');
+
+                throw new Error('Broke');
+            });
+            world.api.onDispose(async () => {
+                gone.push('second');
+            });
+            await world.letGo();
+
+            expect(gone).toEqual(['first', 'second']);
+        });
+
+        test("rejects an agent run it let go of with its signal's reason, and the machine stops the run", async () => {
+            const world = await open({ 'agents.run': 'Answers' }, { stream: ['Never'], streamEnd: 'waits' });
+            const controller = new AbortController();
+            const running = world.api.agents.run({ prompt: 'Hi', signal: controller.signal });
+
+            await world.streamAsked();
+            controller.abort(new Error('Not needed'));
+
+            await expect(running).rejects.toThrow('Not needed');
+            expect(world.streamStopped()).toBe(true);
+            await expect(world.api.agents.run({ prompt: 'Hi', signal: AbortSignal.abort(new Error('Too late')) })).rejects.toThrow('Too late');
         });
 
         test("shows what another window wrote to this computer's storage and to a setting", async () => {
