@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { ProjectCanvasView, ProjectView } from '@ruimte/contracts';
 import type { Dispatcher } from '../dispatcher.ts';
 import type { ExtensionHost } from '../extensions/extension-host.ts';
+import { ExtensionRefusal } from '../extensions/refusal.ts';
 import { extensionsArea, type ExtensionHandlerDeps } from './extensions.ts';
 
 type Handler = (payload: unknown, client: unknown) => Promise<unknown>;
@@ -79,6 +80,82 @@ describe('extension.contextRead', () => {
         expect(reads).toEqual([]);
         expect(await read({ viewId: 'agents', kind: 'terminal' })).toEqual(['shell']);
         expect(reads).toEqual(['shell']);
+    });
+});
+
+describe('the permission of the extension a client asks for', () => {
+    /* The five requests a client makes for an extension, on a host where `acme.lean` has no permission and `acme.full` all of them. */
+    function requests(reached: string[]) {
+        const handlers = new Map<string, Handler>();
+        const dispatcher = { register: (type: string, handler: Handler) => void handlers.set(type, handler) } as unknown as Dispatcher;
+        const host = {
+            requirePermission: async (id: string, permission: string) => {
+                if (id === 'acme.lean') {
+                    throw new ExtensionRefusal('permission-denied', `${id} needs ${permission}`);
+                }
+            }
+        } as unknown as ExtensionHost;
+        const deps = {
+            viewsOf: () => {
+                reached.push('context');
+
+                return [agentsCanvas()];
+            },
+            folderOf: () => '/work',
+            readSource: async () => '',
+            providers: {
+                oneShotProvider: () => {
+                    reached.push('agent');
+
+                    throw new Error('No CLI in this test');
+                }
+            },
+            databaseQuery: async () => {
+                reached.push('database');
+
+                return { columns: [], rows: [], hasMore: false };
+            }
+        } as unknown as ExtensionHandlerDeps;
+        const readChat = async () => {
+            reached.push('chat');
+
+            return { text: '', seq: 0, whole: true };
+        };
+
+        extensionsArea({ host, ...deps, readChat }).handlers?.(dispatcher);
+
+        return (type: string, payload: object) => (handlers.get(type) as Handler)(payload, { id: 'client-1' });
+    }
+
+    const ASKS: [string, object, string][] = [
+        ['extension.chatRead', { chatId: 'helper' }, 'chats.read'],
+        ['extension.contextRead', { projectId: 'project-1', nodeIds: ['shell'], kind: 'terminal' }, 'terminals.read'],
+        ['extension.contextRead', { projectId: 'project-1', nodeIds: ['helper'], kind: 'chat' }, 'chats.read'],
+        ['extension.contextRead', { projectId: 'project-1', viewId: 'agents' }, 'context.read'],
+        ['extension.agentRun', { projectId: 'project-1', prompt: 'Hi' }, 'agents.run'],
+        ['extension.agentStream', { projectId: 'project-1', prompt: 'Hi', runId: 'run-1' }, 'agents.run'],
+        ['extension.databaseQuery', { projectId: 'project-1', connection: 'local', sql: 'select 1' }, 'database.read']
+    ];
+
+    test.each(ASKS)('refuses %s for an extension without %s before it reads or runs anything', async (type, payload, permission) => {
+        const reached: string[] = [];
+        const ask = requests(reached);
+
+        await expect(ask(type, { id: 'acme.lean', ...payload })).rejects.toMatchObject({ code: 'permission-denied', message: `acme.lean needs ${permission}` });
+        expect(reached).toEqual([]);
+    });
+
+    test.each(ASKS)('answers %s for an extension with its permission, and for a client that names no extension', async (type, payload) => {
+        const reached: string[] = [];
+        const ask = requests(reached);
+        const answered = async (named: object) => {
+            await ask(type, { ...named, ...payload }).catch(() => undefined);
+
+            return reached.splice(0).length;
+        };
+
+        expect(await answered({ id: 'acme.full' })).toBe(1);
+        expect(await answered({})).toBe(1);
     });
 });
 

@@ -165,7 +165,11 @@ export function extensionsArea(deps: ExtensionsDeps): Area {
             registerExtensionCalls(extensionDispatcher, host, deps);
             registerExtensionAdmin(dispatcher, host);
             // The text of one chat as `chats.read` gives it, so a chat in a view of its own reads as well.
-            dispatcher.register('extension.chatRead', async ({ chatId, since }) => deps.readChat(chatId, since));
+            dispatcher.register('extension.chatRead', async ({ id, chatId, since }) => {
+                await permitted(host, id, 'chats.read');
+
+                return deps.readChat(chatId, since);
+            });
             // What `server/` of the extensions offers after `#` and `/`, for a client that did not load their `client/`.
             extensionDispatcher.register('extension.composerItems', async ({ projectId }) => host.composerItems(await deps.projectOf(projectId)));
             extensionDispatcher.register('extension.referenceRead', async ({ projectId, extension, reference, id, name }) => ({
@@ -209,8 +213,29 @@ function forExtension(dispatcher: Dispatcher): Pick<Dispatcher, 'register'> {
     };
 }
 
+/*
+ * Holds a request to the permission of the extension its client names, as the file requests are held. A client of
+ * 0.32.0-beta.13 names none, and checks the permission alone.
+ */
+async function permitted(host: Pick<ExtensionHost, 'requirePermission'>, id: string | undefined, permission: string): Promise<void> {
+    if (id !== undefined) {
+        await host.requirePermission(id, permission);
+    }
+}
+
+/* What a read of nodes takes: a terminal's screen `terminals.read`, a chat's thread `chats.read`, anything else `context.read`. */
+function contextPermission(kind: string | undefined): string {
+    if (kind === 'terminal') {
+        return 'terminals.read';
+    }
+
+    return kind === 'chat' ? 'chats.read' : 'context.read';
+}
+
 function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: ExtensionHost, deps: ExtensionHandlerDeps): void {
     dispatcher.register('extension.contextRead', async (payload) => {
+        await permitted(host, payload.id, contextPermission(payload.kind));
+
         const folder = deps.folderOf(payload.projectId);
         const views = deps.viewsOf(payload.projectId);
 
@@ -243,6 +268,8 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
         const stop = payload.runId === undefined ? null : streams.claim(client.id, payload.runId);
 
         try {
+            await permitted(host, payload.id, 'agents.run');
+
             const options = payload.provider === undefined ? {} : { provider: payload.provider as ChatProvider['kind'] };
             const provider = await oneShotProvider(deps.providers, options, 'answer an extension');
             const folder = deps.folderOf(payload.projectId) ?? homedir();
@@ -274,6 +301,8 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
         const stop = streams.claim(client.id, payload.runId);
 
         try {
+            await permitted(host, payload.id, 'agents.run');
+
             return await streamAgent(payload, stop, (text) => {
                 if (client.closed !== true) {
                     sendEvent(client, 'extension.agentChunk', { runId: payload.runId, text });
@@ -365,7 +394,11 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
         return {};
     });
 
-    dispatcher.register('extension.databaseQuery', async (payload) => deps.databaseQuery(payload.projectId, payload.connection, payload.sql));
+    dispatcher.register('extension.databaseQuery', async (payload) => {
+        await permitted(host, payload.id, 'database.read');
+
+        return deps.databaseQuery(payload.projectId, payload.connection, payload.sql);
+    });
 
     dispatcher.register('extension.list', async () => ({ extensions: await host.list() }));
 

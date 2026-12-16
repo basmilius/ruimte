@@ -223,8 +223,12 @@ export const ExtensionStorageSetPayloadSchema = z.object({ id: ExtensionIdSchema
 /* A key a client, another window or the extension's `server/` wrote, to every client, so a surface that reads it never keeps an older value. */
 export const ExtensionStorageChangedEventSchema = z.object({ id: ExtensionIdSchema, key: z.string().min(1).max(256), value: z.unknown().optional() });
 
+// The extension a client asks for, whose permission the machine checks as the client does. A client of 0.32.0-beta.13 names none.
+const AskingExtensionSchema = ExtensionIdSchema.optional();
+
 /* A prompt whose answer comes in pieces, as `extension.agentChunk` for this client's own run id. It answers once the run is over. */
 export const ExtensionAgentStreamPayloadSchema = z.object({
+    id: AskingExtensionSchema,
     runId: z.string().min(1).max(64),
     prompt: z.string().min(1),
     provider: z.string().optional(),
@@ -259,7 +263,12 @@ export const ExtensionActionResultSchema = z.object({ output: z.unknown() });
 export const ExtensionClientFilesResultSchema = z.object({ hash: z.string(), files: z.record(z.string(), z.string()) });
 
 /* One read-only statement, as an agent may run it. */
-export const ExtensionDatabaseQueryPayloadSchema = z.object({ projectId: z.string().min(1), connection: z.string().min(1), sql: z.string().min(1) });
+export const ExtensionDatabaseQueryPayloadSchema = z.object({
+    id: AskingExtensionSchema,
+    projectId: z.string().min(1),
+    connection: z.string().min(1),
+    sql: z.string().min(1)
+});
 /*
  * A cell as the database gave it; a large number, a decimal or a date is the text the server writes for it, and a long
  * text arrives cut off. The wire leaves a cell open, so a kind of cell a newer machine sends never fails the whole reply.
@@ -285,6 +294,7 @@ export const ExtensionMessageEventSchema = z.object({
 });
 
 export const ExtensionContextReadPayloadSchema = z.object({
+    id: AskingExtensionSchema,
     projectId: z.string().min(1),
     nodeIds: z.array(z.string().min(1)).max(100).optional(),
     viewId: z.string().min(1).optional(),
@@ -298,6 +308,7 @@ export const ExtensionContextReadResultSchema = z.object({
 
 /* A chat as `chats.read` in `server/` reads it, also one in a view of its own. */
 export const ExtensionChatReadPayloadSchema = z.object({
+    id: AskingExtensionSchema,
     chatId: z.string().min(1),
     // Only what changed after this seq of the chat, when the machine still knows what that is.
     since: z.number().int().nonnegative().optional()
@@ -311,6 +322,7 @@ export const ExtensionChatReadResultSchema = z.object({
 });
 
 export const ExtensionAgentRunPayloadSchema = z.object({
+    id: AskingExtensionSchema,
     prompt: z.string().min(1),
     projectId: z.string().min(1),
     provider: z.string().min(1).optional(),

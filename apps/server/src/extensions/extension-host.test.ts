@@ -570,6 +570,14 @@ describe('ExtensionHost', () => {
         expect(written).toEqual([['project-1', 'logo.png', new Uint8Array([0, 255]), 'v1']]);
     });
 
+    test('holds a request a client names an extension in to what its manifest asks, and one it does not know to nothing', async () => {
+        const { host } = hostWith({ permissions: { 'chats.read': 'Reads' } });
+
+        expect(await host.requirePermission('acme.builds', 'chats.read')).toBeUndefined();
+        await expect(host.requirePermission('acme.builds', 'agents.run')).rejects.toMatchObject({ code: 'permission-denied' });
+        await expect(host.requirePermission('acme.other', 'chats.read')).rejects.toMatchObject({ code: 'permission-denied' });
+    });
+
     test('a line on stdout that is no message neither stops the machine nor the extension', async () => {
         const hosted = hostWith({});
         const child = await runningChild(hosted);

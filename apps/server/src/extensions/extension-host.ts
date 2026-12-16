@@ -2043,6 +2043,11 @@ export class ExtensionHost {
         return this.filesPort().find(projectId, options);
     }
 
+    /* Refuses a request a client makes for an extension without `permission`, for a request that reads or runs no more than that. */
+    async requirePermission(id: string, permission: string): Promise<void> {
+        refuse(missingPermission(id, permission, (await this.grantedTo(id)).permissions));
+    }
+
     private filesPort(): ExtensionFilesPort {
         const port = this.options.projectFiles?.();
 

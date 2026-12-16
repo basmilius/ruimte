@@ -460,8 +460,8 @@ function createdNode(nodeId: string | null): { id: string } {
  * permission, so a chat's id handed to `terminals.read` reads nothing. The machine skips another kind before it reads;
  * one from before `kind` reads it all the same, which the check here then drops.
  */
-async function readNodeText(nodeId: string, kind: 'terminal' | 'chat'): Promise<string> {
-    const { sources } = await extensionRequest(callScope().link, 'extension.contextRead', { projectId: currentProjectId(), nodeIds: [nodeId], kind });
+async function readNodeText(id: string, nodeId: string, kind: 'terminal' | 'chat'): Promise<string> {
+    const { sources } = await extensionRequest(callScope().link, 'extension.contextRead', { id, projectId: currentProjectId(), nodeIds: [nodeId], kind });
     const source = sources[0];
 
     if (source?.kind !== kind) {
@@ -472,15 +472,15 @@ async function readNodeText(nodeId: string, kind: 'terminal' | 'chat'): Promise<
 }
 
 /* A chat as `server/` reads it, also one in a view of its own. A machine from before that request only reads one on a canvas. */
-async function readChatThread(chatId: string, since: number | undefined): Promise<PublicClient.ChatThread> {
+async function readChatThread(id: string, chatId: string, since: number | undefined): Promise<PublicClient.ChatThread> {
     const { link } = callScope();
 
     if (!machineAnswers(link.connection, 'extension.chatRead')) {
-        return { text: await readNodeText(chatId, 'chat'), seq: 0, whole: true };
+        return { text: await readNodeText(id, chatId, 'chat'), seq: 0, whole: true };
     }
 
     // A machine from before `since` answers the whole thread with neither of the two.
-    const { text, seq = 0, whole = true } = await extensionRequest(link, 'extension.chatRead', { chatId, ...(since === undefined ? {} : { since }) });
+    const { text, seq = 0, whole = true } = await extensionRequest(link, 'extension.chatRead', { id, chatId, ...(since === undefined ? {} : { since }) });
 
     return { text, seq, whole };
 }
@@ -2006,7 +2006,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
         terminals: {
             read: (terminal: { id: string }) =>
                 settle('terminals.read', () => {
-                    return readNodeText(terminal.id, 'terminal');
+                    return readNodeText(id, terminal.id, 'terminal');
                 }),
             // The machine makes and starts it, and writes down that this extension opened it: that record is what `write` goes by.
             open: (options?: { profile?: string; title?: string; cwd?: string; near?: { id: string }[] }) =>
@@ -2062,6 +2062,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             query: (connection: string, sql: string) =>
                 settle('database.query', async () => {
                     const { columns, rows, hasMore } = await extensionRequest(callScope().link, 'extension.databaseQuery', {
+                        id,
                         projectId: currentProjectId(),
                         connection,
                         sql
@@ -2080,7 +2081,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 }),
             read: (chat: { id: string }, options: { since?: number } = {}) =>
                 settle('chats.read', () => {
-                    return readChatThread(chat.id, options.since);
+                    return readChatThread(id, chat.id, options.since);
                 }),
             send: (chat: { id: string }, text: string) =>
                 settle('chats.send', async () => {
@@ -2112,6 +2113,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             read: (of: { nodes?: { id: string }[]; view?: { id: string } }) =>
                 settle('context.read', async () => {
                     const { sources } = await extensionRequest(callScope().link, 'extension.contextRead', {
+                        id,
                         projectId: currentProjectId(),
                         ...(of.nodes === undefined ? {} : { nodeIds: of.nodes.map((node) => node.id) }),
                         ...(of.view === undefined ? {} : { viewId: of.view.id })
@@ -2130,6 +2132,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 const runId = signal === undefined ? undefined : crypto.randomUUID();
                 const answered = settle('agents.run', async () => {
                     const { text } = await extensionRequest(link, 'extension.agentRun', {
+                        id,
                         prompt: [options.prompt, ...(options.context ?? [])].join('\n\n'),
                         ...(options.provider === undefined ? {} : { provider: options.provider }),
                         ...(runId === undefined ? {} : { runId }),
@@ -2194,6 +2197,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 });
                 const finished = settle('agents.stream', () =>
                     extensionRequest(link, 'extension.agentStream', {
+                        id,
                         runId,
                         prompt: [options.prompt, ...(options.context ?? [])].join('\n\n'),
                         ...(options.provider === undefined ? {} : { provider: options.provider }),
