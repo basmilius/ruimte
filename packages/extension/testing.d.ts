@@ -83,11 +83,11 @@ export interface TestHostAnswers {
     pick?: string | null | ((options: { title: string; labels: string[] }) => string | null);
     pickFolder?: string | null;
     /**
-     * Where the person saves what `host.saveFile` hands the dialog, as a path; null is a cancelled dialog. Unanswered, it
+     * Where the person saves what `host.saveFile` hands the dialog, as a path; null is a canceled dialog. Unanswered, it
      * answers `unavailable`, as in a browser.
      */
     saveFile?: string | null | ((file: { name: string; mime: string; size: number }) => string | null);
-    /** The file the person picks in the dialog of `host.pickFile`; null is a cancelled dialog. Unanswered, it answers `unavailable`, as in a browser. */
+    /** The file the person picks in the dialog of `host.pickFile`; null is a canceled dialog. Unanswered, it answers `unavailable`, as in a browser. */
     pickFile?: PickedFile | null | ((options: { extensions: string[] }) => PickedFile | null);
     /** What an overlay closes with, by the id it gave `defineOverlay`. Null, by default, is a dismissed one. */
     overlays?: Record<string, (params: never) => unknown>;
