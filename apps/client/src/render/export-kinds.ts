@@ -1,4 +1,4 @@
-import { absoluteOf, notePaperOf, resolveStoredPath } from '@ruimte/contracts';
+import { absoluteOf, notePaperOf, RENDER_PNG_MAX_WIDTH, resolveStoredPath } from '@ruimte/contracts';
 import { notePaperFill } from '@/canvas-model/accents';
 import { basenameOf } from '@/paths/file-path';
 import { filePathOf, type ExportKindDefinition, type KindExportRequest } from '@/registry/export-kinds';
@@ -23,6 +23,11 @@ async function staged(request: KindExportRequest, target: RenderTarget, title: s
     const nodeWidth = request.subject.from === 'node' ? Math.round(request.subject.node.w) : null;
     const width = request.width ?? nodeWidth ?? RENDER_IMAGE_WIDTH;
     const named = request.title ?? title;
+
+    // A node is as wide as a person dragged it, past what the shell lays out; a width the call names is bound already.
+    if (request.format === 'png' && width > RENDER_PNG_MAX_WIDTH) {
+        throw new RenderError('limit', `The node is ${width} pixels wide, wider than the ${RENDER_PNG_MAX_WIDTH} a PNG lays out at; ask a smaller width`);
+    }
 
     return renderExport({
         target,

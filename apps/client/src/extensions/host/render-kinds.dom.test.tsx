@@ -58,6 +58,7 @@ const NODES: ProjectNode[] = [
     { id: 'plan-file', kind: 'file', title: 'plan.md', x: 0, y: 0, w: 480, h: 320, path: 'plan.md' },
     { id: 'idea', kind: 'note', title: 'Idea', x: 600, y: 0, w: 360, h: 200, body: '# Idea\n\nShip it.' },
     { id: 'chart-note', kind: 'note', title: 'Chart', x: 1000, y: 0, w: 360, h: 200, accent: 'teal', body: '![Chart](img/chart.png)' },
+    { id: 'banner', kind: 'note', title: 'Banner', x: 0, y: 800, w: 9000, h: 200, body: 'Wide.' },
     { id: 'sketch-node', kind: 'drawing', title: 'Sketch', x: 0, y: 400, w: 400, h: 300, viewId: 'sketch' },
     { id: 'shell', kind: 'terminal', title: 'Shell', x: 600, y: 400, w: 400, h: 300 }
 ];
@@ -417,6 +418,18 @@ describe('a render of a file or a note, which the desktop app captures', () => {
         ]);
         expect(taken[0]?.html).toContain('Ship it.');
         expect(taken[0]?.html).toContain('data-theme="light"');
+    });
+
+    test('answers limit for a node wider than a PNG lays out at, and captures it at a width asked', async () => {
+        const taken = camera();
+        const api = loaded(READS);
+
+        expect(await outsideAct(() => api.host.render({ node: { id: 'banner' } }, { format: 'png' }))).toEqual({
+            ok: false,
+            error: { code: 'limit', message: 'The node is 9000 pixels wide, wider than the 8192 a PNG lays out at; ask a smaller width' }
+        });
+        expect(taken).toEqual([]);
+        expect(await outsideAct(() => api.host.render({ node: { id: 'banner' } }, { format: 'png', width: 800 }))).toEqual({ ok: true, value: PNG });
     });
 
     test('gives a PNG of a note its padding and its own paper, in the theme asked', async () => {
