@@ -3,7 +3,7 @@ import type { CaptureGrant, CaptureTarget } from '@ruimte/desktop-bridge';
 import { PageSnapshots, usePageSnapshots } from '@/browser/page-snapshots';
 import type { AimWorld } from '@/capture/sources/aim';
 import { DRAWN_DEADLINE_MS, GONE_GRACE_MS } from '@/capture/sources/opened';
-import { openerFor, pictureOf, type SourceEnv } from '@/capture/sources/sources';
+import { openerFor, pictureOf, wholePixels, type SourceEnv } from '@/capture/sources/sources';
 import type { SourceEndReason } from '@/capture/types';
 import type { CanvasNode } from '@/state/canvas';
 
@@ -332,5 +332,12 @@ describe('a picture', () => {
         expect(await pictureOf(aim, env())).toBe(PNG);
         expect(photographed).toEqual([KEY]);
         expect(await pictureOf({ kind: 'window' }, env())).toBe(PNG);
+    });
+
+    test('of a node takes its rectangle in whole pixels, grown outward but not for the camera noise', () => {
+        // A note of 320 by 240 at zoom 1, as Ruimte Dev measured it on December 17, 2026.
+        expect(wholePixels({ x: 82, y: 236.0001220703125, width: 320, height: 240 })).toEqual({ x: 82, y: 236, width: 320, height: 240 });
+        // The same note at 23%: a real fraction still grows outward.
+        expect(wholePixels({ x: 561.08, y: 400.32, width: 73.6, height: 55.2 })).toEqual({ x: 561, y: 400, width: 74, height: 56 });
     });
 });

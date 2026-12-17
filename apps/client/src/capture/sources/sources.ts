@@ -247,11 +247,14 @@ export function openerFor(aim: CaptureAim, settings: StreamSettings, env: Source
     };
 }
 
+// A node's rectangle comes out of the camera's arithmetic a hair off whole pixels (236.0001); that is no edge to keep.
+const PIXEL_NOISE = 0.01;
+
 /* The rectangle in whole CSS pixels, grown outward so no edge of the aim is lost. */
-function wholePixels(box: Box): CaptureRect {
-    const x = Math.floor(box.x);
-    const y = Math.floor(box.y);
-    return { x, y, width: Math.ceil(box.x + box.width) - x, height: Math.ceil(box.y + box.height) - y };
+export function wholePixels(box: Box): CaptureRect {
+    const x = Math.floor(box.x + PIXEL_NOISE);
+    const y = Math.floor(box.y + PIXEL_NOISE);
+    return { x, y, width: Math.ceil(box.x + box.width - PIXEL_NOISE) - x, height: Math.ceil(box.y + box.height - PIXEL_NOISE) - y };
 }
 
 /*
