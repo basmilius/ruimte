@@ -20,13 +20,14 @@ const CHECKOUT: GitStatus = {
     live: true
 };
 
-const summary = (items: ReturnType<typeof whereItems>) =>
-    items.map((item) => ({
+function summary(items: ReturnType<typeof whereItems>) {
+    return items.map((item) => ({
         id: item.id,
         label: item.label,
         side: item.side,
         details: item.details?.map((detail) => [detail.label, detail.detail ?? detail.hint])
     }));
+}
 
 describe('whereItems', () => {
     test('the main checkout on the default branch, on this machine, draws no line', () => {

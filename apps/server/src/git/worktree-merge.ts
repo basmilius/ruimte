@@ -298,6 +298,7 @@ export class WorktreeMerge {
             if (rebased.code !== 0) {
                 const conflicts = await conflictedFiles(entry.path);
                 await runGit(['rebase', '--abort'], entry.path);
+
                 if (conflicts.length === 0) {
                     // A hook or signing that refused stops a rebase too, and no resolving gets past that.
                     throw new GitError(
@@ -338,6 +339,7 @@ export class WorktreeMerge {
                 }
                 if (limits.abortOnConflict === true) {
                     await this.abort(target.path).catch((e: unknown) => console.warn(`Taking back the merge in ${target.path} failed:`, errorText(e)));
+
                     if (conflicts.length === 0) {
                         throw new GitError(
                             'git-failed',

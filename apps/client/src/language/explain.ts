@@ -37,7 +37,7 @@ function say(key: string, options?: Record<string, unknown>): string {
 
 /*
  * Explain: a summary of a function or a selection from the model on the machine, shown in the hover card as
- * it streams. The explanation belongs to the card it was asked in and is cancelled when that card goes.
+ * it streams. The explanation belongs to the card it was asked in and is canceled when that card goes.
  */
 export class ExplainFeature {
     readonly store: StoreApi<ExplainView> = createStore<ExplainView>(() => IDLE);

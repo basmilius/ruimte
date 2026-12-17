@@ -2,8 +2,11 @@
 import { describe, expect, mock, test } from 'bun:test';
 import type { FsReadText } from '@ruimte/contracts';
 
+function stand(name: string) {
+    return { [name]: Object.assign(() => null, { displayName: name }) };
+}
+
 // Named stand-ins keep this dispatch test independent of the DOM and editor engine.
-const stand = (name: string) => ({ [name]: Object.assign(() => null, { displayName: name }) });
 mock.module('./CodeFile.tsx', () => stand('CodeFile'));
 mock.module('./HtmlFile.tsx', () => stand('HtmlFile'));
 mock.module('./ImageFile.tsx', () => stand('ImageFile'));

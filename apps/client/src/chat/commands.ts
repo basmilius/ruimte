@@ -94,7 +94,7 @@ export const CHAT_BEHAVIORS = defineBehaviors({
     'chat-message-next': { run: withChat(({ key }) => stepTimelineMessage(key, 1)), ...onFocusedChat },
     'chat-turn-previous': steppingTurn(-1),
     'chat-turn-next': steppingTurn(1),
-    // The palette cannot grey a row, so a chat that works offers none; the menu says why.
+    // The palette cannot gray a row, so a chat that works offers none; the menu says why.
     'chat-make-project': {
         run: () => {
             const chatId = leavingChatId();

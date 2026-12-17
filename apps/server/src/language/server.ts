@@ -452,7 +452,7 @@ export class LanguageServer {
 
     /*
      * Starts the processes when a document waits for them and the kind is installed; nothing happens
-     * otherwise, and a crashed kind stays crashed. Callers share the start that is under way, unless a stop cancelled
+     * otherwise, and a crashed kind stays crashed. Callers share the start that is under way, unless a stop canceled
      * it: that one ends without a spawn, so a caller after the stop starts again once it settled.
      */
     ensureStarted(): Promise<void> {

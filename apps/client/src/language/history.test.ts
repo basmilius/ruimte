@@ -10,7 +10,10 @@ installWorkspaceRegistries();
 
 const uri = 'file:///work/app/src/a.ts';
 const other = 'file:///work/app/src/b.ts';
-const at = (line: number, character: number) => ({ line, character });
+
+function at(line: number, character: number) {
+    return { line, character };
+}
 
 async function setup() {
     const transport = new FakeLanguageTransport();

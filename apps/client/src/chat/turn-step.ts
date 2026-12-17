@@ -3,15 +3,19 @@ import { useChats, type ChatState } from '@adecore/agents-react/state';
 
 type Structure = ChatState['structure'];
 
+function turnIdOf(item: Structure[string] | undefined): string | null {
+    return item !== undefined && 'turnId' in item && typeof item.turnId === 'string' ? item.turnId : null;
+}
+
 /* The turns of the thread on screen, first to last; a turn counts once, at the first row it has. */
 export function turnsOf(order: readonly string[], structure: Structure): string[] {
     const turns = new Set<string>();
 
     for (const id of order) {
-        const item = structure[id];
+        const turn = turnIdOf(structure[id]);
 
-        if (item !== undefined && 'turnId' in item && typeof item.turnId === 'string') {
-            turns.add(item.turnId);
+        if (turn !== null) {
+            turns.add(turn);
         }
     }
 
@@ -20,13 +24,7 @@ export function turnsOf(order: readonly string[], structure: Structure): string[
 
 /* The turn a row belongs to: an item's own, or the row that opens or folds a turn, which no item stands behind. */
 function turnOfRow(rowId: string, turns: readonly string[], structure: Structure): string | null {
-    const item = structure[rowId];
-
-    if (item !== undefined && 'turnId' in item && typeof item.turnId === 'string') {
-        return item.turnId;
-    }
-
-    return turns.find((turn) => rowId === `start-${turn}` || rowId === `fold-${turn}`) ?? null;
+    return turnIdOf(structure[rowId]) ?? turns.find((turn) => rowId === `start-${turn}` || rowId === `fold-${turn}`) ?? null;
 }
 
 /* The turn of the first row that still shows below the top of the thread, or null when no row tells. */
@@ -38,7 +36,7 @@ export function turnInView(scroller: HTMLElement, turns: readonly string[], stru
             continue;
         }
 
-        const turn = turnOfRow(row.dataset.itemId!, turns, structure);
+        const turn = turnOfRow(row.dataset.itemId ?? '', turns, structure);
 
         if (turn !== null) {
             return turn;

@@ -2,15 +2,17 @@ import { describe, expect, test } from 'bun:test';
 import type { ChatExternalSession, ChatSearchHit } from '@ruimte/contracts';
 import { chatSearchState, externalMatching, groupByChat, type ChatSearchAnswer } from './palette-chats';
 
-const hit = (chatId: string, itemId: string): ChatSearchHit => ({
-    chatId,
-    itemId,
-    author: 'person',
-    snippet: 'a cache',
-    matchStart: 2,
-    matchLength: 5,
-    createdAt: 1
-});
+function hit(chatId: string, itemId: string): ChatSearchHit {
+    return {
+        chatId,
+        itemId,
+        author: 'person',
+        snippet: 'a cache',
+        matchStart: 2,
+        matchLength: 5,
+        createdAt: 1
+    };
+}
 
 const answer: ChatSearchAnswer = {
     projectId: 'p1',

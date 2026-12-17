@@ -84,8 +84,8 @@ function findIn(container, text, preferred) {
 }
 function fieldIn(container, name) {
   const fields = [...container.querySelectorAll("input, textarea")];
-  const labelled = fields.find((field) => field.placeholder === name || field.name === name || field.getAttribute("aria-label") === name || field.id !== "" && textOf(container.querySelector(`label[for="${field.id}"]`) ?? document.createElement("i")) === name || field.closest("label") !== null && textOf(field.closest("label")).includes(name));
-  return labelled ?? null;
+  const labeled = fields.find((field) => field.placeholder === name || field.name === name || field.getAttribute("aria-label") === name || field.id !== "" && textOf(container.querySelector(`label[for="${field.id}"]`) ?? document.createElement("i")) === name || field.closest("label") !== null && textOf(field.closest("label")).includes(name));
+  return labeled ?? null;
 }
 async function settle(module, check, failure) {
   let last = null;

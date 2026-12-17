@@ -96,14 +96,16 @@ export class AgentChanges {
         });
     }
 
-    getState = (): AgentChangesState => this.state;
+    getState(): AgentChangesState {
+        return this.state;
+    }
 
-    subscribe = (listener: () => void): (() => void) => {
+    subscribe(listener: () => void): () => void {
         this.listeners.add(listener);
         return () => {
             this.listeners.delete(listener);
         };
-    };
+    }
 
     /* Calls back with every drawing of the runs, and once now when there already is one. */
     onDraw(listener: (frame: DrawFrame) => void): () => void {

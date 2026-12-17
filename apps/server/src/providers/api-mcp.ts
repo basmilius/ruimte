@@ -199,7 +199,7 @@ export const RUIMTE_MCP_LIMITS: ApiMcpLimits = {
 
 export type ConnectApiMcp = (server: ApiHttpMcpServer, env: Record<string, string>, signal: AbortSignal, limits?: ApiMcpLimits) => Promise<ApiMcpConnection>;
 
-/* The signal of the tool call a request of the transport is for, so a call that is cancelled ends its request too. */
+/* The signal of the tool call a request of the transport is for, so a call that is canceled ends its request too. */
 const callSignal = new AsyncLocalStorage<AbortSignal>();
 
 export async function connectApiMcp(

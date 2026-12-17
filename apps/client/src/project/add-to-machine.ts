@@ -40,10 +40,13 @@ const VISUAL_STUDIO_HOST = /^([A-Za-z0-9-]+)\.visualstudio\.com$/;
 
 function httpsUrl(host: string, path: string): string {
     const azure = host === 'ssh.dev.azure.com' ? AZURE_SSH_PATH.exec(path) : null;
+
     if (azure !== null) {
         return `https://dev.azure.com/${azure[1]}/${azure[2]}/_git/${azure[3]}`;
     }
+
     const visualStudio = host === 'vs-ssh.visualstudio.com' ? AZURE_SSH_PATH.exec(path) : null;
+
     if (visualStudio !== null) {
         return `https://${visualStudio[1]}.visualstudio.com/${visualStudio[2]}/_git/${visualStudio[3]}`;
     }
@@ -53,11 +56,14 @@ function httpsUrl(host: string, path: string): string {
 
 function sshUrl(host: string, path: string): string {
     const azure = host === 'dev.azure.com' ? AZURE_HTTPS_PATH.exec(path) : null;
+
     if (azure !== null) {
         return `git@ssh.dev.azure.com:v3/${azure[1]}/${azure[2]}/${azure[3]}`;
     }
+
     const organization = VISUAL_STUDIO_HOST.exec(host)?.[1];
     const visualStudio = organization === undefined ? null : VISUAL_STUDIO_PATH.exec(path);
+
     if (organization !== undefined && visualStudio !== null) {
         // Here the ssh user is the organization, not `git`.
         return `${organization}@vs-ssh.visualstudio.com:v3/${organization}/${visualStudio[1]}/${visualStudio[2]}`;

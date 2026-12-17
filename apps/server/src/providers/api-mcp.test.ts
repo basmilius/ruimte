@@ -61,7 +61,7 @@ describe('connectApiMcp', () => {
         }
     });
 
-    test('a cancelled call ends its request', async () => {
+    test('a canceled call ends its request', async () => {
         const connection = await connectApiMcp(SERVER, {}, new AbortController().signal, RUIMTE_MCP_LIMITS);
         const turn = new AbortController();
         const reached = new Promise<Request>((resolve) => {

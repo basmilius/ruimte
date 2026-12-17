@@ -14,7 +14,9 @@ function canvas(nodes: CanvasNode[], edges: ProjectCanvasView['edges'] = []): Pr
     return { kind: 'canvas', id: 'main', name: 'Main', nodes, texts: [], edges, layouts: [] };
 }
 
-const nodesOf = (view: ProjectView): readonly CanvasNode[] => (view.kind === 'canvas' ? (view.nodes as CanvasNode[]) : []);
+function nodesOf(view: ProjectView): readonly CanvasNode[] {
+    return view.kind === 'canvas' ? (view.nodes as CanvasNode[]) : [];
+}
 
 describe('what each machine draws of a project', () => {
     test('a line between a chat and a device that both run on one machine goes there', () => {

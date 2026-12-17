@@ -128,7 +128,7 @@ export class GitActions {
     private async perform(payload: GitActionPayload, sink: ProgressSink, job: Job): Promise<GitActionResult> {
         const top = await toplevel(payload.cwd);
         const output: string[] = [];
-        // The end a timeout gives is no cancel of the person's, so its failure says it ran out of time instead.
+        // Set when the network timeout ended the job, so the failure says time ran out and not that a person canceled.
         let timedOut = false;
 
         /* One call: its lines go out as progress and are kept for the result at the same time. */
@@ -318,9 +318,11 @@ export class GitActions {
             args.push('--set-upstream', 'origin', branch);
         }
         const { code, text, timedOut } = await steps.attempt('push', args, { network: true });
+
         if (code !== 0) {
             steps.fail(pushFailure(text, timedOut, await hasPrePushHook(top)), args);
         }
+
         if (text.includes('Everything up-to-date')) {
             return 'Everything was already pushed.';
         }

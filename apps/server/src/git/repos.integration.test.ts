@@ -123,6 +123,7 @@ describe('listRepos', () => {
             for (const name of ['.docs', '.github', '.cache', '.venv']) {
                 await mkdir(join(folder, name, '.git'), { recursive: true });
             }
+
             const { repos } = await listRepos(folder);
             expect(repos.map((repo) => repo.label)).toEqual(['.docs', '.github']);
         } finally {

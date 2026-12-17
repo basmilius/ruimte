@@ -46,90 +46,120 @@ function base(id: string, turnId: string | null): { id: string; createdAt: numbe
 
 type Fields = Record<string, unknown>;
 
-const turn = (id: string, state: 'running' | 'done' | 'aborted' | 'error' = 'done', extra: Fields = {}): Fields => ({
-    ...base(id, id),
-    kind: 'turn',
-    state,
-    endedAt: state === 'running' ? null : clock + 12_400,
-    costUsd: 0,
-    ...extra
-});
+function turn(id: string, state: 'running' | 'done' | 'aborted' | 'error' = 'done', extra: Fields = {}): Fields {
+    return {
+        ...base(id, id),
+        kind: 'turn',
+        state,
+        endedAt: state === 'running' ? null : clock + 12_400,
+        costUsd: 0,
+        ...extra
+    };
+}
 
-const user = (id: string, turnId: string | null = 't1', text = 'do it'): Fields => ({ ...base(id, turnId), kind: 'user', text });
-const reply = (id: string, turnId: string | null = 't1', text = 'Done.', extra: Fields = {}): Fields => ({
-    ...base(id, turnId),
-    kind: 'assistant',
-    text,
-    streaming: false,
-    ...extra
-});
-const thinking = (id: string, turnId: string | null = 't1', text = 'Looking at the entry first.', extra: Fields = {}): Fields => ({
-    ...base(id, turnId),
-    kind: 'thinking',
-    text,
-    streaming: false,
-    endedAt: null,
-    ...extra
-});
-const tool = (id: string, name = 'Read', input: unknown = { file_path: 'a.ts' }, state = 'done', turnId: string | null = 't1', extra: Fields = {}): Fields => ({
-    ...base(id, turnId),
-    kind: 'tool',
-    toolUseId: id,
-    name,
-    input,
-    output: null,
-    state,
-    parentToolUseId: null,
-    ...extra
-});
-const agent = (id: string, turnId: string | null = 't1', extra: Fields = {}): Fields => ({
-    ...base(id, turnId),
-    kind: 'subagent',
-    toolUseId: `use-${id}`,
-    description: 'Look around',
-    subagentType: null,
-    prompt: null,
-    background: false,
-    status: 'done',
-    startedAt: clock,
-    finishedAt: clock + 100,
-    summary: null,
-    result: null,
-    usage: null,
-    lastTool: null,
-    itemsTruncated: false,
-    ...extra
-});
-const note = (id: string, turnId: string | null = 't1', extra: Fields = {}): Fields => ({
-    ...base(id, turnId),
-    kind: 'note',
-    level: 'info',
-    text: 'Noted.',
-    ...extra
-});
-const approval = (id: string, decision: string, toolUseId: string | null, turnId: string | null = 't1'): Fields => ({
-    ...base(id, turnId),
-    kind: 'approval',
-    requestId: `request-${id}`,
-    toolUseId,
-    toolName: 'Bash',
-    input: null,
-    description: null,
-    canAllowAlways: false,
-    decision
-});
-const question = (id: string, state: string, turnId: string | null = 't1'): Fields => ({
-    ...base(id, turnId),
-    kind: 'question',
-    requestId: `request-${id}`,
-    questions: [{ id: 'q', header: '', question: 'Which one?', choices: [], multiSelect: false }],
-    answers: null,
-    state
-});
-const compaction = (id: string, turnId: string | null = 't1'): Fields => ({ ...base(id, turnId), kind: 'compaction', preTokens: 1200 });
+function user(id: string, turnId: string | null = 't1', text = 'do it'): Fields {
+    return { ...base(id, turnId), kind: 'user', text };
+}
 
-const edit = (id: string, path = 'a.ts', turnId: string | null = 't1', state = 'done'): Fields =>
-    tool(id, 'Edit', { file_path: path, old_string: 'x', new_string: 'y' }, state, turnId);
+function reply(id: string, turnId: string | null = 't1', text = 'Done.', extra: Fields = {}): Fields {
+    return {
+        ...base(id, turnId),
+        kind: 'assistant',
+        text,
+        streaming: false,
+        ...extra
+    };
+}
+
+function thinking(id: string, turnId: string | null = 't1', text = 'Looking at the entry first.', extra: Fields = {}): Fields {
+    return {
+        ...base(id, turnId),
+        kind: 'thinking',
+        text,
+        streaming: false,
+        endedAt: null,
+        ...extra
+    };
+}
+
+function tool(id: string, name = 'Read', input: unknown = { file_path: 'a.ts' }, state = 'done', turnId: string | null = 't1', extra: Fields = {}): Fields {
+    return {
+        ...base(id, turnId),
+        kind: 'tool',
+        toolUseId: id,
+        name,
+        input,
+        output: null,
+        state,
+        parentToolUseId: null,
+        ...extra
+    };
+}
+
+function agent(id: string, turnId: string | null = 't1', extra: Fields = {}): Fields {
+    return {
+        ...base(id, turnId),
+        kind: 'subagent',
+        toolUseId: `use-${id}`,
+        description: 'Look around',
+        subagentType: null,
+        prompt: null,
+        background: false,
+        status: 'done',
+        startedAt: clock,
+        finishedAt: clock + 100,
+        summary: null,
+        result: null,
+        usage: null,
+        lastTool: null,
+        itemsTruncated: false,
+        ...extra
+    };
+}
+
+function note(id: string, turnId: string | null = 't1', extra: Fields = {}): Fields {
+    return {
+        ...base(id, turnId),
+        kind: 'note',
+        level: 'info',
+        text: 'Noted.',
+        ...extra
+    };
+}
+
+function approval(id: string, decision: string, toolUseId: string | null, turnId: string | null = 't1'): Fields {
+    return {
+        ...base(id, turnId),
+        kind: 'approval',
+        requestId: `request-${id}`,
+        toolUseId,
+        toolName: 'Bash',
+        input: null,
+        description: null,
+        canAllowAlways: false,
+        decision
+    };
+}
+
+function question(id: string, state: string, turnId: string | null = 't1'): Fields {
+    return {
+        ...base(id, turnId),
+        kind: 'question',
+        requestId: `request-${id}`,
+        questions: [{ id: 'q', header: '', question: 'Which one?', choices: [], multiSelect: false }],
+        answers: null,
+        state
+    };
+}
+
+function compaction(id: string, turnId: string | null = 't1'): Fields {
+    return { ...base(id, turnId), kind: 'compaction', preTokens: 1200 };
+}
+
+function edit(id: string, path = 'a.ts', turnId: string | null = 't1', state = 'done'): Fields {
+    return tool(id, 'Edit', { file_path: path, old_string: 'x', new_string: 'y' }, state, turnId);
+}
+
 const diff = { files: [{ path: 'a.ts', kind: 'update', added: 1, deleted: 0, diff: '@@\n-a\n+b\n' }], truncated: false };
 
 interface TimelineCase {
@@ -359,7 +389,9 @@ add('an agent turn woken by messages that are not all above it', [
 ]);
 add('a message note outside any turn', [note('m1', null, { message: { from: 'node-a', title: 'A', text: 'hi' } }), user('u1', null), reply('a1', null)]);
 
-const selection = (model: string, effort?: string): Fields => ({ model, options: effort === undefined ? {} : { effort } });
+function selection(model: string, effort?: string): Fields {
+    return { model, options: effort === undefined ? {} : { effort } };
+}
 
 add('a selection switch stands above the turn that ran on it', [
     turn('t1', 'done', { selection: selection('opus', 'low') }),
@@ -455,7 +487,11 @@ add('a running turn with a pending approval', [turn('t1', 'running'), user('u1')
 });
 
 const random = seeded(4242);
-const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
+
+function pick<T>(list: readonly T[]): T {
+    return list[Math.floor(random() * list.length)]!;
+}
+
 let serial = 0;
 
 function randomItem(turnId: string, depth: number): Fields[] {
@@ -599,7 +635,9 @@ const toolsModule = await adecore<{
 const timelineLogic = await adecore<{ summarizeTurn(tools: ChatItem[]): string[]; summarizeGroup(tools: ChatItem[]): string }>(`${chatLogic}/timeline.js`);
 const iconModule = await adecore<{ toolIcon(name: string): { props: { icon: { displayName?: string } } } }>(`${root}/dist/chat/ui/icons.js`);
 
-const kebab = (name: string): string => name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
+function kebab(name: string): string {
+    return name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
+}
 
 const catalogNames = Object.keys(catalogModule.TOOL_CATALOG);
 const otherNames = ['ImageGeneration', 'Change', 'mcp__server__tool', 'mcp__ruimte__view_list', 'Unknown', ''];
@@ -670,11 +708,11 @@ const groupNames = [...catalogNames, 'ImageGeneration', 'Change', 'mcp__server__
 const groupRuns: ChatItem[][] = [];
 let groupId = 0;
 
-const groupTool = (name: string, state = 'done', input: unknown = { file_path: `f${groupId}.ts` }): ChatItem => {
+function groupTool(name: string, state = 'done', input: unknown = { file_path: `f${groupId}.ts` }): ChatItem {
     groupId += 1;
 
     return ChatItemSchema.parse(tool(`g${groupId}`, name, input, state, 't1'));
-};
+}
 
 for (const name of groupNames) {
     for (const count of [1, 2, 3]) {
@@ -965,17 +1003,19 @@ const { workflowPhases, workflowAgentTime, workflowAgentPreview, workflowCounts,
     workflowDescription(input: unknown): string | null;
 }>(`${chatLogic}/workflow.js`);
 
-const workflowAgent = (index: number, status: string, extra: Fields = {}): Fields => ({
-    index,
-    label: `agent ${index}`,
-    phaseIndex: null,
-    agentId: `id-${index}`,
-    status,
-    startedAt: 1000 + index,
-    durationMs: 1500,
-    lastTool: null,
-    ...extra
-});
+function workflowAgent(index: number, status: string, extra: Fields = {}): Fields {
+    return {
+        index,
+        label: `agent ${index}`,
+        phaseIndex: null,
+        agentId: `id-${index}`,
+        status,
+        startedAt: 1000 + index,
+        durationMs: 1500,
+        lastTool: null,
+        ...extra
+    };
+}
 
 const workflowRandom = seeded(5);
 const workflowCases: Fields[] = [

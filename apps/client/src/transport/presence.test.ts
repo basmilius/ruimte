@@ -2,7 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import type { SystemIdleState } from '@/desktop/bridge';
 import { personPresent } from './presence';
 
-const idle = (state: SystemIdleState) => async (): Promise<SystemIdleState> => state;
+function idle(state: SystemIdleState) {
+    return async (): Promise<SystemIdleState> => state;
+}
 
 describe('personPresent', () => {
     test('the system says it outright on the desktop, whatever app has the focus', async () => {

@@ -74,7 +74,7 @@ export type EditMenuAction =
  * save that is not ended leaves nothing under the chosen name, also when the window goes.
  */
 export interface SaveFileStreamBridge {
-    /* Asks where it goes; null when the person cancelled. */
+    /* Asks where it goes; null when the person canceled. */
     begin(suggestedName: string, mime: string): Promise<string | null>;
     /* At most 1 MiB per piece; a larger one ends the save. */
     write(id: string, bytes: Uint8Array): Promise<void>;

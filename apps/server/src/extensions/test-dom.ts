@@ -64,7 +64,7 @@ function findIn(container: HTMLElement, text: string, preferred: string): HTMLEl
 
 function fieldIn(container: HTMLElement, name: string): HTMLInputElement | HTMLTextAreaElement | null {
     const fields = [...container.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input, textarea')];
-    const labelled = fields.find(
+    const labeled = fields.find(
         (field) =>
             field.placeholder === name ||
             field.name === name ||
@@ -73,7 +73,7 @@ function fieldIn(container: HTMLElement, name: string): HTMLInputElement | HTMLT
             (field.closest('label') !== null && textOf(field.closest('label') as Element).includes(name))
     );
 
-    return labelled ?? null;
+    return labeled ?? null;
 }
 
 async function settle(module: ReactModule, check: () => unknown, failure: () => string): Promise<void> {

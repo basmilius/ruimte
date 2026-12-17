@@ -149,10 +149,12 @@ function parseLineSuffix(text: string): FileLocation {
         return { path: text };
     }
     const path = match[1]!;
+
     // `fn(12)` is a call in prose; only a file name followed by it is `file.cpp(12)`.
     if (match[8] !== undefined && !/\.[A-Za-z\d]+$/.test(path)) {
         return { path: text };
     }
+
     const line = Number(match[2] ?? match[5] ?? match[8]);
     const column = match[3] ?? match[6] ?? match[9];
     const endLine = match[4] ?? match[7];
@@ -168,25 +170,32 @@ function parseLineSuffix(text: string): FileLocation {
 function withoutGrepText(path: string): FileLocation {
     // A drive letter's colon belongs to the path, and `//` after one makes it a URL.
     const colon = path.indexOf(':', /^[A-Za-z]:[\\/]/.test(path) ? 2 : 0);
+
     if (colon <= 0 || path.startsWith('//', colon + 1)) {
         return { path };
     }
+
     const head = path.slice(0, colon);
     const counted = /^(\d+)(?::(\d+))?(?::|$)/.exec(path.slice(colon + 1));
+
     if (!counted) {
         return { path: head };
     }
+
     return { path: head, line: Number(counted[1]), ...(counted[2] === undefined ? {} : { column: Number(counted[2]) }) };
 }
 
 /* A `file://` URL as the path it names, or null for any other text and for a host that is not this machine. */
 function fileUrlPath(token: string): string | null {
     const match = /^file:\/\/(?:localhost)?(\/.*)$/i.exec(token);
+
     if (!match) {
         return null;
     }
+
     try {
         const path = decodeURIComponent(match[1]!);
+
         return /^\/[A-Za-z]:[\\/]/.test(path) ? path.slice(1) : path;
     } catch {
         return null;
@@ -197,7 +206,9 @@ function isDotfile(name: string): boolean {
     if (name.length < 2 || !name.startsWith('.')) {
         return false;
     }
+
     const rest = name.slice(1);
+
     return !rest.includes('.') || DOTFILE_VARIANTS.has(rest.slice(rest.lastIndexOf('.') + 1).toLowerCase());
 }
 
@@ -207,12 +218,15 @@ function isDotfile(name: string): boolean {
  */
 export function parseFileRef(text: string, allowSpaces = false): FileRef | null {
     let token = text.trim().replace(TRAILING_PUNCTUATION, '');
+
     // A Node stack frame wraps its location, `at fn (/x.js:10:5)`.
     if (token.startsWith('(') && token.endsWith(')')) {
         token = token.slice(1, -1);
     }
+
     const frame = TRACEBACK_FRAME.exec(token) ?? PHP_FRAME.exec(token);
     const quoted = /^(?:"([^"\r\n]+)"|'([^'\r\n]+)'|`([^`\r\n]+)`|<([^<>\r\n]+)>)(.*)$/.exec(token);
+
     if (frame) {
         token = `${frame[1]}:${frame[2]}`;
         allowSpaces = true;
@@ -220,11 +234,14 @@ export function parseFileRef(text: string, allowSpaces = false): FileRef | null 
         token = (quoted[1] ?? quoted[2] ?? quoted[3] ?? quoted[4])! + quoted[5]!;
         allowSpaces = true;
     }
+
     const url = fileUrlPath(token);
+
     if (url !== null) {
         token = url;
         allowSpaces = true;
     }
+
     const hasControl = Array.from(token).some((character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127);
     // A home-relative path resolves on the daemon's machine and against a home this side cannot name.
     if (token === '' || token.startsWith('~') || hasControl || (allowSpaces ? /[*?<>|"`]/.test(token) : NOT_IN_A_PATH.test(token))) {

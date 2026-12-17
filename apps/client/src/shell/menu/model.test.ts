@@ -299,7 +299,7 @@ describe('the menus', () => {
             expect(rowsOf(chatMenu({ moveProjects: [] }))).toEqual(['chat-move-to-project:Other Project…']);
         });
 
-        test('greys both rows while the chat works', () => {
+        test('grays both rows while the chat works', () => {
             const items = chatMenu({ chatWorking: true });
             expect(items.find((node) => node.kind === 'command' && node.id === 'chat-make-project')).toMatchObject({ enabled: false });
             expect(items.find((node) => node.kind === 'submenu' && node.id === 'chat-move')).toMatchObject({ enabled: false });
@@ -422,7 +422,7 @@ describe('the menus', () => {
         expect(offered(spec, 'close-cell').accelerator).toBeUndefined();
     });
 
-    test('what waits on a selection or a split is greyed rather than gone', () => {
+    test('what waits on a selection or a split is grayed rather than gone', () => {
         const spec = menuModel(context({ selection: 0, split: { right: false, down: true }, cells: 2 }));
         expect(offered(spec, 'group-selection').enabled).toBe(false);
         expect(offered(spec, 'view-promote').enabled).toBe(false);

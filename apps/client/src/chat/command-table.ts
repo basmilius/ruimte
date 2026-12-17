@@ -1,12 +1,12 @@
 import { SEND_AND_NEW_SHORTCUT } from '@adecore/agents-react/chat';
 import { shortcut } from '@adecore/ui';
 import {
+    ArrowDownToLine,
+    ArrowUpToLine,
     ChevronDown,
     ChevronsDown,
     ChevronsUp,
     ChevronUp,
-    ArrowDownToLine,
-    ArrowUpToLine,
     FolderInput,
     FolderPlus,
     GitFork,

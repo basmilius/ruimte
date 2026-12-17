@@ -157,7 +157,11 @@ plan(
 plan('steps', [{ type: 'step', id: 'a', title: '日本語 \u{1f600} café', description: 'café\r\nwindows', note: 'tab\there' }], { title: 'Ångström' });
 
 const random = seeded(77);
-const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
+
+function pick<T>(list: readonly T[]): T {
+    return list[Math.floor(random() * list.length)]!;
+}
+
 const lines = [
     'plain',
     '# head',

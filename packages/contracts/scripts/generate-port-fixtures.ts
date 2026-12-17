@@ -312,16 +312,18 @@ for (const agent of sessionAgents) {
     }
 }
 
-const node = (id: string, kind: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
-    id,
-    kind,
-    title: `${id} title`,
-    x: 0,
-    y: 0,
-    w: 100,
-    h: 100,
-    ...extra
-});
+function node(id: string, kind: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+    return {
+        id,
+        kind,
+        title: `${id} title`,
+        x: 0,
+        y: 0,
+        w: 100,
+        h: 100,
+        ...extra
+    };
+}
 
 const sidebarViews: unknown[] = [
     {

@@ -76,8 +76,9 @@ afterEach(async () => {
     await rm(root, { recursive: true, force: true });
 });
 
-const give = (input: Record<string, unknown> = {}): Promise<string[]> =>
-    invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude', task: 'Fix the lexer', prompt: 'Fix it', machine: 'Studio', ...input });
+function give(input: Record<string, unknown> = {}): Promise<string[]> {
+    return invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude', task: 'Fix the lexer', prompt: 'Fix it', machine: 'Studio', ...input });
+}
 
 describe('agent --machine', () => {
     test('refuses a machine the project is not linked to, and lists the ones it is', async () => {

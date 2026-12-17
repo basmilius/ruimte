@@ -12,11 +12,11 @@ function externalOf(call: ToolCall): NonNullable<ToolCall['external']> {
     return call.external;
 }
 
-const projectId = (tool: string): z.ZodString => {
+function projectId(tool: string): z.ZodString {
     const needs = `${tool} needs project_id, the id of a project; project_list lists them`;
 
     return z.string({ error: needs }).min(1, needs);
-};
+}
 
 const projectList = defineTool('project', {
     name: 'project_list',

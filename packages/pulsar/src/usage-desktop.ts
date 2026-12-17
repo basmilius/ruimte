@@ -312,8 +312,9 @@ export type UsageDesktopSettingsSection = (typeof USAGE_DESKTOP_SETTINGS_SECTION
 
 export const USAGE_MACHINE_MODES = ['local', 'none'] as const;
 
-const prefixed = <Prefix extends string, Value extends string>(prefix: Prefix, values: readonly Value[]): `${Prefix}.${Value}`[] =>
-    values.map((value) => `${prefix}.${value}` as const);
+function prefixed<Prefix extends string, Value extends string>(prefix: Prefix, values: readonly Value[]): `${Prefix}.${Value}`[] {
+    return values.map((value) => `${prefix}.${value}` as const);
+}
 
 const COMMANDS: readonly UsageDesktopCommand[] = [...USAGE_DESKTOP_COMMANDS, ...USAGE_DESKTOP_GENERATED_COMMANDS, ...USAGE_DESKTOP_RETIRED_COMMANDS];
 
