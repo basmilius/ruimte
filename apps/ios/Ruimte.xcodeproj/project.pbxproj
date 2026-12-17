@@ -209,6 +209,7 @@
 		548614E4D7F48FB59B092403 /* PortStreams.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1AA99120CB3F00DFC3F6A7A /* PortStreams.swift */; };
 		54D421EC8B8F46E3BE3CEC1E /* DesignPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95550DD3B0CDBFDFE8C5B0C5 /* DesignPage.swift */; };
 		54E426F0BDDD1855FFF1D8C1 /* DiagramAgentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FE5B15E468820397E2C5975 /* DiagramAgentTests.swift */; };
+		554BEBDBE866D83516DE6C44 /* WebPageChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2DC8B63602752D9CC7C7F26 /* WebPageChrome.swift */; };
 		5511FE0B95864AB23542ACC2 /* RuimteShared in Frameworks */ = {isa = PBXBuildFile; productRef = FACA3463B07229A7317B20BF /* RuimteShared */; };
 		55BA9CF9F17AEB4B9D055CDF /* NewViewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 823E3BBF537D466FA9731396 /* NewViewSheet.swift */; };
 		56D78BD9DE3001C07CAD384C /* AppMetricsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBC322B49F5CB3934C36E246 /* AppMetricsTests.swift */; };
@@ -504,6 +505,7 @@
 		D10D76C25FB0D3D9CA32934F /* AppIconImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D138E82AD1F1FC9D7F224BF /* AppIconImage.swift */; };
 		D134F2ECBC24C36DFAC1625A /* UiModelWebTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97D2D5FF80865A6D7124E442 /* UiModelWebTests.swift */; };
 		D18AA1054E777743619FEBF1 /* MachineAccountPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5454AA71458DA0AF7726FA8C /* MachineAccountPages.swift */; };
+		D1A60C9320EA07441081698F /* WebPageChromeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C24E5433D507E46BA990EE06 /* WebPageChromeTests.swift */; };
 		D22CA0BF2C24AC267C6157BA /* ruimte-kalimba-rise.wav in Resources */ = {isa = PBXBuildFile; fileRef = 10FE1063BCDA1473D1BE8E6A /* ruimte-kalimba-rise.wav */; };
 		D324FDCD0D596543989B5F2B /* VoiceMicButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B6223F5C2B391E891A6A2C /* VoiceMicButton.swift */; };
 		D3AE70D4B71CD32DD8D34D42 /* NotificationCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E5C2124CCC572A4A3D407AB /* NotificationCoordinator.swift */; };
@@ -1099,6 +1101,8 @@
 		C1836988D371F441523F1DAB /* PadRouterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PadRouterTests.swift; sourceTree = "<group>"; };
 		C205D0519ECDE583796BB7C6 /* VoiceLiveIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VoiceLiveIntents.swift; sourceTree = "<group>"; };
 		C207235C16067C091A466267 /* LaunchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LaunchTests.swift; sourceTree = "<group>"; };
+		C24E5433D507E46BA990EE06 /* WebPageChromeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebPageChromeTests.swift; sourceTree = "<group>"; };
+		C2DC8B63602752D9CC7C7F26 /* WebPageChrome.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebPageChrome.swift; sourceTree = "<group>"; };
 		C330157D0E634A036392CFE8 /* UiTextViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UiTextViews.swift; sourceTree = "<group>"; };
 		C33B46FE89FD7F9C496A15C4 /* UiDataViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UiDataViews.swift; sourceTree = "<group>"; };
 		C36BAD1B8EA7FCBB11B30288 /* ChatComposerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatComposerView.swift; sourceTree = "<group>"; };
@@ -1458,6 +1462,7 @@
 				8FF4CA5DC9D6AE0591E1B4EC /* ProviderMark.swift */,
 				99D8DF2FFC207D5E1CCBA09A /* RemotePageState.swift */,
 				660C8936F38DDB959C02A00E /* Spinner.swift */,
+				C2DC8B63602752D9CC7C7F26 /* WebPageChrome.swift */,
 			);
 			path = Design;
 			sourceTree = "<group>";
@@ -1869,6 +1874,7 @@
 				2D13983F349B623F11B9F14E /* VoiceCoordinatorTests.swift */,
 				324BB4F8F59C22590EF55DDF /* VoiceFakes.swift */,
 				4CE70D03B3420558A8B8E02D /* VoiceSheetSnapshots.swift */,
+				C24E5433D507E46BA990EE06 /* WebPageChromeTests.swift */,
 				5426166D3C41D91CA1361628 /* WireFixtures.swift */,
 				AEE3E762A08E656C5BF5C92C /* WorkspaceViewSectionsTests.swift */,
 				D26BE9B9E4DD5A3540DE45FB /* WorkspaceVisualTests.swift */,
@@ -2644,6 +2650,7 @@
 				4CC6342774BC9BB612382475 /* VoiceCoordinatorTests.swift in Sources */,
 				45F45A6E761A5A10B4D4C7A9 /* VoiceFakes.swift in Sources */,
 				400ABAC291272C86BE63EA06 /* VoiceSheetSnapshots.swift in Sources */,
+				D1A60C9320EA07441081698F /* WebPageChromeTests.swift in Sources */,
 				7F7C8074CF768F091952427F /* WireFixtures.swift in Sources */,
 				B8D72A9CB141E5034E0596D4 /* WorkspaceViewSectionsTests.swift in Sources */,
 				732C447BB97BFB93D6C23AD5 /* WorkspaceVisualTests.swift in Sources */,
@@ -2997,6 +3004,7 @@
 				4E8F299AA65A370E9D134A1B /* VoiceTimeline.swift in Sources */,
 				7046416C1B45DDCB24BAE3FA /* VoiceTimelineList.swift in Sources */,
 				C054F0A30DFF3ECB484AA3A5 /* VoiceWaveform.swift in Sources */,
+				554BEBDBE866D83516DE6C44 /* WebPageChrome.swift in Sources */,
 				7A520DCC7261AB8C8C61F18C /* WelcomePage.swift in Sources */,
 				9F7A6C18F309CBA783F95A4E /* WorkspaceNavigation.swift in Sources */,
 				008FD13D8AE76883BA6E4C0A /* WorkspacePage.swift in Sources */,
