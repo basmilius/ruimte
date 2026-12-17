@@ -59,8 +59,8 @@ const GAUGE_MS = 60_000;
  * binary, so a checkout, `bun dev`, a test and a local compile stay silent whatever their environment says.
  * `DO_NOT_TRACK` silences a release too.
  */
-export function telemetryBuild(env: NodeJS.ProcessEnv = process.env, compiled: boolean = COMPILED): boolean {
-    return reportsIn(compiled, env);
+export function telemetryBuild(env: NodeJS.ProcessEnv = process.env, release: boolean = COMPILED && process.env.RUIMTE_TELEMETRY === '1'): boolean {
+    return reportsIn(release, env);
 }
 
 /* What a report of this daemon carries besides the error itself; null when this build reports nothing. */
