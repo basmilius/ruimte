@@ -28,6 +28,13 @@ export interface RecordingSettings {
 export type SourcePointer = { inside: true; x: number; y: number; cursor: string; pressed: boolean } | { inside: false };
 
 /*
+ * Why a source ended without a stop: what it showed went away (a node removed, a view closed, a page
+ * closed) or is no longer drawn (folded, in a group that folded, another node maximized, a view moved
+ * to a background tab).
+ */
+export type SourceEndReason = 'gone' | 'hidden';
+
+/*
  * A source the recorder draws from. The stream is asked at twice the cadence, so the recorder's clock
  * and the source never run into each other (measured in the spike, `b1`).
  */
@@ -40,6 +47,9 @@ export interface OpenedSource {
     pointerInFrames: boolean;
     /* Pointer samples when the recorder has to draw the pointer itself. */
     onPointer?(listener: (pointer: SourcePointer) => void): () => void;
+    /* Why the source ended by itself, told just before its tracks end, so the recorder finishes, saves
+       and says why. Not told for a `close()`. */
+    onEnded?(listener: (reason: SourceEndReason) => void): () => void;
     /* Called once, on stop or failure: ends the tracks and the shell's grant. */
     close(): void;
 }
