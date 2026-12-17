@@ -1,0 +1,282 @@
+import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
+import { isApplePlatform } from '@adecore/ui';
+import type { ProjectCanvasView, ProjectNode } from '@ruimte/contracts';
+import { act } from 'react';
+import { CapturePageButton } from '@/capture/CapturePageButton';
+import { useCapturePicker } from '@/capture/picker-state';
+import { provideCaptureServices } from '@/capture/ports';
+import { useSettings } from '@/state/settings';
+import { useToasts } from '@/state/toasts';
+import { openContextMenu } from '../../testing/canvas-page';
+import { clickOn, mount, pressKey, until, type Mounted } from '../../testing/dom';
+import { buttonWithText, everything, installDesktop, menuItem, removeDesktop } from '../../testing/dom-helpers';
+import { fakeCapture, fakeCaptureShell, type FakeCapture, type FakeCaptureShell } from '../../testing/fake-capture';
+import { FakeMachine } from '../../testing/fake-machine';
+import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
+
+const NOTE: ProjectNode = { id: 'note-1', kind: 'note', title: 'Plan', x: 0, y: 0, w: 400, h: 300, body: 'Ship it' } as ProjectNode;
+const MAIN: ProjectCanvasView = { kind: 'canvas', id: 'main', name: 'Main', nodes: [NOTE], texts: [], edges: [], layouts: [] };
+const NOTE_AIM = { kind: 'node', viewId: 'main', nodeId: 'note-1' } as const;
+const NOW = new Date('2026-12-17T14:03:22Z');
+
+/* Read when pressed: the shell's platform decides it, and the test installs the shell first. */
+function mod(): { metaKey: true } | { ctrlKey: true } {
+    return isApplePlatform() ? { metaKey: true } : { ctrlKey: true };
+}
+
+let machine: FakeMachine;
+let workspace: FakeWorkspace;
+let page: Mounted;
+let capture: FakeCapture;
+let shell: FakeCaptureShell;
+
+async function open(beside?: React.ReactNode): Promise<void> {
+    machine.answer('project.save', ({ baseRev }) => ({ rev: baseRev + 1 }) as never);
+    workspace = await openFakeWorkspace(machine, { views: [MAIN] }, { activeViewId: 'main', views: {} });
+    page = mount();
+    await page.renderApp(beside);
+    await until(() => page.host.querySelector('[data-node-id="note-1"]') !== null);
+}
+
+function railButton(label: string): HTMLElement | null {
+    return document.querySelector<HTMLElement>(`button[aria-label="${label}"]`);
+}
+
+function picker(): HTMLElement | null {
+    return document.querySelector<HTMLElement>('[data-capture-picker]');
+}
+
+function mark(): HTMLElement | null {
+    return document.querySelector<HTMLElement>('[data-capture-mark]');
+}
+
+async function pointAt(x: number, y: number): Promise<void> {
+    await act(async () => {
+        picker()!.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y, bubbles: true }));
+    });
+}
+
+async function openPicker(): Promise<void> {
+    await clickOn(railButton('Picture or recording'));
+    await until(() => picker() !== null);
+}
+
+beforeEach(() => {
+    setSystemTime(NOW);
+    machine = new FakeMachine();
+    capture = fakeCapture();
+    capture.rects.set('node:main:note-1', new DOMRect(100, 120, 400, 300));
+    capture.rects.set('view:main', new DOMRect(48, 40, 1180, 760));
+    shell = fakeCaptureShell();
+    installDesktop(shell.bridge);
+    provideCaptureServices(capture.services);
+});
+
+afterEach(async () => {
+    await page.unmount();
+    workspace.close();
+    provideCaptureServices(null);
+    removeDesktop();
+    useCapturePicker.getState().close();
+    useToasts.setState({ toasts: [] });
+    useSettings.getState().update({ captureFps: 60, captureCopyAfter: true });
+    setSystemTime();
+});
+
+describe('the capture button in the rail', () => {
+    test('is not there without a shell that can capture, nor before the recorder and sources are wired', async () => {
+        provideCaptureServices(null);
+        await open();
+        expect(railButton('Picture or recording')).toBeNull();
+
+        await act(async () => provideCaptureServices(capture.services));
+        await until(() => railButton('Picture or recording') !== null);
+    });
+
+    test('opens the picker, which marks what lies under the mouse and leaves on Escape', async () => {
+        await open();
+        await openPicker();
+        expect(mark()!.style.width).toBe('1280px');
+        expect(everything()).toContain('This window');
+
+        capture.under = () => NOTE_AIM;
+        await pointAt(150, 200);
+        await until(() => mark()!.style.left === '100px');
+        expect(mark()!.style.top).toBe('120px');
+        expect(mark()!.style.width).toBe('400px');
+        expect(everything()).toContain('Node note-1');
+
+        capture.under = () => ({ kind: 'view', viewId: 'main' });
+        await pointAt(900, 700);
+        await until(() => mark()!.style.left === '48px');
+
+        await pressKey(picker()!, 'Escape');
+        await until(() => picker() === null);
+        expect(capture.recorder.starts).toEqual([]);
+    });
+
+    test('Enter starts a recording of what is pointed at with the chosen settings, and a red dot keeps the time until it stops', async () => {
+        useSettings.getState().update({ captureFps: 30 });
+        await open();
+        await openPicker();
+        capture.under = () => NOTE_AIM;
+        await pointAt(150, 200);
+        await until(() => mark()!.style.left === '100px');
+        await pressKey(picker()!, 'Enter');
+        await until(() => capture.recorder.starts.length === 1);
+        expect(picker()).toBeNull();
+        expect(capture.recorder.starts[0]!.aim).toEqual(NOTE_AIM);
+        expect(capture.recorder.starts[0]!.label).toBe('Node note-1');
+        expect(capture.recorder.starts[0]!.settings).toEqual({ fps: 30, pointer: true, scale: 'screen', copyAfter: true });
+        await until(() => railButton('Starting recording') !== null);
+
+        await act(async () => capture.recorder.begin(NOW.getTime() - 65_000));
+        const dot = (): HTMLElement | null => document.querySelector<HTMLElement>('button[aria-label^="Recording Node note-1"]');
+        await until(() => dot() !== null);
+        expect(dot()!.textContent).toContain('1:05');
+        expect(shell.controls.at(-1)).toEqual({ startedAt: NOW.getTime() - 65_000, label: 'Node note-1' });
+
+        await clickOn(dot());
+        await until(() => everything().includes('Recording copied'));
+        expect(shell.controls.at(-1)).toBeNull();
+        expect(railButton('Picture or recording')).not.toBeNull();
+
+        await clickOn(buttonWithText('Show in Finder'));
+        await until(() => shell.revealed.length === 1);
+        expect(shell.revealed).toEqual(['/Users/jorden/Downloads/Main 2026-12-17 at 14.03.22.mp4']);
+    });
+
+    test('a recording of the whole window shows a plain stop in the rail, and the floating stop of the shell ends it too', async () => {
+        await open();
+        await openPicker();
+        await clickOn(buttonWithText('Start recording'));
+        await until(() => capture.recorder.starts.length === 1);
+        expect(capture.recorder.starts[0]!.aim).toEqual({ kind: 'window' });
+        await act(async () => capture.recorder.begin(NOW.getTime()));
+        await until(() => railButton('Stop recording') !== null);
+        expect(document.querySelector('button[aria-label^="Recording "]')).toBeNull();
+
+        capture.recorder.nextSave = { path: '/Users/jorden/Downloads/Ruimte.mp4', copied: false };
+        await act(async () => shell.stop());
+        // Not on the clipboard, so it only says where it went.
+        await until(() => everything().includes('Recording saved'));
+        expect(everything()).not.toContain('Recording copied');
+    });
+
+    test('a recording that could not be written is kept, and Try again saves it once more', async () => {
+        await open();
+        await openPicker();
+        await clickOn(buttonWithText('Start recording'));
+        await until(() => capture.recorder.starts.length === 1);
+        await act(async () => capture.recorder.begin(NOW.getTime()));
+        capture.recorder.nextSave = null;
+        await until(() => railButton('Stop recording') !== null);
+        await clickOn(railButton('Stop recording'));
+        await until(() => everything().includes('Recording not saved'));
+        expect(everything()).toContain('Downloads is full.');
+        // Said once, by the stop, not again by the controls that saw it go unsaved.
+        expect(useToasts.getState().toasts.filter((toast) => toast.title === 'Recording not saved')).toHaveLength(1);
+
+        capture.recorder.nextSave = { path: '/Users/jorden/Downloads/Ruimte.mp4', copied: true };
+        await clickOn(buttonWithText('Try again'));
+        await until(() => everything().includes('Recording copied'));
+        expect(capture.recorder.retries).toBe(1);
+    });
+
+    test('a recording that ended on its own says why, with the file to show', async () => {
+        await open();
+        await openPicker();
+        await clickOn(buttonWithText('Start recording'));
+        await until(() => capture.recorder.starts.length === 1);
+        await act(async () => capture.recorder.begin(NOW.getTime()));
+        await act(async () => capture.recorder.endOnItsOwn({ path: '/Users/jorden/Downloads/Plan.mp4', copied: true }, 'The node was closed.'));
+        await until(() => everything().includes('Recording stopped: The node was closed.'));
+        expect(buttonWithText('Show in Finder')).not.toBeNull();
+    });
+
+    test('a start the recorder refuses says why', async () => {
+        capture.recorder.startError = new Error('This computer has no H.264 encoder for 3840 by 2160.');
+        await open();
+        await openPicker();
+        await clickOn(buttonWithText('Start recording'));
+        await until(() => everything().includes('Could not start the recording'));
+        expect(everything()).toContain('This computer has no H.264 encoder for 3840 by 2160.');
+    });
+});
+
+describe('a picture', () => {
+    test('is taken of what is pointed at once the picker is gone, and is copied only when the setting says so', async () => {
+        await open();
+        await openPicker();
+        await clickOn(document.querySelector('[role="radio"][aria-checked="false"], button[aria-pressed="false"]') ?? buttonWithText('Picture'));
+        await until(() => buttonWithText('Take picture') !== null);
+        capture.under = () => NOTE_AIM;
+        await pointAt(150, 200);
+        await until(() => mark()!.style.left === '100px');
+        await act(async () => picker()!.click());
+        await until(() => capture.pictures.length === 1);
+        expect(capture.pictures[0]).toEqual({ aim: NOTE_AIM, label: 'Node note-1', copy: true });
+        await until(() => everything().includes('Picture copied'));
+
+        await act(async () => useSettings.getState().update({ captureCopyAfter: false }));
+        await clickOn(railButton('Picture or recording'));
+        await until(() => buttonWithText('Take picture') !== null);
+        await pressKey(picker()!, 'Enter');
+        await until(() => capture.pictures.length === 2);
+        expect(capture.pictures[1]!.copy).toBe(false);
+        await until(() => everything().includes('Picture saved'));
+    });
+
+    test('a shell that only photographs pages offers no recording', async () => {
+        removeDesktop();
+        installDesktop({ platform: 'linux', capturePage: async () => new Uint8Array([1]) });
+        await open();
+        await openPicker();
+        expect(buttonWithText('Take picture')).not.toBeNull();
+        expect(buttonWithText('Start recording')).toBeNull();
+        expect(everything()).toContain('Recording needs a newer version of the desktop app.');
+    });
+});
+
+describe('a shortcut', () => {
+    test("a node's menu opens the picker with the node already chosen, and says a zoomed out node records softer", async () => {
+        // Drawn at half its size.
+        capture.rects.set('node:main:note-1', new DOMRect(100, 120, 200, 150));
+        await open();
+        await openContextMenu(page.host.querySelector('[data-node-id="note-1"]')!);
+        await clickOn(menuItem('Record…'));
+        await until(() => picker() !== null);
+        expect(mark()!.style.width).toBe('200px');
+        expect(everything()).toContain('This node is drawn smaller than its own size');
+
+        // The chosen node stays chosen while the mouse moves, until a person points elsewhere.
+        capture.under = () => ({ kind: 'window' });
+        await pointAt(900, 700);
+        expect(mark()!.style.width).toBe('200px');
+        await clickOn(buttonWithText('Point at something else'));
+        await pointAt(900, 700);
+        await until(() => mark()!.style.width === '1280px');
+        expect(everything()).not.toContain('This node is drawn smaller than its own size');
+    });
+
+    test("a page's bar opens the picker on its node", async () => {
+        await open(<CapturePageButton id="note-1" disabled={false} />);
+        await clickOn(railButton('Picture or recording of this page'));
+        await until(() => picker() !== null);
+        expect(useCapturePicker.getState().preset).toEqual(NOTE_AIM);
+    });
+
+    test('Record from the keyboard opens the picker, and stops a running recording', async () => {
+        await open();
+        await pressKey(document.body, 'R', { ...mod(), shiftKey: true });
+        await until(() => picker() !== null);
+        expect(useCapturePicker.getState().kind).toBe('video');
+        await pressKey(picker()!, 'Enter');
+        await until(() => capture.recorder.starts.length === 1);
+        await act(async () => capture.recorder.begin(NOW.getTime()));
+        await until(() => railButton('Stop recording') !== null);
+        await pressKey(document.body, 'R', { ...mod(), shiftKey: true });
+        await until(() => everything().includes('Recording copied'));
+        expect(picker()).toBeNull();
+    });
+});

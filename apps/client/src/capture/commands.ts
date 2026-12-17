@@ -1,19 +1,33 @@
-import { canRecord, canTakePictures } from '@/capture/availability';
+import { canCapture, canRecord, canTakePictures } from '@/capture/availability';
 import { isRecording, stopCapture } from '@/capture/flow';
 import { openCapturePicker } from '@/capture/picker-state';
-import { defineBehaviors } from '@/commands/behavior';
+import type { CaptureKind } from '@/capture/types';
+import { defineBehaviors, takeKey, type KeyPress } from '@/commands/behavior';
+
+function record(): void {
+    if (isRecording()) {
+        void stopCapture();
+        return;
+    }
+    openCapturePicker('video');
+}
+
+/* A window that cannot capture leaves the key to whatever has the focus. */
+function captureKey(kind: CaptureKind, run: () => void): (press: KeyPress) => boolean {
+    return (press) => {
+        if (!canCapture(kind) && !(kind === 'video' && isRecording())) {
+            return false;
+        }
+        return takeKey(press, run);
+    };
+}
 
 export const CAPTURE_BEHAVIORS = defineBehaviors({
-    'capture-record': {
-        run: () => {
-            if (isRecording()) {
-                void stopCapture();
-                return;
-            }
-            openCapturePicker('video');
-        },
-        offered: canRecord
+    'capture-record': { run: record, key: captureKey('video', record), offered: canRecord },
+    'capture-picture': {
+        run: () => openCapturePicker('photo'),
+        key: captureKey('photo', () => openCapturePicker('photo')),
+        offered: canTakePictures
     },
-    'capture-picture': { run: () => openCapturePicker('photo'), offered: canTakePictures },
     'capture-stop': { run: () => void stopCapture(), offered: isRecording }
 });
