@@ -6,8 +6,8 @@ export interface ExportChoice {
     theme: 'light' | 'dark';
 }
 
-/* What came of an export: where the PDF went, nothing for a cancelled save dialog, or why it failed. */
-export type ExportOutcome = { kind: 'saved'; path: string } | { kind: 'cancelled' } | { kind: 'failed'; message: string };
+/* What came of an export: where the PDF went, nothing for a canceled save dialog, or why it failed. */
+export type ExportOutcome = { kind: 'saved'; path: string } | { kind: 'canceled' } | { kind: 'failed'; message: string };
 
 export function isMarkdown(extension: string | undefined): boolean {
     return extension === 'md' || extension === 'markdown';
@@ -60,6 +60,6 @@ export function exportPdf(path: string, choice: ExportChoice, to: 'dialog' | 'be
             return { kind: 'failed', message: saved.error.message };
         }
 
-        return saved.value === null ? { kind: 'cancelled' } : { kind: 'saved', path: saved.value };
+        return saved.value === null ? { kind: 'canceled' } : { kind: 'saved', path: saved.value };
     });
 }
