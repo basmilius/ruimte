@@ -105,10 +105,13 @@ describe('the capture button in the rail', () => {
         expect(mark()!.style.top).toBe('120px');
         expect(mark()!.style.width).toBe('400px');
         expect(everything()).toContain('Node note-1');
+        // A note is cut from the window, so what lies over it shows; the picker says so.
+        expect(everything()).toContain('Whatever lies over this node, such as another node or a menu, shows too.');
 
         capture.under = () => ({ kind: 'view', viewId: 'main' });
         await pointAt(900, 700);
         await until(() => mark()!.style.left === '48px');
+        expect(everything()).not.toContain('Whatever lies over this node');
 
         await pressKey(picker()!, 'Escape');
         await until(() => picker() === null);

@@ -1,8 +1,8 @@
 import { Button, Icon, Segmented } from '@adecore/ui';
-import { Camera, Crosshair, TriangleAlert, Video } from 'lucide-react';
+import { Camera, Crosshair, Layers, TriangleAlert, Video } from 'lucide-react';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { drawnScaleOf, sameAim } from '@/capture/aims';
+import { aimIsPage, drawnScaleOf, sameAim } from '@/capture/aims';
 import { useCaptureAbility } from '@/capture/availability';
 import { confirmCapture } from '@/capture/flow';
 import { useCapturePicker } from '@/capture/picker-state';
@@ -80,6 +80,9 @@ function PickerOverlay() {
 
     const close = (): void => useCapturePicker.getState().close();
     const soft = kind === 'video' && pointed !== null && pointed.aim.kind === 'node' && drawnScaleOf(pointed.aim, pointed.rect) < SOFT_BELOW;
+    // A node on a canvas is cut from the window, since Element Capture gives no frames under the camera's
+    // transform (`b1`), so what lies over it shows; a browser node's page is taken on its own.
+    const covered = pointed !== null && pointed.aim.kind === 'node' && !aimIsPage(pointed.aim);
     const rect = pointed?.rect ?? null;
     const kinds = [
         ...(ability.photo ? [{ id: 'photo' as const, label: t('capture.picker.photo'), icon: Camera }] : []),
@@ -155,6 +158,12 @@ function PickerOverlay() {
                 </div>
                 <p className="text-text-muted">{pointing ? t('capture.picker.hint') : t('capture.picker.hintPreset')}</p>
                 {!ability.video && <p className="text-text-muted">{t('capture.picker.videoUnavailable')}</p>}
+                {covered && (
+                    <p className="flex items-start gap-1.5 text-text-muted" data-capture-covered="">
+                        <Icon icon={Layers} size={14} className="mt-0.5 shrink-0" />
+                        {t('capture.picker.coveredHint')}
+                    </p>
+                )}
                 {soft && (
                     <p className="flex items-start gap-1.5 text-text-muted">
                         <Icon icon={TriangleAlert} size={14} className="mt-0.5 shrink-0 text-status-needs-you" />

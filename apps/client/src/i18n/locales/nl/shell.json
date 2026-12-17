@@ -1505,6 +1505,7 @@
             "pointElsewhere": "Iets anders aanwijzen",
             "window": "Dit venster",
             "zoomHint": "Deze node staat kleiner dan zijn eigen maat, dus een opname wordt zachter. Zoom in of maximaliseer hem voor een scherpere video.",
+            "coveredHint": "Wat over deze node ligt, zoals een andere node of een menu, komt ook in beeld.",
             "videoUnavailable": "Opnemen vraagt een nieuwere versie van de desktopapp."
         },
         "notice": {
