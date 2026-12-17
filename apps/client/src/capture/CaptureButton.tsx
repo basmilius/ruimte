@@ -52,7 +52,7 @@ export function CaptureButton() {
                     onClick={() => void stopCapture()}
                 >
                     <span className="size-2 rounded-full bg-status-error" aria-hidden />
-                    <span className="font-mono tabular-nums">{time}</span>
+                    <span className="tabular-nums">{time}</span>
                 </button>
             </Tooltip>
         );

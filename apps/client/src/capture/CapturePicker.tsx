@@ -12,6 +12,9 @@ import type { CaptureAim, CaptureKind } from '@/capture/types';
 /* A node drawn this much smaller than laid out is worth a word: the video keeps its size but loses detail. */
 const SOFT_BELOW = 0.995;
 
+/* The name of what is pointed at stands above its mark where it fits, so it never covers the title of a node. */
+const CHIP_ROOM = 30;
+
 interface Pointed {
     aim: CaptureAim;
     rect: DOMRect | null;
@@ -117,18 +120,18 @@ function PickerOverlay() {
             {pointed !== null && rect !== null && (
                 <div
                     className="pointer-events-none absolute flex items-center gap-1.5 rounded-md bg-accent px-2 py-0.5 text-xs text-accent-text shadow-float"
-                    style={{ left: Math.round(Math.max(8, rect.left + 8)), top: Math.round(Math.max(8, rect.top + 8)) }}
+                    style={{ left: Math.round(Math.max(8, rect.left)), top: Math.round(rect.top >= CHIP_ROOM ? rect.top - CHIP_ROOM : rect.top + 8) }}
                     role="status"
                 >
                     {pointed.aim.kind === 'window' ? t('capture.picker.window') : pointed.label}
                 </div>
             )}
             <div
-                className="absolute top-14 left-1/2 flex max-w-[560px] -translate-x-1/2 cursor-default flex-col gap-2 rounded-lg border border-border bg-surface-raised p-3 text-sm text-text shadow-float"
+                className="absolute top-14 left-1/2 flex w-[640px] max-w-[calc(100vw-32px)] -translate-x-1/2 cursor-default flex-col gap-2 rounded-lg border border-border bg-surface-raised p-3 text-sm text-text shadow-float"
                 onPointerMove={(event) => event.stopPropagation()}
                 onClick={(event) => event.stopPropagation()}
             >
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                     {kinds.length > 1 && (
                         <Segmented
                             value={kind}

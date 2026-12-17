@@ -632,7 +632,7 @@
         },
         "views": {
             "label": "Weergaven",
-            "description": "Canvassen, tekeningen en browserpagina's."
+            "description": "Canvassen, tekeningen, browserpagina's en Ruimte vastleggen."
         },
         "files": {
             "label": "Bestanden en Git",

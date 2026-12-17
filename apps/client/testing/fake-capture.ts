@@ -65,7 +65,7 @@ export class FakeRecorder implements CaptureRecorder {
     }
 
     /* A recording that ended on its own, such as its node closing, and was saved. */
-    endOnItsOwn(saved: SavedCapture, problem: string): void {
+    endOnItsOwn(saved: SavedCapture, problem: string | null): void {
         this.set(null);
         for (const listener of this.saved) {
             listener(saved, problem);

@@ -632,7 +632,7 @@
         },
         "views": {
             "label": "Views",
-            "description": "Canvases, drawings and browser pages."
+            "description": "Canvases, drawings, browser pages and capturing Ruimte."
         },
         "files": {
             "label": "Files and Git",
