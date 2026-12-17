@@ -162,6 +162,10 @@ export function installRender(ipc: DesktopIpc, wiring: RenderWiring): Render {
             // A PNG's window starts one point high: the document's height is read as its scroll height, which is never less than the window.
             ...(png === null ? { width: 794, height: 1123 } : { width: png.layout.windowWidth, height: 1, x: png.area.x, y: png.area.y }),
             useContentSize: true,
+            // Windows holds a window with a frame, or a frameless one with its thick frame, to a minimum size, which would
+            // make a narrow or short PNG's content another size than asked.
+            frame: false,
+            thickFrame: false,
             enableLargerThanScreen: true,
             paintWhenInitiallyHidden: true,
             webPreferences: {
