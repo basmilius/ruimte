@@ -128,6 +128,7 @@ struct ChatUserMessage: View {
         MarkdownMessage(text: text)
             .environment(\.chatMentions, item.mentions ?? [])
             .environment(\.chatSkills, item.skills ?? [])
+            .environment(\.chatAttachmentLabels, item.attachments.map { ChatAttachmentLabels($0) })
             .environment(\.chatPickedReferences, tokens)
     }
 }

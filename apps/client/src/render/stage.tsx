@@ -60,7 +60,7 @@ function StagedJob({ job }: { job: Job }) {
     return createPortal(
         <ChatHostProvider host={hosts.staged}>
             <StageSourcesContext.Provider value={job.sources}>
-                <StagedContent target={job.request.target} />
+                <StagedContent target={job.request.target} scope={job.id} />
             </StageSourcesContext.Provider>
         </ChatHostProvider>,
         job.container

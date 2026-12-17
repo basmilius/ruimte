@@ -1008,9 +1008,9 @@ describe('saving and picking a file on this computer', () => {
 
         expect(await api.host.pickFile()).toEqual({ ok: false, error: { code: 'limit', message: 'movie.mov is larger than 32 MiB' } });
 
-        answer = { kind: 'not-a-file', name: 'link.md' };
+        answer = { kind: 'not-a-file', name: 'notes.fifo' };
 
-        expect(await api.host.pickFile()).toEqual({ ok: false, error: { code: 'refused', message: 'link.md is not a regular file' } });
+        expect(await api.host.pickFile()).toEqual({ ok: false, error: { code: 'refused', message: 'notes.fifo is not a regular file' } });
 
         answer = { kind: 'unreadable', name: 'locked.md' };
 
@@ -1395,6 +1395,18 @@ describe('a render to PDF', () => {
             ok: false,
             error: { code: 'failed', message: 'No data' }
         });
+        expect(await settled(() => api.host.render({ html: '<p>Big</p>' }, { format: 'pdf' }))).toEqual({
+            ok: false,
+            error: { code: 'limit', message: 'The document is larger than 32 MiB' }
+        });
+    });
+
+    test('answers limit for a PDF past 32 MiB, as the test host does', async () => {
+        await projectWith({});
+        printer({ ok: true, bytes: new Uint8Array(32 * 1024 * 1024 + 1) });
+
+        const { api } = loaded();
+
         expect(await settled(() => api.host.render({ html: '<p>Big</p>' }, { format: 'pdf' }))).toEqual({
             ok: false,
             error: { code: 'limit', message: 'The document is larger than 32 MiB' }

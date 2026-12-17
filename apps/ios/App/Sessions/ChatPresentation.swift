@@ -293,6 +293,20 @@ final class ChatPresentation {
     /// The items that show the chat as waiting on a person, by item id; each needs a card in the composer.
     private(set) var holdingTurn: Set<String> = []
     @ObservationIgnored private var activeID: String?
+    /// Set while `batch` runs; a rebuild asked for meanwhile happens once at its end.
+    @ObservationIgnored private var batching = false
+    @ObservationIgnored private var rebuildOwed = false
+
+    /// Applies many changes with one rebuild. A reattach replays every event since the last one, and a rebuild per
+    /// event held the main thread for seconds on a long chat.
+    func batch(_ changes: () -> Void) {
+        batching = true
+        changes()
+        batching = false
+        guard rebuildOwed else { return }
+        rebuildOwed = false
+        rebuild()
+    }
 
     func replace(_ values: [ChatItem], info: ChatInfo?) {
         records = [:]
@@ -490,6 +504,10 @@ final class ChatPresentation {
     }
 
     private func rebuild() {
+        if batching {
+            rebuildOwed = true
+            return
+        }
         let all = order.compactMap { records[$0] }
         let pointed = ChatReferables.referenced(all.map(\.item))
         if pointed != referenced { referenced = pointed }

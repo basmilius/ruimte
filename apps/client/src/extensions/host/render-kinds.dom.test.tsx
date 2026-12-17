@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import {
     NODE_ACCENT_COLORS,
     notePaperOf,
@@ -27,7 +27,7 @@ import { useDocument } from '@/state/document';
 import { defaultDrawings } from '@/state/drawing';
 import { useProject } from '@/state/project';
 import { TransportError } from '@/transport';
-import { mount, type Mounted } from '../../../testing/dom';
+import { mount, until, type Mounted } from '../../../testing/dom';
 import { installDesktop, removeDesktop } from '../../../testing/dom-helpers';
 import { connectFakeMachine, FakeMachine } from '../../../testing/fake-machine';
 import { fetchableBlobs, outsideAct, TurnClock } from '../../../testing/render-stage';
@@ -128,6 +128,15 @@ const VIEWS: ProjectView[] = [
     ANNOTATED,
     { kind: 'canvas', id: 'mixed', name: 'Mixed', nodes: MIXED_NODES, edges: [], texts: [], layouts: [] } as unknown as ProjectView,
     { kind: 'canvas', id: 'odd', name: 'Odd', nodes: ODD_NODES, edges: [], texts: [], layouts: [] } as unknown as ProjectView,
+    {
+        kind: 'canvas',
+        id: 'banners',
+        name: 'Banners',
+        nodes: [{ id: 'banner', kind: 'note', title: 'Banner', x: 0, y: 0, w: 9000, h: 200, body: 'Wide.' }],
+        edges: [],
+        texts: [],
+        layouts: []
+    } as unknown as ProjectView,
     {
         kind: 'canvas',
         id: 'wide',
@@ -251,6 +260,9 @@ function loaded(permissions: Record<string, string>) {
 }
 
 const READS = { 'context.read': 'Reads the canvas', 'files.read': 'Reads notes' };
+
+// A copy, since a mock changes a module's exports in place, and the tests after it get the real ones back.
+const fonts = { ...(await import('@/drawing/fonts')) };
 const text = new TextDecoder();
 
 let machine: FakeMachine;
@@ -368,6 +380,42 @@ describe('a render of a diagram or a drawing, which needs no desktop app', () =>
             { projectId: 'project-a', viewId: 'sketch' },
             { projectId: 'project-a', viewId: 'sketch' }
         ]);
+    });
+
+    test('paints a drawing nobody has open only once Kalam is there, so its text is drawn and measured in it', async () => {
+        let arrive = (): void => undefined;
+        const kalam = new Promise<void>((resolve) => {
+            arrive = resolve;
+        });
+        let asked = 0;
+
+        await mock.module('@/drawing/fonts', () => ({
+            ...fonts,
+            loadDrawingFont: () => {
+                asked += 1;
+
+                return kalam;
+            }
+        }));
+
+        try {
+            const api = loaded(READS);
+            let done = false;
+            const drawn = api.host.render({ view: { id: 'sketch' } }, { format: 'svg' }).then((result) => {
+                done = true;
+
+                return result;
+            });
+
+            await until(() => asked === 1);
+            expect(done).toBe(false);
+
+            arrive();
+
+            expect(await drawn).toMatchObject({ ok: true });
+        } finally {
+            await mock.module('@/drawing/fonts', () => fonts);
+        }
     });
 
     test('answers limit for a PNG past 32 million pixels, before it makes one', async () => {
@@ -668,6 +716,18 @@ describe('a render of a file or a note, which the desktop app captures', () => {
         expect(taken[0]?.html).toContain('data-theme="light"');
     });
 
+    test('answers limit for a node wider than a PNG lays out at, and captures it at a width asked', async () => {
+        const taken = camera();
+        const api = loaded(READS);
+
+        expect(await outsideAct(() => api.host.render({ node: { id: 'banner' } }, { format: 'png' }))).toEqual({
+            ok: false,
+            error: { code: 'limit', message: 'The node is 9000 pixels wide, wider than the 8192 a PNG lays out at; ask a smaller width' }
+        });
+        expect(taken).toEqual([]);
+        expect(await outsideAct(() => api.host.render({ node: { id: 'banner' } }, { format: 'png', width: 800 }))).toEqual({ ok: true, value: PNG });
+    });
+
     test('gives a PNG of a note its padding and its own paper, in the theme asked', async () => {
         const taken = camera();
         const api = loaded(READS);
@@ -727,7 +787,7 @@ describe('a render of a file or a note, which the desktop app captures', () => {
         expect(style).not.toContain('background');
     });
 
-    test('answers unavailable for a PNG from a desktop app from before PNGs, and still prints its PDF', async () => {
+    test('answers unavailable for a PNG from a desktop app from before PNGs before it reads a file, and still prints its PDF', async () => {
         const taken: RenderDocumentRequest[] = [];
         const api = loaded(READS);
 
@@ -747,6 +807,11 @@ describe('a render of a file or a note, which the desktop app captures', () => {
             ok: false,
             error: { code: 'unavailable', message: 'This desktop app cannot render to PNG; update Ruimte to render one' }
         });
+        expect(await outsideAct(() => api.host.render({ node: { id: 'plan-file' } }, { format: 'png' }))).toEqual({
+            ok: false,
+            error: { code: 'unavailable', message: 'This desktop app cannot render to PNG; update Ruimte to render one' }
+        });
+        expect(machine.requests('fs.readBytes')).toEqual([]);
         expect(await outsideAct(() => api.host.render({ node: { id: 'idea' } }, { format: 'pdf' }))).toEqual({ ok: true, value: PNG });
         expect(taken.map((request) => request.format)).toEqual(['pdf']);
     });

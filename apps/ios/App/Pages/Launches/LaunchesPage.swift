@@ -418,7 +418,7 @@ struct LaunchApprovalSheet: View {
             .navigationTitle("Run a command from the project file?")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button(role: .close, action: onCancel) }
+                ToolbarItem(placement: .topBarTrailing) { CloseButton(action: onCancel) }
             }
         }
         .presentationDetents([.medium, .large])

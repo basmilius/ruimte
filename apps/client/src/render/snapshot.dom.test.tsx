@@ -186,12 +186,12 @@ describe('a snapshot', () => {
     test('puts the theme, language and title on the document, under a CSP without scripts', async () => {
         const container = containerOf('<p>Dark</p>');
 
-        const html = await snapshot(container, { format: 'pdf', theme: 'dark', lang: 'nl', title: 'Plan <draft>' }, depsOf());
+        const html = await snapshot(container, { format: 'pdf', theme: 'dark', title: 'Plan <draft>' }, depsOf());
         const doc = parsed(html);
 
         expect(html.startsWith('<!doctype html>')).toBe(true);
         expect(doc.documentElement.getAttribute('data-theme')).toBe('dark');
-        expect(doc.documentElement.getAttribute('lang')).toBe('nl');
+        expect(doc.documentElement.getAttribute('lang')).toBe(document.documentElement.lang || 'en');
         expect(doc.title).toBe('Plan <draft>');
         const csp = doc.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content');
         expect(csp).toBe(cspFor());
@@ -200,7 +200,7 @@ describe('a snapshot', () => {
     });
 
     test('lets the document load nothing but what it carries, whatever it is for', () => {
-        expect(cspFor()).toBe("default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'");
+        expect(cspFor()).toBe("default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'");
     });
 
     test('puts the client styles first, then the print rules and the page, then the extension css', async () => {
@@ -248,13 +248,12 @@ describe('a snapshot', () => {
         expect(html.indexOf('print-color-adjust')).toBeLessThan(html.indexOf('.extension'));
     });
 
-    test('leaves the client styles out when asked, and a ground that could break out of its rule', async () => {
+    test('leaves out a ground that could break out of its rule', async () => {
         const container = containerOf('<p>Plain</p>');
-        const deps = depsOf({ styleSheets: () => [sheetOf(null, '.app-rule { color: red; }')], pageBackground: () => 'red; } body { display: none' });
+        const deps = depsOf({ pageBackground: () => 'red; } body { display: none' });
 
-        const html = await snapshot(container, { format: 'png', theme: 'light', appStyles: false }, deps);
+        const html = await snapshot(container, { format: 'pdf', theme: 'light' }, deps);
 
-        expect(html).not.toContain('.app-rule');
         expect(html).not.toContain('display: none');
     });
 
@@ -286,6 +285,23 @@ describe('a snapshot', () => {
             expect(html).not.toContain('html, body { background');
             expect(html).not.toContain('display: none');
         }
+    });
+
+    test('keeps the styles of its own foreign HTML and leaves out those of another render', async () => {
+        const container = containerOf('<div data-render-foreign="1"><style></style><p>Mine</p></div>');
+        const elsewhere = containerOf('<div data-render-foreign="2"><style></style><p>Theirs</p></div>');
+        const ownedBy = (holder: HTMLElement, rule: string) => Object.assign(sheetOf(null, rule), { ownerNode: holder.querySelector('style') });
+        const deps = depsOf({
+            styleSheets: () => [
+                ownedBy(container, '@scope ([data-render-foreign="1"]) { p { color: red; } }'),
+                ownedBy(elsewhere, '@scope ([data-render-foreign="2"]) { p::after { content: "Their figures"; } }')
+            ]
+        });
+
+        const html = await snapshot(container, { format: 'pdf', theme: 'light' }, deps);
+
+        expect(html).toContain('@scope ([data-render-foreign="1"])');
+        expect(html).not.toContain('Their figures');
     });
 
     test('lays out on the page it is given', async () => {

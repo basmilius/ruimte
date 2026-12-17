@@ -42,10 +42,11 @@ export function failureOf(e: unknown): Failure {
 
 /*
  * The bytes of a file inside the project, read whole over `fs.readBytes`, never from an open editor. The machine holds
- * the real path to the real project folder, and a path that leaves it is refused here before anything is asked.
+ * the real path to the real project folder, and a path that leaves it, or a render without a project, is refused here
+ * before anything is asked: this is the one way the stage reaches a machine's files (the root `CLAUDE.md`).
  */
 export async function readStageFile(sources: StageSources, path: string): Promise<{ bytes: Uint8Array; mime: string }> {
-    const full = extensionProjectPath(sources.within, path);
+    const full = sources.within === '' ? null : extensionProjectPath(sources.within, path);
 
     if (full === null) {
         throw new RenderError('outside-project', `${path} is outside the project folder`);

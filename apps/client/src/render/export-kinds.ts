@@ -1,4 +1,4 @@
-import { absoluteOf, notePaperOf, resolveStoredPath } from '@ruimte/contracts';
+import { absoluteOf, notePaperOf, RENDER_PNG_MAX_WIDTH, resolveStoredPath } from '@ruimte/contracts';
 import { notePaperFill } from '@/canvas-model/accents';
 import { basenameOf } from '@/paths/file-path';
 import { filePathOf, type ExportKindDefinition, type KindExportRequest } from '@/registry/export-kinds';
@@ -26,6 +26,11 @@ export async function staged(request: KindExportRequest, target: RenderTarget, t
     const width = request.width ?? nodeWidth ?? RENDER_IMAGE_WIDTH;
     const named = request.title ?? title;
 
+    // A node is as wide as a person dragged it, past what the shell lays out; a width the call names is bound already.
+    if (request.format === 'png' && width > RENDER_PNG_MAX_WIDTH) {
+        throw new RenderError('limit', `The node is ${width} pixels wide, wider than the ${RENDER_PNG_MAX_WIDTH} a PNG lays out at; ask a smaller width`);
+    }
+
     return renderExport({
         target,
         within: request.within,
@@ -45,6 +50,7 @@ export async function staged(request: KindExportRequest, target: RenderTarget, t
 
 export const fileExportKind: ExportKindDefinition = {
     id: 'file',
+    onStage: true,
     async export(request) {
         const stored = filePathOf(request.subject);
         const path = stored === null ? null : resolveStoredPath(request.within, stored);
@@ -59,6 +65,7 @@ export const fileExportKind: ExportKindDefinition = {
 
 export const noteExportKind: ExportKindDefinition = {
     id: 'note',
+    onStage: true,
     async export(request) {
         if (request.subject.from !== 'node') {
             throw new RenderError('unavailable', 'A note is a node, never a view');
@@ -107,6 +114,7 @@ export async function readChatTranscript(link: Pick<Transport, 'request' | 'conn
 /* A chat node or a chat view of its own, drawn as the markdown of its thread. */
 export const chatExportKind: ExportKindDefinition = {
     id: 'chat',
+    onStage: true,
     async export(request) {
         const { subject } = request;
 
@@ -133,6 +141,7 @@ export const chatExportKind: ExportKindDefinition = {
  */
 export const canvasExportKind: ExportKindDefinition = {
     id: 'canvas',
+    onStage: (format) => format !== 'svg',
     async export(request) {
         return (await import('./canvas-export')).exportCanvas(request);
     }

@@ -13,6 +13,10 @@ struct RichChatComposer: UIViewRepresentable {
     var maximumHeight: CGFloat = 144
     var importItems: (([NSItemProvider]) -> Void)?
     var pasteLongText: ((String) -> Void)?
+    /// The files the text names, each drawn on its one character.
+    var pills: [ChatComposerPillLook] = []
+    /// Takes a person's edit in place of `text`, with the span it replaced, and answers with the pills it leaves.
+    var edited: ((String, ChatTextEdit?) -> [ChatComposerPillLook])?
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.colorScheme) private var colorScheme
@@ -55,7 +59,9 @@ struct RichChatComposer: UIViewRepresentable {
                 if let range = view.textRange(from: view.beginningOfDocument, to: view.endOfDocument) {
                     view.replace(range, withText: text)
                 }
+                context.coordinator.pendingEdit = nil
             }
+            context.coordinator.looks = pills
             context.coordinator.decorate(view)
             let length = (view.text as NSString).length
             let location = min(selection.location, length)
@@ -83,13 +89,28 @@ struct RichChatComposer: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: RichChatComposer
         var updating = false
+        var looks: [ChatComposerPillLook] = []
+        /// The span UIKit is about to replace, which tells two touching pills apart where comparing texts cannot.
+        var pendingEdit: ChatTextEdit?
         private var lastStyle: String?
+        private var art = ComposerPillArt()
 
         init(_ parent: RichChatComposer) { self.parent = parent }
 
+        func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            pendingEdit = updating ? nil : ChatTextEdit(range: range, length: (text as NSString).length)
+            return true
+        }
+
         func textViewDidChange(_ textView: UITextView) {
             guard !updating, let view = textView as? ComposerTextView else { return }
-            parent.text = view.text
+            let edit = pendingEdit
+            pendingEdit = nil
+            if let edited = parent.edited {
+                looks = edited(view.text, edit)
+            } else {
+                parent.text = view.text
+            }
             parent.selection = view.selectedRange
             if view.markedTextRange == nil { decorate(view) }
             view.invalidateIntrinsicContentSize()
@@ -112,8 +133,9 @@ struct RichChatComposer: UIViewRepresentable {
             let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: view.traitCollection)
             view.placeholder.font = font
             view.placeholder.isHidden = !view.text.isEmpty
+            let pillSignature = looks.map { "\($0.location):\($0.upload.id):\($0.n):\($0.named)" }
             let signature =
-                "\(view.text ?? "")\u{0}\(parent.mentions)\(parent.skills)\(parent.references)\(font.pointSize)\(parent.colorScheme)"
+                "\(view.text ?? "")\u{0}\(parent.mentions)\(parent.skills)\(parent.references)\(font.pointSize)\(parent.colorScheme)\(pillSignature)"
             guard signature != lastStyle else { return }
             lastStyle = signature
             let selected = view.selectedRange
@@ -131,6 +153,14 @@ struct RichChatComposer: UIViewRepresentable {
                 range: NSRange(location: 0, length: view.textStorage.length))
             attributes.enumerateAttributes(in: NSRange(location: 0, length: attributes.length)) { values, range, _ in
                 view.textStorage.addAttributes(values, range: range)
+            }
+            let source = view.textStorage.string as NSString
+            for look in looks
+            where look.location < source.length && source.character(at: look.location) == ChatAttachmentText.objectUnit
+            {
+                view.textStorage.addAttribute(
+                    .attachment, value: art.attachment(for: look, font: font, traits: view.traitCollection),
+                    range: NSRange(location: look.location, length: 1))
             }
             view.textStorage.endEditing()
             view.typingAttributes = [.font: font, .foregroundColor: MobileStyle.textColor]
@@ -190,6 +220,35 @@ final class ComposerTextView: UITextView {
         }
     }
 
+    // A pill copies as the label it is sent with, as on the desktop, never as the picture drawn for it.
+    override func copy(_ sender: Any?) {
+        guard let labeled = labeledSelection() else { return super.copy(sender) }
+        UIPasteboard.general.string = labeled
+    }
+
+    override func cut(_ sender: Any?) {
+        guard let labeled = labeledSelection() else { return super.cut(sender) }
+        UIPasteboard.general.string = labeled
+        deleteBackward()
+    }
+
+    private func labeledSelection() -> String? {
+        let range = selectedRange
+        guard range.length > 0 else { return nil }
+        let source = textStorage.string as NSString
+        var labeled = ""
+        var pills = false
+        textStorage.enumerateAttribute(.attachment, in: range) { value, span, _ in
+            if let pill = value as? ComposerPillAttachment {
+                pills = true
+                labeled += String(repeating: pill.token, count: span.length)
+            } else {
+                labeled += source.substring(with: span)
+            }
+        }
+        return pills ? labeled : nil
+    }
+
     override init(frame: CGRect, textContainer: NSTextContainer?) {
         super.init(frame: frame, textContainer: textContainer)
         placeholder.textColor = .placeholderText
@@ -203,6 +262,94 @@ final class ComposerTextView: UITextView {
     override func layoutSubviews() {
         super.layoutSubviews()
         placeholder.frame = CGRect(x: 0, y: 0, width: bounds.width, height: placeholder.font.lineHeight)
+    }
+}
+
+final class ComposerPillAttachment: NSTextAttachment {
+    var token = ""
+}
+
+/// Draws the pill of a file the field names, in the look of a pill in a sent message: the thumbnail of a picture or
+/// the mark of the file's type, then "Image 1" or "File 2". One in code, a quote or a link is its label as text.
+@MainActor struct ComposerPillArt {
+    private var attachments: [String: ComposerPillAttachment] = [:]
+    private var thumbnails: [UUID: UIImage] = [:]
+    /// The thumbnail sits as far from the pill's left edge as from its top and bottom.
+    private let inset: CGFloat = 2
+
+    mutating func attachment(for look: ChatComposerPillLook, font: UIFont, traits: UITraitCollection)
+        -> ComposerPillAttachment
+    {
+        let key =
+            "\(look.upload.id)|\(look.n)|\(look.named)|\(font.pointSize)|\(traits.userInterfaceStyle.rawValue)|\(traits.displayScale)"
+        if let cached = attachments[key] { return cached }
+        let color = MobileStyle.textColor.resolvedColor(with: traits)
+        let format = UIGraphicsImageRendererFormat(for: traits)
+        let height = ceil(font.lineHeight)
+        let image: UIImage
+        if look.named {
+            let chip = UIFont.systemFont(
+                ofSize: UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traits).pointSize, weight: .medium
+            )
+            let word = NSAttributedString(string: look.word, attributes: [.font: chip, .foregroundColor: color])
+            let side = height - inset * 2
+            let thumbnail = look.image ? thumbnail(look.upload, side: side * traits.displayScale) : nil
+            let mark: CGFloat = 12
+            let lead = thumbnail == nil ? 6 + mark + 4 : inset + side + 4
+            let size = CGSize(width: ceil(lead + word.size().width + 7), height: height)
+            let icon =
+                thumbnail == nil
+                ? UIImage.lucide(
+                    look.image ? "image" : FileKinds.icon(name: look.upload.name, kind: "file"), size: mark)?
+                    .withTintColor(color, renderingMode: .alwaysOriginal) : nil
+            image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+                let shape = UIBezierPath(
+                    roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 0.5), cornerRadius: 6)
+                color.withAlphaComponent(0.12).setFill()
+                shape.fill()
+                color.withAlphaComponent(0.25).setStroke()
+                shape.lineWidth = 1
+                shape.stroke()
+                if let thumbnail {
+                    let frame = CGRect(x: inset, y: inset, width: side, height: side)
+                    let scale = max(side / thumbnail.size.width, side / thumbnail.size.height)
+                    let drawn = CGSize(width: thumbnail.size.width * scale, height: thumbnail.size.height * scale)
+                    context.cgContext.saveGState()
+                    UIBezierPath(roundedRect: frame, cornerRadius: 4).addClip()
+                    thumbnail.draw(
+                        in: CGRect(
+                            x: frame.midX - drawn.width / 2, y: frame.midY - drawn.height / 2, width: drawn.width,
+                            height: drawn.height))
+                    context.cgContext.restoreGState()
+                } else {
+                    icon?.draw(in: CGRect(x: 6, y: (height - mark) / 2, width: mark, height: mark))
+                }
+                word.draw(at: CGPoint(x: lead, y: (height - word.size().height) / 2))
+            }
+        } else {
+            let label = NSAttributedString(string: look.token, attributes: [.font: font, .foregroundColor: color])
+            let size = CGSize(width: ceil(label.size().width), height: height)
+            image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+                label.draw(at: CGPoint(x: 0, y: (height - label.size().height) / 2))
+            }
+        }
+        let spoken = look.named ? look.word + ", " + look.upload.name : look.token
+        image.accessibilityLabel = spoken
+        let attachment = ComposerPillAttachment()
+        attachment.image = image
+        attachment.bounds = CGRect(x: 0, y: font.descender, width: image.size.width, height: image.size.height)
+        attachment.token = look.token
+        attachment.accessibilityLabel = spoken
+        attachments[key] = attachment
+        return attachment
+    }
+
+    private mutating func thumbnail(_ upload: ChatUpload, side: CGFloat) -> UIImage? {
+        if let cached = thumbnails[upload.id] { return cached }
+        guard let image = ChatThumbnail.image(at: upload.url, maxPixel: Int(side * 2)) else { return nil }
+        let thumbnail = UIImage(cgImage: image)
+        thumbnails[upload.id] = thumbnail
+        return thumbnail
     }
 }
 

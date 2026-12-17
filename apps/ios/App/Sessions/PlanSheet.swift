@@ -69,7 +69,7 @@ struct PlanSheet: View {
                     ToolbarItem(placement: .topBarTrailing) { viewMenu(plan) }
                 }
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } }
             }
             .alert(
                 noteRequest?.state == nil ? "Note" : "What happened?",
@@ -622,25 +622,25 @@ private struct PlanStepRow: View {
 
     @ViewBuilder private var stepActions: some View {
         if !step.isParent && maySet {
-                Menu {
-                    Picker("Status", selection: stateBinding) {
-                        ForEach(PlanStepState.personStates, id: \.self) { state in
-                            Label(plan.word(for: state), lucideIcon: PlanMark.icon(state)).tag(state)
-                        }
+            Menu {
+                Picker("Status", selection: stateBinding) {
+                    ForEach(PlanStepState.personStates, id: \.self) { state in
+                        Label(plan.word(for: state), lucideIcon: PlanMark.icon(state)).tag(state)
                     }
-                    .pickerStyle(.inline)
-                } label: {
-                    Label(String(localized: "Mark as"), lucideIcon: "list-checks")
                 }
+                .pickerStyle(.inline)
+            } label: {
+                Label(String(localized: "Mark as"), lucideIcon: "list-checks")
             }
-            Button(
-                step.note == nil ? String(localized: "Add note") : String(localized: "Edit note"),
-                lucideIcon: "sticky-note"
-            ) { context.note(step) }
-            .disabled(context.busy.contains(step.id))
-            if plan.mayUnlock(step) {
-                Button(String(localized: "Unlock"), lucideIcon: "lock-open") { context.unlock(step) }
-            }
+        }
+        Button(
+            step.note == nil ? String(localized: "Add note") : String(localized: "Edit note"),
+            lucideIcon: "sticky-note"
+        ) { context.note(step) }
+        .disabled(context.busy.contains(step.id))
+        if plan.mayUnlock(step) {
+            Button(String(localized: "Unlock"), lucideIcon: "lock-open") { context.unlock(step) }
+        }
     }
 
     /// Who set the step and whether only the agent checks it, which the desktop keeps in the lock's tooltip.

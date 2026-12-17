@@ -76,6 +76,7 @@ private struct MarkdownBlockView: View {
             VStack(alignment: .leading, spacing: 8) { MarkdownBlocksView(blocks: block.children, streaming: streaming) }
                 .environment(\.markdownTableBleed, 0)
                 .environment(\.chatReplySource, nil)
+                .environment(\.chatAttachmentLabels, nil)
                 .foregroundStyle(MobileStyle.muted).padding(.leading, 14)
                 .overlay(alignment: .leading) { Rectangle().fill(MobileStyle.border).frame(width: 3) }
         case .list:

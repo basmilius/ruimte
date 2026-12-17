@@ -147,19 +147,19 @@ function ComponentTarget({ load, props }: { load: () => Promise<{ default: Compo
  * Foreign HTML, cleaned of scripts, handlers, frames and anything it would fetch, and put in as nodes, so its markup is
  * never parsed again in the page of the client. Its styles hold only inside this element (`scopeForeignCss`).
  */
-function HtmlTarget({ html }: { html: string }) {
+function HtmlTarget({ html, scope }: { html: string; scope: number }) {
     const holder = useRef<HTMLDivElement>(null);
 
     useLayoutEffect(() => {
         const element = holder.current;
 
-        element?.replaceChildren(foreignHtmlFragment(html, element.ownerDocument));
-    }, [html]);
+        element?.replaceChildren(foreignHtmlFragment(html, element.ownerDocument, scope));
+    }, [html, scope]);
 
-    return <div ref={holder} {...{ [FOREIGN_SCOPE_ATTRIBUTE]: '' }} />;
+    return <div ref={holder} {...{ [FOREIGN_SCOPE_ATTRIBUTE]: scope }} />;
 }
 
-function SceneNodeBody({ body, title }: { body: SceneBody; title: string }) {
+function SceneNodeBody({ body, title, scope }: { body: SceneBody; title: string; scope: number }) {
     if (body.kind === 'picture') {
         // Inline, since the print rules give every picture `height: auto` outside a layer, which beats `h-full`: the picture
         // would take its own proportions at the node's width and spill out of its box.
@@ -169,7 +169,7 @@ function SceneNodeBody({ body, title }: { body: SceneBody; title: string }) {
     if (body.kind === 'document') {
         return (
             <div className={body.end === true ? 'flex h-full flex-col justify-end px-3 pb-3' : 'px-3 pb-3'}>
-                <TargetBody target={body.target} />
+                <TargetBody target={body.target} scope={scope} />
             </div>
         );
     }
@@ -177,7 +177,7 @@ function SceneNodeBody({ body, title }: { body: SceneBody; title: string }) {
     return body.omitted === undefined ? null : <Omitted code={body.omitted} />;
 }
 
-function SceneNode({ part, scene }: { part: SceneNodePart; scene: SceneTarget }) {
+function SceneNode({ part, scene, scope }: { part: SceneNodePart; scene: SceneTarget; scope: number }) {
     const group = part.kind === 'group';
     const place = {
         left: part.x - scene.x,
@@ -203,7 +203,7 @@ function SceneNode({ part, scene }: { part: SceneNodePart; scene: SceneTarget })
             </div>
             <div className="min-h-0 grow overflow-hidden">
                 <MemberBoundary>
-                    <SceneNodeBody body={part.body} title={part.title} />
+                    <SceneNodeBody body={part.body} title={part.title} scope={scope} />
                 </MemberBoundary>
             </div>
         </div>
@@ -245,29 +245,29 @@ function SceneText({ text, scene }: { text: ProjectText; scene: SceneTarget }) {
  * One world unit is one CSS pixel, so the box is as wide as the canvas it shows, whatever the camera. A scene with a
  * `fit` below 1 is drawn the same and shrunk as a whole, in a box of its shrunk size, so the document is no taller.
  */
-function SceneTargetBody({ scene }: { scene: SceneTarget }) {
+function SceneTargetBody({ scene, scope }: { scene: SceneTarget; scope: number }) {
     const fit = scene.fit ?? 1;
 
     if (fit >= 1) {
-        return <SceneBox scene={scene} />;
+        return <SceneBox scene={scene} scope={scope} />;
     }
 
     return (
         <div data-scene-fit={fit} className="overflow-hidden" style={{ width: Math.round(scene.width * fit), height: Math.ceil(scene.height * fit) }}>
             <div style={{ transform: `scale(${fit})`, transformOrigin: '0 0' }}>
-                <SceneBox scene={scene} />
+                <SceneBox scene={scene} scope={scope} />
             </div>
         </div>
     );
 }
 
-function SceneBox({ scene }: { scene: SceneTarget }) {
+function SceneBox({ scene, scope }: { scene: SceneTarget; scope: number }) {
     return (
         <div data-scene="" className="relative overflow-hidden bg-canvas-bg" style={{ width: scene.width, height: scene.height }}>
             {scene.nodes
                 .filter((part) => part.kind === 'group')
                 .map((part) => (
-                    <SceneNode key={part.id} part={part} scene={scene} />
+                    <SceneNode key={part.id} part={part} scene={scene} scope={scope} />
                 ))}
             <svg
                 className="absolute left-0 top-0"
@@ -294,15 +294,15 @@ function SceneBox({ scene }: { scene: SceneTarget }) {
             {scene.nodes
                 .filter((part) => part.kind !== 'group')
                 .map((part) => (
-                    <SceneNode key={part.id} part={part} scene={scene} />
+                    <SceneNode key={part.id} part={part} scene={scene} scope={scope} />
                 ))}
         </div>
     );
 }
 
-function TargetBody({ target }: { target: RenderTarget }) {
+function TargetBody({ target, scope }: { target: RenderTarget; scope: number }) {
     if (target.kind === 'scene') {
-        return <SceneTargetBody scene={target} />;
+        return <SceneTargetBody scene={target} scope={scope} />;
     }
 
     if (target.kind === 'file') {
@@ -310,7 +310,7 @@ function TargetBody({ target }: { target: RenderTarget }) {
     }
 
     if (target.kind === 'html') {
-        return <HtmlTarget html={target.html} />;
+        return <HtmlTarget html={target.html} scope={scope} />;
     }
 
     if (target.kind === 'markdown') {
@@ -324,10 +324,11 @@ function TargetBody({ target }: { target: RenderTarget }) {
     return <ComponentTarget load={target.load} props={target.props ?? {}} />;
 }
 
-export function StagedContent({ target }: { target: RenderTarget }) {
+/* What `target` draws; `scope` is the render's own, which keeps the styles of foreign HTML to it. */
+export function StagedContent({ target, scope }: { target: RenderTarget; scope: number }) {
     return (
         <StageBoundary>
-            <TargetBody target={target} />
+            <TargetBody target={target} scope={scope} />
         </StageBoundary>
     );
 }

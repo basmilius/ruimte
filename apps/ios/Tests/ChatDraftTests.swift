@@ -134,7 +134,7 @@ final class ChatDraftTests: XCTestCase {
         XCTAssertNil(draft.storageProblem)
         XCTAssertFalse(draft.restoreFailed)
         let restored = ChatComposition(machineID: "machine", chatID: "chat", root: root, defaults: defaults)
-        XCTAssertEqual(restored.text, "New work")
+        XCTAssertEqual(restored.text, "\(ChatAttachmentText.object) New work")
         XCTAssertEqual(try Data(contentsOf: XCTUnwrap(restored.uploads.first).url), Data("Note".utf8))
         let backup = try XCTUnwrap(
             FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).first {

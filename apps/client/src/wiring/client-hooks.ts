@@ -55,8 +55,8 @@ export function installClientHooks(): ClientHooks {
     }
     provideClientActionLoader(loadActions);
     provideExtensionChat();
-    // The stage, the snapshot and its print stylesheet load with the first export rather than with the start screen, and
-    // so does each kind's painter.
+    // The snapshot, its print stylesheet and each kind's painter load with the first export rather than with the start
+    // screen; the stage they draw on hangs in the workspace.
     provideRender(async (request) => (await import('@/render/export')).exportDocument(request));
     exportKindRegistry.add(fileExportKind, noteExportKind, drawingExportKind, diagramExportKind, chatExportKind, canvasExportKind);
     installCommands();

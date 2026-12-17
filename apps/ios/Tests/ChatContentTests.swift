@@ -124,6 +124,29 @@ final class ChatContentTests: XCTestCase {
         XCTAssertNil(ChatPill(kind: .code, id: 0).icon)
     }
 
+    func testTheLabelsOfAttachedFilesReadAsPillsOutsideCodeAndLinks() {
+        let markdown = "See [Image #2] by [File #1], not `[Image #1]`, \\[Image #1], [Image #3] or [x [File #1]](y)."
+        let marked = ChatInlineMarks.marked(
+            MarkdownInline.parse(markdown, references: ""), font: nil, mentions: [], skills: [], cwd: nil,
+            labels: (ChatAttachmentLabels(images: 2, files: 1), markdown))
+        let pills = marked.runs[ChatPillAttribute.self].compactMap { pill, range in
+            pill.map { ($0.kind, String(marked[range].characters)) }
+        }
+        let pad = String(ChatInlineMarks.padding)
+        XCTAssertEqual(pills.map(\.0), [.attachment(image: true, n: 2), .attachment(image: false, n: 1), .code])
+        XCTAssertEqual(pills.map(\.1), [pad + "Image 2" + pad, pad + "File 1" + pad, pad + "[Image #1]" + pad])
+        XCTAssertTrue(String(marked.characters).contains(", [Image #1], [Image #3] or "))
+        XCTAssertEqual(ChatPill(kind: .attachment(image: true, n: 2), id: 0).icon, "image")
+        XCTAssertEqual(ChatPill(kind: .attachment(image: false, n: 1), id: 0).icon, "file")
+    }
+
+    func testAMessageCountsItsPicturesApartFromItsOtherFiles() {
+        let labels = ChatAttachmentLabels(images: 1, files: 2)
+        XCTAssertEqual(labels.labels(in: "[File #2] [Image #2]", source: "[File #2] [Image #2]").map(\.n), [2])
+        XCTAssertTrue(ChatAttachmentLabels.isPicture(" IMAGE/HEIC"))
+        XCTAssertFalse(ChatAttachmentLabels.isPicture("application/pdf"))
+    }
+
     func testListItemsStayTogetherAsOneGroup() {
         let groups = MarkdownBlock.grouped(MarkdownBlock.parse("Intro\n\n- One\n- Two\n\n1. Three\n\nOutro"))
         XCTAssertEqual(groups.map(\.count), [1, 3, 1])

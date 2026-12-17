@@ -19,7 +19,7 @@ struct ViewIconPicker: View {
             .disabled(saving)
             .navigationTitle("View icon").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } }
             }
         }.tint(MobileStyle.accent)
     }

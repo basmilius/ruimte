@@ -140,7 +140,6 @@ struct ChatScreen: View {
         }
         .ignoresSafeArea(edges: .bottom)
         .background(MobileStyle.surface.ignoresSafeArea())
-        .tint(MobileStyle.accent)
         .navigationTitle(title)
         .modifier(
             ChatForkTitle(subtitle: forkSubtitle, plain: subtitle) { Section(forkLine ?? "") { forkBackItems } }

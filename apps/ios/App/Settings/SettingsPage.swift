@@ -142,8 +142,8 @@ struct MobileSettings: View {
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button(role: .close) { dismiss() }
+            ToolbarItem(placement: .topBarTrailing) {
+                CloseButton { dismiss() }
             }
         }
     }

@@ -81,7 +81,6 @@ export interface SceneTarget {
 
 /* Time as the stage reads it. A frame of the page is optional: a covered window gets none, and a timer stands in. */
 export interface RenderClock {
-    now(): number;
     setTimeout(run: () => void, ms: number): unknown;
     clearTimeout(handle: unknown): void;
     requestFrame?(run: () => void): unknown;

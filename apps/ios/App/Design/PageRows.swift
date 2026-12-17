@@ -305,6 +305,10 @@ struct PageCrumbs: View {
 /// Floats a page's tools at its bottom in glass, over a fade that keeps the last rows readable under them. They keep
 /// the tab bar's distance to the screen's edges, so a tool stands where the search button stands on a tab.
 struct PageBottomBar<Bar: View>: ViewModifier {
+    /// False over a web page, whose own colors the app's ground would cloud; the glass reads on its own there.
+    var fade = true
+    /// The scheme of what the tools stand over, when that is not the app's: a light web page in the dark app.
+    var tone: ColorScheme?
     @ViewBuilder var bar: Bar
     @State private var homeArea: CGFloat = 0
 
@@ -313,25 +317,20 @@ struct PageBottomBar<Bar: View>: ViewModifier {
     private static var bottomEdge: CGFloat { 22 }
 
     func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .bottom, spacing: 0) {
+        // A bar, not an inset, so the scroll view under it fades out to the screen's edge the way it does under the tab
+        // bar, where a gradient of our own stopped short of the bottom with a hard edge.
+        content.safeAreaBar(edge: .bottom, spacing: 0) {
             GlassEffectContainer(spacing: 10) {
                 HStack(spacing: 10) { bar }
                     .buttonStyle(PageGlassButtonStyle())
             }
+            .modifier(OptionalColorScheme(scheme: tone))
             .padding(.horizontal, Self.edge)
             // Into the home indicator's area as far as the tab bar goes; without one, the same distance from the edge.
             .padding(.bottom, max(0, Self.bottomEdge - homeArea))
             .offset(y: max(0, homeArea - Self.bottomEdge))
-            .background(alignment: .bottom) {
-                LinearGradient(
-                    colors: [MobileStyle.surface.opacity(0), MobileStyle.surface.opacity(0.75)],
-                    startPoint: .top, endPoint: .bottom
-                )
-                .frame(height: 120)
-                .ignoresSafeArea()
-                .allowsHitTesting(false)
-            }
         }
+        .scrollEdgeEffectHidden(!fade, for: .bottom)
         .onGeometryChange(for: CGFloat.self) {
             $0.safeAreaInsets.bottom
         } action: {
@@ -340,9 +339,19 @@ struct PageBottomBar<Bar: View>: ViewModifier {
     }
 }
 
+struct OptionalColorScheme: ViewModifier {
+    let scheme: ColorScheme?
+
+    func body(content: Content) -> some View {
+        if let scheme { content.environment(\.colorScheme, scheme) } else { content }
+    }
+}
+
 extension View {
-    func pageBottomBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
-        modifier(PageBottomBar(bar: bar))
+    func pageBottomBar<Bar: View>(
+        fade: Bool = true, tone: ColorScheme? = nil, @ViewBuilder _ bar: () -> Bar
+    ) -> some View {
+        modifier(PageBottomBar(fade: fade, tone: tone, bar: bar))
     }
 }
 

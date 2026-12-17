@@ -1,18 +1,14 @@
 import {
     EXTENSION_IMAGE_MAX_PIXELS,
+    RENDER_PAPER_SIZES,
     RENDER_PNG_MAX_EDGE,
     RENDER_PNG_MAX_SCALE,
     RENDER_PNG_MAX_WIDTH,
-    RENDER_PNG_MIN_SCALE
-} from '@ruimte/contracts/extension-client';
-import {
-    RENDER_DOCUMENT_MAX_BYTES,
-    RENDER_PAPER_SIZES,
-    type RenderDocumentRequest,
-    type RenderDocumentResult,
-    type RenderErrorCode,
+    RENDER_PNG_MIN_SCALE,
+    RENDER_WAITING_MAX,
     type RenderPaperSize
-} from '@ruimte/desktop-bridge';
+} from '@ruimte/contracts/extension-client';
+import { RENDER_DOCUMENT_MAX_BYTES, type RenderDocumentRequest, type RenderDocumentResult, type RenderErrorCode } from '@ruimte/desktop-bridge';
 
 /*
  * The rules of printing a page's document in the hidden render window, without Electron, so every path
@@ -22,7 +18,6 @@ import {
  */
 
 export const RENDER_DEADLINE_MS = 30_000;
-export const RENDER_MAX_WAITING = 2;
 
 /* What `run` throws to end its job with a code of its own; anything else it throws is `failed`. */
 export class RenderFailure extends Error {
@@ -81,6 +76,25 @@ interface Entry {
 interface Queue {
     active: Entry | null;
     waiting: Entry[];
+}
+
+/*
+ * Rejects once the job ended or `gone` says its window stopped. Every step of `run` races against it: a window
+ * destroyed at the deadline may never settle what it was asked, and `run` still has to get to its cleanup.
+ */
+export function jobStopped(signal: AbortSignal, gone: (stop: (message: string) => void) => void): Promise<never> {
+    const stopped = new Promise<never>((_resolve, reject) => {
+        const stop = (message: string): void => reject(new RenderFailure('failed', message));
+        gone(stop);
+        if (signal.aborted) {
+            stop('the job ended');
+        } else {
+            signal.addEventListener('abort', () => stop('the job ended'), { once: true });
+        }
+    });
+    // Held only to race against; a stop after the job ended has nobody left to tell.
+    stopped.catch(() => undefined);
+    return stopped;
 }
 
 function failure(code: RenderErrorCode, message: string): RenderDocumentResult {
@@ -205,7 +219,7 @@ export function pngCapture(captured: { width: number; height: number }, layout: 
 
 export function createRenderJobs(options: RenderJobsOptions): RenderJobs {
     const deadlineMs = options.deadlineMs ?? RENDER_DEADLINE_MS;
-    const maxWaiting = options.maxWaiting ?? RENDER_MAX_WAITING;
+    const maxWaiting = options.maxWaiting ?? RENDER_WAITING_MAX;
     const maxBytes = options.maxBytes ?? RENDER_DOCUMENT_MAX_BYTES;
     const queues = new Map<number, Queue>();
     const tokens = new Map<string, Entry>();

@@ -117,6 +117,28 @@ final class ChatPresentationTests: XCTestCase {
         XCTAssertEqual(record.item.assistantItem?.text, "Hello 🌍")
     }
 
+    @MainActor func testABatchOfChangesRebuildsOnceIntoTheSameRows() {
+        let changes = [
+            item("first", "tool").setting("state", .string("running")),
+            item("second", "tool").setting("state", .string("running")),
+            item("first", "tool").setting("state", .string("done")),
+            item("reply", "assistant"),
+        ]
+        let oneByOne = ChatPresentation()
+        oneByOne.replace([], info: nil)
+        for change in changes { oneByOne.upsert(change.chatItem) }
+        let batched = ChatPresentation()
+        batched.replace([], info: nil)
+        let revision = batched.revision
+        batched.batch {
+            for change in changes { batched.upsert(change.chatItem) }
+            XCTAssertTrue(batched.entries.isEmpty)
+        }
+        XCTAssertEqual(batched.revision, revision + 1)
+        XCTAssertEqual(batched.entries.map(\.id), oneByOne.entries.map(\.id))
+        XCTAssertEqual(batched.entries.flatMap(\.items).map(\.id), oneByOne.entries.flatMap(\.items).map(\.id))
+    }
+
     @MainActor func testToolGroupKeepsItsIdentityAndOrderAsCallsStartAndFinish() {
         let presentation = ChatPresentation()
         let first = item("first", "tool").setting("state", .string("running"))

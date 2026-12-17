@@ -16,6 +16,7 @@ struct ChatComposerAccessory: View {
         (query != nil && query != dismissedQuery) || model.sendProblem != nil || model.composition.validation != nil
             || model.composition.storageProblem != nil || model.composition.problem != nil || !model.connected
             || model.loading || model.draft.utf16.count >= 100_000 || model.editingQueued != nil
+            || model.composition.removal != nil
     }
 
     var body: some View {
@@ -56,6 +57,24 @@ struct ChatComposerAccessory: View {
                 }
                 .padding(.leading, 12).padding(.trailing, 6).frame(minHeight: 44)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            }
+            if let removal = model.composition.removal {
+                HStack(spacing: 8) {
+                    Text(removal.message).font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Undo") { model.composition.undoRemoval() }
+                        .buttonStyle(.mobileCapsuleSmall)
+                    Button {
+                        model.composition.dismissRemoval()
+                    } label: {
+                        Image(lucide: "x", size: 14)
+                    }
+                    .buttonStyle(.mobileIcon)
+                    .accessibilityLabel("Dismiss")
+                }
+                .padding(.leading, 12).padding(.trailing, 6).frame(minHeight: 44)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+                .onAppear { UIAccessibility.post(notification: .announcement, argument: removal.message) }
+                .id(removal.id)
             }
             if let error = model.sendProblem {
                 VStack(alignment: .leading, spacing: 4) {

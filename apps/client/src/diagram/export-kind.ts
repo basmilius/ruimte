@@ -28,6 +28,7 @@ async function diagramOf(request: KindExportRequest): Promise<{ content: Diagram
 /* A diagram as an SVG or a PNG, in the theme and at the scale asked, through the painter the daemon uses too. */
 export const diagramExportKind: ExportKindDefinition = {
     id: 'diagram',
+    onStage: false,
     async export(request) {
         const diagram = await diagramOf(request);
         const painters = await import('./export');

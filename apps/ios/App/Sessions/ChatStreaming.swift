@@ -252,9 +252,11 @@ struct ChatFadingText: View {
     ) -> Text {
         var part: Text
         if let pill, pill.hasMark, let sigil, range.contains(sigil) {
-            let after = text.characters.index(after: sigil)
+            let next = text.characters.index(after: sigil)
+            // A pill that reads as words has no sigil, so its mark goes before the first of them.
+            let after = pill.word == nil ? next : sigil
             let gap = AttributedString(
-                String(ChatInlineMarks.padding), attributes: text[sigil..<after].runs.first?.attributes ?? .init())
+                String(ChatInlineMarks.padding), attributes: text[sigil..<next].runs.first?.attributes ?? .init())
             let before = Text(AttributedString(text[range.lowerBound..<sigil]))
             let image = pill.icon.map { Image(lucide: $0, size: 12) } ?? RuimteSkillNames.mark(size: 12)
             let mark = Text(image).foregroundStyle(pill.tint).baselineOffset(-1.5)

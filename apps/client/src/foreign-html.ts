@@ -79,35 +79,37 @@ export function sanitizeForeignHtml(html: string): string {
 
 /*
  * The same content as nodes of `target`, for a stage that mounts it: no markup is parsed again in the client's page, so
- * there is no second parse that could read it differently.
+ * there is no second parse that could read it differently. Its styles hold only under the holder whose
+ * `FOREIGN_SCOPE_ATTRIBUTE` is `scope`.
  */
-export function foreignHtmlFragment(html: string, target: Document): DocumentFragment {
+export function foreignHtmlFragment(html: string, target: Document, scope: number): DocumentFragment {
     const parsed = cleanForeignDocument(html);
     const fragment = target.createDocumentFragment();
     for (const node of [...parsed.head.querySelectorAll('style'), ...parsed.body.childNodes]) {
         fragment.append(target.importNode(node, true));
     }
     for (const style of fragment.querySelectorAll('style')) {
-        style.textContent = scopeForeignCss(style.textContent ?? '', target);
+        style.textContent = scopeForeignCss(style.textContent ?? '', target, scope);
     }
     return fragment;
 }
 
-// The attribute on the element that holds foreign HTML on the stage, which its styles are kept to.
+// The attribute on the element that holds foreign HTML on the stage, which its styles are kept to. Its value tells the
+// holders of two renders apart, so the styles of one never reach the other.
 export const FOREIGN_SCOPE_ATTRIBUTE = 'data-render-foreign';
 
-// Rules that only group others, rewritten inside; keyframes, which style nothing by themselves, kept as they are.
+// Rules that only group others, rewritten inside.
 const GROUP_RULE = /^@(media|supports|container|layer|scope)\b/i;
-const KEPT_AT_RULE = /^@(-webkit-)?keyframes\b/i;
 
 /*
  * Foreign CSS kept to the element that holds its HTML: a style element in the client's page applies to all of it, so a
  * report's `body { background: white }` would turn the whole window white while it is drawn. Every rule goes in `@scope`
- * of `[data-render-foreign]`, with `html`, `body` and `:root` read as that element, and what is global by nature
- * (`@font-face`, `@page`, `@property`, `@counter-style` and the like) is left out. Parsed by the target page's own CSS
- * parser, so the rules come out as the browser reads them.
+ * of `[data-render-foreign="<scope>"]`, with `html`, `body` and `:root` read as that element, and every other at-rule is
+ * left out: what is global by nature (`@font-face`, `@keyframes`, `@page`, `@property` and the like) would reach the
+ * whole page, and a PDF or a PNG plays no animation anyway. Parsed by the target page's own CSS parser, so the rules
+ * come out as the browser reads them.
  */
-export function scopeForeignCss(css: string, target: Document): string {
+export function scopeForeignCss(css: string, target: Document, scope: number): string {
     const Sheet = target.defaultView?.CSSStyleSheet;
     if (Sheet === undefined) {
         return '';
@@ -121,7 +123,7 @@ export function scopeForeignCss(css: string, target: Document): string {
     }
 
     const inner = scopedRules(sheet.cssRules);
-    return inner === '' ? '' : `@scope ([${FOREIGN_SCOPE_ATTRIBUTE}]) {\n${inner}\n}`;
+    return inner === '' ? '' : `@scope ([${FOREIGN_SCOPE_ATTRIBUTE}="${scope}"]) {\n${inner}\n}`;
 }
 
 function scopedRules(rules: CSSRuleList): string {
@@ -146,7 +148,7 @@ function scopedRule(rule: CSSRule): string {
         return inner === '' ? '' : `${text.slice(0, open)}{\n${inner}\n}`;
     }
 
-    return KEPT_AT_RULE.test(text) ? text : '';
+    return '';
 }
 
 // A selector list split on its own commas, never those inside `:is(a, b)` or `[title="a, b"]`.
@@ -262,13 +264,18 @@ function cleanForeignAttributes(element: Element): void {
     }
 }
 
+// Zero, a surrogate or a value past the last code point is U+FFFD, as CSS Syntax 3 consumes an escaped code point.
+function escapedCodePoint(value: number): string {
+    return value === 0 || (value >= 0xd800 && value <= 0xdfff) || value > 0x10ffff ? '�' : String.fromCodePoint(value);
+}
+
 /*
  * CSS of a foreign source without what reaches out: no `@import`, and every `url()` that is no data URL or fragment
  * becomes `none`. What remains only styles. Escapes are resolved first, so `u\72l(` cannot hide a URL.
  */
 export function sanitizeForeignCss(css: string): string {
     const plain = css
-        .replace(/\\([0-9a-f]{1,6})\s?/gi, (_, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16) || 0xfffd))
+        .replace(/\\([0-9a-f]{1,6})\s?/gi, (_, hex: string) => escapedCodePoint(Number.parseInt(hex, 16)))
         .replace(/\\(.)/g, '$1')
         .replace(/\/\*[\s\S]*?\*\//g, '');
     return (
