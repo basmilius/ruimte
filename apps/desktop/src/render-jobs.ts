@@ -1,10 +1,5 @@
-import {
-    RENDER_DOCUMENT_MAX_BYTES,
-    RENDER_PAPER_SIZES,
-    type RenderDocumentRequest,
-    type RenderDocumentResult,
-    type RenderErrorCode
-} from '@ruimte/desktop-bridge';
+import { RENDER_PAPER_SIZES, RENDER_WAITING_MAX, type RenderPaperSize } from '@ruimte/contracts';
+import { RENDER_DOCUMENT_MAX_BYTES, type RenderDocumentRequest, type RenderDocumentResult, type RenderErrorCode } from '@ruimte/desktop-bridge';
 
 /*
  * The rules of printing a page's document in the hidden render window, without Electron, so every path
@@ -14,7 +9,6 @@ import {
  */
 
 export const RENDER_DEADLINE_MS = 30_000;
-export const RENDER_MAX_WAITING = 2;
 
 /* What `run` throws to end its job with a code of its own; anything else it throws is `failed`. */
 export class RenderFailure extends Error {
@@ -92,12 +86,12 @@ export function parseRenderRequest(value: unknown): RenderDocumentRequest | null
     if (!(RENDER_PAPER_SIZES as readonly unknown[]).includes(size) || typeof landscape !== 'boolean' || (margins !== 'default' && margins !== 'none')) {
         return null;
     }
-    return { format: 'pdf', html: value.html, page: { size: size as RenderDocumentRequest['page']['size'], landscape, margins } };
+    return { format: 'pdf', html: value.html, page: { size: size as RenderPaperSize, landscape, margins } };
 }
 
 export function createRenderJobs(options: RenderJobsOptions): RenderJobs {
     const deadlineMs = options.deadlineMs ?? RENDER_DEADLINE_MS;
-    const maxWaiting = options.maxWaiting ?? RENDER_MAX_WAITING;
+    const maxWaiting = options.maxWaiting ?? RENDER_WAITING_MAX;
     const maxBytes = options.maxBytes ?? RENDER_DOCUMENT_MAX_BYTES;
     const queues = new Map<number, Queue>();
     const tokens = new Map<string, Entry>();

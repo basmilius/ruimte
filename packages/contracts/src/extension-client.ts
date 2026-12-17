@@ -290,10 +290,20 @@ export const RENDER_FORMATS = ['pdf'] as const;
 const RENDER_THEMES = ['light', 'dark'];
 const RENDER_TARGET_KEYS = ['file', 'component', 'html'];
 
+export type RenderPaperSize = (typeof RENDER_PAPER_SIZES)[number];
+export type RenderOrientation = (typeof RENDER_ORIENTATIONS)[number];
+export type RenderMargins = (typeof RENDER_MARGINS)[number];
+
+/*
+ * How many renders wait behind the one a window runs, on the render stage and in the shell's print alike; one more
+ * answers `limit` before it draws or reads anything.
+ */
+export const RENDER_WAITING_MAX = 2;
+
 export interface ExtensionRenderPage {
-    size?: (typeof RENDER_PAPER_SIZES)[number];
-    orientation?: (typeof RENDER_ORIENTATIONS)[number];
-    margins?: (typeof RENDER_MARGINS)[number];
+    size?: RenderPaperSize;
+    orientation?: RenderOrientation;
+    margins?: RenderMargins;
 }
 
 function oneOf(value: unknown, allowed: readonly string[]): boolean {
