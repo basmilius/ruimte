@@ -3,6 +3,7 @@ import { desktop } from '@/desktop/bridge';
 import { saveBlob } from '@/download';
 import { fireAndForget } from '@/transport-api/transport';
 import { captureFileName } from './capture-file';
+import type { CaptureOutput } from './ports';
 
 /* The most `captureFiles.write` takes at once; a larger piece ends the write. */
 export const CAPTURE_PIECE_BYTES = 1024 * 1024;
@@ -113,4 +114,62 @@ export async function keepPicture(png: Promise<Uint8Array | null>, title: string
         saveFailed = true;
     }
     return { path, copied: await copying, saveFailed };
+}
+
+/*
+ * The last capture written, so "Save as" in its notice can write another copy without reading the file
+ * back. One slot: the next capture takes its place, so at most one clip is held after it was saved.
+ */
+let lastWritten: { path: string; bytes: Uint8Array; mime: string } | null = null;
+
+export function rememberWritten(path: string, bytes: Uint8Array, mime: string): void {
+    lastWritten = { path, bytes, mime };
+}
+
+export function forgetWritten(): void {
+    lastWritten = null;
+}
+
+/* The bytes of a capture written last, when it is the one asked for. */
+export function writtenBytes(path: string): { bytes: Uint8Array; mime: string } | null {
+    return lastWritten !== null && lastWritten.path === path ? { bytes: lastWritten.bytes, mime: lastWritten.mime } : null;
+}
+
+/* A picture that was neither copied nor saved, so its notice says it failed instead of where it went. */
+export class PictureNotKept extends Error {
+    constructor() {
+        super('picture-not-kept');
+    }
+}
+
+/*
+ * Where a picture goes, for the controls: `keepPicture`, told not to copy when a person turned that off.
+ * A desktop that wrote no path (no `captureFiles`) saved it the old way, so its notice names the file.
+ */
+export function captureOutput(deps: PictureDeps = browserDeps, now: () => Date = () => new Date()): CaptureOutput {
+    const output: CaptureOutput = {
+        async savePicture(png, label, copy) {
+            const at = now();
+            const kept = await keepPicture(Promise.resolve(png), label, at, copy ? deps : { ...deps, copyImage: null });
+            if (kept.saveFailed && !kept.copied) {
+                throw new PictureNotKept();
+            }
+            const path = kept.path ?? captureFileName(label, at, 'png');
+            if (kept.path !== null) {
+                rememberWritten(kept.path, png, 'image/png');
+            }
+            return { path, copied: kept.copied };
+        }
+    };
+    const saveFile = deps.bridge()?.saveFile;
+    if (saveFile !== undefined) {
+        output.saveAs = async (saved) => {
+            const written = writtenBytes(saved.path);
+            if (written === null) {
+                throw new Error('capture-not-held');
+            }
+            await saveFile(saved.path.split(/[/\\]/).at(-1) ?? saved.path, written.bytes, written.mime);
+        };
+    }
+    return output;
 }

@@ -64,7 +64,8 @@ export type RecordingPhase = 'starting' | 'recording' | 'saving' | 'unsaved';
 
 /*
  * Why a recording ended on its own, could not start or could not be saved; the controls word it.
- * `busy`: another recording of this window is running or waits to be saved.
+ * `busy`: another recording of this window is running or waits to be saved. `source-gone` and
+ * `source-hidden` are a source's own `SourceEndReason`; `source-ended` a track that ended without one.
  */
 export type CaptureProblem =
     | 'busy'
@@ -75,6 +76,8 @@ export type CaptureProblem =
     | 'time-limit'
     | 'memory-limit'
     | 'source-ended'
+    | 'source-gone'
+    | 'source-hidden'
     | 'save-failed';
 
 /* Said while recording: `near-limit` before the time or memory limit ends it, `falling-behind` once a frame was repeated. */
@@ -119,9 +122,7 @@ export interface CaptureRecorder {
     discard(): void;
     current(): RecordingState | null;
     subscribe(listener: () => void): () => void;
-    /* Every recording that is done, also one that ended on its own, so the controls can say where it went. */
-    onFinished?(listener: (finished: FinishedCapture) => void): () => void;
-    /* Every file the recorder published, also of a recording that ended on its own, with why it ended
-       (`problem`) or null; the controls say it once, with the path to show. */
-    onSaved?(listener: (saved: SavedCapture, problem: string | null) => void): () => void;
+    /* Every recording that is done, also one that ended on its own, so the controls can say where it went
+       or why it was lost; the controls say each file once, whether this or the result of a stop comes first. */
+    onFinished(listener: (finished: FinishedCapture) => void): () => void;
 }

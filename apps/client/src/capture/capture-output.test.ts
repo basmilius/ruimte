@@ -1,7 +1,17 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import type { DesktopBridge } from '@ruimte/desktop-bridge';
 import { fakeFiles } from '../../testing/fake-capture-files';
-import { CAPTURE_PIECE_BYTES, CaptureWriteAbandoned, keepPicture, type PictureDeps, writeCaptureFile } from './capture-output';
+import {
+    CAPTURE_PIECE_BYTES,
+    CaptureWriteAbandoned,
+    captureOutput,
+    forgetWritten,
+    keepPicture,
+    PictureNotKept,
+    type PictureDeps,
+    rememberWritten,
+    writeCaptureFile
+} from './capture-output';
 
 function bytesOf(length: number): Uint8Array {
     return Uint8Array.from({ length }, (_, index) => index % 251);
@@ -110,5 +120,71 @@ describe('keepPicture', () => {
         await expect(keepPicture(Promise.resolve(null), 'Canvas', at, value)).rejects.toThrow('No picture was taken');
         expect(copied).toEqual([]);
         expect(files.begun).toEqual([]);
+    });
+});
+
+describe('captureOutput', () => {
+    const at = new Date(2026, 11, 17, 14, 3, 22);
+    const png = new Uint8Array([137, 80, 78, 71]);
+    let warn: ReturnType<typeof spyOn>;
+
+    beforeEach(() => {
+        warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+        warn.mockRestore();
+        forgetWritten();
+    });
+
+    function output(bridge: Partial<DesktopBridge>, copy: 'works' | 'fails' = 'works') {
+        const copies: Blob[] = [];
+        const saveFiles: { name: string; bytes: Uint8Array; mime: string }[] = [];
+        const full = {
+            ...bridge,
+            saveFile: async (name: string, bytes: Uint8Array, mime: string) => {
+                saveFiles.push({ name, bytes, mime });
+                return `/Users/person/Desktop/${name}`;
+            }
+        } as DesktopBridge;
+        const value = captureOutput(
+            {
+                bridge: () => full,
+                copyImage: async (blob) => {
+                    if (copy === 'fails') {
+                        throw new Error('No clipboard');
+                    }
+                    copies.push(await blob);
+                },
+                saveBlob: async () => undefined
+            },
+            () => at
+        );
+        return { value, copies, saveFiles };
+    }
+
+    test('saves into Downloads, copies only when asked, and says copied only once the clipboard took it', async () => {
+        const files = fakeFiles();
+        const run = output({ captureFiles: files });
+        expect(await run.value.savePicture(png, 'Plan', true)).toEqual({ path: '/Users/person/Downloads/Plan 2026-12-17 at 14.03.22.png', copied: true });
+        expect(run.copies).toHaveLength(1);
+
+        expect(await run.value.savePicture(png, 'Plan', false)).toMatchObject({ copied: false });
+        expect(run.copies).toHaveLength(1);
+    });
+
+    test('fails a picture that was neither saved nor copied', async () => {
+        const run = output({ captureFiles: fakeFiles({ failBegin: true }) }, 'fails');
+        await expect(run.value.savePicture(png, 'Plan', true)).rejects.toBeInstanceOf(PictureNotKept);
+    });
+
+    test('Save as writes the last capture again through the save dialog, and only that one', async () => {
+        const run = output({ captureFiles: fakeFiles() });
+        const saved = await run.value.savePicture(png, 'Plan', false);
+        await run.value.saveAs!(saved);
+        expect(run.saveFiles).toEqual([{ name: 'Plan 2026-12-17 at 14.03.22.png', bytes: png, mime: 'image/png' }]);
+
+        rememberWritten('/Users/person/Downloads/Clip.mp4', new Uint8Array([1]), 'video/mp4');
+        await expect(run.value.saveAs!(saved)).rejects.toThrow('capture-not-held');
     });
 });

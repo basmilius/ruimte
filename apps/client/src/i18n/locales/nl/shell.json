@@ -1521,7 +1521,26 @@
             "pictureFailed": "Foto maken lukte niet",
             "recordFailed": "Opname starten lukte niet",
             "saveFailed": "Opname opslaan lukte niet",
-            "endedBecause": "Opname gestopt: {{reason}}"
+            "endedBecause": "Opname gestopt: {{reason}}",
+            "lost": "Opname verloren"
+        },
+        "problem": {
+            "busy": "Er loopt al een opname van dit venster, of er wacht er een om opgeslagen te worden.",
+            "noVideo": "Wat je koos gaf geen beeld om op te nemen.",
+            "noFrames": "Wat je koos tekende niets, dus er was niets om op te nemen.",
+            "unsupported": "Deze desktopapp kan dit niet opnemen. Werk Ruimte bij en probeer het opnieuw.",
+            "encoderFailed": "Deze computer kon de video niet coderen.",
+            "timeLimit": "de grens van 5 minuten is bereikt",
+            "memoryLimit": "de opname bereikte het maximum dat in het geheugen mag staan",
+            "sourceEnded": "wat werd opgenomen leverde geen beelden meer",
+            "sourceGone": "wat werd opgenomen is gesloten",
+            "sourceHidden": "wat werd opgenomen staat niet meer in beeld",
+            "saveFailed": "Het bestand kon niet in Downloads worden geschreven.",
+            "notOnScreen": "Wat je koos staat niet in beeld. Breng het in beeld en probeer het opnieuw.",
+            "refused": "De desktopapp stond deze opname niet toe. Probeer het opnieuw.",
+            "notDrawn": "macOS tekende het venster niet. Haal het naar voren en probeer het opnieuw.",
+            "notKept": "De foto kon niet gekopieerd of opgeslagen worden.",
+            "notHeld": "Dit bestand wordt niet meer vastgehouden. Kopieer het via Toon in Finder."
         }
     }
 }

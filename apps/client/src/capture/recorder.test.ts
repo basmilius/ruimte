@@ -5,7 +5,7 @@ import { type FakeFiles, fakeFiles } from '../../testing/fake-capture-files';
 import { CAPTURE_PIECE_BYTES } from './capture-output';
 import { CaptureError, MAX_DURATION_MS, MEMORY_FINISH_BYTES, MEMORY_WARNING_BYTES, Recorder, type RecorderWorkerLink, TIME_WARNING_MS } from './recorder';
 import type { FromWorker, ToWorker } from './recorder-worker';
-import type { CaptureAim, FinishedCapture, OpenedSource, RecordingSettings, SourcePointer } from './types';
+import type { CaptureAim, FinishedCapture, OpenedSource, RecordingSettings, SourceEndReason, SourcePointer } from './types';
 
 const AIM: CaptureAim = { kind: 'view', viewId: 'view-1' };
 const SETTINGS: RecordingSettings = { fps: 60, pointer: true, scale: 'screen', copyAfter: true };
@@ -52,12 +52,21 @@ interface FakeSource {
     opened: OpenedSource;
     closed: number;
     pointerListeners: Set<(pointer: SourcePointer) => void>;
+    endListeners: Set<(reason: SourceEndReason) => void>;
+    /* What a source does when its target went away by itself: tells why, then its tracks end. */
+    end(reason: SourceEndReason): void;
 }
 
 function fakeSource(options: { pointerInFrames?: boolean; tracks?: number } = {}): FakeSource {
     const source: FakeSource = {
         closed: 0,
         pointerListeners: new Set(),
+        endListeners: new Set(),
+        end: (reason) => {
+            for (const listener of [...source.endListeners]) {
+                listener(reason);
+            }
+        },
         opened: {
             stream: { getVideoTracks: () => Array.from({ length: options.tracks ?? 1 }, () => ({ kind: 'video' })) } as unknown as MediaStream,
             cssWidth: 960,
@@ -66,6 +75,10 @@ function fakeSource(options: { pointerInFrames?: boolean; tracks?: number } = {}
             onPointer: (listener) => {
                 source.pointerListeners.add(listener);
                 return () => source.pointerListeners.delete(listener);
+            },
+            onEnded: (listener) => {
+                source.endListeners.add(listener);
+                return () => source.endListeners.delete(listener);
             },
             close: () => {
                 source.closed++;
@@ -586,6 +599,43 @@ describe('Recorder limits', () => {
         run.worker().done();
         await settle();
         expect(run.finished).toEqual([expect.objectContaining({ problem: 'source-ended', saved: expect.objectContaining({ copied: true }) })]);
+    });
+
+    test('a node closed during the recording ends it once, saves it and says it was closed', async () => {
+        const run = setup();
+        const source = await run.recording();
+        source.end('gone');
+        // The tracks end right after, which the worker reports too; it is the same end.
+        run.worker().send({ type: 'sourceEnded' });
+        expect(run.recorder.current()).toMatchObject({ phase: 'saving', problem: 'source-gone' });
+        expect(run.worker().types()).toEqual(['start', 'stop']);
+        expect(source.closed).toBe(1);
+        expect(source.endListeners.size).toBe(0);
+
+        run.worker().done();
+        await settle();
+        expect(run.finished).toEqual([expect.objectContaining({ problem: 'source-gone', saved: expect.objectContaining({ copied: true }) })]);
+    });
+
+    test('a view that left the screen ends the recording with source-hidden', async () => {
+        const run = setup();
+        const source = await run.recording();
+        source.end('hidden');
+        run.worker().done();
+        await settle();
+        expect(run.finished[0]?.problem).toBe('source-hidden');
+    });
+
+    test('a target that goes away before the first frame fails the start with its reason', async () => {
+        const run = setup();
+        const source = fakeSource();
+        const starting = run.recorder.start(AIM, 'Canvas', async () => source.opened, SETTINGS);
+        await settle();
+        source.end('gone');
+        await expect(starting).rejects.toMatchObject({ problem: 'source-gone' });
+        await settle();
+        expect(run.recorder.current()).toBeNull();
+        expect(source.closed).toBe(1);
     });
 
     test('a time-limit recording whose save failed keeps its reason when saved again', async () => {

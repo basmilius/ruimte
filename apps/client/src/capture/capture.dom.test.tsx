@@ -177,7 +177,7 @@ describe('the capture button in the rail', () => {
         await until(() => railButton('Stop recording') !== null);
         await clickOn(railButton('Stop recording'));
         await until(() => everything().includes('Recording not saved'));
-        expect(everything()).toContain('Downloads is full.');
+        expect(everything()).toContain('The file could not be written.');
         // Said once, by the stop, not again by the controls that saw it go unsaved.
         expect(useToasts.getState().toasts.filter((toast) => toast.title === 'Recording not saved')).toHaveLength(1);
 
@@ -193,9 +193,21 @@ describe('the capture button in the rail', () => {
         await clickOn(buttonWithText('Start recording'));
         await until(() => capture.recorder.starts.length === 1);
         await act(async () => capture.recorder.begin(NOW.getTime()));
-        await act(async () => capture.recorder.endOnItsOwn({ path: '/Users/jorden/Downloads/Plan.mp4', copied: true }, 'The node was closed.'));
-        await until(() => everything().includes('Recording stopped: The node was closed.'));
+        await act(async () => capture.recorder.endOnItsOwn({ path: '/Users/jorden/Downloads/Plan.mp4', copied: true }, 'source-gone'));
+        await until(() => everything().includes('Recording stopped: what it recorded was closed'));
         expect(buttonWithText('Show in Finder')).not.toBeNull();
+    });
+
+    test('a recording lost on its own says why and offers no file', async () => {
+        await open();
+        await openPicker();
+        await clickOn(buttonWithText('Start recording'));
+        await until(() => capture.recorder.starts.length === 1);
+        await act(async () => capture.recorder.begin(NOW.getTime()));
+        await act(async () => capture.recorder.endOnItsOwn(null, 'encoder-failed'));
+        await until(() => everything().includes('Recording lost'));
+        expect(everything()).toContain('This computer could not encode the video.');
+        expect(buttonWithText('Show in Finder')).toBeNull();
     });
 
     test('a start the recorder refuses says why', async () => {
@@ -229,6 +241,20 @@ describe('a picture', () => {
         await until(() => capture.pictures.length === 2);
         expect(capture.pictures[1]!.copy).toBe(false);
         await until(() => everything().includes('Picture saved'));
+    });
+
+    test('a window macOS did not draw says to bring it to the front', async () => {
+        capture.services.sources.pictureOf = async () => {
+            throw new Error("Error invoking remote method 'capture:window': UnknownVizError");
+        };
+        await open();
+        await openPicker();
+        await act(async () => useCapturePicker.getState().setKind('photo'));
+        await until(() => buttonWithText('Take picture') !== null);
+        await pressKey(picker()!, 'Enter');
+        await until(() => everything().includes('Could not take the picture'));
+        expect(everything()).toContain('macOS did not draw the window. Bring it to the front and try again.');
+        expect(everything()).not.toContain('UnknownVizError');
     });
 
     test('a shell that only photographs pages offers no recording', async () => {

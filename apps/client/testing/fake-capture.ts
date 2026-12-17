@@ -1,6 +1,15 @@
 import type { CaptureControlsState, CaptureFilesBridge, DesktopBridge } from '@ruimte/desktop-bridge';
 import type { CaptureOutput, CaptureServices, CaptureSources } from '@/capture/ports';
-import type { CaptureAim, CaptureRecorder, RecordingSettings, RecordingState, SavedCapture, SourceOpener } from '@/capture/types';
+import type {
+    CaptureAim,
+    CaptureProblem,
+    CaptureRecorder,
+    FinishedCapture,
+    RecordingSettings,
+    RecordingState,
+    SavedCapture,
+    SourceOpener
+} from '@/capture/types';
 
 /*
  * A recorder, sources and output that only remember what they were asked, so the controls are tested
@@ -15,7 +24,7 @@ export class FakeRecorder implements CaptureRecorder {
     startError: Error | null = null;
     private state: RecordingState | null = null;
     private readonly listeners = new Set<() => void>();
-    private readonly saved = new Set<(saved: SavedCapture, problem: string | null) => void>();
+    private readonly finished = new Set<(finished: FinishedCapture) => void>();
 
     async start(aim: CaptureAim, label: string, open: SourceOpener, settings: RecordingSettings): Promise<void> {
         this.starts.push({ aim, label, open, settings });
@@ -57,18 +66,23 @@ export class FakeRecorder implements CaptureRecorder {
         };
     }
 
-    onSaved(listener: (saved: SavedCapture, problem: string | null) => void): () => void {
-        this.saved.add(listener);
+    onFinished(listener: (finished: FinishedCapture) => void): () => void {
+        this.finished.add(listener);
         return () => {
-            this.saved.delete(listener);
+            this.finished.delete(listener);
         };
     }
 
-    /* A recording that ended on its own, such as its node closing, and was saved. */
-    endOnItsOwn(saved: SavedCapture, problem: string | null): void {
+    /* A recording that ended on its own, such as its node closing, and was saved, or lost with `saved` null. */
+    endOnItsOwn(saved: SavedCapture | null, problem: CaptureProblem | null): void {
+        const label = this.state?.label ?? '';
         this.set(null);
-        for (const listener of this.saved) {
-            listener(saved, problem);
+        this.emit({ label, saved, problem, repeatedFrames: 0 });
+    }
+
+    private emit(finished: FinishedCapture): void {
+        for (const listener of this.finished) {
+            listener(finished);
         }
     }
 
@@ -82,10 +96,9 @@ export class FakeRecorder implements CaptureRecorder {
             this.set({ ...this.state, phase: 'unsaved', problem: 'Downloads is full.' });
             return null;
         }
+        const label = this.state.label;
         this.set(null);
-        for (const listener of this.saved) {
-            listener(saved, null);
-        }
+        this.emit({ label, saved, problem: null, repeatedFrames: 0 });
         return saved;
     }
 

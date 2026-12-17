@@ -1,10 +1,10 @@
-import { messageOf } from '@adecore/ui';
 import i18next from 'i18next';
 import { aimIsPage } from '@/capture/aims';
 import { canCapture, canPicture } from '@/capture/availability';
 import { useCapturePicker } from '@/capture/picker-state';
 import { captureServices, type CaptureOutput } from '@/capture/ports';
-import type { CaptureAim, CaptureKind, CaptureRecorder, RecordingSettings, SavedCapture } from '@/capture/types';
+import { captureErrorText, problemText } from '@/capture/problems';
+import type { CaptureAim, CaptureKind, CaptureRecorder, FinishedCapture, RecordingSettings, SavedCapture } from '@/capture/types';
 import { desktop } from '@/desktop/bridge';
 import { useSettings } from '@/state/settings';
 import { useToasts } from '@/state/toasts';
@@ -56,7 +56,7 @@ async function takePicture(aim: CaptureAim): Promise<void> {
         const saved = await services.output.savePicture(png, label, useSettings.getState().captureCopyAfter);
         showSaved('photo', saved, services.output);
     } catch (error) {
-        useToasts.getState().show({ kind: 'error', title: i18next.t('shell:capture.notice.pictureFailed'), description: messageOf(error) });
+        useToasts.getState().show({ kind: 'error', title: i18next.t('shell:capture.notice.pictureFailed'), description: captureErrorText(error) });
     }
 }
 
@@ -70,7 +70,7 @@ async function startRecording(aim: CaptureAim): Promise<void> {
     try {
         await recorder.start(aim, sources.labelOf(aim), sources.openerFor(aim), recordingSettings());
     } catch (error) {
-        useToasts.getState().show({ kind: 'error', title: i18next.t('shell:capture.notice.recordFailed'), description: messageOf(error) });
+        useToasts.getState().show({ kind: 'error', title: i18next.t('shell:capture.notice.recordFailed'), description: captureErrorText(error) });
     }
 }
 
@@ -104,33 +104,41 @@ async function settle(recorder: CaptureRecorder, output: CaptureOutput, save: ()
         if (recorder.current()?.phase === 'unsaved') {
             showUnsaved(recorder, output);
         } else {
-            useToasts.getState().show({ kind: 'error', title: i18next.t('shell:capture.notice.saveFailed'), description: messageOf(error) });
+            useToasts.getState().show({ kind: 'error', title: i18next.t('shell:capture.notice.saveFailed'), description: captureErrorText(error) });
         }
     } finally {
         ownSave -= 1;
     }
 }
 
-/* A recording that ended on its own: the recorder saved it and says why it stopped. */
-export function savedOnItsOwn(saved: SavedCapture, problem: string | null): void {
+/*
+ * Every recording that is done, as the recorder reports it: where it went, said once with why it ended
+ * when it ended on its own, or why it was lost. The result of a stop names the same file and is not said again.
+ */
+export function finished(done: FinishedCapture): void {
     const services = captureServices();
-    if (ownSave > 0 || services === null) {
+    if (services === null) {
         return;
     }
-    showSaved('video', saved, services.output, problem);
+    if (done.saved !== null) {
+        showSaved('video', done.saved, services.output, done.problem);
+        return;
+    }
+    if (done.problem !== null) {
+        useToasts.getState().show({ kind: 'error', title: i18next.t('shell:capture.notice.lost'), description: problemText(done.problem) });
+    }
 }
 
 /* The recording last said, so a save the recorder reports and the result of its stop never say one file twice, in whichever order they come. */
 let saidPath: string | null = null;
 
 export function showUnsaved(recorder: CaptureRecorder, output: CaptureOutput): void {
-    const problem = recorder.current()?.problem ?? null;
     const toasts = useToasts.getState();
     const id = toasts.show({
         kind: 'error',
         persist: true,
         title: i18next.t('shell:capture.notice.unsaved'),
-        description: problem ?? i18next.t('shell:capture.notice.unsavedHint'),
+        description: i18next.t('shell:capture.notice.unsavedHint'),
         actions: [
             {
                 label: i18next.t('common:action.retry'),
@@ -176,7 +184,7 @@ function showSaved(kind: CaptureKind, saved: SavedCapture, output: CaptureOutput
         kind: 'success',
         // Copied only once the shell said the file is on the clipboard.
         title: i18next.t(saved.copied ? `shell:capture.notice.${words}Copied` : `shell:capture.notice.${words}Saved`),
-        description: problem === null ? fileNameOf(saved.path) : i18next.t('shell:capture.notice.endedBecause', { reason: problem }),
+        description: problem === null ? fileNameOf(saved.path) : i18next.t('shell:capture.notice.endedBecause', { reason: problemText(problem) }),
         actions
     });
 }

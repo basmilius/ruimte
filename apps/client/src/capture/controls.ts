@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { savedOnItsOwn, settling, showUnsaved, stopCapture } from '@/capture/flow';
+import { finished, settling, showUnsaved, stopCapture } from '@/capture/flow';
 import { captureServices, subscribeCaptureServices, type CaptureServices } from '@/capture/ports';
 import type { RecordingState } from '@/capture/types';
 import { desktop } from '@/desktop/bridge';
@@ -53,11 +53,11 @@ function followRecorder(services: CaptureServices): () => void {
     follow();
     const unsubscribe = recorder.subscribe(follow);
     const offStop = bridge?.onCaptureControlsStop?.(() => void stopCapture());
-    const offSaved = recorder.onSaved?.((saved, problem) => savedOnItsOwn(saved, problem));
+    const offFinished = recorder.onFinished(finished);
     return () => {
         unsubscribe();
         offStop?.();
-        offSaved?.();
+        offFinished();
         if (shown !== null) {
             bridge?.showCaptureControls?.(null);
         }

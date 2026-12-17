@@ -1521,7 +1521,26 @@
             "pictureFailed": "Could not take the picture",
             "recordFailed": "Could not start the recording",
             "saveFailed": "Could not save the recording",
-            "endedBecause": "Recording stopped: {{reason}}"
+            "endedBecause": "Recording stopped: {{reason}}",
+            "lost": "Recording lost"
+        },
+        "problem": {
+            "busy": "Another recording of this window is running or waits to be saved.",
+            "noVideo": "What was chosen gave no picture to record.",
+            "noFrames": "What was chosen drew nothing, so there was nothing to record.",
+            "unsupported": "This desktop app cannot record this. Update Ruimte and try again.",
+            "encoderFailed": "This computer could not encode the video.",
+            "timeLimit": "it reached the limit of 5 minutes",
+            "memoryLimit": "it reached the most a recording may hold in memory",
+            "sourceEnded": "what it recorded stopped giving frames",
+            "sourceGone": "what it recorded was closed",
+            "sourceHidden": "what it recorded is no longer on screen",
+            "saveFailed": "The file could not be written into Downloads.",
+            "notOnScreen": "What was chosen is not on screen. Bring it into view and try again.",
+            "refused": "The desktop app did not allow this recording. Try again.",
+            "notDrawn": "macOS did not draw the window. Bring it to the front and try again.",
+            "notKept": "The picture could not be copied or saved.",
+            "notHeld": "This file is no longer held. Use Show in Finder to copy it."
         }
     }
 }

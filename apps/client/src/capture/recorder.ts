@@ -2,7 +2,7 @@ import type { DesktopBridge } from '@ruimte/desktop-bridge';
 import { captureFrameSize } from '@/canvas-model/capture-size';
 import { desktop } from '@/desktop/bridge';
 import { captureFileName } from './capture-file';
-import { CaptureWriteAbandoned, writeCaptureFile } from './capture-output';
+import { CaptureWriteAbandoned, forgetWritten, rememberWritten, writeCaptureFile } from './capture-output';
 import type { FromWorker, SourceFrame, ToWorker } from './recorder-worker';
 import type {
     CaptureAim,
@@ -14,6 +14,7 @@ import type {
     RecordingSettings,
     RecordingState,
     SavedCapture,
+    SourceEndReason,
     SourceOpener
 } from './types';
 
@@ -72,6 +73,8 @@ interface Session {
     source: OpenedSource | null;
     worker: RecorderWorkerLink | null;
     stopPointer: (() => void) | null;
+    /* Stops hearing why the source ended by itself. */
+    stopEnded: (() => void) | null;
     started: { resolve(): void; reject(error: Error): void };
     /* Waits for the worker's last word once a stop asked for it. */
     onEnd: ((end: WorkerEnd) => void) | null;
@@ -128,6 +131,7 @@ export class Recorder implements CaptureRecorder {
             source: null,
             worker: null,
             stopPointer: null,
+            stopEnded: null,
             started,
             onEnd: null,
             saving: null,
@@ -137,6 +141,8 @@ export class Recorder implements CaptureRecorder {
             repeatedFrames: 0
         };
         this.session = session;
+        // The clip "Save as" could still copy is let go, so two recordings are never held at once.
+        forgetWritten();
         this.deps.host?.addEventListener('beforeunload', this.holdUnload);
         this.changed();
 
@@ -162,6 +168,7 @@ export class Recorder implements CaptureRecorder {
             return;
         }
         session.source = source;
+        session.stopEnded = source.onEnded?.((reason) => this.onSourceEnded(session, reason)) ?? null;
 
         const track = source.stream.getVideoTracks()[0];
         if (track === undefined) {
@@ -249,6 +256,19 @@ export class Recorder implements CaptureRecorder {
             case 'cancelled':
                 this.onWorkerEnd(session, message);
                 return;
+        }
+    }
+
+    /* What was recorded went away or out of sight: a recording ends, is saved and says why; a start fails. */
+    private onSourceEnded(session: Session, reason: SourceEndReason): void {
+        if (this.session !== session) {
+            return;
+        }
+        const problem: CaptureProblem = reason === 'gone' ? 'source-gone' : 'source-hidden';
+        if (session.state.phase === 'recording') {
+            this.endOnItsOwn(session, problem);
+        } else if (session.state.phase === 'starting') {
+            this.failStart(session, problem);
         }
     }
 
@@ -358,6 +378,7 @@ export class Recorder implements CaptureRecorder {
         if (this.session !== session) {
             return null;
         }
+        rememberWritten(path, file, 'video/mp4');
         // Only the shell's own answer makes it copied.
         let copied = false;
         if (session.settings.copyAfter && bridge?.copyFiles) {
@@ -401,6 +422,8 @@ export class Recorder implements CaptureRecorder {
     }
 
     private closeSource(session: Session): void {
+        session.stopEnded?.();
+        session.stopEnded = null;
         const source = session.source;
         session.source = null;
         source?.close();
