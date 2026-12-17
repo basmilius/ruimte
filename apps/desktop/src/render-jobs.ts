@@ -69,6 +69,25 @@ interface Queue {
     waiting: Entry[];
 }
 
+/*
+ * Rejects once the job ended or `gone` says its window stopped. Every step of `run` races against it: a window
+ * destroyed at the deadline may never settle what it was asked, and `run` still has to get to its cleanup.
+ */
+export function jobStopped(signal: AbortSignal, gone: (stop: (message: string) => void) => void): Promise<never> {
+    const stopped = new Promise<never>((_resolve, reject) => {
+        const stop = (message: string): void => reject(new RenderFailure('failed', message));
+        gone(stop);
+        if (signal.aborted) {
+            stop('the job ended');
+        } else {
+            signal.addEventListener('abort', () => stop('the job ended'), { once: true });
+        }
+    });
+    // Held only to race against; a stop after the job ended has nobody left to tell.
+    stopped.catch(() => undefined);
+    return stopped;
+}
+
 function failure(code: RenderErrorCode, message: string): RenderDocumentResult {
     return { ok: false, code, message };
 }
