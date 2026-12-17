@@ -16,7 +16,11 @@
         "selection": {
             "search": "Zoek op het web naar \"{{text}}\""
         },
-        "inspect": "Element inspecteren"
+        "inspect": "Element inspecteren",
+        "capture": {
+            "picture": "Foto van pagina maken…",
+            "record": "Pagina opnemen…"
+        }
     },
     "error": {
         "offline": {

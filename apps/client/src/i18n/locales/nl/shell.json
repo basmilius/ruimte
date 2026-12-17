@@ -954,7 +954,10 @@
             "attentionQueue": "Aandachtswachtrij openen",
             "chatTextLarger": "Grotere chattekst",
             "chatTextSmaller": "Kleinere chattekst",
-            "chatTextReset": "Standaard chattekstgrootte"
+            "chatTextReset": "Standaard chattekstgrootte",
+            "captureRecord": "Ruimte opnemen",
+            "capturePicture": "Foto van Ruimte maken",
+            "captureStop": "Opname stoppen"
         },
         "sections": {
             "recent": "Recent",
@@ -1316,7 +1319,10 @@
         "attentionQueue": "Aandachtswachtrij",
         "chatTextLarger": "Grotere chattekst",
         "chatTextSmaller": "Kleinere chattekst",
-        "chatTextReset": "Standaard chattekstgrootte"
+        "chatTextReset": "Standaard chattekstgrootte",
+        "captureRecord": "Opnemen…",
+        "capturePicture": "Foto maken…",
+        "captureStop": "Opname stoppen"
     },
     "addToMachine": {
         "title": "Toevoegen aan een andere machine",
@@ -1478,5 +1484,44 @@
             "body_other": "{{extension}} vraagt om ze te verwijderen."
         },
         "stopRun": "{{title}} stoppen"
+    },
+    "capture": {
+        "rail": {
+            "open": "Foto of opname",
+            "starting": "Opname start",
+            "saving": "Opname wordt opgeslagen",
+            "stop": "Opname stoppen",
+            "recording": "Opname van {{label}}, {{time}}"
+        },
+        "picker": {
+            "label": "Kies wat je vastlegt",
+            "kind": "Foto of opname",
+            "photo": "Foto",
+            "video": "Opname",
+            "hint": "Wijs het venster, een weergave of een node aan. Klik of druk op Enter om te bevestigen, Escape om te annuleren.",
+            "hintPreset": "Druk op Enter of klik om te bevestigen, Escape om te annuleren.",
+            "takePicture": "Foto maken",
+            "startRecording": "Opname starten",
+            "pointElsewhere": "Iets anders aanwijzen",
+            "window": "Dit venster",
+            "zoomHint": "Deze node staat kleiner dan zijn eigen maat, dus een opname wordt zachter. Zoom in of maximaliseer hem voor een scherpere video.",
+            "videoUnavailable": "Opnemen vraagt een nieuwere versie van de desktopapp."
+        },
+        "notice": {
+            "pictureCopied": "Foto gekopieerd",
+            "pictureSaved": "Foto opgeslagen",
+            "recordingCopied": "Opname gekopieerd",
+            "recordingSaved": "Opname opgeslagen",
+            "showInFinder": "Toon in Finder",
+            "showInFolder": "Toon in map",
+            "saveAs": "Opslaan als…",
+            "unsaved": "Opname niet opgeslagen",
+            "unsavedHint": "Het bestand kon niet worden geschreven. De opname blijft bewaard tot je het opnieuw probeert of hem weggooit.",
+            "discard": "Weggooien",
+            "pictureFailed": "Foto maken lukte niet",
+            "recordFailed": "Opname starten lukte niet",
+            "saveFailed": "Opname opslaan lukte niet",
+            "endedBecause": "Opname gestopt: {{reason}}"
+        }
     }
 }

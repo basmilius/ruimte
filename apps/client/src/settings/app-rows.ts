@@ -1,4 +1,5 @@
 import { sortHasGroups } from '@/canvas-model/node-sort';
+import { canRecord, canTakePictures } from '@/capture/availability';
 import { canSwipeBetweenPages } from '@/desktop/bridge';
 import { settingsRow as row, type SettingsSearchRow } from '@/registry/settings-sections';
 import { FOLDING_GROUPS } from '@/settings/folding-rows';
@@ -76,6 +77,10 @@ export const APP_SETTINGS_ROWS: readonly SettingsSearchRow[] = [
     row('views.canvas.renderDistance'),
     row('views.drawing.snap'),
     row('views.browser.swipe', canSwipeBetweenPages),
+    row('views.capture.fps', canRecord),
+    row('views.capture.pointer', canRecord),
+    row('views.capture.scale', canRecord),
+    row('views.capture.copyAfter', () => canRecord() || canTakePictures()),
     row('files.files.openFiles'),
     row('files.files.hidden'),
     row('files.git.layout'),

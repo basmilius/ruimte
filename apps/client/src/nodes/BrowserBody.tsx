@@ -14,6 +14,7 @@ import { drivePage, openPage } from '@/browser/open-page';
 import { usePageFar } from '@/browser/page-snapshots';
 import { prettyUrl } from '@/browser/pretty-url';
 import { browserStreamScaleLimit, browserStreamScaleOptions, clampBrowserStreamScale, useBrowserStreamQuality } from '@/browser/stream-quality';
+import { CapturePageButton } from '@/capture/CapturePageButton';
 import { isMachinePageUrl } from '@/clients/browser/machine-pages';
 import { browserRouteAvailable, machinePageRouteAvailable } from '@/clients/browser/owner-route';
 import { browserRegistry, useBrowserRow } from '@/clients/browser/registry';
@@ -156,6 +157,8 @@ export function BrowserToolbar({ id, focused }: { id: string; focused: boolean }
                         }
                     }}
                 />
+                {/* A streamed page has no shell to take it; only the desktop app's own page is captured. */}
+                {native && <CapturePageButton id={id} disabled={!hasPage} />}
                 {native && <IconButton icon={Code} size="sm" label={t('browser.inspect')} disabled={!hasPage} onClick={() => browserRegistry.inspect(key)} />}
             </ButtonGroup>
             <SlotRow place="browserToolbar" context={{ node: nodeInfoOf(id), url: state?.url ?? saved ?? '' }} />

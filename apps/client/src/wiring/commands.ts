@@ -7,6 +7,8 @@ import { CANVAS_COMMANDS } from '@/canvas/command-table';
 import { CANVAS_GENERATED } from '@/canvas/generated-commands';
 import { CANVAS_MENU_EXTRAS } from '@/canvas/menu-extras';
 import { canvasFacts } from '@/canvas/menu-facts';
+import { CAPTURE_COMMANDS } from '@/capture/command-table';
+import { captureFacts } from '@/capture/menu-facts';
 import { CHAT_COMMANDS } from '@/chat/command-table';
 import { CHAT_GENERATED } from '@/chat/generated-commands';
 import { CHAT_MENU_EXTRAS } from '@/chat/menu-extras';
@@ -82,8 +84,21 @@ export function installCommands(): void {
     registerCommands(DICTATION_COMMANDS);
     registerCommands(LANGUAGE_AND_EDITOR_COMMANDS);
     registerCommands(VIEW_WINDOW_COMMANDS);
+    registerCommands(CAPTURE_COMMANDS);
 
-    registerMenuFacts(agentFacts, attentionFacts, canvasFacts, chatFacts, fileFacts, languageFacts, launchFacts, routineFacts, terminalFacts, viewFacts);
+    registerMenuFacts(
+        agentFacts,
+        attentionFacts,
+        canvasFacts,
+        captureFacts,
+        chatFacts,
+        fileFacts,
+        languageFacts,
+        launchFacts,
+        routineFacts,
+        terminalFacts,
+        viewFacts
+    );
     registerMenuExtras(...AGENT_MENU_EXTRAS, ...CANVAS_MENU_EXTRAS, ...CHAT_MENU_EXTRAS, ...LAUNCH_MENU_EXTRAS, ...VIEW_MENU_EXTRAS);
     registerGenerated(...AGENT_GENERATED, ...CANVAS_GENERATED, ...CHAT_GENERATED, ...LAUNCH_GENERATED, ...VIEW_GENERATED);
     registerBehaviors(WINDOW_BEHAVIORS);

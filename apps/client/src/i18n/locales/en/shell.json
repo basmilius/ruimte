@@ -954,7 +954,10 @@
             "attentionQueue": "Open attention queue",
             "chatTextLarger": "Larger Chat Text",
             "chatTextSmaller": "Smaller Chat Text",
-            "chatTextReset": "Default Chat Text Size"
+            "chatTextReset": "Default Chat Text Size",
+            "captureRecord": "Record Ruimte",
+            "capturePicture": "Take a picture of Ruimte",
+            "captureStop": "Stop recording"
         },
         "sections": {
             "recent": "Recent",
@@ -1316,7 +1319,10 @@
         "attentionQueue": "Attention Queue",
         "chatTextLarger": "Larger Chat Text",
         "chatTextSmaller": "Smaller Chat Text",
-        "chatTextReset": "Default Chat Text Size"
+        "chatTextReset": "Default Chat Text Size",
+        "captureRecord": "Record…",
+        "capturePicture": "Take Picture…",
+        "captureStop": "Stop Recording"
     },
     "addToMachine": {
         "title": "Add to another machine",
@@ -1478,5 +1484,44 @@
             "body_other": "{{extension}} asks to remove them."
         },
         "stopRun": "Stop {{title}}"
+    },
+    "capture": {
+        "rail": {
+            "open": "Picture or recording",
+            "starting": "Starting recording",
+            "saving": "Saving recording",
+            "stop": "Stop recording",
+            "recording": "Recording {{label}}, {{time}}"
+        },
+        "picker": {
+            "label": "Choose what to capture",
+            "kind": "Picture or recording",
+            "photo": "Picture",
+            "video": "Recording",
+            "hint": "Point at the window, a view or a node. Click or press Enter to confirm, Escape to cancel.",
+            "hintPreset": "Press Enter or click to confirm, Escape to cancel.",
+            "takePicture": "Take picture",
+            "startRecording": "Start recording",
+            "pointElsewhere": "Point at something else",
+            "window": "This window",
+            "zoomHint": "This node is drawn smaller than its own size, so a recording is softer. Zoom in or maximize it for a sharper video.",
+            "videoUnavailable": "Recording needs a newer version of the desktop app."
+        },
+        "notice": {
+            "pictureCopied": "Picture copied",
+            "pictureSaved": "Picture saved",
+            "recordingCopied": "Recording copied",
+            "recordingSaved": "Recording saved",
+            "showInFinder": "Show in Finder",
+            "showInFolder": "Show in folder",
+            "saveAs": "Save as…",
+            "unsaved": "Recording not saved",
+            "unsavedHint": "The file could not be written. The recording is kept until you try again or discard it.",
+            "discard": "Discard",
+            "pictureFailed": "Could not take the picture",
+            "recordFailed": "Could not start the recording",
+            "saveFailed": "Could not save the recording",
+            "endedBecause": "Recording stopped: {{reason}}"
+        }
     }
 }

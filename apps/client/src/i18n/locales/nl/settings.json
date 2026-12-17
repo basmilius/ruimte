@@ -632,7 +632,7 @@
         },
         "views": {
             "label": "Weergaven",
-            "description": "Canvassen, tekeningen en browserpagina's."
+            "description": "Canvassen, tekeningen, browserpagina's en Ruimte vastleggen."
         },
         "files": {
             "label": "Bestanden en Git",
@@ -752,6 +752,29 @@
             "swipe": {
                 "label": "Vegen tussen pagina's",
                 "description": "Veeg met twee vingers op het trackpad om terug of vooruit te gaan. Pagina's die zijwaarts scrollen houden het gebaar."
+            }
+        },
+        "capture": {
+            "title": "Opnemen",
+            "fps": {
+                "label": "Beelden per seconde",
+                "description": "60 toont beweging zoals die ging; 24 en 30 geven kleinere bestanden."
+            },
+            "pointer": {
+                "label": "Aanwijzer tonen",
+                "description": "Tekent de muisaanwijzer in een opname."
+            },
+            "scale": {
+                "label": "Formaat",
+                "description": "Schermpixels zijn zo scherp als je scherm; standaard neemt één pixel per punt op, voor kleinere bestanden.",
+                "options": {
+                    "screen": "Schermpixels",
+                    "standard": "Standaard"
+                }
+            },
+            "copyAfter": {
+                "label": "Kopiëren na afloop",
+                "description": "Zet een afgeronde opname of foto als bestand op het klembord, klaar om in een chat te plakken. Hij staat hoe dan ook in Downloads."
             }
         }
     },
