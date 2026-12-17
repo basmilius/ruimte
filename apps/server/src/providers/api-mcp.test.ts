@@ -103,4 +103,49 @@ describe('api-mcp.json', () => {
             await rm(home, { recursive: true, force: true });
         }
     });
+
+    describe('a config pasted from another client', () => {
+        const read = async (mcpServers: Record<string, unknown>): Promise<{ servers: string[]; skipped: string[] }> => {
+            const home = await mkdtemp(join(tmpdir(), 'ruimte-api-mcp-config-'));
+
+            try {
+                await writeFile(join(home, 'api-mcp.json'), JSON.stringify({ mcpServers }));
+                const skipped: string[] = [];
+                const servers = readApiMcpConfigSync(home, (name, type) => skipped.push(`${name}:${type}`));
+
+                return { servers: Object.keys(servers), skipped };
+            } finally {
+                await rm(home, { recursive: true, force: true });
+            }
+        };
+
+        test('"disabled": true turns a server off, like "enabled": false', async () => {
+            const result = await read({
+                on: { type: 'http', url: 'https://example.com/mcp' },
+                off: { type: 'http', url: 'https://example.com/other', disabled: true },
+                'off-stdio': { command: 'server', disabled: true },
+                'still-on': { command: 'server', disabled: false }
+            });
+
+            expect(result).toEqual({ servers: ['on', 'still-on'], skipped: [] });
+        });
+
+        test('a server of an unsupported type is skipped and the others still load', async () => {
+            const result = await read({
+                events: { type: 'sse', url: 'https://example.com/sse' },
+                socket: { type: 'ws', url: 'wss://example.com/ws' },
+                local: { command: 'server' }
+            });
+
+            expect(result).toEqual({ servers: ['local'], skipped: ['events:sse', 'socket:ws'] });
+        });
+
+        test('a turned off server of an unsupported type is not reported', async () => {
+            expect(await read({ events: { type: 'sse', url: 'https://example.com/sse', disabled: true } })).toEqual({ servers: [], skipped: [] });
+        });
+
+        test('a server of a supported type with a wrong shape still fails the file', async () => {
+            await expect(read({ broken: { type: 'http' } })).rejects.toThrow('Invalid api-mcp.json');
+        });
+    });
 });
