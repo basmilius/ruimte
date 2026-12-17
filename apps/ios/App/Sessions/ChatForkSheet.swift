@@ -112,7 +112,7 @@ struct ChatForkSheet: View {
             .navigationTitle("Fork conversation")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } }
             }
             .interactiveDismissDisabled(busy)
         }
@@ -226,7 +226,8 @@ struct ChatForkSheet: View {
         }
         if !inWorktree {
             return point?.last == false
-                ? String(localized: "The files stay as they are now. The agent knows they changed after this turn.") : ""
+                ? String(localized: "The files stay as they are now. The agent knows they changed after this turn.")
+                : ""
         }
         if !canRestoreFiles {
             return String(
@@ -235,7 +236,9 @@ struct ChatForkSheet: View {
             )
         }
         return filesAfterTurn
-            ? String(localized: "The worktree starts from the files as they were after this turn. The original keeps its own.")
+            ? String(
+                localized:
+                    "The worktree starts from the files as they were after this turn. The original keeps its own.")
             : String(localized: "The worktree starts from the latest commit, without uncommitted work.")
     }
 
@@ -316,4 +319,3 @@ struct ChatForkSheet: View {
         }
     }
 }
-

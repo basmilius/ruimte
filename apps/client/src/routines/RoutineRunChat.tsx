@@ -1,4 +1,4 @@
-import type { ChatSendExtras } from '@adecore/agents-react/chat';
+import { failedSendOutcome, type ChatSendAnswer, type ChatSendExtras } from '@adecore/agents-react/chat';
 import { Composer, Timeline } from '@adecore/agents-react/chat/ui';
 import { useChatRow } from '@adecore/agents-react/state';
 import { LazyBoundary, messageOf } from '@adecore/ui';
@@ -64,13 +64,14 @@ export function RoutineRunChat({
         return () => window.clearTimeout(timer);
     }, [attempt, unread]);
 
-    const send = async (text: string, extras: ChatSendExtras): Promise<boolean> => {
+    // A send that timed out or lost its link may have arrived, so it is no refusal and the composer does not offer it again.
+    const send = async (text: string, extras: ChatSendExtras): Promise<ChatSendAnswer> => {
         try {
             await perform('chat.send', { chatId, prompt: text, ...extras });
-            return true;
+            return 'sent';
         } catch (e) {
             setFailure(messageOf(e, t('chat.sendFailed')));
-            return false;
+            return failedSendOutcome(e);
         }
     };
 

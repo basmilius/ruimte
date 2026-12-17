@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The button of the design, a capsule in two weights and three sizes. Prominent is the one action a card or page leads
-/// with (Allow, a chosen answer): the text color with the ground on it. Quiet is the quiet ground for the rest. Small
+/// with (Allow, a chosen answer): the accent with its own text color on it. Quiet is the quiet ground for the rest. Small
 /// sits inside a row (Resume, Reconnect, Install); large spans the bottom of a page (Check again, Start Voice). A
 /// destructive role turns the label, or the ground of a prominent one, to the error color. Disabled dims the whole
 /// capsule rather than graying its label, so the label keeps its contrast on the ground in both appearances.
@@ -37,14 +37,14 @@ struct MobileCapsuleButtonStyle: ButtonStyle {
 
     private func label(destructive: Bool) -> Color {
         if prominent {
-            return MobileStyle.surface
+            return MobileStyle.onAccent
         }
         return destructive ? MobileStyle.statusError : MobileStyle.text
     }
 
     private func ground(destructive: Bool) -> Color {
         if prominent {
-            return destructive ? MobileStyle.statusError : MobileStyle.text
+            return destructive ? MobileStyle.statusError : MobileStyle.accent
         }
         return MobileStyle.fill
     }
@@ -109,8 +109,8 @@ extension ButtonStyle where Self == MobileIconButtonStyle {
 }
 
 /// A button that floats over content, in glass. The label sizes itself unless `padded`, which gives it the capsule's
-/// font and the 48 pt height of a floating bar. Prominent tints the glass in the text color and draws the label in the ground,
-/// in the error color for a destructive role. It is set through the button style and not on the label inside a
+/// font and the 48 pt height of a floating bar. Prominent tints the glass in the accent, or the error color for a
+/// destructive role, and draws the label in the accent's text color. It is set through the button style and not on the label inside a
 /// `Menu`, so the system takes the glass as the menu's source and grows the menu out of it. Disabled dims the whole
 /// button, as the capsule does, instead of the system's light gray on a tinted glass.
 struct MobileGlassButtonStyle<GlassShape: Shape>: ButtonStyle {
@@ -123,9 +123,9 @@ struct MobileGlassButtonStyle<GlassShape: Shape>: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let destructive = configuration.role == .destructive
         let label =
-            prominent ? MobileStyle.surface : destructive ? MobileStyle.statusError : MobileStyle.text
+            prominent ? MobileStyle.onAccent : destructive ? MobileStyle.statusError : MobileStyle.text
         let glass: Glass =
-            prominent ? .regular.tint(destructive ? MobileStyle.statusError : MobileStyle.text) : .regular
+            prominent ? .regular.tint(destructive ? MobileStyle.statusError : MobileStyle.accent) : .regular
         configuration.label
             .labelStyle(MobileButtonLabelStyle())
             .modifier(MobileGlassPadding(active: padded, height: height))

@@ -357,7 +357,9 @@ final class ChatModel {
                 Task { [weak self] in self?.reloadOverUnreadEvent() }
                 return
             }
-            for event in events { apply(event) }
+            presentation.batch {
+                for event in events { apply(event) }
+            }
             if snapshot.info != info {
                 info = snapshot.info
                 presentation.setInfo(info)
@@ -566,8 +568,12 @@ final class ChatModel {
         let chats = placed.filter { chatIDs.contains($0) }
         // A machine without `viewReferences` drops the field, so only the chats it does know reach it.
         let references = chatsOnly ? [] : placed.filter { !chatIDs.contains($0) }
+        let wire = ChatAttachmentText.wire(
+            ChatDraftSyntax.sentText(snapshot.text, tokens: tokens),
+            slots: ChatAttachmentText.slots(snapshot.text, pills: snapshot.pills), uploads: uploads.map(\.descriptor))
+        let ordered = wire.order.compactMap { id in uploads.first { $0.id == id } }
         let payloads = try await Task.detached {
-            try uploads.map { upload -> JSONValue in
+            try ordered.map { upload -> JSONValue in
                 let data = try Data(contentsOf: upload.url, options: .mappedIfSafe)
                 guard data.count == upload.size else {
                     throw DraftFailure(String(localized: "An attachment changed. Attach it again before sending."))
@@ -579,7 +585,7 @@ final class ChatModel {
             }
         }.value
         var values: [String: JSONValue] = [
-            "text": .string(ChatDraftSyntax.sentText(snapshot.text, tokens: tokens)),
+            "text": .string(wire.text),
             "mentions": .array(
                 snapshot.mentions.filter { value in tokens.contains { $0.kind == "@" && $0.value == value } }
                     .map(JSONValue.string)),
@@ -623,6 +629,7 @@ final class ChatModel {
                 composition.selection = NSRange(location: 0, length: 0)
             }
             attachments.removeAll { upload in uploads.contains { $0.id == upload.id } }
+            composition.dismissRemoval()
             await composition.flush()
         } catch {
             if Self.mayHaveArrived(error) {

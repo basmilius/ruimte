@@ -147,6 +147,30 @@
     {
       "prompt": "aaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
       "title": "aaaaaaaaaaaaaaaaaaaaaaa bbbbbbbbbbbbbbbbbbbbbbbb…"
+    },
+    {
+      "prompt": "Make [Image #1] look like [File #2]",
+      "title": "Make Image 1 look like File 2"
+    },
+    {
+      "prompt": "What is in [Image #1] and [File #1]?",
+      "title": "What is in Image 1 and File 1"
+    },
+    {
+      "prompt": "Make `[Image #1]` look like [File #2]",
+      "title": "Make `Image 1` look like File 2"
+    },
+    {
+      "prompt": "[Image #1] [File #1]\nWhat changed between these?",
+      "title": "Image 1 File 1"
+    },
+    {
+      "prompt": "Why does \\[Image #1] show in the title",
+      "title": "Why does [Image #1] show in the title"
+    },
+    {
+      "prompt": "[Image #0] and [File #1000] stay",
+      "title": "[Image #0] and [File #1000] stay"
     }
   ],
   "slug": [

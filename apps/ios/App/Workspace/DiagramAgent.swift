@@ -207,7 +207,7 @@ struct DiagramAgentSheet: View {
             }
             .navigationTitle("Change with an agent").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     if model.sending {
                         ProgressView()

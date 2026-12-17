@@ -51,10 +51,14 @@ struct ChatImageGroupScope<Content: View>: View {
 extension View {
     /// Marks a thumbnail as the place its picture flies from and back to.
     func chatLightboxSource(_ id: String, image: UIImage?, in sources: ChatLightboxSources) -> some View {
-        onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { sources.frames[id] = $0 }
-            .onAppear { sources.thumbnails[id] = image }
-            .onChange(of: image) { _, image in sources.thumbnails[id] = image }
-            .opacity(sources.hidden == id ? 0 : 1)
+        onGeometryChange(for: CGRect.self) {
+            $0.frame(in: .global)
+        } action: {
+            sources.frames[id] = $0
+        }
+        .onAppear { sources.thumbnails[id] = image }
+        .onChange(of: image) { _, image in sources.thumbnails[id] = image }
+        .opacity(sources.hidden == id ? 0 : 1)
     }
 
     /// The lightbox over everything, presented without the system's own animation so it can run its own.
@@ -176,7 +180,11 @@ struct ChatLightbox: View {
             // The flight's own layer covers the whole screen, so its size, its origin and the thumbnails' global
             // frames are the same coordinates as the pages.
             ZStack(alignment: .topLeading) {
-                Color.clear.onGeometryChange(for: CGSize.self) { $0.size } action: { screen = $0 }
+                Color.clear.onGeometryChange(for: CGSize.self) {
+                    $0.size
+                } action: {
+                    screen = $0
+                }
                 if phase == .flying, let picture {
                     Image(uiImage: picture).resizable().aspectRatio(contentMode: .fill)
                         .frame(width: flight.width, height: flight.height)
@@ -285,13 +293,13 @@ struct ChatLightbox: View {
 
     private var bar: some View {
         HStack {
-            Button {
-                close()
-            } label: {
-                Image(lucide: "x", size: 16).frame(width: 44, height: 44)
-            }
-            .buttonStyle(MobileGlassButtonStyle(shape: .circle))
-            .accessibilityLabel(String(localized: "Close"))
+            // Outside a toolbar the close role draws its word, so the system's mark is named here.
+            Button(String(localized: "Close"), systemImage: "xmark", role: .close) { close() }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .controlSize(.large)
+                .tint(MobileStyle.text)
             Spacer(minLength: 0)
             ShareLink(
                 item: ChatImageFile(

@@ -93,8 +93,9 @@ struct ChatPromptCard: View {
             NavigationStack {
                 ScrollView { diffContent.padding() }
                     .navigationTitle("Changes in this request")
+                    .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
-                        ToolbarItem(placement: .confirmationAction) { Button(role: .close) { showingFullDiff = false } }
+                        ToolbarItem(placement: .topBarTrailing) { CloseButton { showingFullDiff = false } }
                     }
             }
         }

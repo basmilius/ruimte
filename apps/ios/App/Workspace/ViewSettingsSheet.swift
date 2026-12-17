@@ -173,7 +173,7 @@ struct ViewSettingsSheet: View {
             .navigationTitle("View settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(role: .confirm) { save() }.disabled(addressProblem)
                 }

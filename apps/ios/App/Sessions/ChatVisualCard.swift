@@ -182,8 +182,8 @@ private struct ChatVisualPage: View {
             .navigationTitle(Text(verbatim: visual.title))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(role: .close) { dismiss() }
+                ToolbarItem(placement: .topBarTrailing) {
+                    CloseButton { dismiss() }
                 }
             }
         }

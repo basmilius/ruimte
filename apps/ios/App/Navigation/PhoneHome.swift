@@ -9,7 +9,7 @@ import UIKit
 /// waits elsewhere. The iPad keeps its split view in `AppHome`.
 ///
 /// The tab view is the root, since only there does `.searchable` become the field in place of the tab bar that Search
-/// opens with. The router keeps one path, which only the selected tab's stack shows.
+/// opens with. The router keeps a path for each tab's stack.
 struct PhoneHome: View {
     let runtime: AppRuntime
     let projects: UnifiedProjects
@@ -114,18 +114,15 @@ struct PhoneHome: View {
             })
     }
 
-    /// A tab's stack: its page under the tab's title and items, and over it what the router pushed while this tab is
-    /// the one shown.
+    /// A tab's stack: its page under the tab's title and items, and over it what the router pushed on this tab.
     private func stack(_ tab: PhoneTab, @ViewBuilder page: () -> some View) -> some View {
         // Read here as well, so the body observes the path and a push from the router shows. The getter stays live: a
         // page pushed on top with `isPresented` writes the path between two renders.
-        _ = router.path
+        _ = router.path(of: tab)
         return NavigationStack(
             path: Binding(
-                get: { router.tab == tab ? router.path : [] },
-                set: { path in
-                    if router.tab == tab { router.path = path }
-                })
+                get: { router.path(of: tab) },
+                set: { router.setPath($0, of: tab) })
         ) {
             page()
                 .navigationTitle(tab.title)
