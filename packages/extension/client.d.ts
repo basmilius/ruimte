@@ -555,9 +555,10 @@ export const host: {
      * Draws `target` out of view in this window, waits until it settled (pictures, fonts, diagrams and whatever the
      * component marks `data-render-pending`) and answers the bytes of the PDF, writing nothing. A file outside the project,
      * or one that names a picture outside it or on the web, answers `outside-project`; a file that is HTML or no text
-     * `unavailable`; what does not settle within 30 seconds, or does not print within 30 more, `timeout`, so a call takes
-     * at most about a minute; content that failed, such as a diagram that cannot be drawn or a component that throws,
-     * `failed`; and a document past 32 MiB `limit`, as does a render while this window already prints three, so render a
+     * `unavailable`; what does not settle within 30 seconds, or does not print within 30 more, `timeout`; content that
+     * failed, such as a diagram that cannot be drawn or a component that throws, `failed`; and a document past 32 MiB
+     * `limit`. A window renders one call at a time with two waiting, so a call takes about a minute at most, and one
+     * that waits behind two others up to about two. A call while three are going answers `limit` at once, so render a
      * batch one after another. Only the desktop app prints: in a browser it answers `unavailable`. Throws for a target or
      * options of the wrong shape.
      */
