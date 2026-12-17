@@ -4,9 +4,7 @@ import { buildBrowserMenu, buildPreviewMenu, type BrowserMenuAction, type Browse
 import { menuPointFor } from '@/browser/menu-point';
 import { openLinkBeside } from '@/browser/open-beside';
 import { drivePage } from '@/browser/open-page';
-import { aimOfPage } from '@/capture/aims';
-import { canRecord, canTakePictures } from '@/capture/availability';
-import { openCapturePicker } from '@/capture/picker-state';
+import { pageCapture } from '@/browser/page-capture';
 import { previewGuestOf } from '@/clients/browser/preview-guests';
 import { browserRegistry, useBrowser } from '@/clients/browser/registry';
 import { desktop, type BrowserContextAction } from '@/desktop/bridge';
@@ -47,7 +45,7 @@ export function BrowserContextMenu() {
                           ...params,
                           canGoBack: state?.canGoBack ?? false,
                           canGoForward: state?.canGoForward ?? false,
-                          capture: { photo: canTakePictures(), video: canRecord() }
+                          capture: pageCapture()?.ability() ?? { photo: false, video: false }
                       });
                 if (built.length === 0) {
                     return;
@@ -111,13 +109,11 @@ export function BrowserContextMenu() {
             case 'inspect':
                 ask('inspect', current.guest);
                 return;
-            case 'capture': {
-                const aim = current.key === null ? null : aimOfPage(splitKey(current.key).id);
-                if (aim !== null) {
-                    openCapturePicker(action.capture, aim);
+            case 'capture':
+                if (current.key !== null) {
+                    pageCapture()?.open(action.capture, splitKey(current.key).id);
                 }
                 return;
-            }
         }
     };
 
