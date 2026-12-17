@@ -325,7 +325,16 @@ private struct BrowserContent: UIViewRepresentable {
         var toneWatch: NSKeyValueObservation?
         init(_ state: BrowserState) { self.state = state }
         func watchTone(of view: WKWebView) {
-            toneWatch = WebPageTone.watch(view) { [weak self] tone in self?.state.tone = tone }
+            toneWatch = WebPageTone.watch(view) { [weak self, weak view] _ in
+                if let view { self?.showTone(of: view) }
+            }
+        }
+        /// The bars take the page's tone, so the strip under them at the top of the page, which shows the scroll view's
+        /// own ground and not the page, takes the page's color with it.
+        private func showTone(of webView: WKWebView) {
+            state.tone = WebPageTone.of(webView)
+            webView.scrollView.backgroundColor =
+                state.tone == nil ? MobileStyle.surfaceColor : webView.underPageBackgroundColor
         }
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy
         {
@@ -368,7 +377,7 @@ private struct BrowserContent: UIViewRepresentable {
         // instead of the app's ground behind its dark text.
         func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
             webView.isOpaque = true
-            state.tone = WebPageTone.of(webView)
+            showTone(of: webView)
         }
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { update(webView) }
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
