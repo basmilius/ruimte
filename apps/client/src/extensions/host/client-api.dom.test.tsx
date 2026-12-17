@@ -1631,13 +1631,13 @@ describe('a render to PDF', () => {
         expect(printed[0]?.html).toContain('data-theme="dark"');
         expect(printed[0]?.html).toContain('Report');
 
-        const cancelled = dialog({ ok: false, code: 'refused', message: 'the print was cancelled' });
+        const canceled = dialog({ ok: false, code: 'refused', message: 'the print was canceled' });
 
         expect(await settled(() => api.host.print({ html: '<h1>Report</h1>' }))).toEqual({
             ok: false,
-            error: { code: 'refused', message: 'the print was cancelled' }
+            error: { code: 'refused', message: 'the print was canceled' }
         });
-        expect(cancelled).toHaveLength(1);
+        expect(canceled).toHaveLength(1);
         expect(printed).toHaveLength(1);
     });
 

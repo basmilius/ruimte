@@ -185,19 +185,19 @@ export function printResult(result: RenderJobResult): PrintDocumentResult {
 }
 
 /* Chromium's words for a dialog the person closed without printing (`webContents.print`). */
-const CANCELLED_PRINT = /cancel/i;
+const CANCELED_PRINT = /cancel/i;
 
 /*
  * The system's print dialog as one promise: it settles once, on the first answer of the dialog, as printed, as
- * cancelled by the person (`refused`) or as failed with Chromium's reason. A later answer changes nothing.
+ * canceled by the person (`refused`) or as failed with Chromium's reason. A later answer changes nothing.
  */
 export function dialogPrint(print: (answer: (success: boolean, failureReason: string) => void) => void): Promise<void> {
     return new Promise<void>((resolve, reject) => {
         print((success, failureReason) => {
             if (success) {
                 resolve();
-            } else if (CANCELLED_PRINT.test(failureReason)) {
-                reject(new RenderFailure('refused', 'the print was cancelled'));
+            } else if (CANCELED_PRINT.test(failureReason)) {
+                reject(new RenderFailure('refused', 'the print was canceled'));
             } else {
                 reject(new RenderFailure('failed', failureReason === '' ? 'the print failed' : failureReason));
             }

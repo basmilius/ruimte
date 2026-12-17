@@ -266,7 +266,7 @@ export interface DesktopBridge {
        a `png` request with `failed`, so the page asks it nothing it does not name. */
     renderFormats?: readonly RenderDocumentRequest['format'][];
     /* Hands such a document to the system's print dialog from the same hidden window, and answers once the person
-       printed or cancelled. Without it a page cannot print its own content. */
+       printed or canceled. Without it a page cannot print its own content. */
     printDocument?(request: PrintDocumentRequest): Promise<PrintDocumentResult>;
     /* Opens a temporary image copy in the system viewer; older shells fall back to a download. */
     openImage?(suggestedName: string, bytes: Uint8Array, mime: string): Promise<void>;

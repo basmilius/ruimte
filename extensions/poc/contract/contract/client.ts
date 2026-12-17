@@ -1277,7 +1277,7 @@ export function clientContract(open: OpenClientWorld): void {
 
             expect(await cancelling.api.host.print({ html: '<h1>Report</h1>' })).toStrictEqual({
                 ok: false,
-                error: { code: 'refused', message: 'the print was cancelled' }
+                error: { code: 'refused', message: 'the print was canceled' }
             });
 
             const reading = await open({}, { printer: { pdf } });

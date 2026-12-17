@@ -453,7 +453,7 @@ clientContract(async (permissions, seed = {}) => {
                 return { ok: false, ...printer.fails };
             }
 
-            return printer.dialog === 'cancel' ? { ok: false, code: 'refused', message: 'the print was cancelled' } : { ok: true };
+            return printer.dialog === 'cancel' ? { ok: false, code: 'refused', message: 'the print was canceled' } : { ok: true };
         };
     }
 

@@ -100,7 +100,7 @@ const host = await createTestHost({
 const host = await createTestHost({
     answers: {
         print: () => {
-            throw refusal('refused', 'The print was cancelled');
+            throw refusal('refused', 'The print was canceled');
         }
     }
 });

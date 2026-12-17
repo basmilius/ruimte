@@ -44,7 +44,7 @@ function dialogOf(printer: NonNullable<WorldSeed['printer']>): () => void {
         }
 
         if (printer.dialog === 'cancel') {
-            throw refusal('refused', 'the print was cancelled');
+            throw refusal('refused', 'the print was canceled');
         }
     };
 }

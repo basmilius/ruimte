@@ -443,7 +443,7 @@ describe('a print to the system dialog', () => {
         respond(true, '');
         await answer;
         await settle();
-        expect(results).toEqual([{ ok: false, code: 'refused', message: 'the print was cancelled' }]);
+        expect(results).toEqual([{ ok: false, code: 'refused', message: 'the print was canceled' }]);
     });
 
     test("answers failed with Chromium's reason for any other end of the dialog", async () => {
@@ -564,7 +564,7 @@ describe('a print to the system dialog', () => {
         }
     });
 
-    test('never answers a PDF with the code of a cancelled dialog', () => {
+    test('never answers a PDF with the code of a canceled dialog', () => {
         expect(documentResult({ ok: false, code: 'refused', message: 'x' })).toEqual({ ok: false, code: 'failed', message: 'x' });
         expect(documentResult({ ok: false, code: 'limit', message: 'x' })).toEqual({ ok: false, code: 'limit', message: 'x' });
     });

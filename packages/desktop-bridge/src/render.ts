@@ -50,7 +50,7 @@ export interface PrintDocumentRequest {
     page: RenderPage;
 }
 
-/* `refused`: the person cancelled the dialog. The rest as for a PDF, except that the time the dialog is open never counts. */
+/* `refused`: the person canceled the dialog. The rest as for a PDF, except that the time the dialog is open never counts. */
 export type PrintErrorCode = RenderErrorCode | 'refused';
 
 export type PrintDocumentResult = { ok: true } | { ok: false; code: PrintErrorCode; message: string };
