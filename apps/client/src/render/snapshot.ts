@@ -1,6 +1,8 @@
+import { RENDER_HOST_CSP_DIRECTIVES } from '@ruimte/csp';
 import { base64Of } from '@/base64';
 import { pageLayout, type PageOptions } from './page';
 import printCss from './print.css?raw';
+import { FOREIGN_SCOPE_ATTRIBUTE } from './sanitize';
 
 /*
  * A laid-out container in the client's page made into one self-contained HTML document: what a print window prints, a
@@ -17,9 +19,6 @@ export interface SnapshotOptions {
     page?: PageOptions;
     // An extension's own rules, after every default so they win. The extension is trusted code, so they go in as given.
     css?: string;
-    // The client's own rules from `document.styleSheets`; off for content that brings its own look.
-    appStyles?: boolean;
-    lang?: string;
     title?: string;
     // Folders whose path must not stay behind in an attribute, such as the project folder; home folders always count.
     privatePaths?: readonly string[];
@@ -102,8 +101,8 @@ const ACTIVE_URL = /^\s*(javascript|vbscript|data\s*:\s*text\/html)/i;
 const HOME_PATH = /(^|[\s"'(=])(file:|~\/|\/Users\/|\/home\/|\/root\/|[A-Za-z]:[\\/](Users|Documents and Settings)[\\/])/;
 
 /*
- * The container as a standalone document. B1's stage hands in a container laid out at the page's content width, in the
- * theme it asks for, once everything in it is ready.
+ * The container as a standalone document. The render stage hands in a container laid out at the page's content width,
+ * in the theme it asks for, once everything in it is ready.
  */
 export async function snapshot(container: HTMLElement, options: SnapshotOptions, deps: Partial<SnapshotDeps> = {}): Promise<string> {
     const doc = container.ownerDocument;
@@ -116,12 +115,12 @@ export async function snapshot(container: HTMLElement, options: SnapshotOptions,
     await embedImages(pairs, used, budget);
     cleanOwnDom(copy, options.privatePaths ?? []);
 
-    const appCss = options.appStyles === false ? '' : await collectCss(used, options.format, budget);
+    const appCss = await collectCss(container, used, options.format, budget);
     const layout = pageLayout(options.page);
     const ground = safeCssValue(used.pageBackground(container));
     const pageCss = ground === null ? layout.css : `${layout.css}\n@page { background: ${ground}; }`;
     const html = documentOf({
-        lang: options.lang ?? (doc.documentElement.lang || 'en'),
+        lang: doc.documentElement.lang || 'en',
         theme: options.theme,
         title: options.title ?? '',
         csp: cspFor(),
@@ -137,11 +136,14 @@ export async function snapshot(container: HTMLElement, options: SnapshotOptions,
 }
 
 /*
- * The CSP that travels with the document: it holds only what it carries, for a print, a capture and a saved file alike.
- * The render window loads nothing but data URLs either, so a source anywhere else could never load there.
+ * The CSP that travels with the document: the one the render window serves it under, for a print, a capture and a
+ * saved file alike. `frame-ancestors` holds only in a header, and a browser warns about it in a meta tag.
  */
 export function cspFor(): string {
-    return ["default-src 'none'", 'img-src data:', 'font-src data:', "style-src 'unsafe-inline'", "base-uri 'none'", "form-action 'none'"].join('; ');
+    return Object.entries(RENDER_HOST_CSP_DIRECTIVES)
+        .filter(([name]) => name !== 'frame-ancestors')
+        .map(([name, values]) => `${name} ${values.join(' ')}`)
+        .join('; ');
 }
 
 function defaultDeps(doc: Document): SnapshotDeps {
@@ -341,13 +343,21 @@ function cleanAttributes(element: Element, privatePaths: readonly string[]): voi
  * imported sheet comes in place, and a relative URL becomes absolute against the sheet it came from. Of the fonts only
  * the loaded faces come along, as data URLs, since an absolute URL does not load in a print window under `bun dev`.
  */
-async function collectCss(deps: SnapshotDeps, format: SnapshotFormat, budget: { bytes: number }): Promise<string> {
+async function collectCss(container: HTMLElement, deps: SnapshotDeps, format: SnapshotFormat, budget: { bytes: number }): Promise<string> {
     const loaded = loadedFaces(deps.fonts());
     const parts: string[] = [];
     for (const sheet of deps.styleSheets()) {
-        parts.push(await sheetText(sheet, deps.baseUrl, deps, format, loaded, budget));
+        if (!ofAnotherRender(sheet, container)) {
+            parts.push(await sheetText(sheet, deps.baseUrl, deps, format, loaded, budget));
+        }
     }
     return parts.filter((part) => part !== '').join('\n');
+}
+
+/* A style of foreign HTML that another render drew: it styles nothing here, and would carry that render's text along. */
+function ofAnotherRender(sheet: CSSStyleSheet, container: HTMLElement): boolean {
+    const owner = sheet.ownerNode;
+    return owner instanceof Element && owner.closest(`[${FOREIGN_SCOPE_ATTRIBUTE}]`) !== null && !container.contains(owner);
 }
 
 async function sheetText(

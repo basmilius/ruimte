@@ -51,7 +51,8 @@ export function installClientHooks(): ClientHooks {
     }
     provideClientActionLoader(loadActions);
     provideExtensionChat();
-    // The stage, the snapshot and its print stylesheet load with the first export rather than with the start screen.
+    // The snapshot and its print stylesheet load with the first export rather than with the start screen; the stage they
+    // draw on hangs in the workspace.
     provideRender(async (request) => (await import('@/render/export')).exportDocument(request));
     installCommands();
     installSettingsSections();

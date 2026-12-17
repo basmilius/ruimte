@@ -8,10 +8,6 @@ export class TurnClock implements RenderClock {
     private readonly held = new Map<string, () => void>();
     private next = 1;
 
-    now(): number {
-        return 0;
-    }
-
     setTimeout(run: () => void, ms: number): unknown {
         if (ms < 1000) {
             return setTimeout(run, 0);
