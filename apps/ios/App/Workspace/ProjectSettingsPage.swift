@@ -89,6 +89,7 @@ struct ProjectSettingsPage: View {
     @State private var problem: String?
     @State private var closing: String?
     @State private var pickingSymbol = false
+    @FocusState private var editingName: Bool
 
     init(workspace: MobileWorkspace, showLaunches: @escaping () -> Void, closed: @escaping () -> Void) {
         self.workspace = workspace
@@ -146,6 +147,7 @@ struct ProjectSettingsPage: View {
                 Section {
                     LabeledContent("Name") {
                         TextField("Name", text: $name).multilineTextAlignment(.trailing).submitLabel(.done)
+                            .focused($editingName)
                             .onSubmit { Task { await rename() } }
                     }
                     LabeledContent("Folder") {
@@ -225,6 +227,12 @@ struct ProjectSettingsPage: View {
                     Task { await setIdentity(icon: .null) }
                 }
             }
+            // Everything else here saves the moment it changes, so the name does too: when the field lets go and when
+            // the sheet goes, also by a swipe down.
+            .onChange(of: editingName) { _, editing in
+                if !editing { Task { await rename() } }
+            }
+            .onDisappear { Task { await rename() } }
             .onChange(of: photo) { _, item in
                 guard let item else { return }
                 Task { await upload(item) }

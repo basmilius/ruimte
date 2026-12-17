@@ -448,7 +448,6 @@ struct SubagentConversationPage: View {
             }
         }
         .background(MobileStyle.surface.ignoresSafeArea())
-        .tint(MobileStyle.accent)
         .navigationTitle(crumb.description)
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $presentation.conversationRequest) { nested in
