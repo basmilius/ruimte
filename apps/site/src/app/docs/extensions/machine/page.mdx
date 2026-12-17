@@ -101,9 +101,12 @@ if (watching.ok) {
 
 ```ts
 const pdf = await files.readBytes('export/report.pdf');
-const saved = await files.writeBytes('export/report-copy.pdf', bytes, {
-    replace: true
-});
+
+if (pdf.ok) {
+    await files.writeBytes('export/report-copy.pdf', pdf.value, {
+        replace: true
+    });
+}
 ```
 
 The file takes the new name only once every byte is there. A file that changes while it is read or written answers `refused` and stays as it was, and so do `.git` and `.ruimte`. A machine from before these two calls answers `unavailable`.
