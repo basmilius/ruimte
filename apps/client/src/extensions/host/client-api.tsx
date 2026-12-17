@@ -1610,9 +1610,10 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     }
 
                     const title = options.title ?? ('file' in target ? basenameOf(target.file) : undefined);
+                    let bytes: Uint8Array;
 
                     try {
-                        return await renderExport({
+                        bytes = await renderExport({
                             target: staged,
                             within: folder ?? '',
                             link: scope.link,
@@ -1631,6 +1632,13 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     } catch (e) {
                         throw e instanceof RenderError ? new Refused(e.code, e.message) : e;
                     }
+
+                    // The document is bound, but a PDF of it can still weigh more, and no file an extension writes may.
+                    if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+                        throw new Refused('limit', fileTooLargeMessage('The document'));
+                    }
+
+                    return bytes;
                 });
             },
             openSettings: whileLive(() => {

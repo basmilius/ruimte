@@ -1398,6 +1398,18 @@ describe('a render to PDF', () => {
         });
     });
 
+    test('answers limit for a PDF past 32 MiB, as the test host does', async () => {
+        await projectWith({});
+        printer({ ok: true, bytes: new Uint8Array(32 * 1024 * 1024 + 1) });
+
+        const { api } = loaded();
+
+        expect(await settled(() => api.host.render({ html: '<p>Big</p>' }, { format: 'pdf' }))).toEqual({
+            ok: false,
+            error: { code: 'limit', message: 'The document is larger than 32 MiB' }
+        });
+    });
+
     test('answers unavailable on a desktop app from before it printed, and for an extension that went', async () => {
         await projectWith({});
 

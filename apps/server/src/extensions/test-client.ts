@@ -754,7 +754,7 @@ export function clientApi(host: TestHost) {
                     }
 
                     if ((bytes as Uint8Array).byteLength > EXTENSION_FILE_MAX_BYTES) {
-                        throw new Refused('limit', `The document is larger than ${FILE_LIMIT_TEXT}`);
+                        throw new Refused('limit', fileTooLargeMessage('The document'));
                     }
 
                     return new Uint8Array(bytes as Uint8Array);

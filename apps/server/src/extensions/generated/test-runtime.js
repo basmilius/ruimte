@@ -8214,7 +8214,7 @@ function clientApi(host) {
             throw new Refused("failed", "render under answers has to give a Uint8Array");
           }
           if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
-            throw new Refused("limit", `The document is larger than ${FILE_LIMIT_TEXT}`);
+            throw new Refused("limit", fileTooLargeMessage("The document"));
           }
           return new Uint8Array(bytes);
         });
