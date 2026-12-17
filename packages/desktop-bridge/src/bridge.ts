@@ -82,6 +82,58 @@ export interface SaveFileStreamBridge {
     abort(id: string): Promise<void>;
 }
 
+/* A rectangle of a window in CSS pixels, from its top left. */
+export interface CaptureRect {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+}
+
+/* What a recording of a window may show: the window itself, or one browser guest it hosts. */
+export type CaptureTarget = { kind: 'window' } | { kind: 'guest'; webContentsId: number };
+
+/*
+ * How the window takes the stream it was allowed. `display-media`: its next `getDisplayMedia()` is
+ * answered with the target, once, within `expiresInMs`. `tab-source`: a source id for `getUserMedia`
+ * with `chromeMediaSource: 'tab'`, valid for this window only and for a few seconds.
+ */
+export type CaptureGrant = { route: 'display-media'; expiresInMs: number } | { route: 'tab-source'; sourceId: string };
+
+/* The mouse over a guest being recorded, in CSS pixels of the guest's page, with Chromium's cursor type. */
+export interface CapturePointerSample {
+    webContentsId: number;
+    x: number;
+    y: number;
+    cursor: string;
+    pressed: boolean;
+    inside: boolean;
+}
+
+/*
+ * A recording or a picture written into Downloads piece by piece, without asking where. The final name
+ * is the suggested one, or the first free one with a number after it, and an existing file is never
+ * replaced. A write that is not ended leaves nothing under that name.
+ */
+export interface CaptureFilesBridge {
+    /* Only a bare file name ending in `.mp4` or `.png`; the id answers only this window. */
+    begin(suggestedName: string, mime: string): Promise<string>;
+    /* At most 1 MiB per piece; a larger one ends the write. */
+    write(id: string, bytes: Uint8Array): Promise<void>;
+    /* The path the file was published under. */
+    end(id: string): Promise<string>;
+    abort(id: string): Promise<void>;
+    /* Shows a file this window wrote in this session in the file manager; false for any other path. */
+    reveal(path: string): Promise<boolean>;
+}
+
+export interface CaptureControlsState {
+    /* When the first usable frame came, in epoch milliseconds, so the timer counts from there. */
+    startedAt: number;
+    /* What is being recorded, as the picker named it. */
+    label: string;
+}
+
 /*
  * Signing in to the Pulsar address book. The answers are unknown because they crossed a process
  * boundary; `pulsar/desktop.ts` in the client parses each one.
@@ -165,6 +217,23 @@ export interface DesktopBridge {
     openGuestDevTools(webContentsId: number): void;
     /* A png of a guest page, which is how an agent gets a picture of the page it drives. */
     capturePage?(webContentsId: number): Promise<Uint8Array | null>;
+    /* A png of this window as it is drawn, or of one rectangle of it in CSS pixels: a picture a person
+       takes of the window, a view or a node. */
+    captureWindow?(rect?: CaptureRect): Promise<Uint8Array | null>;
+    /* Lets this window record a target once (`apps/desktop/src/page-capture.ts`): only this window itself
+       or a browser guest it hosts, never another window, the screen or a camera. Null when refused. */
+    armCapture?(target: CaptureTarget): Promise<CaptureGrant | null>;
+    /* Ends a grant and the pointer samples of its target, also one that was never used. */
+    endCapture?(target: CaptureTarget): void;
+    /* Where the mouse is over a guest that is being recorded, read in the shell so a frame inside the
+       page reports too. Only while a grant of that guest is in use. */
+    onCapturePointer?(listener: (sample: CapturePointerSample) => void): () => void;
+    /* Writes a recording or a picture into Downloads without a dialog, never over an existing file. */
+    captureFiles?: CaptureFilesBridge;
+    /* The small window over everything that shows a running recording and stops it. It is a window of
+       its own, so a recording of this window never shows it. Null hides it. */
+    showCaptureControls?(state: CaptureControlsState | null): void;
+    onCaptureControlsStop?(listener: () => void): () => void;
     /* A right-click inside a page. The shell says what the click landed on, the client draws the menu. */
     onBrowserContextMenu?(listener: (params: BrowserContextParams) => void): () => void;
     browserContextAction?(action: BrowserContextAction): void;

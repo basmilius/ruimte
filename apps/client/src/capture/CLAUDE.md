@@ -1,0 +1,17 @@
+# Capture
+
+A picture or a recording a person takes of Ruimte itself: the whole window, one view or one node, picked like sharing a screen in a video call. The seams are in `types.ts`; the measurements behind the choices are in the spike of December 17, 2026.
+
+- The recorder knows no source. A source is opened only after the recorder reserved the session (`SourceOpener`), so a page hidden by the render distance is made live first; a hidden guest gives no frames and a start on it never ends.
+- A source is asked at twice the cadence and the recorder encodes on its own clock in a worker, with WebCodecs and Mediabunny into an MP4 with its index in front. `MediaRecorder` writes no duration into the file, so it is not used.
+- The size is fixed at the start with `captureFrameSize` (`canvas-model/capture-size.ts`): the source as laid out, before any canvas zoom, times the device pixel ratio, scaled down above 3840 by 2160 and padded to even sides. Canvas zoom never changes the size of a video.
+- The recorder draws a pointer only when the frames do not already show Chromium's own (`pointerInFrames`), never a second one.
+- The controls of a running recording live in a window of the shell of their own, so a recording of this window never shows them.
+- Only a person starts a capture. No agent tool records, and there is no microphone; the microphone belongs to dictation and Voice.
+
+## Product rules
+
+Decisions the code cannot show. Do not reverse one without asking Bas.
+
+- Capture is Ruimte-wide, not a feature of one node: one button in the rail, a picker for the window, a view or a node (Bas and Jorden, December 17, 2026).
+- A finished recording goes to Downloads and, unless a person turned it off, onto the clipboard as a file, so it pastes into a chat at once.
