@@ -7,7 +7,7 @@ import { allFilesLabel, openDialogPlan, parseOpenPathRequest, parseSavePathReque
 import { electron } from '../electron';
 import { copyablePaths, copyFilesOnWindows, fileClipboard, osClipboardFormat } from '../file-clipboard';
 import { openImageCopy } from '../open-image';
-import { createSaveDialog, SaveStreams } from '../save-streams';
+import { captureFileTarget, createSaveDialog, SaveStreams } from '../save-streams';
 import { isSystemSettingsPane } from '../web-guards';
 import type { DesktopIpc } from './ipc';
 
@@ -130,6 +130,13 @@ export function installDialogs(ipc: DesktopIpc, language: () => string | undefin
 function installSaveStreams(ipc: DesktopIpc): void {
     const streams = new SaveStreams();
     const begin = createSaveDialog(streams);
+    /*
+     * A recording or a picture goes straight into Downloads, asking nobody where, so the page names only
+     * the file (`captureFileTarget`) and the shell publishes it under a free name. What a window wrote
+     * this way, by the ids of those saves, is the only thing it may show in the file manager.
+     */
+    const captures = new Map<string, number>();
+    const written = new Set<string>();
 
     ipc.handle('save-stream:begin', async (event, suggestedName: string, mime: string) => {
         const window = ipc.senderWindow(event);
@@ -137,6 +144,40 @@ function installSaveStreams(ipc: DesktopIpc): void {
         return window ? begin(event.sender, () => askSavePath(window, suggestedName, mime)) : null;
     });
     ipc.handle('save-stream:write', (event, id: string, bytes: Uint8Array) => streams.write(event.sender.id, id, bytes));
-    ipc.handle('save-stream:end', (event, id: string) => streams.end(event.sender.id, id));
-    ipc.handle('save-stream:abort', (event, id: string) => streams.abort(event.sender.id, id));
+    ipc.handle('save-stream:end', async (event, id: string) => {
+        const owner = event.sender.id;
+        const capture = captures.get(id) === owner;
+        const path = await streams.end(owner, id).finally(() => {
+            if (capture) {
+                captures.delete(id);
+            }
+        });
+        if (capture) {
+            written.add(`${owner}:${path}`);
+        }
+        return path;
+    });
+    ipc.handle('save-stream:abort', (event, id: string) => {
+        if (captures.get(id) === event.sender.id) {
+            captures.delete(id);
+        }
+        return streams.abort(event.sender.id, id);
+    });
+    ipc.handle('save-stream:begin-capture', async (event, suggestedName: unknown, mime: unknown) => {
+        const target = captureFileTarget(app.getPath('downloads'), suggestedName, mime);
+        const id = target !== null && ipc.senderWindow(event) !== null ? await begin(event.sender, async () => target, 'new-name') : null;
+        if (id === null) {
+            throw new Error('Refused');
+        }
+        captures.set(id, event.sender.id);
+        return id;
+    });
+
+    ipc.handle('capture:reveal', (event, path: unknown) => {
+        if (typeof path !== 'string' || !written.has(`${event.sender.id}:${path}`) || !existsSync(path)) {
+            return false;
+        }
+        shell.showItemInFolder(path);
+        return true;
+    });
 }
