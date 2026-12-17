@@ -10,9 +10,10 @@ export interface FakeFiles extends CaptureFilesBridge {
     written(): Uint8Array;
 }
 
-/* Downloads in memory; `failWrite` fails the write of that piece. */
+/* Downloads in memory; `failWrite` fails that write, counted over every write, so a retry gets through. */
 export function fakeFiles(options: { failWrite?: number; failBegin?: boolean } = {}): FakeFiles {
     const chunks: Uint8Array[] = [];
+    let writes = 0;
     const files: FakeFiles = {
         begun: [],
         pieces: [],
@@ -36,7 +37,7 @@ export function fakeFiles(options: { failWrite?: number; failBegin?: boolean } =
             return `write-${files.begun.length}`;
         },
         write: async (_id, bytes) => {
-            if (files.pieces.length === options.failWrite) {
+            if (writes++ === options.failWrite) {
                 throw new Error('Disk full');
             }
             if (bytes.byteOffset !== 0 || bytes.buffer.byteLength !== bytes.byteLength) {

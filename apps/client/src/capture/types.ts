@@ -52,6 +52,24 @@ export type SourceOpener = (signal: AbortSignal) => Promise<OpenedSource>;
 
 export type RecordingPhase = 'starting' | 'recording' | 'saving' | 'unsaved';
 
+/*
+ * Why a recording ended on its own, could not start or could not be saved; the controls word it.
+ * `busy`: another recording of this window is running or waits to be saved.
+ */
+export type CaptureProblem =
+    | 'busy'
+    | 'no-video'
+    | 'no-frames'
+    | 'unsupported'
+    | 'encoder-failed'
+    | 'time-limit'
+    | 'memory-limit'
+    | 'source-ended'
+    | 'save-failed';
+
+/* Said while recording: `near-limit` before the time or memory limit ends it, `falling-behind` once a frame was repeated. */
+export type CaptureWarning = 'near-limit' | 'falling-behind';
+
 export interface RecordingState {
     phase: RecordingPhase;
     aim: CaptureAim;
@@ -63,14 +81,23 @@ export interface RecordingState {
     fps: CaptureFps;
     /* Frames repeated because the encoder could not keep up, said after a recording. */
     repeatedFrames: number;
-    /* Why a recording ended on its own or could not be saved. */
+    /* Why a recording ended on its own or could not be saved; a `CaptureProblem` from the recorder. */
     problem: string | null;
+    warning?: CaptureWarning | null;
 }
 
 export interface SavedCapture {
     path: string;
     /* Whether the file is on the clipboard; only true once the shell confirmed it. */
     copied: boolean;
+}
+
+/* A recording that is done: saved, or lost with the reason. One that could not be saved stays `unsaved` instead. */
+export interface FinishedCapture {
+    label: string;
+    saved: SavedCapture | null;
+    problem: CaptureProblem | null;
+    repeatedFrames: number;
 }
 
 /* What the recorder offers the rest of the client. At most one recording per window. */
@@ -82,4 +109,6 @@ export interface CaptureRecorder {
     discard(): void;
     current(): RecordingState | null;
     subscribe(listener: () => void): () => void;
+    /* Every recording that is done, also one that ended on its own, so the controls can say where it went. */
+    onFinished?(listener: (finished: FinishedCapture) => void): () => void;
 }
