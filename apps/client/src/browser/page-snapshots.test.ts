@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { HIDE_DEADLINE_MS, MAX_CAPTURES, PageSnapshots, usePageSnapshots } from '@/browser/page-snapshots';
+import { EVERY_VIEW, HIDE_DEADLINE_MS, LIVE_DEADLINE_MS, MAX_CAPTURES, PageSnapshots, usePageSnapshots } from '@/browser/page-snapshots';
 
 interface Pending {
     key: string;
@@ -13,6 +13,7 @@ let clock: number;
 let revoked: string[];
 let made: number;
 let snapshots: PageSnapshots;
+let drawnFrames: number;
 
 const PNG = new Uint8Array([1, 2, 3]);
 
@@ -56,8 +57,11 @@ beforeEach(() => {
         },
         clearTimer: (timer) => timers.delete(timer as number),
         now: () => clock,
-        drawn: async () => undefined
+        drawn: async () => {
+            drawnFrames += 1;
+        }
     });
+    drawnFrames = 0;
 });
 
 describe('a page on its way past the render distance', () => {
@@ -214,5 +218,118 @@ describe('a picture an agent asks for', () => {
         captures[1]!.resolve(PNG);
         expect(await shot).toBe(PNG);
         expect(snapshots.of('a').revealing).toBe(0);
+    });
+});
+
+/* What the parking layer does on its next pass: the distance rule, with the recording's hold in it. */
+function layerPass(key: string, belowLine: boolean, width = 960, height = 540): void {
+    const wantsFar = belowLine && !snapshots.recording(key, 'canvas', true);
+    const far = snapshots.settle(key, wantsFar, 200);
+    snapshots.placed(key, far ? null : { width, height });
+}
+
+async function hiddenPage(key: string): Promise<void> {
+    layerPass(key, true);
+    captures.at(-1)!.resolve(PNG);
+    await settleAll();
+    layerPass(key, true);
+    expect(snapshots.of(key).far).toBe(true);
+    expect(snapshots.sizeOf(key)).toBeNull();
+}
+
+describe('a page a recording starts on', () => {
+    test('far past the render distance at 23% zoom comes back and is drawn before the recording opens it', async () => {
+        await hiddenPage('a');
+        let ready = false;
+        const started = snapshots.live('a', new AbortController().signal).then((release) => {
+            ready = true;
+            return release;
+        });
+        await settleAll();
+        expect(ready).toBe(false);
+        // The hold reached the layer: the distance rule no longer wants the page gone.
+        expect(snapshots.recording('a', 'canvas', true)).toBe(true);
+        layerPass('a', true);
+        await settleAll();
+        const release = await started;
+        expect(snapshots.of('a').far).toBe(false);
+        expect(snapshots.sizeOf('a')).toEqual({ width: 960, height: 540 });
+        expect(drawnFrames).toBe(1);
+        expect(timers.size).toBe(0);
+
+        release();
+        release();
+        expect(snapshots.recording('a', 'canvas', true)).toBe(false);
+        layerPass('a', true);
+        // Back under the distance rule, it goes once its picture is in, as any page does.
+        captures.at(-1)!.resolve(PNG);
+        await settleAll();
+        expect(snapshots.of('a').far).toBe(true);
+    });
+
+    test('that is never drawn gives up after the deadline and lets the distance rule have the page again', async () => {
+        await hiddenPage('a');
+        const started = snapshots.live('a', new AbortController().signal);
+        let failure: unknown = null;
+        started.catch((error: unknown) => {
+            failure = error;
+        });
+        // Folded, say: the layer passes but has nothing to draw.
+        snapshots.placed('a', null);
+        tick(LIVE_DEADLINE_MS - 1);
+        await settleAll();
+        expect(failure).toBeNull();
+        tick(1);
+        await settleAll();
+        expect(String(failure)).toContain('page-not-drawn');
+        expect(snapshots.recording('a', 'canvas', true)).toBe(false);
+        expect(drawnFrames).toBe(0);
+    });
+
+    test('called off before the page was drawn lets go at once', async () => {
+        await hiddenPage('a');
+        const stop = new AbortController();
+        const started = snapshots.live('a', stop.signal);
+        stop.abort(new Error('stopped'));
+        await expect(started).rejects.toThrow('stopped');
+        expect(snapshots.recording('a', 'canvas', true)).toBe(false);
+        expect(timers.size).toBe(0);
+    });
+
+    test('that went away while it was drawn again fails rather than opening a source on nothing', async () => {
+        const started = snapshots.live('a', new AbortController().signal);
+        snapshots.placed('a', { width: 960, height: 540 });
+        snapshots.forget('a');
+        await expect(started).rejects.toThrow('page-hidden');
+        expect(snapshots.hasPage('a')).toBe(false);
+    });
+});
+
+describe('a recording of a view or the whole window', () => {
+    test('holds the pages in sight of that view live, and of every view for the window', () => {
+        const view = snapshots.holdView('canvas');
+        expect(snapshots.recording('a', 'canvas', true)).toBe(true);
+        expect(snapshots.recording('a', 'canvas', false)).toBe(false);
+        expect(snapshots.recording('a', 'other', true)).toBe(false);
+        const window = snapshots.holdView(EVERY_VIEW);
+        view();
+        expect(snapshots.recording('a', 'other', true)).toBe(true);
+        window();
+        expect(snapshots.recording('a', 'canvas', true)).toBe(false);
+    });
+
+    test('tells the layer when a hold starts or ends, and two holds never let go of each other', () => {
+        let told = 0;
+        const off = snapshots.subscribeHolds(() => {
+            told += 1;
+        });
+        const first = snapshots.holdPage('a');
+        const second = snapshots.holdPage('a');
+        first();
+        expect(snapshots.recording('a', 'x', false)).toBe(true);
+        second();
+        expect(snapshots.recording('a', 'x', false)).toBe(false);
+        expect(told).toBe(4);
+        off();
     });
 });
