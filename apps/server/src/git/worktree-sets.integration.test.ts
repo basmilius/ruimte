@@ -40,7 +40,7 @@ beforeEach(() => {
         () => 1,
         () => null,
         undefined,
-        async (folder) => (await listRepos(folder)).repos
+        (folder) => listRepos(folder)
     );
     sets = new WorktreeSets(worktrees, NO_WORKTREE_AGENTS);
     host = checkoutHost(worktrees, sets);
@@ -89,6 +89,33 @@ test('a branch that is taken in one repository makes nothing, and what was made 
     await gitIn(join(plain, 'web'), ['worktree', 'remove', join(root, 'by-hand')]);
 });
 
+test('a fresh name that is a folder of a branch in one repository takes a suffix in all of them', async () => {
+    await gitIn(join(plain, 'api'), ['branch', 'fix/lexer']);
+
+    const set = await host.addSet(plain, { fresh: 'fix' }, 'project-1');
+
+    expect(set.branch).toBe('fix-2');
+
+    await sets.remove(plain, set.path);
+    await gitIn(join(plain, 'api'), ['branch', '-D', 'fix/lexer']);
+});
+
+test('a folder with more repositories than the list carries makes no set rather than one without some of them', async () => {
+    const capped = new Worktrees(
+        join(root, `home-${++homes}`),
+        NO_WORKTREE_AGENTS,
+        () => 1,
+        () => null,
+        undefined,
+        async (folder) => ({
+            ...(await listRepos(folder)),
+            truncated: true
+        })
+    );
+
+    await expect(new WorktreeSets(capped, NO_WORKTREE_AGENTS).add(plain, { fresh: 'many' }, {})).rejects.toThrow('more than a worktree set takes');
+});
+
 test('a repository a person added beside the project folder gets a worktree beside the set folder, so ../name still reaches it', async () => {
     const shared = join(root, 'shared');
     await initRepo(shared, { 'shared.md': 'shared\n' });
@@ -98,7 +125,7 @@ test('a repository a person added beside the project folder gets a worktree besi
         () => 1,
         () => null,
         undefined,
-        async (folder) => (await listRepos(folder, [shared])).repos
+        (folder) => listRepos(folder, [shared])
     );
     const outsideSets = new WorktreeSets(outside, NO_WORKTREE_AGENTS);
 

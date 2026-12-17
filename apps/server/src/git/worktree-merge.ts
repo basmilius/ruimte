@@ -298,11 +298,17 @@ export class WorktreeMerge {
             if (rebased.code !== 0) {
                 const conflicts = await conflictedFiles(entry.path);
                 await runGit(['rebase', '--abort'], entry.path);
+                if (conflicts.length === 0) {
+                    // A hook or signing that refused stops a rebase too, and no resolving gets past that.
+                    throw new GitError(
+                        'git-failed',
+                        `Rebasing ${branch} onto ${into} stopped without a conflict. ${branch} is as it was. Git said: ${rebased.text || 'nothing'}`
+                    );
+                }
+
                 throw new GitError(
                     'merge-conflict',
-                    conflicts.length > 0
-                        ? `Rebasing ${branch} onto ${into} conflicts in ${plural(conflicts.length, 'file', 'files')}: ${conflicts.join(', ')}. ${branch} is as it was; try a merge, or resolve it in the worktree.`
-                        : rebased.text || `Rebasing ${branch} onto ${into} failed.`
+                    `Rebasing ${branch} onto ${into} conflicts in ${plural(conflicts.length, 'file', 'files')}: ${conflicts.join(', ')}. ${branch} is as it was; try a merge, or resolve it in the worktree.`
                 );
             }
             await must('merge', ['merge', '--ff-only', `refs/heads/${branch}`], target.path);
@@ -332,11 +338,16 @@ export class WorktreeMerge {
                 }
                 if (limits.abortOnConflict === true) {
                     await this.abort(target.path).catch((e: unknown) => console.warn(`Taking back the merge in ${target.path} failed:`, errorText(e)));
+                    if (conflicts.length === 0) {
+                        throw new GitError(
+                            'git-failed',
+                            `Merging ${branch} into ${into} stopped without a conflict. The merge was taken back. Git said: ${merged.text || 'nothing'}`
+                        );
+                    }
+
                     throw new GitError(
                         'merge-conflict',
-                        conflicts.length > 0
-                            ? `Merging ${branch} into ${into} conflicts in ${plural(conflicts.length, 'file', 'files')}: ${conflicts.join(', ')}. The merge was taken back and ${target.path} is as it was.`
-                            : `${merged.text || `Merging ${branch} into ${into} failed.`} The merge was taken back.`
+                        `Merging ${branch} into ${into} conflicts in ${plural(conflicts.length, 'file', 'files')}: ${conflicts.join(', ')}. The merge was taken back and ${target.path} is as it was.`
                     );
                 }
                 // A conflict, or a hook that stopped the merge after it ran: either way it waits in the target for a person.

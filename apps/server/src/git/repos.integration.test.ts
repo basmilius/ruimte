@@ -117,6 +117,19 @@ describe('listRepos', () => {
         }
     });
 
+    test('a dot folder that is a checkout is listed, and a cache folder is never entered', async () => {
+        const folder = await mkdtemp(join(tmpdir(), 'ruimte-repos-dot-'));
+        try {
+            for (const name of ['.docs', '.github', '.cache', '.venv']) {
+                await mkdir(join(folder, name, '.git'), { recursive: true });
+            }
+            const { repos } = await listRepos(folder);
+            expect(repos.map((repo) => repo.label)).toEqual(['.docs', '.github']);
+        } finally {
+            await rm(folder, { recursive: true, force: true });
+        }
+    });
+
     test('a repository the folder is only a corner of is the one it acts on', async () => {
         const dir = await copy(parent);
         const { repos } = await listRepos(join(dir, 'parent', 'backend'));
