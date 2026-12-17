@@ -407,6 +407,14 @@ describe('the menus', () => {
         expect(empty.some((node) => node.kind === 'role' && node.role === 'close')).toBe(true);
     });
 
+    test('only macOS offers the minimize role, since Electron binds Ctrl+M to it elsewhere', () => {
+        const hasMinimize = (apple: boolean) =>
+            flatten(menu(menuModel(context({ apple })), 'Window')).some((node) => node.kind === 'role' && node.role === 'minimize');
+
+        expect(hasMinimize(true)).toBe(true);
+        expect(hasMinimize(false)).toBe(false);
+    });
+
     test('a single-tab host offers closing its tab and its cell', () => {
         const spec = menuModel(context({ cells: 1, tabs: { hosted: true, count: 1, index: 0, splitOff: false } }));
         expect(offered(spec, 'tab-close').accelerator).toBe('CommandOrControl+W');

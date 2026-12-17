@@ -33,12 +33,14 @@ function RowControl({ row, groups, apple }: { row: ShortcutRow } & Rebinding) {
     const snapshot = useOverrides();
     // Held with the snapshot it was refused in, so it goes away once any key changes.
     const [resetRefused, setResetRefused] = useState<{ snapshot: OverrideSnapshot; text: string } | null>(null);
+    const [recording, setRecording] = useState(false);
 
     if (row.id === undefined) {
         return <Keys shortcut={row.keys} then={row.then} />;
     }
 
     const id = row.id;
+    const unset = row.keys.key === '';
     const refusal = (next: Shortcut): string | null => {
         const found = refusalOf(next, id, groups, { apple, browserTab: !isDesktop() });
 
@@ -74,21 +76,31 @@ function RowControl({ row, groups, apple }: { row: ShortcutRow } & Rebinding) {
                     </span>
                 )}
                 {isRebound(snapshot, id) && <IconButton icon={RotateCcw} size="sm" label={t('keyboard.reset', { name: row.label })} onClick={reset} />}
-                <ShortcutInput
-                    value={row.keys}
-                    size="sm"
-                    label={t('keyboard.shortcutFor', { name: row.label })}
-                    labels={{ prompt: t('keyboard.recordPrompt'), unsupported: t('keyboard.recordUnsupported') }}
-                    validate={refusal}
-                    onChange={(next) => rebind(id, next)}
-                    onRecordingChange={setShortcutRecording}
-                />
+                {/* The input prints nothing for a row with no key, so its words lie over it until a key is being pressed. */}
+                <span className="relative inline-flex">
+                    <ShortcutInput
+                        value={row.keys}
+                        size="sm"
+                        label={t('keyboard.shortcutFor', { name: row.label })}
+                        labels={{ prompt: t('keyboard.recordPrompt'), unsupported: t('keyboard.recordUnsupported') }}
+                        className={unset ? 'min-w-20' : undefined}
+                        validate={refusal}
+                        onChange={(next) => rebind(id, next)}
+                        onRecordingChange={(next) => {
+                            setRecording(next);
+                            setShortcutRecording(next);
+                        }}
+                    />
+                    {unset && !recording && (
+                        <span className="pointer-events-none absolute inset-0 grid place-items-center text-xs text-text-muted">{t('keyboard.notSet')}</span>
+                    )}
+                </span>
             </ContextMenu.Trigger>
             <ContextMenu.Popup>
                 <ContextMenu.Item disabled={!isRebound(snapshot, id)} onClick={reset}>
                     <Icon icon={RotateCcw} size={14} /> {t('keyboard.resetItem')}
                 </ContextMenu.Item>
-                <ContextMenu.Item onClick={() => copyText(formatShortcut(row.keys, apple))}>
+                <ContextMenu.Item disabled={unset} onClick={() => copyText(formatShortcut(row.keys, apple))}>
                     <Icon icon={Copy} size={14} /> {t('common:action.copy')}
                 </ContextMenu.Item>
             </ContextMenu.Popup>

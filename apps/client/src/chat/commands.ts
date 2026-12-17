@@ -4,7 +4,8 @@ import { focusedChatComposerKey, focusedChatId, keyboardChatKey } from '@/chat/f
 import { openForkDialog } from '@/chat/open-fork';
 import { restartChatSession } from '@/chat/restart-session';
 import { focusedChatTextSize, stepChatTextSize } from '@/chat/text-size';
-import { defineBehaviors, type CommandBehavior, type KeyHandler } from '@/commands/behavior';
+import { stepChatTurn } from '@/chat/turn-step';
+import { defineBehaviors, takeKey, type CommandBehavior, type KeyHandler } from '@/commands/behavior';
 import { moveChatDialog } from '@/project/dialogs';
 import { endpointKey } from '@/state/keys';
 import { endpointOfNodeId } from '@/state/node-endpoint';
@@ -68,6 +69,19 @@ function steppingEffort(direction: 'up' | 'down'): CommandBehavior {
     };
 }
 
+function steppingTurn(direction: -1 | 1): CommandBehavior {
+    return {
+        run: withChat(({ id, key }) => void stepChatTurn(key, id, direction)),
+        ...onFocusedChat,
+        // A key with no turn that way is let go, so whatever has the focus still gets it.
+        key: (press) => {
+            const chat = focusedChat();
+
+            return chat !== null && stepChatTurn(chat.key, chat.id, direction) && takeKey(press, () => undefined);
+        }
+    };
+}
+
 export const CHAT_BEHAVIORS = defineBehaviors({
     // A frame later, so the keyboard the new chat takes is not handed back to the old one as the palette closes.
     'chat-send-new': { run: withChat(({ key }) => sendFromComposer(key, 'and-new')), ...onFocusedChat, afterClose: true },
@@ -78,6 +92,8 @@ export const CHAT_BEHAVIORS = defineBehaviors({
     'chat-text-smaller': steppingTextSize(-1),
     'chat-message-previous': { run: withChat(({ key }) => stepTimelineMessage(key, -1)), ...onFocusedChat },
     'chat-message-next': { run: withChat(({ key }) => stepTimelineMessage(key, 1)), ...onFocusedChat },
+    'chat-turn-previous': steppingTurn(-1),
+    'chat-turn-next': steppingTurn(1),
     // The palette cannot grey a row, so a chat that works offers none; the menu says why.
     'chat-make-project': {
         run: () => {

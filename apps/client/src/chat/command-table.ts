@@ -5,6 +5,8 @@ import {
     ChevronsDown,
     ChevronsUp,
     ChevronUp,
+    ArrowDownToLine,
+    ArrowUpToLine,
     FolderInput,
     FolderPlus,
     GitFork,
@@ -79,6 +81,21 @@ export const CHAT_COMMANDS = {
        messages first while the keyboard is in a chat's thread. */
     'chat-message-previous': { key: 'previousMessage', icon: ChevronUp, palette: true, menu: { menu: 'kind', group: 'chat', order: 50 } },
     'chat-message-next': { key: 'nextMessage', icon: ChevronDown, palette: true, menu: { menu: 'kind', group: 'chat', order: 60 } },
+    // An agent can start a turn that no message of the person opens, so these step by turn from the top of what shows.
+    'chat-turn-previous': {
+        key: 'previousTurn',
+        icon: ArrowUpToLine,
+        binds: 'workspace',
+        palette: true,
+        menu: { menu: 'kind', group: 'chat', order: 70 }
+    },
+    'chat-turn-next': {
+        key: 'nextTurn',
+        icon: ArrowDownToLine,
+        binds: 'workspace',
+        palette: true,
+        menu: { menu: 'kind', group: 'chat', order: 80 }
+    },
     'chat-make-project': {
         key: 'makeProject',
         icon: FolderPlus,
