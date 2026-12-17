@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import {
     NODE_ACCENT_COLORS,
     pngSize,
@@ -22,7 +22,7 @@ import { RenderStage } from '@/render/stage';
 import { useDocument } from '@/state/document';
 import { defaultDrawings } from '@/state/drawing';
 import { useProject } from '@/state/project';
-import { mount, type Mounted } from '../../../testing/dom';
+import { mount, until, type Mounted } from '../../../testing/dom';
 import { installDesktop, removeDesktop } from '../../../testing/dom-helpers';
 import { connectFakeMachine, FakeMachine } from '../../../testing/fake-machine';
 import { outsideAct, TurnClock } from '../../../testing/render-stage';
@@ -154,6 +154,9 @@ function loaded(permissions: Record<string, string>) {
 }
 
 const READS = { 'context.read': 'Reads the canvas', 'files.read': 'Reads notes' };
+
+// A copy, since a mock changes a module's exports in place, and the tests after it get the real ones back.
+const fonts = { ...(await import('@/drawing/fonts')) };
 const text = new TextDecoder();
 
 let machine: FakeMachine;
@@ -267,6 +270,42 @@ describe('a render of a diagram or a drawing, which needs no desktop app', () =>
             { projectId: 'project-a', viewId: 'sketch' },
             { projectId: 'project-a', viewId: 'sketch' }
         ]);
+    });
+
+    test('paints a drawing nobody has open only once Kalam is there, so its text is drawn and measured in it', async () => {
+        let arrive = (): void => undefined;
+        const kalam = new Promise<void>((resolve) => {
+            arrive = resolve;
+        });
+        let asked = 0;
+
+        await mock.module('@/drawing/fonts', () => ({
+            ...fonts,
+            loadDrawingFont: () => {
+                asked += 1;
+
+                return kalam;
+            }
+        }));
+
+        try {
+            const api = loaded(READS);
+            let done = false;
+            const drawn = api.host.render({ view: { id: 'sketch' } }, { format: 'svg' }).then((result) => {
+                done = true;
+
+                return result;
+            });
+
+            await until(() => asked === 1);
+            expect(done).toBe(false);
+
+            arrive();
+
+            expect(await drawn).toMatchObject({ ok: true });
+        } finally {
+            await mock.module('@/drawing/fonts', () => fonts);
+        }
     });
 
     test('answers limit for a PNG past 32 million pixels, before it makes one', async () => {
