@@ -240,7 +240,8 @@ export function installRender(ipc: DesktopIpc, wiring: RenderWiring): Render {
             }
             current();
             if (request.format === 'print') {
-                // From here the job waits on the person, for as long as they take; the window, the page and a crash still end it.
+                // From here the job waits on the person, up to `PRINT_DIALOG_MS`, and another project of the window no longer ends
+                // it; the window, the page and a crash still do, and `step` lets go of a dialog that never answers.
                 job.waitForPerson();
                 await step(dialogPrint((answer) => contents.print(dialogOptions(request.page), answer)));
                 return new Uint8Array();

@@ -454,16 +454,14 @@ describe('a print to the system dialog', () => {
         await expect(dialogPrint((answer) => answer(false, ''))).rejects.toMatchObject({ code: 'failed', message: 'the print failed' });
     });
 
-    test('keeps no deadline while the person is in the dialog, but keeps it until then', async () => {
-        const { jobs, running, advance, timerCount } = harness();
+    test('keeps no deadline of a render while the person is in the dialog, but keeps it until then', async () => {
+        const { jobs, running, advance } = harness();
         const results: unknown[] = [];
         const answer = jobs.submit(1, 'local:p', printRequest()).then((result) => {
             results.push(result);
             return result;
         });
-        expect(timerCount()).toBe(1);
         const respond = dialogOf(running[0]!);
-        expect(timerCount()).toBe(0);
         advance(10 * 60_000);
         await settle();
         expect(results).toEqual([]);
@@ -473,6 +471,54 @@ describe('a print to the system dialog', () => {
         const slow = jobs.submit(1, 'local:p', printRequest());
         advance(30_000);
         expect(printResult(await slow)).toMatchObject({ ok: false, code: 'timeout' });
+    });
+
+    test('closes a dialog that never answers after 15 minutes, answers failed and lets the window clean up', async () => {
+        let cleaned = false;
+        const { jobs, advance } = harness({
+            // As `main/render.ts` runs a print: every step races the job's end, so a dialog that never answers holds nothing.
+            run: async (job) => {
+                const stopped = jobStopped(job.signal, () => undefined);
+                try {
+                    job.waitForPerson();
+                    await Promise.race([dialogPrint(() => undefined), stopped]);
+                    return new Uint8Array();
+                } finally {
+                    cleaned = true;
+                }
+            }
+        });
+        const results: unknown[] = [];
+        const print = jobs.submit(1, 'local:p', printRequest()).then((result) => {
+            results.push(printResult(result));
+            return result;
+        });
+
+        advance(15 * 60_000 - 1);
+        await settle();
+        expect(results).toEqual([]);
+        expect(cleaned).toBe(false);
+
+        advance(1);
+        await print;
+        await settle();
+        expect(results).toEqual([{ ok: false, code: 'failed', message: 'the print dialog got no answer within 15 minutes, so it was closed' }]);
+        expect(cleaned).toBe(true);
+        expect(jobs.counts(1)).toEqual({ active: 0, waiting: 0 });
+    });
+
+    test('keeps the print whose dialog is up when the window turns to another project, and ends the rest of that project', async () => {
+        const { jobs, running } = harness();
+        const print = jobs.submit(1, 'local:a', printRequest());
+        const respond = dialogOf(running[0]!);
+        const pdf = jobs.submit(1, 'local:a', request());
+
+        jobs.projectIs(1, 'local:b');
+        expect(await pdf).toEqual({ ok: false, code: 'failed', message: 'the window turned to another project' });
+        expect(running[0]!.job.signal.aborted).toBe(false);
+
+        respond(true, '');
+        expect(printResult(await print)).toEqual({ ok: true });
     });
 
     test('answers once when the window closes while the dialog is up, and not again when the dialog gives up', async () => {

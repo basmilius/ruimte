@@ -24,10 +24,12 @@ import {
  * that ends a job is tested: one job runs per window and at most two wait behind it, a document is served
  * once under a token of its job, and a job ends on its result, its deadline, a crash, its window going or
  * the window turning to another project. A print to the system's dialog goes the same way, with the time the person
- * spends in the dialog off the deadline. `main/render.ts` only wires these to the window.
+ * spends in the dialog off the deadline and under a bound of its own. `main/render.ts` only wires these to the window.
  */
 
 export const RENDER_DEADLINE_MS = 30_000;
+/* A dialog that never answers, which no platform promises against, would hold the window's dialog forever. */
+export const PRINT_DIALOG_MS = 15 * 60_000;
 
 /* What `run` throws to end its job with a code of its own; anything else it throws is `failed`. */
 export class RenderFailure extends Error {
@@ -51,8 +53,9 @@ export interface RenderJob {
     /* Aborted when the job ended without `run`, so it closes its window and stops. */
     readonly signal: AbortSignal;
     /*
-     * Stops the deadline for good, once the job waits on a person rather than on the window: the print dialog is up. The
-     * job leaves the window's turn too, so a render behind it runs while the person takes their time.
+     * Trades the deadline for the dialog's bound (`PRINT_DIALOG_MS`), once the job waits on a person rather than on the
+     * window: the print dialog is up. The job leaves the window's turn too, so a render behind it runs while the person
+     * takes their time, and it stays when the window turns to another project, since the print went to the person.
      */
     waitForPerson(): void;
 }
@@ -66,6 +69,7 @@ export interface RenderJobsOptions {
     /* Called once no job runs in any window, so the render session can forget what it held. */
     idle?(): void;
     deadlineMs?: number;
+    dialogMs?: number;
     maxWaiting?: number;
     maxBytes?: number;
 }
@@ -77,7 +81,7 @@ export interface RenderJobs {
     take(token: string): string | null;
     /* Ends every job of a window that closed, crashed or left its page. */
     cancelOwner(owner: number, message: string): void;
-    /* Ends the jobs a window asked for under another project than the one it now shows. */
+    /* Ends the jobs a window asked for under another project than the one it now shows, but a print whose dialog is up. */
     projectIs(owner: number, project: string | null): void;
     counts(owner: number): { active: number; waiting: number };
 }
@@ -293,6 +297,7 @@ export function pngCapture(captured: { width: number; height: number }, layout: 
 
 export function createRenderJobs(options: RenderJobsOptions): RenderJobs {
     const deadlineMs = options.deadlineMs ?? RENDER_DEADLINE_MS;
+    const dialogMs = options.dialogMs ?? PRINT_DIALOG_MS;
     const maxWaiting = options.maxWaiting ?? RENDER_WAITING_MAX;
     const maxBytes = options.maxBytes ?? RENDER_DOCUMENT_MAX_BYTES;
     const queues = new Map<number, Queue>();
@@ -366,6 +371,11 @@ export function createRenderJobs(options: RenderJobsOptions): RenderJobs {
             }
             queue.active = null;
             queue.asking = entry;
+            // Its end closes the window, and with it the dialog, so `run` gets to its cleanup however the dialog behaves.
+            entry.stopTimer = options.setTimer(
+                () => finish(entry, failure('failed', `the print dialog got no answer within ${dialogMs / 60_000} minutes, so it was closed`)),
+                dialogMs
+            );
             startNext(queue);
         };
         let running: Promise<Uint8Array>;
@@ -434,8 +444,9 @@ export function createRenderJobs(options: RenderJobsOptions): RenderJobs {
             }
         },
         projectIs: (owner, project) => {
+            const asking = queues.get(owner)?.asking ?? null;
             for (const entry of entriesOf(owner)) {
-                if (entry.project !== project) {
+                if (entry !== asking && entry.project !== project) {
                     finish(entry, failure('failed', 'the window turned to another project'));
                 }
             }
