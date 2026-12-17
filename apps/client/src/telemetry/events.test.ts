@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createDailyDedupe, createScrubber } from '@ruimte/telemetry';
 import { memoryStorage } from '../../testing/memory-storage';
-import { CLIENT_TAGS, connectionEvent, storageDedupeStore } from './events';
+import { CLIENT_TAGS, connectionEvent, invalidField, storageDedupeStore } from './events';
 
 describe('connectionEvent', () => {
     test('a drop names the link, the kind of machine and the close code, and groups by them', () => {
@@ -36,6 +36,15 @@ describe('connectionEvent', () => {
             link: 'direct',
             event: 'chat.status'
         });
+    });
+
+    test('the field that failed goes through the scrubber, without indexes or a record key that may be a path or an id', () => {
+        const field = invalidField([{ code: 'too_big', path: ['status', 'files', 1200, '/Users/someone/repo', 'p-1', 'path'] }]);
+        const event = connectionEvent({ kind: 'unread', frame: { kind: 'invalid-event', event: 'git.status', ...field }, machine: 'local', link: 'socket' });
+        expect(event.fingerprint).toEqual(['invalid-event', 'git.status']);
+        expect(createScrubber({ tags: CLIENT_TAGS }).scrubEvent(event)?.tags).toMatchObject({ field: 'status.files.*.*.path', issue: 'too_big' });
+        expect(invalidField([{ code: 'invalid_type', path: [] }])).toEqual({ field: '(root)', issue: 'invalid_type' });
+        expect(invalidField([])).toEqual({});
     });
 
     test('a reply of a newer machine read in part is information, grouped by its type, with its counts through the scrubber', () => {

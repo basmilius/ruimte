@@ -37,8 +37,8 @@ struct OutputItemPage: View {
                 NavigationStack {
                     OutputOriginPage(model: model, version: version, context: context)
                         .toolbar {
-                            ToolbarItem(placement: .confirmationAction) {
-                                Button(role: .close) { showingOrigin = false }
+                            ToolbarItem(placement: .topBarTrailing) {
+                                CloseButton { showingOrigin = false }
                             }
                         }
                 }

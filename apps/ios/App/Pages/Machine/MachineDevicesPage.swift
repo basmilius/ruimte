@@ -224,7 +224,7 @@ struct MachineDevicesPage: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button(role: .close) { previewing = nil } }
+                ToolbarItem(placement: .topBarTrailing) { CloseButton { previewing = nil } }
             }
         }
     }

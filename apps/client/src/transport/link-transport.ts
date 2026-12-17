@@ -18,7 +18,7 @@ import {
     type WireDegradation
 } from '@ruimte/contracts';
 import i18next from 'i18next';
-import type { Degraded, LinkProblem, UnreadFrame } from '@/telemetry/events';
+import { invalidField, type Degraded, type LinkProblem, type UnreadFrame } from '@/telemetry/events';
 import type { LinkMeter, ReconnectReason } from '@/telemetry/metrics';
 import type { BytesPiece } from '../transport-api/piece';
 import { TransportError, type ConnectionState, type LiveFrameHandler, type SignalRoute, type TransportStatus } from '../transport-api/transport';
@@ -643,7 +643,7 @@ export class LinkTransport implements PooledTransport {
         }
         const result = readFromMachine(REQUEST_SCHEMAS[entry.type].result, frame.result);
         if (!result.success || entry.pieceBytes !== undefined) {
-            this.reportUnread({ kind: 'bad-reply', request: entry.type });
+            this.reportUnread({ kind: 'bad-reply', request: entry.type, ...(result.success ? {} : invalidField(result.error.issues)) });
             entry.reject(
                 new TransportError('bad-reply', i18next.t('machines:connection.badReply', { type: entry.type }), { request: entry.type, cause: entry.callSite })
             );
@@ -735,7 +735,7 @@ export class LinkTransport implements PooledTransport {
         const parsed = readFromMachine(EVENT_SCHEMAS[event], payload);
         if (!parsed.success) {
             console.warn(`Dropped a malformed ${event} event`);
-            this.reportUnread({ kind: 'invalid-event', event });
+            this.reportUnread({ kind: 'invalid-event', event, ...invalidField(parsed.error.issues) });
             return;
         }
         this.reportDegraded({ event }, parsed.degraded);

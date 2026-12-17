@@ -1,3 +1,4 @@
+import { RENDER_WAITING_MAX } from '@ruimte/contracts';
 import { RenderError, type StageRequest } from '@/render-port/render-port';
 import { containerPage, pageClock, RENDER_PENDING, waitUntilReady } from './ready';
 import type { StageSources } from './sources';
@@ -18,6 +19,9 @@ export interface Job {
 let jobs: readonly Job[] = [];
 let nextId = 1;
 let stages = 0;
+// The running render and those waiting behind it, and the turn the next one waits for.
+let renders = 0;
+let turn: Promise<void> = Promise.resolve();
 const listeners = new Set<() => void>();
 
 function setJobs(next: readonly Job[]): void {
@@ -86,11 +90,42 @@ function stageContainer(request: StageRequest): { host: HTMLDivElement; containe
     return { host, container };
 }
 
-export async function renderOnStage<Value>(request: StageRequest, take: (container: HTMLElement) => Value | Promise<Value>): Promise<Value> {
+function assertStage(): void {
     if (stages === 0) {
         throw new RenderError('unavailable', 'Rendering needs an open project in this window');
     }
+}
 
+/*
+ * Draws one job at a time, with at most `RENDER_WAITING_MAX` waiting behind it, the bound the shell's print holds as
+ * well. One more answers `limit` before it mounts or reads anything, so a batch started all at once costs the window
+ * nothing past that bound.
+ */
+export async function renderOnStage<Value>(request: StageRequest, take: (container: HTMLElement) => Value | Promise<Value>): Promise<Value> {
+    assertStage();
+
+    if (renders > RENDER_WAITING_MAX) {
+        throw new RenderError('limit', `This window already renders ${RENDER_WAITING_MAX + 1} at once`);
+    }
+
+    const before = turn;
+    const done = Promise.withResolvers<void>();
+
+    renders += 1;
+    turn = before.then(() => done.promise);
+
+    try {
+        await before;
+        assertStage();
+
+        return await drawn(request, take);
+    } finally {
+        renders -= 1;
+        done.resolve();
+    }
+}
+
+async function drawn<Value>(request: StageRequest, take: (container: HTMLElement) => Value | Promise<Value>): Promise<Value> {
     const { host, container } = stageContainer(request);
     const job: Job = { id: nextId++, request, container, sources: { link: request.link, within: request.within } };
 

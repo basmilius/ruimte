@@ -56,7 +56,7 @@ export function renderJobToken(url: string): string | null {
 
 /*
  * What the render window may load: its job's document on the app scheme and the data URLs inside it.
- * Everything else, the client and the network included, is cancelled before it leaves.
+ * Everything else, the client and the network included, is canceled before it leaves.
  */
 export function renderRequestAllowed(url: string): boolean {
     return /^data:/i.test(url) || renderJobToken(url) !== null;

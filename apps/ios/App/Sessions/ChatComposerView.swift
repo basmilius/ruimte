@@ -127,7 +127,12 @@ struct ChatComposerView: View {
             mentions: model.mentions, skills: model.skills, references: model.composition.picked, focused: focus,
             placeholder: model.working ? String(localized: "Add to queue…") : String(localized: "Message the agent…"),
             maximumHeight: maximumHeight,
-            importItems: importAction, pasteLongText: pasteAction
+            importItems: importAction, pasteLongText: pasteAction,
+            pills: model.composition.pillLooks,
+            edited: { text, edit in
+                model.composition.edit(text, replacing: edit)
+                return model.composition.pillLooks
+            }
         )
         .disabled(model.queueBusy)
     }
@@ -171,7 +176,7 @@ struct ChatComposerView: View {
             HStack(spacing: 8) {
                 ForEach(model.attachments) { upload in
                     ChatDraftAttachment(upload: upload, preview: { preview = upload.url }) {
-                        model.attachments.removeAll { $0.id == upload.id }
+                        model.composition.remove(upload)
                     }
                 }
                 ForEach(model.composition.imports) { item in
@@ -370,7 +375,7 @@ struct ChatContextPicker: View {
                 .task(id: query) { await model.search(kind, query: query) }
                 .navigationTitle(kind == "@" ? String(localized: "Mention") : ChatSuggestion.heading(kind))
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } } }
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } } }
         }
     }
 

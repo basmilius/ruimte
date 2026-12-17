@@ -37,6 +37,16 @@ final class PhoneRouterTests: XCTestCase {
         XCTAssertEqual(router.path, [])
     }
 
+    @MainActor func testEachTabKeepsItsOwnStack() {
+        let router = PhoneRouter()
+        router.show(target, from: .projects)
+        router.tab = .routines
+        XCTAssertEqual(router.path, [], "another tab does not show what stands over Projects")
+
+        router.tab = .projects
+        XCTAssertEqual(router.path, [.view(target)])
+    }
+
     @MainActor func testARequestLandsWhereThePersonWasWithNeedsYouOverIt() {
         let router = PhoneRouter()
         router.tab = .machines

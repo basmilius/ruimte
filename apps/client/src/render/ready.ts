@@ -140,7 +140,6 @@ export async function waitUntilReady(page: ReadyPage, clock: ReadyClock, deadlin
 /* The clock of the page itself. */
 export function pageClock(): ReadyClock {
     return {
-        now: () => performance.now(),
         setTimeout: (run, ms) => window.setTimeout(run, ms),
         clearTimeout: (handle) => window.clearTimeout(handle as number),
         requestFrame: (run) => window.requestAnimationFrame(run),

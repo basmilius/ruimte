@@ -24,10 +24,6 @@ class FakeClock implements ReadyClock {
         }
     }
 
-    now(): number {
-        return this.time;
-    }
-
     setTimeout(run: () => void, ms: number): unknown {
         const id = this.nextId++;
 

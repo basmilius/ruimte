@@ -335,7 +335,7 @@ struct LaunchImportSheet: View {
             .navigationTitle("Import launches")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Import \(picked.count)") { Task { await importPicked() } }
                         .disabled(busy || picked.isEmpty)

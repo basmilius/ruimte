@@ -558,7 +558,7 @@ export const host: {
     pickFolder(initial?: string): Promise<string | null>;
     /**
      * Writes `bytes` to a file on this computer, where the person points the save dialog that suggests `name`, and
-     * answers its path, or null when they cancelled. The file takes its name only once every byte is written, so a save
+     * answers its path, or null when they canceled. The file takes its name only once every byte is written, so a save
      * that breaks off leaves a file that was there as it was. At most 32 MiB, past which it answers `limit`. Only the
      * desktop app has the dialog: in a browser it answers `unavailable`. Throws for a `name` that is a path or longer
      * than 200 bytes in UTF-8.
@@ -566,10 +566,10 @@ export const host: {
     saveFile(file: { name: string; bytes: Uint8Array; mime: string }): Promise<Result<string | null>>;
     /**
      * Reads a file the person picks in the open dialog, of these `extensions` (without a dot) or any, once, with no
-     * lasting access to it. Null when they cancelled. Only a regular file, never through a link, and at most 32 MiB, past
-     * which it answers `limit`. A file it may not read, or one gone before the read, answers `refused`. `path` is where it
-     * lies on this computer, for what a person reads only. Only the desktop app has the dialog: in a browser it answers
-     * `unavailable`.
+     * lasting access to it. Null when they canceled. Only a regular file, also one a picked link leads to, and at most
+     * 32 MiB, past which it answers `limit`. A file it may not read, or one gone before the read, answers `refused`. `path`
+     * is where it lies on this computer, for what a person reads only. Only the desktop app has the dialog: in a browser it
+     * answers `unavailable`.
      */
     pickFile(options?: { extensions?: string[] }): Promise<Result<PickedFile | null>>;
     /**
@@ -577,10 +577,11 @@ export const host: {
      * component marks `data-render-pending`) and answers the bytes of the PDF, PNG or SVG, writing nothing. A file outside
      * the project, or one that names a picture outside it or on the web, answers `outside-project`; a file that is HTML or
      * no text `unavailable`; a node or view not in the open project `not-found`; what does not settle within 30 seconds,
-     * or does not print within 30 more, `timeout`, so a call takes at most about a minute; content that failed, such as a
-     * diagram that cannot be drawn or a component that throws, `failed`; and a document past 32 MiB, or a PNG past 32
-     * million pixels or longer than 16384 pixels on a side (its width or height times `scale`), `limit`, as does a render
-     * while this window already prints three, so render a batch one after another. Only the desktop app prints and
+     * or does not print within 30 more, `timeout`; content that failed, such as a diagram that cannot be drawn or a
+     * component that throws, `failed`; and a document or file past 32 MiB, or a PNG past 32 million pixels or longer than
+     * 16384 pixels on a side (its width or height times `scale`), `limit`. A window renders one document at a time with
+     * two waiting, so a call takes about a minute at most, and one that waits behind two others up to about two. A call
+     * while three are going answers `limit` at once, so render a batch one after another. Only the desktop app prints and
      * captures a document: in a browser, or a desktop app from before it, a PDF, and a PNG of anything but a drawing or a
      * diagram, answer `unavailable`, as does a format this Ruimte does not know. Throws for a target or options of the
      * wrong shape.

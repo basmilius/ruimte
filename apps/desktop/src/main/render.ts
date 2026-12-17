@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { DESKTOP_APP_SCHEME } from '@ruimte/contracts';
 import type { RenderDocumentRequest, RenderDocumentResult, RenderPage, RenderPngRequest } from '@ruimte/desktop-bridge';
 import { electron } from '../electron';
-import { createRenderJobs, parseRenderRequest, pngCapture, pngLayout, RenderFailure, type PngLayout, type RenderJob } from '../render-jobs';
+import { createRenderJobs, jobStopped, parseRenderRequest, pngCapture, pngLayout, RenderFailure, type PngLayout, type RenderJob } from '../render-jobs';
 import { RENDER_PARTITION, renderJobUrl, renderRequestAllowed } from '../web-guards';
 import type { DesktopIpc } from './ipc';
 
@@ -192,11 +192,9 @@ export function installRender(ipc: DesktopIpc, wiring: RenderWiring): Render {
         contents.on('will-redirect', (event) => event.preventDefault());
         contents.on('will-attach-webview', (event) => event.preventDefault());
         contents.setWindowOpenHandler(() => ({ action: 'deny' }));
-        const stopped = new Promise<never>((_resolve, reject) => {
-            contents.once('render-process-gone', (_event, details) => reject(new RenderFailure('failed', `the render window stopped (${details.reason})`)));
+        const stopped = jobStopped(job.signal, (stop) => {
+            contents.once('render-process-gone', (_event, details) => stop(`the render window stopped (${details.reason})`));
         });
-        // Held only to race against; a crash after the job ended has nobody left to tell.
-        stopped.catch(() => undefined);
         const step = <T>(work: Promise<T>): Promise<T> => Promise.race([work, stopped]);
         try {
             await step(contents.loadURL(renderJobUrl(job.token)));

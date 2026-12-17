@@ -66,7 +66,7 @@ struct DeviceToolsSheet: View {
             .navigationTitle("Device tools")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } }
                 if model.pending { ToolbarItem(placement: .confirmationAction) { ProgressView() } }
             }
         }

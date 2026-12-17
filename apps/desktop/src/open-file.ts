@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { lstat, open } from 'node:fs/promises';
+import { lstat, open, realpath } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { pickFileProblem } from '@ruimte/contracts/extension-client';
 import type { OpenedFile, OpenFileRequest } from '@ruimte/desktop-bridge';
@@ -34,7 +34,7 @@ function errorCode(error: unknown): string | undefined {
 function linkOrSpecial(error: unknown): boolean {
     const code = errorCode(error);
 
-    // O_NOFOLLOW answers ELOOP on macOS and Linux and EMLINK on FreeBSD for a path that became a link.
+    // O_NOFOLLOW answers ELOOP on macOS and Linux and EMLINK on FreeBSD for a resolved path that became a link.
     return code === 'ELOOP' || code === 'EMLINK' || code === 'ENXIO';
 }
 
@@ -46,14 +46,16 @@ function unreadable(error: unknown): boolean {
 }
 
 /*
- * The file at the path a dialog gave, read once: only a regular file, never through a link, and never more than `limit`
- * bytes. The size is checked before the read and again as it runs, so a file that grows meanwhile is refused, not cut.
+ * The file at the path a dialog gave, read once: only a regular file, and never more than `limit` bytes. Picking a link
+ * is the person's choice of its target, so the path is resolved once and the target read, never through a link that
+ * appears there after. The size is checked before the read and again as it runs, so a file that grows meanwhile is
+ * refused, not cut.
  */
-export async function readPickedFile(path: string, limit: number): Promise<OpenedFile> {
+export async function readPickedFile(path: string, limit: number, resolve: (path: string) => Promise<string> = realpath): Promise<OpenedFile> {
     const name = basename(path);
 
     try {
-        return await readRegularFile(path, name, limit);
+        return await readRegularFile(await resolve(path), path, limit);
     } catch (error) {
         if (unreadable(error)) {
             return { kind: 'unreadable', name };
@@ -63,8 +65,10 @@ export async function readPickedFile(path: string, limit: number): Promise<Opene
     }
 }
 
-async function readRegularFile(path: string, name: string, limit: number): Promise<OpenedFile> {
-    const before = await lstat(path);
+/* The resolved path is what is read; the picked one is what the person knows the file by. */
+async function readRegularFile(resolved: string, picked: string, limit: number): Promise<OpenedFile> {
+    const name = basename(picked);
+    const before = await lstat(resolved);
 
     if (!before.isFile()) {
         return { kind: 'not-a-file', name };
@@ -75,7 +79,7 @@ async function readRegularFile(path: string, name: string, limit: number): Promi
     }
 
     // The path can become a link or a pipe after the check; the flags refuse a link and keep a pipe from blocking the open.
-    const handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)).catch((error: unknown) => {
+    const handle = await open(resolved, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)).catch((error: unknown) => {
         if (linkOrSpecial(error)) {
             return null;
         }
@@ -118,7 +122,7 @@ async function readRegularFile(path: string, name: string, limit: number): Promi
             pieces.push(piece.subarray(0, bytesRead));
         }
 
-        return { kind: 'file', name, path, bytes: new Uint8Array(Buffer.concat(pieces, total)) };
+        return { kind: 'file', name, path: picked, bytes: new Uint8Array(Buffer.concat(pieces, total)) };
     } finally {
         await handle.close();
     }

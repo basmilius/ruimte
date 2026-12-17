@@ -1409,7 +1409,6 @@ private struct ChatTimelineRow: View {
         content
             .frame(maxWidth: MobileMetrics.chatColumn, alignment: record.item.userItem != nil ? .trailing : .leading)
             .frame(maxWidth: .infinity)
-            .tint(MobileStyle.accent)
     }
 
     private var imageSave: (@MainActor (JSONValue) async throws -> String?)? {

@@ -12,8 +12,40 @@ export type LinkProblem =
     | { kind: 'unread'; frame: UnreadFrame }
     | ({ kind: 'degraded' } & Degraded);
 
-/* A frame the client threw away. Only an event's or a request's type goes along, never what it carried. */
-export type UnreadFrame = { kind: 'not-json' } | { kind: 'malformed' } | { kind: 'invalid-event'; event: string } | { kind: 'bad-reply'; request: string };
+/* A frame the client threw away. Only an event's or a request's type and where it failed go along, never what it carried. */
+export type UnreadFrame =
+    | { kind: 'not-json' }
+    | { kind: 'malformed' }
+    | ({ kind: 'invalid-event'; event: string } & InvalidField)
+    | ({ kind: 'bad-reply'; request: string } & InvalidField);
+
+/* The first field that failed validation, as `status.files` and zod's code, so a report says what to fix. */
+export interface InvalidField {
+    field?: string;
+    issue?: string;
+}
+
+interface ValidationIssue {
+    readonly code: string;
+    readonly path: readonly PropertyKey[];
+}
+
+// A record's key can be a path or an id, so only a segment that reads like a schema's field name goes along.
+const FIELD_NAME = /^[A-Za-z_]{1,40}$/;
+
+export function invalidField(issues: readonly ValidationIssue[]): InvalidField {
+    const first = issues[0];
+
+    if (first === undefined) {
+        return {};
+    }
+
+    const segments = first.path
+        .filter((segment) => typeof segment !== 'number')
+        .map((segment) => (typeof segment === 'string' && FIELD_NAME.test(segment) ? segment : '*'));
+
+    return { field: segments.length === 0 ? '(root)' : segments.join('.'), issue: first.code };
+}
 
 /* A reply or an event of a newer machine, read with what this version could not: how much of each, never what. */
 export interface Degraded {
@@ -46,7 +78,9 @@ export const CLIENT_TAGS: readonly string[] = [
     'event',
     'members',
     'dropped',
-    'words'
+    'words',
+    'field',
+    'issue'
 ];
 
 export function connectionEvent(problem: ConnectionProblem): ConnectionEvent {
@@ -100,13 +134,17 @@ export function connectionEvent(problem: ConnectionProblem): ConnectionEvent {
     }
 }
 
+function fieldTags({ field, issue }: InvalidField): Record<string, string> {
+    return { ...(field === undefined ? {} : { field }), ...(issue === undefined ? {} : { issue }) };
+}
+
 function unreadEvent(frame: UnreadFrame, where: { machine: MachineKind; link: LinkKind }): ConnectionEvent {
     if (frame.kind === 'invalid-event') {
         return {
             message: `Dropped a ${frame.event} event from a ${where.machine} machine that failed validation`,
             level: 'error',
             fingerprint: ['invalid-event', frame.event],
-            tags: { problem: 'invalid-event', ...where, event: frame.event }
+            tags: { problem: 'invalid-event', ...where, event: frame.event, ...fieldTags(frame) }
         };
     }
 
@@ -115,7 +153,7 @@ function unreadEvent(frame: UnreadFrame, where: { machine: MachineKind; link: Li
             message: `Refused a ${frame.request} reply from a ${where.machine} machine that failed validation`,
             level: 'error',
             fingerprint: ['bad-reply', frame.request],
-            tags: { problem: 'bad-reply', ...where, request: frame.request }
+            tags: { problem: 'bad-reply', ...where, request: frame.request, ...fieldTags(frame) }
         };
     }
 

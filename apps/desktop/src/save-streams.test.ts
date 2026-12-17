@@ -2,8 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { EventEmitter } from 'node:events';
 import { mkdtemp, open, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
-import { SAVE_FILE_NAME_MAX_BYTES } from '@ruimte/contracts/extension-client';
+import { join } from 'node:path';
 import { createSaveDialog, SAVE_STREAM_PIECE_MAX, saveDialogFilters, SaveStreams } from './save-streams';
 
 const WINDOW = 1;
@@ -180,21 +179,15 @@ describe('a save in pieces', () => {
     });
 });
 
-describe('the hidden file of a save', () => {
-    test('stays within a name of 255 bytes for the longest name an extension may suggest', async () => {
-        const created: string[] = [];
-        const hidden = new SaveStreams(async (path) => {
-            created.push(path);
+describe('a save under a long name', () => {
+    // 255 bytes, the longest name a file system takes, once in single and once in double byte characters.
+    test.each([[`${'a'.repeat(251)}.txt`], [`${'é'.repeat(125)}a.txt`]])('lands under the name the person typed, %#', async (name) => {
+        const id = await streams.begin(WINDOW, join(folder, name));
+        await streams.write(WINDOW, id, bytes('notes'));
 
-            return { close: async () => {}, writeFile: async () => {} };
-        });
-        const name = `${'é'.repeat((SAVE_FILE_NAME_MAX_BYTES - 4) / 2)}.txt`;
-        expect(new TextEncoder().encode(name).length).toBe(SAVE_FILE_NAME_MAX_BYTES);
-
-        await hidden.begin(WINDOW, join(folder, name));
-
-        expect(created).toHaveLength(1);
-        expect(new TextEncoder().encode(basename(created[0] ?? '')).length).toBeLessThanOrEqual(255);
+        expect(await streams.end(WINDOW, id)).toBe(join(folder, name));
+        expect(await readdir(folder)).toEqual([name]);
+        expect(await readFile(join(folder, name), 'utf8')).toBe('notes');
     });
 });
 

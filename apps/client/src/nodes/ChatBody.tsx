@@ -1,5 +1,13 @@
-import type { ChatSendExtras } from '@adecore/agents-react/chat';
-import { defaultProvider, readChatPreferences, selectionFor, startingSelection, composerWrites, useSubagentTrail } from '@adecore/agents-react/chat';
+import type { ChatSendAnswer, ChatSendExtras } from '@adecore/agents-react/chat';
+import {
+    defaultProvider,
+    failedSendOutcome,
+    readChatPreferences,
+    selectionFor,
+    startingSelection,
+    composerWrites,
+    useSubagentTrail
+} from '@adecore/agents-react/chat';
 import { Composer, SubagentTimeline, Timeline } from '@adecore/agents-react/chat/ui';
 import { providersOf, useChatRow } from '@adecore/agents-react/state';
 import { ErrorBoundary, Icon, LazyBoundary, messageOf } from '@adecore/ui';
@@ -116,8 +124,11 @@ export function ChatBody({
         return changed;
     };
 
-    /* Whether the machine took the message, which a send that also opens a new chat waits for. */
-    const send = (text: string, extras: ChatSendExtras): Promise<boolean> => {
+    /*
+     * What became of the message, which a send that also opens a new chat waits for. A send that timed
+     * out or lost its link may have arrived, so it is no refusal and the composer does not offer it again.
+     */
+    const send = (text: string, extras: ChatSendExtras): Promise<ChatSendAnswer> => {
         const host = readNodeHost(id);
         const title = deriveNodeTitle(text);
         // The prompt that opens a chat names it, once, until the CLI's own name for the session
@@ -128,11 +139,11 @@ export function ChatBody({
         return switched.current
             .then(async () => {
                 await perform('chat.send', { chatId: id, prompt: text, ...extras });
-                return true;
+                return 'sent' as const;
             })
             .catch((e: unknown) => {
                 setFailure(messageOf(e, t('chat.sendFailed')));
-                return false;
+                return failedSendOutcome(e);
             });
     };
 

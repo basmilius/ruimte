@@ -28,8 +28,11 @@ public struct RuimteColorToken: Sendable, Equatable {
 /// The color tokens of the interface. The app and the Live Activity widget are separate targets that share only this
 /// package, so the table lives here and neither keeps a copy of it.
 public enum RuimteColors {
-    public static let accent = RuimteColorToken(light: 0x000000, dark: 0xffffff)
-    public static let onAccent = RuimteColorToken(light: 0xffffff, dark: 0x000000)
+    /// The desktop's default accent, `blue` in `NODE_ACCENT_COLORS`, which a person there may change; the phone has no
+    /// such choice. On a dark ground it is a step lighter, or it sinks into the ground. The app's `AccentColor` asset
+    /// holds the same pair, so the system tints with it and keeps menus neutral.
+    public static let accent = RuimteColorToken(light: 0x155dfc, dark: 0x2b7fff)
+    public static let onAccent = RuimteColorToken(light: 0xffffff, dark: 0xffffff)
     public static let canvas = RuimteColorToken(light: 0xf4f4f5, dark: 0x0d0d10)
     public static let surface = RuimteColorToken(light: 0xffffff, dark: 0x131316)
     public static let panel = RuimteColorToken(light: 0xffffff, dark: 0x18181c)

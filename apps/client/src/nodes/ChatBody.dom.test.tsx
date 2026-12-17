@@ -4,6 +4,7 @@ import { EditorView } from '@codemirror/view';
 import type { ChatInfo } from '@ruimte/contracts';
 import { act } from 'react';
 import { useDocument } from '@/state/document';
+import { TransportError } from '@/transport-api/transport';
 import { chatInfoOf } from '../../testing/chat-info';
 import { clickOn, layOutChat, mount, pressKey, until, type Mounted } from '../../testing/dom';
 import { FakeMachine } from '../../testing/fake-machine';
@@ -103,6 +104,27 @@ describe('a chat view', () => {
         await until(() => machine.requests('chat.send').length === 1);
         expect(machine.requests('chat.send')[0]).toMatchObject({ chatId: first, text: 'Look at the failing test', delivery: 'queue' });
         expect(text(first)).toBe('');
+    });
+
+    test('a message the machine refuses comes back into the box', async () => {
+        machine.answer('chat.send', () => {
+            throw new TransportError('chat-busy', 'The chat is busy');
+        });
+        await type(first, 'Look at the failing test');
+        await pressKey(composer(first)!.contentDOM, 'Enter');
+        await until(() => text(first) === 'Look at the failing test');
+        expect(machine.requests('chat.send')).toHaveLength(1);
+    });
+
+    test('a message the machine never answered waits beside the box, since it may have arrived', async () => {
+        machine.answer('chat.send', () => {
+            throw new TransportError('timeout', 'The machine did not answer');
+        });
+        await type(first, 'Look at the failing test');
+        await pressKey(composer(first)!.contentDOM, 'Enter');
+        await until(() => page.host.textContent?.includes('this message may have been sent') === true);
+        expect(text(first)).toBe('');
+        expect(machine.requests('chat.send')).toHaveLength(1);
     });
 
     test('a message typed during a turn waits in the queue, and Send now sends it ahead', async () => {

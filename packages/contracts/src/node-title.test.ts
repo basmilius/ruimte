@@ -36,6 +36,15 @@ describe('deriveNodeTitle', () => {
         expect(deriveNodeTitle('Use a$ruimte-design or $ruimte-design:x')).toBe('Use a$ruimte-design or $ruimte-design:x');
     });
 
+    test('reads the label of an attached file as the words of its pill, and one a person escaped as they typed it', () => {
+        expect(deriveNodeTitle('What is in [Image #1] and [File #1]?')).toBe('What is in Image 1 and File 1');
+        expect(deriveNodeTitle('Make `[Image #1]` look like [File #2]')).toBe('Make `Image 1` look like File 2');
+        expect(deriveNodeTitle('[Image #1] [Image #2]\nWhat changed between these?')).toBe('Image 1 Image 2');
+        expect(deriveNodeTitle('Why does \\[Image #1] show in the title')).toBe('Why does [Image #1] show in the title');
+        expect(deriveNodeTitle('[Image #0] and [File #1000] stay')).toBe('[Image #0] and [File #1000] stay');
+        expect(deriveNodeTitle('[Image #1]')).toBe('Image 1');
+    });
+
     test('drops the punctuation a sentence ends on', () => {
         expect(deriveNodeTitle('Why does the daemon restart?')).toBe('Why does the daemon restart');
         expect(deriveNodeTitle('Ship it!!!')).toBe('Ship it');

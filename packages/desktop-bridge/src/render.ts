@@ -1,12 +1,11 @@
+import type { RenderPaperSize } from '@ruimte/contracts';
+
 /*
  * What a page hands the shell to print in the hidden render window, and what comes back. The page's
  * snapshot is the whole document: one static html string with every image and font inside it. For a
  * PDF it carries its own `@page` rules, and the page options are for a document without them, since
  * its rules win. A PNG is the whole document at a width the page chose, in pixels of that width times `scale`.
  */
-
-export const RENDER_PAPER_SIZES = ['A4', 'A3', 'Letter', 'Legal'] as const;
-export type RenderPaperSize = (typeof RENDER_PAPER_SIZES)[number];
 
 export interface RenderPage {
     size: RenderPaperSize;

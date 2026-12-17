@@ -274,6 +274,51 @@ describe('the render stage', () => {
         expect(stages()).toBe(0);
     });
 
+    test('draws one render at a time with two waiting, and answers limit for one more before it draws or reads anything', async () => {
+        const loads: number[] = [];
+        const slow = (id: number): RenderTarget => ({
+            kind: 'component',
+            load: () => {
+                loads.push(id);
+
+                return new Promise(() => undefined);
+            }
+        });
+        const taken = [await render(slow(1)), await render(slow(2)), await render(slow(3))];
+        const over = await render({ kind: 'file', path: '/work/a/notes.md' });
+
+        await until(() => over.done);
+
+        expect(over.error).toMatchObject({ code: 'limit', message: 'This window already renders 3 at once' });
+        expect(machine.requests('fs.readBytes')).toEqual([]);
+        expect(stages()).toBe(1);
+
+        for (const [index, staged] of taken.entries()) {
+            await until(() => loads.length === index + 1);
+
+            for (let turn = 0; turn < 10; turn += 1) {
+                await until(() => true);
+            }
+
+            expect(stages()).toBe(1);
+
+            clock.expire();
+            await until(() => staged.done);
+        }
+
+        expect(loads).toEqual([1, 2, 3]);
+        expect(taken.map((staged) => (staged.error as RenderError).code)).toEqual(['timeout', 'timeout', 'timeout']);
+    });
+
+    test('keeps the styles of two foreign HTML renders started at once each to its own', async () => {
+        const report = (color: string) => `<style>p { color: ${color}; }</style><p>Report</p>`;
+        const [red, blue] = [await render({ kind: 'html', html: report('rgb(255, 0, 0)') }), await render({ kind: 'html', html: report('rgb(0, 0, 255)') })];
+
+        await until(() => red.done && blue.done);
+
+        expect([red.value?.page.color, blue.value?.page.color]).toEqual(['rgb(255, 0, 0)', 'rgb(0, 0, 255)']);
+    });
+
     test('fails for a component that throws, with what it threw', async () => {
         function Throws(): never {
             throw new Error('No data');
@@ -317,6 +362,12 @@ describe('the render stage', () => {
         await until(() => outside.done);
 
         expect(outside.error).toMatchObject({ code: 'outside-project' });
+
+        const projectless = await render({ kind: 'file', path: '/work/a/notes.md' }, { within: '' });
+
+        await until(() => projectless.done);
+
+        expect(projectless.error).toMatchObject({ code: 'outside-project' });
         expect(machine.requests('fs.readBytes')).toEqual([]);
 
         await stage.unmount();

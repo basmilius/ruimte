@@ -1,16 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { RENDER_MARGINS, RENDER_ORIENTATIONS, RENDER_PAPER_SIZES } from '@ruimte/contracts';
-import { RENDER_PAPER_SIZES as SHELL_PAPER_SIZES } from '@ruimte/desktop-bridge';
-import { DEFAULT_MARGIN_MM, PAGE_MARGINS, PAGE_ORIENTATIONS, PAPER_SIZES, pageLayout, pageOptionsProblem, rowsTallerThanPage } from './page';
+import { DEFAULT_MARGIN_MM, pageLayout, rowsTallerThanPage } from './page';
 
 describe('a page', () => {
-    test('knows the paper, orientations and margins the API takes and the shell prints on', () => {
-        expect([...PAPER_SIZES]).toEqual([...RENDER_PAPER_SIZES]);
-        expect([...PAPER_SIZES]).toEqual([...SHELL_PAPER_SIZES]);
-        expect([...PAGE_ORIENTATIONS]).toEqual([...RENDER_ORIENTATIONS]);
-        expect([...PAGE_MARGINS]).toEqual([...RENDER_MARGINS]);
-    });
-
     test('is A4 portrait with the default margin unless asked otherwise', () => {
         const page = pageLayout();
 
@@ -20,26 +11,22 @@ describe('a page', () => {
         expect(page.heightPx).toBe(1122.52);
         expect(page.contentWidthPx).toBe(680);
         expect(page.contentHeightPx).toBe(1009);
-        expect(page.widthInches).toBe(8.268);
-        expect(page.marginInches).toBe(0.591);
     });
 
     test.each([
         ['A3', 297, 420],
         ['Letter', 215.9, 279.4],
         ['Legal', 215.9, 355.6]
-    ] as const)('knows %s in millimeters and inches', (size, width, height) => {
+    ] as const)('knows %s in millimeters', (size, width, height) => {
         const page = pageLayout({ size });
 
         expect(page.widthMm).toBe(width);
         expect(page.heightMm).toBe(height);
-        expect(page.widthInches).toBeCloseTo(width / 25.4, 3);
     });
 
     test('Letter is 8.5 by 11 inches, so 816 by 1056 pixels', () => {
         const page = pageLayout({ size: 'Letter', margins: 'none' });
 
-        expect([page.widthInches, page.heightInches]).toEqual([8.5, 11]);
         expect([page.widthPx, page.heightPx]).toEqual([816, 1056]);
         expect([page.contentWidthPx, page.contentHeightPx]).toEqual([816, 1056]);
     });
@@ -56,15 +43,6 @@ describe('a page', () => {
             '@page { size: 420mm 297mm; margin: 0mm; }\n:root { --render-page-content-width: 1587px; --render-page-content-height: 1122px; }'
         );
         expect(pageLayout().css).toContain('@page { size: 210mm 297mm; margin: 15mm; }');
-    });
-
-    test('takes only the sizes, sides and margins it knows', () => {
-        expect(pageOptionsProblem(undefined)).toBeNull();
-        expect(pageOptionsProblem({ size: 'Letter', orientation: 'landscape', margins: 'none' })).toBeNull();
-        expect(pageOptionsProblem({ size: 'A5' })).toBe(`page.size is one of ${PAPER_SIZES.join(', ')}`);
-        expect(pageOptionsProblem({ orientation: 'sideways' })).toContain('page.orientation');
-        expect(pageOptionsProblem({ margins: 10 })).toContain('page.margins');
-        expect(pageOptionsProblem('A4')).toBe('page must be an object');
     });
 });
 

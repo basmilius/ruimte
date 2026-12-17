@@ -30,17 +30,10 @@ struct AddMachineSheet: View {
                 .padding(.vertical, MobileSpacing.small)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .safeAreaInset(edge: .bottom) {
-                Button("Done") { dismiss() }
-                    .buttonStyle(MobileCapsuleButtonStyle(size: .large))
-                    .frame(maxWidth: 480)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 12)
-            }
             .navigationTitle("Add a machine")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button(role: .close) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) { dismiss() } }
             }
             .task { await look() }
         }

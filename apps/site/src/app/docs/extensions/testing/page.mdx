@@ -63,7 +63,7 @@ const host = await createTestHost({
 });
 ```
 
-The save and open dialogs answer through `answers` as well. `saveFile` is the path the person saves at and `pickFile` the file they pick, and `null` is a cancelled dialog. Without either, the call answers `unavailable`, as it does in a browser. `host.saved` lists each file your extension saved, with its bytes:
+The save and open dialogs answer through `answers` as well. `saveFile` is the path the person saves at and `pickFile` the file they pick, and `null` is a canceled dialog. Without either, the call answers `unavailable`, as it does in a browser. `host.saved` lists each file your extension saved, with its bytes:
 
 ```ts
 const host = await createTestHost({

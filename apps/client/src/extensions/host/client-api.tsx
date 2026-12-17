@@ -4,6 +4,7 @@ import { ErrorBoundary } from '@adecore/ui';
 import * as format from '@adecore/ui/format';
 import { ActionRefusal } from '@ruimte/actions';
 import {
+    assertShape,
     copyContentProblem,
     copyContentRefusal,
     EXTENSION_FILE_MAX_BYTES,
@@ -17,6 +18,7 @@ import {
     wordsOver,
     writeBytesProblem,
     type ExtensionWords,
+    fileTooLargeMessage,
     isArgumentErrorCode,
     lazyComponentProblem,
     missingPermissionMessage,
@@ -298,25 +300,17 @@ class Refused extends Error {
     }
 }
 
-/* An argument of the wrong shape, the one thing a call of the API throws for. */
-function assertShape(problem: string | null): void {
-    if (problem !== null) {
-        throw new TypeError(problem);
-    }
-}
-
 /* The most the shell takes of a save stream at once. */
 const SAVE_PIECE_BYTES = 1024 * 1024;
-const FILE_LIMIT_TEXT = `${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB`;
 
 /*
  * Bytes an extension made, written where a person points the save dialog, on this computer. The shell writes them beside
  * the target and takes its name only at `end`, so a save that breaks off, or whose extension goes meanwhile, leaves the
- * file that was there as it was. Null when the person cancelled.
+ * file that was there as it was. Null when the person canceled.
  */
 async function savedFile(file: { name: string; bytes: Uint8Array; mime: string }, assertLive: () => void): Promise<string | null> {
     if (file.bytes.length > EXTENSION_FILE_MAX_BYTES) {
-        throw new Refused('limit', `${file.name} is larger than ${FILE_LIMIT_TEXT}`);
+        throw new Refused('limit', fileTooLargeMessage(file.name));
     }
 
     const stream = desktop()?.saveFileStream;
@@ -350,7 +344,7 @@ async function savedFile(file: { name: string; bytes: Uint8Array; mime: string }
     }
 }
 
-/* The file a person picks in the open dialog, read once by the shell; no lasting access to its path. Null when they cancelled. */
+/* The file a person picks in the open dialog, read once by the shell; no lasting access to its path. Null when they canceled. */
 async function pickedFile(extensions: readonly string[]): Promise<{ name: string; bytes: Uint8Array; path: string } | null> {
     const bridge = desktop();
 
@@ -365,7 +359,7 @@ async function pickedFile(extensions: readonly string[]): Promise<{ name: string
     }
 
     if (opened.kind === 'too-large') {
-        throw new Refused('limit', `${opened.name} is larger than ${FILE_LIMIT_TEXT}`);
+        throw new Refused('limit', fileTooLargeMessage(opened.name));
     }
 
     if (opened.kind === 'not-a-file') {
@@ -422,6 +416,15 @@ function assertPrints(format: string): void {
     if (!formats.includes(format)) {
         throw new RenderError('unavailable', `This desktop app cannot render to ${format.toUpperCase()}; update Ruimte to render one`);
     }
+}
+
+/* The bytes of a render, refused past the most of a file an extension writes: the document is bound, but its PDF is not. */
+function renderedWithinLimit(bytes: Uint8Array): Uint8Array {
+    if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+        throw new Refused('limit', fileTooLargeMessage('The document'));
+    }
+
+    return bytes;
 }
 
 /* A PNG is twice as sharp as its layout unless the call says otherwise, so it still reads dropped into a document. */
@@ -687,7 +690,11 @@ async function readWholeFile(link: Transport, read: { path: string; within: stri
     try {
         return (await readFileWithin(link, read, { maxBytes: EXTENSION_FILE_MAX_BYTES, between })).bytes;
     } catch (e) {
-        throw e instanceof FileBytesError ? new Refused(e.code, e.message) : e;
+        if (!(e instanceof FileBytesError)) {
+            throw e;
+        }
+
+        throw new Refused(e.code, e.code === 'limit' ? fileTooLargeMessage(read.path) : e.message);
     }
 }
 
@@ -1795,16 +1802,18 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                                 warnUnsaved(extension, scope.endpointId, path);
                             }
 
-                            return await exporter.export({
-                                ...common,
-                                subject,
-                                format: options.format,
-                                scale: options.scale ?? RENDER_DEFAULT_SCALE,
-                                projectId: scope.projectId,
-                                print,
-                                ...(options.width === undefined ? {} : { width: options.width }),
-                                ...(options.title === undefined ? {} : { title: options.title })
-                            });
+                            return renderedWithinLimit(
+                                await exporter.export({
+                                    ...common,
+                                    subject,
+                                    format: options.format,
+                                    scale: options.scale ?? RENDER_DEFAULT_SCALE,
+                                    projectId: scope.projectId,
+                                    print,
+                                    ...(options.width === undefined ? {} : { width: options.width }),
+                                    ...(options.title === undefined ? {} : { title: options.title })
+                                })
+                            );
                         }
 
                         if (print === null) {
@@ -1831,15 +1840,17 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
                         const title = options.title ?? ('file' in target ? basenameOf(target.file) : undefined);
 
-                        return await renderExport({
-                            ...common,
-                            target: staged,
-                            print: (request) => print(request),
-                            ...(options.format === 'png'
-                                ? { image: { width: options.width ?? RENDER_IMAGE_WIDTH, scale: options.scale ?? RENDER_DEFAULT_SCALE } }
-                                : {}),
-                            ...(title === undefined ? {} : { title })
-                        });
+                        return renderedWithinLimit(
+                            await renderExport({
+                                ...common,
+                                target: staged,
+                                print: (request) => print(request),
+                                ...(options.format === 'png'
+                                    ? { image: { width: options.width ?? RENDER_IMAGE_WIDTH, scale: options.scale ?? RENDER_DEFAULT_SCALE } }
+                                    : {}),
+                                ...(title === undefined ? {} : { title })
+                            })
+                        );
                     } catch (e) {
                         throw e instanceof RenderError ? new Refused(e.code, e.message) : e;
                     }
@@ -1929,22 +1940,19 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     }
                 }),
             writeBytes: (path: string, bytes: Uint8Array, options?: { replace?: boolean }) => {
-                const problem = writeBytesProblem(bytes, options);
+                assertShape(writeBytesProblem(bytes, options));
 
-                if (problem !== null) {
-                    throw new TypeError(problem);
-                }
-
-                // Taken now, so what the extension changes in its array while the pieces go is not what lands.
-                const held = bytes.slice();
+                // Taken now, so what the extension changes in its array while the pieces go is not what lands. An array over
+                // the limit is never copied, so handing over a gigabyte by mistake costs the window nothing.
+                const held = bytes.byteLength > EXTENSION_FILE_MAX_BYTES ? null : bytes.slice();
 
                 return settle('files.writeBytes', async () => {
                     const scope = callScope();
                     const full = inProject(path);
                     const within = projectFolder();
 
-                    if (held.byteLength > EXTENSION_FILE_MAX_BYTES) {
-                        throw new Refused('limit', `${path} would be larger than ${EXTENSION_FILE_MAX_BYTES} bytes`);
+                    if (held === null) {
+                        throw new Refused('limit', fileTooLargeMessage(path));
                     }
 
                     assertAnswers(scope.link, 'fs.writeBytesStart');
