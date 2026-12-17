@@ -81,6 +81,12 @@ export const TRAILING_WHITESPACE_MODES = ['off', 'modified', 'all'] as const;
 
 export type TrailingWhitespaceMode = (typeof TRAILING_WHITESPACE_MODES)[number];
 
+/* The frame rates a recording of Ruimte offers, and its scales: `screen` the device pixels, `standard` one per CSS pixel. */
+export const CAPTURE_FPS_CHOICES = [24, 30, 60] as const;
+export type CaptureFpsChoice = (typeof CAPTURE_FPS_CHOICES)[number];
+export const CAPTURE_SCALES = ['screen', 'standard'] as const;
+export type CaptureScaleChoice = (typeof CAPTURE_SCALES)[number];
+
 export const MONO_FONTS = [
     { id: 'system', label: 'System', stack: 'ui-monospace, "SF Mono", Menlo, monospace' },
     { id: 'jetbrains', label: 'JetBrains Mono', stack: '"JetBrains Mono Variable", ui-monospace, Menlo, monospace' },
@@ -308,6 +314,12 @@ export interface Settings {
     browserSwipe: boolean;
     /* Whether a canvas shows a map of its nodes in the bottom right corner. Off, since it covers a corner of every canvas. */
     canvasMinimap: boolean;
+    /* A recording of Ruimte: its frame rate, 60 so motion looks as it did; whether it draws the pointer; its
+       scale; and whether a finished file goes onto the clipboard, so it pastes into a chat at once. */
+    captureFps: CaptureFpsChoice;
+    capturePointer: boolean;
+    captureScale: CaptureScaleChoice;
+    captureCopyAfter: boolean;
     /* The STUN servers a direct connection asks for this client's public address, separated by spaces.
        Empty offers the addresses of this machine's own interfaces only, which is enough on one network. */
     directStunServers: string;
@@ -421,6 +433,10 @@ const DEFAULT_SETTINGS: Settings = {
     breakReminderMinutes: DEFAULT_BREAK_STRETCH,
     browserSwipe: true,
     canvasMinimap: false,
+    captureFps: 60,
+    capturePointer: true,
+    captureScale: 'screen',
+    captureCopyAfter: true,
     directStunServers: DEFAULT_STUN_SERVER,
     language: LANGUAGE_SYSTEM,
     formatRegion: FORMAT_LANGUAGE,
@@ -545,6 +561,10 @@ export function settingsFrom(stored: Partial<Settings>): Settings {
         breakReminderMinutes: breakStretchFrom(stored.breakReminderMinutes),
         browserSwipe: stored.browserSwipe !== false,
         canvasMinimap: stored.canvasMinimap === true,
+        captureFps: CAPTURE_FPS_CHOICES.find((fps) => fps === stored.captureFps) ?? DEFAULT_SETTINGS.captureFps,
+        capturePointer: stored.capturePointer !== false,
+        captureScale: CAPTURE_SCALES.find((scale) => scale === stored.captureScale) ?? DEFAULT_SETTINGS.captureScale,
+        captureCopyAfter: stored.captureCopyAfter !== false,
         worktreeMergeStrategy:
             WORKTREE_MERGE_STRATEGIES.find((strategy) => strategy === stored.worktreeMergeStrategy) ?? DEFAULT_SETTINGS.worktreeMergeStrategy,
         directStunServers: typeof stored.directStunServers === 'string' ? stored.directStunServers : DEFAULT_SETTINGS.directStunServers,

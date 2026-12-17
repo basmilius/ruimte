@@ -753,6 +753,29 @@
                 "label": "Swipe between pages",
                 "description": "Swipe two fingers on the trackpad to go back or forward. Pages that scroll sideways keep the gesture."
             }
+        },
+        "capture": {
+            "title": "Capture",
+            "fps": {
+                "label": "Frames per second",
+                "description": "60 shows motion as it happened; 24 and 30 make smaller files."
+            },
+            "pointer": {
+                "label": "Show the pointer",
+                "description": "Draws the mouse pointer into a recording."
+            },
+            "scale": {
+                "label": "Size",
+                "description": "Screen pixels are as sharp as your screen; standard records one pixel per point, for smaller files.",
+                "options": {
+                    "screen": "Screen pixels",
+                    "standard": "Standard"
+                }
+            },
+            "copyAfter": {
+                "label": "Copy when done",
+                "description": "Puts a finished recording or picture on the clipboard as a file, ready to paste into a chat. It is saved in Downloads either way."
+            }
         }
     },
     "files": {

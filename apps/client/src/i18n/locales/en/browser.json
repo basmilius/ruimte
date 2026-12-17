@@ -16,7 +16,11 @@
         "selection": {
             "search": "Search the web for \"{{text}}\""
         },
-        "inspect": "Inspect element"
+        "inspect": "Inspect element",
+        "capture": {
+            "picture": "Take picture of page…",
+            "record": "Record page…"
+        }
     },
     "error": {
         "offline": {

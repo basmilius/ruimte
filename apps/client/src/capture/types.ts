@@ -82,4 +82,7 @@ export interface CaptureRecorder {
     discard(): void;
     current(): RecordingState | null;
     subscribe(listener: () => void): () => void;
+    /* Every file the recorder published, also of a recording that ended on its own, with why it ended
+       (`problem`) or null; the controls say it once, with the path to show. */
+    onSaved?(listener: (saved: SavedCapture, problem: string | null) => void): () => void;
 }

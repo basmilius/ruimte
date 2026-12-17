@@ -73,6 +73,7 @@ function context(patch: Partial<MenuContext> = {}): MenuContext {
         launches: [],
         chosenLaunch: null,
         afterSettle: { tasks: [], chosen: null },
+        capture: { photo: false, video: false, recording: false },
         releaseNotes: true,
         safeModeRestart: false,
         fullscreen: false,
