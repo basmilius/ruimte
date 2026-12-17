@@ -1,10 +1,10 @@
-import { Button, ContextMenu, Icon, IconButton, Input, Keys, ShortcutInput, copyText, formatShortcut, isApplePlatform, type Shortcut } from '@adecore/ui';
+import { Button, ContextMenu, Icon, IconButton, Keys, ShortcutInput, copyText, formatShortcut, isApplePlatform, type Shortcut } from '@adecore/ui';
 import { ConfirmDialog, MasterDetail, MasterItem, SettingsRow } from '@adecore/ui/settings';
-import { Copy, RotateCcw, Search, X } from 'lucide-react';
+import { Copy, RotateCcw } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { isDesktop } from '@/desktop/bridge';
-import { SettingsSection } from '@/machines/SettingsSection';
+import { SettingsSearchField, SettingsSection } from '@/machines/SettingsSection';
 import { keyboardGroups } from '@/settings/keyboard-groups';
 import { extensionUsesKey, refusalOf, resetRefusalOf } from '@/settings/shortcut-refusal';
 import { filterShortcuts, shortcutGroupOf, shortcutRowId, type ShortcutGroup, type ShortcutRow } from '@/settings/shortcuts';
@@ -168,35 +168,7 @@ export function KeyboardPane() {
 
     const list = (
         <>
-            <div className="relative mb-1.5 shrink-0">
-                <Icon icon={Search} size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-text-faint" aria-hidden />
-                <Input
-                    className="px-8 text-xs"
-                    placeholder={t('keyboard.search')}
-                    aria-label={t('keyboard.search')}
-                    value={query}
-                    spellCheck={false}
-                    autoComplete="off"
-                    onChange={(e) => setQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                        // Escape clears the search first; the dialog only closes on an empty field.
-                        if (e.key === 'Escape' && query) {
-                            e.stopPropagation();
-                            setQuery('');
-                        }
-                    }}
-                />
-                {query && (
-                    <IconButton
-                        icon={X}
-                        size="sm"
-                        label={t('keyboard.clearSearch')}
-                        tooltip={false}
-                        className="absolute top-1/2 right-1 -translate-y-1/2"
-                        onClick={() => setQuery('')}
-                    />
-                )}
-            </div>
+            <SettingsSearchField className="mb-1.5" value={query} onChange={setQuery} label={t('keyboard.search')} clearLabel={t('keyboard.clearSearch')} />
             {groups.map((group) => {
                 const count = countOf(group);
                 if (searching && count === 0) {

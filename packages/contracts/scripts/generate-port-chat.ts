@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { ChatItemSchema, activeSubagents, notResumedNote, taskIdOfRow, toolFileEdit, type ChatItem } from '@adecore/agent-contracts';
 import { writeGenerated } from '../../../apps/ios/Scripts/generated.ts';
-import { adecore, adecoreDependency, adecorePackageRoot, compactFixture, seeded } from './adecore-port.ts';
+import { adecore, adecoreDependency, adecorePackageRoot, compactFixture, pickBy, seeded } from './adecore-port.ts';
 
 /*
  * The cases the phone's chat is held to, with the answer the desktop's chat logic in `@adecore/agents-react` gives:
@@ -487,10 +487,7 @@ add('a running turn with a pending approval', [turn('t1', 'running'), user('u1')
 });
 
 const random = seeded(4242);
-
-function pick<T>(list: readonly T[]): T {
-    return list[Math.floor(random() * list.length)]!;
-}
+const pick = pickBy(random);
 
 let serial = 0;
 

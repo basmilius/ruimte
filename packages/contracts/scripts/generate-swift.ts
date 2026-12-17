@@ -1,5 +1,4 @@
 import { createCipheriv, createPrivateKey, createPublicKey, diffieHellman, hkdfSync, sign } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import * as chat from '@adecore/agent-contracts/chat';
 import * as envelope from '@adecore/agent-contracts/envelope';
@@ -24,6 +23,7 @@ import { PROTOCOL_VERSION } from '../src/protocol.ts';
 import * as server from '../src/server.ts';
 import * as task from '../src/task.ts';
 import { KNOWN_AGENT_KINDS } from '../src/tolerance.ts';
+import { writeGenerated } from './generated.ts';
 import { refinementsOf, UNNAMED_REFINEMENTS } from './refinements.ts';
 
 type Schema = Record<string, any>;
@@ -1584,15 +1584,5 @@ outputs.set(
         2
     ) + '\n'
 );
-for (const [path, contents] of outputs) {
-    const destination = resolve(root, path);
-    if (process.argv.includes('--check')) {
-        if ((await readFile(destination, 'utf8').catch(() => '')) !== contents) {
-            throw new Error(`Stale generated file: ${destination}`);
-        }
-    } else {
-        await mkdir(resolve(destination, '..'), { recursive: true });
-        await writeFile(destination, contents);
-    }
-}
-console.log(`${process.argv.includes('--check') ? 'Checked' : 'Generated'} ${Object.keys(schemas).length} Swift wire models and TypeScript fixtures.`);
+const written = await writeGenerated(new Map([...outputs].map(([path, contents]) => [resolve(root, path), contents])));
+console.log(`${written} ${Object.keys(schemas).length} Swift wire models and TypeScript fixtures.`);

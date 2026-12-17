@@ -1,8 +1,9 @@
 'use client';
 
-import { CheckCheck, ChevronDown, Circle, CircleCheck, Hash, LoaderCircle, MoreHorizontal, StickyNote, X } from 'lucide-react';
+import { CheckCheck, Hash, MoreHorizontal, StickyNote, X } from 'lucide-react';
 import { AssistantText, Composer, ToolRow, UserBubble, WorkingRow } from '../../app/chat.tsx';
 import { AppWindow, Rail, Sidebar, TopRow } from '../../app/chrome.tsx';
+import { PlanProgress, PlanSectionHeading, PlanStep } from '../../app/plan.tsx';
 import { useTimeline } from '../../film/playback.ts';
 import { Stage } from '../../film/Stage.tsx';
 
@@ -53,44 +54,17 @@ function PlanScene() {
                                 <CheckCheck size={16} className="text-text-muted" />
                                 Saved carts
                             </div>
-                            <div className="flex gap-3 text-[13px] text-text-muted tabular-nums">
-                                <span>Plan</span>
-                                <span>{done}/4 done</span>
-                            </div>
-                            <div className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-surface-sunken">
-                                <span
-                                    className="bg-status-idle transition-[width] duration-500 motion-reduce:transition-none"
-                                    style={{ width: `${done * 25}%` }}
-                                />
-                            </div>
+                            <PlanProgress done={done} />
                         </div>
                         <div className="py-2">
-                            <div className="mx-1 flex items-center gap-1 px-2 py-1 text-[14px] font-medium">
-                                <ChevronDown size={14} className="mr-1 text-text-faint" />
-                                Steps<span className="ml-auto text-[13px] font-normal text-text-muted tabular-nums">{done}/4</span>
-                            </div>
+                            <PlanSectionHeading title="Steps" done={done} />
                             {ITEMS.map((title, i) => {
-                                const complete = i < done;
                                 const active = i === done;
-                                const Icon = complete ? CircleCheck : active ? LoaderCircle : Circle;
 
                                 return (
                                     <div key={title} className={`mx-1 rounded-md py-1 pr-2 pl-8 ${active ? 'bg-accent-soft' : ''}`}>
                                         <div className="flex items-center gap-1">
-                                            <span className="grid size-5 shrink-0 place-items-center">
-                                                <Icon
-                                                    size={14}
-                                                    strokeWidth={1.75}
-                                                    className={
-                                                        complete
-                                                            ? 'text-status-idle'
-                                                            : active
-                                                              ? 'animate-spin text-accent motion-reduce:animate-none'
-                                                              : 'text-text-faint'
-                                                    }
-                                                />
-                                            </span>
-                                            <span className={`text-[14px] leading-[21px] ${complete ? 'text-text-muted' : 'text-text'}`}>{title}</span>
+                                            <PlanStep title={title} complete={i < done} active={active} />
                                         </div>
                                         {i === 1 && (
                                             <div className="mt-0.5 ml-6 flex items-center gap-1.5 text-[13px] text-text-muted">

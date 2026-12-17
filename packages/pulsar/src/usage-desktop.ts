@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { prefixed } from './prefixed.ts';
 import { USAGE_REPORT_MAX_COUNTERS } from './usage-report.ts';
 import { USAGE_DAY_DESCRIPTION, USAGE_MAX_COUNT, USAGE_MAX_DAYS_PER_BATCH, usageCohortProblem } from './usage.ts';
 
@@ -311,10 +312,6 @@ export const USAGE_DESKTOP_SETTINGS_SECTIONS = [
 export type UsageDesktopSettingsSection = (typeof USAGE_DESKTOP_SETTINGS_SECTIONS)[number];
 
 export const USAGE_MACHINE_MODES = ['local', 'none'] as const;
-
-function prefixed<Prefix extends string, Value extends string>(prefix: Prefix, values: readonly Value[]): `${Prefix}.${Value}`[] {
-    return values.map((value) => `${prefix}.${value}` as const);
-}
 
 const COMMANDS: readonly UsageDesktopCommand[] = [...USAGE_DESKTOP_COMMANDS, ...USAGE_DESKTOP_GENERATED_COMMANDS, ...USAGE_DESKTOP_RETIRED_COMMANDS];
 

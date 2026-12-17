@@ -12,7 +12,7 @@ import {
 } from '@adecore/plan';
 import type { Plan, PlanItem, PlanSection, PlanStep, PlanStepState } from '@adecore/plan/protocol';
 import { writeGenerated } from '../../../apps/ios/Scripts/generated.ts';
-import { compactFixture, seeded } from './adecore-port.ts';
+import { compactFixture, pickBy, seeded } from './adecore-port.ts';
 
 /*
  * The cases the phone's plan outline is held to, with the answer `@adecore/plan` gives: the state a parent adds up to,
@@ -157,10 +157,7 @@ plan(
 plan('steps', [{ type: 'step', id: 'a', title: '日本語 \u{1f600} café', description: 'café\r\nwindows', note: 'tab\there' }], { title: 'Ångström' });
 
 const random = seeded(77);
-
-function pick<T>(list: readonly T[]): T {
-    return list[Math.floor(random() * list.length)]!;
-}
+const pick = pickBy(random);
 
 const lines = [
     'plain',

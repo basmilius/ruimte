@@ -1,17 +1,16 @@
-import { canvas, nodeColorValue, useAgent, useLocale, useNode, useNodes, useSubagents } from '@ruimte/extension/client';
+import { canvas, nodeColorValue, useLocale, useNodes } from '@ruimte/extension/client';
 import { Tooltip } from '@ruimte/extension/ui';
 import { useEffect, useRef, useState } from 'react';
 import { petLabel, usePrefersStill } from '../figure-support';
-import { KID_HEIGHT, KID_PAINT_WIDTH, KID_WIDTH, kidId, petKidMoods } from '../kids';
+import { KID_HEIGHT, KID_PAINT_WIDTH, KID_WIDTH, kidId } from '../kids';
 import type { PetLook } from '../paint';
-import { usePetSettings } from '../pet-settings';
-import { PET_HEIGHT, PET_PAINT_WIDTH, PET_WIDTH, petOf, type PetMood } from '../pet-state';
+import { PET_HEIGHT, PET_PAINT_WIDTH, PET_WIDTH, type PetMood } from '../pet-state';
 import { PetFigure } from '../PetFigure';
-import { useDeparting, useTeleport } from '../teleport';
+import { useDeparting } from '../teleport';
 import { onPetTick } from '../ticker';
-import { usePetLook } from '../use-pet-look';
-import { PET_HIT_HEIGHT, PET_HIT_TOP, petNodeKey, sameStanding } from './placement';
+import { PET_HIT_HEIGHT, PET_HIT_TOP, petNodeKey } from './placement';
 import { FIGURE, groundOf, Roam, type Obstacle } from './roam';
+import { useNodePet } from './use-node-pet';
 
 function boxOf(element: Element | null | undefined, layer: DOMRect, ledge: boolean): Obstacle | null {
     if (element === null || element === undefined) {
@@ -101,17 +100,7 @@ function RoamingKid({
 /* One pet along the bottom, placed on each beat by the layer's `Roam`, which this tells its mood, with the kids of its sub-agents behind it. */
 function RoamingPet({ id, ownPets, roam, onElement, gone }: { id: string; ownPets: ReadonlySet<string>; roam: Roam; onElement: OnElement; gone: boolean }) {
     const { t } = useLocale();
-    const info = useNode(id);
-    const node = info.kind === 'unknown' ? undefined : info;
-    const agent = useAgent({ id });
-    const subagents = useSubagents({ id });
-    const withKids = usePetSettings((s) => s.petsSubagents);
-    const kids = withKids ? petKidMoods(subagents, ownPets) : [];
-    const still = usePrefersStill();
-    const live = gone || node === undefined ? null : petOf(agent);
-    const { shown, beam } = useTeleport(live === null || node === undefined ? null : { node, pet: live }, sameStanding, still);
-    const pet = shown?.pet ?? null;
-    const look = usePetLook(pet?.agent, id);
+    const { kids, shown, beam, pet, look } = useNodePet(id, ownPets, !gone);
     const mood = pet?.mood ?? null;
     const present = mood !== null;
 

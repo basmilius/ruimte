@@ -1,4 +1,3 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { launchCwdOf, launchGap } from '../src/launch-rules.ts';
 import { groupFrame } from '../src/node-defaults.ts';
@@ -7,6 +6,7 @@ import { projectSidebarRowHead, projectSidebarSelf, projectSidebarViews } from '
 import { ProjectViewSchema, type ProjectView } from '../src/project.ts';
 import { sessionStatus, type SessionReading } from '../src/session-status.ts';
 import { freeSlug, slugOf } from '../src/slug.ts';
+import { writeGenerated } from './generated.ts';
 
 /*
  * The cases the iPhone app holds its Swift copies of Ruimte's rules to, each with the answer the TypeScript rule gives.
@@ -409,13 +409,6 @@ const ports = {
 
 const contents = `${JSON.stringify(ports, null, 2)}\n`;
 
-if (process.argv.includes('--check')) {
-    if ((await readFile(destination, 'utf8').catch(() => '')) !== contents) {
-        throw new Error(`Stale generated file: ${destination}`);
-    }
-} else {
-    await mkdir(resolve(destination, '..'), { recursive: true });
-    await writeFile(destination, contents);
-}
+const written = await writeGenerated(new Map([[destination, contents]]));
 
-console.log(`${process.argv.includes('--check') ? 'Checked' : 'Generated'} ${Object.keys(ports).length} groups of port cases.`);
+console.log(`${written} ${Object.keys(ports).length} groups of port cases.`);

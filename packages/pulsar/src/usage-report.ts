@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { prefixed } from './prefixed.ts';
 import {
     USAGE_DAY_DESCRIPTION,
     USAGE_MAX_COUNT,
@@ -100,10 +101,6 @@ const PLAIN_COUNTERS = [
     'devices.started',
     'peers.tasks'
 ] as const;
-
-function prefixed<Prefix extends string, Value extends string>(prefix: Prefix, values: readonly Value[]): `${Prefix}.${Value}`[] {
-    return values.map((value) => `${prefix}.${value}` as const);
-}
 
 const VIEW_KINDS = Object.keys(USAGE_VIEW_COUNTERS) as (keyof typeof USAGE_VIEW_COUNTERS)[];
 const VERBS = Object.keys(USAGE_VERB_COUNTERS) as (keyof typeof USAGE_VERB_COUNTERS)[];
