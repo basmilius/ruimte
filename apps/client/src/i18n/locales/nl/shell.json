@@ -1523,7 +1523,12 @@
             "recordFailed": "Opname starten lukte niet",
             "saveFailed": "Opname opslaan lukte niet",
             "endedBecause": "Opname gestopt: {{reason}}",
-            "lost": "Opname verloren"
+            "lost": "Opname verloren",
+            "closeHeld": "Er loopt nog een opname",
+            "closeHeldUnsaved": "Een opname is nog niet opgeslagen",
+            "closeHeldHint": "Ruimte hield dit venster open zodat de opname niet verloren gaat.",
+            "stopAndClose": "Stoppen en sluiten",
+            "discardAndClose": "Weggooien en sluiten"
         },
         "problem": {
             "busy": "Er loopt al een opname van dit venster, of er wacht er een om opgeslagen te worden.",

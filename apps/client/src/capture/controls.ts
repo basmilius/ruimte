@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { finished, settling, showUnsaved, stopCapture } from '@/capture/flow';
+import { finished, settling, showCloseHeld, showUnsaved, stopCapture } from '@/capture/flow';
 import { captureServices, subscribeCaptureServices, type CaptureServices } from '@/capture/ports';
 import type { RecordingState } from '@/capture/types';
 import { desktop } from '@/desktop/bridge';
@@ -50,12 +50,21 @@ function followRecorder(services: CaptureServices): () => void {
         }
     };
 
+    // The recorder holds the close itself; this only says so.
+    const onLeave = (): void => {
+        if (recorder.current() !== null) {
+            showCloseHeld(recorder, () => window.close());
+        }
+    };
+    window.addEventListener('beforeunload', onLeave);
+
     follow();
     const unsubscribe = recorder.subscribe(follow);
     const offStop = bridge?.onCaptureControlsStop?.(() => void stopCapture());
     const offFinished = recorder.onFinished(finished);
     return () => {
         unsubscribe();
+        window.removeEventListener('beforeunload', onLeave);
         offStop?.();
         offFinished();
         if (shown !== null) {

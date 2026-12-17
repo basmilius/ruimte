@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from 'bun:test';
 import { isApplePlatform } from '@adecore/ui';
 import type { ProjectCanvasView, ProjectNode } from '@ruimte/contracts';
 import { act } from 'react';
@@ -211,6 +211,38 @@ describe('the capture button in the rail', () => {
         await until(() => everything().includes('Recording lost'));
         expect(everything()).toContain('This computer could not encode the video.');
         expect(buttonWithText('Show in Finder')).toBeNull();
+    });
+
+    test('a close the recording held says so, and Stop and close or Discard and close let the window go', async () => {
+        const close = spyOn(window, 'close').mockImplementation(() => undefined);
+        try {
+            await open();
+            await openPicker();
+            await clickOn(buttonWithText('Start recording'));
+            await until(() => capture.recorder.starts.length === 1);
+            await act(async () => capture.recorder.begin(NOW.getTime()));
+            await act(async () => window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+            await until(() => everything().includes('A recording is still running'));
+            // A second try at closing does not stack another notice.
+            await act(async () => window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+            expect(useToasts.getState().toasts.filter((toast) => toast.title === 'A recording is still running')).toHaveLength(1);
+
+            await clickOn(buttonWithText('Stop and close'));
+            await until(() => close.mock.calls.length === 1);
+            expect(everything()).toContain('Recording copied');
+
+            await act(async () => useToasts.setState({ toasts: [] }));
+            await act(async () =>
+                capture.recorder.start(NOTE_AIM, 'Plan', async () => Promise.reject(new Error('unused')), capture.recorder.starts[0]!.settings)
+            );
+            await act(async () => window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+            await until(() => buttonWithText('Discard and close') !== null);
+            await clickOn(buttonWithText('Discard and close'));
+            await until(() => close.mock.calls.length === 2);
+            expect(capture.recorder.discarded).toBe(1);
+        } finally {
+            close.mockRestore();
+        }
     });
 
     test('a start the recorder refuses says why', async () => {

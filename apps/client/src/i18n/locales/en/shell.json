@@ -1523,7 +1523,12 @@
             "recordFailed": "Could not start the recording",
             "saveFailed": "Could not save the recording",
             "endedBecause": "Recording stopped: {{reason}}",
-            "lost": "Recording lost"
+            "lost": "Recording lost",
+            "closeHeld": "A recording is still running",
+            "closeHeldUnsaved": "A recording is not saved yet",
+            "closeHeldHint": "Ruimte kept this window open so the recording is not lost.",
+            "stopAndClose": "Stop and close",
+            "discardAndClose": "Discard and close"
         },
         "problem": {
             "busy": "Another recording of this window is running or waits to be saved.",

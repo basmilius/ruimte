@@ -129,6 +129,58 @@ export function finished(done: FinishedCapture): void {
     }
 }
 
+/* The notice of a close the recording held, so a second try at closing does not stack another. */
+let closeHeldId: string | null = null;
+
+/*
+ * A close or quit the recording held back: Electron drops a held close without a word, so this says why
+ * and offers both ways out, so the window never stays open against a person's will.
+ */
+export function showCloseHeld(recorder: CaptureRecorder, closeWindow: () => void): void {
+    const toasts = useToasts.getState();
+    if (closeHeldId !== null && toasts.toasts.some((toast) => toast.id === closeHeldId)) {
+        return;
+    }
+    const unsaved = recorder.current()?.phase === 'unsaved';
+    const done = (): void => {
+        if (closeHeldId !== null) {
+            useToasts.getState().dismiss(closeHeldId);
+            closeHeldId = null;
+        }
+    };
+    closeHeldId = toasts.show({
+        kind: 'error',
+        persist: true,
+        title: i18next.t(unsaved ? 'shell:capture.notice.closeHeldUnsaved' : 'shell:capture.notice.closeHeld'),
+        description: i18next.t('shell:capture.notice.closeHeldHint'),
+        actions: [
+            ...(unsaved
+                ? []
+                : [
+                      {
+                          label: i18next.t('shell:capture.notice.stopAndClose'),
+                          run: () => {
+                              done();
+                              void stopCapture().then(() => {
+                                  if (recorder.current() === null) {
+                                      closeWindow();
+                                  }
+                              });
+                          }
+                      }
+                  ]),
+            {
+                label: i18next.t('shell:capture.notice.discardAndClose'),
+                run: () => {
+                    done();
+                    recorder.discard();
+                    closeWindow();
+                }
+            }
+        ]
+    });
+}
+
 /* The recording last said, so a save the recorder reports and the result of its stop never say one file twice, in whichever order they come. */
 let saidPath: string | null = null;
 
