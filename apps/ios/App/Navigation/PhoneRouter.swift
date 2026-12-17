@@ -67,13 +67,27 @@ final class PhoneRouter {
             if tab != .search { searching = false }
         }
     }
-    var path: [PhoneRoute] = [] {
+    /// Each tab keeps its own stack, so another tab never shows the project open over Projects, and coming back to a
+    /// tab finds it as it was left.
+    private var paths: [PhoneTab: [PhoneRoute]] = [:]
+
+    /// The selected tab's stack.
+    var path: [PhoneRoute] {
+        get { path(of: tab) }
+        set { setPath(newValue, of: tab) }
+    }
+
+    func path(of tab: PhoneTab) -> [PhoneRoute] {
+        paths[tab] ?? []
+    }
+
+    func setPath(_ newValue: [PhoneRoute], of tab: PhoneTab) {
+        let old = path(of: tab)
         // A page pushed over a tab hides the tab bar as it slides in; a project keeps it under its views' list.
-        willSet {
-            if newValue.count >= path.count, let top = newValue.last, top != path.last, !top.isProject {
-                TabBarPushes.pushingPageWithoutTabBar()
-            }
+        if newValue.count >= old.count, let top = newValue.last, top != old.last, !top.isProject {
+            TabBarPushes.pushingPageWithoutTabBar()
         }
+        paths[tab] = newValue
     }
     /// Needs you over whatever page shows, the place a notification about a request lands.
     var needsYou = false {

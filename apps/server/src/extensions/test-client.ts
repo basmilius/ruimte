@@ -5,8 +5,10 @@ import { parseExtensionActionInput, type ExtensionActionName } from '@ruimte/con
  * member the API gains and the fake lacks breaks the check rather than an author's test.
  */
 import {
+    assertShape,
     EXTENSION_FILE_MAX_BYTES,
     extensionWord,
+    fileTooLargeMessage,
     lazyComponentProblem,
     pickFileProblem,
     saveFileProblem,
@@ -28,15 +30,6 @@ type Slots = Record<string, unknown>;
 type Lazy = { component?: unknown; frame?: unknown };
 
 const ARRANGE_GAP = 40;
-
-const FILE_LIMIT_TEXT = `${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB`;
-
-/* An argument of the wrong shape, the one thing a call of the API throws for, by the rule the client host holds it to. */
-function assertShape(problem: string | null): void {
-    if (problem !== null) {
-        throw new TypeError(problem);
-    }
-}
 
 function assertLazy(surface: Lazy, what: string): void {
     const problem = lazyComponentProblem(surface, what);
@@ -681,7 +674,7 @@ export function clientApi(host: TestHost) {
 
                 return host.settle('host.saveFile', [file], () => {
                     if (file.bytes.length > EXTENSION_FILE_MAX_BYTES) {
-                        throw new Refused('limit', `${file.name} is larger than ${FILE_LIMIT_TEXT}`);
+                        throw new Refused('limit', fileTooLargeMessage(file.name));
                     }
 
                     const answer = host.answers.saveFile;
@@ -726,7 +719,7 @@ export function clientApi(host: TestHost) {
                     }
 
                     if (picked.bytes.length > EXTENSION_FILE_MAX_BYTES) {
-                        throw new Refused('limit', `${picked.name} is larger than ${FILE_LIMIT_TEXT}`);
+                        throw new Refused('limit', fileTooLargeMessage(picked.name));
                     }
 
                     return { name: picked.name, bytes: picked.bytes.slice(), ...(picked.path === undefined ? {} : { path: picked.path }) };

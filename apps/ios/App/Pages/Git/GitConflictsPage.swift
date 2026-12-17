@@ -482,7 +482,7 @@ private struct GitBlockEditSheet: View {
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
+                    ToolbarItem(placement: .cancellationAction) { CloseButton(action: onCancel) }
                     ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) { onSave(text) } }
                 }
         }

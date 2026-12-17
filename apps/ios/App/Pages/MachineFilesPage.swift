@@ -335,19 +335,20 @@ struct FileContentPage: View {
     @State private var mediaProblem: String?
     @State private var fullScreen = false
     @State private var showSource = false
+    /// Whether the HTML page on screen is light or dark, which the bars over it follow.
+    @State private var htmlTone: ColorScheme?
     var body: some View {
         ScrollViewReader { reader in
             Group {
                 if edit.editing {
                     editor
-                } else if isHTML, !showSource, initialLine == nil, let value = file,
-                    value.isText
-                {
+                } else if showsHTML, let value = file {
                     underStatus {
                         MobileScrollViewport { insets in
-                            HTMLFilePreview(html: value.text, viewportInsets: insets)
+                            HTMLFilePreview(html: value.text, viewportInsets: insets, tone: $htmlTone)
                         }
                     }
+                    .webPageChrome(tone: htmlTone)
                 } else if let value = file, isMedia(value) {
                     underStatus { mediaContents(value) }
                         .task(id: versionKey(value)) {
@@ -414,7 +415,12 @@ struct FileContentPage: View {
                     ToolbarItem(placement: .topBarTrailing) { fileMenu(project) }
                 }
             }
-            .modifier(FileBar(show: project != nil && file != nil, note: note) { actionBar })
+            .modifier(
+                FileBar(
+                    show: project != nil && file != nil, note: note, web: showsHTML,
+                    tone: showsHTML ? htmlTone : nil
+                ) { actionBar }
+            )
             .navigationDestination(item: $diff) { target in
                 GitDiffPage(client: client, target: target, project: project)
             }
@@ -441,6 +447,10 @@ struct FileContentPage: View {
     private var name: String { MachinePath(inferring: path).name(path) }
     private var fileExtension: String { MachinePath(inferring: path).fileExtension(path) }
     private var isHTML: Bool { ["html", "htm"].contains(fileExtension) }
+    /// The HTML file as the page it draws, rather than as its text.
+    private var showsHTML: Bool {
+        isHTML && !showSource && initialLine == nil && file?.isText == true && !edit.editing
+    }
     private var isMarkdown: Bool { ["md", "markdown"].contains(fileExtension) }
 
     private func underStatus(@ViewBuilder _ content: () -> some View) -> some View {
@@ -803,6 +813,9 @@ private let largeTextMaxBytes: Double = 8 * 1024 * 1024
 private struct FileBar<Bar: View>: ViewModifier {
     let show: Bool
     var note: String?
+    /// Over a web page, which takes no fade of the app's ground.
+    var web = false
+    var tone: ColorScheme?
     @ViewBuilder var bar: Bar
 
     func body(content: Content) -> some View {
@@ -810,13 +823,24 @@ private struct FileBar<Bar: View>: ViewModifier {
             content
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if let note {
-                        Text(note).font(.caption).foregroundStyle(MobileStyle.muted)
-                            .frame(maxWidth: .infinity)
-                            .padding(.horizontal, PageMetrics.margin)
-                            .padding(.bottom, MobileSpacing.xSmall)
+                        if web {
+                            // Without the fade, the page itself stands behind the note, so it gets the glass the
+                            // tools stand in.
+                            Text(note).font(.caption).multilineTextAlignment(.center)
+                                .padding(.horizontal, 12).padding(.vertical, 6)
+                                .glassEffect(.regular, in: .capsule)
+                                .modifier(OptionalColorScheme(scheme: tone))
+                                .padding(.horizontal, PageMetrics.margin)
+                                .padding(.bottom, MobileSpacing.xSmall)
+                        } else {
+                            Text(note).font(.caption).foregroundStyle(MobileStyle.muted)
+                                .frame(maxWidth: .infinity)
+                                .padding(.horizontal, PageMetrics.margin)
+                                .padding(.bottom, MobileSpacing.xSmall)
+                        }
                     }
                 }
-                .pageBottomBar { bar }
+                .pageBottomBar(fade: !web, tone: tone) { bar }
         } else {
             content
         }
@@ -895,8 +919,9 @@ private struct FilePlayerView: UIViewControllerRepresentable {
 private struct HTMLFilePreview: UIViewRepresentable {
     let html: String
     let viewportInsets: UIEdgeInsets
+    @Binding var tone: ColorScheme?
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator { Coordinator(tone: $tone) }
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
@@ -904,10 +929,14 @@ private struct HTMLFilePreview: UIViewRepresentable {
         configuration.websiteDataStore = .nonPersistent()
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.scrollView.contentInsetAdjustmentBehavior = .never
+        view.navigationDelegate = context.coordinator
+        let coordinator = context.coordinator
+        coordinator.toneWatch = WebPageTone.watch(view) { tone in coordinator.tone.wrappedValue = tone }
         return view
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
+        context.coordinator.tone = $tone
         view.scrollView.contentInset = viewportInsets
         view.scrollView.scrollIndicatorInsets = viewportInsets
         guard context.coordinator.loadedHTML != html else { return }
@@ -917,10 +946,20 @@ private struct HTMLFilePreview: UIViewRepresentable {
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
         view.stopLoading()
+        view.navigationDelegate = nil
+        coordinator.toneWatch = nil
     }
 
-    final class Coordinator {
+    @MainActor final class Coordinator: NSObject, WKNavigationDelegate {
         var loadedHTML: String?
+        var tone: Binding<ColorScheme?>
+        var toneWatch: NSKeyValueObservation?
+
+        init(tone: Binding<ColorScheme?>) { self.tone = tone }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            tone.wrappedValue = WebPageTone.of(webView)
+        }
     }
 }
 

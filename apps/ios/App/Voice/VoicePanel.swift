@@ -29,7 +29,6 @@ struct VoiceSheetSurface: ViewModifier {
     func body(content: Content) -> some View {
         content
             .foregroundStyle(MobileStyle.text)
-            .tint(MobileStyle.accent)
             .background(MobileStyle.canvas.ignoresSafeArea())
             .presentationBackground(MobileStyle.canvas)
             .presentationDragIndicator(.visible)
@@ -54,9 +53,22 @@ struct VoiceSheet: View {
 
     var body: some View {
         let items = elsewhere ? [] : voice.timeline(in: scene)
+        NavigationStack {
+            content(items)
+                .navigationTitle("Voice")
+                .navigationSubtitle(running ? VoiceText.route(voice.route, machine: voice.target?.machineName) : "")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        CloseButton(action: close).accessibilityIdentifier("voice.panel.close")
+                    }
+                }
+        }
+    }
+
+    private func content(_ items: [VoiceTimelineItem]) -> some View {
         VStack(spacing: 0) {
-            header.padding(.horizontal, 20).padding(.top, 18)
-            band.padding(.horizontal, 20).padding(.top, 28)
+            band.padding(.horizontal, 20).padding(.top, 12)
             if running {
                 status.padding(.top, 20)
             }
@@ -69,26 +81,6 @@ struct VoiceSheet: View {
             }
             .frame(maxHeight: .infinity)
             footer.padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 12)
-        }
-    }
-
-    private var header: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Voice").font(.title2.weight(.semibold))
-                if running {
-                    Text(VoiceText.route(voice.route, machine: voice.target?.machineName))
-                        .font(.subheadline).foregroundStyle(MobileStyle.muted).lineLimit(1).truncationMode(.middle)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-            Button(action: close) {
-                Image(lucide: "x", size: 18)
-            }
-            .buttonStyle(.mobileIcon)
-            .accessibilityLabel("Close")
-            .accessibilityIdentifier("voice.panel.close")
         }
     }
 

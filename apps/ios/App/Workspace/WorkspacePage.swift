@@ -68,28 +68,6 @@ struct WorkspacePage: View {
                     selectedID: navigation.selectedViewID, open: openView, act: act,
                     header: workspace.isScratch ? nil : AnyView(phonePills), page: true
                 )
-                .pageBottomBar {
-                    if workspace.ready && !machineLost {
-                        Spacer()
-                        // A new chat lands in the machine's Chats project, so only that project offers one; another
-                        // adds a chat as a view.
-                        if workspace.isScratch {
-                            Button {
-                                navigation.newChat = true
-                            } label: {
-                                Label(String(localized: "New chat"), lucideIcon: "message-square-plus")
-                            }
-                            .accessibilityIdentifier("project.newChat")
-                        } else {
-                            Button {
-                                navigation.adding = true
-                            } label: {
-                                Image(lucide: "plus").accessibilityLabel("New view")
-                            }
-                            .accessibilityIdentifier("project.newView")
-                        }
-                    }
-                }
                 .opacity(machineLost ? 0.3 : 1)
                 .allowsHitTesting(!machineLost)
                 .overlay {
@@ -328,12 +306,30 @@ struct WorkspacePage: View {
     /// machine's own, so its menu holds New chat, Output and Usage only. Its entries wait for the project, not the item, so the
     /// item stays the same through a push the project opens during.
     @ToolbarContentBuilder private var phoneToolbar: some ToolbarContent {
+        // Voice stands in a glass of its own, apart from what acts on the project.
         if let runtime, let voiceScene, showsVoice(runtime.voice, scene: voiceScene) {
             ToolbarItem(id: "project.voice", placement: .topBarTrailing) {
                 VoiceMicButton(
                     voice: runtime.voice, scene: voiceScene,
                     target: (VoiceTarget(workspace, shown: navigation.openedViewID), workspace.session))
             }
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        }
+        // In the top bar, since the project keeps the tab bar and its Search would cover a button at the bottom. A new
+        // chat lands in the machine's Chats project, so only that project offers one; another adds a chat as a view.
+        ToolbarItem(id: "project.add", placement: .topBarTrailing) {
+            Button {
+                if workspace.isScratch {
+                    navigation.newChat = true
+                } else {
+                    navigation.adding = true
+                }
+            } label: {
+                Image(lucide: workspace.isScratch ? "message-square-plus" : "circle-plus")
+                    .accessibilityLabel(workspace.isScratch ? Text("New chat") : Text("New view"))
+            }
+            .accessibilityIdentifier(workspace.isScratch ? "project.newChat" : "project.newView")
+            .disabled(!workspace.ready || machineLost)
         }
         ToolbarItem(id: "project.menu", placement: .topBarTrailing) {
             Menu {
@@ -665,7 +661,7 @@ struct ClosablePage<Page: View>: View {
     var body: some View {
         NavigationStack {
             page.toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button(role: .close) { isPresented = false } }
+                ToolbarItem(placement: .topBarTrailing) { CloseButton { isPresented = false } }
             }
         }
     }

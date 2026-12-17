@@ -75,7 +75,7 @@ export interface WorldSeed {
     visible?: Client.CanvasArea;
     /*
      * The save and open dialogs of the desktop app, answered as the person does: where they save, the file they pick, or
-     * null for a cancelled dialog. Without them the world has no dialog to save or pick with, as in a browser.
+     * null for a canceled dialog. Without them the world has no dialog to save or pick with, as in a browser.
      */
     dialogs?: { save: string | null; pick: Client.PickedFile | null };
 }

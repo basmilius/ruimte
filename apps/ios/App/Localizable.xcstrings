@@ -16603,6 +16603,16 @@
         }
       }
     },
+    "File %lld" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bestand %lld"
+          }
+        }
+      }
+    },
     "File actions" : {
       "localizations" : {
         "nl" : {
@@ -17637,6 +17647,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Afbeelding"
+          }
+        }
+      }
+    },
+    "Image %lld" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afbeelding %lld"
           }
         }
       }
@@ -22372,6 +22392,106 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Verwijderen…"
+          }
+        }
+      }
+    },
+    "Removed %lld files" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Removed 1 file"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Removed %lld files"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 bestand weggehaald"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld bestanden weggehaald"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Removed %lld images" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Removed 1 image"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Removed %lld images"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 afbeelding weggehaald"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld afbeeldingen weggehaald"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Removed file %lld" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bestand %lld weggehaald"
+          }
+        }
+      }
+    },
+    "Removed image %lld" : {
+      "localizations" : {
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afbeelding %lld weggehaald"
           }
         }
       }

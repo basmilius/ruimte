@@ -212,7 +212,7 @@ struct GitWorktreeBindSheet: View {
             .navigationTitle("Bind to worktree")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Bind") {
                         Task { if await model.bind(client: client) { dismiss() } }

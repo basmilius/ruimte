@@ -4,8 +4,8 @@ export interface OpenFileRequest {
 }
 
 /*
- * What the shell read of the file a person picked: its bytes, or why it read none. Only a regular file is read, never
- * through a link, and only up to the bound the request was made under. `unreadable` is a file the shell may not read,
+ * What the shell read of the file a person picked: its bytes, or why it read none. Only a regular file is read, also one
+ * a picked link leads to, and only up to the bound the request was made under. `unreadable` is a file the shell may not read,
  * or one that went between the dialog and the read.
  */
 export type OpenedFile =

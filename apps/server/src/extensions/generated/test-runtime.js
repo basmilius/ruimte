@@ -6205,6 +6205,14 @@ function extensionProjectPath(folder, path) {
 }
 var EXTENSION_FILE_MAX_BYTES = 32 * 1024 * 1024;
 var SAVE_FILE_NAME_MAX_BYTES = 200;
+function fileTooLargeMessage(name) {
+  return `${name} is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB`;
+}
+function assertShape(problem) {
+  if (problem !== null) {
+    throw new TypeError(problem);
+  }
+}
 var FILE_NAME_BYTES = new TextEncoder;
 var PICK_EXTENSIONS_MAX = 16;
 var PICK_EXTENSION = /^[a-z0-9]{1,10}$/i;
@@ -7598,12 +7606,6 @@ class TestHost {
 
 // apps/server/src/extensions/test-client.ts
 var ARRANGE_GAP = 40;
-var FILE_LIMIT_TEXT = `${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB`;
-function assertShape(problem) {
-  if (problem !== null) {
-    throw new TypeError(problem);
-  }
-}
 function assertLazy(surface, what) {
   const problem = lazyComponentProblem(surface, what);
   if (problem !== null) {
@@ -8094,7 +8096,7 @@ function clientApi(host) {
         assertShape(saveFileProblem(file));
         return host.settle("host.saveFile", [file], () => {
           if (file.bytes.length > EXTENSION_FILE_MAX_BYTES) {
-            throw new Refused("limit", `${file.name} is larger than ${FILE_LIMIT_TEXT}`);
+            throw new Refused("limit", fileTooLargeMessage(file.name));
           }
           const answer = host.answers.saveFile;
           if (answer === undefined) {
@@ -8122,7 +8124,7 @@ function clientApi(host) {
             return null;
           }
           if (picked.bytes.length > EXTENSION_FILE_MAX_BYTES) {
-            throw new Refused("limit", `${picked.name} is larger than ${FILE_LIMIT_TEXT}`);
+            throw new Refused("limit", fileTooLargeMessage(picked.name));
           }
           return { name: picked.name, bytes: picked.bytes.slice(), ...picked.path === undefined ? {} : { path: picked.path } };
         });
