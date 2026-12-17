@@ -85,6 +85,20 @@ const bridge = {
     pathForFile: (file) => webUtils.getPathForFile(file) || null,
     openGuestDevTools: (webContentsId) => send('devtools:guest', webContentsId),
     capturePage: (webContentsId) => invoke('browser:capture', webContentsId),
+    captureWindow: (rect) => invoke('capture:window', rect),
+    armCapture: (target) => invoke('capture:arm', target),
+    endCapture: (target) => send('capture:end', target),
+    onCapturePointer: on('capture:pointer'),
+    /* Straight into Downloads; writing, ending and aborting are the save streams' own channels. */
+    captureFiles: {
+        begin: (suggestedName, mime) => invoke('save-stream:begin-capture', suggestedName, mime),
+        write: (id, bytes) => invoke('save-stream:write', id, bytes),
+        end: (id) => invoke('save-stream:end', id),
+        abort: (id) => invoke('save-stream:abort', id),
+        reveal: (path) => invoke('capture:reveal', path)
+    },
+    showCaptureControls: (state) => send('capture-controls:show', state),
+    onCaptureControlsStop: on('capture-controls:stop'),
     onBrowserContextMenu: on('browser:context-menu'),
     browserContextAction: (action) => send('browser:context-action', action),
     onEditMenu: on('page:edit-menu'),

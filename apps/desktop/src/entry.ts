@@ -14,6 +14,7 @@ import { moveLegacyStorage } from './legacy-storage';
 import { MACHINE_ARGUMENT } from './machine-argument';
 import { decideMachineMode, hasInstallTraces, machineModeFile, parseModeOverride } from './machine-mode';
 import { installAgentActivity } from './main/activity';
+import { installCaptureControls } from './main/capture-controls';
 import { serveDevExtensionFiles } from './main/dev-extension-files';
 import { installDialogs } from './main/dialogs';
 import { ClientExtensions, installExtensions } from './main/extensions';
@@ -162,6 +163,8 @@ const interfaceLanguage = installLanguage(ipc);
 function dropWindowShares(windowId: number): void {
     power.drop(windowId);
     agentActivity.drop(windowId);
+    guests.capture.drop(windowId);
+    captureControls.drop(windowId);
 }
 
 /* Set when a quit needs no question: an install asked before it closed the windows, or the launcher's pipe closed. */
@@ -350,7 +353,8 @@ function sealAppSession(): void {
         allowAppPermission({
             permission,
             appMainFrame: requester !== null && windows.fromPage(requester) !== null && details.isMainFrame,
-            mediaTypes: details.mediaType === undefined ? [] : [details.mediaType]
+            mediaTypes: details.mediaType === undefined ? [] : [details.mediaType],
+            armedCapture: guests.capture.armed(requester)
         })
     );
     own.setPermissionRequestHandler((requester, permission, callback, details) => {
@@ -358,13 +362,22 @@ function sealAppSession(): void {
             allowAppPermission({
                 permission,
                 appMainFrame: windows.fromPage(requester) !== null && details.isMainFrame,
-                mediaTypes: 'mediaTypes' in details ? (details.mediaTypes ?? []) : []
+                mediaTypes: 'mediaTypes' in details ? (details.mediaTypes ?? []) : [],
+                armedCapture: guests.capture.armed(requester)
             })
         );
     });
+    // A window's `getDisplayMedia()` gets what it armed (`page-capture.ts`) and nothing else: no picker,
+    // no screen, no audio. Null refuses it with an AbortError in the page. Without this handler no
+    // capture is armed at all.
+    if (typeof own.setDisplayMediaRequestHandler === 'function') {
+        own.setDisplayMediaRequestHandler((request, callback) => callback(guests.capture.answer(request)));
+        guests.capture.useDisplayMedia();
+    }
 }
 
-const guests = installGuests(ipc, { windowOf: (contents) => windows.fromContents(contents) });
+const guests = installGuests(ipc, { windowOf: (contents) => windows.fromContents(contents), windowOfPage: (contents) => windows.fromPage(contents) });
+const captureControls = installCaptureControls(ipc, { here, language: () => interfaceLanguage.current() ?? undefined });
 installDialogs(ipc, () => interfaceLanguage.current() ?? undefined);
 installExtensions(ipc, clientExtensions);
 const secrets = installSecrets(

@@ -1,15 +1,20 @@
 import { randomUUID } from 'node:crypto';
-import { open, rename, rm, type FileHandle } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { constants } from 'node:fs';
+import { copyFile, link, open, rename, rm, type FileHandle } from 'node:fs/promises';
+import { basename, dirname, extname, join } from 'node:path';
 
 /* Four times the largest piece of a `bytes.read`, so a page cannot hand the main process a whole file at once. */
 export const SAVE_STREAM_PIECE_MAX = 1024 * 1024;
 
 type SaveFile = Pick<FileHandle, 'close' | 'writeFile'>;
 
+/* `replace`: the target a person picked in a dialog, which they agreed to replace. `new-name`: a file the shell names itself, which never replaces one. */
+export type SavePublish = 'replace' | 'new-name';
+
 interface OpenSave {
     owner: number;
     target: string;
+    publish: SavePublish;
     partial: string;
     file: Promise<SaveFile>;
     /* Every write, end and abort waits on the one before, so pieces land in the order they were sent. */
@@ -20,25 +25,107 @@ function reportDiscardFailure(error: unknown): void {
     console.warn('Could not discard an unfinished save', error);
 }
 
+/* Gives `to` the bytes of `from`, failing with `EEXIST` when `to` exists, so two writers never share a name. */
+export type PlaceExclusive = (from: string, to: string) => Promise<void>;
+
+function errorCode(error: unknown): unknown {
+    return typeof error === 'object' && error !== null && 'code' in error ? error.code : undefined;
+}
+
+/* A hard link is atomic and exclusive; a disk without links (FAT, some network shares) gets an exclusive copy. */
+async function placeExclusive(from: string, to: string): Promise<void> {
+    try {
+        await link(from, to);
+    } catch (error) {
+        if (errorCode(error) === 'EEXIST') {
+            throw error;
+        }
+        await copyFile(from, to, constants.COPYFILE_EXCL);
+    }
+}
+
+const CAPTURE_MIMES: Readonly<Record<string, string>> = { '.mp4': 'video/mp4', '.png': 'image/png' };
+
+/* Longer than any name the client makes; the file systems stop at 255 bytes. */
+const CAPTURE_NAME_MAX = 120;
+
+function hasControlCharacter(text: string): boolean {
+    return [...text].some((character) => {
+        const code = character.charCodeAt(0);
+        return code < 0x20 || code === 0x7f;
+    });
+}
+
+/*
+ * Where a recording or a picture goes in Downloads: only a bare, visible file name ending in `.mp4` or
+ * `.png`, of the matching type, so a page names a file and never a place. Null for anything else.
+ */
+export function captureFileTarget(folder: string, name: unknown, mime: unknown): string | null {
+    if (typeof name !== 'string' || typeof mime !== 'string' || name.length === 0 || name.length > CAPTURE_NAME_MAX) {
+        return null;
+    }
+    // No folder, no hidden or relative name, nothing a file system on another platform refuses.
+    if (name !== name.trim() || name.startsWith('.') || /[/\\:*?"<>|]/.test(name) || hasControlCharacter(name) || basename(name) !== name) {
+        return null;
+    }
+    const extension = extname(name);
+    if (CAPTURE_MIMES[extension] !== mime) {
+        return null;
+    }
+    return join(folder, name);
+}
+
+/* How far the numbers go before a save gives up; a folder with a thousand clips of one name is no folder a person keeps. */
+const NEW_NAME_TRIES = 1000;
+
+/* `name.mp4`, then `name 2.mp4`, `name 3.mp4`, as the file managers number a copy. */
+export function numberedName(target: string, number: number): string {
+    if (number < 2) {
+        return target;
+    }
+    const extension = extname(target);
+    return `${target.slice(0, target.length - extension.length)} ${number}${extension}`;
+}
+
+/* Publishes the finished bytes under the first free name, never over a file, also when another save takes a name at the same time. */
+async function publishUnderNewName(partial: string, target: string, place: PlaceExclusive): Promise<string> {
+    for (let number = 1; number <= NEW_NAME_TRIES; number++) {
+        const candidate = numberedName(target, number);
+        try {
+            await place(partial, candidate);
+            return candidate;
+        } catch (error) {
+            if (errorCode(error) !== 'EEXIST') {
+                throw error;
+            }
+        }
+    }
+    throw new Error(`No free name for ${basename(target)}`);
+}
+
 /*
  * Files a page writes piece by piece to a place a person picked. The bytes go to a hidden file beside
  * the target, which takes the target's name only at the end, so a save that breaks off never leaves a
  * half file under the name a person chose. An id answers only the owner (a window) that began it.
+ * A recording or a picture goes to Downloads under a name the shell checked (`captureFileTarget`) and
+ * is published under a free name instead of replacing one.
  */
 export class SaveStreams {
     private readonly saves = new Map<string, OpenSave>();
     private readonly create: (path: string) => Promise<SaveFile>;
+    private readonly place: PlaceExclusive;
 
-    constructor(create: (path: string) => Promise<SaveFile> = (path) => open(path, 'wx')) {
+    constructor(create: (path: string) => Promise<SaveFile> = (path) => open(path, 'wx'), place: PlaceExclusive = placeExclusive) {
         this.create = create;
+        this.place = place;
     }
 
-    async begin(owner: number, target: string): Promise<string> {
+    async begin(owner: number, target: string, publish: SavePublish = 'replace'): Promise<string> {
         const id = randomUUID();
         const partial = join(dirname(target), `.${basename(target)}.${id}.part`);
         // A window can close before the disk answers. Its cleanup must see the pending open too.
         const file = this.create(partial);
-        this.saves.set(id, { owner, target, partial, file, tail: file });
+        this.saves.set(id, { owner, target, publish, partial, file, tail: file });
 
         try {
             await file;
@@ -79,6 +166,12 @@ export class SaveStreams {
         try {
             const file = await save.tail;
             await file.close();
+            if (save.publish === 'new-name') {
+                const path = await publishUnderNewName(save.partial, save.target, this.place);
+                // The file is out under its name; a hidden part left behind is no reason to say the save failed.
+                await rm(save.partial, { force: true }).catch(reportDiscardFailure);
+                return path;
+            }
             await rename(save.partial, save.target);
         } catch (error: unknown) {
             // The caller needs the write or rename failure even if cleanup failed too.
@@ -144,7 +237,7 @@ interface SavePage {
 export function createSaveDialog(streams: SaveStreams) {
     const pages = new Map<number, symbol>();
 
-    return async (contents: SavePage, choosePath: () => Promise<string | null>): Promise<string | null> => {
+    return async (contents: SavePage, choosePath: () => Promise<string | null>, publish: SavePublish = 'replace'): Promise<string | null> => {
         if (contents.isDestroyed()) {
             return null;
         }
@@ -172,6 +265,6 @@ export function createSaveDialog(streams: SaveStreams) {
             return null;
         }
 
-        return streams.begin(owner, path);
+        return streams.begin(owner, path, publish);
     };
 }
