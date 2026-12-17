@@ -96,7 +96,7 @@ export function WorktreeRows({ worktrees, nodes, current, repo, busy, actions, o
     const { t } = useTranslation('panels');
     const endpointId = useEndpointId();
     const sessions = useSessions((s) => s.byKey);
-    const chats = useChats((s) => s.statusByKey);
+    const chats = useChats((s) => s.activityByKey);
     const onCanvas = useDocument(hasActiveCanvas);
 
     return worktrees.map((worktree) => {
@@ -193,7 +193,7 @@ export function WorktreeSetRows({ sets, nodes, current, busy, actions, onEnter }
     const { t } = useTranslation('panels');
     const endpointId = useEndpointId();
     const sessions = useSessions((s) => s.byKey);
-    const chats = useChats((s) => s.statusByKey);
+    const chats = useChats((s) => s.activityByKey);
     const onCanvas = useDocument(hasActiveCanvas);
 
     return sets.map((set) => {

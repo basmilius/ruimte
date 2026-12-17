@@ -15,7 +15,7 @@ let page: Mounted | null = null;
 afterEach(async () => {
     await page?.unmount();
     page = null;
-    useChats.setState({ byKey: {}, statusByKey: {} });
+    useChats.setState({ byKey: {}, statusByKey: {}, activityByKey: {} });
     useSessions.setState({ byKey: {}, restarts: {} });
     defaultCanvases.keep([]);
 });

@@ -1316,7 +1316,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
 
             const nodes = useCanvas((state) => state.nodes);
             const sessions = useSessions((state) => state.byKey);
-            const chats = useChats((state) => state.statusByKey);
+            const chats = useChats((state) => state.activityByKey);
             const endpointId = useEndpointId();
 
             return Object.values(nodes)

@@ -45,7 +45,7 @@ afterEach(async () => {
     stopAnswering = null;
     forgetExtension(ID);
     delete document.documentElement.dataset.theme;
-    useChats.setState({ byKey: {}, statusByKey: {} });
+    useChats.setState({ byKey: {}, statusByKey: {}, activityByKey: {} });
     useSessions.setState({ byKey: {} });
     useSnoozes.setState({ byKey: {} });
     useProvidersStore.setState({ byScope: {} });
