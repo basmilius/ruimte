@@ -100,14 +100,19 @@ export function installCaptureControls(ipc: DesktopIpc, options: CaptureControls
             }
         });
         controls.once('ready-to-show', () => controls.showInactive());
+        const ownerId = owner.id;
+        const onOwnerClosed = (): void => close(ownerId);
         controls.on('closed', () => {
-            if (open.get(owner.id) === controls) {
-                open.delete(owner.id);
+            if (open.get(ownerId) === controls) {
+                open.delete(ownerId);
+            }
+            // A window records many clips in a day; each set of controls lets go of the window it hung on.
+            if (!owner.isDestroyed()) {
+                owner.removeListener('closed', onOwnerClosed);
             }
         });
         void contents.loadURL(DATA_PAGE + encodeURIComponent(controlsPageHtml(words))).catch(() => undefined);
-        const ownerId = owner.id;
-        owner.once('closed', () => close(ownerId));
+        owner.once('closed', onOwnerClosed);
         open.set(owner.id, controls);
         return controls;
     };
