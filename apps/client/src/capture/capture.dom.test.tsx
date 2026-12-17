@@ -141,6 +141,10 @@ describe('the capture button in the rail', () => {
         expect(shell.controls.at(-1)).toBeNull();
         expect(railButton('Picture or recording')).not.toBeNull();
 
+        // A recorder that reports the same file again after its stop answered says nothing twice.
+        await act(async () => capture.recorder.endOnItsOwn({ path: '/Users/jorden/Downloads/Main 2026-12-17 at 14.03.22.mp4', copied: true }, null));
+        expect(useToasts.getState().toasts.filter((toast) => toast.title === 'Recording copied')).toHaveLength(1);
+
         await clickOn(buttonWithText('Show in Finder'));
         await until(() => shell.revealed.length === 1);
         expect(shell.revealed).toEqual(['/Users/jorden/Downloads/Main 2026-12-17 at 14.03.22.mp4']);

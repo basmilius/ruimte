@@ -66,6 +66,7 @@ async function startRecording(aim: CaptureAim): Promise<void> {
         return;
     }
     const { recorder, sources } = services;
+    saidPath = null;
     try {
         await recorder.start(aim, sources.labelOf(aim), sources.openerFor(aim), recordingSettings());
     } catch (error) {
@@ -119,6 +120,9 @@ export function savedOnItsOwn(saved: SavedCapture, problem: string | null): void
     showSaved('video', saved, services.output, problem);
 }
 
+/* The recording last said, so a save the recorder reports and the result of its stop never say one file twice, in whichever order they come. */
+let saidPath: string | null = null;
+
 export function showUnsaved(recorder: CaptureRecorder, output: CaptureOutput): void {
     const problem = recorder.current()?.problem ?? null;
     const toasts = useToasts.getState();
@@ -147,6 +151,12 @@ export function showUnsaved(recorder: CaptureRecorder, output: CaptureOutput): v
 }
 
 function showSaved(kind: CaptureKind, saved: SavedCapture, output: CaptureOutput, problem: string | null = null): void {
+    if (kind === 'video') {
+        if (saved.path === saidPath) {
+            return;
+        }
+        saidPath = saved.path;
+    }
     const bridge = desktop();
     const words = kind === 'photo' ? 'picture' : 'recording';
     const reveal = bridge?.captureFiles?.reveal;
