@@ -837,7 +837,7 @@ describe('LinkTransport', () => {
             links[0]!.events.message(JSON.stringify({ type: 'event' }));
             links[0]!.events.message(JSON.stringify({ type: 'event', event: 'session.list-changed', payload: {} }));
             expect(problems).toEqual([
-                { kind: 'unread', frame: { kind: 'invalid-event', event: 'project.summary' } },
+                { kind: 'unread', frame: { kind: 'invalid-event', event: 'project.summary', field: 'summary', issue: 'invalid_type' } },
                 { kind: 'unread', frame: { kind: 'not-json' } },
                 { kind: 'unread', frame: { kind: 'malformed' } }
             ]);
@@ -899,7 +899,7 @@ describe('LinkTransport', () => {
                 await expect(reply).rejects.toMatchObject({ code: 'bad-reply' });
             }
 
-            expect(problems).toEqual([{ kind: 'unread', frame: { kind: 'bad-reply', request: 'chat.list' } }]);
+            expect(problems).toEqual([{ kind: 'unread', frame: { kind: 'bad-reply', request: 'chat.list', field: 'chats', issue: 'invalid_type' } }]);
             transport.dispose();
         });
     });

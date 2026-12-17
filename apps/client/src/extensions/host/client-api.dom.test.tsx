@@ -1007,9 +1007,9 @@ describe('saving and picking a file on this computer', () => {
 
         expect(await api.host.pickFile()).toEqual({ ok: false, error: { code: 'limit', message: 'movie.mov is larger than 32 MiB' } });
 
-        answer = { kind: 'not-a-file', name: 'link.md' };
+        answer = { kind: 'not-a-file', name: 'notes.fifo' };
 
-        expect(await api.host.pickFile()).toEqual({ ok: false, error: { code: 'refused', message: 'link.md is not a regular file' } });
+        expect(await api.host.pickFile()).toEqual({ ok: false, error: { code: 'refused', message: 'notes.fifo is not a regular file' } });
 
         answer = { kind: 'unreadable', name: 'locked.md' };
 

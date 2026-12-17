@@ -329,7 +329,7 @@ struct GitWorktreeMergeSheet: View {
             )
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
+                ToolbarItem(placement: .cancellationAction) { CloseButton(action: onCancel) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Merge") {
                         onMerge(

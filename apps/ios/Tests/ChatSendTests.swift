@@ -60,7 +60,7 @@ import XCTest
         XCTAssertEqual(client.requests.filter { $0.0 == .chatSend }.count, 1)
         client.finishSend()
         await sending.value
-        XCTAssertEqual(model.draft, "Second")
+        XCTAssertEqual(model.draft, "\(ChatAttachmentText.object) Second")
         XCTAssertEqual(model.attachments.map(\.name), ["second.txt"])
         XCTAssertFalse(model.sendUncertain)
     }
@@ -225,8 +225,9 @@ import XCTest
         XCTAssertEqual(reopened.editingQueued, "queued")
         reopened.cancelQueueEdit()
         XCTAssertNil(reopened.editingQueued)
-        XCTAssertEqual(reopened.draft, "New thought")
+        XCTAssertEqual(reopened.draft, "\(ChatAttachmentText.object) New thought")
         let kept = try XCTUnwrap(reopened.attachments.first)
+        XCTAssertEqual(reopened.composition.pills, [ChatDraftPill(location: 0, upload: kept.id)])
         XCTAssertEqual(try Data(contentsOf: kept.url), Data("Kept".utf8))
         await reopened.composition.flush()
     }
@@ -272,6 +273,29 @@ import XCTest
         XCTAssertEqual(
             problem,
             "Sending was interrupted. The machine may already have it, so check the chat before you send again.")
+    }
+
+    func testPillsLeaveAsLabelsWithTheFilesInTheOrderTheTextNamesThem() async throws {
+        model.draft = "and"
+        model.composition.selection = NSRange(location: 3, length: 0)
+        await model.addAttachment(data: Data("PNG".utf8), name: "a.png", mime: "image/png")
+        model.composition.selection = NSRange(location: 0, length: 0)
+        await model.addAttachment(data: Data("PDF".utf8), name: "b.pdf", mime: "application/pdf")
+        await model.send()
+        let payload = try XCTUnwrap(client.requests.first { $0.0 == .chatSend }?.1)
+        XCTAssertEqual(payload["text"], .string("[File #1] and [Image #1] "))
+        XCTAssertEqual(payload.list("attachments").map { $0["name"] }, [.string("b.pdf"), .string("a.png")])
+    }
+
+    func testAQueuedMessageTakenBackGetsItsPillsAgain() async {
+        model.composition.text = "Typed since"
+        let incoming = ChatDraftRecord(text: "Compare [Image #1]")
+        let upload = ChatUpload(
+            descriptor: ChatUploadDescriptor(id: UUID(), name: "a.png", mime: "image/png", size: 3),
+            url: root.appendingPathComponent("a.png"))
+        XCTAssertNoThrow(try model.composition.takeBack(incoming, uploads: [upload]))
+        XCTAssertEqual(model.draft, "Compare \(ChatAttachmentText.object)\n\nTyped since")
+        XCTAssertEqual(model.composition.pills, [ChatDraftPill(location: 8, upload: upload.id)])
     }
 
     private func queueInfo(_ queue: [ChatInfoQueueItem]) -> ChatInfo {

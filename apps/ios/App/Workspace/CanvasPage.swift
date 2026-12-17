@@ -681,7 +681,7 @@ private struct CanvasLinkSheet: View {
                 }
             }
             .navigationTitle("Link as context").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(role: .close, action: done) } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { CloseButton(action: done) } }
         }
     }
 
@@ -787,7 +787,7 @@ private struct CanvasGroupSheet: View {
             }
             .navigationTitle("Group selection").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: done) }
+                ToolbarItem(placement: .cancellationAction) { CloseButton(action: done) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Group") {
                         let ids = nodes.map(\.stableID).filter { picked.contains($0) }

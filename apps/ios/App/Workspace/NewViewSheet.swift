@@ -132,7 +132,7 @@ struct NewViewSheet: View {
             .navigationTitle("New view")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } }
             }
         }
         .presentationDetents([.medium, .large])

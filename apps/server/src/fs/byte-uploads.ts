@@ -9,7 +9,7 @@ import type { FsWriteBytesStartPayload, FsWriteResult } from '@ruimte/contracts'
 import { bestEffort } from '../best-effort.ts';
 import { withCreateParent } from './create-parent.ts';
 import { deepestExisting } from './create.ts';
-import { assertOpenGround, realRoots, rootOf, type WriteBoundary } from './write.ts';
+import { assertOpenGround, inTurnOfFile, realRoots, rootOf, type WriteBoundary } from './write.ts';
 
 type ByteWriteErrorCode = 'bad-path' | 'exists' | 'conflict' | 'not-a-file' | 'not-a-directory' | 'not-writable';
 
@@ -218,11 +218,11 @@ export async function publishBytes(
         }
 
         const written = temporary;
-
-        return await publishes.run(place.real, async () => {
+        const found = write.found;
+        const publish = async (): Promise<FsWriteResult> => {
             assertUnchanged(write, foundOf(await lstat(place.real).catch(() => null)));
 
-            if (write.found === null) {
+            if (found === null) {
                 await publishNew(written, place.real, place.target);
             } else {
                 await rename(written, place.real);
@@ -231,7 +231,9 @@ export async function publishBytes(
             const published = await lstat(place.real);
 
             return { size: published.size, mtime: Math.round(published.mtimeMs) };
-        });
+        };
+
+        return await publishes.run(place.real, () => (found === null ? publish() : inTurnOfFile(found, publish)));
     } catch (e) {
         throw failure(e, place.target);
     } finally {

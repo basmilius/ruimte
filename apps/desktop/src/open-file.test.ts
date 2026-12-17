@@ -77,11 +77,26 @@ describe('the file a person picked', () => {
     });
 
     // Windows makes a symbolic link only with a privilege a CI runner lacks.
-    test.skipIf(process.platform === 'win32')('reads nothing through a link, also one to a regular file', async () => {
+    test.skipIf(process.platform === 'win32')('reads the file a picked link leads to, under the name the person picked', async () => {
+        await writeFile(join(folder, 'real.txt'), 'notes');
+        await symlink(join(folder, 'real.txt'), join(folder, 'link.txt'));
+
+        expect(await readPickedFile(join(folder, 'link.txt'), 1024)).toEqual({
+            kind: 'file',
+            name: 'link.txt',
+            path: join(folder, 'link.txt'),
+            bytes: new TextEncoder().encode('notes')
+        });
+    });
+
+    test.skipIf(process.platform === 'win32')('reads nothing through a link that appears after the path was resolved', async () => {
         await writeFile(join(folder, 'real.txt'), 'secret');
         await symlink(join(folder, 'real.txt'), join(folder, 'link.txt'));
 
-        expect(await readPickedFile(join(folder, 'link.txt'), 1024)).toEqual({ kind: 'not-a-file', name: 'link.txt' });
+        // The resolved path names the link, as when it replaced the file between resolving and reading.
+        const opened = await readPickedFile(join(folder, 'picked.txt'), 1024, async () => join(folder, 'link.txt'));
+
+        expect(opened).toEqual({ kind: 'not-a-file', name: 'picked.txt' });
     });
 
     test('reads no folder', async () => {
