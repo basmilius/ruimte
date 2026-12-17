@@ -28,6 +28,7 @@ async function elementsOf(request: KindExportRequest): Promise<readonly DrawingE
 /* A drawing as an SVG or a PNG, in the theme and at the scale asked, through the painter its own export uses. */
 export const drawingExportKind: ExportKindDefinition = {
     id: 'drawing',
+    onStage: false,
     async export(request) {
         const elements = await elementsOf(request);
         const [painters, fonts] = await Promise.all([import('./export'), import('./fonts')]);

@@ -45,6 +45,10 @@ export interface KindExportRequest {
 /* Throws a `RenderError` (`render-port`) under the code an extension reads. */
 export interface ExportKindDefinition {
     readonly id: string;
+
+    /* Drawn on the stage and printed or captured by the shell, so a call checks the shell takes its format first. */
+    readonly onStage: boolean;
+
     export(request: KindExportRequest): Promise<Uint8Array>;
 }
 

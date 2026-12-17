@@ -472,7 +472,7 @@ describe('a render of a file or a note, which the desktop app captures', () => {
         expect(style).not.toContain('background');
     });
 
-    test('answers unavailable for a PNG from a desktop app from before PNGs, and still prints its PDF', async () => {
+    test('answers unavailable for a PNG from a desktop app from before PNGs before it reads a file, and still prints its PDF', async () => {
         const taken: RenderDocumentRequest[] = [];
         const api = loaded(READS);
 
@@ -492,6 +492,11 @@ describe('a render of a file or a note, which the desktop app captures', () => {
             ok: false,
             error: { code: 'unavailable', message: 'This desktop app cannot render to PNG; update Ruimte to render one' }
         });
+        expect(await outsideAct(() => api.host.render({ node: { id: 'plan-file' } }, { format: 'png' }))).toEqual({
+            ok: false,
+            error: { code: 'unavailable', message: 'This desktop app cannot render to PNG; update Ruimte to render one' }
+        });
+        expect(machine.requests('fs.readBytes')).toEqual([]);
         expect(await outsideAct(() => api.host.render({ node: { id: 'idea' } }, { format: 'pdf' }))).toEqual({ ok: true, value: PNG });
         expect(taken.map((request) => request.format)).toEqual(['pdf']);
     });

@@ -46,6 +46,7 @@ async function staged(request: KindExportRequest, target: RenderTarget, title: s
 
 export const fileExportKind: ExportKindDefinition = {
     id: 'file',
+    onStage: true,
     async export(request) {
         const stored = filePathOf(request.subject);
         const path = stored === null ? null : resolveStoredPath(request.within, stored);
@@ -60,6 +61,7 @@ export const fileExportKind: ExportKindDefinition = {
 
 export const noteExportKind: ExportKindDefinition = {
     id: 'note',
+    onStage: true,
     async export(request) {
         if (request.subject.from !== 'node') {
             throw new RenderError('unavailable', 'A note is a node, never a view');

@@ -391,26 +391,18 @@ interface PublicRenderOptions {
     scale?: number;
 }
 
-/*
- * The shell's print or capture, or null without the desktop app. A shell from before PNGs names no `renderFormats` and
- * would answer a png `failed`, so a format it does not name is `unavailable` before anything is drawn for it.
- */
-function shellPrint(): KindExportRequest['print'] {
-    const shell = desktop();
-    const print = shell?.renderDocument;
+type ShellPrint = NonNullable<KindExportRequest['print']>;
 
-    if (shell === null || print === undefined) {
-        return null;
+/*
+ * The shell's print or capture, checked before anything is drawn or read for it: null without the desktop app, and a
+ * shell from before PNGs names no `renderFormats` and would answer a png `failed`, so a format it does not name is
+ * `unavailable` too.
+ */
+function assertShellPrints(print: ShellPrint | null, format: string): asserts print is ShellPrint {
+    if (print === null) {
+        throw new RenderError('unavailable', `Rendering to ${format.toUpperCase()} needs the desktop app`);
     }
 
-    return (request) => {
-        assertPrints(request.format);
-
-        return print(request);
-    };
-}
-
-function assertPrints(format: string): void {
     const formats: readonly string[] = desktop()?.renderFormats ?? ['pdf'];
 
     if (!formats.includes(format)) {
@@ -1769,7 +1761,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                         throw new Refused('unavailable', unavailable);
                     }
 
-                    const print = shellPrint();
+                    const print = desktop()?.renderDocument ?? null;
                     const folder = useProject.getState().current?.folder ?? null;
                     const theme = options.theme ?? useUiTheme.getState().resolved;
                     // A window that moved to another machine or project, or an extension that went, gets no document.
@@ -1795,6 +1787,10 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                                 throw new Refused('unavailable', `A ${kind} cannot be rendered in this window`);
                             }
 
+                            if (exporter.onStage) {
+                                assertShellPrints(print, options.format);
+                            }
+
                             const stored = kind === 'file' ? filePathOf(subject) : null;
                             const path = stored === null || folder === null ? null : resolveStoredPath(folder, stored);
 
@@ -1816,11 +1812,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                             );
                         }
 
-                        if (print === null) {
-                            throw new Refused('unavailable', `Rendering to ${options.format.toUpperCase()} needs the desktop app`);
-                        }
-
-                        assertPrints(options.format);
+                        assertShellPrints(print, options.format);
 
                         let staged: RenderTarget;
 
