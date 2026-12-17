@@ -160,10 +160,10 @@ describe('foreign html', () => {
     });
 
     test('comes as nodes of the target page, so the stage parses no markup again', () => {
-        const fragment = foreignHtmlFragment('<style>p { color: red; }</style><p onclick="x()">Hello</p><script>x()</script>', document);
+        const fragment = foreignHtmlFragment('<style>p { color: red; }</style><p onclick="x()">Hello</p><script>x()</script>', document, 7);
 
         expect(fragment.ownerDocument).toBe(document);
-        expect(fragment.querySelector('style')?.textContent).toBe('@scope ([data-render-foreign]) {\np { color: red; }\n}');
+        expect(fragment.querySelector('style')?.textContent).toBe('@scope ([data-render-foreign="7"]) {\np { color: red; }\n}');
         expect(fragment.querySelector('p')?.hasAttribute('onclick')).toBe(false);
         expect(fragment.querySelector('script')).toBeNull();
     });
@@ -179,6 +179,13 @@ describe('foreign css', () => {
         expect(sanitizeForeignCss('@font-face { src: url(data:font/woff2;base64,AA==); }')).toContain('data:font/woff2');
         expect(sanitizeForeignCss('/* url(https://x) */ .a { color: red; }')).toBe(' .a { color: red; }');
     });
+
+    test('reads an escape past the last code point, of a surrogate or of zero as U+FFFD, as CSS does', () => {
+        expect(sanitizeForeignCss('a { content: "\\FFFFFF"; }')).toBe('a { content: "�"; }');
+        expect(sanitizeForeignCss('a { content: "\\D800"; }')).toBe('a { content: "�"; }');
+        expect(sanitizeForeignCss('a { content: "\\0"; }')).toBe('a { content: "�"; }');
+        expect(sanitizeForeignCss('a { content: "\\41"; }')).toBe('a { content: "A"; }');
+    });
 });
 
 describe('foreign css on the stage', () => {
@@ -193,21 +200,41 @@ describe('foreign css on the stage', () => {
                 '@font-face { font-family: Inter; src: url(data:font/woff2;base64,AA==); }',
                 '@page { margin: 0; }'
             ].join('\n'),
-            document
+            document,
+            1
         );
 
-        expect(scoped.startsWith('@scope ([data-render-foreign]) {')).toBe(true);
+        expect(scoped.startsWith('@scope ([data-render-foreign="1"]) {')).toBe(true);
         expect(scoped).toContain(':scope, :scope { color: red; }');
         expect(scoped).toContain(':scope.dark > p, :scope h1, :is(h2, h3) { margin: 0px; }');
         expect(scoped).toContain(':scope p { padding: 0px; }');
         expect(scoped).toMatch(/@media print \{\s*:scope \{ background: white; \}\s*\}/);
-        expect(scoped).toContain('@keyframes spin');
+        expect(scoped).not.toContain('@keyframes');
         expect(scoped).not.toContain('@font-face');
         expect(scoped).not.toContain('@page');
     });
 
+    test('of one render never reaches the markup of another in the same page', () => {
+        const holders = [1, 2].map((scope) => {
+            const holder = document.createElement('div');
+            const color = scope === 1 ? 'rgb(255, 0, 0)' : 'rgb(0, 0, 255)';
+
+            holder.setAttribute('data-render-foreign', String(scope));
+            holder.append(foreignHtmlFragment(`<style>p { color: ${color}; }</style><p>Report ${scope}</p>`, document, scope));
+            document.body.append(holder);
+
+            return holder;
+        });
+
+        try {
+            expect(holders.map((holder) => getComputedStyle(holder.querySelector('p') as Element).color)).toEqual(['rgb(255, 0, 0)', 'rgb(0, 0, 255)']);
+        } finally {
+            holders.forEach((holder) => holder.remove());
+        }
+    });
+
     test('loses an attribute that speaks to the stage', () => {
-        const fragment = foreignHtmlFragment('<p data-render-pending="x" data-render-skip data-note="kept">Hi</p>', document);
+        const fragment = foreignHtmlFragment('<p data-render-pending="x" data-render-skip data-note="kept">Hi</p>', document, 1);
 
         expect(fragment.querySelector('p')?.getAttributeNames()).toEqual(['data-note']);
     });

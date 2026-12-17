@@ -131,34 +131,35 @@ function ComponentTarget({ load, props }: { load: () => Promise<{ default: Compo
  * Foreign HTML, cleaned of scripts, handlers, frames and anything it would fetch, and put in as nodes, so its markup is
  * never parsed again in the page of the client. Its styles hold only inside this element (`scopeForeignCss`).
  */
-function HtmlTarget({ html }: { html: string }) {
+function HtmlTarget({ html, scope }: { html: string; scope: number }) {
     const holder = useRef<HTMLDivElement>(null);
 
     useLayoutEffect(() => {
         const element = holder.current;
 
-        element?.replaceChildren(foreignHtmlFragment(html, element.ownerDocument));
-    }, [html]);
+        element?.replaceChildren(foreignHtmlFragment(html, element.ownerDocument, scope));
+    }, [html, scope]);
 
-    return <div ref={holder} {...{ [FOREIGN_SCOPE_ATTRIBUTE]: '' }} />;
+    return <div ref={holder} {...{ [FOREIGN_SCOPE_ATTRIBUTE]: scope }} />;
 }
 
-function TargetBody({ target }: { target: RenderTarget }) {
+function TargetBody({ target, scope }: { target: RenderTarget; scope: number }) {
     if (target.kind === 'file') {
         return <FileTarget path={target.path} />;
     }
 
     if (target.kind === 'html') {
-        return <HtmlTarget html={target.html} />;
+        return <HtmlTarget html={target.html} scope={scope} />;
     }
 
     return <ComponentTarget load={target.load} props={target.props ?? {}} />;
 }
 
-export function StagedContent({ target }: { target: RenderTarget }) {
+/* What `target` draws; `scope` is the render's own, which keeps the styles of foreign HTML to it. */
+export function StagedContent({ target, scope }: { target: RenderTarget; scope: number }) {
     return (
         <StageBoundary>
-            <TargetBody target={target} />
+            <TargetBody target={target} scope={scope} />
         </StageBoundary>
     );
 }
