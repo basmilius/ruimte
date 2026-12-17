@@ -368,8 +368,8 @@ function sealAppSession(): void {
         );
     });
     // A window's `getDisplayMedia()` gets what it armed (`page-capture.ts`) and nothing else: no picker,
-    // no screen, no audio. Null refuses it with an AbortError in the page. Without this handler a grant
-    // is a tab source id instead.
+    // no screen, no audio. Null refuses it with an AbortError in the page. Without this handler no
+    // capture is armed at all.
     if (typeof own.setDisplayMediaRequestHandler === 'function') {
         own.setDisplayMediaRequestHandler((request, callback) => callback(guests.capture.answer(request)));
         guests.capture.useDisplayMedia();

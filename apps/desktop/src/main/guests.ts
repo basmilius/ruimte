@@ -25,7 +25,7 @@ interface PageCapture {
     armed(page: Electron.WebContents | null): boolean;
     /* The answer to a window's `getDisplayMedia()`: the target of its grant, once, or nothing. */
     answer(request: Electron.DisplayMediaRequestHandlerHandlerRequest): Electron.Streams | null;
-    /* The session answers `getDisplayMedia()` itself from here on (route A1); before it, a grant is a tab source id (A2). */
+    /* The session answers `getDisplayMedia()` itself from here on; before it, nothing is armed. */
     useDisplayMedia(): void;
     /* A window navigated or closed. */
     drop(windowId: number): void;
@@ -269,9 +269,11 @@ function askingWindow(ipc: DesktopIpc, event: Electron.IpcMainInvokeEvent | Elec
 
 /*
  * Recording this window or a guest it hosts, and a picture of the window. A grant is taken by the
- * window's next `getDisplayMedia()` (route A1) or is a tab source id for `getUserMedia` (A2, only where
- * the session cannot answer display media itself). The pointer of a recorded guest goes to its window
- * while the grant is in use, read here because a frame of another origin inside the page reports too.
+ * window's next `getDisplayMedia()`, which the session's display media handler answers (route A1).
+ * A tab source id for `getUserMedia` (route A2) is never handed out: Chromium asks for it as `media`
+ * with video, the camera's permission, which stays refused (`web-guards.ts`), so it could only fail.
+ * The pointer of a recorded guest goes to its window while the grant is in use, read here because a
+ * frame of another origin inside the page reports too.
  */
 function installPageCapture(ipc: DesktopIpc, options: GuestsOptions): PageCapture {
     let displayMedia = false;
@@ -341,18 +343,7 @@ function installPageCapture(ipc: DesktopIpc, options: GuestsOptions): PageCaptur
             const guestId = guest.id;
             guest.once('destroyed', () => grants.dropGuest(guestId));
         }
-        if (displayMedia) {
-            return { route: 'display-media', expiresInMs: grants.arm(window.id, target) };
-        }
-        try {
-            // A tab source id is only good for the window it was made for, so it is the grant itself.
-            const sourceId = (guest ?? window.webContents).getMediaSourceId(window.webContents);
-            grants.arm(window.id, target);
-            grants.take(window.id);
-            return { route: 'tab-source', sourceId };
-        } catch {
-            return null;
-        }
+        return displayMedia ? { route: 'display-media', expiresInMs: grants.arm(window.id, target) } : null;
     });
 
     ipc.on('capture:end', (event, value: unknown) => {
