@@ -112,7 +112,7 @@ function SceneNode({ part, scene, scope }: { part: SceneNodePart; scene: SceneTa
             }
         >
             <div className="flex h-7 shrink-0 items-center gap-1.5 px-3 text-xs">
-                <span className="min-w-0 truncate font-medium text-text">{part.title}</span>
+                <span className="min-w-0 truncate font-medium">{part.title}</span>
                 <span className="shrink-0 text-text-muted">{part.kind}</span>
             </div>
             <div className="min-h-0 grow overflow-hidden">
@@ -135,7 +135,7 @@ function SceneText({ text, scene }: { text: ProjectText; scene: SceneTarget }) {
     return (
         <div
             data-scene-text={text.id}
-            className={`absolute rounded-sm px-1 py-0.5 leading-tight text-text ${text.bold === true ? 'font-bold' : 'font-medium'} ${text.italic === true ? 'italic' : ''}`}
+            className={`absolute rounded-sm px-1 py-0.5 leading-tight ${text.bold === true ? 'font-bold' : 'font-medium'} ${text.italic === true ? 'italic' : ''}`}
             style={{
                 left: text.x - scene.x,
                 top: text.y - scene.y,
