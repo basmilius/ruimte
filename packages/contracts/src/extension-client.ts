@@ -190,11 +190,22 @@ export function extensionProjectPath(folder: string, path: string): string | nul
 export const EXTENSION_FILE_MAX_BYTES = 32 * 1024 * 1024;
 
 /*
- * The longest name `host.saveFile` suggests, in UTF-8 bytes. A file system takes 255 per name: APFS and ext4 count bytes,
- * NTFS counts UTF-16 units, of which a name never has more than it has UTF-8 bytes. The shell first writes beside the
- * target under `.<name>.<uuid>.part`, 43 more (`SaveStreams`), so 200 leaves that hidden name room.
+ * The longest name `host.saveFile` suggests, in UTF-8 bytes, within the 255 a file system takes per name: APFS and ext4
+ * count bytes, NTFS counts UTF-16 units, of which a name never has more than it has UTF-8 bytes.
  */
 export const SAVE_FILE_NAME_MAX_BYTES = 200;
+
+/* Why a file is past `EXTENSION_FILE_MAX_BYTES`, as `host.saveFile` and `host.pickFile` answer it with `limit`. */
+export function fileTooLargeMessage(name: string): string {
+    return `${name} is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB`;
+}
+
+/* An argument of the wrong shape, the one thing a call of the client API throws for, in the client host and the test host alike. */
+export function assertShape(problem: string | null): void {
+    if (problem !== null) {
+        throw new TypeError(problem);
+    }
+}
 
 const FILE_NAME_BYTES = new TextEncoder();
 const PICK_EXTENSIONS_MAX = 16;
