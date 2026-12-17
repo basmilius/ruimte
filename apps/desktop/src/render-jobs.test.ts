@@ -5,6 +5,7 @@ import {
     createRenderJobs,
     dialogPrint,
     documentResult,
+    jobStopped,
     parsePrintRequest,
     parseRenderRequest,
     pngCapture,
@@ -164,6 +165,25 @@ describe('ending a job without its result', () => {
         expect(running[0]!.job.signal.aborted).toBe(true);
         expect(jobs.take(running[0]!.job.token)).toBeNull();
         expect(running[1]!.job.request.html).toBe('<p>next</p>');
+    });
+
+    test('lets run clean up at the deadline while the window it waits on never answers', async () => {
+        const cleaned: string[] = [];
+        const { jobs, advance } = harness({
+            run: async (job) => {
+                try {
+                    // A destroyed window that never settles what it was asked to run.
+                    return await Promise.race([new Promise<Uint8Array>(() => undefined), jobStopped(job.signal, () => undefined)]);
+                } finally {
+                    cleaned.push(job.token);
+                }
+            }
+        });
+        const answer = jobs.submit(1, null, request());
+        advance(30_000);
+        expect(await answer).toEqual({ ok: false, code: 'timeout', message: 'not printed within 30 s' });
+        await settle();
+        expect(cleaned).toEqual(['token-1']);
     });
 
     test('ignores a result that comes after the deadline', async () => {

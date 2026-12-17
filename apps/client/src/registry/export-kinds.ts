@@ -16,10 +16,14 @@ import { createRegistry } from './create-registry';
  * is the contract's (`RENDER_KINDS`); this list holds only how each is drawn.
  */
 
-/* `nodes` is some nodes of one canvas `view`, such as a selection, in the order the canvas stacks them. */
+/*
+ * `nodes` is what a canvas draws, in the order it stacks them: every node of a canvas view, none of a view of another
+ * kind, or some nodes of one canvas, such as a selection. They are read once, when the call asks for what they read, so
+ * what is drawn is what was asked for.
+ */
 export type ExportSubject =
     | { from: 'node'; node: ProjectNode }
-    | { from: 'view'; view: ProjectView }
+    | { from: 'view'; view: ProjectView; nodes: readonly ProjectNode[] }
     | { from: 'nodes'; view: ProjectView; nodes: readonly ProjectNode[] };
 
 export interface KindExportRequest {
@@ -35,17 +39,18 @@ export interface KindExportRequest {
     css?: string;
     title?: string;
     projectId: string;
+    /* The machine the call began on, whose link `link` is; a node on another machine is read through that one's. */
+    endpointId: string;
     /* The project folder, which every read stays inside. */
     within: string;
     link: Transport;
     privatePaths: readonly string[];
     /*
      * What becomes of a document drawn on the stage: printed or captured by the shell, opened in its print dialog, or
-     * handed back as it is. Only what is drawn on the stage needs it. Throws a `RenderError`.
+     * handed back as it is. Only what is drawn on the stage needs it, and the call checked it takes the format before
+     * anything was read (`onStage`). Throws a `RenderError`.
      */
     deliver: (document: TakenDocument) => Promise<Uint8Array>;
-    /* Throws `unavailable` when `deliver` could not take a document of this format here, so nothing is drawn for it first. */
-    assertDelivers: (format: TakenDocument['format']) => void;
     /* Throws once the call should go no further: the window moved, or the extension went. */
     between: () => void;
 }
@@ -53,6 +58,13 @@ export interface KindExportRequest {
 /* Throws a `RenderError` (`render-port`) under the code an extension reads. */
 export interface ExportKindDefinition {
     readonly id: string;
+
+    /*
+     * Drawn on the stage and printed or captured by the shell, so a call checks the shell takes its format first; for a
+     * kind that draws some formats as vectors of its own, only for the formats the stage draws.
+     */
+    readonly onStage: boolean | ((format: ExtensionRenderFormat) => boolean);
+
     export(request: KindExportRequest): Promise<Uint8Array>;
 }
 

@@ -1026,9 +1026,9 @@ describe('saving and picking a file on this computer', () => {
 
         expect(await api.host.pickFile()).toEqual({ ok: false, error: { code: 'limit', message: 'movie.mov is larger than 32 MiB' } });
 
-        answer = { kind: 'not-a-file', name: 'link.md' };
+        answer = { kind: 'not-a-file', name: 'notes.fifo' };
 
-        expect(await api.host.pickFile()).toEqual({ ok: false, error: { code: 'refused', message: 'link.md is not a regular file' } });
+        expect(await api.host.pickFile()).toEqual({ ok: false, error: { code: 'refused', message: 'notes.fifo is not a regular file' } });
 
         answer = { kind: 'unreadable', name: 'locked.md' };
 
@@ -1595,7 +1595,9 @@ describe('a render to PDF', () => {
         expect(html).toContain('<title>plan.md</title>');
         expect(html).toContain('data-theme="dark"');
         expect(html).toContain('Quarterly notes');
-        expect(html).toContain(`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:;`);
+        expect(html).toContain(
+            `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:;`
+        );
         expect(html).toContain('src="data:image/png;base64,');
         expect(html).toContain('href="https://example.com/report"');
         expect(loadsOf(html)).toEqual([]);
@@ -1652,6 +1654,18 @@ describe('a render to PDF', () => {
         });
         expect(printed).toEqual([]);
         expect(() => api.host.print({ html: '<p>Hi</p>' }, { page: { size: 'A5' } } as never)).toThrow(TypeError);
+    });
+
+    test('answers limit for a PDF past 32 MiB, as the test host does', async () => {
+        await projectWith({});
+        printer({ ok: true, bytes: new Uint8Array(32 * 1024 * 1024 + 1) });
+
+        const { api } = loaded();
+
+        expect(await settled(() => api.host.render({ html: '<p>Big</p>' }, { format: 'pdf' }))).toEqual({
+            ok: false,
+            error: { code: 'limit', message: 'The document is larger than 32 MiB' }
+        });
     });
 
     test('answers unavailable on a desktop app from before it printed, and for an extension that went', async () => {

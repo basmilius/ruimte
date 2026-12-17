@@ -4,7 +4,7 @@ import type { Failure } from './sources';
 
 /* Which failures inside a member of a scene are the member's alone, and how a piece of it hands one over (`member.tsx`). */
 
-const OMITTED_CODES: ReadonlySet<ExtensionErrorCode> = new Set(['unavailable', 'not-found', 'outside-project', 'failed']);
+const OMITTED_CODES: ReadonlySet<ExtensionErrorCode> = new Set(['unavailable', 'not-found', 'outside-project', 'limit', 'failed']);
 
 /* Marks a member drawn as its frame alone, with the code of why; the stage never counts it as a failure. */
 export const RENDER_OMITTED = 'data-render-omitted';
@@ -13,7 +13,8 @@ export const RENDER_OMITTED = 'data-render-omitted';
 export const OMITTED_TEXT: Partial<Record<ExtensionErrorCode, string>> = {
     unavailable: 'Cannot be drawn in an export',
     'not-found': 'Not found',
-    'outside-project': 'Outside the project'
+    'outside-project': 'Outside the project',
+    limit: 'Too large to be drawn in an export'
 };
 
 export function omitsMember(code: ExtensionErrorCode): boolean {

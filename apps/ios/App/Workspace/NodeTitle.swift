@@ -43,7 +43,8 @@ enum NodeTitle {
     /// The first line that says anything, cut on a word when a word is worth using, without closing punctuation; nil
     /// leaves the node the name it has.
     static func derive(_ prompt: String) -> String? {
-        let lines = prompt.unicodeScalars.split(separator: "\n", omittingEmptySubsequences: false)
+        let lines = withReadableLabels(prompt).unicodeScalars.split(
+            separator: "\n", omittingEmptySubsequences: false)
         guard let first = lines.first(where: { !JSText.trimmed(String($0)).isEmpty }) else { return nil }
         let line = JSText.collapsed(RuimteSkillNames.withTitles(String(first)))
         if line.utf16.count <= limit {
@@ -73,6 +74,14 @@ enum NodeTitle {
             result.append(character)
         }
         return result
+    }
+
+    /// A label such as `[Image #2]` reads as the words its pill shows, so the sentence around it stays whole. One a
+    /// person typed went with a backslash before it and reads as they typed it.
+    static func withReadableLabels(_ text: String) -> String {
+        text.replacing(/(\\?)\[(Image|File) #([1-9][0-9]{0,2})\]/) { match in
+            match.output.1.isEmpty ? "\(match.output.2) \(match.output.3)" : String(match.output.0.dropFirst())
+        }
     }
 
     private static func withoutTail(_ text: String) -> String {

@@ -8,7 +8,7 @@ import { drawsImageMime, extensionOf, isHtmlName, isMarkdownName } from '@/surfa
 import { StageImage } from './images';
 import { useMemberOmits } from './member-failure';
 import { RENDER_ERROR, RENDER_ERROR_CODE, RENDER_PENDING } from './ready';
-import { failureOf, readStageFile, StageSourcesContext, type Failure } from './sources';
+import { failureOf, FRAME_HEAD_LINES, readStageFile, StageSourcesContext, type Failure } from './sources';
 
 /*
  * A file drawn as a document: markdown as the files panel reads it, code as a code block and an image as itself, and any
@@ -60,16 +60,29 @@ function FileImage({ bytes, mime, name }: { bytes: Uint8Array; mime: string; nam
     return <img src={url} alt={name} decoding="sync" className="block max-w-full" />;
 }
 
-/* Text that is UTF-8, or null for bytes that are not, which no code block can show. */
-function textOf(bytes: Uint8Array): string | null {
+/*
+ * Text that is UTF-8, or null for bytes that are not, which no code block can show. The beginning of a file may end
+ * inside a character, which `stream` leaves out, and only its first `FRAME_HEAD_LINES` lines are kept.
+ */
+function textOf(bytes: Uint8Array, head: boolean): string | null {
     try {
-        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: head });
+
+        return head ? text.split('\n').slice(0, FRAME_HEAD_LINES).join('\n') : text;
     } catch {
         return null;
     }
 }
 
-function FileBody({ path, bytes, mime, read, staged }: { path: string; bytes: Uint8Array; mime: string; read: DocumentFileReader; staged: boolean }) {
+interface FileReadProps {
+    path: string;
+    read: DocumentFileReader;
+    staged: boolean;
+    /* The bytes are the beginning of the file alone, as a frame on a canvas shows it. */
+    head?: boolean;
+}
+
+function FileBody({ path, bytes, mime, read, staged, head = false }: FileReadProps & { bytes: Uint8Array; mime: string }) {
     const name = basenameOf(path);
     const surfaceImages = useSurfaceImages(read);
 
@@ -77,7 +90,7 @@ function FileBody({ path, bytes, mime, read, staged }: { path: string; bytes: Ui
         return <FileImage bytes={bytes} mime={mime} name={name} />;
     }
 
-    const text = isHtmlName(name) ? null : textOf(bytes);
+    const text = isHtmlName(name) ? null : textOf(bytes, head);
 
     if (text === null) {
         return <Failed staged={staged} failure={{ code: 'unavailable', message: `${name} is no document, code or image that can be rendered` }} />;
@@ -95,7 +108,7 @@ function FileBody({ path, bytes, mime, read, staged }: { path: string; bytes: Ui
 }
 
 /* The file as the machine holds it now, read once with `read`, so an edit not saved yet is not drawn. */
-export function FileRead({ path, read, staged }: { path: string; read: DocumentFileReader; staged: boolean }) {
+export function FileRead({ path, read, staged, head = false }: FileReadProps) {
     const [state, setState] = useState<FileState>({ status: 'reading' });
 
     useEffect(() => {
@@ -119,7 +132,7 @@ export function FileRead({ path, read, staged }: { path: string; read: DocumentF
         return <Pending what={`the file ${path}`} />;
     }
 
-    return <FileBody path={path} bytes={state.bytes} mime={state.mime} read={read} staged={staged} />;
+    return <FileBody path={path} bytes={state.bytes} mime={state.mime} read={read} staged={staged} head={head} />;
 }
 
 /*

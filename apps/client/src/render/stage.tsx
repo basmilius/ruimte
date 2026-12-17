@@ -21,7 +21,7 @@ function StagedJob({ job }: { job: Job }) {
         // The side of the theme asked for, for the CSS and for what draws in script, such as code and diagrams.
         <ThemeScope theme={job.request.theme} className="contents">
             <StageSourcesContext.Provider value={job.sources}>
-                <StagedContent target={job.request.target} />
+                <StagedContent target={job.request.target} scope={job.id} />
             </StageSourcesContext.Provider>
         </ThemeScope>,
         job.container

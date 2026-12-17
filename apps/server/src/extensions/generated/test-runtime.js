@@ -6206,6 +6206,14 @@ function extensionProjectPath(folder, path) {
 }
 var EXTENSION_FILE_MAX_BYTES = 32 * 1024 * 1024;
 var SAVE_FILE_NAME_MAX_BYTES = 200;
+function fileTooLargeMessage(name) {
+  return `${name} is larger than ${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB`;
+}
+function assertShape(problem) {
+  if (problem !== null) {
+    throw new TypeError(problem);
+  }
+}
 var FILE_NAME_BYTES = new TextEncoder;
 var PICK_EXTENSIONS_MAX = 16;
 var PICK_EXTENSION = /^[a-z0-9]{1,10}$/i;
@@ -7823,12 +7831,6 @@ class TestHost {
 
 // apps/server/src/extensions/test-client.ts
 var ARRANGE_GAP = 40;
-var FILE_LIMIT_TEXT = `${EXTENSION_FILE_MAX_BYTES / 1024 / 1024} MiB`;
-function assertShape(problem) {
-  if (problem !== null) {
-    throw new TypeError(problem);
-  }
-}
 function assertLazy(surface, what) {
   const problem = lazyComponentProblem(surface, what);
   if (problem !== null) {
@@ -8399,7 +8401,7 @@ function clientApi(host) {
         assertShape(saveFileProblem(file));
         return host.settle("host.saveFile", [file], () => {
           if (file.bytes.length > EXTENSION_FILE_MAX_BYTES) {
-            throw new Refused("limit", `${file.name} is larger than ${FILE_LIMIT_TEXT}`);
+            throw new Refused("limit", fileTooLargeMessage(file.name));
           }
           const answer = host.answers.saveFile;
           if (answer === undefined) {
@@ -8427,7 +8429,7 @@ function clientApi(host) {
             return null;
           }
           if (picked.bytes.length > EXTENSION_FILE_MAX_BYTES) {
-            throw new Refused("limit", `${picked.name} is larger than ${FILE_LIMIT_TEXT}`);
+            throw new Refused("limit", fileTooLargeMessage(picked.name));
           }
           return { name: picked.name, bytes: picked.bytes.slice(), ...picked.path === undefined ? {} : { path: picked.path } };
         });
@@ -8448,7 +8450,7 @@ function clientApi(host) {
             throw new Refused("failed", "render under answers has to give a Uint8Array");
           }
           if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
-            throw new Refused("limit", `The document is larger than ${FILE_LIMIT_TEXT}`);
+            throw new Refused("limit", fileTooLargeMessage("The document"));
           }
           return new Uint8Array(bytes);
         });
@@ -8519,21 +8521,18 @@ function clientApi(host) {
           throw new Refused("failed", "files.readBytes under answers has to give a Uint8Array");
         }
         if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
-          throw new Refused("limit", `${path} is larger than ${EXTENSION_FILE_MAX_BYTES} bytes`);
+          throw new Refused("limit", fileTooLargeMessage(path));
         }
         return new Uint8Array(bytes);
       }),
       writeBytes: (path, bytes, options) => {
-        const problem = writeBytesProblem(bytes, options);
-        if (problem !== null) {
-          throw new TypeError(problem);
-        }
-        const held = bytes.slice();
+        assertShape(writeBytesProblem(bytes, options));
+        const held = bytes.byteLength > EXTENSION_FILE_MAX_BYTES ? null : bytes.slice();
         const replace = options?.replace === true;
-        return host.settle("files.writeBytes", [path, held, { replace }], async () => {
+        return host.settle("files.writeBytes", [path, held ?? bytes, { replace }], async () => {
           host.inProject(path);
-          if (held.byteLength > EXTENSION_FILE_MAX_BYTES) {
-            throw new Refused("limit", `${path} would be larger than ${EXTENSION_FILE_MAX_BYTES} bytes`);
+          if (held === null) {
+            throw new Refused("limit", fileTooLargeMessage(path));
           }
           const answer = host.answers["files.writeBytes"];
           if (answer === undefined) {

@@ -5,23 +5,19 @@ import { hiddenIn } from '@/state/canvas-model';
 import { nodesOfView } from '@/state/view-nodes';
 
 /*
- * The nodes a canvas or a selection draws, back to front: every node of a canvas view as its editor holds it while it
- * is on screen, else as the document has it, whatever is in sight; the members of a collapsed group stay out, as on the
- * canvas. Empty for any other subject.
+ * The nodes a canvas view draws, back to front: every node as its editor holds it while it is on screen, else as the
+ * document has it, whatever is in sight; the members of a collapsed group stay out, as on the canvas. Empty for any
+ * other kind of view.
  */
-export function canvasMembers(subject: ExportSubject): readonly ProjectNode[] {
-    if (subject.from === 'nodes') {
-        return subject.nodes;
-    }
-
-    if (subject.from === 'node' || !isCanvasView(subject.view)) {
+export function canvasMembers(view: ProjectView): readonly ProjectNode[] {
+    if (!isCanvasView(view)) {
         return [];
     }
 
-    const nodes = nodesOfView(subject.view);
-    const live = liveCanvas(subject.view.id);
+    const nodes = nodesOfView(view);
+    const live = liveCanvas(view.id);
     // An editor on screen keeps what its collapsed groups hide; the document is worked out the same way.
-    const hidden = live !== null && live.viewId === subject.view.id ? live.hidden : hiddenIn(Object.fromEntries(nodes.map((node) => [node.id, node])));
+    const hidden = live !== null && live.viewId === view.id ? live.hidden : hiddenIn(Object.fromEntries(nodes.map((node) => [node.id, node])));
 
     return hidden.size === 0 ? nodes : nodes.filter((node) => !hidden.has(node.id));
 }

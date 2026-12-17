@@ -104,7 +104,7 @@ struct GitPromptSheet: View {
             .navigationTitle(pending.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
+                ToolbarItem(placement: .cancellationAction) { CloseButton(action: onCancel) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(pending.confirmLabel) { onConfirm(first) }.disabled(!ready)
                 }

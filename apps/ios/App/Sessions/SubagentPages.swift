@@ -448,7 +448,6 @@ struct SubagentConversationPage: View {
             }
         }
         .background(MobileStyle.surface.ignoresSafeArea())
-        .tint(MobileStyle.accent)
         .navigationTitle(crumb.description)
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $presentation.conversationRequest) { nested in
@@ -552,7 +551,7 @@ struct SubagentInspector: View {
         NavigationStack {
             SubagentConversationPage(model: model, crumb: crumb, session: session)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button(role: .close, action: close) }
+                    ToolbarItem(placement: .cancellationAction) { CloseButton(action: close) }
                     if let record, let stop = ChatSubagents.stop(record, turnRunning: turnRunning) {
                         ToolbarItem(placement: .primaryAction) {
                             Button(String(localized: "Stop"), lucideIcon: "square", role: .destructive) {

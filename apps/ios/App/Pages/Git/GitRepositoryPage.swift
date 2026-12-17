@@ -260,8 +260,9 @@ struct GitStashSheet: View {
                 }
             }
             .navigationTitle("Pop stash")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { isPresented = false } }
+                ToolbarItem(placement: .topBarTrailing) { CloseButton { isPresented = false } }
             }
         }
     }

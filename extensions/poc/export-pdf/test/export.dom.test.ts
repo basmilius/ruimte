@@ -54,7 +54,7 @@ describe('POC export PDF', () => {
     test('stays quiet when the person cancels, and says why when the render fails', async () => {
         await createTestHost({ answers: { render: () => PDF, saveFile: null } });
 
-        expect(await exportPdf('plan.md', { orientation: 'portrait', theme: 'light' }, 'dialog')).toEqual({ kind: 'cancelled' });
+        expect(await exportPdf('plan.md', { orientation: 'portrait', theme: 'light' }, 'dialog')).toEqual({ kind: 'canceled' });
 
         await createTestHost({
             answers: {

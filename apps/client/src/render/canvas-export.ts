@@ -15,10 +15,10 @@ import { inTheme, readCanvasColors, readFontStacks, type CanvasColors } from '@/
 import { basenameOf } from '@/paths/file-path';
 import { assertImageFits, exportKindRegistry, type KindExportRequest } from '@/registry/export-kinds';
 import { RenderError, renderExport, type SceneBody, type SceneMark, type SceneNodePart } from '@/render-port/render-port';
-import { canvasEdges, canvasMarks, canvasMembers } from '@/state/canvas-members';
 import { textRect } from '@/state/edge-lines';
+import { canvasEdges, canvasMarks } from '@/surface/canvas-members';
 import { extensionOf, isHtmlName } from '@/surface/panels/file-kind';
-import { readChatTranscript } from './export-kinds';
+import { readChatMarkdown } from './chat-document';
 import { omitsMember } from './member-failure';
 import { escapeXml, nestedSvg, prefixSvgIds, SCENE_TITLE_HEIGHT, sceneOf, textLines, type Scene } from './scene';
 import { failureOf } from './sources';
@@ -33,10 +33,7 @@ import { failureOf } from './sources';
 /* What stands between a node's frame and a picture inside it, in world units. */
 const INSET = 8;
 
-/*
- * Files the stage never draws, known by their name: a page, a PDF, an archive, sound, video or a model. Their bytes are
- * not read for a frame, which could also run a large one into the read limit and fail the canvas around it.
- */
+/* Files the stage never draws, known by their name: a page, a PDF, an archive, sound, video or a model, whose bytes are not read. */
 const UNDRAWN_EXTENSIONS = new Set(['pdf', 'zip', 'tar', 'gz', 'tgz', 'jar', 'mp3', 'wav', 'm4a', 'mp4', 'mov', 'webm', 'stl', 'usdz', 'glb']);
 
 function drawsFile(path: string): boolean {
@@ -46,8 +43,8 @@ function drawsFile(path: string): boolean {
 }
 
 /*
- * How many lines of its thread a chat node shows at most: a line of markdown, a blank one between blocks too, never
- * draws lower than this, so the tail holds what fits and the stage cuts the rest off above the last turn.
+ * How many items of its thread a chat node shows at most: an item draws at least one line of markdown, never lower than
+ * this, so the tail holds what fits and the stage cuts the rest off above the last turn.
  */
 const CHAT_LINE_HEIGHT = 12;
 
@@ -197,7 +194,7 @@ async function bodyOf(request: KindExportRequest, node: ProjectNode): Promise<Sc
             return { kind: 'frame' };
         }
 
-        return drawsFile(path) ? { kind: 'document', target: { kind: 'file', path } } : { kind: 'frame', omitted: 'unavailable' };
+        return drawsFile(path) ? { kind: 'document', target: { kind: 'file', path, head: true } } : { kind: 'frame', omitted: 'unavailable' };
     }
 
     if (node.kind === 'note') {
@@ -207,15 +204,16 @@ async function bodyOf(request: KindExportRequest, node: ProjectNode): Promise<Sc
     if (node.kind === 'chat') {
         try {
             // The end of the thread, as the chat node shows it on the canvas, never the whole of it for one frame.
-            const text = await readChatTranscript(request.link, request.projectId, node.id, chatTail(node));
+            const text = await readChatMarkdown(request, node, node.id, chatTail(node));
 
             return { kind: 'document', target: { kind: 'markdown', text, path: absoluteOf(request.within, 'chat.md'), foreign: 'placeholder' }, end: true };
         } catch (e) {
-            // A chat this machine keeps no thread of, such as one that ran on another machine, is its frame like any node it cannot draw.
+            // A chat that cannot be read, such as one on a machine this window does not reach, is its frame like any node it
+            // cannot draw. Only a `RenderError` of the read says why in words of its own; a machine's message may name a path.
             const { code } = failureOf(e);
 
             if (omitsMember(code)) {
-                return { kind: 'frame', omitted: code };
+                return { kind: 'frame', omitted: code, ...(e instanceof RenderError ? { reason: e.message } : {}) };
             }
 
             throw e;
@@ -226,8 +224,6 @@ async function bodyOf(request: KindExportRequest, node: ProjectNode): Promise<Sc
 }
 
 async function scenePng(request: KindExportRequest, scene: Scene): Promise<Uint8Array> {
-    request.assertDelivers('png');
-
     assertImageFits(Math.ceil(scene.width * request.scale), Math.ceil(scene.height * request.scale));
 
     // A canvas wider than the widest page the shell lays out is laid out smaller by `fit` and captured at a scale that
@@ -284,11 +280,13 @@ async function scenePng(request: KindExportRequest, scene: Scene): Promise<Uint8
 /* What `canvasExportKind` runs, loaded with the first canvas an extension renders, so the start screen never holds it. */
 export async function exportCanvas(request: KindExportRequest): Promise<Uint8Array> {
     const { subject } = request;
-    const nodes = canvasMembers(subject);
 
     if (subject.from === 'node') {
         throw new RenderError('unavailable', 'A node renders as its own kind, never as a canvas');
     }
+
+    // The nodes the call asked permission for, never read again, so none is drawn that it did not ask for.
+    const { nodes } = subject;
 
     const marks = canvasMarks(subject);
 

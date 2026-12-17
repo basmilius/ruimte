@@ -1,8 +1,10 @@
 import { BYTES_READ_MAX_BYTES, extensionErrorCodeOf, extensionProjectPath, type ExtensionErrorCode } from '@ruimte/contracts';
 import { createContext, useContext } from 'react';
 import { RenderError } from '@/render-port/render-port';
+import { drawsImageMime } from '@/surface/panels/file-kind';
 import { TransportError } from '@/transport';
 import { FileBytesError, readFileWithin } from '@/transport-api/file-bytes';
+import { readFilePiece } from '@/transport-api/piece';
 import type { Transport } from '@/transport-api/transport';
 
 /* Where what the stage draws reads its files: the machine the call began on, inside the project folder. */
@@ -42,14 +44,41 @@ export function failureOf(e: unknown): Failure {
 
 /*
  * The bytes of a file inside the project, read whole over `fs.readBytes`, never from an open editor. The machine holds
- * the real path to the real project folder, and a path that leaves it is refused here before anything is asked.
+ * the real path to the real project folder, and a path that leaves it, or a render without a project, is refused here
+ * before anything is asked: this is the one way the stage reaches a machine's files (the root `CLAUDE.md`).
  */
 export async function readStageFile(sources: StageSources, path: string): Promise<{ bytes: Uint8Array; mime: string }> {
-    const full = extensionProjectPath(sources.within, path);
+    return readFileWithin(sources.link, { path: projectPathOf(sources, path), within: sources.within }, { maxBytes: BYTES_READ_MAX_BYTES });
+}
+
+function projectPathOf(sources: StageSources, path: string): string {
+    const full = sources.within === '' ? null : extensionProjectPath(sources.within, path);
 
     if (full === null) {
         throw new RenderError('outside-project', `${path} is outside the project folder`);
     }
 
-    return readFileWithin(sources.link, { path: full, within: sources.within }, { maxBytes: BYTES_READ_MAX_BYTES });
+    return full;
+}
+
+/*
+ * How much of a file of text a frame on a canvas reads: more than any frame shows, so one large file costs the canvas no
+ * more than its frame. Its lines are held too (`FRAME_HEAD_LINES`), so a file of short lines draws no more than it shows.
+ */
+export const FRAME_HEAD_BYTES = 64 * 1024;
+export const FRAME_HEAD_LINES = 400;
+
+/*
+ * The beginning of a file for a frame on a canvas. A picture is read whole, since no beginning of one draws, and one
+ * past the read limit answers `limit`, which the frame then says.
+ */
+export async function readStageFileHead(sources: StageSources, path: string): Promise<{ bytes: Uint8Array; mime: string }> {
+    const full = projectPathOf(sources, path);
+    const head = await readFilePiece(sources.link, { path: full, within: sources.within, offset: 0, length: FRAME_HEAD_BYTES });
+
+    if (head.bytes.byteLength < head.size && drawsImageMime(head.mime)) {
+        return readFileWithin(sources.link, { path: full, within: sources.within }, { maxBytes: BYTES_READ_MAX_BYTES });
+    }
+
+    return { bytes: head.bytes, mime: head.mime };
 }

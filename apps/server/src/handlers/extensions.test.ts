@@ -83,22 +83,22 @@ describe('extension.contextRead', () => {
 });
 
 describe('extension.chatDocument', () => {
-    test('answers a chat as a person reads it, with the tail asked, and not-found for a chat this machine does not keep', async () => {
+    test('answers a chat for an export, with the tail asked, and not-found for a chat this machine does not keep', async () => {
         const handlers = new Map<string, Handler>();
         const dispatcher = { register: (type: string, handler: Handler) => void handlers.set(type, handler) } as unknown as Dispatcher;
         const asked: [string, number | null][] = [];
         const chatDocument = async (chatId: string, tail: number | null) => {
             asked.push([chatId, tail]);
 
-            return chatId === 'talk' ? 'the thread' : null;
+            return chatId === 'talk' ? { plans: [], items: [] } : null;
         };
 
         extensionsArea({ host: {} as ExtensionHost, ...({} as ExtensionHandlerDeps), readChat: async () => '', chatDocument }).handlers?.(dispatcher);
 
         const read = handlers.get('extension.chatDocument') as Handler;
 
-        expect(await read({ chatId: 'talk' }, {})).toEqual({ text: 'the thread' });
-        expect(await read({ chatId: 'talk', tail: 40 }, {})).toEqual({ text: 'the thread' });
+        expect(await read({ chatId: 'talk' }, {})).toEqual({ plans: [], items: [] });
+        expect(await read({ chatId: 'talk', tail: 40 }, {})).toEqual({ plans: [], items: [] });
         await expect(read({ chatId: 'gone' }, {})).rejects.toMatchObject({ code: 'not-found' });
         expect(asked).toEqual([
             ['talk', null],

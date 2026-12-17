@@ -18,7 +18,8 @@ export type RenderTheme = 'light' | 'dark';
  * it, in a box of its own.
  */
 export type RenderTarget =
-    | { kind: 'file'; path: string }
+    // `head` reads only the beginning of a file of text, as much as a frame on a canvas shows (`readStageFileHead`).
+    | { kind: 'file'; path: string; head?: true }
     // `foreign: 'placeholder'` draws a picture on the web or outside the project as a placeholder with its alt text, for a
     // chat whose text an agent wrote, where a file or a note fails on one.
     | { kind: 'markdown'; text: string; path: string; foreign?: 'placeholder' }
@@ -28,13 +29,14 @@ export type RenderTarget =
 
 /*
  * What a node of a scene holds below its title: a picture as a data URL, such as a drawing's SVG, a document drawn as its
- * own target, held to the bottom of the node with `end` as a chat node holds its last turns, or nothing, for a kind that is drawn as its frame and title alone. `omitted` says why a node that has content
- * is drawn as its frame anyway, known before the stage was asked.
+ * own target, held to the bottom of the node with `end` as a chat node holds its last turns, or nothing, for a kind that
+ * is drawn as its frame and title alone. `omitted` says why a node that has content is drawn as its frame anyway, known
+ * before the stage was asked, and `reason` says it in a sentence that names no path, where the code alone says too little.
  */
 export type SceneBody =
     | { kind: 'picture'; url: string }
     | { kind: 'document'; target: Exclude<RenderTarget, SceneTarget>; end?: true }
-    | { kind: 'frame'; omitted?: ExtensionErrorCode };
+    | { kind: 'frame'; omitted?: ExtensionErrorCode; reason?: string };
 
 export interface SceneNodePart {
     id: string;
@@ -81,7 +83,6 @@ export interface SceneTarget {
 
 /* Time as the stage reads it. A frame of the page is optional: a covered window gets none, and a timer stands in. */
 export interface RenderClock {
-    now(): number;
     setTimeout(run: () => void, ms: number): unknown;
     clearTimeout(handle: unknown): void;
     requestFrame?(run: () => void): unknown;

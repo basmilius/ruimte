@@ -5,6 +5,7 @@ import type { ChatItem, ContextSource, DeviceInfo, DiagramDocument, DrawingEleme
 import type { PageReading } from '../browser/drive.ts';
 import type { ContextReading } from '../context/agent-host.ts';
 import type { Reference } from '../projects/references.ts';
+import { chatDocumentItems } from './chat-document.ts';
 import { chatReadUsage, chatUsageLine, type ChatUsageInfo } from './chat-usage.ts';
 import { renderPage } from './context-browser.ts';
 import { renderDevice } from './context-device.ts';
@@ -15,6 +16,12 @@ import { readRefusal } from './read-refusal.ts';
 
 export const CONTEXT_PATH = '/context';
 
+/* A chat for an export, as `extension.chatDocument` answers it. */
+export interface ChatDocument {
+    plans: string[];
+    items: ChatItem[];
+}
+
 // A screen is read live; this keeps a long scrollback from flooding an agent's context.
 export const MAX_SCREEN_LINES = 2000;
 
@@ -24,17 +31,6 @@ function lastLines(text: string, count: number | null): string {
     }
     const lines = text.split('\n');
     return lines.slice(Math.max(0, lines.length - count)).join('\n');
-}
-
-/*
- * The last `count` lines of markdown. A cut inside a code block opens it again, or its closing fence would open a block
- * that runs to the end.
- */
-function lastMarkdownLines(text: string, count: number): string {
-    const lines = text.split('\n').slice(-count);
-    const fences = lines.filter((line) => line.trimStart().startsWith('```')).length;
-
-    return (fences % 2 === 0 ? lines : ['```', ...lines]).join('\n');
 }
 
 function asReading(text: string | null): ContextReading | null {
@@ -231,21 +227,21 @@ export class ContextStore {
     }
 
     /*
-     * A chat as a person reads it in an export: its plans as task lists above its thread, without the usage line an agent
-     * reads first. With `tail`, the last lines of the thread alone, which is what a chat node on a canvas shows. Null when
-     * there is no such chat.
+     * A chat for an export (`extension.chatDocument`): its plans as markdown task lists, and the items of its thread the
+     * client draws as the thread does. With `tail`, the last items alone, which is what a chat node on a canvas shows.
+     * Null when there is no such chat.
      */
-    async chatDocument(chatId: string, tail: number | null): Promise<string | null> {
+    async chatDocument(chatId: string, tail: number | null): Promise<ChatDocument | null> {
         const chat = await this.readers.chat(chatId);
         if (!chat) {
             return null;
         }
-        const thread = renderTranscript(chat.items);
+        const items = chatDocumentItems(chat.items);
         if (tail !== null) {
-            return lastMarkdownLines(thread, tail);
+            return { plans: [], items: items.slice(-tail) };
         }
         const plans = (await this.readers.chatPlans?.(chatId).catch(() => [])) ?? [];
-        return [...plans.map((plan) => planToMarkdown(plan)), thread].join('\n\n');
+        return { plans: plans.map((plan) => planToMarkdown(plan)), items };
     }
 
     /* A subagent is only ever reached through the chat it belongs to, so a link to that chat is what lets it be read. */

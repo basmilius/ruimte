@@ -1,4 +1,4 @@
-import { EmptySchema, RuntimeModeSchema } from '@adecore/agent-contracts';
+import { ChatItemSchema, EmptySchema, RuntimeModeSchema } from '@adecore/agent-contracts';
 import { z } from 'zod';
 
 /* What a person's Ruimte promises an extension. It moves only when an extension built for the old one stops working. */
@@ -261,19 +261,20 @@ export const ExtensionChatReadPayloadSchema = z.object({ chatId: z.string().min(
 
 export const ExtensionChatReadResultSchema = z.object({ text: z.string() });
 
-/* The most lines of a thread a tail of `extension.chatDocument` asks, more than any chat node on a canvas shows. */
+/* The most items of a thread a tail of `extension.chatDocument` asks, more than any chat node on a canvas shows. */
 export const EXTENSION_CHAT_DOCUMENT_MAX_TAIL = 2000;
 
 /*
- * A chat as a person reads it in an export: its plans as task lists above its thread, without the usage line an agent
- * reads. `tail` asks the last lines of the thread alone, what a chat node on a canvas shows.
+ * A chat for an export, which the client draws as the thread draws it: its plans as markdown task lists, and the items
+ * of its own thread, a subagent's work left out, with only what a row of the thread shows of each (no tool output).
+ * `tail` asks the last items alone and no plans, what a chat node on a canvas shows.
  */
 export const ExtensionChatDocumentPayloadSchema = z.object({
     chatId: z.string().min(1),
     tail: z.number().int().min(1).max(EXTENSION_CHAT_DOCUMENT_MAX_TAIL).optional()
 });
 
-export const ExtensionChatDocumentResultSchema = z.object({ text: z.string() });
+export const ExtensionChatDocumentResultSchema = z.object({ plans: z.array(z.string()), items: z.array(ChatItemSchema) });
 
 export const ExtensionAgentRunPayloadSchema = z.object({
     prompt: z.string().min(1),

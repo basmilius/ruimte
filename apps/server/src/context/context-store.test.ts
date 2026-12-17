@@ -362,7 +362,7 @@ describe('a chat read with its usage', () => {
     });
 });
 
-describe('a chat as a person reads it in an export', () => {
+describe('a chat for an export', () => {
     const plan: Plan = {
         id: 'plan-1',
         rev: 2,
@@ -379,37 +379,68 @@ describe('a chat as a person reads it in an export', () => {
         selection: { model: 'opus', options: {} },
         usage: { contextTokens: 50_000, contextWindow: 200_000, costUsd: 0.4, turns: 3, cacheTtlMs: 300_000, cacheExpiresAt: 1 }
     };
-    const fenced: ChatItem[] = [
+    const thread: ChatItem[] = [
         ...items,
+        { id: 'think', kind: 'thinking', createdAt: 4, turnId: 't', text: 'Hmm.', streaming: false, endedAt: 4 },
         {
+            id: 'write',
             kind: 'tool',
-            id: 't1',
-            createdAt: 1,
-            turnId: null,
-            parentToolUseId: null,
-            toolUseId: 't1',
-            name: 'Bash',
+            createdAt: 5,
+            turnId: 't',
+            toolUseId: 'write',
+            name: 'Write',
+            input: { file_path: 'notes.md', content: 'x'.repeat(10_000), lines: 3 },
+            output: 'Wrote it',
             state: 'done',
-            input: { command: 'ls' },
-            output: 'one\ntwo\nthree'
+            parentToolUseId: null
+        },
+        {
+            id: 'inner',
+            kind: 'tool',
+            createdAt: 6,
+            turnId: 't',
+            toolUseId: 'inner',
+            name: 'Read',
+            input: { file_path: 'a.ts' },
+            output: 'code',
+            state: 'done',
+            parentToolUseId: 'helper'
         }
     ];
     const store = storeWith({
         sources: () => [],
-        chat: (id) => (id === 'chat' ? { items: fenced, info } : null),
+        chat: (id) => (id === 'chat' ? { items: thread, info } : null),
         chatPlans: async (id) => (id === 'chat' ? [plan] : [])
     });
 
-    test('puts its plans first as task lists, one line per step, and leaves the usage line out', async () => {
-        const text = await store.chatDocument('chat', null);
-        expect(text).toStartWith('# Ship it\n\n- [x] Build\n- [ ] Test\n\n');
-        expect(text).toEndWith(renderTranscript(fenced));
-        expect(text).not.toContain('Usage');
+    test('hands over its plans as task lists and the rows of its own thread, without their output or a long input', async () => {
+        const document = await store.chatDocument('chat', null);
+
+        expect(document?.plans).toEqual(['# Ship it\n\n- [x] Build\n- [ ] Test\n']);
+        expect(document?.items.map((item) => item.id)).toEqual(['u', 'tool', 'a', 'write']);
+        expect(document?.items[1]).toMatchObject({ kind: 'tool', name: 'Bash', input: { command: 'ls' }, output: null });
+        expect(document?.items[3]).toMatchObject({ input: { file_path: 'notes.md', content: 'x'.repeat(500) }, output: null });
     });
 
-    test('with a tail reads the end of the thread alone, and opens a code block it cuts into again', async () => {
-        expect(await store.chatDocument('chat', 3)).toBe('```\ntwo\nthree\n```');
-        expect(await store.chatDocument('chat', 5)).toBe('```\none\ntwo\nthree\n```');
+    test('with a tail hands over the last items alone, without plans', async () => {
+        expect(await store.chatDocument('chat', 2)).toEqual({
+            plans: [],
+            items: [
+                { id: 'a', kind: 'assistant', createdAt: 3, turnId: 't', text: 'Done.', streaming: false },
+                {
+                    id: 'write',
+                    kind: 'tool',
+                    createdAt: 5,
+                    turnId: 't',
+                    toolUseId: 'write',
+                    name: 'Write',
+                    input: { file_path: 'notes.md', content: 'x'.repeat(500) },
+                    output: null,
+                    state: 'done',
+                    parentToolUseId: null
+                }
+            ]
+        });
         expect(await store.chatDocument('gone', null)).toBeNull();
     });
 });

@@ -140,7 +140,6 @@ export async function waitUntilReady(page: ReadyPage, clock: ReadyClock, deadlin
 /* The clock of the page itself. */
 export function pageClock(): ReadyClock {
     return {
-        now: () => performance.now(),
         setTimeout: (run, ms) => window.setTimeout(run, ms),
         clearTimeout: (handle) => window.clearTimeout(handle as number),
         requestFrame: (run) => window.requestAnimationFrame(run),
@@ -158,7 +157,8 @@ export const RENDER_ERROR = 'data-render-error';
 export const RENDER_ERROR_CODE = 'data-render-error-code';
 /*
  * What a diagram of ADE CORE says of itself on its outer element: `pending` until its source and font are laid out,
- * `ready` once its picture is there and `failed` when it could not be laid out and shows its source instead.
+ * `ready` once its picture loaded and `failed` when it could not be laid out, or its picture did not load, and shows its
+ * source instead.
  */
 export const DIAGRAM_STATE = 'data-diagram-state';
 

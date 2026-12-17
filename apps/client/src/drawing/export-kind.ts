@@ -28,10 +28,13 @@ async function elementsOf(request: KindExportRequest): Promise<readonly DrawingE
 /* A drawing as an SVG or a PNG, in the theme and at the scale asked, through the painter its own export uses. */
 export const drawingExportKind: ExportKindDefinition = {
     id: 'drawing',
+    onStage: false,
     async export(request) {
         const elements = await elementsOf(request);
-        const painters = await import('./export');
+        const [painters, fonts] = await Promise.all([import('./export'), import('./fonts')]);
 
+        // Kalam comes with the first drawing on screen, and a drawing nobody opened would paint and measure its text in the fallback.
+        await fonts.loadDrawingFont();
         request.between();
 
         if (elements.length === 0) {

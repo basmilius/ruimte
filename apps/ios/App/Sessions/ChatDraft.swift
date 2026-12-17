@@ -39,6 +39,8 @@ struct ChatDraftRecord: Codable, Equatable, Sendable {
     var references: [ChatDraftReference]?
     /// Saved with the draft, so what the composer held before an edit outlives the app.
     var editing: ChatQueueEditing?
+    /// Where the text names an attached file. Optional, so a draft saved before it still reads.
+    var imageRefs: [ChatDraftImageRef]?
 }
 
 /// A queued message the composer holds while a person edits it where it stands, and what the composer held before,
@@ -93,7 +95,7 @@ actor ChatDraftFiles {
         guard record.version == 1 else {
             throw DraftFailure(String(localized: "A newer version of Ruimte saved this draft."))
         }
-        return record
+        return record.live
     }
 
     nonisolated func upload(_ descriptor: ChatUploadDescriptor) -> ChatUpload {
@@ -117,12 +119,14 @@ actor ChatDraftFiles {
         return file
     }
 
-    func save(_ record: ChatDraftRecord, revision: Int) throws {
+    /// `keeping` names files the draft no longer holds that stay on disk, since an undo may bring them back.
+    func save(_ record: ChatDraftRecord, revision: Int, keeping: [UUID] = []) throws {
         guard revision >= savedRevision else { return }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try JSONEncoder().encode(record).write(to: directory.appendingPathComponent("draft.json"), options: .atomic)
+        try JSONEncoder().encode(record.stored).write(
+            to: directory.appendingPathComponent("draft.json"), options: .atomic)
         savedRevision = revision
-        held = Set((record.uploads + (record.editing?.before.uploads ?? [])).map(\.id))
+        held = Set((record.uploads + (record.editing?.before.uploads ?? [])).map(\.id) + keeping)
         staged.subtract(held)
         for entry in (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil))
             ?? []
@@ -203,25 +207,49 @@ struct ChatDraftImport: Identifiable {
     let id: UUID
     let name: String
     var error: String?
+    /// Where its pill goes once it is read, moved along with what is typed meanwhile.
+    var place = 0
 }
 
 @MainActor @Observable
 final class ChatComposition {
-    var text: String { didSet { changed() } }
+    var text: String {
+        didSet {
+            let hint = nextEdit
+            nextEdit = nil
+            if text != oldValue && (!pills.isEmpty || !imports.isEmpty || removal != nil) {
+                follow(ChatAttachmentText.change(from: oldValue, to: text, hint: hint))
+            }
+            changed()
+        }
+    }
     var mentions: [String] { didSet { changed() } }
     var skills: [String] { didSet { changed() } }
     var chats: [ChatDraftReference] { didSet { changed() } }
     var references: [ChatDraftReference] { didSet { changed() } }
-    var uploads: [ChatUpload] { didSet { changed() } }
+    var uploads: [ChatUpload] {
+        didSet {
+            let held = Set(uploads.map(\.id))
+            if pills.contains(where: { !held.contains($0.upload) }) { pills.removeAll { !held.contains($0.upload) } }
+            changed()
+        }
+    }
+    /// Where the text names its files, in reading order.
+    private(set) var pills: [ChatDraftPill] { didSet { changed() } }
     var selection: NSRange { didSet { if selection != oldValue { changed() } } }
     var deliveryUncertain: Bool { didSet { changed() } }
     private(set) var editing: ChatQueueEditing? { didSet { changed() } }
     var imports: [ChatDraftImport] = []
     var problem: String?
+    /// The files a person took out last, which an undo brings back.
+    private(set) var removal: ChatDraftRemoval?
     private(set) var storageProblem: String?
     @ObservationIgnored let files: ChatDraftFiles
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var revision = 0
+    /// The span the next change of `text` replaces, as the text view reports it.
+    @ObservationIgnored private var nextEdit: ChatTextEdit?
+    @ObservationIgnored private var analyzed: (key: AnalysisKey, wire: ChatAttachmentText.Wire)?
     @ObservationIgnored private let legacyKey: String
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var canSave = true
@@ -245,6 +273,7 @@ final class ChatComposition {
         deliveryUncertain = record.deliveryUncertain
         editing = record.editing
         uploads = record.uploads.map(files.upload)
+        pills = ChatAttachmentText.valid(record.pills, in: record.text, uploads: Set(record.uploads.map(\.id)))
         selection = Self.selection(of: record)
         if uploads.contains(where: { !FileManager.default.fileExists(atPath: $0.url.path) }) {
             problem = String(localized: "A saved attachment is missing. Remove it and attach it again before sending.")
@@ -270,7 +299,169 @@ final class ChatComposition {
         ChatDraftRecord(
             text: text, mentions: mentions, skills: skills, chats: chats,
             uploads: uploads.map(\.descriptor), caret: selection.location, selectedLength: selection.length,
-            deliveryUncertain: deliveryUncertain, references: references, editing: editing)
+            deliveryUncertain: deliveryUncertain, references: references, editing: editing,
+            imageRefs: Self.refs(pills, uploads: uploads))
+    }
+
+    private static func refs(_ pills: [ChatDraftPill], uploads: [ChatUpload]) -> [ChatDraftImageRef]? {
+        let refs = pills.compactMap { pill in
+            uploads.firstIndex { $0.id == pill.upload }.map {
+                ChatDraftImageRef(from: pill.location, to: pill.location + 1, at: $0)
+            }
+        }
+        return refs.isEmpty ? nil : refs
+    }
+
+    private struct AnalysisKey: Equatable {
+        let text: String
+        let pills: [ChatDraftPill]
+        let uploads: [ChatUploadDescriptor]
+    }
+
+    /// The draft as it would leave now, read once per version of it.
+    var wire: ChatAttachmentText.Wire {
+        let key = AnalysisKey(text: text, pills: pills, uploads: uploads.map(\.descriptor))
+        if let analyzed, analyzed.key == key { return analyzed.wire }
+        let wire = ChatAttachmentText.wire(
+            text, slots: ChatAttachmentText.slots(text, pills: pills), uploads: key.uploads)
+        analyzed = (key, wire)
+        return wire
+    }
+
+    /// What the field draws for each pill.
+    var pillLooks: [ChatComposerPillLook] {
+        guard !pills.isEmpty else { return [] }
+        let wire = wire
+        let slots = Dictionary(
+            ChatAttachmentText.objectLocations(text).enumerated().map { ($1, $0) },
+            uniquingKeysWith: { first, _ in first })
+        return pills.compactMap { pill in
+            guard let upload = uploads.first(where: { $0.id == pill.upload }), let n = wire.numbers[upload.id],
+                let slot = slots[pill.location]
+            else { return nil }
+            return ChatComposerPillLook(
+                location: pill.location, upload: upload, image: ChatAttachmentText.isImage(upload.descriptor), n: n,
+                named: wire.named[slot])
+        }
+    }
+
+    /// A person's own edit in the field. One that takes away the last pill of a file takes the file with it, which an
+    /// undo brings back; a file the text never named, or named only in code or a quote, stays.
+    func edit(_ newText: String, replacing hint: ChatTextEdit?) {
+        guard newText != text else { return }
+        let before = (text: text, pills: pills, wire: pills.isEmpty ? nil : wire)
+        nextEdit = hint
+        text = newText
+        guard let wire = before.wire else { return }
+        let slots = ChatAttachmentText.objectLocations(before.text)
+        let named = Set(
+            before.pills.filter { pill in slots.firstIndex(of: pill.location).map { wire.named[$0] } ?? false }.map(
+                \.upload))
+        let left = Set(pills.map(\.upload))
+        let gone = uploads.filter { named.contains($0.id) && !left.contains($0.id) }
+        guard !gone.isEmpty else { return }
+        let edit = ChatAttachmentText.change(from: before.text, to: newText, hint: hint)
+        let places = before.pills.filter { pill in gone.contains { $0.id == pill.upload } }.map {
+            ChatDraftPill(location: ChatAttachmentText.moved($0.location, by: edit), upload: $0.upload)
+        }
+        takeOut(gone, places: places, numbers: wire.numbers)
+    }
+
+    /// Takes a file out of the draft by its own control, with every pill that names it.
+    func remove(_ upload: ChatUpload) {
+        let numbers = wire.numbers
+        let named = pills.filter { $0.upload == upload.id }
+        for pill in named.reversed() {
+            nextEdit = ChatTextEdit(range: NSRange(location: pill.location, length: 1), length: 0)
+            text = (text as NSString).replacingCharacters(in: NSRange(location: pill.location, length: 1), with: "")
+        }
+        let places = named.enumerated().map { ChatDraftPill(location: $1.location - $0, upload: upload.id) }
+        takeOut([upload], places: places, numbers: numbers)
+    }
+
+    private func takeOut(_ gone: [ChatUpload], places: [ChatDraftPill], numbers: [UUID: Int]) {
+        let entries = gone.compactMap { upload in
+            uploads.firstIndex(of: upload).map { ChatDraftRemoval.Entry(upload: upload, index: $0) }
+        }
+        uploads.removeAll { gone.contains($0) }
+        let message: String
+        if let only = gone.first, gone.count == 1 {
+            let n = numbers[only.id] ?? 1
+            message =
+                ChatAttachmentText.isImage(only.descriptor)
+                ? String(localized: "Removed image \(n)") : String(localized: "Removed file \(n)")
+        } else if gone.allSatisfy({ ChatAttachmentText.isImage($0.descriptor) }) {
+            message = String(localized: "Removed \(gone.count) images")
+        } else {
+            message = String(localized: "Removed \(gone.count) files")
+        }
+        removal = ChatDraftRemoval(entries: entries, places: places, message: message)
+    }
+
+    /// Brings back the files taken out last, each where it stood in the strip and its pills where they stood in the text.
+    func undoRemoval() {
+        guard let removal else { return }
+        self.removal = nil
+        var restored = uploads
+        for entry in removal.entries.sorted(by: { $0.index < $1.index }) {
+            restored.insert(entry.upload, at: min(entry.index, restored.count))
+        }
+        uploads = restored
+        for (index, place) in removal.places.enumerated() {
+            let location = min(place.location + index, (text as NSString).length)
+            nextEdit = ChatTextEdit(range: NSRange(location: location, length: 0), length: 1)
+            text = (text as NSString).replacingCharacters(
+                in: NSRange(location: location, length: 0), with: ChatAttachmentText.object)
+            pills = ChatAttachmentText.valid(
+                pills + [ChatDraftPill(location: location, upload: place.upload)], in: text,
+                uploads: Set(uploads.map(\.id)))
+        }
+    }
+
+    func dismissRemoval() { removal = nil }
+
+    /// A pill of `upload` at `place`, a space apart from the words around it, as the desktop puts one in.
+    private func insertPill(_ upload: UUID, at place: Int) {
+        let source = text as NSString
+        let location = min(max(0, place), source.length)
+        let spaces = CharacterSet.whitespacesAndNewlines
+        func isSpace(_ at: Int) -> Bool {
+            UnicodeScalar(source.character(at: at)).map(spaces.contains) ?? false
+        }
+        let lead = location > 0 && !isSpace(location - 1) ? " " : ""
+        let trail = location == source.length || !isSpace(location) ? " " : ""
+        let insert = lead + ChatAttachmentText.object + trail
+        let length = (insert as NSString).length
+        nextEdit = ChatTextEdit(range: NSRange(location: location, length: 0), length: length)
+        text = source.replacingCharacters(in: NSRange(location: location, length: 0), with: insert)
+        pills = ChatAttachmentText.valid(
+            pills + [ChatDraftPill(location: location + (lead as NSString).length, upload: upload)], in: text,
+            uploads: Set(uploads.map(\.id)))
+        // Files read from the same place follow this one, in the order they were added.
+        for index in imports.indices where imports[index].place == location { imports[index].place += length }
+        if selection.location >= location && selection.length == 0 {
+            selection = NSRange(location: selection.location + length, length: 0)
+        }
+    }
+
+    /// Moves what stands on a place in the text along with a change of the text.
+    private func follow(_ edit: ChatTextEdit) {
+        if !pills.isEmpty {
+            pills = ChatAttachmentText.valid(
+                ChatAttachmentText.moved(pills, by: edit), in: text, uploads: Set(uploads.map(\.id)))
+        }
+        for index in imports.indices {
+            imports[index].place = ChatAttachmentText.moved(imports[index].place, by: edit)
+        }
+        let start = ChatAttachmentText.moved(selection.location, by: edit)
+        let end = ChatAttachmentText.moved(NSMaxRange(selection), by: edit)
+        selection = NSRange(location: start, length: max(0, end - start))
+        if var moved = removal {
+            moved.places = moved.places.map {
+                ChatDraftPill(location: ChatAttachmentText.moved($0.location, by: edit), upload: $0.upload)
+            }
+            removal = moved
+        }
     }
 
     /// Every pick a `#` in the text may stand for, chats first.
@@ -306,7 +497,7 @@ final class ChatComposition {
             return nil
         }
         let id = UUID()
-        imports.append(ChatDraftImport(id: id, name: name))
+        imports.append(ChatDraftImport(id: id, name: name, place: selection.location))
         return id
     }
 
@@ -325,7 +516,9 @@ final class ChatComposition {
                 throw DraftFailure(problem)
             }
             uploads.append(upload)
+            let place = imports.first { $0.id == id }?.place ?? selection.location
             imports.removeAll { $0.id == id }
+            insertPill(upload.id, at: place)
             AppUsage.count(.attachmentAdded)
             await flush()
         } catch { failImport(id, error: error) }
@@ -341,8 +534,9 @@ final class ChatComposition {
         guard canSave else { return }
         let snapshot = record
         let current = revision
+        let keeping = removal?.entries.map(\.upload.id) ?? []
         do {
-            try await files.save(snapshot, revision: current)
+            try await files.save(snapshot, revision: current, keeping: keeping)
             storageProblem = nil
             defaults.removeObject(forKey: legacyKey)
         } catch { storageProblem = String(localized: "Could not save the draft. \(error.localizedDescription)") }
@@ -364,9 +558,10 @@ final class ChatComposition {
         {
             throw DraftFailure(problem)
         }
-        var taken = incoming
-        taken.text = Self.spelled(incoming)
-        prepend(taken, uploads: added)
+        let taken = Self.taken(incoming, uploads: added)
+        var record = incoming
+        record.text = taken.text
+        prepend(record, pills: taken.pills, uploads: added)
     }
 
     /// Puts a queued message in the composer to edit where it stands. Going from one queued message to another keeps
@@ -376,12 +571,14 @@ final class ChatComposition {
         current.editing = nil
         current.deliveryUncertain = false
         let before = editing?.before ?? current
-        text = Self.spelled(incoming)
+        let taken = Self.taken(incoming, uploads: added)
+        text = taken.text
         mentions = incoming.mentions
         skills = incoming.skills
         chats = incoming.chats
         references = incoming.references ?? []
         uploads = added
+        pills = taken.pills
         selection = NSRange(location: (text as NSString).length, length: 0)
         editing = ChatQueueEditing(messageID: messageID, before: before)
     }
@@ -397,16 +594,21 @@ final class ChatComposition {
         chats = before.chats
         references = before.references ?? []
         uploads = before.uploads.map(files.upload)
+        pills = ChatAttachmentText.valid(before.pills, in: text, uploads: Set(uploads.map(\.id)))
         selection = Self.selection(of: before)
         editing = nil
-        if keepingEdit { prepend(edit, uploads: editUploads) }
+        if keepingEdit { prepend(edit, pills: edit.pills, uploads: editUploads) }
     }
 
-    /// The text of a message as the machine holds it, with the chips spelled as the composer shows them.
-    private static func spelled(_ message: ChatDraftRecord) -> String {
-        ChatDraftSyntax.spelling(
+    /// The text of a message as the machine holds it, with the chips spelled as the composer shows them and each label
+    /// that names one of its files as a pill.
+    private static func taken(_ message: ChatDraftRecord, uploads: [ChatUpload]) -> (
+        text: String, pills: [ChatDraftPill]
+    ) {
+        let spelled = ChatDraftSyntax.spelling(
             message.chats + (message.references ?? []),
             in: ChatDraftSyntax.draftText(message.text, skills: message.skills))
+        return ChatAttachmentText.fromWire(spelled, uploads: uploads.map(\.descriptor))
     }
 
     private static func selection(of record: ChatDraftRecord) -> NSRange {
@@ -415,15 +617,18 @@ final class ChatComposition {
         return NSRange(location: location, length: min(max(0, record.selectedLength), length - location))
     }
 
-    private func prepend(_ incoming: ChatDraftRecord, uploads added: [ChatUpload]) {
-        text =
-            text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            ? incoming.text : incoming.text + "\n\n" + text
+    private func prepend(_ incoming: ChatDraftRecord, pills incomingPills: [ChatDraftPill], uploads added: [ChatUpload])
+    {
+        let kept = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let shift = (incoming.text as NSString).length + 2
+        let keptPills = kept ? pills.map { ChatDraftPill(location: $0.location + shift, upload: $0.upload) } : []
+        text = kept ? incoming.text + "\n\n" + text : incoming.text
         mentions = Array(Set(incoming.mentions + mentions)).sorted()
         skills = Array(Set(incoming.skills + skills)).sorted()
         chats = Self.merged(incoming.chats, before: chats)
         references = Self.merged(incoming.references ?? [], before: references)
         uploads = added + uploads
+        pills = ChatAttachmentText.valid(incomingPills + keptPills, in: text, uploads: Set(uploads.map(\.id)))
         selection = NSRange(location: (text as NSString).length, length: 0)
     }
 

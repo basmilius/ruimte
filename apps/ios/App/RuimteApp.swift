@@ -23,7 +23,6 @@ struct RuimteApp: App {
                 .environment(\.viewArtworkSessions, ViewArtworkSessions(runtime: runtime))
                 .foregroundStyle(MobileStyle.text)
                 .modifier(MobilePageSurface())
-                .tint(MobileStyle.accent)
                 .toggleStyle(SystemToggleStyle())
         }
         .backgroundTask(.appRefresh(UsageWidgetRefresh.identifier)) { await UsageWidgetRefresh.run() }

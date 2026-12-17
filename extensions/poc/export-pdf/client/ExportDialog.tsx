@@ -45,7 +45,7 @@ export default function ExportDialog({ params, close }: { params: ExportParams; 
 
         setWorking(false);
 
-        // A cancelled save dialog is the person's own choice: the dialog stays, and says nothing.
+        // A canceled save dialog is the person's own choice: the dialog stays, and says nothing.
         if (outcome.kind === 'failed') {
             setProblem(outcome.message);
         } else if (outcome.kind === 'saved') {

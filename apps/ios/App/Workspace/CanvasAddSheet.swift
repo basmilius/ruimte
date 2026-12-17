@@ -68,7 +68,8 @@ struct CanvasAddSheet: View {
                         .buttonStyle(MobileCapsuleButtonStyle(prominent: true, size: .large))
                         .disabled(
                             saving || !workspace.session.connected || needsDetail
-                                || (kind == "chat" && agent == nil && !choosesInChat))
+                                || (kind == "chat" && agent == nil && !choosesInChat)
+                        )
                         .accessibilityIdentifier("canvasAdd.add")
                     if let problem = catalog.problem ?? workspace.problem {
                         Text(problem).font(.footnote).foregroundStyle(MobileStyle.statusError)
@@ -81,7 +82,7 @@ struct CanvasAddSheet: View {
             .navigationTitle(String(localized: "Add to \(canvasName)"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } }
             }
         }
         .presentationDetents([.medium, .large])

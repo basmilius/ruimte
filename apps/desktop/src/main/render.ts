@@ -6,6 +6,7 @@ import {
     createRenderJobs,
     dialogPrint,
     documentResult,
+    jobStopped,
     parsePrintRequest,
     parseRenderRequest,
     pngCapture,
@@ -186,6 +187,10 @@ export function installRender(ipc: DesktopIpc, wiring: RenderWiring): Render {
             // A PNG's window starts one point high: the document's height is read as its scroll height, which is never less than the window.
             ...(png === null ? { width: 794, height: 1123 } : { width: png.layout.windowWidth, height: 1, x: png.area.x, y: png.area.y }),
             useContentSize: true,
+            // Windows holds a window with a frame, or a frameless one with its thick frame, to a minimum size, which would
+            // make a narrow or short PNG's content another size than asked.
+            frame: false,
+            thickFrame: false,
             enableLargerThanScreen: true,
             paintWhenInitiallyHidden: true,
             webPreferences: {
@@ -216,11 +221,9 @@ export function installRender(ipc: DesktopIpc, wiring: RenderWiring): Render {
         contents.on('will-redirect', (event) => event.preventDefault());
         contents.on('will-attach-webview', (event) => event.preventDefault());
         contents.setWindowOpenHandler(() => ({ action: 'deny' }));
-        const stopped = new Promise<never>((_resolve, reject) => {
-            contents.once('render-process-gone', (_event, details) => reject(new RenderFailure('failed', `the render window stopped (${details.reason})`)));
+        const stopped = jobStopped(job.signal, (stop) => {
+            contents.once('render-process-gone', (_event, details) => stop(`the render window stopped (${details.reason})`));
         });
-        // Held only to race against; a crash after the job ended has nobody left to tell.
-        stopped.catch(() => undefined);
         const step = <T>(work: Promise<T>): Promise<T> => Promise.race([work, stopped]);
         try {
             await step(contents.loadURL(renderJobUrl(job.token)));
