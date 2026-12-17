@@ -102,7 +102,8 @@ struct ChatFileReference: Identifiable, Equatable {
         let ext = (name as NSString).pathExtension.lowercased()
         let extensions = [
             "swift", "ts", "tsx", "js", "jsx", "json", "md", "txt", "py", "rs", "go", "css", "html", "vue", "yml",
-            "yaml", "toml", "sh", "sql", "xml", "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "svg", "pdf", "c", "h", "cpp",
+            "yaml", "toml", "sh", "sql", "xml", "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "svg", "pdf", "c",
+            "h", "cpp",
             "kt", "java",
         ]
         guard
@@ -158,7 +159,7 @@ struct ChatLinkRouting: ViewModifier {
                         FileContentPage(client: context.client, path: target.path, initialLine: target.line)
                             .toolbar {
                                 ToolbarItem(placement: .cancellationAction) {
-                                    Button(role: .close) { self.target = nil }
+                                    CloseButton { self.target = nil }
                                 }
                             }
                     }
@@ -170,7 +171,7 @@ struct ChatLinkRouting: ViewModifier {
                         destination(uiTarget)
                             .toolbar {
                                 ToolbarItem(placement: .cancellationAction) {
-                                    Button(role: .close) { self.uiTarget = nil }
+                                    CloseButton { self.uiTarget = nil }
                                 }
                             }
                     }
@@ -376,7 +377,8 @@ enum ChatInlineMarks {
                 // Behind the sigil, which the mark of the kind replaces wherever the pill starts.
                 let attributes = value[range].runs.first?.attributes ?? .init()
                 value.insert(
-                    AttributedString(pill.trail, attributes: attributes), at: index(pill.range.lowerBound + 1, in: value))
+                    AttributedString(pill.trail, attributes: attributes),
+                    at: index(pill.range.lowerBound + 1, in: value))
             }
             // In the proportional font, since a monospaced space is as wide as a letter.
             var pad = AttributedString(String(padding))

@@ -222,7 +222,6 @@
 		5850F1241D9EB0E77F832440 /* ruimte-vibes-rise.wav in Resources */ = {isa = PBXBuildFile; fileRef = 98A1C225D3AEC4FB17B1E872 /* ruimte-vibes-rise.wav */; };
 		58B79741FE1C9246375FDB8F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 826308F387A7269E62AF6C7C /* Assets.xcassets */; };
 		58BF3F0A0775099E0F8F4F77 /* ChatMenuActionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 194877F799CF0BBA08C0BA8F /* ChatMenuActionTests.swift */; };
-		58D2803E089E210E8483DD30 /* ProjectAddButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AA06E3FD733C07E3345D94F /* ProjectAddButton.swift */; };
 		59959A4B0DD426A2CB3F1DCF /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 7152C947C98B90BAB9EC4D82 /* PrivacyInfo.xcprivacy */; };
 		5A22BFB0E8C5954BB8F26ECB /* ruimte-log-knock.wav in Resources */ = {isa = PBXBuildFile; fileRef = 2502593C8906D0923F115A6B /* ruimte-log-knock.wav */; };
 		5AAD42D63D48CA237DFF1ACF /* Spinner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 660C8936F38DDB959C02A00E /* Spinner.swift */; };
@@ -942,7 +941,6 @@
 		7972284E09464A057A24B05F /* document.pdf */ = {isa = PBXFileReference; lastKnownFileType = image.pdf; path = document.pdf; sourceTree = "<group>"; };
 		7A2ED80E79C98BD6F9D140B4 /* DeviceTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceTools.swift; sourceTree = "<group>"; };
 		7A68E33F193F0F7BFBB5E97B /* IntelligentUIPresentationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IntelligentUIPresentationTests.swift; sourceTree = "<group>"; };
-		7AA06E3FD733C07E3345D94F /* ProjectAddButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectAddButton.swift; sourceTree = "<group>"; };
 		7ADB19BC0057C18E3665C69E /* NeedsYouWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeedsYouWidget.swift; sourceTree = "<group>"; };
 		7B02D669F665402B085C9E9C /* MachineIconTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MachineIconTests.swift; sourceTree = "<group>"; };
 		7B1DE29305B2BAF4D255B60D /* Snoozes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Snoozes.swift; sourceTree = "<group>"; };
@@ -1362,7 +1360,6 @@
 				3C7C2531E897A8021CE34865 /* PortSite.swift */,
 				A1AA99120CB3F00DFC3F6A7A /* PortStreams.swift */,
 				DB83DA21C83806D6847E4D78 /* ProjectAccountsPages.swift */,
-				7AA06E3FD733C07E3345D94F /* ProjectAddButton.swift */,
 				62D07C5E01735816B53D3E59 /* ProjectArtwork.swift */,
 				944B9AE808B11D2BDF440B92 /* ProjectGroupsList.swift */,
 				1A5D52C2F480D0367C2DBEFD /* ProjectKinds.swift */,
@@ -2914,7 +2911,6 @@
 				82DBD408B052301E4172F075 /* ProcessesModel.swift in Sources */,
 				D7FA9A3E252629C6B70568CA /* ProcessesPage.swift in Sources */,
 				DDCF04E0C1485836FD88790A /* ProjectAccountsPages.swift in Sources */,
-				58D2803E089E210E8483DD30 /* ProjectAddButton.swift in Sources */,
 				F4C315E3ABE645471F0C04C1 /* ProjectArtwork.swift in Sources */,
 				AC4D3E31DFD1FC3CCE3B208E /* ProjectFilePage.swift in Sources */,
 				2DE00EFDF345E0985A7EC699 /* ProjectFiles.swift in Sources */,
@@ -3076,6 +3072,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = App/Ruimte.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = YES;
@@ -3168,6 +3165,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = App/Ruimte.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				GENERATE_INFOPLIST_FILE = YES;

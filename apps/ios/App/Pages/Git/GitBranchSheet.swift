@@ -129,7 +129,7 @@ struct GitBranchSheet: View {
             .modifier(PhoneSubtitle(text: workspace?.title))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } }
             }
             .navigationDestination(isPresented: $allBranches) { GitBranchesPage(client: client, actions: actions) }
             .navigationDestination(isPresented: $mergeWorktrees) {

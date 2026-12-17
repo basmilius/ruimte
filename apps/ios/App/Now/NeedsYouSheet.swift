@@ -56,7 +56,7 @@ struct NeedsYouSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(role: .close) { dismiss() }
+                    CloseButton { dismiss() }
                 }
             }
         }
@@ -89,7 +89,9 @@ struct NeedsYouSheet: View {
                         go(entry.target)
                     } label: {
                         PageRow(title: entry.title) {
-                            ViewGlyph(kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider, artwork: entry.artwork)
+                            ViewGlyph(
+                                kind: entry.kind, icon: entry.iconName, provider: entry.agent?.provider,
+                                artwork: entry.artwork)
                         } trailing: {
                             HStack(spacing: MobileSpacing.small) {
                                 Text(verbatim: entry.projectName)

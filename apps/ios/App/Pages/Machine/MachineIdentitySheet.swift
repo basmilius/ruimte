@@ -74,7 +74,7 @@ struct MachineIdentitySheet: View {
             .navigationSubtitle(fallbackName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(role: .confirm) { Task { await save() } }.disabled(saving)
                 }

@@ -370,7 +370,7 @@ struct ChatContextPicker: View {
                 .task(id: query) { await model.search(kind, query: query) }
                 .navigationTitle(kind == "@" ? String(localized: "Mention") : ChatSuggestion.heading(kind))
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } } }
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } } }
         }
     }
 

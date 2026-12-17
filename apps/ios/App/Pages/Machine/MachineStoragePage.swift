@@ -317,7 +317,7 @@ private struct CleanupReviewSheet: View {
             .navigationTitle(String(localized: "Older versions of \(proposal.title)"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button(role: .close) { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } }
             }
         }
     }

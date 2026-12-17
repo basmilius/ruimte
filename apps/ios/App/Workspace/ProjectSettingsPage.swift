@@ -202,7 +202,6 @@ struct ProjectSettingsPage: View {
                 .navigationTitle("Symbol").navigationBarTitleDisplayMode(.inline)
             }
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(role: .confirm) {
                         Task {

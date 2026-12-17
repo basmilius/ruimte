@@ -63,11 +63,12 @@ struct OpenProjectSheet: View {
             }
             .searchable(
                 text: $search, placement: .navigationBarDrawer(displayMode: .always),
-                prompt: Text("Search projects on every machine"))
+                prompt: Text("Search projects on every machine")
+            )
             .navigationTitle("Open a project")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button(role: .close) { dismiss() } }
+                ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } }
             }
             .navigationDestination(for: OpenProjectStep.self) { step in
                 if let session = runtime.session(machineID: step.machineID) {
@@ -180,7 +181,9 @@ private struct OpenProjectFolderPage: View {
                         deeper(OpenProjectStep(machineID: step.machineID, path: entry.path))
                     }
                 } label: {
-                    PageRow(title: entry.name, subtitle: openProjects.contains(entry.path) ? String(localized: "Open") : nil) {
+                    PageRow(
+                        title: entry.name, subtitle: openProjects.contains(entry.path) ? String(localized: "Open") : nil
+                    ) {
                         PageGlyph(icon: repository ? "folder-git-2" : "folder")
                     } trailing: {
                         PageChevron()
@@ -204,7 +207,7 @@ private struct OpenProjectFolderPage: View {
         .navigationSubtitle(session.machine.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { Button(role: .close, action: close) }
+            ToolbarItem(placement: .topBarTrailing) { CloseButton(action: close) }
         }
         .pageBottomBar {
             Spacer()

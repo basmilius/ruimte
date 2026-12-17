@@ -30,7 +30,7 @@ struct ChatQueueSheet: View {
             .navigationTitle("In queue")
             .navigationSubtitle("Sent after this turn, in this order")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(role: .close) { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
     }

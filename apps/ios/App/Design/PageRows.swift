@@ -317,7 +317,9 @@ struct PageBottomBar<Bar: View>: ViewModifier {
     private static var bottomEdge: CGFloat { 22 }
 
     func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .bottom, spacing: 0) {
+        // A bar, not an inset, so the scroll view under it fades out to the screen's edge the way it does under the tab
+        // bar, where a gradient of our own stopped short of the bottom with a hard edge.
+        content.safeAreaBar(edge: .bottom, spacing: 0) {
             GlassEffectContainer(spacing: 10) {
                 HStack(spacing: 10) { bar }
                     .buttonStyle(PageGlassButtonStyle())
@@ -327,18 +329,8 @@ struct PageBottomBar<Bar: View>: ViewModifier {
             // Into the home indicator's area as far as the tab bar goes; without one, the same distance from the edge.
             .padding(.bottom, max(0, Self.bottomEdge - homeArea))
             .offset(y: max(0, homeArea - Self.bottomEdge))
-            .background(alignment: .bottom) {
-                if fade {
-                    LinearGradient(
-                        colors: [MobileStyle.surface.opacity(0), MobileStyle.surface.opacity(0.75)],
-                        startPoint: .top, endPoint: .bottom
-                    )
-                    .frame(height: 120)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
-                }
-            }
         }
+        .scrollEdgeEffectHidden(!fade, for: .bottom)
         .onGeometryChange(for: CGFloat.self) {
             $0.safeAreaInsets.bottom
         } action: {

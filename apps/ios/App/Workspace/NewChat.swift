@@ -229,7 +229,7 @@ struct NewChatSheet: View {
             }
             .navigationTitle("New chat")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } } }
         }
         .disabled(model.starting != nil)
         .task { if lease == nil { lease = MachineNavigationLease(session) } }

@@ -219,7 +219,7 @@ struct DrawingEditorPage: View {
             }
             .navigationTitle(model.selection.isEmpty ? "Drawing style" : "Selection style")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(role: .close) { showStyle = false } } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { CloseButton { showStyle = false } } }
         }
     }
     private func arrowhead(_ title: Text, key: String) -> some View {
@@ -291,7 +291,7 @@ private struct DrawingTextSheet: View {
                 .navigationTitle(edit.element.text("kind") == "note" ? "Sticky note" : "Text")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    ToolbarItem(placement: .cancellationAction) { CloseButton { dismiss() } }
                     ToolbarItem(placement: .confirmationAction) {
                         Button(role: .confirm) {
                             save(text)

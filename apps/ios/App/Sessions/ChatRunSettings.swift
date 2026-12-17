@@ -173,7 +173,7 @@ struct ChatRunSettings: View {
             .navigationTitle("Run settings")
             .navigationSubtitle("This chat")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(role: .close) { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } } }
         }
     }
 
