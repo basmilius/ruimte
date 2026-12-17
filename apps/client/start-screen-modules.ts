@@ -432,6 +432,7 @@ export const START_SCREEN_MODULES: readonly string[] = [
     'surface/terminal-keymap.ts',
     'surface/view-drag.ts',
     'tasks/watch.ts',
+    'telemetry/events.ts',
     'telemetry/metrics.ts',
     'telemetry/report.ts',
     'telemetry/workspace-load.ts',
