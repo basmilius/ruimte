@@ -1,11 +1,10 @@
+import { POINTER_FILL as FILL, POINTER_OUTLINE as OUTLINE, POINTER_PRESSED as PRESSED } from './paint';
+
 /*
  * The pointer a recording draws itself when the frames do not already show Chromium's own. Three
  * shapes are enough to read a clip: the arrow, the hand over a link and the bar over text. The names are
  * Chromium's cursor types as Electron's `cursor-changed` gives them, where `pointer` is the arrow and
  * `hand` the hand (CSS calls the hand `pointer`).
- *
- * A sprite is drawn into the video, not on screen, so it has the fixed black and white of a system
- * pointer instead of a theme's colors.
  */
 
 export type PointerSprite = 'arrow' | 'hand' | 'text';
@@ -32,10 +31,6 @@ export type PointerContext = Pick<
 
 type Point = readonly [number, number];
 
-const FILL = '#000000';
-const OUTLINE = '#ffffff';
-// A press shows as a soft disc under the tip, so a click reads in the clip.
-const PRESSED = 'rgba(0, 0, 0, 0.2)';
 const PRESSED_RADIUS = 11;
 
 /* In CSS pixels, with the hot spot at 0,0. */
