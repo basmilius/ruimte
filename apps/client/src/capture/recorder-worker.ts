@@ -102,6 +102,12 @@ export const MAX_ENCODE_QUEUE = 30;
 // A source that gives nothing this long after it opened never will (a hidden page gives no frames).
 export const FIRST_FRAME_TIMEOUT_MS = 5_000;
 const FIRST_FRAME_POLL_MS = 5;
+// The first frames after a cut (`cropTo`, `restrictTo`) may still be the whole window, of another shape.
+// Until one has the clip's own shape, or this long passed, they are held back, so no clip opens on a
+// flash of the window between borders.
+export const MISFIT_GRACE_MS = 500;
+// How far a frame's shape may stray from the clip's and still count as its own: rounding to whole pixels.
+const SHAPE_TOLERANCE = 0.01;
 // How often the recorder hears the clip's length and size, so its limits end a clip in time.
 const PROGRESS_PER_SECOND = 4;
 
@@ -120,6 +126,15 @@ export function fitRect(sourceWidth: number, sourceHeight: number, boxWidth: num
     return { x: Math.floor((boxWidth - width) / 2), y: Math.floor((boxHeight - height) / 2), width, height };
 }
 
+/* Whether a frame has the shape of the clip's content, so it is no frame from before a cut. */
+export function fitsShape(frameWidth: number, frameHeight: number, size: CaptureSize): boolean {
+    if (frameWidth <= 0 || frameHeight <= 0) {
+        return false;
+    }
+    const want = size.contentWidth / size.contentHeight;
+    return Math.abs(frameWidth / frameHeight - want) / want <= SHAPE_TOLERANCE;
+}
+
 /* The timestamp of tick n in microseconds; rounding each from n keeps the sum exact. */
 export function tickTimestamp(tick: number, fps: number): number {
     return Math.round((tick * 1_000_000) / fps);
@@ -133,6 +148,8 @@ type Start = Extract<ToWorker, { type: 'start' }>;
 
 class Recording<Frame extends { close(): void }> {
     private latest: SourceFrame | null = null;
+    /* A frame of another shape, held back until the first of the clip's own shape or `MISFIT_GRACE_MS`. */
+    private misfit: { frame: SourceFrame; since: number } | null = null;
     private dirty = false;
     private pointer: SourcePointer = { inside: false };
     // Source frame pixels per CSS pixel, from the first frame, so a source that changes size mid-clip
@@ -272,6 +289,17 @@ class Recording<Frame extends { close(): void }> {
                     break;
                 }
                 this.stats.sourceFrames++;
+                if (this.latest === null && !fitsShape(value.displayWidth, value.displayHeight, this.start.size)) {
+                    const since = this.misfit?.since ?? this.ports.clock.now();
+                    this.misfit?.frame.close();
+                    this.misfit = { frame: value, since };
+                    if (this.stopping) {
+                        break;
+                    }
+                    continue;
+                }
+                this.misfit?.frame.close();
+                this.misfit = null;
                 this.latest?.close();
                 this.latest = value;
                 this.dirty = true;
@@ -292,6 +320,13 @@ class Recording<Frame extends { close(): void }> {
         const clock = this.ports.clock;
         const opened = clock.now();
         while (this.latest === null) {
+            // A source of another shape than measured still records, between borders, once it kept that shape.
+            if (this.misfit !== null && clock.now() - this.misfit.since >= MISFIT_GRACE_MS) {
+                this.latest = this.misfit.frame;
+                this.misfit = null;
+                this.dirty = true;
+                break;
+            }
             if (this.stopping || this.sourceEnded || clock.now() - opened >= FIRST_FRAME_TIMEOUT_MS) {
                 return false;
             }
@@ -326,6 +361,8 @@ class Recording<Frame extends { close(): void }> {
         void this.reader?.cancel();
         this.latest?.close();
         this.latest = null;
+        this.misfit?.frame.close();
+        this.misfit = null;
     }
 }
 

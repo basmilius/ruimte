@@ -5,6 +5,7 @@ import {
     FIRST_FRAME_TIMEOUT_MS,
     type FromWorker,
     fitRect,
+    fitsShape,
     type FrameSurface,
     MAX_ENCODE_QUEUE,
     type RecorderPorts,
@@ -296,6 +297,47 @@ describe('serveRecorder', () => {
         expect(run.drawn[0]?.rect).toEqual([0, 60, 1920, 960]);
         // Once when the canvas is made, once around the fitted frame.
         expect(run.calls.filter((call) => call === 'fillRect 0 0 1920 1080')).toHaveLength(2);
+    });
+
+    test('never opens on a frame from before a cut: one of another shape waits for the first in the shape of the clip', async () => {
+        const run = harness();
+        // The whole window first, then the view it was cut to.
+        const window = sourceFrame(1, 2560, 1600);
+        run.controller.enqueue(window);
+        run.controller.enqueue(sourceFrame(2));
+        run.stopAt(3);
+        run.start();
+        await run.ended();
+
+        expect(run.drawn.map((draw) => draw.frame)).toEqual([2]);
+        expect(run.drawn[0]?.rect).toEqual([0, 0, 1920, 1080]);
+        expect(window.closed).toBe(true);
+    });
+
+    test('records a source that keeps another shape once it kept it for the grace, between borders', async () => {
+        const run = harness();
+        const steps: number[] = [];
+        run.onPost((message) => {
+            if (message.type === 'firstFrame') {
+                steps.push(run.encoded.length);
+            }
+        });
+        run.controller.enqueue(sourceFrame(1, 1000, 500));
+        run.stopAt(1);
+        run.start();
+        const done = await run.ended();
+
+        expect(done.type).toBe('done');
+        expect(steps).toEqual([0]);
+        expect(run.drawn[0]).toEqual({ frame: 1, rect: [0, 60, 1920, 960] });
+    });
+
+    test('fitsShape takes rounding to whole pixels and refuses the window before a cut', () => {
+        const size = captureFrameSize(961, 541, 1);
+        expect(fitsShape(961, 541, size)).toBe(true);
+        expect(fitsShape(1922, 1082, size)).toBe(true);
+        expect(fitsShape(2560, 1600, size)).toBe(false);
+        expect(fitsShape(0, 0, size)).toBe(false);
     });
 
     test('draws an odd source on its content box and pads the frame', async () => {
