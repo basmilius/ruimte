@@ -16,7 +16,6 @@ interface CuttableTrack extends MediaStreamTrack {
 export interface StreamDeps {
     bridge: Pick<DesktopBridge, 'armCapture' | 'endCapture'> | null;
     displayMedia(constraints: DisplayMediaStreamOptions): Promise<MediaStream>;
-    userMedia(constraints: MediaStreamConstraints): Promise<MediaStream>;
     devicePixelRatio(): number;
     cropTarget: CutTargetClass | null;
     restrictionTarget: CutTargetClass | null;
@@ -26,7 +25,6 @@ export function liveStreamDeps(bridge: StreamDeps['bridge']): StreamDeps {
     return {
         bridge,
         displayMedia: (constraints) => navigator.mediaDevices.getDisplayMedia(constraints),
-        userMedia: (constraints) => navigator.mediaDevices.getUserMedia(constraints),
         devicePixelRatio: () => window.devicePixelRatio,
         cropTarget: (globalThis as { CropTarget?: CutTargetClass }).CropTarget ?? null,
         restrictionTarget: (globalThis as { RestrictionTarget?: CutTargetClass }).RestrictionTarget ?? null
@@ -59,8 +57,8 @@ export function throwIfAborted(signal: AbortSignal): void {
 
 /*
  * Asks the shell to let this window record a target once and takes the stream it allowed, with the
- * size and the rate as constraints: without them Chromium picks a size of its own, with black bars on
- * the `tab-source` route. Ends the grant on any failure.
+ * size and the rate as constraints: without them Chromium picks a size of its own, with black bars.
+ * Ends the grant on any failure.
  */
 export async function openTargetStream(
     target: CaptureTarget,
@@ -82,27 +80,10 @@ export async function openTargetStream(
             throw new Error('capture-refused');
         }
         throwIfAborted(signal);
-        const stream =
-            grant.route === 'display-media'
-                ? await deps.displayMedia({
-                      audio: false,
-                      video: { width: { ideal: width, max: width }, height: { ideal: height, max: height }, frameRate: { ideal: frameRate, max: frameRate } }
-                  })
-                : await deps.userMedia({
-                      audio: false,
-                      // The tab route only knows Chromium's old mandatory constraints.
-                      video: {
-                          mandatory: {
-                              chromeMediaSource: 'tab',
-                              chromeMediaSourceId: grant.sourceId,
-                              minWidth: width,
-                              maxWidth: width,
-                              minHeight: height,
-                              maxHeight: height,
-                              maxFrameRate: frameRate
-                          }
-                      } as unknown as MediaTrackConstraints
-                  });
+        const stream = await deps.displayMedia({
+            audio: false,
+            video: { width: { ideal: width, max: width }, height: { ideal: height, max: height }, frameRate: { ideal: frameRate, max: frameRate } }
+        });
         if (signal.aborted) {
             stopStream(stream);
             throwIfAborted(signal);

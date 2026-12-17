@@ -94,11 +94,11 @@ export interface CaptureRect {
 export type CaptureTarget = { kind: 'window' } | { kind: 'guest'; webContentsId: number };
 
 /*
- * How the window takes the stream it was allowed. `display-media`: its next `getDisplayMedia()` is
- * answered with the target, once, within `expiresInMs`. `tab-source`: a source id for `getUserMedia`
- * with `chromeMediaSource: 'tab'`, valid for this window only and for a few seconds.
+ * How the window takes the stream it was allowed: its next `getDisplayMedia()` is answered with the
+ * target, once, within `expiresInMs`. A tab source id for `getUserMedia` is no route, since Chromium
+ * asks the camera permission for it, which stays closed.
  */
-export type CaptureGrant = { route: 'display-media'; expiresInMs: number } | { route: 'tab-source'; sourceId: string };
+export type CaptureGrant = { route: 'display-media'; expiresInMs: number };
 
 /* The mouse over a guest being recorded, in CSS pixels of the guest's page, with Chromium's cursor type. */
 export interface CapturePointerSample {

@@ -121,12 +121,6 @@ function env(): SourceEnv {
             tracks.push(track);
             return fakeStream(track);
         },
-        userMedia: async (constraints: MediaStreamConstraints) => {
-            asked.push(constraints);
-            const track = new FakeTrack({});
-            tracks.push(track);
-            return fakeStream(track);
-        },
         devicePixelRatio: () => 2,
         cropTarget: null,
         restrictionTarget: null
@@ -220,26 +214,6 @@ describe('recording a browser node', () => {
         await settleAll();
         layerPass();
         expect(snapshots.of(KEY).far).toBe(true);
-    });
-
-    test('on the tab route asks with the old constraints and the same size', async () => {
-        grant = { route: 'tab-source', sourceId: 'tab:7' };
-        const source = await openerFor(aim, { fps: 30, scale: 'standard' }, env())(new AbortController().signal);
-        expect(asked[0]).toMatchObject({
-            video: {
-                mandatory: {
-                    chromeMediaSource: 'tab',
-                    chromeMediaSourceId: 'tab:7',
-                    minWidth: 960,
-                    maxWidth: 960,
-                    minHeight: 540,
-                    maxHeight: 540,
-                    maxFrameRate: 60
-                }
-            }
-        });
-        expect(source.pointerInFrames).toBe(false);
-        source.close();
     });
 
     test('that the shell refuses ends the grant and gives the page back to the distance rule', async () => {
