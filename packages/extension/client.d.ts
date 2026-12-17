@@ -637,10 +637,12 @@ export const host: {
      * Draws `target` as `host.render` does and hands the document to the system's print dialog, answering once the
      * person printed it or closed the dialog, which answers `refused`. The time the dialog is open does not count against
      * the 30 seconds to print, and an open dialog holds up no `render`: renders of this window run and count as before
-     * while the person takes their time, and only another print waits until the dialog closed. Answers what `render`
-     * answers to a `pdf` otherwise, so a node or a view prints when it renders to a `pdf` (a file, a note, a chat) and
-     * any other kind answers `unavailable`; so does a browser, where there is no print dialog for a document of its own,
-     * and a desktop app from before it. Throws for a target or options of the wrong shape.
+     * while the person takes their time, and only another print waits until the dialog closed. The dialog stays when the
+     * window turns to another project. One that got no answer within 15 minutes is closed, and the call answers `failed`
+     * saying so. Answers what `render` answers to a `pdf` otherwise, so a node or a view prints when it renders to a
+     * `pdf` (a file, a note, a chat) and any other kind answers `unavailable`; so does a browser, where there is no print
+     * dialog for a document of its own, and a desktop app from before it. Throws for a target or options of the wrong
+     * shape.
      */
     print<Props = {}>(target: RenderTarget<Props>, options?: PrintOptions): Promise<Result<void>>;
     openSettings(): void;

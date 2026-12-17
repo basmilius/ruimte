@@ -380,7 +380,7 @@ if (!printed.ok && printed.error.code !== 'refused') {
 }
 ```
 
-While the dialog is open, no clock runs, so the person can take as long as they like. Renders of the window go on in the meantime and count as usual. Only another print waits until the dialog closes, so the person sees one dialog at a time. Before the dialog opens, the call answers what a PDF render answers, including `timeout` and `limit`. Only the desktop app has a print dialog. In a browser, or in a desktop app from before it, the call answers `unavailable`.
+While the dialog is open, the 30 seconds to print stop, and the person gets 15 minutes to answer it. A dialog still open after that is closed, and the call answers `failed` saying so. The dialog stays open when the window turns to another project. Renders of the window go on in the meantime and count as usual. Only another print waits until the dialog closes, so the person sees one dialog at a time. Before the dialog opens, the call answers what a PDF render answers, including `timeout` and `limit`. Only the desktop app has a print dialog. In a browser, or in a desktop app from before it, the call answers `unavailable`.
 
 ## Usage
 
