@@ -325,9 +325,7 @@ private struct BrowserContent: UIViewRepresentable {
         var toneWatch: NSKeyValueObservation?
         init(_ state: BrowserState) { self.state = state }
         func watchTone(of view: WKWebView) {
-            toneWatch = view.observe(\.underPageBackgroundColor) { [weak self] view, _ in
-                MainActor.assumeIsolated { self?.state.tone = WebPageTone.of(view) }
-            }
+            toneWatch = WebPageTone.watch(view) { [weak self] tone in self?.state.tone = tone }
         }
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy
         {

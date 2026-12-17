@@ -17,6 +17,16 @@ enum WebPageTone {
         guard color.getRed(&red, green: &green, blue: &blue, alpha: &alpha), alpha > 0.5 else { return nil }
         return 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.5 ? .light : .dark
     }
+
+    /// Hands over the tone each time WebKit changes the color around the page. Only a change is reported, so a page
+    /// that keeps the color the view started with is read once its load finishes.
+    @MainActor static func watch(
+        _ view: WKWebView, _ changed: @escaping @MainActor (ColorScheme?) -> Void
+    ) -> NSKeyValueObservation {
+        view.observe(\.underPageBackgroundColor) { view, _ in
+            MainActor.assumeIsolated { changed(of(view)) }
+        }
+    }
 }
 
 extension View {
@@ -28,7 +38,7 @@ extension View {
     }
 }
 
-private struct WebPageNavigation: UIViewControllerRepresentable {
+struct WebPageNavigation: UIViewControllerRepresentable {
     let tone: ColorScheme?
 
     func makeUIViewController(context: Context) -> Controller { Controller() }

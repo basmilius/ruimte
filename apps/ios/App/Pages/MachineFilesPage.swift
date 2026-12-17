@@ -823,10 +823,21 @@ private struct FileBar<Bar: View>: ViewModifier {
             content
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     if let note {
-                        Text(note).font(.caption).foregroundStyle(MobileStyle.muted)
-                            .frame(maxWidth: .infinity)
-                            .padding(.horizontal, PageMetrics.margin)
-                            .padding(.bottom, MobileSpacing.xSmall)
+                        if web {
+                            // Without the fade, the page itself stands behind the note, so it gets the glass the
+                            // tools stand in.
+                            Text(note).font(.caption).multilineTextAlignment(.center)
+                                .padding(.horizontal, 12).padding(.vertical, 6)
+                                .glassEffect(.regular, in: .capsule)
+                                .modifier(OptionalColorScheme(scheme: tone))
+                                .padding(.horizontal, PageMetrics.margin)
+                                .padding(.bottom, MobileSpacing.xSmall)
+                        } else {
+                            Text(note).font(.caption).foregroundStyle(MobileStyle.muted)
+                                .frame(maxWidth: .infinity)
+                                .padding(.horizontal, PageMetrics.margin)
+                                .padding(.bottom, MobileSpacing.xSmall)
+                        }
                     }
                 }
                 .pageBottomBar(fade: !web, tone: tone) { bar }
@@ -910,7 +921,7 @@ private struct HTMLFilePreview: UIViewRepresentable {
     let viewportInsets: UIEdgeInsets
     @Binding var tone: ColorScheme?
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator { Coordinator(tone: $tone) }
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
@@ -918,14 +929,14 @@ private struct HTMLFilePreview: UIViewRepresentable {
         configuration.websiteDataStore = .nonPersistent()
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.scrollView.contentInsetAdjustmentBehavior = .never
-        let tone = $tone
-        context.coordinator.toneWatch = view.observe(\.underPageBackgroundColor) { view, _ in
-            MainActor.assumeIsolated { tone.wrappedValue = WebPageTone.of(view) }
-        }
+        view.navigationDelegate = context.coordinator
+        let coordinator = context.coordinator
+        coordinator.toneWatch = WebPageTone.watch(view) { tone in coordinator.tone.wrappedValue = tone }
         return view
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
+        context.coordinator.tone = $tone
         view.scrollView.contentInset = viewportInsets
         view.scrollView.scrollIndicatorInsets = viewportInsets
         guard context.coordinator.loadedHTML != html else { return }
@@ -935,12 +946,20 @@ private struct HTMLFilePreview: UIViewRepresentable {
 
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
         view.stopLoading()
+        view.navigationDelegate = nil
         coordinator.toneWatch = nil
     }
 
-    final class Coordinator {
+    @MainActor final class Coordinator: NSObject, WKNavigationDelegate {
         var loadedHTML: String?
+        var tone: Binding<ColorScheme?>
         var toneWatch: NSKeyValueObservation?
+
+        init(tone: Binding<ColorScheme?>) { self.tone = tone }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            tone.wrappedValue = WebPageTone.of(webView)
+        }
     }
 }
 

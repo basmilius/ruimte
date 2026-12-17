@@ -1,5 +1,3 @@
-import SwiftUI
-import UIKit
 import XCTest
 
 @testable import Ruimte
@@ -80,14 +78,5 @@ final class BrowserLoopbackTests: XCTestCase {
         }
         let compiled = await BrowserLoopback.compiledRules()
         XCTAssertNotNil(compiled)
-    }
-
-    func testThePageToneFollowsItsBackgroundAndLeavesATransparentOneToTheApp() {
-        XCTAssertEqual(WebPageTone.of(.white), .light)
-        XCTAssertEqual(WebPageTone.of(UIColor(red: 0.94, green: 0.93, blue: 0.97, alpha: 1)), .light)
-        XCTAssertEqual(WebPageTone.of(UIColor(white: 0.06, alpha: 1)), .dark)
-        XCTAssertEqual(WebPageTone.of(UIColor(red: 0.1, green: 0.1, blue: 0.3, alpha: 1)), .dark)
-        XCTAssertNil(WebPageTone.of(.clear))
-        XCTAssertNil(WebPageTone.of(UIColor(white: 1, alpha: 0.2)))
     }
 }

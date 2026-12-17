@@ -347,7 +347,7 @@ struct PageBottomBar<Bar: View>: ViewModifier {
     }
 }
 
-private struct OptionalColorScheme: ViewModifier {
+struct OptionalColorScheme: ViewModifier {
     let scheme: ColorScheme?
 
     func body(content: Content) -> some View {
