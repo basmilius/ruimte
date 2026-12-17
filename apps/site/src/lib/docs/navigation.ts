@@ -30,6 +30,7 @@ export const SECTIONS: readonly NavigationSection[] = [
                     { title: 'Projects and views', href: '/docs/guide/projects-and-views' },
                     { title: 'The canvas', href: '/docs/guide/canvas' },
                     { title: 'Browsers and devices', href: '/docs/guide/browsers-and-devices' },
+                    { title: 'Pictures and recordings', href: '/docs/guide/pictures-and-recordings' },
                     { title: 'Drawings and diagrams', href: '/docs/guide/drawings' }
                 ]
             },
