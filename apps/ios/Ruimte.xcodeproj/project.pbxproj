@@ -213,6 +213,7 @@
 		5511FE0B95864AB23542ACC2 /* RuimteShared in Frameworks */ = {isa = PBXBuildFile; productRef = FACA3463B07229A7317B20BF /* RuimteShared */; };
 		55BA9CF9F17AEB4B9D055CDF /* NewViewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 823E3BBF537D466FA9731396 /* NewViewSheet.swift */; };
 		56D78BD9DE3001C07CAD384C /* AppMetricsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBC322B49F5CB3934C36E246 /* AppMetricsTests.swift */; };
+		56F6C9261EC0354D8BEEE471 /* ChatDraftPills.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6898894DC0CD39526963CE3E /* ChatDraftPills.swift */; };
 		575E940A18BB414BF9791F67 /* image.heic in Resources */ = {isa = PBXBuildFile; fileRef = 1CE17D83D8BAED54ADDDFFD1 /* image.heic */; };
 		576907364C4EADD7032E1D70 /* CrashScrubber.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46DCB3ECA6EDCF2D27EA7662 /* CrashScrubber.swift */; };
 		576F7509491DD796D24D24D3 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 00CED592D62F7F089FFE8DCC /* InfoPlist.xcstrings */; };
@@ -477,6 +478,7 @@
 		C35D8DC07DB34F01AB96DE63 /* ChatComposerMorph.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEBA4D8875D163CC1E085C98 /* ChatComposerMorph.swift */; };
 		C3F95FAA2A6A70480F88D00A /* ProjectOverview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C17B8085F7C45F68CEA43FF /* ProjectOverview.swift */; };
 		C444ACFFF2F50AE47767A402 /* ruimte-log-rise.wav in Resources */ = {isa = PBXBuildFile; fileRef = 78573CBAD21C68E551A100DC /* ruimte-log-rise.wav */; };
+		C4817C01E522E7F4CFB78189 /* ChatDraftPillsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B4C911BA2ECD7DDA20D1AE3 /* ChatDraftPillsTests.swift */; };
 		C4E36B847635300A645681AE /* image.gif in Resources */ = {isa = PBXBuildFile; fileRef = 5EEF2A1565431D8E3D196AC0 /* image.gif */; };
 		C5C454DFE08AF2243D0B2822 /* ChatToolBodyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF2C35CDD2D4C096F0028578 /* ChatToolBodyTests.swift */; };
 		C5E81F977AA99C28E6D1D268 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 9B6C684DABB4717F34A5EB98 /* InfoPlist.xcstrings */; };
@@ -873,6 +875,7 @@
 		5A672F255CAFCD537E1F2A74 /* UnifiedProjects.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnifiedProjects.swift; sourceTree = "<group>"; };
 		5AB5E805B6A651342BD986D1 /* DesignOutsideSnapshots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignOutsideSnapshots.swift; sourceTree = "<group>"; };
 		5B0A980DBDE3AE589F27EA0B /* RuimteIntelligentUI */ = {isa = PBXFileReference; lastKnownFileType = folder; name = RuimteIntelligentUI; path = Packages/RuimteIntelligentUI; sourceTree = SOURCE_ROOT; };
+		5B4C911BA2ECD7DDA20D1AE3 /* ChatDraftPillsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatDraftPillsTests.swift; sourceTree = "<group>"; };
 		5B563E80E520D63861B49585 /* ruimte-vibes-chime.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "ruimte-vibes-chime.wav"; sourceTree = "<group>"; };
 		5C1407E547F13EDD860987A9 /* DesignPlace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignPlace.swift; sourceTree = "<group>"; };
 		5C7AB3BBCD4DCB62DA65528F /* image.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = image.png; sourceTree = "<group>"; };
@@ -893,6 +896,7 @@
 		660952DFC7C7DA25ADB2BC92 /* ProjectPageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectPageTests.swift; sourceTree = "<group>"; };
 		660C8936F38DDB959C02A00E /* Spinner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Spinner.swift; sourceTree = "<group>"; };
 		68656806A7CC950604E4DABB /* OlderMachineTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OlderMachineTests.swift; sourceTree = "<group>"; };
+		6898894DC0CD39526963CE3E /* ChatDraftPills.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatDraftPills.swift; sourceTree = "<group>"; };
 		69AA8A9A2B77412E734C49ED /* MachineClientsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MachineClientsTests.swift; sourceTree = "<group>"; };
 		69FFCD44389B482AC4208357 /* ruimte-marimba-low-chime.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "ruimte-marimba-low-chime.wav"; sourceTree = "<group>"; };
 		6A5C4FB2EA4AE27550A16910 /* ruimte-vibes-fall.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = "ruimte-vibes-fall.wav"; sourceTree = "<group>"; };
@@ -1756,6 +1760,7 @@
 				728B24E68603C4D94EB46173 /* ChatCommandLookTests.swift */,
 				9F2414AA03D39CF3F8A6A5CC /* ChatContentTests.swift */,
 				F2344C59775F9FE7A02990D8 /* ChatDiffViewTests.swift */,
+				5B4C911BA2ECD7DDA20D1AE3 /* ChatDraftPillsTests.swift */,
 				D9AC34FA6BB3E2D39E24D463 /* ChatDraftTests.swift */,
 				FAF32399AA9411213B7BFB06 /* ChatForkingTests.swift */,
 				9034AF38DDB0460E30034BFE /* ChatGoalTests.swift */,
@@ -2122,6 +2127,7 @@
 				207A88BAF2E56E0957CB1944 /* ChatContent.swift */,
 				F6F2C557139ADEB655F20CDD /* ChatDesignCard.swift */,
 				F594843701EEC6FF5CD43209 /* ChatDraft.swift */,
+				6898894DC0CD39526963CE3E /* ChatDraftPills.swift */,
 				50F5AB9F07A9DA47A43714BB /* ChatDraftSyntax.swift */,
 				7B3EDC89A5AF9677DD9A62E7 /* ChatFileChanges.swift */,
 				F5DA820F5A230279EC2E2564 /* ChatForking.swift */,
@@ -2530,6 +2536,7 @@
 				3EBE35F7FD0FFAD39A87B971 /* ChatCommandLookTests.swift in Sources */,
 				D5C5B6D3EA9D21DAA758BF79 /* ChatContentTests.swift in Sources */,
 				9FD643BADCA0683EA387640C /* ChatDiffViewTests.swift in Sources */,
+				C4817C01E522E7F4CFB78189 /* ChatDraftPillsTests.swift in Sources */,
 				C753D5E02FBD111AD87DB0EC /* ChatDraftTests.swift in Sources */,
 				6A11D3C0C5C55E0730280183 /* ChatForkingTests.swift in Sources */,
 				093BA4CA3BB798298F12DADA /* ChatGoalTests.swift in Sources */,
@@ -2718,6 +2725,7 @@
 				3A580D1A13AD08B9E927CEA4 /* ChatContent.swift in Sources */,
 				A8A8CC64E9B37BF82DF84620 /* ChatDesignCard.swift in Sources */,
 				7317C8955340CD628360D97A /* ChatDraft.swift in Sources */,
+				56F6C9261EC0354D8BEEE471 /* ChatDraftPills.swift in Sources */,
 				93687A4E25E26ACA4330A642 /* ChatDraftSyntax.swift in Sources */,
 				47F63AED54BDD919F5D130A2 /* ChatFileChanges.swift in Sources */,
 				28B6EBDEDD0C41084A5FF53D /* ChatForkSheet.swift in Sources */,

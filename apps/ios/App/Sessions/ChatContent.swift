@@ -61,6 +61,8 @@ extension EnvironmentValues {
     @Entry var chatUiModels: ChatUiModels?
     @Entry var chatMentions: [String] = []
     @Entry var chatSkills: [String] = []
+    /// Set by a user message that carries files, whose labels `[Image #N]` and `[File #N]` become pills.
+    @Entry var chatAttachmentLabels: ChatAttachmentLabels? = nil
     @Entry var markdownReferences = ""
     @Entry var chatReferenceLookup = ChatReferenceLookup()
     /// Set by a user message: the references it picked, under the names they have now.
@@ -235,6 +237,7 @@ struct ChatInlineText: View {
     @Environment(\.chatContent) private var context
     @Environment(\.chatMentions) private var mentions
     @Environment(\.chatSkills) private var skills
+    @Environment(\.chatAttachmentLabels) private var labels
     @Environment(\.markdownReferences) private var references
     @Environment(\.chatReferenceLookup) private var lookup
     @Environment(\.chatPickedReferences) private var picked
@@ -248,7 +251,53 @@ struct ChatInlineText: View {
             MarkdownInline.parse(text, references: references), font: font, mentions: mentions, skills: skills,
             cwd: context?.cwd,
             references: ChatInlineReferences(
-                picked: picked ?? [], named: picked == nil && namesReferences, lookup: lookup))
+                picked: picked ?? [], named: picked == nil && namesReferences, lookup: lookup),
+            labels: labels.map { ($0, text) })
+    }
+}
+
+/// How many pictures and other files a sent message carries. A label of its text names one of them, as the desktop
+/// reads it: `[Image #N]` the N-th picture and `[File #N]` the N-th attachment that is no picture.
+struct ChatAttachmentLabels: Equatable, Sendable {
+    let images: Int
+    let files: Int
+
+    init(images: Int, files: Int) {
+        self.images = images
+        self.files = files
+    }
+
+    init(_ attachments: [ChatUserItemAttachmentsItem]) {
+        let pictures = attachments.filter { Self.isPicture($0.mime) }.count
+        self.init(images: pictures, files: attachments.count - pictures)
+    }
+
+    /// Every `image/*` type, whatever its case, as `isChatImage` in ADE CORE counts it.
+    static func isPicture(_ mime: String) -> Bool {
+        mime.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("image/")
+    }
+
+    struct Label: Equatable {
+        let range: Range<Int>
+        let image: Bool
+        let n: Int
+    }
+
+    /// The labels of `plain`, as character offsets, that name one of these files. `source` is the Markdown `plain` was
+    /// drawn from: a label whose bracket a backslash escapes there was typed as text and stays text. Labels are paired
+    /// with the source in order, and when the two do not hold as many, none is a pill.
+    func labels(in plain: String, source: String) -> [Label] {
+        let shown = plain.matches(of: /\[(Image|File) #([1-9][0-9]{0,2})\]/)
+        // Link text loses its brackets in what is drawn, so a label right before `(` is not counted.
+        let written = source.matches(of: /(\\*)\[(?:Image|File) #[1-9][0-9]{0,2}\](\()?/).filter { $0.output.2 == nil }
+        guard !shown.isEmpty, shown.count == written.count else { return [] }
+        return zip(shown, written).compactMap { label, original in
+            guard original.output.1.count % 2 == 0, let n = Int(label.output.2) else { return nil }
+            let image = label.output.1 == "Image"
+            guard n <= (image ? images : files) else { return nil }
+            let lower = plain.distance(from: plain.startIndex, to: label.range.lowerBound)
+            return Label(range: lower..<(lower + plain[label.range].count), image: image, n: n)
+        }
     }
 }
 
@@ -264,6 +313,8 @@ struct ChatPill: Hashable, Sendable {
         case reference(String)
         /// A model or an account a message names, by `model` or `account`.
         case named(String)
+        /// A file the message carries, named at its place in the sentence: a picture or any other file, and its number.
+        case attachment(image: Bool, n: Int)
     }
 
     let kind: Kind
@@ -278,7 +329,14 @@ struct ChatPill: Hashable, Sendable {
         case .skill: "zap"
         case .reference(let mark): mark
         case .named(let kind): kind == "model" ? "bot" : "user-round"
+        case .attachment(let image, _): image ? "image" : "file"
         }
+    }
+
+    /// The words a pill reads in place of the characters it covers, such as "Image 2" for `[Image #2]`.
+    var word: String? {
+        guard case .attachment(let image, let n) = kind else { return nil }
+        return image ? String(localized: "Image \(n)") : String(localized: "File \(n)")
     }
 
     /// Whether a mark stands in place of the sigil.
@@ -286,7 +344,7 @@ struct ChatPill: Hashable, Sendable {
 
     var tint: Color {
         switch kind {
-        case .code, .reference, .named: MobileStyle.text
+        case .code, .reference, .named, .attachment: MobileStyle.text
         case .file: MobileStyle.accent
         case .skill, .ruimteSkill: MobileStyle.skill
         }
@@ -311,7 +369,8 @@ enum ChatInlineMarks {
     /// Inline code overrules a pick: `@a.ts` between backticks is code.
     static func marked(
         _ source: AttributedString, font: Font?, mentions: [String], skills: [String], cwd: String?,
-        references: ChatInlineReferences = ChatInlineReferences()
+        references: ChatInlineReferences = ChatInlineReferences(),
+        labels: (files: ChatAttachmentLabels, markdown: String)? = nil
     ) -> AttributedString {
         var value = source
         var pills: [(range: Range<Int>, kind: ChatPill.Kind, font: Font, link: URL?, trail: String)] = []
@@ -356,6 +415,12 @@ enum ChatInlineMarks {
             default: pills.append((span, .file(token.value), chipFont, nil, ""))
             }
         }
+        // A label in code or a link is text, as on the desktop; a quote hands its text no labels.
+        let taken = links + pills.map(\.range)
+        for label in labels.map({ $0.files.labels(in: plain, source: $0.markdown) }) ?? [] {
+            guard !taken.contains(where: { $0.overlaps(label.range) }) else { continue }
+            pills.append((label.range, .attachment(image: label.image, n: label.n), chipFont, nil, ""))
+        }
         for (id, pill) in pills.sorted(by: { $0.range.lowerBound < $1.range.lowerBound }).enumerated().reversed() {
             let mark = ChatPill(kind: pill.kind, id: id)
             var upper = pill.range.upperBound
@@ -365,6 +430,13 @@ enum ChatInlineMarks {
                 value.removeSubrange(
                     index(name, in: value)..<index(name + RuimteSkillNames.prefix.count, in: value))
                 upper -= RuimteSkillNames.prefix.count
+            }
+            if let word = mark.word {
+                // Read as words, as the desktop's pill reads.
+                let covered = index(pill.range.lowerBound, in: value)..<index(upper, in: value)
+                let attributes = value[covered].runs.first?.attributes ?? .init()
+                value.replaceSubrange(covered, with: AttributedString(word, attributes: attributes))
+                upper = pill.range.lowerBound + word.count
             }
             let range = index(pill.range.lowerBound, in: value)..<index(upper, in: value)
             value[range][ChatPillAttribute.self] = mark
@@ -386,6 +458,7 @@ enum ChatInlineMarks {
             pad.swiftUI.kern = mark.kind == .code ? 2.5 : 3
             pad[ChatPillAttribute.self] = mark
             value.insert(pad, at: index(upper, in: value))
+            if mark.word != nil { pad.swiftUI.kern = ChatInlineFonts.markKern(around: font) }
             value.insert(pad, at: index(pill.range.lowerBound, in: value))
         }
         return value
@@ -435,6 +508,34 @@ enum ChatInlineFonts {
     static func chip(around font: Font?) -> Font {
         guard let style = style(of: font) else { return (font ?? .body).weight(.medium) }
         return .system(smaller(style, ratio: 12 / 15), weight: .medium)
+    }
+
+    /// The kern of the padding before the 12-point mark of an attached file, so the mark stands as far from the
+    /// pill's left edge as from its top and bottom, as on the desktop: half of what the pill's line and the 2 points
+    /// its ground adds on either side leave around the mark.
+    static func markKern(around font: Font?) -> CGFloat {
+        guard let style = style(of: font) else { return 3 }
+        let size = UIFont.preferredFont(forTextStyle: uiStyle(smaller(style, ratio: 12 / 15))).pointSize
+        let chip = UIFont.systemFont(ofSize: size, weight: .medium)
+        let inset = (chip.ascender - chip.descender + 4 - 12) / 2
+        let padding = (String(ChatInlineMarks.padding) as NSString).size(withAttributes: [.font: chip]).width
+        return max(0, inset - padding)
+    }
+
+    private static func uiStyle(_ style: Font.TextStyle) -> UIFont.TextStyle {
+        switch style {
+        case .largeTitle: .largeTitle
+        case .title: .title1
+        case .title2: .title2
+        case .title3: .title3
+        case .headline: .headline
+        case .subheadline: .subheadline
+        case .callout: .callout
+        case .footnote: .footnote
+        case .caption: .caption1
+        case .caption2: .caption2
+        default: .body
+        }
     }
 }
 

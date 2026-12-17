@@ -68,7 +68,13 @@ const titlePrompts = [
     '\u{1F1F3}\u{1F1F1}'.repeat(30),
     `${'a'.repeat(24)} ${'b'.repeat(40)}`,
     `${'a'.repeat(25)} ${'b'.repeat(40)}`,
-    `${'a'.repeat(23)} ${'b'.repeat(40)}`
+    `${'a'.repeat(23)} ${'b'.repeat(40)}`,
+    'Make [Image #1] look like [File #2]',
+    'What is in [Image #1] and [File #1]?',
+    'Make `[Image #1]` look like [File #2]',
+    '[Image #1] [File #1]\nWhat changed between these?',
+    'Why does \\[Image #1] show in the title',
+    '[Image #0] and [File #1000] stay'
 ];
 
 const slugNames: [string, string, number?][] = [
