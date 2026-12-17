@@ -770,26 +770,22 @@ export function clientApi(host: TestHost) {
                     }
 
                     if ((bytes as Uint8Array).byteLength > EXTENSION_FILE_MAX_BYTES) {
-                        throw new Refused('limit', `${path} is larger than ${EXTENSION_FILE_MAX_BYTES} bytes`);
+                        throw new Refused('limit', fileTooLargeMessage(path));
                     }
 
                     return new Uint8Array(bytes as Uint8Array);
                 }),
             writeBytes: (path: string, bytes: Uint8Array, options?: { replace?: boolean }) => {
-                const problem = writeBytesProblem(bytes, options);
+                assertShape(writeBytesProblem(bytes, options));
 
-                if (problem !== null) {
-                    throw new TypeError(problem);
-                }
-
-                const held = bytes.slice();
+                const held = bytes.byteLength > EXTENSION_FILE_MAX_BYTES ? null : bytes.slice();
                 const replace = options?.replace === true;
 
-                return host.settle('files.writeBytes', [path, held, { replace }], async () => {
+                return host.settle('files.writeBytes', [path, held ?? bytes, { replace }], async () => {
                     host.inProject(path);
 
-                    if (held.byteLength > EXTENSION_FILE_MAX_BYTES) {
-                        throw new Refused('limit', `${path} would be larger than ${EXTENSION_FILE_MAX_BYTES} bytes`);
+                    if (held === null) {
+                        throw new Refused('limit', fileTooLargeMessage(path));
                     }
 
                     const answer = host.answers['files.writeBytes'];

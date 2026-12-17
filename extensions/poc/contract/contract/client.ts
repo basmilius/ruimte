@@ -999,10 +999,16 @@ export function clientContract(open: OpenClientWorld): void {
 
         test('holds bytes to the project folder and to what one read or write carries, and throws on what is no bytes', async () => {
             const world = await open({ 'files.read': 'Reads', 'files.write': 'Writes' });
+            // An array over the limit answers before it is copied, so a gigabyte handed over by mistake costs nothing.
+            const huge = Object.assign(new Uint8Array(EXTENSION_FILE_MAX_BYTES + 1), {
+                slice: (): never => {
+                    throw new Error('Copied an array over the limit');
+                }
+            });
 
             expect(await world.api.files.readBytes('../elsewhere.pdf')).toMatchObject({ ok: false, error: { code: 'outside-project' } });
             expect(await world.api.files.writeBytes('../elsewhere.pdf', Uint8Array.from([1]))).toMatchObject({ ok: false, error: { code: 'outside-project' } });
-            expect(await world.api.files.writeBytes('huge.bin', new Uint8Array(EXTENSION_FILE_MAX_BYTES + 1))).toMatchObject({
+            expect(await world.api.files.writeBytes('huge.bin', huge)).toMatchObject({
                 ok: false,
                 error: { code: 'limit' }
             });

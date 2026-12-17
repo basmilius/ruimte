@@ -488,7 +488,7 @@ async function readWholeFile(link: Transport, read: { path: string; within: stri
 
         if (whole === null) {
             if (piece.size > EXTENSION_FILE_MAX_BYTES) {
-                throw new Refused('limit', `${read.path} is larger than ${EXTENSION_FILE_MAX_BYTES} bytes`);
+                throw new Refused('limit', fileTooLargeMessage(read.path));
             }
 
             whole = new Uint8Array(piece.size);
@@ -1626,22 +1626,19 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     }
                 }),
             writeBytes: (path: string, bytes: Uint8Array, options?: { replace?: boolean }) => {
-                const problem = writeBytesProblem(bytes, options);
+                assertShape(writeBytesProblem(bytes, options));
 
-                if (problem !== null) {
-                    throw new TypeError(problem);
-                }
-
-                // Taken now, so what the extension changes in its array while the pieces go is not what lands.
-                const held = bytes.slice();
+                // Taken now, so what the extension changes in its array while the pieces go is not what lands. An array over
+                // the limit is never copied, so handing over a gigabyte by mistake costs the window nothing.
+                const held = bytes.byteLength > EXTENSION_FILE_MAX_BYTES ? null : bytes.slice();
 
                 return settle('files.writeBytes', async () => {
                     const scope = callScope();
                     const full = inProject(path);
                     const within = projectFolder();
 
-                    if (held.byteLength > EXTENSION_FILE_MAX_BYTES) {
-                        throw new Refused('limit', `${path} would be larger than ${EXTENSION_FILE_MAX_BYTES} bytes`);
+                    if (held === null) {
+                        throw new Refused('limit', fileTooLargeMessage(path));
                     }
 
                     assertAnswers(scope.link, 'fs.writeBytesStart');
