@@ -80,8 +80,11 @@ export async function narrowTo(boundary: WriteBoundary, within: string | undefin
     }
 
     const real = await realOrNull(within);
+    const inside = (roots: readonly (string | null)[]): boolean => roots.some((root) => root !== null && real !== null && isWithin(root, real));
 
-    if (real === null || !(await realRoots(boundary)).some((root) => isWithin(root, real))) {
+    // A client names an open project folder nearly always, and a byte read asks once per piece, so the worktrees, a git
+    // process per repository, are listed only for a folder outside every open one.
+    if (real === null || (!inside(await Promise.all(boundary.folders.map(realOrNull))) && !inside(await realRoots(boundary)))) {
         throw new BoundaryError('outside-project', `${within} is outside the projects open here and their worktrees`);
     }
 
