@@ -83,7 +83,6 @@ import { revealNode } from '@/project/views';
 import { exportKindRegistry, filePathOf, subjectKind, type ExportSubject, type KindExportRequest } from '@/registry/export-kinds';
 import { RENDER_IMAGE_WIDTH, RenderError, renderExport, type RenderTarget } from '@/render-port/render-port';
 import { canvasOfNode, focusedCanvas, useCanvas, useCanvasStore, type CanvasState } from '@/state/canvas';
-import { canvasMembers } from '@/state/canvas-members';
 import { currentEndpointId, useEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { onDrawnChatShow } from '@/state/drawn-chat-shows';
@@ -106,6 +105,7 @@ import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
 import { nodesOfView } from '@/state/view-nodes';
 import { IS_STATION } from '@/station';
+import { canvasMembers } from '@/surface/canvas-members';
 import { openFileLink } from '@/surface/panels/file-links';
 import { machineTransport, TransportError, type Transport } from '@/transport';
 import { FileBytesError, readFileWithin } from '@/transport-api/file-bytes';
@@ -463,7 +463,7 @@ function renderedSubject(target: { node: { id: string } } | { nodes: readonly { 
             throw new Refused('not-found', `There is no view ${target.view.id} in this project`);
         }
 
-        return { from: 'view', view };
+        return { from: 'view', view, nodes: canvasMembers(view) };
     }
 
     // A canvas on screen holds its nodes as they are now; one off screen as the document has them.
@@ -1782,9 +1782,9 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                     }
 
                     // A canvas reads what each of its nodes reads, so one node the extension may not read fails it whole.
-                    for (const permission of subject === null || kind !== 'canvas'
+                    for (const permission of subject === null || subject.from === 'node' || kind !== 'canvas'
                         ? []
-                        : renderMemberPermissions(canvasMembers(subject).map((node) => node.kind))) {
+                        : renderMemberPermissions(subject.nodes.map((node) => node.kind))) {
                         permit(permission);
                     }
 
@@ -1838,6 +1838,7 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                                     format: options.format,
                                     scale: options.scale ?? RENDER_DEFAULT_SCALE,
                                     projectId: scope.projectId,
+                                    endpointId: scope.endpointId,
                                     print,
                                     ...(options.width === undefined ? {} : { width: options.width }),
                                     ...(options.title === undefined ? {} : { title: options.title })

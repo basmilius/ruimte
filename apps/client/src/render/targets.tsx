@@ -12,7 +12,7 @@ import { StageImage } from './images';
 import { MemberBoundary, Omitted } from './member';
 import { useMemberOmits } from './member-failure';
 import { RENDER_ERROR, RENDER_ERROR_CODE, RENDER_PENDING } from './ready';
-import { failureOf, readStageFile, StageSourcesContext, type Failure } from './sources';
+import { failureOf, FRAME_HEAD_LINES, readStageFile, readStageFileHead, StageSourcesContext, type Failure } from './sources';
 
 /*
  * What each target draws on the stage. A file is drawn as a document: markdown as the files panel reads it, code as a code
@@ -67,23 +67,28 @@ function FileImage({ bytes, mime, name }: { bytes: Uint8Array; mime: string; nam
     return <img src={url} alt={name} decoding="sync" className="block max-w-full" />;
 }
 
-/* Text that is UTF-8, or null for bytes that are not, which no code block can show. */
-function textOf(bytes: Uint8Array): string | null {
+/*
+ * Text that is UTF-8, or null for bytes that are not, which no code block can show. The beginning of a file may end
+ * inside a character, which `stream` leaves out, and only its first `FRAME_HEAD_LINES` lines are kept.
+ */
+function textOf(bytes: Uint8Array, head: boolean): string | null {
     try {
-        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes, { stream: head });
+
+        return head ? text.split('\n').slice(0, FRAME_HEAD_LINES).join('\n') : text;
     } catch {
         return null;
     }
 }
 
-function FileDocument({ path, bytes, mime }: { path: string; bytes: Uint8Array; mime: string }) {
+function FileDocument({ path, bytes, mime, head }: { path: string; bytes: Uint8Array; mime: string; head: boolean }) {
     const name = basenameOf(path);
 
     if (drawsImageMime(mime)) {
         return <FileImage bytes={bytes} mime={mime} name={name} />;
     }
 
-    const text = isHtmlName(name) ? null : textOf(bytes);
+    const text = isHtmlName(name) ? null : textOf(bytes, head);
 
     if (text === null) {
         return <Failed failure={{ code: 'unavailable', message: `${name} is no document, code or image that can be rendered` }} />;
@@ -100,8 +105,8 @@ function FileDocument({ path, bytes, mime }: { path: string; bytes: Uint8Array; 
     return <CodeBlock code={text.replace(/\n$/, '')} lang={extensionOf(name) || 'text'} />;
 }
 
-/* The file as the machine holds it now, so an edit not saved yet is not drawn. */
-function FileTarget({ path }: { path: string }) {
+/* The file as the machine holds it now, so an edit not saved yet is not drawn; with `head`, its beginning alone. */
+function FileTarget({ path, head }: { path: string; head: boolean }) {
     const sources = useContext(StageSourcesContext);
     const [state, setState] = useState<FileState>({ status: 'reading' });
 
@@ -112,7 +117,7 @@ function FileTarget({ path }: { path: string }) {
 
         let live = true;
 
-        readStageFile(sources, path).then(
+        (head ? readStageFileHead(sources, path) : readStageFile(sources, path)).then(
             ({ bytes, mime }) => live && setState({ status: 'read', bytes, mime }),
             (e: unknown) => live && setState({ status: 'failed', ...failureOf(e) })
         );
@@ -120,7 +125,7 @@ function FileTarget({ path }: { path: string }) {
         return () => {
             live = false;
         };
-    }, [sources, path]);
+    }, [sources, path, head]);
 
     if (state.status === 'failed') {
         return <Failed failure={state} />;
@@ -130,7 +135,7 @@ function FileTarget({ path }: { path: string }) {
         return <Pending what={`the file ${path}`} />;
     }
 
-    return <FileDocument path={path} bytes={state.bytes} mime={state.mime} />;
+    return <FileDocument path={path} bytes={state.bytes} mime={state.mime} head={head} />;
 }
 
 function ComponentTarget({ load, props }: { load: () => Promise<{ default: ComponentType<object> }>; props: object }) {
@@ -174,7 +179,7 @@ function SceneNodeBody({ body, title, scope }: { body: SceneBody; title: string;
         );
     }
 
-    return body.omitted === undefined ? null : <Omitted code={body.omitted} />;
+    return body.omitted === undefined ? null : <Omitted code={body.omitted} reason={body.reason} />;
 }
 
 function SceneNode({ part, scene, scope }: { part: SceneNodePart; scene: SceneTarget; scope: number }) {
@@ -306,7 +311,7 @@ function TargetBody({ target, scope }: { target: RenderTarget; scope: number }) 
     }
 
     if (target.kind === 'file') {
-        return <FileTarget path={target.path} />;
+        return <FileTarget path={target.path} head={target.head === true} />;
     }
 
     if (target.kind === 'html') {

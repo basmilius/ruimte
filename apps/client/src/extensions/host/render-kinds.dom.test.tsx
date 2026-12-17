@@ -3,6 +3,7 @@ import {
     NODE_ACCENT_COLORS,
     notePaperOf,
     pngSize,
+    type ChatItem,
     type DiagramDocument,
     type FsReadBytesPayload,
     type DrawingElement,
@@ -25,6 +26,7 @@ import { RenderStage } from '@/render/stage';
 import { defaultCanvases } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 import { defaultDrawings } from '@/state/drawing';
+import { useEndpoints } from '@/state/endpoints';
 import { useProject } from '@/state/project';
 import { TransportError } from '@/transport';
 import { mount, until, type Mounted } from '../../../testing/dom';
@@ -120,6 +122,8 @@ const ODD_NODES: ProjectNode[] = [
     { id: 'kept', kind: 'note', title: 'Kept', x: 800, y: 300, w: 300, h: 200, body: 'Still drawn.' }
 ];
 
+const REMOTE = 'remote-machine';
+
 const VIEWS: ProjectView[] = [
     { kind: 'canvas', id: 'board', name: 'Board', nodes: NODES, edges: [], texts: [], layouts: [] } as unknown as ProjectView,
     { kind: 'diagram', id: 'flow', name: 'Flow' },
@@ -128,6 +132,30 @@ const VIEWS: ProjectView[] = [
     ANNOTATED,
     { kind: 'canvas', id: 'mixed', name: 'Mixed', nodes: MIXED_NODES, edges: [], texts: [], layouts: [] } as unknown as ProjectView,
     { kind: 'canvas', id: 'odd', name: 'Odd', nodes: ODD_NODES, edges: [], texts: [], layouts: [] } as unknown as ProjectView,
+    {
+        kind: 'canvas',
+        id: 'large',
+        name: 'Large',
+        nodes: [
+            { id: 'log', kind: 'file', title: 'build.log', x: 0, y: 0, w: 400, h: 300, path: 'build.log' },
+            { id: 'photo', kind: 'file', title: 'photo.png', x: 500, y: 0, w: 400, h: 300, path: 'photo.png' }
+        ],
+        edges: [],
+        texts: [],
+        layouts: []
+    } as unknown as ProjectView,
+    {
+        kind: 'canvas',
+        id: 'far',
+        name: 'Far',
+        nodes: [
+            { id: 'far-talk', kind: 'chat', title: 'Far', x: 0, y: 0, w: 400, h: 300, machine: REMOTE },
+            { id: 'near-note', kind: 'note', title: 'Near', x: 500, y: 0, w: 300, h: 200, body: 'Still here.' }
+        ],
+        edges: [],
+        texts: [],
+        layouts: []
+    } as unknown as ProjectView,
     {
         kind: 'canvas',
         id: 'banners',
@@ -172,7 +200,15 @@ function answerFile({ path, offset, length }: FsReadBytesPayload) {
 }
 
 /* A thread far longer than any view of it holds on screen. */
-const THREAD = Array.from({ length: 300 }, (_, index) => `## ${index % 2 === 0 ? 'User' : 'Assistant'}\n\nturn ${index + 1} of the thread.`).join('\n\n');
+const THREAD: ChatItem[] = Array.from({ length: 300 }, (_, index) =>
+    index % 2 === 0
+        ? { id: `turn-${index}`, kind: 'user', createdAt: index, turnId: null, text: `turn ${index + 1} of the thread.` }
+        : { id: `turn-${index}`, kind: 'assistant', createdAt: index, turnId: null, text: `turn ${index + 1} of the thread.`, streaming: false }
+);
+
+function said(text: string): ChatItem {
+    return { id: 'said', kind: 'assistant', createdAt: 0, turnId: null, text, streaming: false };
+}
 
 /* Each theme's ground and ink as plain colors, so a picture says which theme it was read under. */
 const THEMES = `
@@ -275,8 +311,7 @@ beforeEach(() => {
     machine.answer('diagram.open', () => ({ document: FLOW }));
     machine.answer('drawing.open', () => ({ document: { version: 1 as const, rev: 1, elements: [BOX, RING] } }));
     machine.answer('fs.readBytes', answerFile);
-    machine.answer('extension.chatRead', () => ({ text: `> Usage: claude opus, context 0 of 200000 tokens\n\n${THREAD}` }));
-    machine.answer('extension.chatDocument', ({ tail }) => ({ text: tail === undefined ? THREAD : THREAD.split('\n').slice(-tail).join('\n') }));
+    machine.answer('extension.chatDocument', ({ tail }) => ({ plans: [], items: tail === undefined ? THREAD : THREAD.slice(-tail) }));
     disconnect = connectFakeMachine(machine);
     useProject.setState({ current: PROJECT });
     useDocument.setState({ views: VIEWS, activeViewId: 'board' });
@@ -662,7 +697,7 @@ describe('a render of a canvas or some nodes of one', () => {
             { ok: false, error: { code: 'unavailable', message: 'Rendering to PNG needs the desktop app' } }
         ]);
         expect(machine.requests('fs.readBytes')).toEqual([]);
-        expect(machine.requests('extension.chatRead')).toEqual([]);
+        expect(machine.requests('extension.chatDocument')).toEqual([]);
     });
 });
 
@@ -896,13 +931,104 @@ describe('a render of a file or a note, which the desktop app captures', () => {
         expect(taken[0]?.html).toContain('The readme file.');
     });
 
-    test('still fails a canvas on a node past the read limit, which no frame stands in for', async () => {
-        camera();
-        machine.answer('fs.readBytes', (read) => ({ ...answerFile(read), size: 64 * 1024 * 1024 }));
-        const api = loaded(READS);
-        const answer = await outsideAct(() => api.host.render({ view: { id: 'odd' } }, { format: 'png', scale: 1 }));
+    test('draws the beginning of a large file in its frame, and a picture past the read limit as its frame', async () => {
+        const taken = camera();
+        const log = new TextEncoder().encode(Array.from({ length: 20_000 }, (_, index) => `line ${index + 1}`).join('\n'));
 
-        expect(answer.ok ? null : answer.error.code).toBe('limit');
+        machine.answer('fs.readBytes', (read) =>
+            read.path === '/work/a/build.log'
+                ? {
+                      mime: 'text/plain',
+                      size: log.byteLength,
+                      version: 'v1',
+                      offset: read.offset,
+                      data: base64Of(log.subarray(read.offset, read.offset + read.length))
+                  }
+                : { ...answerFile(read), size: 64 * 1024 * 1024 }
+        );
+
+        const api = loaded(READS);
+
+        expect(await outsideAct(() => api.host.render({ view: { id: 'large' } }, { format: 'png', scale: 1 }))).toEqual({ ok: true, value: PNG });
+
+        const html = taken[0]?.html ?? '';
+
+        // The code block colors each line, so its lines are counted, not their words.
+        expect(html.match(/<span class="line">/g)?.length).toBe(400);
+        expect(machine.requests('fs.readBytes').filter((read) => read.path === '/work/a/build.log')).toEqual([
+            { path: '/work/a/build.log', within: '/work/a', offset: 0, length: 64 * 1024 }
+        ]);
+        expect(html).toMatch(/data-scene-node="photo"(?:(?!data-scene-node=).)*data-render-omitted="limit"[^>]*>Too large to be drawn in an export/s);
+    });
+
+    test('draws only the nodes it asked permission for, never one added to the canvas while it draws', async () => {
+        const taken = camera();
+        const api = loaded(READS);
+        const live = defaultCanvases.of('odd');
+
+        live.getState().loadView(VIEWS.find((view) => view.id === 'odd') as Parameters<ReturnType<typeof live.getState>['loadView']>[0], null);
+
+        const rendering = outsideAct(() => api.host.render({ view: { id: 'odd' } }, { format: 'png', scale: 1 }));
+        const late: ProjectNode = { id: 'late', kind: 'chat', title: 'Late', x: 0, y: 600, w: 300, h: 200 };
+
+        // An agent puts a chat on the canvas on screen while the render draws, which asked no `chats.read`.
+        live.setState({ nodes: { ...live.getState().nodes, late }, order: [...live.getState().order, 'late'] });
+
+        const answer = await rendering.finally(() => defaultCanvases.release('odd'));
+
+        expect(answer).toEqual({ ok: true, value: PNG });
+        expect(taken[0]?.html).not.toContain('data-scene-node="late"');
+        expect(machine.requests('extension.chatDocument')).toEqual([]);
+    });
+
+    describe('a chat on another machine', () => {
+        let there: FakeMachine;
+
+        beforeEach(() => {
+            there = new FakeMachine();
+            there.answer('extension.chatDocument', () => ({ plans: [], items: [said('Said on the far machine.')] }));
+            useEndpoints.getState().add({
+                id: REMOTE,
+                label: 'Mac Studio',
+                httpBaseUrl: 'http://127.0.0.1:2',
+                wsBaseUrl: 'ws://127.0.0.1:2',
+                reachability: 'lan',
+                daemonId: null,
+                daemonPublicKey: null
+            });
+        });
+
+        afterEach(() => {
+            useEndpoints.getState().remove(REMOTE);
+        });
+
+        test('is read on that machine while this window is connected to it', async () => {
+            const taken = camera();
+            const api = loaded({ ...READS, 'chats.read': 'Reads chats' });
+            const disconnectThere = connectFakeMachine(there, REMOTE);
+            const answer = await outsideAct(() => api.host.render({ node: { id: 'far-talk' } }, { format: 'pdf' })).finally(disconnectThere);
+
+            expect(answer).toEqual({ ok: true, value: PNG });
+            expect(there.requests('extension.chatDocument')).toEqual([{ chatId: 'far-talk' }]);
+            expect(machine.requests('extension.chatDocument')).toEqual([]);
+            expect(taken[0]?.html).toContain('Said on the far machine.');
+        });
+
+        test('answers unavailable while it is not, and is its frame with that reason on a canvas', async () => {
+            const taken = camera();
+            const api = loaded({ ...READS, 'chats.read': 'Reads chats' });
+
+            expect(await outsideAct(() => api.host.render({ node: { id: 'far-talk' } }, { format: 'pdf' }))).toEqual({
+                ok: false,
+                error: { code: 'unavailable', message: 'This chat runs on another machine, which this window is not connected to' }
+            });
+            expect(await outsideAct(() => api.host.render({ view: { id: 'far' } }, { format: 'png', scale: 1 }))).toEqual({ ok: true, value: PNG });
+            expect(taken[0]?.html).toMatch(
+                /data-scene-node="far-talk"(?:(?!data-scene-node=).)*data-render-omitted="unavailable"[^>]*>This chat runs on another machine/s
+            );
+            expect(taken[0]?.html).toContain('Still here.');
+            expect(machine.requests('extension.chatDocument')).toEqual([]);
+        });
     });
 
     test('still fails a lone file it cannot draw, which is the whole of what was asked', async () => {
@@ -982,12 +1108,9 @@ describe('a render of a file or a note, which the desktop app captures', () => {
 
         expect(await outsideAct(() => api.host.render({ node: { id: 'talk' } }, { format: 'pdf' }))).toEqual({ ok: true, value: PNG });
         expect(machine.requests('extension.chatDocument')).toEqual([{ chatId: 'talk' }]);
-        expect(machine.requests('extension.chatRead')).toEqual([]);
         expect(taken[0]?.html).toContain('turn 1 of the thread.');
         expect(taken[0]?.html).toContain('turn 150 of the thread.');
         expect(taken[0]?.html).toContain('turn 300 of the thread.');
-        // The line of model and context an agent reads first is no part of what a person reads.
-        expect(taken[0]?.html).not.toContain('Usage');
     });
 
     test('draws a picture on the web or outside the project in a chat as a placeholder, where a note fails on one', async () => {
@@ -995,7 +1118,10 @@ describe('a render of a file or a note, which the desktop app captures', () => {
         const api = loaded({ ...READS, 'chats.read': 'Reads chats' });
 
         machine.answer('extension.chatDocument', () => ({
-            text: 'Here.\n\n![Build badge](https://ci.example/badge.png)\n\n![](/home/me/.ruimte/chats/talk.visuals/shot.png)\n\n![Chart](img/chart.png)'
+            plans: [],
+            items: [
+                said('Here.\n\n![Build badge](https://ci.example/badge.png)\n\n![](/home/me/.ruimte/chats/talk.visuals/shot.png)\n\n![Chart](img/chart.png)')
+            ]
         }));
 
         const restore = fetchableBlobs();
@@ -1018,7 +1144,7 @@ describe('a render of a file or a note, which the desktop app captures', () => {
         const taken = camera();
         const api = loaded({ ...READS, 'chats.read': 'Reads chats' });
 
-        machine.answer('extension.chatDocument', () => ({ text: `# Ship it\n\n- [x] Build\n- [~] Test\n- [ ] Release\n\n${THREAD}` }));
+        machine.answer('extension.chatDocument', () => ({ plans: ['# Ship it\n\n- [x] Build\n- [~] Test\n- [ ] Release\n'], items: THREAD }));
 
         expect(await outsideAct(() => api.host.render({ node: { id: 'talk' } }, { format: 'pdf' }))).toEqual({ ok: true, value: PNG });
 
@@ -1029,16 +1155,22 @@ describe('a render of a file or a note, which the desktop app captures', () => {
         expect(steps).toContain('[~] Test');
     });
 
-    test('reads a chat on a machine from before chat documents as an agent reads it, whole', async () => {
+    test('answers unavailable for a chat on a machine from before chat documents, and draws it on a canvas as its frame', async () => {
         const taken = camera();
         const api = loaded({ ...READS, 'chats.read': 'Reads chats' });
 
-        machine.answersOnly(['extension.chatRead', 'fs.readBytes', 'diagram.open', 'drawing.open']);
+        machine.answersOnly(['extension.chatRead', 'extension.contextRead', 'fs.readBytes', 'diagram.open', 'drawing.open']);
 
-        expect(await outsideAct(() => api.host.render({ node: { id: 'talk' } }, { format: 'pdf' }))).toEqual({ ok: true, value: PNG });
-        expect(machine.requests('extension.chatDocument')).toEqual([]);
-        expect(machine.requests('extension.chatRead')).toEqual([{ chatId: 'talk' }]);
-        expect(taken[0]?.html).toContain('turn 300 of the thread.');
+        expect(await outsideAct(() => api.host.render({ node: { id: 'talk' } }, { format: 'pdf' }))).toEqual({
+            ok: false,
+            error: { code: 'unavailable', message: 'The machine of this chat cannot read it for an export; update Ruimte there' }
+        });
+        expect(await outsideAct(() => api.host.render({ view: { id: 'mixed' } }, { format: 'png', scale: 1 }))).toEqual({ ok: true, value: PNG });
+        expect(taken[0]?.html).toMatch(
+            /data-scene-node="talk"(?:(?!data-scene-node=).)*data-render-omitted="unavailable"[^>]*>The machine of this chat cannot read it/s
+        );
+        expect(machine.requests('extension.chatRead')).toEqual([]);
+        expect(machine.requests('extension.contextRead')).toEqual([]);
     });
 
     test('answers unavailable for a note in a browser, which cannot capture it', async () => {

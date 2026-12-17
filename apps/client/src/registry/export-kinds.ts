@@ -17,10 +17,14 @@ import { createRegistry } from './create-registry';
  * is the contract's (`RENDER_KINDS`); this list holds only how each is drawn.
  */
 
-/* `nodes` is some nodes of one canvas `view`, such as a selection, in the order the canvas stacks them. */
+/*
+ * `nodes` is what a canvas draws, in the order it stacks them: every node of a canvas view, none of a view of another
+ * kind, or some nodes of one canvas, such as a selection. They are read once, when the call asks for what they read, so
+ * what is drawn is what was asked for.
+ */
 export type ExportSubject =
     | { from: 'node'; node: ProjectNode }
-    | { from: 'view'; view: ProjectView }
+    | { from: 'view'; view: ProjectView; nodes: readonly ProjectNode[] }
     | { from: 'nodes'; view: ProjectView; nodes: readonly ProjectNode[] };
 
 export interface KindExportRequest {
@@ -36,6 +40,8 @@ export interface KindExportRequest {
     css?: string;
     title?: string;
     projectId: string;
+    /* The machine the call began on, whose link `link` is; a node on another machine is read through that one's. */
+    endpointId: string;
     /* The project folder, which every read stays inside. */
     within: string;
     link: Transport;

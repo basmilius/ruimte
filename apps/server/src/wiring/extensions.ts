@@ -1,5 +1,6 @@
 import { CustomLanguageServerInputSchema, extensionChatOf } from '@ruimte/contracts';
 import { extensionActionCall } from '../actions/context.ts';
+import type { ChatDocument } from '../context/context-store.ts';
 import { extensionChatStarter } from '../extensions/extension-chat.ts';
 import { ExtensionHost, type ExtensionAsks } from '../extensions/extension-host.ts';
 import { runMachineAction, outputOf } from '../extensions/machine-actions.ts';
@@ -18,8 +19,8 @@ export interface ExtensionsBundle {
     handlerDeps(): ExtensionHandlerDeps;
     /* The text of one chat, as `chats.read` and `extension.chatRead` give it. */
     readChat(chatId: string): Promise<string>;
-    /* A chat as a person reads it in an export, as `extension.chatDocument` gives it. */
-    chatDocument(chatId: string, tail: number | null): Promise<string | null>;
+    /* A chat for an export, as `extension.chatDocument` gives it. */
+    chatDocument(chatId: string, tail: number | null): Promise<ChatDocument | null>;
     /* What an extension's own node says to the agent that reads it as context. */
     nodeText(extension: string, type: string, data: unknown): Promise<string | null>;
 }
