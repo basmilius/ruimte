@@ -513,21 +513,23 @@ export interface PickedFile {
  * the pictures their markdown names, a drawing or a diagram nothing more; a call short of any of them answers
  * `permission-denied` before anything is drawn. A file or a note renders to `pdf` and `png`, a drawing or a diagram to
  * `png` and `svg`, and a chat, a node or a view of its own, to `pdf` and `png` with `chats.read` and `files.read`: its
- * whole thread as the machine keeps it, with its plans first as lists of their steps, never only what its view shows,
- * and without the line of model and context use an agent that reads the chat gets first. A picture in a chat on the web
- * or outside the project is a placeholder, "Image not included" with its alt text, where a file or a note answers
- * `outside-project`. Every other kind answers
+ * whole thread as the machine keeps it, never only what its view shows, drawn as the chat draws it. Its plans come first
+ * as lists of their steps, then what the person and the agent wrote, each tool call as the one line of its row, a
+ * question with its answer and a sub-agent as one line with its title; no output of a tool, id or usage. A chat node on
+ * another machine is read there while this window is connected to it, and answers `unavailable` otherwise, as a chat
+ * on a machine from before this release does. A picture in a chat on the web or outside the project is a placeholder,
+ * "Image not included" with its alt text, where a file or a note answers `outside-project`. Every other kind answers
  * `unavailable`, naming it. A PNG of a file, a note or a chat wears the node's padding, and a PNG or a PDF of a note
  * lies on its own paper in the theme asked, the margins of each page too.
  *
  * A canvas `view` is every node on it, and `nodes` some nodes of one canvas, such as a selection, in its stacking order
  * and where they stand on it, with the lines between them, whatever part of it is in sight or selected. Either needs
  * `context.read` and what each node on it reads, so one file or note needs `files.read` and one chat `chats.read` and
- * `files.read`, asked before anything is drawn. A chat on it shows the end of its thread, as much as its frame holds,
- * as on the canvas. A node of a kind that does not render, such as a terminal, is drawn as
- * its frame and title alone and asks nothing, and so is a node it cannot draw, such as a PDF, a file outside the
- * project or gone, or a note with a picture on the web, with a line that says why, so the rest is drawn; a missing
- * permission, a limit or a timeout still fails the whole call. It renders to `png`, one pixel per unit of the canvas times `scale`, and wider than 8192 units too, within the bounds
+ * `files.read`, asked before anything is drawn, and only the nodes it asked for are drawn. A chat on it shows the end of
+ * its thread, as much as its frame holds, as on the canvas, and a file the beginning it shows. A node of a kind that
+ * does not render, such as a terminal, is drawn as its frame and title alone and asks nothing, and so is a node it cannot
+ * draw, such as a PDF, a file outside the project, gone or too large, a chat it cannot read, or a note with a picture on
+ * the web, with a line that says why, so the rest is drawn; a missing permission or a timeout still fails the whole call. It renders to `png`, one pixel per unit of the canvas times `scale`, and wider than 8192 units too, within the bounds
  * of a PNG, so lower `scale` for a wide canvas; and to `svg`
  * only while every node is a drawing, a diagram or a group, each in an `<svg>` of its own with its own `viewBox`; any
  * other node answers `unavailable`. A canvas `view` also draws the free texts and lines drawn on it, which `nodes`
