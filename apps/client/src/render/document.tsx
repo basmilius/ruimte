@@ -1,5 +1,6 @@
 import { CodeBlock } from '@adecore/agents-react/chat/ui';
 import { useContext, useEffect, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { DocumentImageContext, type DocumentImageProps } from '@/files/document-image';
 import { MarkdownDocument } from '@/files/MarkdownDocument';
 import { basenameOf } from '@/paths/file-path';
@@ -31,8 +32,11 @@ function useSurfaceImages(read: DocumentFileReader): (props: DocumentImageProps)
     return draw;
 }
 
-/* Why a part of the stage failed, which ends the render under its code; elsewhere, a line that says why. */
-export function Failed({ failure, staged = true }: { failure: Failure; staged?: boolean }) {
+/*
+ * Why a part of the stage failed, which ends the render under its code and message, the words an extension reads;
+ * elsewhere, `shown` says it to the person in their language.
+ */
+export function Failed({ failure, staged = true, shown }: { failure: Failure; staged?: boolean; shown?: string }) {
     const omitted = useMemberOmits(failure);
 
     if (omitted) {
@@ -40,7 +44,7 @@ export function Failed({ failure, staged = true }: { failure: Failure; staged?: 
     }
 
     if (!staged) {
-        return <p className="px-3 py-2 text-xs text-status-error">{failure.message}</p>;
+        return <p className="px-3 py-2 text-xs text-status-error">{shown ?? failure.message}</p>;
     }
 
     return <div {...{ [RENDER_ERROR]: failure.message, [RENDER_ERROR_CODE]: failure.code }} />;
@@ -83,6 +87,7 @@ interface FileReadProps {
 }
 
 function FileBody({ path, bytes, mime, read, staged, head = false }: FileReadProps & { bytes: Uint8Array; mime: string }) {
+    const { t } = useTranslation('panels');
     const name = basenameOf(path);
     const surfaceImages = useSurfaceImages(read);
 
@@ -93,7 +98,13 @@ function FileBody({ path, bytes, mime, read, staged, head = false }: FileReadPro
     const text = isHtmlName(name) ? null : textOf(bytes, head);
 
     if (text === null) {
-        return <Failed staged={staged} failure={{ code: 'unavailable', message: `${name} is no document, code or image that can be rendered` }} />;
+        return (
+            <Failed
+                staged={staged}
+                failure={{ code: 'unavailable', message: `${name} is no document, code or image that can be rendered` }}
+                shown={t('file.document.notDrawable', { name })}
+            />
+        );
     }
 
     if (isMarkdownName(name)) {
@@ -114,6 +125,7 @@ const READING: FileState = { status: 'reading' };
  * kept under its path, so another path reads as `reading` until its own bytes are in, never as the file before it.
  */
 export function FileRead({ path, read, staged, head = false }: FileReadProps) {
+    const { t } = useTranslation('panels');
     const [held, setHeld] = useState<{ path: string; state: FileState } | null>(null);
     const state = held?.path === path ? held.state : READING;
 
@@ -131,7 +143,7 @@ export function FileRead({ path, read, staged, head = false }: FileReadProps) {
     }, [read, path]);
 
     if (state.status === 'failed') {
-        return <Failed staged={staged} failure={state} />;
+        return <Failed staged={staged} failure={state} shown={t('file.document.failed', { name: basenameOf(path), reason: state.message })} />;
     }
 
     if (state.status === 'reading') {

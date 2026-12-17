@@ -1,4 +1,5 @@
 import { useContext, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import type { DocumentImageProps } from '@/files/document-image';
 import type { DocumentFileReader } from '@/render-port/render-port';
 import { drawsImageMime } from '@/surface/panels/file-kind';
@@ -94,6 +95,7 @@ export function StageImage({
     foreign,
     read
 }: DocumentImageProps & { foreign?: 'placeholder'; read?: DocumentFileReader }) {
+    const { t } = useTranslation('panels');
     const state = useStageImage(src ?? '', path, read);
     const props = { alt, title, width, height, style };
     const placeholder = foreign === 'placeholder' && state.status === 'failed' && state.code === 'outside-project';
@@ -106,7 +108,7 @@ export function StageImage({
     if (placeholder) {
         return (
             <span {...{ [RENDER_PLACEHOLDER]: '' }} className="inline-block rounded-sm border border-dashed border-separator px-2 py-1 text-xs text-text-muted">
-                {alt ? `Image not included: ${alt}` : 'Image not included'}
+                {alt ? t('file.document.imageNotIncludedNamed', { alt }) : t('file.document.imageNotIncluded')}
             </span>
         );
     }
