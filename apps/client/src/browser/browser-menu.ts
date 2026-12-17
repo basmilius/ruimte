@@ -1,5 +1,5 @@
 import i18next from 'i18next';
-import { ArrowLeft, ArrowRight, Code, Copy, Download, ExternalLink, Globe, Image, Link, RotateCw, Scan, Search, Type } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Camera, Code, Copy, Download, ExternalLink, Globe, Image, Link, RotateCw, Scan, Search, Type, Video } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { BrowserContextParams } from '@/desktop/bridge';
 
@@ -8,6 +8,8 @@ const SEARCH_URL = 'https://www.google.com/search?q=';
 export interface BrowserMenuInput extends BrowserContextParams {
     canGoBack: boolean;
     canGoForward: boolean;
+    /* What this window can take of the page: a picture, a recording, each on its own. Absent offers neither. */
+    capture?: { photo: boolean; video: boolean };
 }
 
 /*
@@ -26,7 +28,8 @@ export type BrowserMenuAction =
     | { kind: 'select-all' }
     | { kind: 'copy-image' }
     | { kind: 'save-image'; url: string }
-    | { kind: 'inspect' };
+    | { kind: 'inspect' }
+    | { kind: 'capture'; capture: 'photo' | 'video' };
 
 export interface BrowserMenuItem {
     id: string;
@@ -120,6 +123,33 @@ export function buildBrowserMenu(input: BrowserMenuInput): BrowserMenuItem[][] {
                   ]
                 : [])
         ]);
+    }
+
+    // Each opens the picker with this page already chosen.
+    const capture: BrowserMenuItem[] = [
+        ...(input.capture?.photo === true
+            ? [
+                  {
+                      id: 'capture-picture',
+                      label: i18next.t('browser:menu.capture.picture'),
+                      icon: Camera,
+                      action: { kind: 'capture', capture: 'photo' }
+                  } satisfies BrowserMenuItem
+              ]
+            : []),
+        ...(input.capture?.video === true
+            ? [
+                  {
+                      id: 'capture-record',
+                      label: i18next.t('browser:menu.capture.record'),
+                      icon: Video,
+                      action: { kind: 'capture', capture: 'video' }
+                  } satisfies BrowserMenuItem
+              ]
+            : [])
+    ];
+    if (capture.length > 0) {
+        groups.push(capture);
     }
 
     groups.push([{ id: 'inspect', label: i18next.t('browser:menu.inspect'), icon: Code, action: { kind: 'inspect' } }]);
