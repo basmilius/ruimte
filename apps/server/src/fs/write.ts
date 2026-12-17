@@ -17,6 +17,14 @@ class BoundaryError extends CodedError<'outside-project' | 'git-state' | 'ruimte
 /* Keyed on dev and inode, so a hard link to a file shares the queue of the file itself. */
 const saves = new KeyedSerializer();
 
+/*
+ * Ruimte's own writes to one file take turns: a text save writes it in place, and a byte upload that swaps it would
+ * otherwise unlink the file a save is halfway into.
+ */
+export function inTurnOfFile<Value>(file: { readonly dev: number; readonly ino: number }, work: () => Promise<Value>): Promise<Value> {
+    return saves.run(`${file.dev}:${file.ino}`, work);
+}
+
 export interface WriteBoundary {
     folders: string[];
     // Every worktree of the repository a folder is in, as git lists them.
@@ -195,7 +203,7 @@ export async function writeTextFile(
         throw new WriteError('too-large', 'That text is too large to save from here');
     }
     // An editor outside Ruimte can still race this in-place write; the queue only orders Ruimte's own saves.
-    return await saves.run(`${file.dev}:${file.ino}`, async () => {
+    return await inTurnOfFile(file, async () => {
         const handle = await openForSave(real).catch((e: unknown) => {
             throw openError(e, file.path);
         });
