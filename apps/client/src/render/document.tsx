@@ -107,16 +107,22 @@ function FileBody({ path, bytes, mime, read, staged, head = false }: FileReadPro
     return <CodeBlock code={text.replace(/\n$/, '')} lang={extensionOf(name) || 'text'} />;
 }
 
-/* The file as the machine holds it now, read once with `read`, so an edit not saved yet is not drawn. */
+const READING: FileState = { status: 'reading' };
+
+/*
+ * The file as the machine holds it now, read once with `read`, so an edit not saved yet is not drawn. What was read is
+ * kept under its path, so another path reads as `reading` until its own bytes are in, never as the file before it.
+ */
 export function FileRead({ path, read, staged, head = false }: FileReadProps) {
-    const [state, setState] = useState<FileState>({ status: 'reading' });
+    const [held, setHeld] = useState<{ path: string; state: FileState } | null>(null);
+    const state = held?.path === path ? held.state : READING;
 
     useEffect(() => {
         let live = true;
 
         read(path).then(
-            ({ bytes, mime }) => live && setState({ status: 'read', bytes, mime }),
-            (e: unknown) => live && setState({ status: 'failed', ...failureOf(e) })
+            ({ bytes, mime }) => live && setHeld({ path, state: { status: 'read', bytes, mime } }),
+            (e: unknown) => live && setHeld({ path, state: { status: 'failed', ...failureOf(e) } })
         );
 
         return () => {
