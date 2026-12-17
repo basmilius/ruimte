@@ -286,6 +286,33 @@ describe('a page a recording starts on', () => {
         expect(drawnFrames).toBe(0);
     });
 
+    test('in a window macOS does not draw goes on after the deadline rather than waiting for a frame for good', async () => {
+        const stalled = new PageSnapshots({
+            capture: async () => PNG,
+            shrink: async () => new Blob(['webp']),
+            createUrl: () => 'blob:1',
+            revokeUrl: () => undefined,
+            setTimer: (run, ms) => {
+                timers.set(timers.size + 100, { run, at: clock + ms });
+                return timers.size + 99;
+            },
+            clearTimer: (timer) => timers.delete(timer as number),
+            now: () => clock,
+            drawn: () => new Promise(() => undefined)
+        });
+        stalled.placed('a', { width: 960, height: 540 });
+        let ready = false;
+        void stalled.live('a', new AbortController().signal).then(() => {
+            ready = true;
+        });
+        await settleAll();
+        expect(ready).toBe(false);
+        tick(LIVE_DEADLINE_MS);
+        await settleAll();
+        expect(ready).toBe(true);
+        expect(stalled.recording('a', 'canvas', false)).toBe(true);
+    });
+
     test('called off before the page was drawn lets go at once', async () => {
         await hiddenPage('a');
         const stop = new AbortController();

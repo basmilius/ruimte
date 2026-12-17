@@ -230,7 +230,8 @@ export class PageSnapshots {
         const release = this.holdPage(key);
         try {
             await this.untilDrawn(key, signal);
-            await this.deps.drawn();
+            // A window macOS does not draw (behind others, on another Space) runs no frame at all, so this is bounded too.
+            await this.atMost(this.deps.drawn(), LIVE_DEADLINE_MS);
             if (signal.aborted) {
                 throw signal.reason ?? new Error('aborted');
             }
@@ -303,6 +304,16 @@ export class PageSnapshots {
         for (const listener of [...this.drawnListeners]) {
             listener();
         }
+    }
+
+    private atMost(wait: Promise<void>, ms: number): Promise<void> {
+        return new Promise((resolve) => {
+            const timer = this.deps.setTimer(resolve, ms);
+            void wait.finally(() => {
+                this.deps.clearTimer(timer);
+                resolve();
+            });
+        });
     }
 
     private untilDrawn(key: string, signal: AbortSignal): Promise<void> {

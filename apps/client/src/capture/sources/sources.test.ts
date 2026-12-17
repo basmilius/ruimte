@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import type { CaptureGrant, CaptureTarget } from '@ruimte/desktop-bridge';
 import { PageSnapshots, usePageSnapshots } from '@/browser/page-snapshots';
 import type { AimWorld } from '@/capture/sources/aim';
-import { GONE_GRACE_MS } from '@/capture/sources/opened';
+import { DRAWN_DEADLINE_MS, GONE_GRACE_MS } from '@/capture/sources/opened';
 import { openerFor, pictureOf, type SourceEnv } from '@/capture/sources/sources';
 import type { SourceEndReason } from '@/capture/types';
 import type { CanvasNode } from '@/state/canvas';
@@ -318,6 +318,37 @@ describe('recording a browser node', () => {
         await expect(start).rejects.toThrow();
         expect(asked).toEqual([]);
         expect(snapshots.recording(KEY, 'canvas', false)).toBe(false);
+    });
+});
+
+describe('recording the window', () => {
+    test('asks for the window at its size and holds every page in sight live while it runs', async () => {
+        const source = await openerFor({ kind: 'window' }, settings, env())(new AbortController().signal);
+        expect(armed).toEqual([{ kind: 'window' }]);
+        expect(asked[0]).toMatchObject({ video: { width: { max: 2880 }, height: { max: 1800 }, frameRate: { max: 120 } } });
+        expect(snapshots.recording(KEY, 'any view', true)).toBe(true);
+        source.close();
+        expect(snapshots.recording(KEY, 'any view', true)).toBe(false);
+        expect(ended).toEqual([{ kind: 'window' }]);
+    });
+
+    test('in a window macOS does not draw goes on after the deadline instead of waiting for a frame for good', async () => {
+        const stalled = { ...env(), drawn: () => new Promise<void>(() => undefined) };
+        let source: Awaited<ReturnType<ReturnType<typeof openerFor>>> | null = null;
+        void openerFor(
+            { kind: 'window' },
+            settings,
+            stalled
+        )(new AbortController().signal).then((opened) => {
+            source = opened;
+        });
+        await settleAll();
+        expect(armed).toEqual([]);
+        tick(DRAWN_DEADLINE_MS);
+        await settleAll();
+        expect(armed).toEqual([{ kind: 'window' }]);
+        expect(source).not.toBeNull();
+        source!.close();
     });
 });
 

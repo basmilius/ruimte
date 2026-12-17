@@ -10,7 +10,7 @@ import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { endpointKey } from '@/state/keys';
 import { aimAtPoint, aimBox, aimRect, labelOf, liveWorld, type AimWorld, type Box } from './aim';
-import { assemble, liveTimers, watchTarget, type TargetState, type Timers } from './opened';
+import { assemble, atMost, DRAWN_DEADLINE_MS, liveTimers, watchTarget, type TargetState, type Timers } from './opened';
 import { cutTo, liveStreamDeps, openTargetStream, pointerInFramesOf, stopStream, throwIfAborted, type StreamDeps, type StreamSettings } from './stream';
 
 /*
@@ -42,8 +42,8 @@ export interface SourceEnv {
     layoutChanges: Array<(listener: () => void) => () => void>;
 }
 
-function liveEnv(): SourceEnv {
-    const bridge = desktop();
+/* The window as it is, with this window's bridge or one standing in for it. */
+export function liveSourceEnv(bridge: SourceEnv['bridge'] = desktop()): SourceEnv {
     return {
         bridge,
         stream: liveStreamDeps(bridge),
@@ -149,6 +149,21 @@ async function openPage(key: string, settings: StreamSettings, env: SourceEnv, s
     }
 }
 
+/*
+ * Whether an ancestor of the element is transformed. Element Capture gives no frames at all of such an
+ * element, measured in Ruimte Dev on Electron 45.5 (December 17, 2026): every node on a canvas stands
+ * under the camera's transform, even at zoom 1, and gave none, while the same node with the transform
+ * taken off did. Such a node is cut to its rectangle instead, so what lies over it shows.
+ */
+function underTransform(element: HTMLElement): boolean {
+    for (let at = element.parentElement; at !== null; at = at.parentElement) {
+        if (getComputedStyle(at).transform !== 'none') {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* This window, cut to an element when the aim is a view or a node, with the pages in sight of it held live. */
 async function openWindow(aim: CaptureAim, settings: StreamSettings, env: SourceEnv, signal: AbortSignal): Promise<OpenedSource> {
     const letGo = env.pages.holdView(aim.kind === 'window' ? EVERY_VIEW : aim.viewId);
@@ -156,7 +171,7 @@ async function openWindow(aim: CaptureAim, settings: StreamSettings, env: Source
     let stream: MediaStream | null = null;
     const target: CaptureTarget = { kind: 'window' };
     try {
-        await env.drawn();
+        await atMost(env.drawn(), DRAWN_DEADLINE_MS, env.timers);
         throwIfAborted(signal);
         const whole = env.world.windowSize();
         let cut: { element: HTMLElement; box: Box } | null = null;
@@ -172,8 +187,10 @@ async function openWindow(aim: CaptureAim, settings: StreamSettings, env: Source
         let cssWidth = whole.width;
         let cssHeight = whole.height;
         if (cut !== null) {
+            // A view is cut to its rectangle: the pages parked over its canvas live outside its element and Element Capture would leave them out.
+            const restrict = aim.kind === 'node' && !underTransform(cut.element);
             // Element Capture gives no frames of an element that is no stacking context of its own (`b1`).
-            if (aim.kind === 'node' && getComputedStyle(cut.element).isolation !== 'isolate') {
+            if (restrict && getComputedStyle(cut.element).isolation !== 'isolate') {
                 const before = cut.element.style.isolation;
                 cut.element.style.isolation = 'isolate';
                 const element = cut.element;
@@ -181,9 +198,8 @@ async function openWindow(aim: CaptureAim, settings: StreamSettings, env: Source
                     element.style.isolation = before;
                 };
             }
-            // A view is cut to its rectangle: the pages parked over its canvas live outside its element and Element Capture would leave them out.
             const drawn = cut.element.getBoundingClientRect();
-            const mode = await cutTo(stream, cut.element, aim.kind === 'node' ? 'restrict' : 'crop', cut.box.width, cut.box.height, settings, env.stream);
+            const mode = await cutTo(stream, cut.element, restrict ? 'restrict' : 'crop', cut.box.width, cut.box.height, settings, env.stream);
             // Element Capture frames the element whole, also the part past the edge of its cell.
             cssWidth = mode === 'restrict' ? drawn.width : cut.box.width;
             cssHeight = mode === 'restrict' ? drawn.height : cut.box.height;
@@ -217,7 +233,7 @@ async function openWindow(aim: CaptureAim, settings: StreamSettings, env: Source
  * The opener the recorder calls once it reserved the session. `settings` gives the cadence and the
  * scale the stream is asked at.
  */
-export function openerFor(aim: CaptureAim, settings: StreamSettings, env: SourceEnv = liveEnv()): SourceOpener {
+export function openerFor(aim: CaptureAim, settings: StreamSettings, env: SourceEnv = liveSourceEnv()): SourceOpener {
     return async (signal) => {
         throwIfAborted(signal);
         if (aim.kind === 'node') {
@@ -242,7 +258,7 @@ function wholePixels(box: Box): CaptureRect {
  * A png of an aim. A browser node's page is photographed itself, drawn for the moment if it is past the
  * render distance; anything else is the window as drawn, or a rectangle of it.
  */
-export async function pictureOf(aim: CaptureAim, env: SourceEnv = liveEnv()): Promise<Uint8Array> {
+export async function pictureOf(aim: CaptureAim, env: SourceEnv = liveSourceEnv()): Promise<Uint8Array> {
     let png: Uint8Array | null = null;
     if (aim.kind === 'node' && env.world.canvas(aim.viewId)?.nodes[aim.nodeId]?.kind === 'browser') {
         const key = env.pageKey(aim.nodeId);

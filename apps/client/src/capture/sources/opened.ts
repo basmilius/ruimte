@@ -16,6 +16,20 @@ export const liveTimers: Timers = {
 
 export type TargetState = 'present' | SourceEndReason;
 
+/* How long a start waits for the window to draw; a window macOS does not draw runs no frame at all. */
+export const DRAWN_DEADLINE_MS = 1500;
+
+/* Waits for a promise, or for `ms`, whichever comes first. */
+export function atMost(wait: Promise<void>, ms: number, timers: Timers): Promise<void> {
+    return new Promise((resolve) => {
+        const timer = timers.set(resolve, ms);
+        void wait.finally(() => {
+            timers.clear(timer);
+            resolve();
+        });
+    });
+}
+
 /*
  * Watches what a source shows and calls `onEnd` once it stayed away for `GONE_GRACE_MS`. Answers how
  * to stop watching.
