@@ -1,6 +1,6 @@
 import { useChats, type ChatStatuses } from '@adecore/agents-react/state';
-import { Segmented, Switch, Button, Dialog, Field, FieldHint, Input } from '@adecore/ui';
-import type { Worktree, WorktreeMergeStrategy } from '@ruimte/contracts';
+import { Switch, Button, Dialog, Field, Input } from '@adecore/ui';
+import type { Worktree } from '@ruimte/contracts';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { agentsEndedWith } from '@/agents/end-children';
@@ -11,21 +11,13 @@ import { endpointKey } from '@/state/keys';
 import { useSessions } from '@/state/sessions';
 import { useSettings } from '@/state/settings';
 import { useTransport } from '@/workspace/context';
-import { nodesInWorktree, worktreeSessionsOf } from '@/worktree-rules/worktree-rows';
+import { nodeNames, nodesInWorktree, worktreeSessionsOf } from '@/worktree-rules/worktree-rows';
 import type { WorktreeMergeRequest } from '@/worktrees/dialogs';
 import { worktreeMergeDialog } from '@/worktrees/dialogs';
 import { mergeWithToasts } from '@/worktrees/merge-toasts';
-import { inspectWorktrees, nodeNames } from '@/worktrees/worktree-inspection';
-import {
-    defaultSubject,
-    hasLooseWork,
-    MERGE_STRATEGIES,
-    mergeStrategyLabel,
-    mergeStrategyLine,
-    mergeContents,
-    mergeTitle,
-    type MergeRun
-} from '@/worktrees/worktree-merge';
+import { inspectWorktrees } from '@/worktrees/worktree-inspection';
+import { defaultSubject, hasLooseWork, mergeContents, mergeTitle, type MergeRun } from '@/worktrees/worktree-merge';
+import { CommitFirstRow, MergeStrategyField } from '@/worktrees/WorktreeDialogParts';
 
 type Reading = { request: WorktreeMergeRequest; worktrees: Worktree[]; error: { message: string | null } | null };
 
@@ -166,32 +158,13 @@ export function MergeWorktreeDialog() {
                 {agentLine !== null && <p className="mt-2 text-sm text-status-needs-you">{agentLine}</p>}
                 {shown !== null && failure === null && (
                     <>
-                        {loose && (
-                            <div className="mt-4">
-                                <label className="flex items-center justify-between gap-3">
-                                    <span className="text-sm text-text">{t('merge.commitFirst')}</span>
-                                    <Switch
-                                        label={t('merge.commitFirst')}
-                                        checked={draft.commitFirst}
-                                        onCheckedChange={(commitFirst) => setDraft({ ...draft, commitFirst })}
-                                    />
-                                </label>
-                                {!draft.commitFirst && <FieldHint>{t('merge.commitFirstHint')}</FieldHint>}
-                            </div>
-                        )}
+                        {loose && <CommitFirstRow checked={draft.commitFirst} onChange={(commitFirst) => setDraft({ ...draft, commitFirst })} />}
                         {single !== undefined && ((loose && draft.commitFirst) || strategy === 'squash') && (
                             <Field label={t('merge.commitMessage')} className="mt-3">
                                 <Input mono spellCheck={false} value={subject} onChange={(event) => setDraft({ ...draft, subject: event.target.value })} />
                             </Field>
                         )}
-                        <Field group label={t('merge.strategy')} hint={mergeStrategyLine(strategy)} className="mt-4">
-                            <Segmented
-                                label={t('merge.strategy')}
-                                value={strategy}
-                                options={MERGE_STRATEGIES.map((value) => ({ id: value, label: mergeStrategyLabel(value) }))}
-                                onValueChange={(value: WorktreeMergeStrategy) => useSettings.getState().update({ worktreeMergeStrategy: value })}
-                            />
-                        </Field>
+                        <MergeStrategyField />
                         <label className="mt-4 flex items-center justify-between gap-3">
                             <span className="text-sm text-text">{t('merge.removeAfterwards', { count: worktrees.length })}</span>
                             <Switch

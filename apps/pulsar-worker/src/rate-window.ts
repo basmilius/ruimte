@@ -11,7 +11,7 @@ export const PERIOD_SECONDS = 60;
 export const LIMITS = {
     loginIp: 20,
     sessionIp: 30,
-    // A person adds a provider once; a few tries cover a cancelled browser.
+    // A person adds a provider once; a few tries cover a canceled browser.
     linkAccount: 10,
     // A person deletes an account once; a few tries cover a name typed wrong.
     deleteAccount: 5,

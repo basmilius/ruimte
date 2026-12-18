@@ -87,7 +87,7 @@ describe('the command table after a rebind', () => {
     const chord = shortcut('Mod+Alt+Y');
 
     afterEach(() => {
-        removeOverrideOf(['palette', 'close-cell', 'chat-text-larger', 'find', 'jumpToSource', 'cell-maximize']);
+        removeOverrideOf(['palette', 'close-cell', 'chat-text-larger', 'find', 'jumpToSource', 'cell-maximize', 'chat-turn-next']);
     });
 
     function press(target: Shortcut) {
@@ -117,6 +117,20 @@ describe('the command table after a rebind', () => {
 
         expect(commandKey('tab-close')).toEqual(chord);
         expect(commandKey('node-maximize')).toEqual(chord);
+    });
+
+    test('a row that ships with no key answers once a person gives it one', () => {
+        expect(commandKey('chat-turn-next')).toBeUndefined();
+        expect(commandForKey('workspace', press(chord), true)).toBeNull();
+
+        setOverride('chat-turn-next', chord);
+
+        expect(commandKey('chat-turn-next')).toEqual(chord);
+        expect(commandForKey('workspace', press(chord), true)).toBe('chat-turn-next');
+
+        removeOverrideOf(['chat-turn-next']);
+
+        expect(commandForKey('workspace', press(chord), true)).toBeNull();
     });
 
     test('the aliases of a row stay with its own key', () => {

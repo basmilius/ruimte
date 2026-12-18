@@ -1,8 +1,7 @@
-import { z } from 'zod';
 import { create } from 'zustand';
 import { endpointKey } from '@/state/keys';
 import { useProject, type ProjectState } from '@/state/project';
-import { storedJson } from '@/state/stored-json';
+import { storedIdLists } from '@/state/stored-json';
 
 /*
  * The views of the project a person pinned in a tab host, per project. Kept in this client's storage
@@ -11,14 +10,7 @@ import { storedJson } from '@/state/stored-json';
  */
 const VIEW_PINS_STORAGE_KEY = 'ruimte.tabs.pinnedViews';
 
-const storedPins = storedJson(
-    VIEW_PINS_STORAGE_KEY,
-    z
-        .record(z.string(), z.array(z.unknown()))
-        .transform((projects) =>
-            Object.fromEntries(Object.entries(projects).map(([key, ids]) => [key, ids.filter((id): id is string => typeof id === 'string')]))
-        )
-);
+const storedPins = storedIdLists(VIEW_PINS_STORAGE_KEY);
 
 interface ViewPinsState {
     /* By `endpointKey(endpointId, projectId)`. */

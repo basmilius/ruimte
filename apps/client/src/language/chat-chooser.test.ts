@@ -3,16 +3,18 @@ import type { ProjectView, SplitLayout } from '@ruimte/contracts';
 import { nodesOfView } from '@/state/view-nodes';
 import { chatsOpenHere, chooserChats, chooserSections } from './chat-chooser';
 
-const chatNode = (id: string, title: string, provider?: 'claude' | 'codex') => ({
-    id,
-    kind: 'chat',
-    title,
-    x: 0,
-    y: 0,
-    w: 1,
-    h: 1,
-    ...(provider === undefined ? {} : { provider })
-});
+function chatNode(id: string, title: string, provider?: 'claude' | 'codex') {
+    return {
+        id,
+        kind: 'chat',
+        title,
+        x: 0,
+        y: 0,
+        w: 1,
+        h: 1,
+        ...(provider === undefined ? {} : { provider })
+    };
+}
 
 const views = [
     {
@@ -34,8 +36,9 @@ const views = [
     { kind: 'chat', id: 'inline', name: 'Inline edit', node: {}, hidden: true }
 ] as ProjectView[];
 
-const layoutOf = (...viewIds: string[]): SplitLayout =>
-    ({ columns: [{ size: 1, cells: viewIds.map((viewId) => ({ viewId, size: 1 })) }], focus: { column: 0, cell: 0 } }) as SplitLayout;
+function layoutOf(...viewIds: string[]): SplitLayout {
+    return { columns: [{ size: 1, cells: viewIds.map((viewId) => ({ viewId, size: 1 })) }], focus: { column: 0, cell: 0 } } as SplitLayout;
+}
 
 describe('the chats the chooser lists', () => {
     test('are the chat nodes and chat views with their agent, and leave out an empty chat nobody wrote in and the chat an inline edit runs in', () => {

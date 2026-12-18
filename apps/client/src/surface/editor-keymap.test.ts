@@ -18,7 +18,9 @@ function signature(target: Shortcut, apple: boolean): string {
     return [meta, ctrl, target.alt, target.shift, target.key].join('|');
 }
 
-const hasModifier = (target: Shortcut): boolean => target.mod || target.ctrl || target.meta || target.alt || target.shift;
+function hasModifier(target: Shortcut): boolean {
+    return target.mod || target.ctrl || target.meta || target.alt || target.shift;
+}
 
 describe('the editor key table', () => {
     for (const apple of [true, false]) {

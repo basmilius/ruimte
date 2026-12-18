@@ -263,10 +263,26 @@ export function threadPageOf(value: unknown): { threads: HostThread[]; next: str
     };
 }
 
-/* The change `gh pr list --head` found for a branch: the open one, else the first. */
-export function changeOfBranch(value: unknown): number | null {
-    const found = list(value).map(object);
-    const open = found.find((change) => text(change.state) === 'OPEN') ?? found[0];
+/* A change `gh pr list --head` found for a branch, with the commit its head is at. */
+export interface BranchChange {
+    number: number;
+    open: boolean;
+    head: string;
+}
 
-    return open === undefined ? null : count(open.number);
+/*
+ * The changes `gh pr list --head` found for a branch whose head lives in the repository of `owner`, open ones first.
+ * `--head` matches the branch name in any fork, so a fork's branch of the same name would be taken for this one.
+ */
+export function changesOfBranch(value: unknown, owner: string): BranchChange[] {
+    const own = list(value)
+        .map(object)
+        .filter((change) => {
+            const headOwner = text(object(change.headRepositoryOwner).login);
+
+            return headOwner === '' || headOwner.toLowerCase() === owner.toLowerCase();
+        })
+        .map((change) => ({ number: count(change.number), open: text(change.state) === 'OPEN', head: text(change.headRefOid) }));
+
+    return [...own.filter((change) => change.open), ...own.filter((change) => !change.open)];
 }

@@ -152,7 +152,7 @@ const NeedsYouDots = memo(function NeedsYouDots() {
     const scope = useCanvas((s) => selectWaitingScope(canvasStore, s));
     const endpointId = useEndpointId();
     const sessions = useSessions((s) => s.byKey);
-    const chats = useChats((s) => s.statusByKey);
+    const chats = useChats((s) => s.activityByKey);
     const snoozes = useSnoozes((s) => s.byKey);
     const waiting = waitingShown(scope.nodes, scope.hidden, sessions, chats, endpointId, snoozes);
 

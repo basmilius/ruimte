@@ -3,23 +3,23 @@ import { IGNORED_COPY_MAX_BYTES, type FsReadContent, type GitIgnoredFilesResult 
 
 export type RemoteProtocol = 'ssh' | 'https';
 
-// `git@host:owner/repo.git`, the short SSH form most hosts show.
-const SCP_LIKE = /^([A-Za-z0-9._-]+)@([A-Za-z0-9.-]+):(?!\/\/)(.+)$/;
+// `git@host:owner/repo.git`, the short SSH form most hosts show. The user may be left out (`host.example.com:repo.git`), and a single letter before the colon is a Windows drive.
+const SCP_LIKE = /^(?:([A-Za-z0-9._+-]+)@)?([A-Za-z0-9.-]{2,}):(?!\/\/)(.+)$/;
 
 export function protocolOf(url: string): RemoteProtocol | null {
     if (/^https?:\/\//.test(url)) {
         return 'https';
     }
-    if (/^ssh:\/\//.test(url) || SCP_LIKE.test(url)) {
+    if (/^ssh:\/\//.test(url) || hostAndPath(url)?.scp === true) {
         return 'ssh';
     }
     return null;
 }
 
-function hostAndPath(url: string): { host: string; path: string } | null {
+function hostAndPath(url: string): { host: string; path: string; scp?: true } | null {
     const scp = SCP_LIKE.exec(url);
-    if (scp !== null) {
-        return { host: scp[2]!, path: scp[3]! };
+    if (scp !== null && (scp[1] !== undefined || scp[2]!.includes('.'))) {
+        return { host: scp[2]!, path: scp[3]!, scp: true };
     }
     try {
         const parsed = new URL(url);
@@ -32,10 +32,51 @@ function hostAndPath(url: string): { host: string; path: string } | null {
     }
 }
 
+/* Azure DevOps writes the two protocols with different hosts and paths, and legacy `*.visualstudio.com` puts the organization in the host. */
+const AZURE_SSH_PATH = /^v3\/([^/]+)\/([^/]+)\/(.+)$/;
+const AZURE_HTTPS_PATH = /^([^/]+)\/([^/]+)\/_git\/(.+)$/;
+const VISUAL_STUDIO_PATH = /^(?:DefaultCollection\/)?([^/]+)\/_git\/(.+)$/;
+const VISUAL_STUDIO_HOST = /^([A-Za-z0-9-]+)\.visualstudio\.com$/;
+
+function httpsUrl(host: string, path: string): string {
+    const azure = host === 'ssh.dev.azure.com' ? AZURE_SSH_PATH.exec(path) : null;
+
+    if (azure !== null) {
+        return `https://dev.azure.com/${azure[1]}/${azure[2]}/_git/${azure[3]}`;
+    }
+
+    const visualStudio = host === 'vs-ssh.visualstudio.com' ? AZURE_SSH_PATH.exec(path) : null;
+
+    if (visualStudio !== null) {
+        return `https://${visualStudio[1]}.visualstudio.com/${visualStudio[2]}/_git/${visualStudio[3]}`;
+    }
+
+    return `https://${host}/${path}`;
+}
+
+function sshUrl(host: string, path: string): string {
+    const azure = host === 'dev.azure.com' ? AZURE_HTTPS_PATH.exec(path) : null;
+
+    if (azure !== null) {
+        return `git@ssh.dev.azure.com:v3/${azure[1]}/${azure[2]}/${azure[3]}`;
+    }
+
+    const organization = VISUAL_STUDIO_HOST.exec(host)?.[1];
+    const visualStudio = organization === undefined ? null : VISUAL_STUDIO_PATH.exec(path);
+
+    if (organization !== undefined && visualStudio !== null) {
+        // Here the ssh user is the organization, not `git`.
+        return `${organization}@vs-ssh.visualstudio.com:v3/${organization}/${visualStudio[1]}/${visualStudio[2]}`;
+    }
+
+    return `git@${host}:${path}`;
+}
+
 /*
  * The same repository over the other protocol, the way a hosting service writes both: `git@host:path`
- * and `https://host/path`. A URL that already is the protocol asked for comes back as it is, so its
- * port or user stay; null when the URL is no remote.
+ * and `https://host/path`, and the own forms of Azure DevOps. A URL that already is the protocol asked for
+ * comes back as it is, so its port or user stay. Going to https drops the ssh user, and going to ssh
+ * assumes `git` where the host names no other. Null when the URL is no remote.
  */
 export function remoteUrlAs(url: string, protocol: RemoteProtocol): string | null {
     const current = protocolOf(url);
@@ -49,7 +90,7 @@ export function remoteUrlAs(url: string, protocol: RemoteProtocol): string | nul
     if (parts === null) {
         return null;
     }
-    return protocol === 'https' ? `https://${parts.host}/${parts.path}` : `git@${parts.host}:${parts.path}`;
+    return protocol === 'https' ? httpsUrl(parts.host, parts.path) : sshUrl(parts.host, parts.path);
 }
 
 export function repositoryName(url: string): string {

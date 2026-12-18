@@ -3,7 +3,9 @@ import type { AgendaBlock } from './agenda';
 import { clockWords, everyWords, foldWords, scheduleWords } from './words';
 
 // The test region writes its own clock, so a time is read back through the same words.
-const at = (time: string): string => clockWords(time);
+function at(time: string): string {
+    return clockWords(time);
+}
 
 describe('a repeat within a day in words', () => {
     test('names its days, its step and its first and last time', () => {

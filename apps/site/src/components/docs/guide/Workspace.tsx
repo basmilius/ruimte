@@ -1,12 +1,11 @@
 'use client';
 
 import { Hash, StickyNote, Terminal } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
 import { TerminalBody } from '../../app/bodies.tsx';
 import { CanvasEdge, CanvasNode } from '../../app/canvas.tsx';
-import { ApprovalCard, AssistantText, PromptStack, ToolRow, UserBubble, WorkingRow } from '../../app/chat.tsx';
+import { ApprovalCard, AssistantText, PromptDrawer, PromptStack, ToolRow, UserBubble, WorkingRow } from '../../app/chat.tsx';
 import { AppWindow, Dock, Rail, Sidebar, TopRow } from '../../app/chrome.tsx';
-import { EASE, useTimeline } from '../../film/playback.ts';
+import { useTimeline } from '../../film/playback.ts';
 import { Stage } from '../../film/Stage.tsx';
 
 const STEPS = [1600, 2600, 4400] as const;
@@ -78,23 +77,11 @@ function WorkspaceScene() {
                             {!waiting && <WorkingRow seconds={step * 9 + 14} />}
                         </div>
                     </CanvasNode>
-                    <AnimatePresence>
-                        {waiting && (
-                            <motion.div
-                                className="absolute inset-x-0 bottom-16 flex justify-center px-6"
-                                initial={{ opacity: 0, y: 16 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                exit={{ opacity: 0, y: 10 }}
-                                transition={{ duration: 0.4, ease: EASE }}
-                            >
-                                <div className="w-full max-w-[576px]">
-                                    <PromptStack title="Saved carts" status="needs-you" meta="Claude Code · chat · 12:05">
-                                        <ApprovalCard cwd="~/acme-web" command="git push origin saved-carts" />
-                                    </PromptStack>
-                                </div>
-                            </motion.div>
-                        )}
-                    </AnimatePresence>
+                    <PromptDrawer shown={waiting} width={576} inset="px-6">
+                        <PromptStack title="Saved carts" status="needs-you" meta="Claude Code · chat · 12:05">
+                            <ApprovalCard cwd="~/acme-web" command="git push origin saved-carts" />
+                        </PromptStack>
+                    </PromptDrawer>
                     <div className="absolute inset-x-0 bottom-4 flex justify-center">
                         <Dock waiting={waiting ? 1 : 0} working={waiting ? 0 : 1} />
                     </div>

@@ -18,6 +18,40 @@ describe('the remote of a project on another machine', () => {
         expect(remoteUrlAs('/Users/bas/ruimte', 'https')).toBeNull();
     });
 
+    test('writes an Azure DevOps remote in the form of the other protocol', () => {
+        const ssh = 'git@ssh.dev.azure.com:v3/org/project/repo';
+        const https = 'https://dev.azure.com/org/project/_git/repo';
+
+        expect(remoteUrlAs(ssh, 'https')).toBe(https);
+        expect(remoteUrlAs(https, 'ssh')).toBe(ssh);
+        expect(remoteUrlAs('https://org@dev.azure.com/org/project/_git/repo', 'ssh')).toBe(ssh);
+        expect(remoteUrlAs('ssh://git@ssh.dev.azure.com/v3/org/project/repo', 'https')).toBe(https);
+        expect(protocolOf(ssh)).toBe('ssh');
+        expect(repositoryName(ssh)).toBe('repo');
+        expect(repositoryName(https)).toBe('repo');
+    });
+
+    test('writes a legacy visualstudio.com remote with the organization as ssh user', () => {
+        const ssh = 'org@vs-ssh.visualstudio.com:v3/org/project/repo';
+        const https = 'https://org.visualstudio.com/project/_git/repo';
+
+        expect(remoteUrlAs(ssh, 'https')).toBe(https);
+        expect(remoteUrlAs(https, 'ssh')).toBe(ssh);
+        expect(remoteUrlAs('https://org.visualstudio.com/DefaultCollection/project/_git/repo', 'ssh')).toBe(ssh);
+    });
+
+    test('drops an ssh user that is not git on the way to https, and reads a remote with no user', () => {
+        expect(remoteUrlAs('deploy@git.example.com:team/app.git', 'https')).toBe('https://git.example.com/team/app.git');
+        expect(remoteUrlAs('first.last+ci@git.example.com:team/app.git', 'https')).toBe('https://git.example.com/team/app.git');
+        expect(remoteUrlAs('git.example.com:team/app.git', 'https')).toBe('https://git.example.com/team/app.git');
+        expect(protocolOf('git.example.com:team/app.git')).toBe('ssh');
+    });
+
+    test('takes a Windows drive for a path, never for a host', () => {
+        expect(protocolOf('C:/work/app')).toBeNull();
+        expect(remoteUrlAs('C:\\work\\app', 'https')).toBeNull();
+    });
+
     test('names the clone after the repository', () => {
         expect(repositoryName('git@github.com:basmilius/ruimte.git')).toBe('ruimte');
         expect(repositoryName('https://github.com/basmilius/ruimte/')).toBe('ruimte');

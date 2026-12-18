@@ -17,6 +17,10 @@ export interface EdgeLine {
     label: string | undefined;
 }
 
+function edgeLineOf(edge: Edge, back: Edge | null): EdgeLine {
+    return { edge, back, ids: back === null ? [edge.id] : [edge.id, back.id], label: edge.label ?? back?.label };
+}
+
 export function edgeLines(edges: readonly Edge[]): EdgeLine[] {
     if (edges.length === 0) {
         return [];
@@ -42,7 +46,7 @@ export function edgeLines(edges: readonly Edge[]): EdgeLine[] {
             paired.add(back.id);
         }
 
-        lines.push({ edge, back, ids: back === null ? [edge.id] : [edge.id, back.id], label: edge.label ?? back?.label });
+        lines.push(edgeLineOf(edge, back));
     }
 
     return lines;
@@ -89,12 +93,7 @@ function indexedEdgeLines(edges: readonly Edge[]): EdgeLine[] {
         if (back) {
             paired.add(back.id);
         }
-        lines.push({
-            edge,
-            back,
-            ids: back === null ? [edge.id] : [edge.id, back.id],
-            label: edge.label ?? back?.label
-        });
+        lines.push(edgeLineOf(edge, back));
     }
     return lines;
 }

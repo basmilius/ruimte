@@ -1,4 +1,4 @@
-import type { z } from 'zod';
+import { z } from 'zod';
 
 export type KeyValueStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -44,6 +44,18 @@ export function storedJson<Value, Stored = Value>(key: string, schema: z.ZodType
             removeRaw(storage, key);
         }
     };
+}
+
+/* Lists of ids per project key, dropping what is no string. */
+export function storedIdLists(key: string): StoredValue<Record<string, string[]>> {
+    return storedJson(
+        key,
+        z
+            .record(z.string(), z.array(z.unknown()))
+            .transform((projects) =>
+                Object.fromEntries(Object.entries(projects).map(([projectKey, ids]) => [projectKey, ids.filter((id): id is string => typeof id === 'string')]))
+            )
+    );
 }
 
 /* A set of switches read over its defaults, so a switch a later version adds starts as that version decides. */

@@ -6,6 +6,7 @@ import { pool, transportFor } from '@/transport/index';
 import { setMachineProviders } from '@/transport/machine-providers';
 import { noteDaemonIdentity } from '@/workspace/identity';
 import { moveBrowseStartFolder } from '@/workspace/start-folder-migration';
+import { handOverSteering } from '@/workspace/steer-messages';
 import { watchOpenMachines, type OpenMachineReason } from '../transport/open-machines';
 
 /*
@@ -26,6 +27,9 @@ function load(endpointId: string, reason: OpenMachineReason = 'open'): void {
         request.then(async (info) => {
             const settled = noteDaemonIdentity(endpointId, info);
             adoptEndpointInfo(settled, info);
+            if (reason === 'open') {
+                handOverSteering(settled, info);
+            }
             void moveBrowseStartFolder(settled, info, async (folder) => adoptEndpointInfo(settled, await link.request('endpoint.setStartFolder', { folder })));
             void fireAndForget(
                 'provider.list',

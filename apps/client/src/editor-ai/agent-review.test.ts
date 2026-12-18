@@ -105,8 +105,13 @@ function setup(
     return { editor, changes, review, timers, marked, offered, focused, daemon, failMark, holdMark };
 }
 
-const rowIds = (editor: FakeEditor): string[] => (editor.widgetsByOwner.get('review') ?? []).map((row) => row.id);
-const actionLines = (editor: FakeEditor): Array<[string, number]> => (editor.lineActionsByOwner.get('review') ?? []).map((action) => [action.id, action.line]);
+function rowIds(editor: FakeEditor): string[] {
+    return (editor.widgetsByOwner.get('review') ?? []).map((row) => row.id);
+}
+
+function actionLines(editor: FakeEditor): Array<[string, number]> {
+    return (editor.lineActionsByOwner.get('review') ?? []).map((action) => [action.id, action.line]);
+}
 
 describe('the rows of a review', () => {
     test('a settled turn gets a row per run, with its lines tinted as added', async () => {

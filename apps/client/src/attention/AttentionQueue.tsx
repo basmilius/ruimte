@@ -60,7 +60,7 @@ function QueueBody({
     const endpointId = useEndpointId();
     const nodes = useProjectNodes();
     const sessions = useSessions((state) => state.byKey);
-    const chats = useChats((state) => state.statusByKey);
+    const chats = useChats((state) => state.activityByKey);
     const unseen = useAttention((state) => state.unseen);
     const snoozes = useSnoozes((state) => state.byKey);
     const tasks = useTasks((state) => state.byEndpoint);

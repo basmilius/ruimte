@@ -15,17 +15,21 @@ afterEach(async () => {
     await rm(project, { recursive: true, force: true });
 });
 
-const design = (id: string, path: string): ProjectView => ({ kind: 'design', id, name: id, node: {}, path });
+function design(id: string, path: string): ProjectView {
+    return { kind: 'design', id, name: id, node: {}, path };
+}
 
-const canvasWith = (path: string): ProjectView => ({
-    kind: 'canvas',
-    id: 'main',
-    name: 'Canvas',
-    nodes: [{ id: 'board', kind: 'design', title: 'Board', x: 0, y: 0, w: 480, h: 640, path }],
-    texts: [],
-    edges: [],
-    layouts: []
-});
+function canvasWith(path: string): ProjectView {
+    return {
+        kind: 'canvas',
+        id: 'main',
+        name: 'Canvas',
+        nodes: [{ id: 'board', kind: 'design', title: 'Board', x: 0, y: 0, w: 480, h: 640, path }],
+        texts: [],
+        edges: [],
+        layouts: []
+    };
+}
 
 async function page(folder: string, text: string): Promise<void> {
     await mkdir(join(project, folder), { recursive: true });

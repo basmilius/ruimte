@@ -441,7 +441,7 @@ describe('ClosedLid', () => {
             expect([lid.ruleInstalled, lid.holding, changes]).toEqual([false, false, [false]]);
         });
 
-        test('a cancelled removal holds again and says it was cancelled', async () => {
+        test('a canceled removal holds again and says it was canceled', async () => {
             const { lid, state, reading } = lidOf({ setting: setting() });
             await lid.start();
             await reading(ADAPTER);

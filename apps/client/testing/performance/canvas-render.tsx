@@ -395,7 +395,7 @@ async function openBench(fixture: Fixture): Promise<Bench> {
             // One test opens every bench, so the stores the preload puts back between tests go back here.
             defaultCanvases.focus(null);
             defaultCanvases.keep([]);
-            useChats.setState({ byKey: {}, statusByKey: {} });
+            useChats.setState({ byKey: {}, statusByKey: {}, activityByKey: {} });
             useDocument.setState({ activeViewId: null, layout: null });
         }
     };

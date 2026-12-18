@@ -50,14 +50,14 @@ describe('signing in on the web', () => {
         expect(() => completeWebLogin(storage, new URLSearchParams({ code: 'c'.repeat(43), state: query.state }), 2_000)).toThrow('did not start');
     });
 
-    test('a login left open too long is given up, and a cancelled one says so', async () => {
+    test('a login left open too long is given up, and a canceled one says so', async () => {
         const storage = memoryStorage();
         const query = await leave(storage, 0);
         expect(() => completeWebLogin(storage, new URLSearchParams({ code: 'c'.repeat(43), state: query.state }), PENDING_LOGIN_LIFETIME_MS + 1)).toThrow(
             'timed out'
         );
         const cancelled = await leave(storage);
-        expect(() => completeWebLogin(storage, new URLSearchParams({ error: 'access_denied', state: cancelled.state }), 2_000)).toThrow('cancelled');
+        expect(() => completeWebLogin(storage, new URLSearchParams({ error: 'access_denied', state: cancelled.state }), 2_000)).toThrow('canceled');
     });
 
     test('a login that adds a provider says so on the way back, and a sign-in does not', async () => {

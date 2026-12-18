@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import type { EndpointInfo } from '@ruimte/contracts';
+import { clientRegistry } from '@/action-port/perform';
 import { LOCAL_ENDPOINT_ID } from '@/state/endpoints';
 import { useServers } from '@/state/server';
+import { useSettings } from '@/state/settings';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
 import { startServerInfo } from './server-info';
 
@@ -76,5 +78,39 @@ describe('startServerInfo', () => {
 
         expect(machine.requests('endpoint.info')).toEqual([]);
         expect(useServers.getState().byEndpoint[LOCAL_ENDPOINT_ID]?.label).toBe('After Reconnect');
+    });
+
+    test('hands this client steering choice to a machine that differs on connect, and leaves a later change of another client alone', async () => {
+        await clientRegistry();
+        useSettings.getState().update({ chatSteerByDefault: true });
+        const machine = new FakeMachine();
+        machine.connection = { ...machine.connection, endpointInfo: { ...info('Studio'), steerMessages: false } };
+        machine.answer('endpoint.info', () => ({ ...info('Studio'), steerMessages: false }));
+        machine.answer('endpoint.setIdentity', () => ({ ...info('Studio'), steerMessages: true }));
+        machine.answer('server.hello', () => ({ platform: 'darwin', home: '/Users/test', version: '1.0.0' }));
+
+        release = connectFakeMachine(machine, LOCAL_ENDPOINT_ID);
+        stop = startServerInfo();
+        await flush();
+
+        expect(machine.requests('endpoint.setIdentity')).toEqual([expect.objectContaining({ steerMessages: true })]);
+
+        machine.emit('endpoint.changed', { id: 'machine-1', label: 'Studio', nameSource: 'chosen', icon: null, steerMessages: false });
+        await flush();
+
+        expect(machine.requests('endpoint.setIdentity')).toHaveLength(1);
+    });
+
+    test('sends nothing to a machine that already has the choice or predates it', async () => {
+        useSettings.getState().update({ chatSteerByDefault: true });
+        const machine = new FakeMachine();
+        machine.connection = { ...machine.connection, endpointInfo: info('Studio') };
+        machine.answer('server.hello', () => ({ platform: 'darwin', home: '/Users/test', version: '1.0.0' }));
+
+        release = connectFakeMachine(machine, LOCAL_ENDPOINT_ID);
+        stop = startServerInfo();
+        await flush();
+
+        expect(machine.requests('endpoint.setIdentity')).toEqual([]);
     });
 });

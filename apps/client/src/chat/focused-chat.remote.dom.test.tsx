@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { useSubagentView } from '@adecore/agents-react/chat';
+import { registerTurnJumper, useSubagentView } from '@adecore/agents-react/chat';
 import { useChats } from '@adecore/agents-react/state';
-import { isApplePlatform } from '@adecore/ui';
+import { isApplePlatform, shortcut } from '@adecore/ui';
 import type { ProjectCanvasView, ProjectNode, ProviderInfo } from '@ruimte/contracts';
 import { act } from 'react';
 import { runBehavior } from '@/commands/behavior';
 import { focusedCanvas } from '@/state/canvas';
 import { LOCAL_ENDPOINT_ID, useEndpoints } from '@/state/endpoints';
 import { endpointKey } from '@/state/keys';
+import { removeOverrideOf, setOverride } from '@/surface/shortcut-overrides';
 import { chatInfoOf } from '../../testing/chat-info';
 import { mount, until, type Mounted } from '../../testing/dom';
 import { connectFakeMachine, FakeMachine } from '../../testing/fake-machine';
@@ -149,5 +150,29 @@ describe('the commands that act on a focused chat that runs on another machine',
         // A click on the menu row runs the palette's.
         await act(async () => runBehavior('chat-message-next'));
         expect(scrolls).toHaveLength(2);
+    });
+
+    test("the turn rows jump that machine's thread, from the menu row and from a key a person gave them", async () => {
+        const apple = isApplePlatform();
+        const jumps: string[] = [];
+
+        setOverride('chat-turn-previous', shortcut('Mod+Alt+Shift+ArrowUp'));
+        setOverride('chat-turn-next', shortcut('Mod+Alt+Shift+ArrowDown'));
+        const stop = registerTurnJumper(KEY, (turnId, target) => jumps.push(`${turnId} ${target}`));
+
+        try {
+            // A test page has no layout, so no turn is in view and backwards starts from the last one.
+            await act(async () => runBehavior('chat-turn-previous'));
+            expect(jumps).toEqual(['turn-2 prompt']);
+
+            expect(await press(thread(), { key: 'ArrowUp', code: 'ArrowUp', altKey: true, shiftKey: true, metaKey: apple, ctrlKey: !apple })).toBe(true);
+            expect(jumps).toEqual(['turn-2 prompt', 'turn-2 prompt']);
+
+            expect(await press(thread(), { key: 'ArrowDown', code: 'ArrowDown', altKey: true, shiftKey: true, metaKey: apple, ctrlKey: !apple })).toBe(false);
+            expect(jumps).toHaveLength(2);
+        } finally {
+            stop();
+            removeOverrideOf(['chat-turn-previous', 'chat-turn-next']);
+        }
     });
 });

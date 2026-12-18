@@ -14,7 +14,7 @@ import type { BytesPiece } from './piece';
 
 export type TransportStatus = 'connecting' | 'open' | 'closed';
 
-/* The way the offer and answer of a direct connection travelled: the machine's door on the local network, or the broker. */
+/* The way the offer and answer of a direct connection traveled: the machine's door on the local network, or the broker. */
 export type SignalRoute = 'lan' | 'broker';
 
 export interface ConnectionState {

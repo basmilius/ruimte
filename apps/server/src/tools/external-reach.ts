@@ -3,6 +3,15 @@ import type { ExternalGrant } from '@ruimte/contracts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import { reachableLines, recentLines, type ReachableProject } from '../agent-calls/reach.ts';
 import type { IndexedPlace } from '../projects/project-index.ts';
+import type { ToolCall } from './tool.ts';
+
+export function externalOf(call: ToolCall): NonNullable<ToolCall['external']> {
+    if (call.external === undefined) {
+        throw new ToolRefusal('not-external', 'This tool is for a client elsewhere');
+    }
+
+    return call.external;
+}
 
 /* Whether the credential's scope names this project; a scope of null names them all. */
 function inScope(grant: ExternalGrant, projectId: string): boolean {

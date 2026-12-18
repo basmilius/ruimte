@@ -379,6 +379,7 @@ export const START_SCREEN_MODULES: readonly string[] = [
     'state/processes.ts',
     'state/project-list.ts',
     'state/project.ts',
+    'state/proposal-store.ts',
     'state/pulsar-machines.ts',
     'state/push-attention.ts',
     'state/quiet-hours.ts',
@@ -528,6 +529,7 @@ export const START_SCREEN_MODULES: readonly string[] = [
     'workspace/server-info.ts',
     'workspace/session-lifecycle.ts',
     'workspace/start-folder-migration.ts',
+    'workspace/steer-messages.ts',
     'workspace/watch.ts',
     'workspace/window.ts',
     'worktrees/command-table.ts'

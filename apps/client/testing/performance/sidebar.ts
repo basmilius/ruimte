@@ -60,11 +60,18 @@ if (watcher.getSnapshot().state !== 'ready') {
 }
 let notifications = 0;
 watcher.subscribe(() => notifications++);
-const event = (index: number, status: 'idle' | 'running'): SessionStatusEvent => ({
-    sessionId: `session-${index}`,
-    agent: { kind: 'claude', agentSessionId: `agent-${index}`, transcriptPath: null, status, live: true, updatedAt: 0 }
-});
-const emit = (payload: SessionStatusEvent) => handlers.get('session.status')!(payload as never);
+
+function event(index: number, status: 'idle' | 'running'): SessionStatusEvent {
+    return {
+        sessionId: `session-${index}`,
+        agent: { kind: 'claude', agentSessionId: `agent-${index}`, transcriptPath: null, status, live: true, updatedAt: 0 }
+    };
+}
+
+function emit(payload: SessionStatusEvent) {
+    return handlers.get('session.status')!(payload as never);
+}
+
 const cases = [];
 try {
     for (const changed of [true, false]) {

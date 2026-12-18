@@ -2,8 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import type { DatabaseConnection, ProjectView } from '@ruimte/contracts';
 import { databaseViewShareRefusal } from './view-sharing.ts';
 
-const connection = (id: string, shared: boolean): DatabaseConnection =>
-    ({ id, name: id, shared, config: { engine: 'sqlite', path: 'shop.db' } }) as unknown as DatabaseConnection;
+function connection(id: string, shared: boolean): DatabaseConnection {
+    return { id, name: id, shared, config: { engine: 'sqlite', path: 'shop.db' } } as unknown as DatabaseConnection;
+}
 
 const ORDERS = { kind: 'database', id: 'orders', name: 'orders', connectionId: 'shop', schema: 'main', table: 'orders', mode: 'data' } as ProjectView;
 

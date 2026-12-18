@@ -145,7 +145,9 @@ async function setup(options: { project?: boolean; git?: boolean } = {}): Promis
     };
 }
 
-const spans = (runs: readonly ProvenanceRun[]): Array<[number, number]> => runs.map((run) => [run.start, run.end]);
+function spans(runs: readonly ProvenanceRun[]): Array<[number, number]> {
+    return runs.map((run) => [run.start, run.end]);
+}
 
 describe('the recorder', () => {
     test('a Claude Edit marks the lines it wrote, with what it replaced, the prompt and the turn', async () => {

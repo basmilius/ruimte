@@ -8,7 +8,9 @@ const SHOP: DatabaseConnection = { id: 'shop', name: 'Shop', shared: false, conf
 
 const PLACE = { projectId: 'p1', folder: '/work' };
 
-const range = (line: number, character: number, endCharacter = character + 1) => ({ start: { line, character }, end: { line, character: endCharacter } });
+function range(line: number, character: number, endCharacter = character + 1) {
+    return { start: { line, character }, end: { line, character: endCharacter } };
+}
 
 describe('places as an agent writes them', () => {
     test('a column counts characters, which LSP counts in UTF-16', () => {

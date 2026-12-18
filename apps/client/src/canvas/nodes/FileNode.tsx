@@ -1,6 +1,5 @@
-import { FileIcon, Icon } from '@adecore/ui';
+import { FileIcon } from '@adecore/ui';
 import { resolveStoredPath } from '@ruimte/contracts';
-import { Camera } from 'lucide-react';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FileSurface } from '@/files/FileSurface';
@@ -10,6 +9,7 @@ import { useCanvas } from '@/state/canvas';
 import { useEndpointId } from '@/state/current-endpoint';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
+import { NodePicture } from '@/surface/nodes/node-chrome';
 import { FileNodeGateContext } from '@/surface/panels/edit-gate';
 
 /*
@@ -33,14 +33,7 @@ export function FilePlate({ id }: { id: string }) {
     }, [key, imageUrl]);
 
     if (imageUrl !== null) {
-        return (
-            <div className="relative h-full w-full overflow-hidden bg-surface-sunken" role="img" aria-label={t('file.picture')}>
-                <img src={imageUrl} alt="" className="h-full w-full object-cover object-top" draggable={false} />
-                <div className="absolute right-3 bottom-3 flex items-center justify-center rounded-full border border-border bg-surface-raised p-2 text-text-muted">
-                    <Icon icon={Camera} size={24} />
-                </div>
-            </div>
-        );
+        return <NodePicture imageUrl={imageUrl} label={t('file.picture')} />;
     }
 
     return (

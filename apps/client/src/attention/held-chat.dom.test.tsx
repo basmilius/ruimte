@@ -25,7 +25,7 @@ let page: Mounted | null = null;
 afterEach(async () => {
     await page?.unmount();
     page = null;
-    useChats.setState({ byKey: {}, statusByKey: {} });
+    useChats.setState({ byKey: {}, statusByKey: {}, activityByKey: {} });
 });
 
 describe('the chat a Needs you card holds', () => {

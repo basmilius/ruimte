@@ -227,7 +227,7 @@ export class SpeechService<Owner = never> {
         this.#run = null;
         if (run) {
             this.#clearTimeout(run.deadline);
-            run.reject(new Error('Dictation cancelled'));
+            run.reject(new Error('Dictation canceled'));
         }
         if (this.#idle) {
             this.#clearTimeout(this.#idle);

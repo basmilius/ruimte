@@ -109,7 +109,7 @@ describe('dictation lifecycle', () => {
         expect(run.calls).toContain('error');
         expect(run.calls.filter((call) => call === 'end')).toHaveLength(1);
     });
-    test('cancelling a load never opens a microphone later', async () => {
+    test('canceling a load never opens a microphone later', async () => {
         const run = fixture();
         await flush();
         run.session.cancel();

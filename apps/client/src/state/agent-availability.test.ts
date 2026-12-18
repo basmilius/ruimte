@@ -2,8 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import type { ProviderInfo } from '@ruimte/contracts';
 import { availableAgents } from './agent-availability';
 
-const provider = (kind: string, name: string, installed = true): ProviderInfo =>
-    ({ kind, name, installed, capabilities: { chat: true, terminal: true } }) as ProviderInfo;
+function provider(kind: string, name: string, installed = true): ProviderInfo {
+    return { kind, name, installed, capabilities: { chat: true, terminal: true } } as ProviderInfo;
+}
 
 describe('availableAgents', () => {
     test('offers the frontier labs, then the rest, then the API providers, each by name, whatever order the machine sent', () => {

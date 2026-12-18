@@ -8,7 +8,9 @@ function key(patch: Partial<KeyLike>): KeyLike {
     return { metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, key: '', code: '', ...patch };
 }
 
-const windowKey = (patch: Partial<KeyLike>, apple: boolean): string | null => commandForKey('window', key(patch), apple);
+function windowKey(patch: Partial<KeyLike>, apple: boolean): string | null {
+    return commandForKey('window', key(patch), apple);
+}
 
 function pressOn(target: EventTarget | null, apple: boolean): KeyPress {
     const event = new KeyboardEvent('keydown', { cancelable: true });

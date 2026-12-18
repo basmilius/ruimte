@@ -1,6 +1,6 @@
 import i18next from 'i18next';
 import { closeCellAction, closeCellsRightOfAction, closeOtherCellsAction, closeTabAction, focusCellAction, splitAction } from '@/action-port/person-actions';
-import { defineBehaviors, type KeyPress } from '@/commands/behavior';
+import { defineBehaviors, takeKey, type KeyPress } from '@/commands/behavior';
 import { focusedClosableTab, focusedHostTab, onNonCanvasView } from '@/commands/key-context';
 import { cellAt, canSplit, cellCount, cellsRightOf, focusDirection, isTabHost, maximizedCell, type SplitDirection } from '@/layout/split';
 import { stepView, viewStepTarget } from '@/project/views';
@@ -16,13 +16,6 @@ function hostOf() {
     const tabs = cell.tabs ?? [];
 
     return { layout, viewId: cell.viewId, tabs, index: tabs.indexOf(cell.viewId) };
-}
-
-function takeKey(press: KeyPress, run: () => void): true {
-    press.event.preventDefault();
-    run();
-
-    return true;
 }
 
 function focusing(direction: SplitDirection) {

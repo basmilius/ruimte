@@ -117,7 +117,7 @@ export async function readMachineFile(
     return boundedBody(response, maxBytes);
 }
 
-/* A body read up to `maxBytes`, as the pieces are, and cancelled the moment it says or turns out to be larger. */
+/* A body read up to `maxBytes`, as the pieces are, and canceled the moment it says or turns out to be larger. */
 async function boundedBody(response: Response, maxBytes: number): Promise<ArrayBuffer> {
     const declared = Number(response.headers.get('content-length') ?? 0);
     if (declared > maxBytes) {

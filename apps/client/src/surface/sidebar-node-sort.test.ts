@@ -7,7 +7,9 @@ function node(title: string, extra: Partial<SidebarNode> = {}): SidebarNode {
     return { id: title, title, kind: 'terminal', provider: null, status: null, draft: false, ...extra };
 }
 
-const titles = (nodes: readonly SidebarNode[]) => nodes.map((one) => one.title);
+function titles(nodes: readonly SidebarNode[]) {
+    return nodes.map((one) => one.title);
+}
 
 describe('sortNodes', () => {
     const nodes = [
