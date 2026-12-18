@@ -47,7 +47,9 @@ const dialog = defineOverlay<{ path: string }>({
     component: () => import('./ExportDialog')
 });
 
-const markdown = (extension?: string) => extension === 'md' || extension === 'markdown';
+function markdown(extension?: string): boolean {
+    return extension === 'md' || extension === 'markdown';
+}
 
 defineAction({
     id: 'export-pdf',

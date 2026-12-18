@@ -75,3 +75,15 @@ export type DefaultKeyId = keyof typeof DEFAULT_KEYS;
 export function hasDefaultKey(id: string): id is DefaultKeyId {
     return Object.hasOwn(DEFAULT_KEYS, id);
 }
+
+/*
+ * Rows a person may bind that ship with no key, since every free chord of a release collides with something
+ * on some platform. They list in the Keyboard pane like any row and answer a key only once it is set.
+ */
+export const UNBOUND_KEY_ROWS = ['chat-turn-previous', 'chat-turn-next'] as const;
+
+export type UnboundKeyId = (typeof UNBOUND_KEY_ROWS)[number];
+
+export function isUnboundKeyRow(id: string): id is UnboundKeyId {
+    return (UNBOUND_KEY_ROWS as readonly string[]).includes(id);
+}

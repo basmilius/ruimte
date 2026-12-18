@@ -6,7 +6,7 @@ import { isPlaceless, openerOf } from '../opener.ts';
 import type { SessionManager } from '../sessions/manager.ts';
 import type { EndChildrenEntry, OutboxEntry, OutboxStore, OutboxWork } from './outbox.ts';
 
-/* What a chat child's thread and a cancelled task say about why they ended. */
+/* What a chat child's thread and a canceled task say about why they ended. */
 export const ENDED_REASON = 'the agent that opened this chat was stopped';
 
 /* Ruimte's work that would start or wake an agent again, beside what tasks owe. */
@@ -34,7 +34,7 @@ export interface EndChildrenWiring {
     handler(entry: EndChildrenEntry): Promise<void>;
     /*
      * Stops one node the way a stop of its parent would, for a person who stops a task from the chat that
-     * gave it: its open task is cancelled first, so nobody is woken, and its own agents are owed an end.
+     * gave it: its open task is canceled first, so nobody is woken, and its own agents are owed an end.
      */
     stopNode(nodeId: string, reason: string): Promise<void>;
     /* The agents stopping this node would end that still run; this is what `agent.children` answers. */

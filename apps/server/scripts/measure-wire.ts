@@ -9,6 +9,7 @@ import { projectOverlays } from '../src/projects/overlays.ts';
 import { projectLinks } from '../src/projects/project-file-test-helpers.ts';
 import { ProjectStore } from '../src/projects/project-store.ts';
 import { directChannel, fromWerift, type DirectChannel, type RawDataChannel } from '../src/pulsar/data-channel.ts';
+import { median, pause } from './measure-helpers.ts';
 
 /*
  * What a remote client's frames cost on a direct channel, as text and deflated. A real daemon in a
@@ -29,15 +30,6 @@ const REPEATS = 5;
 const BURSTS = [1, 2, 4, 8, 16];
 
 type Variant = 'text' | 'deflate';
-
-function pause(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function median(values: number[]): number {
-    const sorted = [...values].sort((left, right) => left - right);
-    return sorted[Math.floor(sorted.length / 2)]!;
-}
 
 function waitFor(check: () => boolean): Promise<void> {
     return new Promise((resolve) => {

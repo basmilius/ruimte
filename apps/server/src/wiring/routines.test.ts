@@ -4,7 +4,10 @@ import { referenceNote, type Reference } from '../projects/references.ts';
 import { continuedBrief, endRunProcess, type RunChats } from './routines.ts';
 
 const SKETCH: Reference = { id: 'sketch', kind: 'drawing', name: 'Sketch', canvas: null, sources: [] };
-const lookup = (id: string): Reference | null => (id === SKETCH.id ? SKETCH : null);
+
+function lookup(id: string): Reference | null {
+    return id === SKETCH.id ? SKETCH : null;
+}
 
 describe('the brief of a run that continues its chat', () => {
     test('names the views the prompt points at, since a wake carries no message of the person', () => {

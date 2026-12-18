@@ -41,7 +41,7 @@ export function buildResolvePrompt(path: string, blocks: readonly MergeBlock[], 
         '- `lines` is the merged text of that conflict, one string per line, without line endings.',
         '- Keep both intentions where they can stand together. Never leave a conflict marker behind.',
         '- Change nothing outside the conflicts; the lines around them are there for reading only.',
-        '- Leave a conflict out of the answer when picking a side is a judgement only the author can make.',
+        '- Leave a conflict out of the answer when picking a side is a judgment only the author can make.',
         ''
     ];
     let bytes = Buffer.byteLength(parts.join('\n'));

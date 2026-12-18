@@ -11,6 +11,9 @@ import { shortcutFor } from '@/surface/editor-keymap';
 import { keyIn, overridesSnapshot, type OverrideSnapshot, type RowId } from '@/surface/shortcut-overrides';
 import { CLEAR_SHORTCUT, LEAVE_NODE_SHORTCUT, platformShortcut, TERMINAL_FIND_SHORTCUT } from '@/surface/terminal-keymap';
 
+/* What a row with no key holds: a chord with no key, which matches nothing and prints nothing. */
+export const NO_KEY: Shortcut = { mod: false, ctrl: false, meta: false, alt: false, shift: false, key: '' };
+
 export interface ShortcutRow {
     /* The row a person may give a key of their own; without one the row only shows its keys. */
     id?: RowId;
@@ -57,8 +60,9 @@ function editorKeeps(snapshot: OverrideSnapshot, id: KeymapId, keys: Shortcut): 
 /*
  * What the shell's menu binds at an Electron role's default key, or at a key of its own (devtools in
  * `apps/desktop/src/main/menu.ts`); the roles are placed in `shell/menu/model.ts`. Electron's quit has no key
- * on Windows, and its redo takes Ctrl+Y there, the native redo of the focused text field. The role that closes a
- * window is left out: it only stands while no cell is open, and closing a cell holds the same key otherwise.
+ * on Windows, and its redo takes Ctrl+Y there, the native redo of the focused text field. Minimize is a role on
+ * macOS only, so Ctrl+M stays free elsewhere. The role that closes a window is left out: it only stands while
+ * no cell is open, and closing a cell holds the same key otherwise.
  */
 function shellRows(shell: string | null, snapshot: OverrideSnapshot): ShortcutRow[] {
     if (shell === null) {
@@ -84,7 +88,6 @@ function shellRows(shell: string | null, snapshot: OverrideSnapshot): ShortcutRo
     };
 
     return [
-        shared('Mod+M', 'matchBrace', 'app.minimize', 'app.minimizeOutsideEditor'),
         { keys: shortcut('F11'), label: say('app.fullScreen') },
         { keys: shortcut('Mod+Shift+I'), label: say('app.developerTools') },
         shell === 'win32'
@@ -258,6 +261,37 @@ function searchableKeys(row: ShortcutRow, apple: boolean): string[] {
     return [parts.join(''), parts.join('+')];
 }
 
+/* Each modifier by its symbol and every name a person types for it, so the search reads either. */
+const MODIFIER_NAMES = new Map<string, string>([
+    ['⌘', 'meta'],
+    ['cmd', 'meta'],
+    ['command', 'meta'],
+    ['meta', 'meta'],
+    ['super', 'meta'],
+    ['⌃', 'ctrl'],
+    ['ctrl', 'ctrl'],
+    ['control', 'ctrl'],
+    ['⌥', 'alt'],
+    ['alt', 'alt'],
+    ['option', 'alt'],
+    ['opt', 'alt'],
+    ['⇧', 'shift'],
+    ['shift', 'shift']
+]);
+
+function canonicalKey(part: string): string {
+    return MODIFIER_NAMES.get(part) ?? part;
+}
+
+/* The keys a query names, apart and in any order: `⇧⌘z`, `shift cmd z` and `cmd+shift+z` read the same. */
+function queryKeys(query: string): string[] {
+    // Symbols run into the key they modify (`⌘z`), so each one is a key of its own.
+    return query
+        .split(/[\s+]+/)
+        .flatMap((word) => word.match(/[⌘⌃⌥⇧]|[^⌘⌃⌥⇧]+/g) ?? [])
+        .map(canonicalKey);
+}
+
 /* Case-insensitive match on the label or the keys; empty groups drop out so nothing shows a bare header. */
 export function filterShortcuts(groups: readonly ShortcutGroup[], query: string, apple: boolean): ShortcutGroup[] {
     const needle = query.trim().toLowerCase();
@@ -265,12 +299,17 @@ export function filterShortcuts(groups: readonly ShortcutGroup[], query: string,
         return [...groups];
     }
     const keysNeedle = needle.replace(/ /g, '');
+    const wanted = queryKeys(needle);
+    const matchesKeys = (row: ShortcutRow): boolean => {
+        const held = new Set([...shortcutParts(row.keys, apple), ...(row.then ? [row.then] : [])].map((part) => canonicalKey(part.toLowerCase())));
+
+        return searchableKeys(row, apple).some((keys) => keys.includes(keysNeedle)) || (wanted.length > 0 && wanted.every((key) => held.has(key)));
+    };
+
     return groups
         .map((group) => ({
             ...group,
-            shortcuts: group.shortcuts.filter(
-                (row) => row.label.toLowerCase().includes(needle) || searchableKeys(row, apple).some((keys) => keys.includes(keysNeedle))
-            )
+            shortcuts: group.shortcuts.filter((row) => row.label.toLowerCase().includes(needle) || matchesKeys(row))
         }))
         .filter((group) => group.shortcuts.length > 0);
 }

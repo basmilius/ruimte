@@ -1,14 +1,12 @@
 'use client';
 
 import { Check } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
 import { BrowserBody, TerminalBody } from '../app/bodies.tsx';
 import { CanvasEdge, CanvasNode } from '../app/canvas.tsx';
-import { ApprovalCard, AssistantText, Composer, PromptStack, ToolRow, UserBubble, WorkingRow } from '../app/chat.tsx';
+import { ApprovalCard, AssistantText, Composer, PromptDrawer, PromptStack, ToolRow, UserBubble, WorkingRow } from '../app/chat.tsx';
 import { Dock } from '../app/chrome.tsx';
 import type { Rect } from '../app/edge-route.ts';
 import { PersonCursor, Reveal, Typed } from '../app/primitives.tsx';
-import { EASE } from './playback.ts';
 import { chatStatus } from './script.ts';
 
 const TERMINAL: Rect = { x: 36, y: 44, w: 318, h: 214 };
@@ -91,24 +89,11 @@ export function CanvasChapter({ step }: { readonly step: number }) {
                 </BrowserBody>
             </CanvasNode>
 
-            <AnimatePresence>
-                {waiting && (
-                    <motion.div
-                        key="stack"
-                        className="absolute inset-x-0 bottom-16 flex justify-center px-4"
-                        initial={{ opacity: 0, y: 16 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: 10 }}
-                        transition={{ duration: 0.4, ease: EASE }}
-                    >
-                        <div className="w-full max-w-[540px]">
-                            <PromptStack title="Fix signup" status="needs-you" meta="Claude · chat · 12:05">
-                                <ApprovalCard cwd="~/acme-web" command='git commit -m "fix: keep signup values"' pressed={step === 5} />
-                            </PromptStack>
-                        </div>
-                    </motion.div>
-                )}
-            </AnimatePresence>
+            <PromptDrawer shown={waiting} width={540} inset="px-4">
+                <PromptStack title="Fix signup" status="needs-you" meta="Claude · chat · 12:05">
+                    <ApprovalCard cwd="~/acme-web" command='git commit -m "fix: keep signup values"' pressed={step === 5} />
+                </PromptStack>
+            </PromptDrawer>
 
             <div className="absolute inset-x-0 bottom-4 flex justify-center">
                 <Dock waiting={waiting ? 1 : 0} working={status === 'running' ? 2 : 1} finished={step >= 6 ? 1 : 0} />

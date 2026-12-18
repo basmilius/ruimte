@@ -10,7 +10,7 @@ import {
     type HostThread
 } from '@ruimte/contracts';
 import { ghError, type GhRunner } from '../../../git/github.ts';
-import { GitError } from '../../../git/run.ts';
+import { GitError, runGit } from '../../../git/run.ts';
 import {
     HostError,
     type HostChangeQuery,
@@ -21,7 +21,7 @@ import {
     type HostProvider,
     type ParsedRef
 } from '../../provider.ts';
-import { changeOf, changeOfBranch, GITHUB, issueOf, jobIdOf, parseJson, searchChanges, searchIssues, threadPageOf, type SearchPage } from './github-json.ts';
+import { changeOf, changesOfBranch, GITHUB, issueOf, jobIdOf, parseJson, searchChanges, searchIssues, threadPageOf, type SearchPage } from './github-json.ts';
 
 const DEFAULT_PAGE = 20;
 // The search API answers no further than its first thousand results.
@@ -64,6 +64,13 @@ function ownerAndName(locator: string): { owner: string; name: string } {
     return { owner, name };
 }
 
+/* Whether a local branch holds a commit; false for a commit this checkout never fetched. */
+type InHistory = (cwd: string, commit: string, branch: string) => Promise<boolean>;
+
+async function commitOnBranch(cwd: string, commit: string, branch: string): Promise<boolean> {
+    return (await runGit(['merge-base', '--is-ancestor', '--end-of-options', commit, `refs/heads/${branch}`], cwd)).code === 0;
+}
+
 function positive(number: string): number | null {
     const value = Number(number);
 
@@ -74,9 +81,11 @@ function positive(number: string): number | null {
 export class GitHubProvider implements HostProvider {
     readonly id = GITHUB;
     private readonly run: GhRunner;
+    private readonly inHistory: InHistory;
 
-    constructor(run: GhRunner) {
+    constructor(run: GhRunner, inHistory: InHistory = commitOnBranch) {
         this.run = run;
+        this.inHistory = inHistory;
     }
 
     repoOf(remoteUrl: string): string | null {
@@ -183,13 +192,44 @@ export class GitHubProvider implements HostProvider {
         return { threads: threads.slice(0, MAX_THREADS), cut: next !== null || threads.length > MAX_THREADS };
     }
 
+    /*
+     * The change of a branch: an open one before a closed one, and among several the one whose head the local branch
+     * holds. A closed change whose head the branch does not hold was of an earlier branch that had the same name.
+     */
     async changeOfBranch(repo: HostCheckout, branch: string): Promise<number | null> {
         const output = await this.gh(
-            ['pr', 'list', '--repo', repo.locator, '--head', branch, '--state', 'all', '--json', 'number,state', '--limit', '10'],
+            [
+                'pr',
+                'list',
+                '--repo',
+                repo.locator,
+                '--head',
+                branch,
+                '--state',
+                'all',
+                '--json',
+                'number,state,headRefOid,headRepositoryOwner',
+                '--limit',
+                '10'
+            ],
             repo.path
         );
+        const found = changesOfBranch(parseJson(output), ownerAndName(repo.locator).owner);
+        const open = found.filter((change) => change.open);
 
-        return changeOfBranch(parseJson(output));
+        if (open.length === 1) {
+            return open[0]?.number ?? null;
+        }
+
+        const candidates = open.length > 0 ? open : found;
+
+        for (const change of candidates) {
+            if (change.head !== '' && (await this.inHistory(repo.path, change.head, branch))) {
+                return change.number;
+            }
+        }
+
+        return open[0]?.number ?? null;
     }
 
     async checkLog(repo: HostCheckout, check: HostCheck, tail?: number): Promise<HostCheckLog> {

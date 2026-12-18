@@ -156,27 +156,52 @@ describe('runDeviceHelper', () => {
         const output: Uint8Array[] = [];
         const addon = {
             SimHID: class {
-                touch = async (): Promise<void> => undefined;
-                multiTouch = async (): Promise<void> => undefined;
-                scroll = async (): Promise<void> => undefined;
-                button = async (): Promise<void> => undefined;
-                orientation = async (): Promise<boolean> => true;
-                key = async (): Promise<void> => undefined;
-                buttonHid = async (): Promise<void> => undefined;
-                memoryWarning = async (): Promise<void> => undefined;
-                softwareKeyboard = async (): Promise<void> => undefined;
-                isFoldable = async (): Promise<boolean> => false;
-                pose = async (): Promise<boolean> => true;
-                hinge = async (): Promise<boolean> => true;
-                close = async (): Promise<void> => undefined;
+                async touch(): Promise<void> {}
+
+                async multiTouch(): Promise<void> {}
+
+                async scroll(): Promise<void> {}
+
+                async button(): Promise<void> {}
+
+                async orientation(): Promise<boolean> {
+                    return true;
+                }
+
+                async key(): Promise<void> {}
+
+                async buttonHid(): Promise<void> {}
+
+                async memoryWarning(): Promise<void> {}
+
+                async softwareKeyboard(): Promise<void> {}
+
+                async isFoldable(): Promise<boolean> {
+                    return false;
+                }
+
+                async pose(): Promise<boolean> {
+                    return true;
+                }
+
+                async hinge(): Promise<boolean> {
+                    return true;
+                }
+
+                async close(): Promise<void> {}
             },
             SimCapture: class {
-                subscribe = async (): Promise<() => void> => () => undefined;
-                start = async (): Promise<void> => {
+                async subscribe(): Promise<() => void> {
+                    return () => undefined;
+                }
+
+                async start(): Promise<void> {
                     throw new Error('CoreSimulator capture unavailable');
-                };
-                stop = async (): Promise<void> => undefined;
-                setPreferredScreenSize = async (): Promise<void> => undefined;
+                }
+
+                async stop(): Promise<void> {}
+
+                async setPreferredScreenSize(): Promise<void> {}
             }
         } satisfies DeviceNativeAddon;
 

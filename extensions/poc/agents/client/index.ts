@@ -38,7 +38,9 @@ async function summarize(nodes: NodeInfo[]): Promise<void> {
 }
 
 // Only on a chat that is done, or on a selection of several.
-const isDoneChat = (node: NodeInfo) => node.kind === 'chat' && node.agent?.status === 'idle';
+function isDoneChat(node: NodeInfo) {
+    return node.kind === 'chat' && node.agent?.status === 'idle';
+}
 
 defineAction({
     id: 'summarize',

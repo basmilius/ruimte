@@ -3,7 +3,7 @@
 Local dictation on Apple Speech (`controller.ts`, `helper.ts`, `editor.ts`, the helper in `apps/speech-bridge`). The shell owns enablement and the helper's sixty-second idle timeout (`packages/desktop-bridge/src/speech.ts`).
 
 - One microphone listener at a time, shared with Voice Control (`audio/ownership.ts`).
-- A run owns one target and session ID; cancelling, unmounting, a replaced draft or stale IPC never inserts elsewhere.
+- A run owns one target and session ID; canceling, unmounting, a replaced draft or stale IPC never inserts elsewhere.
 - Live transcripts are previews. Only the final one is inserted, once, after stopping; Escape discards. Stop drains the last worklet block first.
 - A terminal paste is sanitized text through xterm, never Enter, control characters or partial transcripts.
 - The microphone closes on stop, cancellation and every failure.

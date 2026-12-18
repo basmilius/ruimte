@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
-import { appendFile, cp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, chmod, cp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { GitActionPayload, GitActionPhase } from '@ruimte/contracts';
 import { GitActions, isDirty } from './actions.ts';
@@ -247,6 +247,24 @@ describe('the remote', () => {
         const merged = await act({ kind: 'pull', strategy: 'merge' });
         expect(merged.conflicts).toEqual(['one.txt']);
         expect((await readStatus(repo)).operation).toBe('merge');
+    });
+
+    test('a push a pre-push hook refused says the hook did it, with what the hook wrote', async () => {
+        const hook = join(repo, '.git', 'hooks', 'pre-push');
+        await mkdir(join(repo, '.git', 'hooks'), { recursive: true });
+        await writeFile(hook, '#!/bin/sh\necho "lint failed" >&2\nexit 1\n');
+        await chmod(hook, 0o755);
+
+        await expect(act({ kind: 'publish' })).rejects.toThrow(/pre-push hook of this repository refused the push[\s\S]*lint failed/);
+    });
+
+    test('a push a hook of the remote refused names that hook', async () => {
+        const hook = join(remote, 'hooks', 'pre-receive');
+        await mkdir(join(remote, 'hooks'), { recursive: true });
+        await writeFile(hook, '#!/bin/sh\nexit 1\n');
+        await chmod(hook, 0o755);
+
+        await expect(act({ kind: 'publish' })).rejects.toThrow(/The pre-receive hook of the remote refused the push/);
     });
 
     test('a failure carries what git wrote', async () => {

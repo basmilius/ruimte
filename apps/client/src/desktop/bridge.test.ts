@@ -8,7 +8,7 @@ const scope = globalThis as unknown as { window?: { ruimteDesktop?: Partial<Desk
 const NO_SOURCE: WindowControlsSource = { inset: () => null, subscribe: () => () => {} };
 
 /* A shell that has not answered yet, as on the first frame of a window. */
-const silentShell = (platform: string) => {
+function silentShell(platform: string) {
     let push: (state: WindowControlsState) => void = () => {};
 
     scope.window = {
@@ -24,14 +24,14 @@ const silentShell = (platform: string) => {
     };
 
     return { push: (state: WindowControlsState) => push(state) };
-};
+}
 
 /* The source `connectWindowControls` handed `@adecore/ui`, which the first render reads synchronously. */
-const connectedSource = (): WindowControlsSource => {
+function connectedSource(): WindowControlsSource {
     connectWindowControls();
 
     return setWindowControlsSource(NO_SOURCE);
-};
+}
 
 describe('the room for the window controls', () => {
     afterEach(() => {

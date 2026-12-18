@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { keptTabs, shownAfter } from './kept-tabs';
 
-const tabs = (...keys: string[]) => keys.map((key) => ({ key }));
+function tabs(...keys: string[]) {
+    return keys.map((key) => ({ key }));
+}
 
 describe('the tabs that keep their editor', () => {
     test('put the tab shown now first and keep the others in the order they were shown', () => {

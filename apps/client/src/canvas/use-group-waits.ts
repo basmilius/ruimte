@@ -28,7 +28,7 @@ export function waitingShown(
 export function useHiddenNeedsYou(groupId: string | null): boolean {
     const endpointId = useEndpointId();
     const sessions = useSessions((s) => (groupId === null ? null : s.byKey));
-    const chats = useChats((s) => (groupId === null ? null : s.statusByKey));
+    const chats = useChats((s) => (groupId === null ? null : s.activityByKey));
     const snoozes = useSnoozes((s) => (groupId === null ? null : s.byKey));
     return useCanvas((s) => {
         if (groupId === null || sessions === null || chats === null || snoozes === null) {

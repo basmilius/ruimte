@@ -182,7 +182,7 @@ describe('prepared folder watches', () => {
         expect(calls).toEqual(['fs.watch', 'fs.unwatch']);
     });
 
-    test('cancelling before a reader arrives releases the watch and a later read starts its own', () => {
+    test('canceling before a reader arrives releases the watch and a later read starts its own', () => {
         const calls: Call[] = [];
         const watches = new FolderWatches(fakePool(calls));
         const cancel = watches.prepare('machine', '/folder');

@@ -22,18 +22,20 @@ function stream(...chunks: unknown[]): Response {
     return new Response(`${chunks.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join('')}data: [DONE]\n\n`);
 }
 
-const listCall = () =>
-    stream({
+function listCall() {
+    return stream({
         choices: [
             { delta: { tool_calls: [{ index: 0, id: 'call-1', function: { name: 'list_files', arguments: '{"path":"."}' } }] }, finish_reason: 'tool_calls' }
         ]
     });
+}
 
-const reply = (text: string) =>
-    stream({
+function reply(text: string) {
+    return stream({
         choices: [{ delta: { content: text }, finish_reason: 'stop' }],
         usage: { prompt_tokens: 120, completion_tokens: 30, prompt_tokens_details: { cached_tokens: 20 }, completion_tokens_details: { reasoning_tokens: 5 } }
     });
+}
 
 /* A NanoGPT chat against a fake API that answers each chat request with the next response given. */
 async function rig(responses: Array<() => Response>, options: { resume?: string; home?: string; mode?: BackendLaunch['runtimeMode'] } = {}) {
@@ -93,7 +95,9 @@ async function rig(responses: Array<() => Response>, options: { resume?: string;
     };
 }
 
-const isDone = (event: BackendEvent) => event.type === 'turn.done';
+function isDone(event: BackendEvent) {
+    return event.type === 'turn.done';
+}
 
 describe('a NanoGPT chat', () => {
     test('asks for a tool in the words of NanoGPT', async () => {

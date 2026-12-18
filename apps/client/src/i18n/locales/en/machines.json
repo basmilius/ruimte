@@ -348,7 +348,7 @@
     },
     "signIn": {
         "wrongCallback": "The answer from the browser does not belong to this sign-in. Try again.",
-        "cancelled": "Sign-in cancelled.",
+        "cancelled": "Sign-in canceled.",
         "failed": "Could not sign in ({{error}}).",
         "noCode": "The browser came back without a sign-in code. Try again.",
         "notStarted": "This page did not start a sign-in. Sign in again.",

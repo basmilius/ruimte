@@ -33,7 +33,9 @@ afterAll(async () => {
 });
 
 // Windows keeps only whether a file is read-only.
-const modeOf = (bits: number): number => (process.platform === 'win32' ? 0o666 : bits);
+function modeOf(bits: number): number {
+    return process.platform === 'win32' ? 0o666 : bits;
+}
 
 describe('the ignored files of a checkout', () => {
     test('lists the files git ignores, leaves out folders ignored whole and untracked files, and marks links', async () => {

@@ -74,6 +74,7 @@ export class Uploads<Target> {
         for (const [start, length] of upload.pieces) {
             if (offset === start && piece.byteLength === length && piece.equals(upload.bytes.subarray(start, start + length))) {
                 this.keepAlive(uploadId, upload);
+
                 return;
             }
 

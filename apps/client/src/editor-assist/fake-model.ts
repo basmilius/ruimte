@@ -10,7 +10,7 @@ interface AssistTransport {
 
 /*
  * The model of a machine as a test sees it: availability, the requests that came, and answers a test
- * gives when it wants them, so streaming, cancelling and a late answer are all deterministic.
+ * gives when it wants them, so streaming, canceling and a late answer are all deterministic.
  */
 export class FakeEditorAssistModel {
     readonly requests: EditorAssistGeneratePayload[] = [];

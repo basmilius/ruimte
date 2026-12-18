@@ -53,3 +53,8 @@ export function adecorePackageRoot(name: string): string {
 
     return folder;
 }
+
+/** A function that picks an element of a list by the given random source, so a seeded fixture stays repeatable. */
+export function pickBy(random: () => number): <T>(list: readonly T[]) => T {
+    return (list) => list[Math.floor(random() * list.length)]!;
+}

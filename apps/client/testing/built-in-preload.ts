@@ -7,9 +7,16 @@ import { BUILT_IN_API, BUILT_IN_FOLDERS, builtInModule } from '../built-ins';
  * plugin that loads a module is the one Bun keeps.
  */
 const SEPARATOR = '[\\\\/]';
-const escaped = (text: string): string => text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
+
+function escaped(text: string): string {
+    return text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
+}
+
 // Bun hands a path over with the platform's separator, and Windows has the other one.
-const pattern = (path: string): string => path.replaceAll('\\', '/').split('/').map(escaped).join(SEPARATOR);
+function pattern(path: string): string {
+    return path.replaceAll('\\', '/').split('/').map(escaped).join(SEPARATOR);
+}
+
 const extensions = pattern(fileURLToPath(new URL('../../../extensions/', import.meta.url)));
 const files = new RegExp(`^(?:${pattern(BUILT_IN_API)}|${extensions}(?:${BUILT_IN_FOLDERS.map(escaped).join('|')})${SEPARATOR}.*\\.tsx?)(?:$|\\?)`);
 

@@ -217,7 +217,9 @@ const LAYOUT: Record<MenuContainer, readonly MenuGroup[]> = {
                 {
                     order: 10,
                     build: (context) => [
-                        ...only(isDesktop(context), role('minimize', t('minimize'))),
+                        // Electron binds CmdOrCtrl+M to this role, which on Windows and Linux would
+                        // minimize the window instead of sending Enter (Ctrl+M) to a terminal.
+                        ...only(isDesktop(context) && context.apple, role('minimize', t('minimize'))),
                         ...only(isDesktop(context) && context.apple, role('zoom', t('zoom')))
                     ]
                 }

@@ -1,14 +1,12 @@
 import { ActionRefusal, type ActionHandlers, type ActionInput, type ActionOutput } from '@ruimte/actions';
 import {
     contentRect,
-    isCanvasView,
     withItemsOnView,
     type EdgeKindCounts,
     type ItemsMoveEffects,
     type ItemsMoveTarget,
     type ProjectCanvasView,
-    type ProjectDocument,
-    type ProjectView
+    type ProjectDocument
 } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
 import { unknownCanvas } from '@/actions/action-reach';
@@ -16,7 +14,7 @@ import type { WholeChange, WholeSaveBlock, WholeSaveOutcome } from '@/clients/pr
 import { liveCanvas } from '@/state/canvas';
 import { nextId } from '@/state/canvas-model';
 import type { DocumentState } from '@/state/document';
-import { CROSS_MOVE_REFUSED, weighItemsMove, type CrossMove, type MovedItems } from '@/state/moved-items';
+import { CROSS_MOVE_REFUSED, canvasIn, weighItemsMove, type CrossMove, type MovedItems } from '@/state/moved-items';
 
 /* The project client as a move of items needs it: every edit on the file first, then this change alone, whole or not at all. */
 export interface WholeSaving {
@@ -70,12 +68,6 @@ function consequencesOf({ cutLines, sharing, designFolders }: ItemsMoveEffects):
         ...(sharing === 'shared' ? ['The moved items go into the shared project file, which your team commits.'] : []),
         ...designFolders.map(({ design, from, to }) => `The folder of the design “${design}” moves from ${from} to ${to}.`)
     ];
-}
-
-function canvasIn(views: readonly ProjectView[], viewId: string): ProjectCanvasView | null {
-    const view = views.find((candidate) => candidate.id === viewId);
-
-    return view && isCanvasView(view) ? view : null;
 }
 
 /* The move as the project stands now, or the refusal that says why it cannot be made. A node that runs on another machine never goes into the shared file. */

@@ -6,7 +6,9 @@ function at(x: number, zoom = 1): Camera {
     return { x, y: 0, zoom };
 }
 
-const everything = (): boolean => true;
+function everything(): boolean {
+    return true;
+}
 
 /* A pan gesture: `count` moves 10 ms apart, the camera walking right by 100 px per move. */
 function pan(history: CameraHistory, from: number, count: number, start: number): { history: CameraHistory; camera: Camera; clock: number } {

@@ -266,7 +266,10 @@ export function CodeFile({ path, read, toolbarExtra, onEditor, frame }: CodeFile
     const tooManyLines = lineCount > HIGHLIGHT_MAX_LINES;
     const bulky = read.size > FS_READ_MAX_TEXT_BYTES;
     const plain = bulky || tooManyLines;
-    const language = plain ? null : (read.language ?? 'text');
+    const editing = useFileEditing(path, read, tooManyLines, read.size > editLimit, bulky && read.size / lineCount > LONG_LINE_BYTES);
+    /* Only the viewer for a finger has colors. Where the editor comes, the viewer stands in plain for the moment it loads,
+       since coloring both would tokenize every file twice. */
+    const language = plain || !editing.viewer ? null : (read.language ?? 'text');
     // Kept by hand: an effect of `CodeChunk` depends on it.
     const highlight = useMemo(
         () =>
@@ -279,7 +282,6 @@ export function CodeFile({ path, read, toolbarExtra, onEditor, frame }: CodeFile
                   ),
         [chunks, language, theme]
     );
-    const editing = useFileEditing(path, read, tooManyLines, read.size > editLimit, bulky && read.size / lineCount > LONG_LINE_BYTES);
     const disk = { text: read.text, mtime: read.mtime };
     const readOnlyReason =
         editing.block === null ? null : t(BLOCK_LABELS[editing.block], { lines: formatNumber(HIGHLIGHT_MAX_LINES), size: formatBytes(editLimit) });

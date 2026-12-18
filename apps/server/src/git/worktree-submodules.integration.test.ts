@@ -40,7 +40,7 @@ beforeEach(() => {
         () => 1,
         () => null,
         undefined,
-        async () => []
+        async () => ({ repos: [], truncated: false })
     );
 });
 

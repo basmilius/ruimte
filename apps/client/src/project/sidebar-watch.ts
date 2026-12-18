@@ -153,11 +153,14 @@ export class SidebarWatch {
         this.refresh();
     }
 
-    getSnapshot = (): SidebarMachineSnapshot => this.snapshot;
-    subscribe = (listener: () => void): (() => void) => {
+    getSnapshot(): SidebarMachineSnapshot {
+        return this.snapshot;
+    }
+
+    subscribe(listener: () => void): () => void {
         this.listeners.add(listener);
         return () => this.listeners.delete(listener);
-    };
+    }
 
     dispose(): void {
         this.disposed = true;
@@ -195,9 +198,9 @@ export class SidebarWatch {
         }
     }
 
-    refresh = (): void => {
+    refresh(): void {
         this.queue(ALL_PARTS);
-    };
+    }
 
     /* A list that was read stays up through a blink until the grace is over, as the lost-machine screen does. */
     private dropped(): void {

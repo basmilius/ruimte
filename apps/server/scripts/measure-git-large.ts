@@ -9,6 +9,7 @@ import { runGit } from '../src/git/run.ts';
 import { GitStatusWatcher } from '../src/git/status-watcher.ts';
 import { readStatusAt } from '../src/git/status.ts';
 import { gitIn } from '../src/git/test-repo.ts';
+import { median } from './measure-helpers.ts';
 
 /*
  * The git reads of the panel and the files tree in a large repository: a status after every file's
@@ -40,12 +41,6 @@ Object.assign(Bun, {
         return spawn(...args);
     }
 });
-
-function median(values: number[]): number {
-    const sorted = [...values].sort((left, right) => left - right);
-
-    return sorted[Math.floor(sorted.length / 2)]!;
-}
 
 async function timed(run: () => Promise<unknown>): Promise<{ ms: number; spawns: number }> {
     spawned = 0;
