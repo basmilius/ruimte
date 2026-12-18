@@ -1273,9 +1273,9 @@ export function clientContract(open: OpenClientWorld): void {
                 value: undefined
             });
 
-            const cancelling = await open({}, { printer: { pdf, dialog: 'cancel' } });
+            const canceling = await open({}, { printer: { pdf, dialog: 'cancel' } });
 
-            expect(await cancelling.api.host.print({ html: '<h1>Report</h1>' })).toStrictEqual({
+            expect(await canceling.api.host.print({ html: '<h1>Report</h1>' })).toStrictEqual({
                 ok: false,
                 error: { code: 'refused', message: 'the print was canceled' }
             });
