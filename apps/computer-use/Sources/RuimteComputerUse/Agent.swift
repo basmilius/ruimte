@@ -78,8 +78,6 @@ final class Agent {
     private static let queuedCommands: Set<String> = ["state", "click", "scroll", "type", "key", "set-value", "open", "menu", "read", "drag", "sequence-step", "sequence-state"]
 
     let home: Home
-    private let trialOwner: pid_t?
-    private var trialLockReport: GuardianLockReport?
     let overlay: Overlay
     var snapshots: [pid_t: Snapshot] = [:]
     var sequence: GuardedSequence?
@@ -91,19 +89,11 @@ final class Agent {
     private var queueTail: Task<Void, Never>?
     private var queued: [UUID: Task<Data, Never>] = [:]
     private var desktop = DesktopSession()
-    private var foregroundCalls = 0
     private var quitting = false
 
-    init(home: Home, trialOwner: pid_t? = nil) {
+    init(home: Home) {
         self.home = home
-        self.trialOwner = trialOwner
-        overlay = Overlay(home: home, trial: trialOwner != nil)
-        overlay.presentationSession = { [weak self] config in
-            guard let self, !self.quitting, Home.isDevelopment(bundleIdentifier: Bundle.main.bundleIdentifier),
-                  !self.desktop.unavailable else { return nil }
-            return GuardianSession(config: config, turn: self.sessionID, control: self.overlay.control,
-                                   foregroundBusy: self.foregroundCalls > 0)
-        }
+        overlay = Overlay(configPath: home.overlayConfigPath)
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1.5)
         overlay.onEnd = { [weak self] in
             self?.releaseWindows()
@@ -141,22 +131,11 @@ final class Agent {
     }
 
     private func desktopChanged(_ change: DesktopSession.Change) {
-        let hadTrialWindow = trialOwner.map { snapshots[$0] != nil } ?? false
         desktop.receive(change)
         for task in queued.values {
             task.cancel()
         }
         releaseWindows()
-        if trialOwner != nil {
-            let released = snapshots.isEmpty && menuTables.isEmpty && sequence == nil && sessionID == nil
-            var report = trialLockReport ?? .interrupted
-            report.receive(change, desktop: desktop, hadWindow: hadTrialWindow, windowsReleased: released)
-            trialLockReport = report
-        }
-        if overlay.guardian != nil {
-            overlay.stop(presentFeedback: false)
-            return
-        }
         // A session the person paused or took over must not resume on unlock.
         if overlay.control.mode == .running {
             _ = try? overlay.presence("end", step: nil, ends: false)
@@ -169,7 +148,6 @@ final class Agent {
         for task in queued.values {
             task.cancel()
         }
-        overlay.dismissGuardian()
     }
 
     func handle(_ data: Data) async -> Data {
@@ -184,20 +162,6 @@ final class Agent {
             request = try JSONDecoder().decode(Request.self, from: data)
         } catch {
             return Response.failure("malformed request: \(error)")
-        }
-        if let trialOwner {
-            guard GuardianTrial.allows(request, parent: trialOwner, lockReport: trialLockReport) else {
-                return Response.failure("outside the guardian preview")
-            }
-            if request.command == GuardianLockReport.command {
-                // Revoke input before asking the person to lock, even if a notification is lost.
-                let report = trialLockReport ?? (snapshots[trialOwner] != nil && queued.isEmpty ? .ready : .interrupted)
-                trialLockReport = report
-                for task in queued.values {
-                    task.cancel()
-                }
-                return Response.success(["instance": Self.instance, "phase": report.rawValue])
-            }
         }
         if let action = SessionAction(rawValue: request.command) {
             return Response.success(overlay.press(action))
@@ -297,7 +261,7 @@ final class Agent {
         queued[id] = nil
         // The app may have received a write before cancellation. Never return stale results.
         if generation != desktop.generation {
-            return Response.failure(overlay.recovering || overlay.control.stopped ? .stopped : .desktopChanged)
+            return Response.failure(overlay.control.stopped ? .stopped : .desktopChanged)
         }
         return result
     }
@@ -311,7 +275,7 @@ final class Agent {
     }
 
     func checkDesktop(_ request: Request) throws {
-        if overlay.recovering || (overlay.control.stopped && request.command != "state") {
+        if overlay.control.stopped && request.command != "state" {
             throw AgentError.stopped
         }
         guard desktopAvailable else { throw AgentError.desktopUnavailable }
@@ -325,17 +289,6 @@ final class Agent {
         let target = request.command == "open" ? nil : try Targets.resolve(request.app)
         let previous = target.flatMap { snapshots[$0.processIdentifier] }
         try desktop.check(request, hasSnapshot: sessionID == request.sessionID && previous?.app.isTerminated == false)
-        if let guardian = overlay.guardian {
-            if guardian.turn != request.sessionID {
-                overlay.dismissGuardian(restoreFocus: true)
-            }
-            try guardian.check(request)
-        }
-        let foreground = request.front == true
-        if foreground { foregroundCalls += 1 }
-        defer {
-            if foreground { foregroundCalls -= 1 }
-        }
         try Permissions.requireAccessibility()
         try bindSession(request)
         let app: NSRunningApplication
@@ -369,17 +322,8 @@ final class Agent {
             case "state":
                 overlay.clearStop()
                 try checkStopped()
-                var state = try await look(app, request)
+                let state = try await look(app, request)
                 try checkStopped()
-                if let trialOwner {
-                    let fields = snapshots[trialOwner]?.handles.byIndex.filter {
-                        AX.role($0.value) == kAXTextFieldRole && AX.string($0.value, kAXIdentifierAttribute) == GuardianTrial.field
-                    }
-                    guard fields?.count == 1, let index = fields?.first?.key else {
-                        throw AgentError("the guardian sample field is missing or ambiguous")
-                    }
-                    state["sample"] = index
-                }
                 desktop.inspected()
                 return state
             case "click":
@@ -391,13 +335,6 @@ final class Agent {
             case "key":
                 result = try await key(app, request)
             case "set-value":
-                if let trialOwner {
-                    guard let index = request.element, let field = snapshots[trialOwner]?.handles.byIndex[index],
-                          AX.role(field) == kAXTextFieldRole,
-                          AX.string(field, kAXIdentifierAttribute) == GuardianTrial.field else {
-                        throw AgentError("outside the guardian sample field")
-                    }
-                }
                 result = try await setValue(app, request)
             case "menu":
                 result = try await menu(app, request)
@@ -746,7 +683,6 @@ final class Agent {
         try checkStopped()
         begin(app, request, near: point, window: actionWindowFrame(app, request))
         if request.front != true {
-            overlay.expectGuardianActivation(of: app.processIdentifier, for: 3)
             overlay.keepPersonInFront(for: 3)
         }
         defer {

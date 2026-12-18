@@ -1,6 +1,5 @@
 import AppKit
 import ComputerUseCore
-import GuardianUI
 import Phantom
 import QuartzCore
 
@@ -56,17 +55,9 @@ final class Overlay {
     /// Called when the person pauses, takes over or stops, with what an agent command answers from then on.
     var onInterrupt: ((AgentError) -> Void)?
     var onEnd: (() -> Void)?
-    var presentationSession: ((OverlayConfig) -> GuardianSession?)?
-    private(set) var guardian: GuardianSession?
-    private var daemonWatch: DispatchSourceProcess?
-    private lazy var presentation = GuardianPresentation(status: guardianStatus) { [weak self] action in
-        self?.handleGuardian(action)
-    }
     private(set) var spaceGeneration = 0
     private(set) var control = SessionControl()
     private let configPath: String
-    private let recovery: GuardianRecovery
-    private(set) var recovering = false
     private var config = OverlayConfig()
     private var window: NSWindow?
     private let stage = CALayer()
@@ -86,7 +77,6 @@ final class Overlay {
     private var background: String?
     /// Until when the operated app coming to the front is its own launch and not the person.
     private var activationGrace: TimeInterval = 0
-    private var guardianActivation: GuardianActivation?
     /// The app the person had in front when the agent began an action behind it, and until when it goes back there.
     private var personsApp: NSRunningApplication?
     private var keepFrontUntil: TimeInterval?
@@ -107,12 +97,8 @@ final class Overlay {
         }
     }
 
-    private let trial: Bool
-
-    init(home: Home, trial: Bool) {
-        self.trial = trial
-        configPath = home.overlayConfigPath
-        recovery = GuardianRecovery(home: home)
+    init(configPath: String) {
+        self.configPath = configPath
         stage.isGeometryFlipped = true
         windowMask.backgroundColor = NSColor.black.cgColor
         stage.mask = windowMask
@@ -126,12 +112,6 @@ final class Overlay {
         }
         menu.onStop = { [weak self] in
             self?.stop()
-        }
-        menu.guardianSession = { [weak self] in
-            self?.guardianCandidate
-        }
-        menu.onShowGuardian = { [weak self] session in
-            self?.showGuardian(session)
         }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -149,111 +129,12 @@ final class Overlay {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
 
-    private var guardianCandidate: GuardianSession? {
-        guard guardian == nil, endTask == nil, let session = presentationSession?(config),
-              session.daemon != getpid(), kill(session.daemon, 0) == 0 else {
-            return nil
-        }
-        return session
-    }
-
-    private var guardianStatus: GuardianStatus {
-        let state = control.shownState
-        return GuardianStatus(dutch: config.language == "nl",
-                              step: control.mode == .running ? step : config.step(for: state, target: nil),
-                              elapsed: SessionControl.clock(control.elapsed(at: now)),
-                              paused: control.mode == .paused, waiting: state.waitsOnPerson)
-    }
-
-    private func showGuardian(_ session: GuardianSession) {
-        reloadConfig()
-        guard session == guardianCandidate else { return }
-        do {
-            try recovery.begin()
-        } catch {
-            NSLog("Ruimte Computer Use: cannot prepare full-screen recovery: \(error)")
-            return
-        }
-        let watch = DispatchSource.makeProcessSource(identifier: session.daemon, eventMask: .exit, queue: .main)
-        watch.setEventHandler { [weak self] in
-            MainActor.assumeIsolated {
-                if self?.guardian == session { self?.stop(presentFeedback: false) }
-            }
-        }
-        daemonWatch = watch
-        watch.resume()
-        personsApp = nil
-        keepFrontUntil = nil
-        guardian = session
-        presentation.update(guardianStatus)
-        presentation.show(keepKeyWindow: false)
-        if !presentation.visible { stop() }
-    }
-
-    private func handleGuardian(_ action: GuardianPresentation.Action) {
-        guard guardian != nil else { return }
-        switch action {
-        case .togglePause:
-            togglePause()
-        case .takeOver:
-            takeOver()
-        case .stop:
-            stop()
-        case .lostFocus:
-            if let app = NSWorkspace.shared.frontmostApplication, app.processIdentifier != getpid(),
-               let guardianActivation,
-               guardianActivation.matches(pid: app.processIdentifier, bundle: app.bundleURL, now: now,
-                                          sinceClick: sinceClick, sinceKey: sinceKey) {
-                dismissGuardian()
-            } else {
-                stop(presentFeedback: false)
-            }
-        case .interrupted:
-            stop(presentFeedback: false)
-        }
-    }
-
-    func dismissGuardian(_ reason: GuardianPresentation.Action? = nil, restoreFocus: Bool = false) {
-        guard guardian != nil else { return }
-        guardian = nil
-        guardianActivation = nil
-        daemonWatch?.cancel()
-        daemonWatch = nil
-        presentation.dismiss(reason, restoreFocus: restoreFocus)
-        if control.stopped {
-            recovering = true
-        } else {
-            finishRecovery()
-        }
-    }
-
-    /// Only after binding the socket. A second instance that fails to start must
-    /// leave the live instance's marker alone.
-    func recoverIfNeeded() {
-        if recovery.pending {
-            recovering = true
-            control.stop(at: now)
-        }
-    }
-
-    private func finishRecovery() {
-        do {
-            try recovery.finish()
-            recovering = false
-        } catch {
-            NSLog("Ruimte Computer Use: could not clear full-screen recovery: \(error)")
-        }
-    }
-
     private func reloadConfig() {
         let fresh = OverlayConfig.load(from: configPath)
         if config.language != fresh.language {
             step = fresh.step(for: control.agentState, target: look.target)
         }
         config = fresh
-        if let guardian, !guardian.stillAllowed(fresh) || kill(guardian.daemon, 0) != 0 {
-            stop(presentFeedback: false)
-        }
     }
 
     var refusal: AgentError? {
@@ -262,10 +143,7 @@ final class Overlay {
 
     /// A new `state` is how an agent picks up again after the person stopped it, or the daemon, which took the stop over.
     func clearStop() {
-        if recovering {
-            finishRecovery()
-        }
-        if !recovering { control.clearStop() }
+        control.clearStop()
     }
 
     /// Starts the session, or keeps it going, on the screen of the point.
@@ -277,7 +155,7 @@ final class Overlay {
         takeover.reset()
         config = OverlayConfig.load(from: configPath)
         let anchor = globalPoint ?? cursorGlobalPoint ?? SyntheticInput.currentPointer()
-        guard let target = Geometry.screen(containingGlobal: anchor) else {
+        guard let target = Geometry.screen(containingGlobal: anchor) ?? NSScreen.main else {
             return
         }
         if window == nil {
@@ -289,10 +167,7 @@ final class Overlay {
         window?.alphaValue = 1
         if !control.isActive {
             control.begin(at: now)
-            // The preview window handles its own keyboard shortcuts.
-            if !trial {
-                hotkeys.register()
-            }
+            hotkeys.register()
             installMouseMonitor()
             installActivationObserver()
             let tick = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
@@ -347,30 +222,13 @@ final class Overlay {
         window.order(.above, relativeTo: Int(target.id))
     }
 
-    func expectLaunch(at url: URL, for duration: TimeInterval) {
+    /// The app is about to come up by the agent's own doing, which is not the person bringing it forward.
+    func expectActivation(for duration: TimeInterval) {
         activationGrace = now + duration
-        if guardian != nil {
-            guardianActivation = .launching(url, until: activationGrace)
-        }
-    }
-
-    func finishLaunch(pid: pid_t?) {
-        if case .launching = guardianActivation {
-            guardianActivation = pid.map { .running($0, until: activationGrace) }
-        }
-    }
-
-    func expectGuardianActivation(of pid: pid_t, for duration: TimeInterval) {
-        if guardian != nil {
-            guardianActivation = .running(pid, until: now + duration)
-        }
     }
 
     /// While the agent works behind the person's work, the operated app activating itself puts the person's app back.
     func keepPersonInFront(for duration: TimeInterval) {
-        if guardian != nil {
-            return
-        }
         guard let front = NSWorkspace.shared.frontmostApplication, front.processIdentifier != operatedPid, front.processIdentifier != getpid() else {
             return
         }
@@ -378,23 +236,20 @@ final class Overlay {
         keepFrontUntil = now + duration
     }
 
-    private var sinceClick: TimeInterval {
-        min(CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .leftMouseDown),
-            CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .rightMouseDown))
-    }
-
-    private var sinceKey: TimeInterval {
-        min(
-            CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown),
-            CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .flagsChanged)
-        )
-    }
-
+    /// Puts the person's app back when the operated app came forward by itself.
     private func undoActivation() -> ActivationUndo.Outcome {
         guard let personsApp, !personsApp.isTerminated else {
             return .left
         }
-        let outcome = ActivationUndo.undo(now: now, keepUntil: keepFrontUntil, sinceMouseDown: sinceClick, sinceKey: sinceKey) {
+        let sinceMouseDown = min(
+            CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .leftMouseDown),
+            CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .rightMouseDown)
+        )
+        let sinceKey = min(
+            CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .keyDown),
+            CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .flagsChanged)
+        )
+        let outcome = ActivationUndo.undo(now: now, keepUntil: keepFrontUntil, sinceMouseDown: sinceMouseDown, sinceKey: sinceKey) {
             personsApp.activate()
         }
         if outcome == .refused {
@@ -521,7 +376,6 @@ final class Overlay {
         step = stepText.flatMap { $0.isEmpty ? nil : $0 } ?? config.step(for: state, target: nil)
         render(animated: true)
         if settles {
-            dismissGuardian(restoreFocus: true)
             endTask?.cancel()
             let linger = state == .done ? OverlayStyle.Motion.doneFade : Self.endingLinger
             endTask = Task { [weak self] in
@@ -555,7 +409,6 @@ final class Overlay {
         }
         control.takeOver(at: now, because: refusal)
         onInterrupt?(refusal)
-        dismissGuardian(.takeOver, restoreFocus: true)
         render(animated: true)
     }
 
@@ -574,13 +427,12 @@ final class Overlay {
         }
     }
 
-    func stop(presentFeedback: Bool = true) {
+    func stop() {
         guard control.isActive else {
             return
         }
         control.stop(at: now)
         onInterrupt?(.stopped)
-        dismissGuardian(presentFeedback ? .stop : nil, restoreFocus: presentFeedback)
         endSession()
     }
 
@@ -644,7 +496,7 @@ final class Overlay {
             let operatedName = activated?.localizedName ?? "the operated app"
             MainActor.assumeIsolated {
                 self?.followSpace()
-                guard let self, self.guardian == nil, let pid, self.background != nil, pid == self.operatedPid else {
+                guard let self, let pid, self.background != nil, pid == self.operatedPid else {
                     return
                 }
                 let outcome = self.undoActivation()
@@ -699,9 +551,6 @@ final class Overlay {
         let held = control.mode != .running
         let stepLine = held ? config.step(for: shown, target: nil) : step
         let keys = hotkeys.registered
-        if guardian != nil {
-            presentation.update(guardianStatus)
-        }
         menu.show(StatusMenu.Content(
             title: config.menuTitle(background: background),
             state: shown,
@@ -725,7 +574,6 @@ final class Overlay {
     }
 
     private func endSession() {
-        dismissGuardian(restoreFocus: true)
         onEnd?()
         if control.isActive {
             control.end(at: now)

@@ -1358,7 +1358,7 @@ export class ComputerUse {
     }
 
     private async writeOverlay(): Promise<void> {
-        const config = { ...overlayWords(this.store.language), daemonPid: process.pid };
+        const config = overlayWords(this.store.language);
 
         await writeHelperFile(join(helperDirectory(this.home), 'overlay.json'), `${JSON.stringify(config)}\n`);
     }

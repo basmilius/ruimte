@@ -151,29 +151,6 @@ describe('Settings > Agents > Computer use app grants', () => {
         }
     });
 
-    test('a preview cannot grant permission to use a locked Mac', async () => {
-        const previous = import.meta.env.DEV;
-
-        try {
-            Object.assign(import.meta.env, { DEV: true });
-            const machine = await openGrants({ always: [], terminals: [], thisTime: [] });
-            const switches = document.querySelectorAll('[role="switch"][aria-label="Allow while your Mac is locked"]');
-            const control = switches.item(0);
-
-            expect(switches).toHaveLength(1);
-            expect(control.getAttribute('aria-checked')).toBe('false');
-            expect(control.hasAttribute('disabled') || control.getAttribute('aria-disabled') === 'true').toBe(true);
-            expect(everything()).toContain('only control apps while your Mac is unlocked');
-            expect(machine.requests('computer.setEnabled')).toEqual([]);
-        } finally {
-            if (previous === undefined) {
-                Reflect.deleteProperty(import.meta.env, 'DEV');
-            } else {
-                Object.assign(import.meta.env, { DEV: previous });
-            }
-        }
-    });
-
     test('empty app grants show their empty states without revoke controls', async () => {
         const machine = await openGrants({ always: [], terminals: [], thisTime: [] });
         expect(everything()).toContain('No apps allowed.');

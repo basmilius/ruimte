@@ -1638,10 +1638,6 @@
         "description": "Agents see and operate only the apps you allow.",
         "enable": "Allow computer use on {{machine}}",
         "allow": "Allow computer use",
-        "lockedUse": {
-            "label": "Allow while your Mac is locked",
-            "description": "This version of Ruimte can only control apps while your Mac is unlocked."
-        },
         "failed": "Could not load Computer use",
         "machine": {
             "notConnected": "Not connected. Change this from the machine's details under Account, or while a project on it is open.",

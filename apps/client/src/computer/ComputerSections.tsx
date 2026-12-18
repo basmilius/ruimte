@@ -13,7 +13,7 @@ import { SetUpMachineDialog } from '@/machine-ui/SetUpMachineDialog';
 import { useListedMachines } from '@/machines/machine-list';
 import { SettingsSection } from '@/machines/SettingsSection';
 import type { Endpoint } from '@/state/endpoints';
-import { hasLocalMachine, isThisMachine } from '@/state/local-machine';
+import { hasLocalMachine } from '@/state/local-machine';
 
 /* Computer use, a tab of Agents: it is something an agent may do, held to by the machine that runs it. */
 export function ComputerSections() {
@@ -89,15 +89,6 @@ function ComputerMachine({ endpoint, first }: { endpoint: Endpoint; first: boole
                 >
                     {(error ?? status?.problem) && <FormError>{error ?? status?.problem}</FormError>}
                 </SettingsRow>
-                {import.meta.env.DEV && isThisMachine(endpoint.id) && desktop()?.platform === 'darwin' && canSwitch(setup) && (
-                    <SettingsRow
-                        searchId="computer.lockedUse"
-                        muted
-                        label={t('computer.lockedUse.label')}
-                        description={t('computer.lockedUse.description')}
-                        control={<Switch disabled checked={false} label={t('computer.lockedUse.label')} onCheckedChange={() => undefined} />}
-                    />
-                )}
             </SettingsSection>
             {connected && showsGrants(setup) && (
                 <GrantSection setup={setup} local={local} busy={busy} machine={endpoint.label} first={first} onOpen={openGrant} onCheck={checkAgain} />

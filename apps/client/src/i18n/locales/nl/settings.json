@@ -1638,10 +1638,6 @@
         "description": "Agents zien en bedienen alleen apps die je toestaat.",
         "enable": "Computer use toestaan op {{machine}}",
         "allow": "Computer use toestaan",
-        "lockedUse": {
-            "label": "Toestaan als je Mac vergrendeld is",
-            "description": "Deze versie van Ruimte kan apps alleen bedienen als je Mac ontgrendeld is."
-        },
         "failed": "Kon Computer use niet laden",
         "machine": {
             "notConnected": "Niet verbonden. Pas dit aan in de details van de machine onder Account, of terwijl er een project op open staat.",

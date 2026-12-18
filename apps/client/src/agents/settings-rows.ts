@@ -1,5 +1,5 @@
 import { closedLidOffered, keepAwakeAvailable } from '@/controllers/keep-awake';
-import { canTellIdle, desktop } from '@/desktop/bridge';
+import { canTellIdle } from '@/desktop/bridge';
 import { settingsRow as row, type SettingsSearchRow } from '@/registry/settings-sections';
 import { hasLocalMachine, hasOpenedMachine } from '@/state/local-machine';
 import { SOUND_EVENTS } from '@/state/sounds';
@@ -48,7 +48,6 @@ export const AGENT_SETTINGS_ROWS: readonly SettingsSearchRow[] = [
 
 export const COMPUTER_SETTINGS_ROWS: readonly SettingsSearchRow[] = [
     { id: 'computer.enable', section: 'computer', label: 'settings:computer.allow', description: 'settings:computer.description' },
-    row('computer.lockedUse', () => import.meta.env.DEV && hasLocalMachine() && desktop()?.platform === 'darwin'),
     {
         id: 'computer.grant.accessibility',
         section: 'computer',

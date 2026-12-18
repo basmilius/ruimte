@@ -8,7 +8,6 @@ import { parseArgs } from 'node:util';
  *
  *   bun scripts/build.ts                                         the dev app for this Mac into dist/, with `cu` inside and dist/cu beside it
  *   bun scripts/build.ts --variant release --arch arm64 --outdir <dir>
- *   bun scripts/build.ts --guardian-preview                      isolated, opt-in trial with a private dev helper
  *
  * Signs with the first Apple Development identity in the keychain, so the Accessibility and Screen
  * Recording grants survive a rebuild; `--identity` or RUIMTE_COMPUTER_USE_IDENTITY picks another,
@@ -18,7 +17,6 @@ const { values } = parseArgs({
     args: process.argv.slice(2),
     options: {
         variant: { type: 'string', default: 'dev' },
-        'guardian-preview': { type: 'boolean', default: false },
         arch: { type: 'string', default: process.arch },
         outdir: { type: 'string' },
         identity: { type: 'string' }
@@ -38,20 +36,11 @@ if (!['dev', 'release'].includes(values.variant) || !(values.arch in swiftArch))
 }
 
 const development = values.variant === 'dev';
-const guardian = values['guardian-preview'];
-
-if (guardian && !development) {
-    throw new Error('The guardian preview is for development only.');
-}
-
 const root = resolve(import.meta.dir, '..');
-const output = resolve(values.outdir ?? join(root, 'dist'));
-const preview = join(output, 'Ruimte Guardian Preview.app');
-// macOS can assign a manually added nested app's Accessibility grant to its container.
-// The trial helper has its own identity and never serves ordinary Computer Use requests.
-const name = guardian ? 'Ruimte Guardian Helper' : development ? 'Ruimte Computer Use Dev' : 'Ruimte Computer Use';
-const bundleId = guardian ? 'app.ruimte.guardian-helper' : development ? 'app.ruimte.computer-use.dev' : 'app.ruimte.computer-use';
-const app = join(output, `${name}.app`);
+const outDir = resolve(values.outdir ?? join(root, 'dist'));
+const name = development ? 'Ruimte Computer Use Dev' : 'Ruimte Computer Use';
+const bundleId = development ? 'app.ruimte.computer-use.dev' : 'app.ruimte.computer-use';
+const app = join(outDir, `${name}.app`);
 const executable = 'RuimteComputerUse';
 const entitlements = join(root, 'Resources', 'entitlements.plist');
 
@@ -78,9 +67,8 @@ function signingIdentity(): { identity: string; label: string } {
     return { identity: '-', label: 'ad hoc' };
 }
 
-const architecture = swiftArch[values.arch] ?? values.arch;
-const swiftBuild = ['swift', 'build', '-c', 'release', '--arch', architecture];
-const products = guardian ? [executable, 'GuardianPreview'] : development ? [executable, 'cu'] : [executable];
+const swiftBuild = ['swift', 'build', '-c', 'release', '--arch', swiftArch[values.arch] ?? values.arch];
+const products = development ? [executable, 'cu'] : [executable];
 const binPath = run([...swiftBuild, '--show-bin-path'], true);
 for (const product of products) {
     if (development || process.env.RUIMTE_SWIFT_CACHE_HIT !== 'true' || !existsSync(join(binPath, product))) {
@@ -90,10 +78,7 @@ for (const product of products) {
 
 // A dev helper still running keeps the old build until it quits.
 const previousCu = join(app, 'Contents', 'MacOS', 'cu');
-
-if (guardian) {
-    await rm(preview, { recursive: true, force: true });
-} else if (existsSync(previousCu)) {
+if (existsSync(previousCu)) {
     Bun.spawnSync([previousCu, 'quit'], { stdio: ['ignore', 'ignore', 'ignore'] });
 }
 
@@ -118,8 +103,7 @@ for (const [key, value] of Object.entries(plistStrings)) {
 }
 
 await copyFile(join(binPath, executable), join(contents, 'MacOS', executable));
-
-if (development && !guardian) {
+if (development) {
     await copyFile(join(binPath, 'cu'), join(contents, 'MacOS', 'cu'));
 }
 // System Settings lists the helper by this icon when a person grants it access.
@@ -131,70 +115,14 @@ if (existsSync(icon)) {
 
 const { identity, label } = signingIdentity();
 const sign = ['codesign', '--force', '--options', 'runtime', '--timestamp=none', '--entitlements', entitlements, '--sign', identity];
-
-if (development && !guardian) {
+if (development) {
     run([...sign, '--identifier', `${bundleId}.cu`, join(contents, 'MacOS', 'cu')]);
 }
 run([...sign, app]);
 run(['codesign', '--verify', '--strict', '--deep', app]);
 
-if (guardian) {
-    const shell = join(preview, 'Contents');
-    const info = join(shell, 'Info.plist');
-    await mkdir(join(shell, 'MacOS'), { recursive: true });
-    await copyFile(join(binPath, 'GuardianPreview'), join(shell, 'MacOS', 'GuardianPreview'));
-    await copyFile(plist, info);
-
-    for (const [key, value] of Object.entries({
-        CFBundleIdentifier: 'app.ruimte.guardian-preview',
-        CFBundleName: 'Ruimte Guardian Preview',
-        CFBundleDisplayName: 'Ruimte Guardian Preview',
-        CFBundleExecutable: 'GuardianPreview'
-    })) {
-        run(['plutil', '-replace', key, '-string', value, info]);
-    }
-
-    run(['plutil', '-remove', 'LSUIElement', info]);
-
-    if (existsSync(icon)) {
-        await mkdir(join(shell, 'Resources'), { recursive: true });
-        await copyFile(icon, join(shell, 'Resources', 'AppIcon.icns'));
-    }
-
-    const pluginName = 'RuimteGuardianAuthorization';
-    const plugin = join(shell, 'PlugIns', `${pluginName}.bundle`);
-    const pluginContents = join(plugin, 'Contents');
-    const pluginInfo = join(pluginContents, 'Info.plist');
-    await mkdir(join(pluginContents, 'MacOS'), { recursive: true });
-    await copyFile(join(root, 'Resources', 'GuardianAuthorization.plist'), pluginInfo);
-    run(['plutil', '-replace', 'CFBundleShortVersionString', '-string', version, pluginInfo]);
-    run(['plutil', '-replace', 'CFBundleVersion', '-string', version, pluginInfo]);
-
-    run([
-        'xcrun',
-        'clang',
-        '-arch',
-        architecture,
-        '-mmacosx-version-min=26.0',
-        '-bundle',
-        '-fobjc-arc',
-        '-framework',
-        'Foundation',
-        '-framework',
-        'Security',
-        '-framework',
-        'LocalAuthentication',
-        join(root, 'Sources', 'GuardianAuthorization', 'Plugin.m'),
-        '-o',
-        join(pluginContents, 'MacOS', pluginName)
-    ]);
-
-    run([...sign, plugin]);
-    run([...sign, preview]);
-    run(['codesign', '--verify', '--strict', '--deep', preview]);
-    console.log(`Built ${preview}`);
-} else if (development) {
-    const link = join(output, 'cu');
+if (development) {
+    const link = join(outDir, 'cu');
     await rm(link, { force: true });
     await symlink(join(`${name}.app`, 'Contents', 'MacOS', 'cu'), link);
 }
