@@ -110,7 +110,7 @@ describe('an extension theme', () => {
 
     test('stops painting while its extension is off, and stays chosen', async () => {
         const installed = {
-            manifest: { id: 'acme.midnight', name: 'Midnight', version: '0.1.0', api: 1 },
+            manifest: { id: 'acme.midnight', name: 'Midnight', version: '0.1.0', api: '1.0' },
             base: '/',
             enabled: false,
             hasClient: false,
@@ -127,7 +127,7 @@ describe('an extension theme', () => {
 
     test('a refresh that waited on the theme files never undoes a theme chosen meanwhile', async () => {
         const installed = {
-            manifest: { id: 'acme.midnight', name: 'Midnight', version: '0.1.0', api: 1, themes: ['themes/midnight.json'] },
+            manifest: { id: 'acme.midnight', name: 'Midnight', version: '0.1.0', api: '1.0', themes: ['themes/midnight.json'] },
             base: '/__extensions/acme.midnight/x/',
             enabled: true,
             hasClient: false,
@@ -185,7 +185,7 @@ describe("a built-in's theme", () => {
     beforeEach(() => {
         localStorage.clear();
         takeBuiltInOut = defineBuiltIn({
-            manifest: { id: 'acme.dusk', name: 'Dusk', version: '1.0.0', api: 1, themes: ['themes/dusk.json'] },
+            manifest: { id: 'acme.dusk', name: 'Dusk', version: '1.0.0', api: '1.0', themes: ['themes/dusk.json'] },
             themes: [
                 {
                     path: 'themes/dusk.json',

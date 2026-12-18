@@ -177,7 +177,7 @@ export function PetFigureDialog({ edit, onClose, onSaved }: { edit: PetFigureEdi
         if (sprite === null) {
             return;
         }
-        const result = savePetSprite(sprite);
+        const result = await savePetSprite(sprite);
         if ('problem' in result) {
             throw new Error(t(`pets.custom.problem.${result.problem}`, limitsOf()));
         }

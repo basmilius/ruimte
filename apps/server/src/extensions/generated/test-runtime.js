@@ -3,6 +3,611 @@
 // apps/server/src/extensions/test-runtime.ts
 var {plugin } = globalThis.Bun;
 import { afterAll, afterEach } from "bun:test";
+import { readFileSync as readFileSync3 } from "fs";
+import { join as join6 } from "path";
+
+// packages/contracts/src/extension-api.ts
+var EXTENSION_API_VERSION = "1.0";
+var EXTENSION_API_PATTERN = /^[1-9]\d{0,3}\.(0|[1-9]\d{0,3})$/;
+function extensionApiOf(api) {
+  if (typeof api === "number" || !EXTENSION_API_PATTERN.test(api)) {
+    return null;
+  }
+  const [major = "", minor = ""] = api.split(".");
+  return { major: Number(major), minor: Number(minor) };
+}
+function extensionApiText(api) {
+  const version = extensionApiOf(api);
+  return version === null ? String(api) : `${version.major}.${version.minor}`;
+}
+function supportsExtensionApi(api, ours = EXTENSION_API_VERSION) {
+  const asked = extensionApiOf(api);
+  const offered = extensionApiOf(ours);
+  return asked !== null && offered !== null && asked.major === offered.major && asked.minor <= offered.minor;
+}
+function earlierApiPreviewRefusal(name) {
+  return `${name} is built for an earlier preview of the extension API; rebuild it for ${EXTENSION_API_VERSION} ("api": "${EXTENSION_API_VERSION}" in its manifest.json).`;
+}
+function extensionApiRefusal(api, name = "This extension") {
+  if (typeof api === "number") {
+    return earlierApiPreviewRefusal(name);
+  }
+  return supportsExtensionApi(api) ? null : `This extension needs version ${extensionApiText(api)} of the extension API, and this Ruimte has ${EXTENSION_API_VERSION}. Update Ruimte, or install a version of the extension made for this one.`;
+}
+
+// packages/contracts/src/extension-permissions.ts
+var EXTENSION_ACTIONS = {
+  "launch.list": "launches.read",
+  "launch.read": "launches.read",
+  "launch.start": "launches.run",
+  "launch.restart": "launches.run",
+  "launch.stop": "launches.run",
+  "launch.create": "launches.write",
+  "launch.edit": "launches.write",
+  "routine.list": "routines.read",
+  "routine.run": "routines.run",
+  "routine.pause": "routines.run",
+  "routine.resume": "routines.run",
+  "artifact.list": "artifacts.read",
+  "artifact.read": "artifacts.read",
+  "artifact.publish": "artifacts.write",
+  "browser.inspect": "browser.read",
+  "browser.navigate": "browser.control",
+  "browser.back": "browser.control",
+  "browser.forward": "browser.control",
+  "browser.reload": "browser.control",
+  "browser.screenshot": "browser.read",
+  "device.list": "devices.read",
+  "device.inspect": "devices.read",
+  "device.screenshot": "devices.read",
+  "device.tap": "devices.control",
+  "device.launch": "devices.control",
+  "chat.inspect": "chats.read"
+};
+function hasExtensionPermission(permissions, permission) {
+  return Object.hasOwn(permissions ?? {}, permission);
+}
+function extensionActionPermission(action) {
+  return Object.hasOwn(EXTENSION_ACTIONS, action) ? EXTENSION_ACTIONS[action] ?? null : null;
+}
+
+// packages/contracts/src/extension-vocabularies.generated.ts
+var EXTENSION_SLOT_NAMES = [
+  "selectionBar",
+  "nodeHeader",
+  "nodeMenu",
+  "canvasMenu",
+  "lineMenu",
+  "viewToolbar",
+  "viewMenu",
+  "panelHeader",
+  "commandPalette",
+  "projectMenu",
+  "sidebarFooter",
+  "editorStatusBar",
+  "sidebarRow",
+  "tabMenu",
+  "emptyCanvas",
+  "startScreen",
+  "projectBanner",
+  "threadHeader",
+  "emptyThread",
+  "toolActions",
+  "fileRowBadge",
+  "fileBreadcrumb",
+  "terminalMenu",
+  "browserMenu",
+  "textMenu",
+  "noteToolbar",
+  "routineMenu",
+  "composer",
+  "messageActions",
+  "fileMenu",
+  "editorToolbar",
+  "editorMenu",
+  "diffToolbar",
+  "terminalToolbar",
+  "browserToolbar",
+  "viewAccessory"
+];
+var EXTENSION_UI_NAMES = [
+  "Banner",
+  "Button",
+  "ErrorBoundary",
+  "Field",
+  "FieldHint",
+  "FormError",
+  "Icon",
+  "IconButton",
+  "Input",
+  "LazyBoundary",
+  "lazyNamed",
+  "ListRow",
+  "Pill",
+  "PromptDialog",
+  "ScrollArea",
+  "Select",
+  "Spinner",
+  "Switch",
+  "TextArea",
+  "Tooltip",
+  "SettingsRow",
+  "SettingsSection"
+];
+
+// packages/contracts/src/extension-client.ts
+var EXTENSION_FILE_MAX_BYTES = 8 * 1024 * 1024;
+var EXTENSION_NODE_DATA_MAX_BYTES = 256 * 1024;
+function nodeDataProblem(data) {
+  const json = JSON.stringify(data) ?? "";
+  return new TextEncoder().encode(json).byteLength > EXTENSION_NODE_DATA_MAX_BYTES ? `The data of one node is at most ${EXTENSION_NODE_DATA_MAX_BYTES} bytes as JSON` : null;
+}
+var EXTENSION_FIND_DEFAULT_LIMIT = 1000;
+var EXTENSION_FIND_MAX_LIMIT = 5000;
+function isExtensionSlotName(name) {
+  return EXTENSION_SLOT_NAMES.includes(name);
+}
+var MACHINE_AREAS = {
+  launch: "launches",
+  routine: "routines",
+  artifact: "artifacts",
+  browser: "browser",
+  device: "devices",
+  chat: "chats"
+};
+function extensionActionCall(action) {
+  const dot = action.indexOf(".");
+  return `${MACHINE_AREAS[action.slice(0, dot)] ?? action.slice(0, dot)}${action.slice(dot)}`;
+}
+var EXTENSION_PICK_MAX_BYTES = 32 * 1024 * 1024;
+function fileExtensionsProblem(call, extensions) {
+  const named = (each) => typeof each === "string" && each !== "" && !each.startsWith(".") && !/[\\/]/.test(each);
+  return Array.isArray(extensions) && extensions.every(named) ? null : `${call} takes extensions without the dot, such as ts or md`;
+}
+function isCopyContent(content) {
+  if (typeof content !== "object" || content === null) {
+    return false;
+  }
+  const { text, html, png } = content;
+  if (text !== undefined && typeof text !== "string" || html !== undefined && typeof html !== "string") {
+    return false;
+  }
+  if (png !== undefined && !(png instanceof Uint8Array)) {
+    return false;
+  }
+  return text !== undefined || html !== undefined || png !== undefined;
+}
+var ID_ON_THE_WIRE = ["launch", "routine", "artifact"];
+function idFieldsOf(action) {
+  const field = action.slice(0, action.indexOf("."));
+  if (!ID_ON_THE_WIRE.includes(field)) {
+    return [];
+  }
+  return action === "artifact.read" ? [field, "version"] : [field];
+}
+function extensionActionInputToWire(action, input) {
+  if (typeof input !== "object" || input === null) {
+    return input;
+  }
+  const wire = { ...input };
+  for (const field of idFieldsOf(action)) {
+    const ref = wire[field];
+    if (typeof ref === "object" && ref !== null && "id" in ref && typeof ref.id === "string") {
+      wire[field] = ref.id;
+    }
+  }
+  return wire;
+}
+var PICTURE_ACTIONS = ["browser.screenshot", "device.screenshot"];
+function extensionActionOutputGap(action, output) {
+  if (!PICTURE_ACTIONS.includes(action) || typeof output !== "object" || output === null || "png" in output) {
+    return null;
+  }
+  return `This machine answers ${action} without the picture; update Ruimte on it`;
+}
+function withEachLaunch(output, change) {
+  if (!("launches" in output) || !Array.isArray(output.launches)) {
+    return output;
+  }
+  return {
+    ...output,
+    launches: output.launches.map((launch) => typeof launch === "object" && launch !== null ? change(launch) : launch)
+  };
+}
+function withMembers(launch, member) {
+  return Array.isArray(launch.members) ? { ...launch, members: launch.members.map(member) } : launch;
+}
+function extensionActionOutputOf(action, output) {
+  if (typeof output !== "object" || output === null) {
+    return output;
+  }
+  if (action === "launch.list") {
+    return withEachLaunch(output, (launch) => ({ source: null, ...withMembers(launch, (each) => typeof each === "string" ? { id: each } : each) }));
+  }
+  if (!PICTURE_ACTIONS.includes(action)) {
+    return output;
+  }
+  const { path: _path, ...picture } = output;
+  if (typeof picture.png !== "string") {
+    return picture;
+  }
+  return { ...picture, png: Uint8Array.from(atob(picture.png), (char) => char.charCodeAt(0)) };
+}
+function extensionActionOutputToWire(action, output) {
+  if (typeof output !== "object" || output === null) {
+    return output;
+  }
+  if (action === "launch.list") {
+    return withEachLaunch(output, (launch) => withMembers(launch, (each) => typeof each === "object" && each !== null && ("id" in each) ? each.id : each));
+  }
+  if (!("png" in output) || !(output.png instanceof Uint8Array)) {
+    return output;
+  }
+  let binary = "";
+  for (const byte of output.png) {
+    binary += String.fromCharCode(byte);
+  }
+  return { ...output, png: btoa(binary) };
+}
+var EXTENSION_CLIENT_PERMISSIONS = {
+  "files.readText": "files.read",
+  "files.readBytes": "files.read",
+  "render.file": "files.read",
+  "files.write": "files.write",
+  "files.writeBytes": "files.write",
+  "files.list": "files.read",
+  "files.find": "files.read",
+  "files.watch": "files.read",
+  "git.status": "git.read",
+  "git.diff": "git.read",
+  "git.log": "git.read",
+  "terminals.read": "terminals.read",
+  "terminals.open": "terminals.control",
+  "terminals.write": "terminals.control",
+  "database.connections": "database.read",
+  "database.query": "database.read",
+  "chats.list": "chats.read",
+  "chats.read": "chats.read",
+  "chats.send": "chats.send",
+  "views.createCanvas": "views.write",
+  "views.rename": "views.write",
+  "context.read": "context.read",
+  "agents.run": "agents.run",
+  "agents.stream": "agents.run",
+  "agents.start": "agents.start",
+  "canvas.createNote": "canvas.write",
+  "canvas.createFile": "canvas.write",
+  "canvas.createBrowser": "canvas.write",
+  "canvas.createNode": "canvas.write",
+  "canvas.update": "canvas.write",
+  "canvas.writeNote": "canvas.write",
+  "canvas.arrange": "canvas.write",
+  "canvas.remove": "canvas.write",
+  "canvas.group": "canvas.write",
+  "canvas.link": "canvas.write",
+  "canvas.unlink": "canvas.write",
+  useAgents: "agents.status",
+  useAgent: "agents.status",
+  useSubagents: "agents.status",
+  useChat: "chats.read",
+  useUsageLimits: "usage.read",
+  Chat: "agents.start",
+  ...Object.fromEntries(Object.entries(EXTENSION_ACTIONS).map(([action, permission]) => [extensionActionCall(action), permission]))
+};
+var EXTENSION_CLIENT_EVENT_PERMISSIONS = {
+  "agent.status": "agents.status",
+  "chat.turnFinished": "chats.read"
+};
+function extensionClientEventPermission(event) {
+  return Object.hasOwn(EXTENSION_CLIENT_EVENT_PERMISSIONS, event) ? EXTENSION_CLIENT_EVENT_PERMISSIONS[event] ?? null : null;
+}
+var EXTENSION_CALLS_WITHOUT_PERMISSION = [
+  "host.busy",
+  "host.notify",
+  "host.pickFolder",
+  "host.openSettings",
+  "host.confirm",
+  "host.prompt",
+  "host.pick",
+  "host.openUrl",
+  "host.copy",
+  "host.saveFile",
+  "host.pickFile",
+  "render.component",
+  "files.open",
+  "views.open",
+  "views.focus",
+  "canvas.select",
+  "canvas.reveal",
+  "canvas.nodes",
+  "agents.onShow",
+  "storage.computer.get",
+  "storage.computer.set",
+  "storage.computer.delete",
+  "storage.computer.watch",
+  "storage.machine.get",
+  "storage.machine.set",
+  "storage.machine.delete",
+  "storage.machine.watch",
+  "storage.project.get",
+  "storage.project.set",
+  "storage.project.delete",
+  "storage.project.watch",
+  "secrets.get",
+  "secrets.set",
+  "secrets.delete",
+  "projectSettings.get",
+  "machine.run",
+  "log.info",
+  "log.error"
+];
+var EXTENSION_SERVER_PERMISSIONS = {
+  "problems.report": "problemSources.provide",
+  "problems.clear": "problemSources.provide",
+  "machine.linuxRuntime": "machineSources.provide",
+  "languageServers.add": "languageServers.provide"
+};
+function extensionCallPermission(call) {
+  for (const table of [EXTENSION_CLIENT_PERMISSIONS, EXTENSION_SERVER_PERMISSIONS]) {
+    if (Object.hasOwn(table, call)) {
+      return table[call] ?? null;
+    }
+  }
+  return null;
+}
+function unwrapExtensionResult(result) {
+  if (result.ok) {
+    return result.value;
+  }
+  throw Object.assign(new Error(result.error.message), { code: result.error.code });
+}
+function missingPermissionMessage(extension, permission) {
+  return `${extension} did not ask for the permission ${permission} in its manifest`;
+}
+function lazyComponentProblem(surface, what) {
+  const { component } = surface;
+  if (surface.frame !== undefined || typeof component === "function" && component.length === 0 && !/^(class|function [A-Z])/.test(String(component))) {
+    return null;
+  }
+  return `${what}: component must be a lazy import, such as () => import('./Panel')`;
+}
+function shortcutProblem(shortcut) {
+  const parts = shortcut.toLowerCase().split("+");
+  return parts.some((part) => part === "mod" || part === "alt") ? null : `${shortcut} has no modifier: a shortcut needs mod or alt`;
+}
+var WINDOWS_ABSOLUTE = /^([A-Za-z]:[\\/]|[\\/]{2})/;
+function splitPath(path, separator) {
+  const drive = /^([A-Za-z]:)[\\/]/.exec(path)?.[1];
+  const root = drive !== undefined ? `${drive}${separator}` : /^[\\/]{2}/.test(path) ? `${separator}${separator}` : /^[\\/]/.test(path) ? separator : "";
+  return {
+    root,
+    parts: path.slice(drive === undefined ? 0 : 2).split(/[\\/]/).filter((part) => part !== "" && part !== ".")
+  };
+}
+function joinedPath({ root, parts }, separator) {
+  return `${root}${parts.join(separator)}`;
+}
+function extensionProjectPath(folder, path) {
+  const windows = WINDOWS_ABSOLUTE.test(folder);
+  const separator = windows ? "\\" : "/";
+  const absolute = path.startsWith("/") || path.startsWith("\\") || WINDOWS_ABSOLUTE.test(path);
+  const inFolder = splitPath(folder, separator);
+  const named = absolute ? splitPath(path, separator) : { root: inFolder.root, parts: [...inFolder.parts, ...splitPath(path, separator).parts] };
+  const root = joinedPath(inFolder, separator);
+  const joined = joinedPath(named, separator);
+  const same = (text) => windows ? text.toLowerCase() : text;
+  const within = same(root.endsWith(separator) ? root : `${root}${separator}`);
+  if (named.parts.includes("..") || same(joined) !== same(root) && !same(joined).startsWith(within)) {
+    return null;
+  }
+  return joined;
+}
+function wordsOver(english, own) {
+  const merged = { ...english };
+  for (const [key, value] of Object.entries(own)) {
+    const under = merged[key];
+    merged[key] = typeof value === "object" && typeof under === "object" ? wordsOver(under, value) : value;
+  }
+  return merged;
+}
+function wordAt(words, key) {
+  const flat = words[key];
+  if (typeof flat === "string") {
+    return flat;
+  }
+  let found = words;
+  for (const part of key.split(".")) {
+    found = typeof found === "object" ? found[part] : undefined;
+  }
+  return typeof found === "string" ? found : undefined;
+}
+function extensionWord(words, language, key, values = {}) {
+  const count = values.count;
+  const plural = typeof count === "number" ? [`${key}_${new Intl.PluralRules(language).select(count)}`, `${key}_other`] : [];
+  const text = [...plural, key].map((each) => wordAt(words, each)).find((each) => each !== undefined) ?? key;
+  return Object.entries(values).reduce((written, [name, value]) => written.replaceAll(`{{${name}}}`, String(value)), text);
+}
+
+// packages/contracts/src/extension-providers.ts
+var EXTENSION_POINTS = {
+  terminalProfiles: { define: "defineTerminalProfile", side: "server", permission: "terminalProfiles.provide", proposed: true },
+  launchSources: { define: "defineLaunchSource", side: "server", permission: "launchSources.provide", proposed: true },
+  problemSources: { define: "defineProblemSource", side: "server", permission: "problemSources.provide", proposed: false },
+  machineSources: { define: "defineMachineSource", side: "server", permission: "machineSources.provide", proposed: false },
+  notificationChannels: { define: "defineNotificationChannel", side: "server", permission: "notificationChannels.provide", proposed: true },
+  uiSources: { define: "defineUiSource", side: "server", permission: "uiSources.provide", proposed: true },
+  references: { define: "defineReference", side: "server", permission: "references.provide", proposed: false },
+  slashCommands: { define: "defineSlashCommand", side: "server", permission: "slashCommands.provide", proposed: false },
+  agentProviders: { define: "defineAgentProvider", side: "server", permission: "agentProviders.provide", proposed: true },
+  projectSettings: { define: "defineProjectSettings", side: "client", permission: "projectSettings.provide", proposed: false },
+  languages: { define: "defineLanguage", side: "client", permission: "languages.provide", proposed: true },
+  editorDecorations: { define: "defineEditorDecoration", side: "client", permission: "editorDecorations.provide", proposed: true }
+};
+var MAX_AGENT_PROVIDER_MODELS = 64;
+var MAX_AGENT_KIND = 32;
+function extensionAgentKind(extension, provider) {
+  const kind = `x-${`${extension}-${provider}`.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-")}`;
+  return kind.length <= MAX_AGENT_KIND ? kind : null;
+}
+var EDITOR_DECORATION_KINDS = ["info", "success", "warning", "error", "muted"];
+var MAX_EDITOR_DECORATIONS = 2000;
+function editorDecorationsOf(answer) {
+  const marks = [];
+  for (const each of Array.isArray(answer) ? answer : []) {
+    const { line, endLine, kind } = typeof each === "object" && each !== null ? each : {};
+    if (marks.length >= MAX_EDITOR_DECORATIONS) {
+      break;
+    }
+    if (typeof line === "number" && Number.isInteger(line) && line >= 1 && EDITOR_DECORATION_KINDS.includes(kind)) {
+      const last = typeof endLine === "number" && Number.isInteger(endLine) && endLine >= line ? endLine : line;
+      marks.push({ line, endLine: last, kind });
+    }
+  }
+  return marks;
+}
+var MAX_SETTINGS_TABS = 8;
+function settingsTabsProblem(tabs) {
+  if (!Array.isArray(tabs) || tabs.length === 0 || tabs.length > MAX_SETTINGS_TABS) {
+    return `tabs holds 1 to ${MAX_SETTINGS_TABS} tabs`;
+  }
+  const ids = new Set;
+  for (const tab of tabs) {
+    if (typeof tab?.id !== "string" || tab.id === "" || typeof tab.label !== "string" || tab.label === "") {
+      return "each tab has an id and a label";
+    }
+    if (ids.has(tab.id)) {
+      return `the tab ${tab.id} is there twice`;
+    }
+    ids.add(tab.id);
+    if ([tab.fields, tab.groups, tab.component].filter((part) => part !== undefined).length !== 1) {
+      return `the tab ${tab.id} holds one of fields, groups and component`;
+    }
+  }
+  return null;
+}
+var MAX_LANGUAGE_GRAMMAR_BYTES = 512 * 1024;
+function names(value) {
+  return Array.isArray(value) && value.every((each) => typeof each === "string" && each.length > 0 && each.length <= 64 && !/[\\/]/.test(each));
+}
+function languageProblem(language) {
+  const { id, name, extensions, filenames = [], grammar } = language;
+  if (typeof id !== "string" || !/^[a-z][a-z0-9-]{0,39}$/.test(id)) {
+    return "defineLanguage: id is lowercase letters, digits and dashes, starting with a letter";
+  }
+  if (typeof name !== "string" || name.length === 0 || name.length > 60) {
+    return `defineLanguage ${id}: name is 1 to 60 characters`;
+  }
+  if (!names(extensions) || !names(filenames) || extensions.length + filenames.length === 0 || extensions.length + filenames.length > 32) {
+    return `defineLanguage ${id}: extensions and filenames are 1 to 32 names without a slash, such as lintel or Lintelfile`;
+  }
+  const unnamed = fileExtensionsProblem(`defineLanguage ${id}`, extensions);
+  if (unnamed !== null) {
+    return unnamed;
+  }
+  if (typeof grammar !== "string" || !/^[^/.:][^:]*\.json$/.test(grammar) || grammar.split("/").includes("..")) {
+    return `defineLanguage ${id}: grammar is the path of a JSON file in the pack, such as assets/${id}.tmLanguage.json`;
+  }
+  return null;
+}
+function definedLanguageOf(languages, path) {
+  const name = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1).toLowerCase();
+  const dot = name.lastIndexOf(".");
+  const extension = dot <= 0 ? null : name.slice(dot + 1);
+  return languages.find((language) => language.filenames.some((each) => each.toLowerCase() === name)) ?? (extension === null ? null : languages.find((language) => language.extensions.some((each) => each.toLowerCase() === extension)) ?? null);
+}
+var MAX_SOURCED_LAUNCHES = 64;
+var MAX_MACHINE_CANDIDATES = 16;
+var MAX_MACHINE_STEPS = 16;
+var MAX_UI_SOURCE_DESCRIPTION = 200;
+var MAX_UI_SOURCE_PARAMETERS_BYTES = 2048;
+var MAX_UI_SOURCE_ANSWER_BYTES = 32768;
+var MAX_REFERENCE_ITEMS = 200;
+var MAX_COMPOSER_TEXT = 1e5;
+function uiSourceName(extension, source) {
+  return `${extension}/${source}`;
+}
+var EXTENSION_PROPOSED_CONTRACTS = {
+  viewAccessory: "The viewAccessory slot",
+  canvasFloors: "Reading data-canvas-floor",
+  charts: "Importing @ruimte/extension/charts",
+  agentsUi: "Importing @ruimte/extension/agents-ui"
+};
+var EXTENSION_PROPOSED_MODULES = {
+  "@ruimte/extension/charts": "charts",
+  "@ruimte/extension/agents-ui": "agentsUi"
+};
+function proposedModuleRefusal(manifest, module) {
+  const kind = Object.hasOwn(EXTENSION_PROPOSED_MODULES, module) ? EXTENSION_PROPOSED_MODULES[module] : undefined;
+  return kind === undefined ? null : proposedPartRefusal(manifest, kind, true);
+}
+var EXTENSION_PROPOSED_PARTS = [
+  ...Object.keys(EXTENSION_POINTS).filter((kind) => EXTENSION_POINTS[kind]?.proposed === true),
+  ...Object.keys(EXTENSION_PROPOSED_CONTRACTS)
+];
+function projectSettingKey(projectId, key) {
+  return `project:${projectId}:setting.${key}`;
+}
+function pointOf(kind) {
+  return Object.hasOwn(EXTENSION_POINTS, kind) ? EXTENSION_POINTS[kind] ?? null : null;
+}
+function contractOf(kind) {
+  return Object.hasOwn(EXTENSION_PROPOSED_CONTRACTS, kind) ? EXTENSION_PROPOSED_CONTRACTS[kind] ?? null : null;
+}
+function extensionPointOf(side, define) {
+  const kind = Object.keys(EXTENSION_POINTS).find((each) => EXTENSION_POINTS[each]?.define === define && EXTENSION_POINTS[each]?.side === side);
+  const point = kind === undefined ? null : pointOf(kind);
+  return kind === undefined || point === null ? null : { kind, point };
+}
+function proposedPartsOf(manifest) {
+  const provided = Object.keys(manifest.provides ?? {}).filter((kind) => pointOf(kind)?.proposed === true);
+  const named = (manifest.proposed ?? []).filter((kind) => pointOf(kind)?.proposed !== false);
+  return [...new Set([...named, ...provided])];
+}
+function allowsProposed(provenance) {
+  return provenance === "dev-link" || provenance === "development" || provenance === "built-in";
+}
+function proposedRefusal(manifest, provenance) {
+  const parts = proposedPartsOf(manifest);
+  if (parts.length === 0 || allowsProposed(provenance)) {
+    return null;
+  }
+  return `This extension uses a part of Ruimte that is not final yet (${parts.join(", ")}). It works while its author develops it, and an installed extension cannot use it.`;
+}
+function extensionRunRefusal(manifest, provenance) {
+  return (manifest.api === undefined ? null : extensionApiRefusal(manifest.api)) ?? proposedRefusal(manifest, provenance);
+}
+function proposedPartRefusal(manifest, kind, proposedAllowed) {
+  const point = pointOf(kind);
+  const subject = point === null ? contractOf(kind) : point.proposed ? point.define : null;
+  if (subject === null) {
+    return null;
+  }
+  if (!(manifest.proposed ?? []).includes(kind)) {
+    return `${subject} is still proposed; name ${kind} under proposed in manifest.json`;
+  }
+  return proposedAllowed ? null : `${subject} is still proposed, which an installed extension cannot use`;
+}
+function proposedSlotRefusal(manifest, slots, proposedAllowed) {
+  return Object.hasOwn(slots, "viewAccessory") ? proposedPartRefusal(manifest, "viewAccessory", proposedAllowed) : null;
+}
+function extensionPointRefusal(manifest, side, define, id, proposedAllowed) {
+  const found = extensionPointOf(side, define);
+  if (found === null) {
+    return `${define} registers nothing this Ruimte takes from an extension`;
+  }
+  const { kind } = found;
+  return proposedPartRefusal(manifest, kind, proposedAllowed) ?? ((manifest.provides?.[kind] ?? []).includes(id) ? null : `${define} got ${id}, which manifest.json does not list under provides.${kind}`);
+}
+function providedIds(manifest, kind, proposedAllowed) {
+  const point = pointOf(kind);
+  if (point === null || !hasExtensionPermission(manifest.permissions, point.permission)) {
+    return [];
+  }
+  if (point.proposed && (!proposedAllowed || !(manifest.proposed ?? []).includes(kind))) {
+    return [];
+  }
+  return manifest.provides?.[kind] ?? [];
+}
 
 // apps/server/src/extensions/test-react.ts
 import { realpathSync } from "fs";
@@ -28,8 +633,8 @@ function formatModule() {
   return besideExtension("@adecore/ui/format");
 }
 function uiModule() {
-  const { SettingsRow, SettingsSection } = besideExtension("@adecore/ui/settings");
-  return { ...besideExtension("@adecore/ui"), SettingsRow, SettingsSection };
+  const components = { ...besideExtension("@adecore/ui"), ...besideExtension("@adecore/ui/settings") };
+  return Object.fromEntries(EXTENSION_UI_NAMES.map((name) => [name, components[name]]));
 }
 function chartsModule() {
   return besideExtension("@adecore/charts");
@@ -1196,6 +1801,7 @@ function datetime(args) {
   return new RegExp(`^${dateSource}T(?:${timeRegex})$`);
 }
 var anyString = /^[\s\S]{0,}$/;
+var integer = /^-?\d+$/;
 var number = /^-?\d+(?:\.\d+)?$/;
 var boolean = /^(?:true|false)$/i;
 var lowercase = /^[^A-Z]*$/;
@@ -2749,6 +3355,284 @@ function handleIntersectionResults(result, left, right) {
   result.value = merged.data;
   return result;
 }
+var $ZodTuple = /* @__PURE__ */ $constructor("$ZodTuple", (inst, def) => {
+  $ZodType.init(inst, def);
+  const items = def.items;
+  const memo = globalConfig.memoizer;
+  memo?.attach(inst);
+  inst._zod.parse = (payload, ctx) => {
+    const input = payload.value;
+    if (!Array.isArray(input)) {
+      payload.issues.push({
+        input,
+        inst,
+        expected: "tuple",
+        code: "invalid_type"
+      });
+      return payload;
+    }
+    payload.value = memo ? memo.alloc(inst, payload, [], ctx) : [];
+    const proms = [];
+    const optinStart = getTupleOptStart(items, "optin");
+    const optoutStart = getTupleOptStart(items, "optout");
+    if (!def.rest) {
+      if (input.length < optinStart) {
+        payload.issues.push({
+          code: "too_small",
+          minimum: optinStart,
+          inclusive: true,
+          input,
+          inst,
+          origin: "array"
+        });
+        return payload;
+      }
+      if (input.length > items.length) {
+        payload.issues.push({
+          code: "too_big",
+          maximum: items.length,
+          inclusive: true,
+          input,
+          inst,
+          origin: "array"
+        });
+      }
+    }
+    const itemResults = new Array(items.length);
+    const abortEarly = def.rest ? ctx?.abortEarly : undefined;
+    let itemAborted = false;
+    for (let i = 0;i < items.length; i++) {
+      const r = items[i]._zod.run({ value: input[i], issues: [] }, ctx);
+      if (r instanceof Promise) {
+        proms.push(r.then((rr) => {
+          itemResults[i] = rr;
+        }));
+      } else {
+        itemResults[i] = r;
+        if (abortEarly && !itemAborted && r.issues.length)
+          itemAborted = aborted(r);
+      }
+    }
+    if (def.rest && !itemAborted) {
+      let i = items.length - 1;
+      const rest = input.slice(items.length);
+      let seen = payload.issues.length;
+      for (const el of rest) {
+        if (abortEarly && payload.issues.length !== seen) {
+          if (aborted(payload, seen))
+            break;
+          seen = payload.issues.length;
+        }
+        i++;
+        const result = def.rest._zod.run({ value: el, issues: [] }, ctx);
+        if (result instanceof Promise) {
+          proms.push(result.then((r) => handleTupleResult(r, payload, i)));
+        } else {
+          handleTupleResult(result, payload, i);
+        }
+      }
+    }
+    if (proms.length) {
+      return Promise.all(proms).then(() => handleTupleResults(itemResults, payload, items, input, optoutStart));
+    }
+    return handleTupleResults(itemResults, payload, items, input, optoutStart);
+  };
+});
+function getTupleOptStart(items, key) {
+  for (let i = items.length - 1;i >= 0; i--) {
+    const omittable = key === "optin" ? items[i]._zod.optin !== undefined : items[i]._zod.optout === "optional";
+    if (!omittable)
+      return i + 1;
+  }
+  return 0;
+}
+function handleTupleResult(result, final, index) {
+  if (result.issues.length) {
+    final.issues.push(...prefixIssues(index, result.issues));
+  }
+  final.value[index] = result.value;
+}
+function handleTupleResults(itemResults, final, items, input, optoutStart) {
+  for (let i = 0;i < items.length; i++) {
+    const r = itemResults[i];
+    const isPresent = i < input.length;
+    if (!isPresent && i >= optoutStart && items[i]._zod.optin === "optional") {
+      final.value.length = i;
+      break;
+    }
+    if (r.issues.length) {
+      if (!isPresent && i >= optoutStart) {
+        final.value.length = i;
+        break;
+      }
+      final.issues.push(...prefixIssues(i, r.issues));
+    }
+    final.value[i] = r.value;
+  }
+  for (let i = final.value.length - 1;i >= input.length; i--) {
+    if (items[i]._zod.optout === "optional" && final.value[i] === undefined) {
+      final.value.length = i;
+    } else {
+      break;
+    }
+  }
+  return final;
+}
+var $ZodRecord = /* @__PURE__ */ $constructor("$ZodRecord", (inst, def) => {
+  $ZodType.init(inst, def);
+  const memo = globalConfig.memoizer;
+  memo?.attach(inst);
+  inst._zod.parse = (payload, ctx) => {
+    const input = payload.value;
+    if (!isPlainObject(input)) {
+      payload.issues.push({
+        expected: "record",
+        code: "invalid_type",
+        input,
+        inst
+      });
+      return payload;
+    }
+    const proms = [];
+    const values = def.keyType._zod.values;
+    if (values && !def.partial) {
+      payload.value = memo ? memo.alloc(inst, payload, {}, ctx) : {};
+      const recordKeys = new Set;
+      for (const key of values) {
+        if (typeof key === "string" || typeof key === "number" || typeof key === "symbol") {
+          recordKeys.add(typeof key === "number" ? key.toString() : key);
+          if (key === "__proto__")
+            continue;
+          const keyResult = def.keyType._zod.run({ value: key, issues: [] }, ctx);
+          if (keyResult instanceof Promise) {
+            throw new Error("Async schemas not supported in object keys currently");
+          }
+          if (keyResult.issues.length) {
+            payload.issues.push({
+              code: "invalid_key",
+              origin: "record",
+              issues: keyResult.issues.map((iss) => finalizeIssue(iss, ctx, config())),
+              input: key,
+              path: [key],
+              inst
+            });
+            continue;
+          }
+          const outKey = keyResult.value;
+          if (outKey === "__proto__")
+            continue;
+          const result = def.valueType._zod.run({ value: input[key], issues: [] }, ctx);
+          if (result instanceof Promise) {
+            proms.push(result.then((result) => {
+              if (result.issues.length) {
+                payload.issues.push(...prefixIssues(key, result.issues));
+              }
+              payload.value[outKey] = result.value;
+            }));
+          } else {
+            if (result.issues.length) {
+              payload.issues.push(...prefixIssues(key, result.issues));
+            }
+            payload.value[outKey] = result.value;
+          }
+        }
+      }
+      let unrecognized;
+      for (const key in input) {
+        if (!recordKeys.has(key)) {
+          if (def.mode === "loose") {
+            if (key === "__proto__")
+              continue;
+            payload.value[key] = input[key];
+          } else {
+            unrecognized = unrecognized ?? [];
+            unrecognized.push(key);
+          }
+        }
+      }
+      if (unrecognized && unrecognized.length > 0) {
+        payload.issues.push({
+          code: "unrecognized_keys",
+          input,
+          inst,
+          keys: unrecognized,
+          continue: true
+        });
+      }
+    } else {
+      payload.value = memo ? memo.alloc(inst, payload, {}, ctx) : {};
+      let unrecognized;
+      for (const key of Reflect.ownKeys(input)) {
+        if (key === "__proto__")
+          continue;
+        if (!Object.prototype.propertyIsEnumerable.call(input, key))
+          continue;
+        let keyResult = def.keyType._zod.run({ value: key, issues: [] }, ctx);
+        if (keyResult instanceof Promise) {
+          throw new Error("Async schemas not supported in object keys currently");
+        }
+        const checkNumericKey = typeof key === "string" && number.test(key) && keyResult.issues.length;
+        if (checkNumericKey) {
+          const retryResult = def.keyType._zod.run({ value: Number(key), issues: [] }, ctx);
+          if (retryResult instanceof Promise) {
+            throw new Error("Async schemas not supported in object keys currently");
+          }
+          if (retryResult.issues.length === 0) {
+            keyResult = retryResult;
+          }
+        }
+        if (keyResult.issues.length) {
+          if (def.mode === "loose") {
+            payload.value[key] = input[key];
+          } else if (values) {
+            unrecognized = unrecognized ?? [];
+            unrecognized.push(key);
+          } else {
+            payload.issues.push({
+              code: "invalid_key",
+              origin: "record",
+              issues: keyResult.issues.map((iss) => finalizeIssue(iss, ctx, config())),
+              input: key,
+              path: [key],
+              inst
+            });
+          }
+          continue;
+        }
+        const outKey = keyResult.value;
+        if (outKey === "__proto__")
+          continue;
+        const result = def.valueType._zod.run({ value: input[key], issues: [] }, ctx);
+        if (result instanceof Promise) {
+          proms.push(result.then((result) => {
+            if (result.issues.length) {
+              payload.issues.push(...prefixIssues(key, result.issues));
+            }
+            payload.value[outKey] = result.value;
+          }));
+        } else {
+          if (result.issues.length) {
+            payload.issues.push(...prefixIssues(key, result.issues));
+          }
+          payload.value[outKey] = result.value;
+        }
+      }
+      if (unrecognized && unrecognized.length > 0) {
+        payload.issues.push({
+          code: "unrecognized_keys",
+          input,
+          inst,
+          keys: unrecognized,
+          continue: true
+        });
+      }
+    }
+    if (proms.length) {
+      return Promise.all(proms).then(() => payload);
+    }
+    return payload;
+  };
+});
 var $ZodEnum = /* @__PURE__ */ $constructor("$ZodEnum", (inst, def) => {
   $ZodType.init(inst, def);
   const values = getEnumValues(def.entries);
@@ -4789,7 +5673,176 @@ var intersectionProcessor = (schema, ctx, json, params) => {
   json.allOf = allOf;
   ctx.intersections.push(allOf);
 };
+var tupleProcessor = (schema, ctx, _json, params) => {
+  const json = _json;
+  const def = schema._zod.def;
+  json.type = "array";
+  const prefixPath = ctx.target === "draft-2020-12" ? "prefixItems" : "items";
+  const restPath = ctx.target === "draft-2020-12" ? "items" : ctx.target === "openapi-3.0" ? "items" : "additionalItems";
+  const prefixItems = def.items.map((x, i) => processSchema(x, ctx, {
+    ...params,
+    path: [...params.path, prefixPath, i]
+  }));
+  const rest = def.rest ? processSchema(def.rest, ctx, {
+    ...params,
+    path: [...params.path, restPath, ...ctx.target === "openapi-3.0" ? [def.items.length] : []]
+  }) : null;
+  let minItems = def.items.length;
+  while (minItems > 0) {
+    const item = def.items[minItems - 1];
+    const optional = ctx.io === "input" ? inputOptin(item) !== undefined : item._zod.optout === "optional";
+    if (!optional)
+      break;
+    minItems--;
+  }
+  const maxItems = def.items.length;
+  const isClosed = !def.rest;
+  if (ctx.target === "draft-2020-12") {
+    json.prefixItems = prefixItems;
+    if (isClosed) {
+      json.items = false;
+    } else if (rest) {
+      json.items = rest;
+    }
+    if (minItems > 0)
+      json.minItems = minItems;
+    if (isClosed)
+      json.maxItems = maxItems;
+  } else if (ctx.target === "openapi-3.0") {
+    json.items = {
+      anyOf: prefixItems
+    };
+    if (rest) {
+      json.items.anyOf.push(rest);
+    }
+    if (minItems > 0)
+      json.minItems = minItems;
+    if (isClosed)
+      json.maxItems = maxItems;
+  } else {
+    json.items = prefixItems;
+    if (isClosed) {
+      json.additionalItems = false;
+    } else if (rest) {
+      json.additionalItems = rest;
+    }
+    if (minItems > 0)
+      json.minItems = minItems;
+    if (isClosed)
+      json.maxItems = maxItems;
+  }
+  const { minimum, maximum } = aggregateChecks(schema);
+  if (typeof minimum === "number")
+    json.minItems = minimum;
+  if (typeof maximum === "number")
+    json.maxItems = maximum;
+};
+function stringifyKeyNames(bySchema, json, visited) {
+  if (json.$ref) {
+    if (visited.has(json))
+      return json;
+    visited.add(json);
+    const def = bySchema.get(json)?.def;
+    if (!def)
+      return json;
+    const inlined = stringifyKeyNames(bySchema, def, visited);
+    return inlined === def ? json : inlined;
+  }
+  for (const keyword of ["anyOf", "oneOf"]) {
+    const branches = json[keyword];
+    if (!Array.isArray(branches))
+      continue;
+    const mapped = branches.map((branch) => stringifyKeyNames(bySchema, branch, visited));
+    if (mapped.some((branch, i) => branch !== branches[i]))
+      json = { ...json, [keyword]: mapped };
+  }
+  const types = Array.isArray(json.type) ? json.type : [json.type];
+  const numericType = !types.includes("string") && types.some((t) => t === "number" || t === "integer");
+  const values = json.enum ?? (json.const !== undefined ? [json.const] : undefined);
+  if (!numericType && !values?.some((v) => typeof v === "number"))
+    return json;
+  const { minimum, maximum, exclusiveMinimum, exclusiveMaximum, multipleOf, format, id, ...rest } = json;
+  if (rest.enum)
+    rest.enum = rest.enum.map((v) => typeof v === "number" ? String(v) : v);
+  else if (typeof rest.const === "number")
+    rest.const = String(rest.const);
+  if (!numericType)
+    return rest;
+  rest.type = "string";
+  if (!values)
+    rest.pattern = (types.includes("number") ? number : integer).source;
+  return rest;
+}
 var pendingRecords = new WeakMap;
+function rewriteKeyNames(ctx) {
+  const bySchema = new Map;
+  for (const entry of ctx.seen.values()) {
+    if (entry.def && !bySchema.has(entry.schema))
+      bySchema.set(entry.schema, entry);
+  }
+  const rewrites = new Map;
+  for (const record of pendingRecords.get(ctx) ?? []) {
+    const seen = ctx.seen.get(record);
+    const names = (seen?.def ?? seen?.schema)?.propertyNames;
+    if (!names || names === true || rewrites.has(names))
+      continue;
+    const rewritten = stringifyKeyNames(bySchema, names, new Set);
+    if (rewritten !== names)
+      rewrites.set(names, rewritten);
+  }
+  if (!rewrites.size)
+    return;
+  for (const entry of ctx.seen.values()) {
+    for (const carrier of [entry.schema, entry.def]) {
+      const rewritten = carrier && rewrites.get(carrier.propertyNames);
+      if (rewritten)
+        carrier.propertyNames = rewritten;
+    }
+  }
+}
+var recordProcessor = (schema, ctx, _json, params) => {
+  const json = _json;
+  const def = schema._zod.def;
+  json.type = "object";
+  const keyType = def.keyType;
+  const patterns = aggregateChecks(keyType).patterns;
+  if (def.mode === "loose" && patterns && patterns.size > 0) {
+    const valueSchema = processSchema(def.valueType, ctx, {
+      ...params,
+      path: [...params.path, "patternProperties", "*"]
+    });
+    json.patternProperties = {};
+    for (const pattern of patterns) {
+      assignProp(json.patternProperties, exactPattern(pattern).source, valueSchema);
+    }
+  } else {
+    if (ctx.target === "draft-07" || ctx.target === "draft-2020-12") {
+      json.propertyNames = processSchema(def.keyType, ctx, {
+        ...params,
+        path: [...params.path, "propertyNames"]
+      });
+      let pending = pendingRecords.get(ctx);
+      if (!pending) {
+        pending = [];
+        pendingRecords.set(ctx, pending);
+        ctx.deferred.push(() => rewriteKeyNames(ctx));
+      }
+      pending.push(schema);
+    }
+    json.additionalProperties = processSchema(def.valueType, ctx, {
+      ...params,
+      path: [...params.path, "additionalProperties"]
+    });
+  }
+  const keyValues = keyType._zod.values;
+  const omittableOnInput = ctx.io === "input" && inputOptin(def.valueType) !== undefined;
+  if (keyValues && !def.partial && !omittableOnInput) {
+    const validKeyValues = [...keyValues].filter((v) => typeof v === "string" || typeof v === "number");
+    if (validKeyValues.length > 0) {
+      json.required = validKeyValues.map(String);
+    }
+  }
+};
 var nullableProcessor = (schema, ctx, json, params) => {
   const def = schema._zod.def;
   const inner = processSchema(def.innerType, ctx, params);
@@ -5576,6 +6629,63 @@ function intersection(left, right) {
     right
   });
 }
+var ZodTuple = /* @__PURE__ */ $constructor("ZodTuple", (inst, def) => {
+  _ensureDefaultMemoizer();
+  $ZodTuple.init(inst, def);
+  ZodType.init(inst, def);
+  inst._zod.processJSONSchema = (ctx, json, params) => tupleProcessor(inst, ctx, json, params);
+}, {
+  rest(rest) {
+    return this.clone({
+      ...this._zod.def,
+      rest
+    });
+  },
+  partial() {
+    const def = this._zod.def;
+    if (def.checks?.length)
+      throw new Error(".partial() cannot be used on tuple schemas containing refinements");
+    return this.clone({
+      ...def,
+      items: def.items.map((item) => new ZodOptional({ type: "optional", innerType: item }))
+    });
+  }
+});
+function tuple(items, _paramsOrRest, _params) {
+  const hasRest = _paramsOrRest instanceof $ZodType;
+  const params = hasRest ? _params : _paramsOrRest;
+  const rest = hasRest ? _paramsOrRest : null;
+  return new ZodTuple({
+    type: "tuple",
+    items,
+    rest,
+    ...normalizeParams(params)
+  });
+}
+var ZodRecord = /* @__PURE__ */ $constructor("ZodRecord", (inst, def) => {
+  _ensureDefaultMemoizer();
+  $ZodRecord.init(inst, def);
+  ZodType.init(inst, def);
+  inst._zod.processJSONSchema = (ctx, json, params) => recordProcessor(inst, ctx, json, params);
+  inst.keyType = def.keyType;
+  inst.valueType = def.valueType;
+});
+function record(keyType, valueType, params) {
+  if (!valueType || !valueType._zod) {
+    return new ZodRecord({
+      type: "record",
+      keyType: string2(),
+      valueType: keyType,
+      ...normalizeParams(valueType)
+    });
+  }
+  return new ZodRecord({
+    type: "record",
+    keyType,
+    valueType,
+    ...normalizeParams(params)
+  });
+}
 var ZodEnum = /* @__PURE__ */ $constructor("ZodEnum", (inst, def) => {
   $ZodEnum.init(inst, def);
   ZodType.init(inst, def);
@@ -5973,10 +7083,22 @@ var ArtifactCleanupResultSchema = object({
 });
 
 // packages/contracts/src/extension-actions.ts
-var NodeRefSchema = object({ id: string2().min(1) });
-var nodeInput = object({ node: NodeRefSchema });
-var launchInput = object({ launch: string2().trim().min(1) });
-var routineInput = object({ routine: string2().min(1) });
+var RefSchema = object({ id: string2().min(1) });
+var IdOrRefSchema = union([
+  string2().trim().min(1).transform((id) => ({ id })),
+  RefSchema
+]);
+var nodeInput = object({ node: RefSchema });
+var launchInput = object({ launch: IdOrRefSchema });
+var launchFieldName = string2().trim().min(1).max(200);
+var launchRunInput = {
+  command: string2().trim().min(1).optional(),
+  cwd: string2().trim().min(1).optional(),
+  url: string2().trim().min(1).optional(),
+  env: record(string2().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), string2().nullable()).optional(),
+  members: array(IdOrRefSchema).min(1).optional()
+};
+var routineInput = object({ routine: IdOrRefSchema });
 var publishedName = string2().min(1).max(ARTIFACT_LIMITS.fileNameLength);
 var PublishedTextSchema = object({ name: publishedName, text: string2() });
 var PublishedBytesSchema = object({ name: publishedName, base64: base642() });
@@ -5987,12 +7109,14 @@ var EXTENSION_ACTION_INPUTS = {
   "launch.start": launchInput,
   "launch.restart": launchInput,
   "launch.stop": launchInput,
+  "launch.create": object({ name: launchFieldName, kind: _enum(["service", "task", "group"]), ...launchRunInput }),
+  "launch.edit": launchInput.extend({ name: launchFieldName.optional(), ...launchRunInput }),
   "routine.list": object({}),
   "routine.run": routineInput,
   "routine.pause": routineInput,
   "routine.resume": routineInput,
   "artifact.list": object({}),
-  "artifact.read": object({ artifact: string2().min(1), version: string2().min(1).optional(), file: number2().int().nonnegative().optional() }),
+  "artifact.read": object({ artifact: IdOrRefSchema, version: IdOrRefSchema.optional(), file: number2().int().nonnegative().optional() }),
   "artifact.publish": object({
     files: array(union([PublishedTextSchema, PublishedBytesSchema])).min(1).max(ARTIFACT_LIMITS.filesPerVersion),
     title: string2().trim().min(1).max(ARTIFACT_LIMITS.titleLength).optional(),
@@ -6010,7 +7134,8 @@ var EXTENSION_ACTION_INPUTS = {
   "device.inspect": nodeInput,
   "device.screenshot": nodeInput,
   "device.tap": nodeInput.extend({ x: number2().min(0), y: number2().min(0) }),
-  "device.launch": nodeInput.extend({ app: string2().trim().min(1).max(256) })
+  "device.launch": nodeInput.extend({ app: string2().trim().min(1).max(256) }),
+  "chat.inspect": object({ chat: IdOrRefSchema })
 };
 function parseExtensionActionInput(name, input) {
   const parsed = EXTENSION_ACTION_INPUTS[name].safeParse(input ?? {});
@@ -6020,204 +7145,27 @@ function parseExtensionActionInput(name, input) {
   return { ok: true, input: parsed.data };
 }
 
-// packages/contracts/src/extension-permissions.ts
-var EXTENSION_ACTIONS = {
-  "launch.list": "launches.read",
-  "launch.read": "launches.read",
-  "launch.start": "launches.run",
-  "launch.restart": "launches.run",
-  "launch.stop": "launches.run",
-  "routine.list": "routines.read",
-  "routine.run": "routines.run",
-  "routine.pause": "routines.run",
-  "routine.resume": "routines.run",
-  "artifact.list": "artifacts.read",
-  "artifact.read": "artifacts.read",
-  "artifact.publish": "artifacts.write",
-  "browser.inspect": "browser.control",
-  "browser.navigate": "browser.control",
-  "browser.back": "browser.control",
-  "browser.forward": "browser.control",
-  "browser.reload": "browser.control",
-  "browser.screenshot": "browser.control",
-  "device.list": "devices.control",
-  "device.inspect": "devices.control",
-  "device.screenshot": "devices.control",
-  "device.tap": "devices.control",
-  "device.launch": "devices.control"
-};
-function extensionActionPermission(action) {
-  return Object.hasOwn(EXTENSION_ACTIONS, action) ? EXTENSION_ACTIONS[action] ?? null : null;
-}
-
-// packages/contracts/src/extension-vocabularies.generated.ts
-var EXTENSION_SLOT_NAMES = [
-  "selectionBar",
-  "nodeHeader",
-  "nodeMenu",
-  "canvasMenu",
-  "lineMenu",
-  "viewToolbar",
-  "viewMenu",
-  "panelHeader",
-  "commandPalette",
-  "projectMenu",
-  "sidebarFooter",
-  "editorStatusBar",
-  "sidebarRow",
-  "tabMenu",
-  "emptyCanvas",
-  "startScreen",
-  "projectBanner",
-  "threadHeader",
-  "emptyThread",
-  "toolActions",
-  "fileRowBadge",
-  "fileBreadcrumb",
-  "terminalMenu",
-  "browserMenu",
-  "textMenu",
-  "noteToolbar",
-  "routineMenu",
-  "composer",
-  "messageActions",
-  "fileMenu",
-  "editorToolbar",
-  "editorMenu",
-  "diffToolbar",
-  "terminalToolbar",
-  "browserToolbar",
-  "viewAccessory"
-];
-
-// packages/contracts/src/extension-client.ts
-function isExtensionSlotName(name) {
-  return EXTENSION_SLOT_NAMES.includes(name);
-}
-var MACHINE_AREAS = {
-  launch: "launches",
-  routine: "routines",
-  artifact: "artifacts",
-  browser: "browser",
-  device: "devices"
-};
-function extensionActionCall(action) {
-  const dot = action.indexOf(".");
-  return `${MACHINE_AREAS[action.slice(0, dot)] ?? action.slice(0, dot)}${action.slice(dot)}`;
-}
-var EXTENSION_CLIENT_PERMISSIONS = {
-  "files.readText": "files.read",
-  "files.write": "files.write",
-  "files.list": "files.read",
-  "files.watch": "files.read",
-  "git.status": "git.read",
-  "git.diff": "git.read",
-  "git.log": "git.read",
-  "terminals.read": "terminals.read",
-  "terminals.open": "canvas.write",
-  "database.connections": "database.read",
-  "database.query": "database.read",
-  "chats.list": "chats.read",
-  "chats.read": "chats.read",
-  "chats.send": "chats.send",
-  "views.createCanvas": "views.write",
-  "views.rename": "views.write",
-  "context.read": "context.read",
-  "agents.run": "agents.run",
-  "agents.stream": "agents.run",
-  "agents.start": "agents.start",
-  "canvas.createNote": "canvas.write",
-  "canvas.createFile": "canvas.write",
-  "canvas.createBrowser": "canvas.write",
-  "canvas.createNode": "canvas.write",
-  "canvas.update": "canvas.write",
-  "canvas.writeNote": "canvas.write",
-  "canvas.arrange": "canvas.write",
-  "canvas.remove": "canvas.write",
-  "canvas.group": "canvas.write",
-  "canvas.link": "canvas.write",
-  "canvas.unlink": "canvas.write",
-  useAgents: "agents.status",
-  useAgent: "agents.status",
-  useSubagents: "agents.status",
-  useUsageLimits: "usage.read",
-  Chat: "agents.start",
-  ...Object.fromEntries(Object.entries(EXTENSION_ACTIONS).map(([action, permission]) => [extensionActionCall(action), permission]))
-};
-function extensionCallPermission(call) {
-  return Object.hasOwn(EXTENSION_CLIENT_PERMISSIONS, call) ? EXTENSION_CLIENT_PERMISSIONS[call] ?? null : null;
-}
-function missingPermissionMessage(extension, permission) {
-  return `${extension} did not ask for the permission ${permission} in its manifest`;
-}
-function lazyComponentProblem(surface, what) {
-  const { component } = surface;
-  if (surface.frame !== undefined || typeof component === "function" && component.length === 0 && !/^(class|function [A-Z])/.test(String(component))) {
-    return null;
-  }
-  return `${what}: component must be a lazy import, such as () => import('./Panel')`;
-}
-function shortcutProblem(shortcut) {
-  const parts = shortcut.toLowerCase().split("+");
-  return parts.some((part) => part === "mod" || part === "alt") ? null : `${shortcut} has no modifier: a shortcut needs mod or alt`;
-}
-var WINDOWS_ABSOLUTE = /^([A-Za-z]:[\\/]|[\\/]{2})/;
-function splitPath(path, separator) {
-  const drive = /^([A-Za-z]:)[\\/]/.exec(path)?.[1];
-  const root = drive !== undefined ? `${drive}${separator}` : /^[\\/]{2}/.test(path) ? `${separator}${separator}` : /^[\\/]/.test(path) ? separator : "";
-  return {
-    root,
-    parts: path.slice(drive === undefined ? 0 : 2).split(/[\\/]/).filter((part) => part !== "" && part !== ".")
-  };
-}
-function joinedPath({ root, parts }, separator) {
-  return `${root}${parts.join(separator)}`;
-}
-function extensionProjectPath(folder, path) {
-  const windows = WINDOWS_ABSOLUTE.test(folder);
-  const separator = windows ? "\\" : "/";
-  const absolute = path.startsWith("/") || path.startsWith("\\") || WINDOWS_ABSOLUTE.test(path);
-  const inFolder = splitPath(folder, separator);
-  const named = absolute ? splitPath(path, separator) : { root: inFolder.root, parts: [...inFolder.parts, ...splitPath(path, separator).parts] };
-  const root = joinedPath(inFolder, separator);
-  const joined = joinedPath(named, separator);
-  const same = (text) => windows ? text.toLowerCase() : text;
-  const within = same(root.endsWith(separator) ? root : `${root}${separator}`);
-  if (named.parts.includes("..") || same(joined) !== same(root) && !same(joined).startsWith(within)) {
-    return null;
-  }
-  return joined;
-}
-function wordsOver(english, own) {
-  const merged = { ...english };
-  for (const [key, value] of Object.entries(own)) {
-    const under = merged[key];
-    merged[key] = typeof value === "object" && typeof under === "object" ? wordsOver(under, value) : value;
-  }
-  return merged;
-}
-function wordAt(words, key) {
-  const flat = words[key];
-  if (typeof flat === "string") {
-    return flat;
-  }
-  let found = words;
-  for (const part of key.split(".")) {
-    found = typeof found === "object" ? found[part] : undefined;
-  }
-  return typeof found === "string" ? found : undefined;
-}
-function extensionWord(words, language, key, values = {}) {
-  const count = values.count;
-  const plural = typeof count === "number" ? [`${key}_${new Intl.PluralRules(language).select(count)}`, `${key}_other`] : [];
-  const text = [...plural, key].map((each) => wordAt(words, each)).find((each) => each !== undefined) ?? key;
-  return Object.entries(values).reduce((written, [name, value]) => written.replaceAll(`{{${name}}}`, String(value)), text);
-}
-
 // packages/contracts/src/extension-context.ts
 function contextSelection(of) {
   const named = new Set(of.nodeIds ?? []);
   return (nodeId, viewId) => viewId === of.viewId || named.has(nodeId);
+}
+// packages/contracts/src/extension-results.ts
+function extensionAgentStatus(status, needsYou = false) {
+  if (needsYou || status === "needs-you") {
+    return "needsYou";
+  }
+  if (status === "running") {
+    return "running";
+  }
+  return status === "idle" ? "idle" : "stopped";
+}
+function extensionChatFor(summary, seesStatus) {
+  if (seesStatus) {
+    return summary;
+  }
+  const { status: _status, ...rest } = summary;
+  return rest;
 }
 
 // packages/contracts/src/node-accents.ts
@@ -6241,44 +7189,58 @@ var NODE_ACCENT_COLORS = {
   rose: "#ec003f"
 };
 
-// packages/contracts/src/extension-results.ts
-function extensionAgentStatus(status, needsYou = false) {
-  if (needsYou || status === "needs-you") {
-    return "needsYou";
-  }
-  if (status === "running") {
-    return "running";
-  }
-  return status === "idle" ? "idle" : "stopped";
-}
-function extensionChatOf(info) {
-  return {
-    id: info.chatId,
-    provider: info.provider,
-    status: extensionAgentStatus(info.status, (info.requests?.length ?? 0) > 0),
-    model: info.model,
-    cwd: info.cwd
-  };
-}
-
 // apps/server/src/extensions/policy.ts
 var SERVER_EVENTS = {
   "chat.status": {
-    permission: "chats.read",
-    payload: ({ info }) => ({ chat: extensionChatOf(info) })
+    permission: "agents.status",
+    payload: ({ info }) => ({
+      chat: { id: info.chatId },
+      status: extensionAgentStatus(info.status, (info.requests?.length ?? 0) > 0)
+    })
   },
   "chat.event": {
     permission: "chats.read",
-    payload: ({ chatId }) => ({ chatId })
+    payload: chatEventPayload
   },
   "session.status": {
-    permission: "terminals.read",
+    permission: "agents.status",
     payload: ({ sessionId, agent }) => ({
-      nodeId: sessionId,
+      node: { id: sessionId },
       status: extensionAgentStatus(agent?.status, (agent?.requests?.length ?? 0) > 0)
     })
+  },
+  "launch.status": {
+    permission: "launches.read",
+    payload: ({ projectId, launchId, state, exitCode }) => ({ project: { id: projectId }, launch: { id: launchId }, state, exitCode })
+  },
+  "project.opened": {
+    permission: "projects.read",
+    payload: ({ project }) => ({
+      project: { id: project.id, name: project.name, folder: project.folder }
+    })
+  },
+  "project.closed": {
+    permission: "projects.read",
+    payload: ({ projectId }) => ({ project: { id: projectId } })
   }
 };
+function chatEventPayload({ chatId, event, seq }) {
+  if (seq === undefined) {
+    return null;
+  }
+  const chat = { id: chatId };
+  switch (event.type) {
+    case "item":
+      return { chat, seq, change: "item", item: typeof event.item?.id === "string" ? event.item.id : null };
+    case "delta":
+      return { chat, seq, change: "text", item: typeof event.itemId === "string" ? event.itemId : null };
+    case "info":
+    case "reset":
+      return { chat, seq, change: event.type, item: null };
+    default:
+      return null;
+  }
+}
 function serverEvent(name) {
   return Object.hasOwn(SERVER_EVENTS, name) ? SERVER_EVENTS[name] ?? null : null;
 }
@@ -6307,16 +7269,42 @@ function actionRefusal(id, action, permissions) {
 }
 var STORAGE_ASKS = new Set(["storage.get", "storage.set", "storage.delete"]);
 function askRefusal(id, method, args, permissions) {
-  if (STORAGE_ASKS.has(method)) {
+  if (STORAGE_ASKS.has(method) || EXTENSION_CALLS_WITHOUT_PERMISSION.includes(method)) {
     return null;
   }
   if (method === "action") {
     return actionRefusal(id, String(args[1]), permissions);
   }
   if (method === "languages.add") {
-    return missingPermission(id, "languages.servers", permissions);
+    return missingPermission(id, "languageServers.provide", permissions);
   }
-  return missingPermission(id, method === "chats.list" || method === "chats.read" ? "chats.read" : method, permissions);
+  if (method === "files.unwatch") {
+    return missingPermission(id, "files.read", permissions);
+  }
+  return missingPermission(id, extensionCallPermission(method) ?? method, permissions);
+}
+function terminalWriteRefusal(id, nodeId, record, awaitsPerson) {
+  if (record?.openedBy !== id) {
+    return { code: "refused", message: `${id} did not open the terminal ${nodeId}, so it cannot type into it` };
+  }
+  if (awaitsPerson) {
+    return { code: "refused", message: `An agent in the terminal ${nodeId} waits for the person, so nothing is typed into it` };
+  }
+  return null;
+}
+function providedRefusal(manifest, kind, what, id, proposedAllowed) {
+  const permission = EXTENSION_POINTS[kind]?.permission;
+  const missing = permission === undefined ? null : missingPermission(manifest.id, permission, permissionsOf(manifest));
+  if (missing !== null) {
+    return missing;
+  }
+  return providedIds(manifest, kind, proposedAllowed).includes(id) ? null : { code: "not-found", message: `${manifest.id} supplies no ${what} ${id}` };
+}
+function terminalProfileRefusal(manifest, profile, proposedAllowed) {
+  return providedRefusal(manifest, "terminalProfiles", "terminal profile", profile, proposedAllowed);
+}
+function problemSourceRefusal(manifest, source, proposedAllowed) {
+  return providedRefusal(manifest, "problemSources", "problem source", source, proposedAllowed);
 }
 var MAX_SENDS_PER_HOUR = 20;
 var HOUR_MS = 3600000;
@@ -6358,6 +7346,9 @@ class MissingHandler extends Error {
 function mapResult(result, next) {
   return result.ok ? { ok: true, value: next(result.value) } : result;
 }
+function cancelledAsk() {
+  return { ok: false, error: { code: "cancelled", message: "The call was stopped" } };
+}
 function callHandler(handlers, method, args) {
   const handler = Object.hasOwn(handlers, method) ? handlers[method] : undefined;
   if (typeof handler !== "function") {
@@ -6366,22 +7357,52 @@ function callHandler(handlers, method, args) {
   return handler(...args);
 }
 function createServerApi(options) {
-  const { ask, send, permissions } = options;
+  const { ask, send, permissions, provides } = options;
   const listeners = new Map;
   const tools = new Map;
   const nodeContexts = new Map;
-  const typed = (method, args) => ask(method, args);
+  const profiles = new Map;
+  const launchSources = new Map;
+  const launchWatches = new Map;
+  const machineSources = new Map;
+  const machineStarts = new Map;
+  const notificationChannels = new Map;
+  const uiSources = new Map;
+  const references = new Map;
+  const slashCommands = new Map;
+  let agentsDescribed = Promise.resolve();
+  const fileWatches = new Map;
+  let nextFileWatch = 1;
+  const disposers = [];
+  const typed = (method, args, signal) => ask(method, args, signal);
+  const writeFile = async (method, project, path, content, options) => {
+    const version = options?.version === undefined ? {} : { version: options.version };
+    return mapResult(await typed(method, [{ projectId: project.id, path, content, ...version }]), (written) => written.version);
+  };
+  const mayDefine = (define, id) => {
+    const permission = extensionPointOf("server", define)?.point.permission;
+    if (permission !== undefined && !permissions.has(permission)) {
+      throw new Error(missingPermissionMessage(options.provides.id, permission));
+    }
+    const refused = extensionPointRefusal(options.provides, "server", define, id, options.proposedAllowed);
+    if (refused !== null) {
+      throw new Error(refused);
+    }
+  };
   const server = {
     machine: {
       platform: options.platform,
       dataFolder: options.dataFolder,
-      run: (project, action, input) => typed("action", [project.id, action, input ?? {}])
+      run: async (project, action, input) => mapResult(await typed("action", [project.id, action, input ?? {}]), (output) => extensionActionOutputOf(action, output)),
+      linuxRuntime: (wanted = {}) => typed("machine.linuxRuntime", [wanted])
     },
-    defineLanguageServer: async (languageServer) => mapResult(await ask("languages.add", [languageServer]), () => {
-      return;
-    }),
+    languageServers: {
+      add: async (languageServer) => mapResult(await ask("languages.add", [languageServer]), () => {
+        return;
+      })
+    },
     agents: {
-      run: (runOptions) => typed("agents.run", [runOptions]),
+      run: ({ signal, ...runOptions }) => typed("agents.run", [runOptions], signal),
       async start({
         project,
         folder,
@@ -6416,8 +7437,158 @@ function createServerApi(options) {
     },
     chats: {
       list: () => typed("chats.list", []),
-      read: (chatId) => typed("chats.read", [chatId]),
-      send: async (chatId, text) => mapResult(await ask("chats.send", [chatId, text]), () => {
+      read: (chat, readOptions = {}) => typed("chats.read", readOptions.since === undefined ? [chat.id] : [chat.id, readOptions.since]),
+      send: async (chat, text) => mapResult(await ask("chats.send", [chat.id, text]), () => {
+        return;
+      })
+    },
+    defineTerminalProfile(profile) {
+      mayDefine("defineTerminalProfile", profile.id);
+      profiles.set(profile.id, profile);
+      send({
+        type: "profile",
+        id: profile.id,
+        title: profile.title,
+        ...profile.icon === undefined ? {} : { icon: profile.icon },
+        available: profile.available !== undefined
+      });
+    },
+    defineLaunchSource(source) {
+      mayDefine("defineLaunchSource", source.id);
+      launchSources.set(source.id, source);
+      send({ type: "launchSource", id: source.id, title: source.title, watches: source.watch !== undefined });
+    },
+    defineProblemSource(source) {
+      mayDefine("defineProblemSource", source.id);
+      send({ type: "problemSource", id: source.id, title: source.title });
+    },
+    defineMachineSource(source) {
+      mayDefine("defineMachineSource", source.id);
+      machineSources.set(source.id, source);
+      send({ type: "machineSource", id: source.id, title: source.title });
+    },
+    defineNotificationChannel(channel) {
+      mayDefine("defineNotificationChannel", channel.id);
+      notificationChannels.set(channel.id, channel);
+      send({ type: "notificationChannel", id: channel.id, title: channel.title });
+    },
+    defineUiSource(source) {
+      mayDefine("defineUiSource", source.id);
+      uiSources.set(source.id, source);
+      send({
+        type: "uiSource",
+        id: source.id,
+        description: source.description,
+        ...source.parameters === undefined ? {} : { parameters: source.parameters }
+      });
+    },
+    defineReference(reference) {
+      mayDefine("defineReference", reference.id);
+      references.set(reference.id, reference);
+      send({ type: "reference", id: reference.id, title: reference.title });
+    },
+    defineSlashCommand(command) {
+      mayDefine("defineSlashCommand", command.name);
+      slashCommands.set(command.name, command);
+      send({ type: "slashCommand", name: command.name, description: command.description });
+    },
+    defineAgentProvider(provider) {
+      mayDefine("defineAgentProvider", provider.id);
+      if (extensionAgentKind(options.provides.id, provider.id) === null) {
+        throw new Error(`defineAgentProvider ${provider.id}: the id of the extension and this id are together at most 29 characters`);
+      }
+      const spawn = provider.spawn();
+      const describe = (models) => send({ type: "agentProvider", id: provider.id, description: { name: provider.name, protocol: provider.protocol, spawn, models } });
+      if (provider.models === undefined) {
+        describe([]);
+        return;
+      }
+      const listed = (async () => provider.models?.() ?? [])().then(describe, (e) => {
+        options.log.error(`The models of ${provider.id} could not be listed:`, e);
+        describe([]);
+      });
+      agentsDescribed = Promise.all([agentsDescribed, listed]).then(() => {
+        return;
+      });
+    },
+    problems: {
+      report: async (project, source, reported) => mapResult(await ask("problems.report", [project.id, source, reported]), () => {
+        return;
+      }),
+      clear: async (project, source) => mapResult(await ask("problems.clear", [project.id, source]), () => {
+        return;
+      })
+    },
+    files: {
+      readText: async (project, path, options) => mapResult(await typed("files.readText", [project.id, path]), ({ text, version }) => options?.version === true ? { text, version } : text),
+      readBytes: async (project, path, options) => mapResult(await typed("files.readBytes", [project.id, path]), ({ data, version }) => {
+        const bytes = new Uint8Array(Buffer.from(data, "base64"));
+        return options?.version === true ? { bytes, version } : bytes;
+      }),
+      write: (project, path, text, options) => writeFile("files.write", project, path, { kind: "text", text }, options),
+      writeBytes: (project, path, bytes, options) => {
+        if (!(bytes instanceof Uint8Array)) {
+          throw new TypeError("files.writeBytes takes a Uint8Array");
+        }
+        if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+          const refused = askRefusal(provides.id, "files.writeBytes", [], permissions) ?? {
+            code: "limit",
+            message: `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes`
+          };
+          return Promise.resolve({ ok: false, error: refused });
+        }
+        const data = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64");
+        return writeFile("files.writeBytes", project, path, { kind: "bytes", data }, options);
+      },
+      list: (project, folder) => typed("files.list", [project.id, folder]),
+      find: async (project, { folder, globs, extensions, limit } = {}) => {
+        const problem = extensions === undefined ? null : fileExtensionsProblem("files.find", extensions);
+        if (problem !== null) {
+          throw new TypeError(problem);
+        }
+        return typed("files.find", [
+          {
+            ...folder === undefined ? {} : { folder },
+            ...globs === undefined ? {} : { globs },
+            ...extensions === undefined ? {} : { extensions },
+            ...limit === undefined ? {} : { limit },
+            projectId: project.id
+          }
+        ]);
+      },
+      async watch(project, path, listener) {
+        const watch = nextFileWatch;
+        nextFileWatch += 1;
+        fileWatches.set(watch, listener);
+        const watching = await ask("files.watch", [project.id, path, watch]);
+        if (!watching.ok) {
+          fileWatches.delete(watch);
+          return watching;
+        }
+        const stop = () => {
+          if (fileWatches.delete(watch)) {
+            ask("files.unwatch", [watch]);
+          }
+        };
+        return { ok: true, value: stop };
+      }
+    },
+    terminals: {
+      read: (terminal) => typed("terminals.read", [terminal.id]),
+      async open({ project, profile, title, cwd, near }) {
+        const beside = near?.[0]?.id;
+        const opened = await typed("terminals.open", [
+          {
+            projectId: project.id,
+            ...profile === undefined ? {} : { profile },
+            ...title === undefined ? {} : { title },
+            ...cwd === undefined ? {} : { cwd },
+            ...beside === undefined ? {} : { beside }
+          }
+        ]);
+        return mapResult(opened, ({ nodeId }) => ({ id: nodeId }));
+      },
+      write: async (terminal, text) => mapResult(await ask("terminals.write", [terminal.id, text]), () => {
         return;
       })
     },
@@ -6434,9 +7605,14 @@ function createServerApi(options) {
       })().catch((e) => options.log.error(`${task.id} failed:`, e)));
     },
     defineServer: (api) => api,
-    onEvent(name, listener) {
+    onEvent(name, listener, filter) {
       const group = listeners.get(name) ?? new Set;
-      const heard = listener;
+      const only = filter?.project?.id;
+      const heard = only === undefined ? listener : (payload) => {
+        if (payload.project?.id === only) {
+          listener(payload);
+        }
+      };
       group.add(heard);
       listeners.set(name, group);
       send({ type: "subscribe", name });
@@ -6444,25 +7620,47 @@ function createServerApi(options) {
         group.delete(heard);
       };
     },
-    emit(name, payload) {
+    emit(...[name, payload]) {
       send({ type: "emit", name, payload });
+    },
+    serverEvents: () => ({
+      emit: (...[name, payload]) => send({ type: "emit", name, payload })
+    }),
+    onDispose(listener) {
+      disposers.push(listener);
+    },
+    canvas: {
+      nodes: (project, nodesOptions = {}) => typed("canvas.nodes", nodesOptions.type === undefined ? [project.id] : [project.id, nodesOptions.type]),
+      update: async (project, node, patch) => mapResult(await ask("canvas.update", [project.id, node.id, patch]), () => {
+        return;
+      })
     },
     defineNodeContext(nodeType, read) {
       nodeContexts.set(nodeType, read);
     },
     storage: {
-      get: async (key) => await options.storage.get(key),
-      set: (key, value) => options.storage.set(key, value),
-      delete: (key) => options.storage.delete(key)
+      machine: {
+        get: async (key) => await options.storage.get(key),
+        set: (key, value) => options.storage.set(key, value),
+        delete: (key) => options.storage.delete(key)
+      }
+    },
+    projectSettings: {
+      async get(project, key) {
+        return await options.storage.get(projectSettingKey(project.id, key));
+      }
     },
     secrets: {
       get: async (key) => await options.secrets.get(key),
-      set: (key, value) => options.secrets.set(key, value)
+      set: (key, value) => options.secrets.set(key, value),
+      delete: (key) => options.secrets.delete(key)
     },
+    unwrap: unwrapExtensionResult,
     log: options.log
   };
   return {
     server,
+    agentsDescribed: () => agentsDescribed,
     runTool(name, input, context) {
       const tool = tools.get(name);
       if (tool === undefined) {
@@ -6471,10 +7669,111 @@ function createServerApi(options) {
       return tool.run(input, context);
     },
     readNodeContext: (nodeType, data) => nodeContexts.get(nodeType)?.({ data }) ?? [],
+    askProfile(id, method, input) {
+      const profile = profiles.get(id);
+      if (profile === undefined) {
+        throw new MissingHandler(`No terminal profile ${id}`);
+      }
+      if (method === "available") {
+        return profile.available?.(input) ?? true;
+      }
+      return profile.spawn(input);
+    },
+    async askLaunchSource(id, method, project) {
+      const source = launchSources.get(id);
+      if (source === undefined) {
+        throw new MissingHandler(`No launch source ${id}`);
+      }
+      if (method === "list") {
+        return source.list(project);
+      }
+      const key = `${id}
+${project.id}`;
+      const stop = launchWatches.get(key);
+      launchWatches.delete(key);
+      stop?.();
+      if (method === "watch" && source.watch !== undefined) {
+        launchWatches.set(key, await source.watch(project, () => send({ type: "launchesChanged", source: id, projectId: project.id })));
+      }
+      return null;
+    },
+    async askMachineSource(id, method, { project, candidate, run }) {
+      const source = machineSources.get(id);
+      if (source === undefined) {
+        throw new MissingHandler(`No machine source ${id}`);
+      }
+      if (method === "list") {
+        return source.list(project);
+      }
+      if (candidate === undefined || run === undefined) {
+        throw new TypeError("A start names a place and a number");
+      }
+      const abort = new AbortController;
+      machineStarts.set(run, abort);
+      try {
+        return await source.start(candidate, {
+          project,
+          report: (line) => send({ type: "machineReport", run, line: String(line) }),
+          signal: abort.signal
+        });
+      } finally {
+        machineStarts.delete(run);
+      }
+    },
+    abortMachineStart(run) {
+      machineStarts.get(run)?.abort();
+    },
+    async deliverNotification(id, notification) {
+      const channel = notificationChannels.get(id);
+      if (channel === undefined) {
+        throw new MissingHandler(`No notification channel ${id}`);
+      }
+      await channel.deliver(notification);
+      return null;
+    },
+    readUiSource(id, args, project) {
+      const source = uiSources.get(id);
+      if (source === undefined) {
+        throw new MissingHandler(`No UI source ${id}`);
+      }
+      return source.read(args, { project });
+    },
+    askReference(id, method, { project, item }) {
+      const reference = references.get(id);
+      if (reference === undefined) {
+        throw new MissingHandler(`No reference ${id}`);
+      }
+      if (method === "list") {
+        return reference.list({ project });
+      }
+      if (item === undefined) {
+        throw new TypeError("A read names the thing to read");
+      }
+      return reference.read(item, { project });
+    },
+    expandCommand(name, args, project) {
+      const command = slashCommands.get(name);
+      if (command === undefined) {
+        throw new MissingHandler(`No slash command ${name}`);
+      }
+      return command.run(args, { project });
+    },
     deliver(name, payload) {
       for (const listener of listeners.get(name) ?? []) {
         listener(payload);
       }
+    },
+    fileChanged(watch, paths) {
+      fileWatches.get(watch)?.({ paths });
+    },
+    async dispose() {
+      await Promise.all(disposers.map(async (dispose) => {
+        try {
+          await dispose();
+        } catch (e) {
+          options.log.error("onDispose failed:", e);
+        }
+      }));
     }
   };
 }
@@ -6542,10 +7841,170 @@ var DEFAULT_TITLES = {
   design: "Design"
 };
 
+// apps/server/src/extensions/file-rules.ts
+function isClosedToExtensions(path) {
+  const segments = path.split("/");
+  return segments.includes(".git") || segments[0] === ".ruimte";
+}
+function findsFile(options) {
+  const patterns = options.globs?.map((glob) => new Bun.Glob(glob));
+  const under = options.folder === "" ? "" : `${options.folder}/`;
+  return (path) => path.startsWith(under) && !isClosedToExtensions(path) && (options.extensions === undefined || options.extensions.some((end) => path.endsWith(`.${end.replace(/^\./, "")}`))) && (patterns === undefined || patterns.some((pattern) => pattern.match(path)));
+}
+
 // apps/server/src/extensions/test-server.ts
 import { mkdtempSync as mkdtempSync2, readFileSync, rmSync as rmSync2 } from "fs";
 import { tmpdir } from "os";
 import { join as join3, resolve } from "path";
+
+// packages/contracts/src/extension-problems.ts
+var ExtensionProvidedIdSchema = string2().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
+var EXTENSION_PROBLEMS_PER_FILE = 200;
+var EXTENSION_PROBLEM_FILES = 500;
+var EXTENSION_PROBLEM_MESSAGE_MAX = 2000;
+var EXTENSION_PROBLEM_SEVERITIES = ["error", "warning", "information", "hint"];
+var place = number2().int().min(1);
+var ExtensionProblemSchema = object({
+  line: place,
+  column: place.optional(),
+  endLine: place.optional(),
+  endColumn: place.optional(),
+  severity: _enum(EXTENSION_PROBLEM_SEVERITIES),
+  message: string2().min(1).max(EXTENSION_PROBLEM_MESSAGE_MAX),
+  code: string2().min(1).max(120).optional()
+});
+var ExtensionFileProblemsSchema = object({
+  path: string2().min(1),
+  problems: array(ExtensionProblemSchema).max(EXTENSION_PROBLEMS_PER_FILE)
+});
+var ExtensionProblemsReportSchema = tuple([
+  string2().min(1),
+  ExtensionProvidedIdSchema,
+  array(ExtensionFileProblemsSchema).max(EXTENSION_PROBLEM_FILES)
+]);
+var ExtensionProblemsClearSchema = tuple([string2().min(1), ExtensionProvidedIdSchema]);
+
+// apps/server/src/extensions/descriptions.ts
+var PROVIDED_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+var SpawnDescriptionSchema = object({
+  command: string2().min(1),
+  args: array(string2()).max(256).optional(),
+  env: record(string2().regex(/^[A-Za-z_][A-Za-z0-9_]*$/), string2()).optional(),
+  cwd: string2().min(1).optional()
+});
+var LaunchDescriptionSchema = object({
+  id: string2().regex(PROVIDED_ID),
+  name: string2().trim().min(1).max(200),
+  kind: _enum(["service", "task"]),
+  spawn: SpawnDescriptionSchema,
+  fingerprint: string2().min(1).max(256),
+  port: number2().int().min(1).max(65535).optional()
+});
+var MachineCandidateDescriptionSchema = object({
+  id: string2().regex(PROVIDED_ID),
+  title: string2().trim().min(1).max(200),
+  place: string2().trim().max(200),
+  running: boolean2()
+});
+var MachineStartDescriptionSchema = object({
+  steps: array(object({ title: string2().trim().min(1).max(200), spawn: SpawnDescriptionSchema })).min(1).max(MAX_MACHINE_STEPS),
+  inside: SpawnDescriptionSchema.optional(),
+  folder: string2().min(1).max(1024).optional(),
+  fingerprint: string2().min(1).max(256)
+});
+function candidatesListed(answer, refused) {
+  const candidates = new Map;
+  for (const entry of (Array.isArray(answer) ? answer : []).slice(0, MAX_MACHINE_CANDIDATES)) {
+    const described = MachineCandidateDescriptionSchema.safeParse(entry);
+    if (!described.success) {
+      const issue = described.error.issues[0];
+      refused(`listed a place that is none: ${issue?.path.join(".") ?? ""} ${issue?.message ?? "invalid"}`);
+    } else if (!candidates.has(described.data.id)) {
+      candidates.set(described.data.id, described.data);
+    }
+  }
+  return [...candidates.values()];
+}
+function machineStartDescribed(answer) {
+  const described = MachineStartDescriptionSchema.safeParse(answer);
+  if (!described.success) {
+    const issue = described.error.issues[0];
+    throw new Error(`described a start that is none: ${issue?.path.join(".") ?? ""} ${issue?.message ?? "invalid"}`);
+  }
+  return described.data;
+}
+function launchesListed(answer, refused) {
+  const launches = new Map;
+  for (const entry of (Array.isArray(answer) ? answer : []).slice(0, MAX_SOURCED_LAUNCHES)) {
+    const described = LaunchDescriptionSchema.safeParse(entry);
+    if (!described.success) {
+      const issue = described.error.issues[0];
+      refused(`listed a launch that is none: ${issue?.path.join(".") ?? ""} ${issue?.message ?? "invalid"}`);
+    } else if (!launches.has(described.data.id)) {
+      launches.set(described.data.id, described.data);
+    }
+  }
+  return [...launches.values()];
+}
+var AgentProviderDescriptionSchema = object({
+  name: string2().trim().min(1).max(80),
+  protocol: literal("acp"),
+  spawn: SpawnDescriptionSchema,
+  models: array(object({ id: string2().min(1).max(200), name: string2().trim().min(1).max(120) })).max(MAX_AGENT_PROVIDER_MODELS)
+});
+function agentProviderDescribed(description) {
+  const described = AgentProviderDescriptionSchema.safeParse(description);
+  if (described.success) {
+    return described.data;
+  }
+  const issue = described.error.issues[0];
+  return `is no agent Ruimte can start: ${issue?.path.join(".") ?? ""} ${issue?.message ?? "invalid"}`;
+}
+function uiSourceDescribed(description, parameters) {
+  if (typeof description !== "string" || description.trim() === "" || description.length > MAX_UI_SOURCE_DESCRIPTION) {
+    return `needs a description of at most ${MAX_UI_SOURCE_DESCRIPTION} characters`;
+  }
+  if (parameters === undefined) {
+    return { description: description.trim() };
+  }
+  if (typeof parameters !== "object" || parameters === null || Array.isArray(parameters)) {
+    return "takes parameters as a JSON Schema object";
+  }
+  if (Buffer.byteLength(JSON.stringify(parameters)) > MAX_UI_SOURCE_PARAMETERS_BYTES) {
+    return `takes parameters of at most ${MAX_UI_SOURCE_PARAMETERS_BYTES} bytes`;
+  }
+  return { description: description.trim(), parameters };
+}
+function uiAnswerRead(answer) {
+  const text = JSON.stringify(answer ?? null);
+  if (Buffer.byteLength(text) > MAX_UI_SOURCE_ANSWER_BYTES) {
+    throw new Error(`answered more than ${MAX_UI_SOURCE_ANSWER_BYTES} bytes`);
+  }
+  return JSON.parse(text);
+}
+var ReferenceItemSchema = object({ id: string2().min(1).max(200), name: string2().trim().min(1).max(200) });
+function referenceItemsListed(answer, refused) {
+  const items = new Map;
+  for (const entry of (Array.isArray(answer) ? answer : []).slice(0, MAX_REFERENCE_ITEMS)) {
+    const described = ReferenceItemSchema.safeParse(entry);
+    if (!described.success) {
+      const issue = described.error.issues[0];
+      refused(`listed a thing that is none: ${issue?.path.join(".") ?? ""} ${issue?.message ?? "invalid"}`);
+    } else if (!items.has(described.data.id)) {
+      items.set(described.data.id, described.data);
+    }
+  }
+  return [...items.values()];
+}
+function composerTextRead(answer) {
+  if (typeof answer !== "string") {
+    throw new Error("answered no text");
+  }
+  if (answer.length > MAX_COMPOSER_TEXT) {
+    throw new Error(`answered more than ${MAX_COMPOSER_TEXT} characters`);
+  }
+  return answer;
+}
 
 // apps/server/src/extensions/test-loader.ts
 import { mkdirSync, mkdtempSync, rmSync } from "fs";
@@ -6622,6 +8081,11 @@ function wire(value) {
 function failure2(code, message) {
   return { ok: false, error: { code, message } };
 }
+function abandoned(signal) {
+  return new Promise((resolve) => {
+    signal.addEventListener("abort", () => resolve("abandoned"), { once: true });
+  });
+}
 function durationMs(duration) {
   if (typeof duration === "number") {
     return duration;
@@ -6632,6 +8096,10 @@ function durationMs(duration) {
   }
   return Number(match[1]) * DURATION_UNITS[match[2]];
 }
+function tooManyProblems(file) {
+  const problems = file?.problems;
+  return Array.isArray(problems) && problems.length > EXTENSION_PROBLEMS_PER_FILE;
+}
 function manifestIn(folder) {
   try {
     return JSON.parse(readFileSync(join3(folder, "manifest.json"), "utf8"));
@@ -6639,11 +8107,12 @@ function manifestIn(folder) {
     return {};
   }
 }
+var TEST_PROJECT = { id: "project-1", name: "Project", folder: "/project" };
 function memory(values, changed = () => {
   return;
 }) {
   return {
-    get: async (key) => Object.hasOwn(values, key) ? wire(values[key]) : undefined,
+    get: async (key) => ({ ok: true, value: Object.hasOwn(values, key) ? wire(values[key]) : undefined }),
     set: async (key, value) => {
       if (value === undefined) {
         delete values[key];
@@ -6651,10 +8120,12 @@ function memory(values, changed = () => {
         values[key] = wire(value);
       }
       changed();
+      return { ok: true, value: undefined };
     },
     delete: async (key) => {
       delete values[key];
       changed();
+      return { ok: true, value: undefined };
     }
   };
 }
@@ -6688,20 +8159,49 @@ class TestMachine {
   asked = [];
   languageServers = [];
   logs = [];
+  terminals;
+  profiles = new Map;
+  launchSources = new Map;
+  problemSources = new Map;
+  machineSources = new Map;
+  notificationChannels = new Map;
+  uiSources = new Map;
+  agentProviders = new Map;
+  references = new Map;
+  slashCommands = new Map;
+  machineReports = new Map;
+  nextMachineStart = 1;
+  problems = [];
+  files;
+  nodes;
+  project;
   core;
+  notRun;
   permissions;
+  manifest;
+  proposedAllowed;
   answers;
   subscriptions = new Set;
   tools = new Map;
   scheduled = [];
+  fileWatches = new Map;
+  fileVersions = new Map;
   sends;
   now = 0;
   constructor(options, folder) {
     const manifest = { ...manifestIn(folder), ...options.manifest };
+    const provenance = options.provenance ?? "dev-link";
     this.id = manifest.id ?? "test.extension";
+    this.manifest = { ...manifest, id: this.id };
+    this.proposedAllowed = allowsProposed(provenance);
+    this.notRun = extensionRunRefusal(this.manifest, provenance);
+    this.project = { ...TEST_PROJECT, ...options.project };
+    this.terminals = (options.terminals ?? []).map((terminal) => ({ openedBy: "person", needsYou: false, written: [], ...terminal }));
     this.permissions = permissionsOf(manifest);
     this.answers = options.answers ?? {};
     this.storage = wire(options.storage ?? {});
+    this.files = { ...options.files };
+    this.nodes = (options.nodes ?? []).map((node) => wire({ title: node.type, data: null, dataVersion: 1, view: { id: "view-1" }, ...node }));
     this.secrets = { ...options.secrets };
     this.sends = new SendLimit(() => this.now);
     const dataFolder = mkdtempSync2(join3(tmpdir(), `ruimte-extension-test-${this.id}-`));
@@ -6710,7 +8210,9 @@ class TestMachine {
       dataFolder,
       platform: process.platform,
       permissions: this.permissions,
-      ask: (method, args) => this.ask(method, args),
+      provides: this.manifest,
+      proposedAllowed: this.proposedAllowed,
+      ask: (method, args, signal) => this.ask(method, args, signal),
       clock: {
         every: (every, run) => {
           this.scheduled.push({ every, due: this.now + every, run });
@@ -6753,7 +8255,7 @@ class TestMachine {
   async runTool(id, input, caller) {
     if (this.tools.get(id) !== true) {
       const missing = `No tool ${this.id}/${id}. tool_list says what there is`;
-      throw new Error(this.tools.has(id) ? `${missing}. defineAgentTool needs the permission agents.tools in manifest.json` : missing);
+      throw new Error(this.tools.has(id) ? `${missing}. defineAgentTool needs the permission tools.provide in manifest.json` : missing);
     }
     const answer = await this.core.runTool(id, wire(input), { caller });
     return typeof answer === "string" ? answer : JSON.stringify(answer);
@@ -6762,7 +8264,42 @@ class TestMachine {
     if (message.type === "emit") {
       this.emitted.push(message.payload === undefined ? { name: message.name } : { name: message.name, payload: wire(message.payload) });
     } else if (message.type === "tool") {
-      this.tools.set(message.name, this.permissions.has("agents.tools"));
+      this.tools.set(message.name, this.permissions.has("tools.provide"));
+    } else if (message.type === "profile") {
+      this.profiles.set(message.id, { title: message.title, ...message.icon === undefined ? {} : { icon: message.icon } });
+    } else if (message.type === "launchSource") {
+      this.launchSources.set(message.id, { title: message.title, changes: 0 });
+    } else if (message.type === "launchesChanged") {
+      const source = this.launchSources.get(message.source);
+      if (source !== undefined) {
+        source.changes += 1;
+      }
+    } else if (message.type === "problemSource") {
+      this.problemSources.set(message.id, message.title);
+    } else if (message.type === "machineSource") {
+      this.machineSources.set(message.id, message.title);
+    } else if (message.type === "machineReport") {
+      this.machineReports.get(message.run)?.push(message.line);
+    } else if (message.type === "notificationChannel") {
+      this.notificationChannels.set(message.id, message.title);
+    } else if (message.type === "reference") {
+      this.references.set(message.id, message.title);
+    } else if (message.type === "slashCommand") {
+      this.slashCommands.set(message.name, message.description);
+    } else if (message.type === "uiSource") {
+      const described = uiSourceDescribed(message.description, message.parameters);
+      if (typeof described === "string") {
+        this.logs.push(`The UI source ${message.id} ${described}`);
+      } else {
+        this.uiSources.set(message.id, described);
+      }
+    } else if (message.type === "agentProvider") {
+      const described = agentProviderDescribed(message.description);
+      if (typeof described === "string") {
+        this.logs.push(`The agent ${message.id} ${described}`);
+      } else {
+        this.agentProviders.set(message.id, described);
+      }
     } else {
       const reason = eventRefusal(message.name, this.permissions);
       if (reason === null) {
@@ -6772,15 +8309,182 @@ class TestMachine {
       }
     }
   }
-  async ask(method, args) {
+  async ask(method, args, signal) {
+    if (signal?.aborted === true) {
+      return cancelledAsk();
+    }
     const refused = askRefusal(this.id, method, args, this.permissions);
     if (refused === null && method === "action") {
       args = [args[0], args[1], this.actionInput(args[1], args[2])];
     }
     const [name, recorded] = this.named(method, args);
-    const result = refused === null ? await this.answer(method, args) : this.refused(method, refused);
-    this.asked.push({ method: name, args: wire(recorded), result });
+    const answered = refused === null ? this.answer(method, args, signal ?? new AbortController().signal) : Promise.resolve(this.refused(method, refused));
+    const result = await (signal === undefined ? answered : Promise.race([answered, abandoned(signal)]));
+    if (result === "abandoned") {
+      return cancelledAsk();
+    }
+    if (method !== "files.unwatch") {
+      this.asked.push({ method: name, args: wire(recorded), result });
+    }
     return result;
+  }
+  fileKey(method, projectId, path) {
+    if (projectId !== this.project.id) {
+      return this.refused(method, { code: "not-found", message: `No project ${String(projectId)} on this machine` });
+    }
+    const full = extensionProjectPath(this.project.folder, String(path));
+    if (full === null) {
+      return this.refused(method, { code: "outside-project", message: `${String(path)} is outside the project folder` });
+    }
+    return {
+      key: full.slice(this.project.folder.length).replace(/^[\\/]+/, "").replaceAll("\\", "/")
+    };
+  }
+  versionOf(key) {
+    return String(this.fileVersions.get(key) ?? 1);
+  }
+  answerFiles(method, args) {
+    if (method === "files.unwatch") {
+      this.fileWatches.delete(Number(args[0]));
+      return { ok: true, value: null };
+    }
+    if (method === "files.write" || method === "files.writeBytes") {
+      return this.writeOwnFile(method, args[0]);
+    }
+    if (method === "files.find") {
+      return this.findFiles(method, args[0]);
+    }
+    const at = this.fileKey(method, args[0], args[1]);
+    if (!("key" in at)) {
+      return at;
+    }
+    if (isClosedToExtensions(at.key)) {
+      return this.refused(method, {
+        code: "refused",
+        message: `${String(args[1])} is the state of a repository or of Ruimte, which no extension reads or writes`
+      });
+    }
+    if (method === "files.watch") {
+      this.fileWatches.set(Number(args[2]), at.key);
+      return { ok: true, value: null };
+    }
+    if (method === "files.readText" || method === "files.readBytes") {
+      const contents = this.files[at.key];
+      if (!Object.hasOwn(this.files, at.key) || contents === undefined) {
+        return this.refused(method, { code: "not-found", message: `No file ${String(args[1])} in the project` });
+      }
+      const version = this.versionOf(at.key);
+      if (method === "files.readBytes") {
+        const bytes = typeof contents === "string" ? new TextEncoder().encode(contents) : contents;
+        return { ok: true, value: { data: Buffer.from(bytes).toString("base64"), version } };
+      }
+      return typeof contents === "string" ? { ok: true, value: { text: contents, version } } : this.refused(method, { code: "refused", message: `${String(args[1])} is not a text file` });
+    }
+    const under = at.key === "" ? "" : `${at.key}/`;
+    const names = new Map;
+    for (const path of Object.keys(this.files)) {
+      if (path.startsWith(under)) {
+        const [name, ...deeper] = path.slice(under.length).split("/");
+        names.set(name, deeper.length === 0 ? "file" : "directory");
+      }
+    }
+    return {
+      ok: true,
+      value: [...names].sort(([left, leftKind], [right, rightKind]) => leftKind === rightKind ? left.localeCompare(right) : leftKind === "directory" ? -1 : 1).map(([name, kind]) => ({ path: `${this.project.folder}/${under}${name}`, name, kind }))
+    };
+  }
+  writeOwnFile(method, { projectId, path, content, version }) {
+    const contents = content.kind === "text" ? content.text : new Uint8Array(Buffer.from(content.data, "base64"));
+    if ((typeof contents === "string" ? Buffer.byteLength(contents) : contents.byteLength) > EXTENSION_FILE_MAX_BYTES) {
+      return this.refused(method, { code: "limit", message: `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes` });
+    }
+    const at = this.fileKey(method, projectId, path);
+    if (!("key" in at)) {
+      return at;
+    }
+    if (isClosedToExtensions(at.key)) {
+      return this.refused(method, { code: "refused", message: `${path} is the state of a repository or of Ruimte, which no extension writes` });
+    }
+    if (version !== undefined && (!Object.hasOwn(this.files, at.key) || this.versionOf(at.key) !== version)) {
+      return this.refused(method, { code: "changed", message: "That file changed since it was read" });
+    }
+    this.writeFile(at.key, contents);
+    return { ok: true, value: { version: this.versionOf(at.key) } };
+  }
+  findFiles(method, { projectId, folder = ".", globs, extensions, limit = EXTENSION_FIND_DEFAULT_LIMIT }) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > EXTENSION_FIND_MAX_LIMIT) {
+      this.logs.push(`${method} answered invalid-input: limit is a whole number from 1 to ${EXTENSION_FIND_MAX_LIMIT}`);
+      throw new TypeError(`files.find takes a limit from 1 to ${EXTENSION_FIND_MAX_LIMIT}`);
+    }
+    const at = this.fileKey(method, projectId, folder);
+    if (!("key" in at)) {
+      return at;
+    }
+    const matched = Object.keys(this.files).filter(findsFile({ folder: at.key, globs, extensions })).sort();
+    return { ok: true, value: { paths: matched.slice(0, limit), truncated: matched.length > limit } };
+  }
+  writeFile(path, contents) {
+    if (contents === null) {
+      delete this.files[path];
+    } else {
+      this.files[path] = contents;
+    }
+    this.fileVersions.set(path, Number(this.versionOf(path)) + 1);
+    for (const [watch, watched] of [...this.fileWatches]) {
+      if (watched === "" || watched === path || path.startsWith(`${watched}/`)) {
+        this.core.fileChanged(watch, [path]);
+      }
+    }
+  }
+  answerProblems(method, args) {
+    const [projectId, source, reported] = args;
+    const refused = problemSourceRefusal(this.manifest, String(source), this.proposedAllowed);
+    if (refused !== null) {
+      return this.refused(method, refused);
+    }
+    if (projectId !== this.project.id) {
+      return this.refused(method, { code: "not-found", message: `No project ${String(projectId)} on this machine` });
+    }
+    const held = this.problems.find((entry) => entry.source === source);
+    if (method === "problems.clear") {
+      if (held !== undefined) {
+        this.problems.splice(this.problems.indexOf(held), 1);
+      }
+      return { ok: true, value: null };
+    }
+    const limit = `A source reports at most ${EXTENSION_PROBLEMS_PER_FILE} problems per file and ${EXTENSION_PROBLEM_FILES} files at once`;
+    if (Array.isArray(reported) && (reported.length > EXTENSION_PROBLEM_FILES || reported.some((file) => tooManyProblems(file)))) {
+      return this.refused(method, { code: "limit", message: limit });
+    }
+    const parsed = ExtensionProblemsReportSchema.safeParse(args);
+    if (!parsed.success) {
+      this.logs.push(`${method} answered invalid-input: ${parsed.error.issues[0]?.message ?? "invalid"}`);
+      throw new TypeError(`problems.report takes another shape: ${parsed.error.issues[0]?.message ?? "invalid"}`);
+    }
+    if (!this.problemSources.has(source)) {
+      return this.refused(method, { code: "not-found", message: `${this.id} lists the problem source ${source} and did not define it` });
+    }
+    const files = new Map((held?.files ?? []).map((file) => [file.path, file]));
+    for (const file of parsed.data[2]) {
+      const at = this.fileKey(method, projectId, file.path);
+      if (!("key" in at)) {
+        return at;
+      }
+      if (file.problems.length === 0) {
+        files.delete(at.key);
+      } else {
+        files.set(at.key, { path: at.key, problems: file.problems });
+      }
+    }
+    if (files.size > EXTENSION_PROBLEM_FILES) {
+      return this.refused(method, { code: "limit", message: limit });
+    }
+    if (held === undefined) {
+      this.problems.push({ source, files: [...files.values()] });
+    } else {
+      held.files = [...files.values()];
+    }
+    return { ok: true, value: null };
   }
   actionInput(action, input) {
     const parsed = parseExtensionActionInput(action, wire(input));
@@ -6799,19 +8503,53 @@ class TestMachine {
       return ["machine.run", [{ id: args[0] }, args[1], args[2]]];
     }
     if (method === "languages.add") {
-      return ["defineLanguageServer", args];
+      return ["languageServers.add", args];
+    }
+    if (method === "canvas.nodes") {
+      return [method, [{ id: args[0] }, ...args[1] === undefined ? [] : [{ type: args[1] }]]];
+    }
+    if (method === "canvas.update") {
+      return [method, [{ id: args[0] }, { id: args[1] }, args[2]]];
     }
     if (method === "agents.start") {
       return ["agents.start", [startOptions(args[0])]];
     }
+    if (method === "terminals.open") {
+      const { projectId, beside, ...rest } = args[0];
+      return ["terminals.open", [{ project: { id: projectId }, ...rest, ...beside === undefined ? {} : { near: [{ id: beside }] } }]];
+    }
+    if (method === "terminals.write" || method === "terminals.read" || method === "chats.read" || method === "chats.send") {
+      return [method, [{ id: args[0] }, ...args.slice(1)]];
+    }
+    if (method === "files.watch") {
+      return [method, [{ id: args[0] }, args[1]]];
+    }
+    if (method.startsWith("files.") || method.startsWith("problems.")) {
+      return [method, [{ id: args[0] }, ...args.slice(1)]];
+    }
     return [method, args];
   }
-  async answer(method, args) {
+  async answer(method, args, signal) {
+    if (method === "canvas.nodes" || method === "canvas.update") {
+      return this.answerNodes(method, args);
+    }
     if (method === "languages.add") {
       this.languageServers.push(wire(args[0]));
       return { ok: true, value: null };
     }
-    const answer = this.scripted(method, args);
+    if (method === "terminals.open") {
+      return this.openTerminal(args[0]);
+    }
+    if (method === "terminals.write") {
+      return this.writeTerminal(String(args[0]), String(args[1]));
+    }
+    if (method.startsWith("files.")) {
+      return this.answerFiles(method, args);
+    }
+    if (method.startsWith("problems.")) {
+      return this.answerProblems(method, args);
+    }
+    const answer = this.scripted(method, args, signal);
     if (answer === null) {
       return this.refused(method, { code: "unavailable", message: `Nothing answers ${method} in this test. Give it under answers` });
     }
@@ -6823,6 +8561,10 @@ class TestMachine {
     }
     try {
       const value = await answer();
+      if (method === "chats.list") {
+        const seesStatus = this.permissions.has("agents.status");
+        return { ok: true, value: wire(value.map((chat) => extensionChatFor(chat, seesStatus))) };
+      }
       return { ok: true, value: wire(method === "agents.start" ? { nodeId: value.id } : value) };
     } catch (e) {
       if (e instanceof TestRefusal) {
@@ -6831,16 +8573,83 @@ class TestMachine {
       return this.refused(method, { code: "failed", message: e instanceof Error ? e.message : String(e) });
     }
   }
-  scripted(method, args) {
+  async openTerminal(open) {
+    const { profile, title, cwd } = open;
+    const refused = profile === undefined ? null : terminalProfileRefusal(this.manifest, profile, this.proposedAllowed);
+    if (refused !== null) {
+      return this.refused("terminals.open", refused);
+    }
+    if (profile !== undefined && !this.profiles.has(profile)) {
+      return this.refused("terminals.open", { code: "not-found", message: `${this.id} lists the terminal profile ${profile} and did not define it` });
+    }
+    const id = `terminal-${this.terminals.length + 1}`;
+    const terminal = {
+      id,
+      openedBy: "extension",
+      needsYou: false,
+      written: [],
+      ...profile === undefined ? {} : { profile },
+      ...title === undefined ? {} : { title },
+      ...cwd === undefined ? {} : { cwd }
+    };
+    if (profile !== undefined) {
+      try {
+        terminal.spawn = wire(await this.core.askProfile(profile, "spawn", { project: this.project, cwd: cwd ?? this.project.folder }));
+      } catch (e) {
+        return this.refused("terminals.open", { code: "failed", message: e instanceof Error ? e.message : String(e) });
+      }
+    }
+    this.terminals.push(terminal);
+    return { ok: true, value: { nodeId: id } };
+  }
+  writeTerminal(nodeId, text) {
+    const terminal = this.terminals.find((candidate) => candidate.id === nodeId);
+    const record = terminal === undefined ? null : { openedBy: terminal.openedBy === "extension" ? this.id : undefined };
+    const refused = terminalWriteRefusal(this.id, nodeId, record, terminal?.needsYou === true);
+    if (refused !== null) {
+      return this.refused("terminals.write", refused);
+    }
+    terminal?.written.push(text);
+    return { ok: true, value: null };
+  }
+  answerNodes(method, args) {
+    const [projectId, second, patch] = args;
+    const tooMuch = patch?.data === undefined ? null : nodeDataProblem(patch.data);
+    if (tooMuch !== null) {
+      return this.refused(method, { code: "limit", message: tooMuch });
+    }
+    if (projectId !== this.project.id) {
+      return this.refused(method, { code: "not-found", message: `No project ${projectId} on this machine` });
+    }
+    if (method === "canvas.nodes") {
+      return { ok: true, value: wire(this.nodes.filter((node) => second === undefined || node.type === second)) };
+    }
+    const node = this.nodes.find((candidate) => candidate.id === second);
+    if (node === undefined) {
+      return this.refused(method, { code: "not-found", message: `No node ${second} of ${this.id} in this project` });
+    }
+    Object.assign(node, wire(patch ?? {}));
+    return { ok: true, value: null };
+  }
+  scripted(method, args, signal) {
     const answers = this.answers;
     if (method === "action") {
       const [projectId, action, input] = args;
       const run = this.answers["machine.run"]?.[action];
-      return run === undefined ? null : () => run(wire(input), { id: projectId });
+      return run === undefined ? null : async () => extensionActionOutputToWire(action, await run(wire(input), { id: projectId }));
     }
     const run = answers[method];
     if (run === undefined) {
       return null;
+    }
+    if (method === "chats.read") {
+      return () => run({ id: args[0] }, args[1] === undefined ? {} : { since: args[1] });
+    }
+    if (method === "terminals.read" || method === "chats.send") {
+      return () => run({ id: args[0] }, ...wire(args.slice(1)));
+    }
+    if (method === "agents.run") {
+      return () => run({ ...wire(args[0]), signal });
     }
     return method === "agents.start" ? () => run(startOptions(args[0])) : () => run(...wire(args));
   }
@@ -6854,6 +8663,9 @@ async function createTestServer(options = {}) {
   const folder = process.cwd();
   const machine = new TestMachine(options, folder);
   current = machine;
+  if (machine.notRun !== null) {
+    throw new Error(machine.notRun);
+  }
   const module = await loadFresh(resolve(folder, options.entry ?? join3("server", "index.ts")), { "@ruimte/extension/server": machine.core.server });
   const handlers = module.default ?? {};
   const call = async (method, ...args) => {
@@ -6873,6 +8685,159 @@ async function createTestServer(options = {}) {
     asked: machine.asked,
     languageServers: machine.languageServers,
     logs: machine.logs,
+    terminals: machine.terminals,
+    profile: (id) => {
+      const defined = machine.profiles.get(id);
+      if (defined === undefined) {
+        throw new Error(`No terminal profile ${id}. defineTerminalProfile says what there is`);
+      }
+      return {
+        ...defined,
+        available: async (project = {}) => await machine.core.askProfile(id, "available", { ...machine.project, ...project }) !== false,
+        spawn: async (context = {}) => wire(await machine.core.askProfile(id, "spawn", {
+          project: { ...machine.project, ...context.project },
+          cwd: context.cwd ?? context.project?.folder ?? machine.project.folder
+        }))
+      };
+    },
+    launchSource: (id) => {
+      const defined = machine.launchSources.get(id);
+      if (defined === undefined) {
+        throw new Error(`No launch source ${id}. defineLaunchSource says what there is`);
+      }
+      return {
+        title: defined.title,
+        get changes() {
+          return defined.changes;
+        },
+        list: async (project = {}) => {
+          const asked = { ...machine.project, ...project };
+          const listed = launchesListed(wire(await machine.core.askLaunchSource(id, "list", asked)), (reason) => {
+            machine.logs.push(`${id} ${reason}`);
+          });
+          await machine.core.askLaunchSource(id, "watch", asked);
+          return listed;
+        },
+        stop: async (project = {}) => {
+          await machine.core.askLaunchSource(id, "unwatch", { ...machine.project, ...project });
+        }
+      };
+    },
+    machineSource: (id) => {
+      const title = machine.machineSources.get(id);
+      if (title === undefined) {
+        throw new Error(`No machine source ${id}. defineMachineSource says what there is`);
+      }
+      const list = async (project = {}) => candidatesListed(wire(await machine.core.askMachineSource(id, "list", { project: { ...machine.project, ...project } })), (reason) => {
+        machine.logs.push(`${id} ${reason}`);
+      });
+      return {
+        title,
+        list,
+        start: async (candidateId, options = {}) => {
+          const project = { ...machine.project, ...options.project };
+          const candidate = (await list(project)).find((listed) => listed.id === candidateId);
+          if (candidate === undefined) {
+            throw new Error(`${id} lists no place ${candidateId}`);
+          }
+          const run = machine.nextMachineStart;
+          const reports = [];
+          const abort = () => machine.core.abortMachineStart(run);
+          machine.nextMachineStart += 1;
+          machine.machineReports.set(run, reports);
+          options.signal?.addEventListener("abort", abort);
+          try {
+            const asked = machine.core.askMachineSource(id, "start", { project, candidate, run });
+            if (options.signal?.aborted === true) {
+              abort();
+            }
+            return { start: machineStartDescribed(wire(await asked)), reports };
+          } finally {
+            machine.machineReports.delete(run);
+            options.signal?.removeEventListener("abort", abort);
+          }
+        }
+      };
+    },
+    reference: (id) => {
+      const title = machine.references.get(id);
+      if (title === undefined) {
+        throw new Error(`No reference ${id}. defineReference says what there is`);
+      }
+      return {
+        title,
+        list: async (project = {}) => referenceItemsListed(wire(await machine.core.askReference(id, "list", { project: { ...machine.project, ...project } })), (reason) => {
+          machine.logs.push(`${id} ${reason}`);
+        }),
+        read: async (item, project = {}) => composerTextRead(wire(await machine.core.askReference(id, "read", { project: { ...machine.project, ...project }, item })))
+      };
+    },
+    slashCommand: (name) => {
+      const description = machine.slashCommands.get(name);
+      if (description === undefined) {
+        throw new Error(`No slash command ${name}. defineSlashCommand says what there is`);
+      }
+      return {
+        description,
+        run: async (args = "", project = {}) => composerTextRead(wire(await machine.core.expandCommand(name, args, { ...machine.project, ...project })))
+      };
+    },
+    agentProvider: async (id) => {
+      await machine.core.agentsDescribed();
+      const described = machine.agentProviders.get(id);
+      if (described === undefined) {
+        throw new Error(`No agent provider ${id}. defineAgentProvider says what there is`);
+      }
+      return { kind: extensionAgentKind(machine.id, id) ?? "", ...described };
+    },
+    uiSource: (id) => {
+      const described = machine.uiSources.get(id);
+      if (described === undefined) {
+        throw new Error(`No UI source ${id}. defineUiSource says what there is`);
+      }
+      return {
+        name: uiSourceName(machine.id, id),
+        ...described,
+        read: async (args = {}, project = {}) => uiAnswerRead(await machine.core.readUiSource(id, wire(args), { ...machine.project, ...project }))
+      };
+    },
+    notificationChannel: (id) => {
+      const title = machine.notificationChannels.get(id);
+      if (title === undefined) {
+        throw new Error(`No notification channel ${id}. defineNotificationChannel says what there is`);
+      }
+      return {
+        title,
+        deliver: async (notification = {}) => {
+          const handed = {
+            title: "Agent",
+            body: "The agent needs your attention.",
+            project: { id: machine.project.id },
+            node: { id: "node-1" },
+            reason: "needsYou",
+            ...notification
+          };
+          try {
+            await machine.core.deliverNotification(id, wire(handed));
+            return true;
+          } catch (e) {
+            machine.logs.push(`${id} did not deliver a notification: ${e instanceof Error ? e.message : String(e)}`);
+            return false;
+          }
+        }
+      };
+    },
+    problems: machine.problems,
+    files: machine.files,
+    writeFile: (path, text) => machine.writeFile(path, text),
+    nodes: machine.nodes,
+    dispose: () => machine.core.dispose(),
+    setProjectSetting(key, value, project = {}) {
+      machine.storage[projectSettingKey(project.id ?? machine.project.id, key)] = value;
+      for (const listener of [...machine.storageListeners]) {
+        listener();
+      }
+    },
     tool: (id) => ({ run: (input = {}, context = {}) => machine.runTool(id, input, context.caller ?? "test") }),
     nodeContext: async (nodeType, data) => wire(await machine.core.readNodeContext(nodeType, wire(data)))
   };
@@ -6954,6 +8919,7 @@ class TestHost {
   viewAgents = new Map;
   providers;
   focused = [];
+  editors = new Set;
   canvasView;
   watches = new Set;
   edges = [];
@@ -6968,12 +8934,18 @@ class TestHost {
   opened = [];
   panels = {};
   copied = [];
+  saved = [];
   calls = [];
+  terminals = [];
+  manifest;
+  proposedAllowed;
+  notLoaded;
   logs = [];
   storage;
   settings;
   words;
   serverCache = new Map;
+  disposers = [];
   runs = [];
   activeViewId;
   selection;
@@ -6988,10 +8960,14 @@ class TestHost {
       name: options.project?.name ?? "Test",
       folder: options.project?.folder === undefined ? "/test/project" : options.project.folder
     };
+    const provenance = options.provenance ?? "dev-link";
     this.id = manifest.id ?? "test.extension";
+    this.manifest = { ...manifest, id: this.id };
+    this.proposedAllowed = allowsProposed(provenance);
+    this.notLoaded = extensionRunRefusal(this.manifest, provenance);
     this.name = manifest.name ?? this.id;
     this.folder = folder;
-    this.permissions = new Set(Object.keys(manifest.permissions ?? {}));
+    this.permissions = permissionsOf(manifest);
     this.answers = options.answers ?? {};
     this.language = options.language ?? "en";
     this.theme = options.theme ?? "dark";
@@ -7118,6 +9094,16 @@ class TestHost {
       throw new Error(missingPermissionMessage(this.name, permission));
     }
   }
+  follow(what, event, listener) {
+    const permission = extensionClientEventPermission(event);
+    if (permission !== null && !this.permissions.has(permission)) {
+      this.logs.push(`${what} ${event}: ${missingPermissionMessage(this.name, permission)}`);
+      return () => {
+        return;
+      };
+    }
+    return this.listen(event, listener);
+  }
   refusalOf(what, args, e) {
     if (e instanceof TypeError) {
       throw e;
@@ -7174,6 +9160,14 @@ class TestHost {
     const full = extensionProjectPath(folder, path);
     if (full === null) {
       throw new Refused("outside-project", `${path} is outside the project folder`);
+    }
+    return full;
+  }
+  readableInProject(path) {
+    const full = this.inProject(path);
+    const inProject = full.slice(this.project?.folder?.length ?? 0).replace(/^[\\/]+/, "").replaceAll("\\", "/");
+    if (isClosedToExtensions(inProject)) {
+      throw new Refused("refused", `${path} is the state of a repository or of Ruimte, which no extension reads or writes`);
     }
     return full;
   }
@@ -7237,10 +9231,11 @@ class TestHost {
   }
   changeFile(path) {
     const full = this.inProject(path);
+    const inProject = full.slice(this.project?.folder?.length ?? 0).replace(/^[\\/]+/, "").replaceAll("\\", "/");
     for (const watch of [...this.watches]) {
       const folder = /[\\/]$/.test(watch.path) ? watch.path : `${watch.path}/`;
       if (full === watch.path || full.startsWith(folder) || full.startsWith(folder.replace(/\/$/, "\\"))) {
-        watch.listener();
+        watch.listener({ paths: [inProject] });
       }
     }
   }
@@ -7294,7 +9289,7 @@ class TestHost {
     const gone = ids.filter((id) => this.nodes.get(id)?.viewId === viewId);
     for (const id of gone) {
       this.nodes.delete(id);
-      this.deliver("node.removed", { id });
+      this.deliver("node.removed", { node: { id } });
     }
     this.edges.splice(0, this.edges.length, ...this.edges.filter((edge) => !gone.includes(edge.from) && !gone.includes(edge.to)));
     this.select([]);
@@ -7310,7 +9305,7 @@ class TestHost {
     }
     this.activeViewId = id;
     this.changed();
-    this.deliver("view.changed", { viewId: id });
+    this.deliver("view.changed", { view: { id } });
   }
   unknownNode(id, viewId) {
     return {
@@ -7331,7 +9326,7 @@ class TestHost {
     if (node === undefined) {
       return this.unknownNode(id, this.activeViewId ?? "");
     }
-    const agent = agentIn(node.kind, node.agent);
+    const agent = this.permissions.has("agents.status") ? this.nodeAgent(id) : undefined;
     return {
       id,
       kind: node.kind,
@@ -7349,10 +9344,14 @@ class TestHost {
       ...node.extension === undefined ? {} : { extension: { ...node.extension } }
     };
   }
+  nodeAgent(id) {
+    const node = this.nodes.get(id);
+    return node === undefined ? undefined : agentIn(node.kind, node.agent);
+  }
   agentOf(id, canvas) {
     const node = this.nodes.get(id);
     if (node !== undefined) {
-      return node.viewId === canvas ? this.info(id).agent ?? null : null;
+      return node.viewId === canvas ? this.nodeAgent(id) ?? null : null;
     }
     const view = this.views.find((each) => each.id === id);
     return view === undefined ? null : agentIn(view.kind, this.viewAgents.get(id)?.agent) ?? null;
@@ -7550,8 +9549,15 @@ class TestHost {
 
 // apps/server/src/extensions/test-client.ts
 var ARRANGE_GAP = 40;
+var RUN_STOPPED = "The run was stopped";
 function assertLazy(surface, what) {
   const problem = lazyComponentProblem(surface, what);
+  if (problem !== null) {
+    throw new TypeError(problem);
+  }
+}
+function assertFileExtensions(call, extensions) {
+  const problem = fileExtensionsProblem(call, extensions);
   if (problem !== null) {
     throw new TypeError(problem);
   }
@@ -7627,7 +9633,7 @@ function machineCalls(host, area, names) {
       verb,
       (input = {}) => host.settle(path, [input], async () => {
         const project = host.projectId();
-        const parsed = parseExtensionActionInput(action, wire2(input));
+        const parsed = parseExtensionActionInput(action, wire2(extensionActionInputToWire(action, input)));
         if (!parsed.ok) {
           throw new TypeError(`${path}: ${parsed.message}`);
         }
@@ -7635,7 +9641,12 @@ function machineCalls(host, area, names) {
         if (run === undefined) {
           throw new Refused("unavailable", `Nothing answers ${action} in this test. Give it under answers['machine.run']`);
         }
-        return wire2(await run(parsed.input, { id: project }));
+        const output = wire2(extensionActionOutputToWire(action, await run(parsed.input, { id: project })));
+        const gap = extensionActionOutputGap(action, output);
+        if (gap !== null) {
+          throw new Refused("unsupported", gap);
+        }
+        return extensionActionOutputOf(action, output);
       })
     ];
   }));
@@ -7652,13 +9663,14 @@ function nodeText(host, id, kind) {
   }
   return node.text;
 }
-function settingDefault(host, key) {
+function settingDefault(host, of, key) {
   for (const { kind, definition } of host.definitions) {
-    if (kind !== "settings") {
+    if (kind !== of) {
       continue;
     }
     const settings = definition;
-    const field = (settings.fields ?? settings.groups?.flatMap((group) => group.fields) ?? []).find((each) => each.key === key);
+    const pages = [settings, ...settings.tabs ?? []];
+    const field = pages.flatMap((page) => page.fields ?? page.groups?.flatMap((group) => group.fields) ?? []).find((each) => each.key === key);
     if (field !== undefined) {
       return field.default;
     }
@@ -7671,6 +9683,9 @@ function ask(answer, options, fallback) {
   }
   return answer === undefined ? fallback : answer;
 }
+function cancelledRun() {
+  return { ok: false, error: { code: "cancelled", message: RUN_STOPPED } };
+}
 function iteratorOf(pieces) {
   return Symbol.asyncIterator in pieces ? pieces[Symbol.asyncIterator]() : pieces[Symbol.iterator]();
 }
@@ -7680,7 +9695,71 @@ function clientApi(host) {
     host.inProject(path);
     return host.scripted(what, args);
   });
-  const entry = (definition, details) => host.addEntry(definition, { ...details, slots: details.slots ?? {} });
+  const readBytes = async (path) => {
+    const answer = host.answers["files.readBytes"];
+    if (answer === undefined) {
+      throw new Refused("unavailable", "Nothing answers files.readBytes in this test. Give it under answers");
+    }
+    return new Uint8Array(await answer(path));
+  };
+  const rendered = async (what, args, signal) => {
+    const answer = host.answers[what];
+    const stop = () => {
+      throw new Refused("cancelled", "The render was stopped");
+    };
+    if (signal?.aborted === true) {
+      stop();
+    }
+    if (answer === undefined) {
+      throw new Refused("unsupported", `Nothing answers ${what} in this test, as in a browser. Give it under answers`);
+    }
+    const bytes = new Uint8Array(await answer(...wire2(args)));
+    if (signal?.aborted === true) {
+      stop();
+    }
+    return { data: bytes, mime: "application/pdf" };
+  };
+  const written = async (what, path, contents, options) => {
+    host.inProject(path);
+    const answer = host.answers[what];
+    if (answer === undefined) {
+      throw new Refused("unavailable", `Nothing answers ${what} in this test. Give it under answers`);
+    }
+    const version = await answer(path, typeof contents === "string" ? contents : new Uint8Array(contents), ...options === undefined ? [] : [wire2(options)]);
+    return typeof version === "string" ? version : "2";
+  };
+  const renderOptions = (what, options) => {
+    if (options?.format !== "pdf") {
+      throw new TypeError(`${what} renders only format 'pdf'`);
+    }
+    if (options.signal !== undefined && !(options.signal instanceof AbortSignal)) {
+      throw new TypeError(`${what} takes signal as an AbortSignal`);
+    }
+    const { signal: _signal, ...rest } = options;
+    return rest;
+  };
+  const entry = (definition, details) => {
+    const slots = details.slots ?? {};
+    const refused = proposedSlotRefusal(host.manifest, slots, host.proposedAllowed);
+    if (refused !== null) {
+      throw new Error(refused);
+    }
+    host.addEntry(definition, { ...details, slots });
+  };
+  const mayProvide = (define, provided) => {
+    const permission = extensionPointOf("client", define)?.point.permission;
+    if (permission !== undefined && !host.permissions.has(permission)) {
+      throw new Error(missingPermissionMessage(host.name, permission));
+    }
+    const refused = extensionPointRefusal(host.manifest, "client", define, provided, host.proposedAllowed);
+    if (refused !== null) {
+      throw new Error(refused);
+    }
+  };
+  const useServerEvent = (name, listener) => {
+    react().useEffect(() => host.listen(`server:${name}`, listener), [name, listener]);
+  };
+  const onServerEvent = (name, listener) => host.listen(`server:${name}`, listener);
   const actionHandle = (id) => ({
     actionId: id,
     run: async (context) => {
@@ -7763,6 +9842,7 @@ function clientApi(host) {
     },
     defineFileViewer(viewer) {
       assertLazy(viewer, `defineFileViewer ${viewer.id}`);
+      assertFileExtensions(`defineFileViewer ${viewer.id}`, viewer.extensions);
       host.record("fileViewer", viewer);
     },
     defineMarkdownBlock(block) {
@@ -7788,13 +9868,34 @@ function clientApi(host) {
       host.record("toolResult", result);
     },
     definePaletteSource: (source) => host.record("paletteSource", source),
-    defineSlashCommand: (command) => host.record("slashCommand", command),
-    defineReference: (reference) => host.record("reference", reference),
     defineDiffViewer(viewer) {
       assertLazy(viewer, `defineDiffViewer ${viewer.id}`);
+      assertFileExtensions(`defineDiffViewer ${viewer.id}`, viewer.extensions);
       host.record("diffViewer", viewer);
     },
-    defineFileIcon: (icon) => host.record("fileIcon", icon),
+    defineLanguage(language) {
+      mayProvide("defineLanguage", language.id);
+      const problem = languageProblem(language);
+      if (problem !== null) {
+        throw new TypeError(problem);
+      }
+      host.record("language", language);
+    },
+    defineEditorDecoration(decoration) {
+      mayProvide("defineEditorDecoration", decoration.id);
+      host.record("editorDecoration", decoration);
+      return {
+        refresh: () => {
+          for (const ask of [...host.editors]) {
+            ask();
+          }
+        }
+      };
+    },
+    defineFileIcon(icon) {
+      assertFileExtensions("defineFileIcon", icon.extensions);
+      host.record("fileIcon", icon);
+    },
     defineVoiceAction: (action) => host.record("voiceAction", action),
     defineTemplate(template) {
       host.record("template", template);
@@ -7809,7 +9910,17 @@ function clientApi(host) {
     },
     defineCommand: (command) => host.record("command", command),
     defineExtensionSettings(settings) {
-      if (settings.fields === undefined && settings.groups === undefined) {
+      if (settings.tabs !== undefined) {
+        const problem = settingsTabsProblem(settings.tabs);
+        if (problem !== null) {
+          throw new TypeError(`defineExtensionSettings ${host.id}: ${problem}`);
+        }
+        for (const tab of settings.tabs) {
+          if ("component" in tab) {
+            assertLazy(tab, `defineExtensionSettings ${host.id}, tab ${tab.id}`);
+          }
+        }
+      } else if (settings.fields === undefined && settings.groups === undefined) {
         assertLazy(settings, `defineExtensionSettings ${host.id}`);
       }
       const { section } = settings;
@@ -7820,6 +9931,10 @@ function clientApi(host) {
         host.logs.push("defineExtensionSettings: a section of its own in the settings is for the extensions Ruimte ships; this page stays under Extensions");
       }
       host.record("settings", settings);
+    },
+    defineProjectSettings(settings) {
+      mayProvide("defineProjectSettings", settings.id);
+      host.record("projectSettings", settings);
     },
     defineAction(action) {
       const problem = action.shortcut === undefined ? null : shortcutProblem(action.shortcut);
@@ -7853,14 +9968,33 @@ function clientApi(host) {
       host.record("widget", widget);
       entry(widget, { id: fullId(widget.id), kind: "widget", title: widget.id, slots: widget.slots });
     },
-    useServer: () => {
+    useServer: (options = {}) => {
       useHost(host);
+      const reloadOn = (options.reloadOn ?? []).join(`
+`);
+      react().useEffect(() => {
+        const stops = (reloadOn === "" ? [] : reloadOn.split(`
+`)).map((name) => host.listen(`server:${name}`, () => {
+          if (host.serverCache.size > 0) {
+            host.serverCache.clear();
+            host.changed();
+          }
+        }));
+        return () => {
+          for (const stop of stops) {
+            stop();
+          }
+        };
+      }, [reloadOn]);
       return serverClient(host);
     },
     getServer: () => serverClient(host),
-    useServerEvent(name, listener) {
-      react().useEffect(() => host.listen(`server:${name}`, listener), [name, listener]);
+    useServerEvent,
+    serverEvents: () => ({ useEvent: useServerEvent, on: onServerEvent }),
+    onDispose(listener) {
+      host.disposers.push(listener);
     },
+    onServerEvent,
     useUsageLimits() {
       host.hookPermission("useUsageLimits");
       return host.answers["usage.limits"] ?? [];
@@ -7874,7 +10008,10 @@ function clientApi(host) {
       }
       return [host.nodes.get(nodeId)?.data, (next) => host.changeNode(nodeId, { data: wire2(next) })];
     },
-    useStorage(key, initial, scope = "computer") {
+    useStorage(key, initial, scope) {
+      if (!Object.hasOwn(host.storage, scope)) {
+        throw new TypeError(`useStorage ${key}: scope is computer, project or machine`);
+      }
       useHost(host);
       const values = host.storage[scope];
       return [
@@ -7907,32 +10044,42 @@ function clientApi(host) {
     },
     useSetting(key) {
       useHost(host);
-      return Object.hasOwn(host.settings, key) ? host.settings[key] : settingDefault(host, key);
+      return Object.hasOwn(host.settings, key) ? host.settings[key] : settingDefault(host, "settings", key);
+    },
+    useProjectSetting(key) {
+      useHost(host);
+      const kept = projectSettingKey(host.project?.id ?? "", key);
+      return Object.hasOwn(host.storage.machine, kept) ? host.storage.machine[kept] : settingDefault(host, "projectSettings", key);
     },
     useMachine: () => ({ id: host.machineId }),
     useTheme: () => ({ side: host.theme }),
-    useChat(chatId) {
+    useRenderReady: () => () => {
+      return;
+    },
+    useChat({ id: chatId }) {
+      host.hookPermission("useChat");
       useHost(host);
       const chat = host.chats.get(chatId);
       if (chat === undefined) {
         return null;
       }
-      const agent = host.nodes.has(chatId) ? host.info(chatId).agent : undefined;
-      return {
+      const agent = host.nodeAgent(chatId);
+      const summary = {
         id: chatId,
         provider: agent?.provider ?? chat.provider,
         status: agent?.status ?? chat.status,
         model: null,
         cwd: agent?.cwd ?? host.project?.folder ?? ""
       };
+      return extensionChatFor(summary, host.permissions.has("agents.status"));
     },
-    Chat({ id }) {
+    Chat({ chat: { id } }) {
       host.hookPermission("Chat");
       useHost(host);
       const chat = host.chats.get(id);
       return react().createElement("section", { "aria-label": chat?.title ?? id }, chat === undefined ? `No chat ${id}` : chat.text);
     },
-    useNode: (id) => {
+    useNode: ({ id }) => {
       useHost(host);
       const canvas = useSurfaceCanvas(host);
       return host.nodes.get(id)?.viewId === canvas ? host.info(id) : host.unknownNode(id, canvas);
@@ -7957,9 +10104,9 @@ function clientApi(host) {
       };
     },
     useEvent(name, listener) {
-      react().useEffect(() => host.listen(name, listener), [name, listener]);
+      react().useEffect(() => host.follow("useEvent", name, listener), [name, listener]);
     },
-    onEvent: (name, listener) => host.listen(name, listener),
+    onEvent: (name, listener) => host.follow("onEvent", name, listener),
     useAgents() {
       host.hookPermission("useAgents");
       useHost(host);
@@ -7979,30 +10126,7 @@ function clientApi(host) {
       useHost(host);
       return host.providers.map((provider) => ({ ...provider }));
     },
-    storage: {
-      get(key) {
-        const values = host.storage.computer;
-        return Object.hasOwn(values, key) ? values[key] : undefined;
-      },
-      set: (key, value) => host.attempt("storage.set", [key, value], () => {
-        host.storage.computer[key] = wire2(value);
-        host.changed();
-      }),
-      delete: (key) => host.attempt("storage.delete", [key], () => {
-        delete host.storage.computer[key];
-        host.changed();
-      }),
-      watch(key, listener) {
-        let text = JSON.stringify(host.storage.computer[key] ?? null);
-        return host.subscribe(() => {
-          const next = JSON.stringify(host.storage.computer[key] ?? null);
-          if (next !== text) {
-            text = next;
-            listener();
-          }
-        });
-      }
-    },
+    storage: { computer: store(host, "computer"), machine: store(host, "machine"), project: store(host, "project") },
     useCanvasView(select) {
       useHost(host);
       return select(host.canvasView);
@@ -8020,6 +10144,7 @@ function clientApi(host) {
       }
       return value;
     },
+    unwrap: unwrapExtensionResult,
     host: {
       async busy(work, run) {
         const tracked = { actionId: null, nodeIds: (work.nodes ?? []).map((node) => node.id) };
@@ -8035,7 +10160,7 @@ function clientApi(host) {
       notify(text, options) {
         host.notifications.push({ text, tone: options?.tone ?? "neutral", ...options?.action === undefined ? {} : { action: options.action.title } });
       },
-      pickFolder: async (initial) => host.ask("folder", initial ?? "", host.answers.pickFolder ?? null),
+      pickFolder: (initial) => host.settle("host.pickFolder", [initial], () => host.ask("folder", initial ?? "", host.answers.pickFolder ?? null)),
       openSettings() {
         host.opened.push({ kind: "settings" });
       },
@@ -8049,27 +10174,101 @@ function clientApi(host) {
       openUrl(url) {
         host.opened.push({ kind: "url", id: url });
       },
-      copy(text) {
-        host.copied.push(text);
-      }
+      copy: (content) => host.settle("host.copy", [content], async () => {
+        if (typeof content !== "string" && !isCopyContent(content)) {
+          throw new TypeError("host.copy takes a string, or text, html or png");
+        }
+        host.copied.push(content);
+      }),
+      saveFile: (options) => host.settle("host.saveFile", [options], async () => {
+        if (typeof options?.name !== "string" || options.name === "" || typeof options.mime !== "string") {
+          throw new TypeError("host.saveFile takes a name and a mime");
+        }
+        if (typeof options.data !== "string" && !(options.data instanceof Uint8Array)) {
+          throw new TypeError("host.saveFile takes data as a string or a Uint8Array");
+        }
+        const name = host.ask("save", options.name, host.answers.saveFile ?? null);
+        if (name === null) {
+          return null;
+        }
+        host.saved.push({ name, mime: options.mime, data: options.data });
+        return { name, finished: true };
+      }),
+      pickFile: (options) => host.settle("host.pickFile", [options], async () => {
+        const maxBytes = options?.maxBytes ?? EXTENSION_PICK_MAX_BYTES;
+        if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
+          throw new TypeError("host.pickFile takes maxBytes as a whole number above 0");
+        }
+        if (options?.extensions !== undefined) {
+          assertFileExtensions("host.pickFile", options.extensions);
+        }
+        const picked = host.ask("file", (options?.extensions ?? []).join(", "), host.answers.pickFile ?? null);
+        if (picked !== null && picked.bytes.length > maxBytes) {
+          throw new Refused("limit", `${picked.name} has ${picked.bytes.length} bytes, over the ${maxBytes} this call takes`);
+        }
+        return picked;
+      })
+    },
+    render: {
+      file: (path, options) => host.settle("render.file", [path, options], async () => {
+        const plain = renderOptions("render.file", options);
+        host.inProject(path);
+        if (!/\.(md|markdown|mdx)$/i.test(path)) {
+          throw new Refused("unsupported", `${path} has no document view to render, only a markdown file has one`);
+        }
+        return rendered("render.file", [path, plain], options.signal);
+      }),
+      component: (component, options) => host.settle("render.component", [options], async () => {
+        const plain = renderOptions("render.component", options);
+        if (typeof component !== "function") {
+          throw new TypeError("render.component takes a function that imports a component");
+        }
+        return rendered("render.component", [plain], options.signal);
+      })
     },
     files: {
-      readText: (path) => inFolder("files.readText", path, [path]),
-      write: (path, text) => host.settle("files.write", [path, text], async () => {
-        host.inProject(path);
-        await host.scripted("files.write", [path, text]);
+      readText: (path, options) => host.settle("files.readText", [path], async () => {
+        host.readableInProject(path);
+        const read = await host.scripted("files.readText", options === undefined ? [path] : [path, options]);
+        const versioned = typeof read === "string" ? { text: read, version: "1" } : read;
+        return options?.version === true ? versioned : versioned.text;
       }),
-      list: (folder) => inFolder("files.list", folder, [folder]),
-      watch: (path, listener) => host.attempt("files.watch", [path], () => {
-        const watch = { path: host.inProject(path), listener };
+      readBytes: (path, options) => host.settle("files.readBytes", [path], async () => {
+        host.readableInProject(path);
+        const bytes = await readBytes(path);
+        return options?.version === true ? { bytes, version: "1" } : bytes;
+      }),
+      write: (path, text, options) => host.settle("files.write", [path, text], () => written("files.write", path, text, options)),
+      writeBytes: (path, bytes, options) => host.settle("files.writeBytes", [path], () => {
+        if (!(bytes instanceof Uint8Array)) {
+          throw new TypeError("files.writeBytes takes a Uint8Array");
+        }
+        if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+          throw new Refused("limit", `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes`);
+        }
+        return written("files.writeBytes", path, bytes, options);
+      }),
+      list: (folder) => host.settle("files.list", [folder], () => {
+        host.readableInProject(folder);
+        return host.scripted("files.list", [folder]);
+      }),
+      find: async (options = {}) => {
+        if (options.extensions !== undefined) {
+          assertFileExtensions("files.find", options.extensions);
+        }
+        return inFolder("files.find", options.folder ?? ".", [options]);
+      },
+      watch: (path, listener) => host.settle("files.watch", [path], () => {
+        const watch = { path: host.readableInProject(path), listener };
         host.watches.add(watch);
         return () => {
           host.watches.delete(watch);
         };
       }),
-      open(path) {
+      open: (path) => host.settle("files.open", [path], async () => {
+        host.readableInProject(path);
         host.opened.push({ kind: "file", id: path });
-      }
+      })
     },
     git: {
       status: (options = {}) => inFolder("git.status", options.repository ?? ".", [options]),
@@ -8081,7 +10280,9 @@ function clientApi(host) {
       "launch.read",
       "launch.start",
       "launch.restart",
-      "launch.stop"
+      "launch.stop",
+      "launch.create",
+      "launch.edit"
     ]),
     routines: machineCalls(host, "routines", ["routine.list", "routine.run", "routine.pause", "routine.resume"]),
     artifacts: machineCalls(host, "artifacts", ["artifact.list", "artifact.read", "artifact.publish"]),
@@ -8102,10 +10303,37 @@ function clientApi(host) {
     ]),
     terminals: {
       read: (terminal) => host.settle("terminals.read", [terminal], () => host.scripted("terminals.read", [terminal], () => nodeText(host, terminal.id, "terminal"))),
-      open: (options = {}) => host.attempt("terminals.open", [options], () => host.addNode("terminal", host.beside(options.near), {
-        ...options.title === undefined ? {} : { title: options.title },
-        ...options.cwd === undefined ? {} : { path: options.cwd }
-      }))
+      open: (options = {}) => host.settle("terminals.open", [options], () => {
+        const { profile, title, cwd } = options;
+        const refused = profile === undefined ? null : terminalProfileRefusal(host.manifest, profile, host.proposedAllowed);
+        if (refused !== null) {
+          throw new Refused(refused.code, refused.message);
+        }
+        const opened = host.addNode("terminal", host.beside(options.near), {
+          ...title === undefined ? {} : { title },
+          ...cwd === undefined ? {} : { path: cwd }
+        });
+        host.terminals.push({
+          id: opened.id,
+          openedBy: "extension",
+          needsYou: false,
+          written: [],
+          ...profile === undefined ? {} : { profile },
+          ...title === undefined ? {} : { title },
+          ...cwd === undefined ? {} : { cwd }
+        });
+        return opened;
+      }),
+      write: (terminal, text) => host.settle("terminals.write", [terminal, text], () => {
+        const opened = host.terminals.find((candidate) => candidate.id === terminal.id);
+        const record = opened === undefined ? null : { openedBy: opened.openedBy === "extension" ? host.id : undefined };
+        const refused = terminalWriteRefusal(host.id, terminal.id, record, opened?.needsYou === true);
+        if (refused !== null) {
+          throw new Refused(refused.code, refused.message);
+        }
+        opened?.written.push(text);
+        return;
+      })
     },
     database: {
       connections: () => host.settle("database.connections", [], () => host.scripted("database.connections", [])),
@@ -8115,11 +10343,19 @@ function clientApi(host) {
       })
     },
     chats: {
-      list: () => host.settle("chats.list", [], () => host.scripted("chats.list", [])),
-      read: (chatId) => host.settle("chats.read", [chatId], () => host.scripted("chats.read", [chatId], () => nodeText(host, chatId, "chat"))),
-      send: (chatId, text) => host.settle("chats.send", [chatId, text], async () => {
-        await host.scripted("chats.send", [chatId, text]);
-      })
+      list: () => host.settle("chats.list", [], async () => {
+        const seesStatus = host.permissions.has("agents.status");
+        return (await host.scripted("chats.list", [])).map((chat) => extensionChatFor(chat, seesStatus));
+      }),
+      read: (chat, options = {}) => host.settle("chats.read", options.since === undefined ? [chat] : [chat, options], () => host.scripted("chats.read", [chat, options], () => ({
+        text: nodeText(host, chat.id, "chat"),
+        seq: 0,
+        whole: true
+      }))),
+      send: (chat, text) => host.settle("chats.send", [chat, text], async () => {
+        await host.scripted("chats.send", [chat, text]);
+      }),
+      ...machineCalls(host, "chats", ["chat.inspect"])
     },
     views: {
       open(view) {
@@ -8128,13 +10364,13 @@ function clientApi(host) {
       focus(view) {
         host.focused.push(view.id);
       },
-      createCanvas: (name) => host.attempt("views.createCanvas", [name], () => {
+      createCanvas: (name) => host.settle("views.createCanvas", [name], () => {
         host.projectId();
         const view = host.addView("canvas", name);
         host.openView(view.id);
         return view;
       }),
-      rename: (view, name) => host.attempt("views.rename", [view, name], () => {
+      rename: (view, name) => host.settle("views.rename", [view, name], () => {
         const found = host.views.find((each) => each.id === view.id);
         if (found === undefined) {
           throw new Refused("not-found", `No view ${view.id} in this project`);
@@ -8153,10 +10389,35 @@ function clientApi(host) {
       })
     },
     agents: {
-      run: (options) => host.settle("agents.run", [options], () => {
-        host.projectId();
-        return host.scripted("agents.run", [options]);
-      }),
+      async run(options) {
+        const { signal, ...asked } = options;
+        const stop = new AbortController;
+        const answered = host.settle("agents.run", [asked], () => {
+          if (signal?.aborted === true) {
+            throw new Refused("cancelled", RUN_STOPPED);
+          }
+          host.projectId();
+          const answer = host.answers["agents.run"];
+          if (answer === undefined) {
+            return host.scripted("agents.run", [asked]);
+          }
+          return Promise.resolve(answer({ ...wire2(asked), signal: stop.signal })).then((value) => wire2(value));
+        });
+        if (signal === undefined) {
+          return answered;
+        }
+        const { promise: aborted, resolve } = Promise.withResolvers();
+        const abort = () => {
+          stop.abort(signal.reason);
+          resolve(cancelledRun());
+        };
+        signal.addEventListener("abort", abort, { once: true });
+        try {
+          return await Promise.race([answered, aborted]);
+        } finally {
+          signal.removeEventListener("abort", abort);
+        }
+      },
       async* stream(options) {
         const { signal, ...asked } = options;
         const refused = () => {
@@ -8169,6 +10430,7 @@ function clientApi(host) {
           }
         };
         if (signal?.aborted === true && !refused()) {
+          yield cancelledRun();
           return;
         }
         const stop = new AbortController;
@@ -8201,6 +10463,7 @@ function clientApi(host) {
             }, () => {
               return;
             });
+            yield cancelledRun();
             return;
           }
           if (!pieces.ok) {
@@ -8216,11 +10479,15 @@ function clientApi(host) {
               yield host.failure("agents.stream", [asked], e);
               return;
             }
-            if (next === "stopped" || next.done === true || stop.signal.aborted) {
+            if (next === "stopped" || stop.signal.aborted) {
+              break;
+            }
+            if (next.done === true) {
               return;
             }
             yield { ok: true, value: { text: String(next.value) } };
           }
+          yield cancelledRun();
         } finally {
           signal?.removeEventListener("abort", stopRun);
           stop.abort();
@@ -8255,7 +10522,7 @@ function clientApi(host) {
       })
     },
     canvas: {
-      createNote: (note) => host.attempt("canvas.createNote", [note], () => {
+      createNote: (note) => host.settle("canvas.createNote", [note], () => {
         const created = host.addNode("note", host.beside(note.near), {
           ...note.title === undefined ? {} : { title: note.title },
           text: note.text,
@@ -8264,33 +10531,36 @@ function clientApi(host) {
         host.notes.push(created.id);
         return created;
       }),
-      createFile: (path, options = {}) => host.attempt("canvas.createFile", [path, options], () => host.addNode("file", host.beside(options.near), { path })),
-      createBrowser: (url, options = {}) => host.attempt("canvas.createBrowser", [url, options], () => host.addNode("browser", host.beside(options.near), { url })),
+      createFile: (path, options = {}) => host.settle("canvas.createFile", [path, options], () => {
+        host.readableInProject(path);
+        return host.addNode("file", host.beside(options.near), { path });
+      }),
+      createBrowser: (url, options = {}) => host.settle("canvas.createBrowser", [url, options], () => host.addNode("browser", host.beside(options.near), { url })),
       createNode: (type, options = {}) => {
         const node = host.definitions.find((each) => each.kind === "node" && each.definition.id === type);
         if (node === undefined) {
           throw new TypeError(`${host.name} has no node ${type}`);
         }
         const defined = node.definition;
-        return host.attempt("canvas.createNode", [type, options], () => host.addNode("extension", options.near === undefined ? { x: 0, y: 0 } : host.beside(options.near), {
+        return host.settle("canvas.createNode", [type, options], () => host.addNode("extension", options.near === undefined ? { x: 0, y: 0 } : host.beside(options.near), {
           title: options.title ?? defined.title,
           extension: { id: host.id, type },
           data: wire2(options.data ?? defined.initialData ?? {}),
           ...defined.dataVersion === undefined ? {} : { dataVersion: defined.dataVersion }
         }, defined.size ?? NEW_NODE));
       },
-      update: (node, patch) => host.attempt("canvas.update", [node, patch], () => {
+      update: (node, patch) => host.settle("canvas.update", [node, patch], () => {
         const { bounds, title } = host.nodeOnCanvas(node);
         host.changeNode(node.id, {
           title: patch.title ?? title,
           bounds: { x: patch.x ?? bounds.x, y: patch.y ?? bounds.y, width: patch.width ?? bounds.width, height: patch.height ?? bounds.height }
         });
       }),
-      writeNote: (node, text) => host.attempt("canvas.writeNote", [node, text], () => {
+      writeNote: (node, text) => host.settle("canvas.writeNote", [node, text], () => {
         host.nodeOnCanvas(node);
         host.changeNode(node.id, { text });
       }),
-      arrange: (nodes, layout) => host.attempt("canvas.arrange", [nodes, layout], () => {
+      arrange: (nodes, layout) => host.settle("canvas.arrange", [nodes, layout], () => {
         const viewId = host.canvasInFront();
         const placed = nodes.flatMap((node) => {
           const found = host.nodes.get(node.id);
@@ -8323,19 +10593,19 @@ function clientApi(host) {
         }
         host.remove(nodes.map((node) => node.id));
       }),
-      group: (nodes) => host.attempt("canvas.group", [nodes], () => {
+      group: (nodes) => host.settle("canvas.group", [nodes], () => {
         const group = host.addGroup(nodes.map((node) => node.id));
         if (group === null) {
           throw new Refused("refused", "These nodes make no group on the canvas in front");
         }
         return group;
       }),
-      link: (from, to) => host.attempt("canvas.link", [from, to], () => {
+      link: (from, to) => host.settle("canvas.link", [from, to], () => {
         host.nodeOnCanvas(from);
         host.addEdge(from.id, to.id);
         host.changed();
       }),
-      unlink: (from, to) => host.attempt("canvas.unlink", [from, to], () => {
+      unlink: (from, to) => host.settle("canvas.unlink", [from, to], () => {
         host.nodeOnCanvas(from);
         const at = host.edges.findIndex((edge) => edge.from === from.id && edge.to === to.id || edge.from === to.id && edge.to === from.id);
         if (at >= 0) {
@@ -8349,6 +10619,38 @@ function clientApi(host) {
       reveal(target) {
         host.revealed.push(target.id);
       }
+    }
+  };
+}
+function store(host, scope) {
+  const values = () => {
+    if (scope === "project") {
+      host.projectId();
+    }
+    return host.storage[scope];
+  };
+  return {
+    get: (key) => host.settle(`storage.${scope}.get`, [key], () => {
+      const kept = values();
+      return Object.hasOwn(kept, key) ? kept[key] : undefined;
+    }),
+    set: (key, value) => host.settle(`storage.${scope}.set`, [key, value], () => {
+      values()[key] = wire2(value);
+      host.changed();
+    }),
+    delete: (key) => host.settle(`storage.${scope}.delete`, [key], () => {
+      delete values()[key];
+      host.changed();
+    }),
+    watch(key, listener) {
+      let text = JSON.stringify(host.storage[scope][key] ?? null);
+      return host.subscribe(() => {
+        const next = JSON.stringify(host.storage[scope][key] ?? null);
+        if (next !== text) {
+          text = next;
+          listener();
+        }
+      });
     }
   };
 }
@@ -8394,6 +10696,43 @@ function publicHost(host, api) {
     node: (id) => host.defined("node", id),
     card: (id) => host.defined("sidebarCard", id),
     overlay: (id) => host.defined("overlay", id),
+    languageOf(path) {
+      const languages = host.definitions.flatMap(({ kind, definition }) => kind === "language" ? [{ id: String(definition.id), extensions: definition.extensions, filenames: definition.filenames ?? [] }] : []);
+      return definedLanguageOf(languages, path)?.id ?? null;
+    },
+    openEditor(path) {
+      const full = host.inProject(path);
+      const name = full.slice(Math.max(full.lastIndexOf("/"), full.lastIndexOf("\\")) + 1);
+      const dot = name.lastIndexOf(".");
+      const file = { path: full, name, extension: dot <= 0 ? "" : name.slice(dot + 1).toLowerCase() };
+      let marks = [];
+      let asked = 0;
+      let open = true;
+      const ask = () => {
+        const turn = ++asked;
+        const sources = host.definitions.filter((each) => each.kind === "editorDecoration").map((each) => each.definition);
+        Promise.all(sources.map(async (source) => {
+          const provide = source.provide;
+          return editorDecorationsOf(await provide({ ...file })).map((mark) => ({ decoration: source.id, ...mark }));
+        })).then((answers) => {
+          if (open && turn === asked) {
+            marks = answers.flat();
+            host.changed();
+          }
+        }, (e) => {
+          host.logs.push(`defineEditorDecoration: ${e instanceof Error ? e.message : String(e)}`);
+        });
+      };
+      host.editors.add(ask);
+      ask();
+      return {
+        decorations: () => marks.map((mark) => ({ ...mark })),
+        close() {
+          open = false;
+          host.editors.delete(ask);
+        }
+      };
+    },
     context: (place, extra) => host.context(place, extra),
     slot: (definition, place, extra) => host.slot(definition, place, extra),
     run: (definition, place, extra) => host.run(definition, place, extra),
@@ -8404,6 +10743,10 @@ function publicHost(host, api) {
     select: (ids) => host.select(ids),
     setSetting(key, value) {
       host.settings[key] = value;
+      host.changed();
+    },
+    setProjectSetting(key, value) {
+      host.storage.machine[projectSettingKey(host.project?.id ?? "", key)] = value;
       host.changed();
     },
     setAgent: (id, agent) => host.setAgent(id, agent),
@@ -8424,6 +10767,15 @@ function publicHost(host, api) {
     reconnect() {
       host.serverCache.clear();
       host.changed();
+    },
+    async dispose() {
+      for (const listener of host.disposers.splice(0)) {
+        try {
+          await listener();
+        } catch (e) {
+          host.logs.push(`onDispose: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
     },
     render: (drawable, options) => {
       current2 = { host, api };
@@ -8449,6 +10801,7 @@ function publicHost(host, api) {
     opened: host.opened,
     panels: host.panels,
     copied: host.copied,
+    saved: host.saved,
     server: {
       get calls() {
         return host.calls.filter((call) => call.method.startsWith("server "));
@@ -8460,6 +10813,7 @@ function publicHost(host, api) {
       }
     },
     calls: host.calls,
+    terminals: host.terminals,
     storage: host.storage,
     settings: host.settings,
     logs: host.logs
@@ -8467,6 +10821,7 @@ function publicHost(host, api) {
 }
 var OPTIONS = Object.keys({
   manifest: true,
+  provenance: true,
   entry: true,
   project: true,
   selection: true,
@@ -8484,6 +10839,8 @@ var ANSWERS = Object.keys({
   prompt: true,
   pick: true,
   pickFolder: true,
+  saveFile: true,
+  pickFile: true,
   overlays: true,
   server: true,
   "agents.run": true,
@@ -8492,8 +10849,13 @@ var ANSWERS = Object.keys({
   "chats.list": true,
   "chats.send": true,
   "files.readText": true,
+  "files.readBytes": true,
+  "render.file": true,
+  "render.component": true,
   "files.write": true,
+  "files.writeBytes": true,
   "files.list": true,
+  "files.find": true,
   "git.status": true,
   "git.diff": true,
   "git.log": true,
@@ -8525,6 +10887,9 @@ async function createTestHost(options = {}) {
   const api = clientApi(host);
   const entry = entryIn(folder, options.entry);
   current2 = { host, api };
+  if (host.notLoaded !== null) {
+    throw new Error(host.notLoaded);
+  }
   if (entry !== null) {
     await loadFresh(entry, { "@ruimte/extension/client": api });
   }
@@ -8532,6 +10897,17 @@ async function createTestHost(options = {}) {
 }
 
 // apps/server/src/extensions/test-runtime.ts
+function proposedModule(module, load) {
+  let proposed = [];
+  try {
+    proposed = JSON.parse(readFileSync3(join6(process.cwd(), "manifest.json"), "utf8")).proposed ?? [];
+  } catch {}
+  const refused = proposedModuleRefusal({ proposed }, module);
+  if (refused !== null) {
+    throw new Error(refused);
+  }
+  return load();
+}
 function through(name) {
   return (...args) => currentServer()[name](...args);
 }
@@ -8548,16 +10924,33 @@ var server = {
   defineServer: through("defineServer"),
   onEvent: through("onEvent"),
   emit: through("emit"),
+  serverEvents: through("serverEvents"),
+  onDispose: through("onDispose"),
   defineNodeContext: through("defineNodeContext"),
   defineAgentTool: through("defineAgentTool"),
   schedule: through("schedule"),
-  defineLanguageServer: through("defineLanguageServer"),
+  defineTerminalProfile: through("defineTerminalProfile"),
+  defineLaunchSource: through("defineLaunchSource"),
+  defineProblemSource: through("defineProblemSource"),
+  defineMachineSource: through("defineMachineSource"),
+  defineNotificationChannel: through("defineNotificationChannel"),
+  defineUiSource: through("defineUiSource"),
+  defineReference: through("defineReference"),
+  defineSlashCommand: through("defineSlashCommand"),
+  defineAgentProvider: through("defineAgentProvider"),
+  problems: forwarded2("problems"),
+  files: forwarded2("files"),
+  canvas: forwarded2("canvas"),
+  terminals: forwarded2("terminals"),
   agents: forwarded2("agents"),
   chats: forwarded2("chats"),
   storage: forwarded2("storage"),
+  projectSettings: forwarded2("projectSettings"),
   secrets: forwarded2("secrets"),
   machine: forwarded2("machine"),
-  log: forwarded2("log")
+  languageServers: forwarded2("languageServers"),
+  log: forwarded2("log"),
+  unwrap: through("unwrap")
 };
 var testing = { createTestHost, createTestServer, refusal };
 afterEach(unmountAll);
@@ -8569,7 +10962,7 @@ plugin({
     build.module("@ruimte/extension/server", () => ({ exports: server, loader: "object" }));
     build.module("@ruimte/extension/testing", () => ({ exports: testing, loader: "object" }));
     build.module("@ruimte/extension/ui", () => ({ exports: uiModule(), loader: "object" }));
-    build.module("@ruimte/extension/charts", () => ({ exports: chartsModule(), loader: "object" }));
-    build.module("@ruimte/extension/agents-ui", () => ({ exports: agentsUiModule(), loader: "object" }));
+    build.module("@ruimte/extension/charts", () => ({ exports: proposedModule("@ruimte/extension/charts", chartsModule), loader: "object" }));
+    build.module("@ruimte/extension/agents-ui", () => ({ exports: proposedModule("@ruimte/extension/agents-ui", agentsUiModule), loader: "object" }));
   }
 });

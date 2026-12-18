@@ -14,8 +14,8 @@ export const metadata = { title: 'Events' };
 import { useEvent } from '@ruimte/extension/client';
 
 export default function Activity() {
-    useEvent('chat.turnFinished', ({ chatId }) => {
-        console.info('finished', chatId);
+    useEvent('chat.turnFinished', ({ chat }) => {
+        console.info('finished', chat.id);
     });
 
     return null;
@@ -37,11 +37,11 @@ const stop = onEvent('node.added', ({ node }) => {
 An event often ends in something the person sees. Here a finished chat shows a toast, whose Show button brings the chat into view:
 
 ```ts
-onEvent('chat.turnFinished', ({ chatId }) => {
+onEvent('chat.turnFinished', ({ chat }) => {
     host.notify('A chat finished its turn', {
         action: {
             title: 'Show',
-            run: () => canvas.reveal({ id: chatId })
+            run: () => canvas.reveal(chat)
         }
     });
 });
@@ -56,16 +56,62 @@ onEvent('chat.turnFinished', ({ chatId }) => {
 | Event | Tells | When |
 | --- | --- | --- |
 | `node.added` | `node` | A node appears on the canvas |
-| `node.removed` | `id` | A node leaves the canvas |
+| `node.removed` | `node` | A node leaves the canvas |
 | `node.changed` | `node` | Anything of a node changes: its place, size, title or data |
 | `selection.changed` | `nodes` | The selection changes |
-| `view.changed` | `viewId` | Another view comes in front |
-| `project.opened` | `projectId` | The window opens a project |
-| `agent.status` | `nodeId`, `status` | An agent's status changes |
-| `chat.turnFinished` | `chatId` | An AI chat finishes a turn |
+| `view.changed` | `view`, null while no view is in front | Another view comes in front |
+| `project.opened` | `project`, with its `id`, `name` and `folder` | The window opens a project |
+| `agent.status` | `node`, `status` | An agent's status changes |
+| `chat.turnFinished` | `chat` | An AI chat finishes a turn |
 
-These happen in the window. To follow the machine while no window is open, use `onEvent` in the [server part](/docs/extensions/server#events).
+Each names what it is about by a ref, `{ id }`, which every call that takes a node, chat or view takes as it is. `project.opened` tells the same `project` as the event of that name in the server part. `agent.status` needs `agents.status` and `chat.turnFinished` needs `chats.read`; without it you hear nothing of it, and the terminal of `ruimte extension dev` says why. The others tell what is on screen and need none, but a node in them carries its `agent` only with `agents.status`. These happen in the window. To follow the machine while no window is open, use `onEvent` in the [server part](/docs/extensions/server#events).
 
 ## Between your parts
 
-The server part tells every window with `emit(name, payload)`, and a component hears it with `useServerEvent(name, listener)`.
+The server part tells every window with `emit(name, payload)`. A component hears it with `useServerEvent(name, listener)`, and code outside a component with `onServerEvent(name, listener)`, which answers how to stop:
+
+```ts
+import { onServerEvent } from '@ruimte/extension/client';
+
+const stop = onServerEvent<{ open: number }>('issues.changed', ({ open }) => panel.setBadge(String(open)));
+```
+
+Both hear the server part the calls of `useServer` and `getServer` reach: the one of the machine in front, and follow the window when it moves to another machine. In the app without a machine of its own, that is the quiet machine Ruimte runs for your server part, so an event comes from the server part a call just changed.
+
+Name the events in one type in the server part and import it in the client, so both sides check the name and the payload. `serverEvents<Events>()` gives the client `useEvent` in a component and `on` outside one, both typed, and the server part `emit`, typed the same way. `reloadOn` `reloadOn` of `useServer` asks the server part again for every answer `.use()` kept once one of those events comes:
+
+```tsx
+import { serverEvents, useServer } from '@ruimte/extension/client';
+import type { Api, Events } from '../server';
+
+const events = serverEvents<Events>();
+
+export default function Tickets() {
+    const server = useServer<Api, Events>({ reloadOn: ['tickets.changed'] });
+    const tickets = server.tickets.use();
+
+    events.useEvent('tickets.changed', (payload) => {
+        if (payload !== undefined) {
+            console.info(`${payload.open} open`);
+        }
+    });
+
+    return <span>{tickets.ok ? tickets.value.length : tickets.error.message}</span>;
+}
+```
+
+Outside a component, `events.on('tickets.changed', listener)` hears the same, and answers how to stop.
+
+`reloadOn` drops what every surface of your extension kept, not only this one's, so each asks again as it draws.
+
+## When your extension stops
+
+`onDispose` runs once Ruimte lets go of your extension. In the client that is when a person turns it off or removes it, or `ruimte extension dev` loads a new build; closing or reloading a window does not. Ruimte does not wait for a promise it answers. The server part has its own `onDispose`, see [When Ruimte stops it](/docs/extensions/server#when-ruimte-stops-it).
+
+```ts
+const timer = setInterval(refresh, 60_000);
+
+onDispose(() => clearInterval(timer));
+```
+
+What a `define*` call or `onEvent` added goes with the extension by itself, so `onDispose` is for what Ruimte does not know of.

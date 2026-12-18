@@ -7,29 +7,50 @@ import type {
     ClientEvents,
     ContextOf,
     ContextSource,
+    CopyContent,
+    DatabaseConnectionRef,
     DatabaseValue,
+    EditorDecoration,
     FileEntry,
+    FindFiles,
+    FoundFiles,
     GitCommit,
     GitFileDiff,
     GitStatus,
     NodeColor,
     NodeInfo,
+    RenderOptions,
     Returned,
+    VersionedText,
+    WriteOptions,
     SlotContexts,
     SlotName,
     useUsageLimits
 } from './client';
 import type {
     ChatSummary,
+    ChatThread,
     ExtensionErrorCode,
+    ExtensionNode,
+    FileProblems,
     Json,
+    LanguageServer,
+    LaunchDescription,
+    LinuxArch,
+    LinuxRuntime,
+    MachineCandidate,
+    MachineStart,
     MachineActionName,
     MachineInput,
     MachineOutput,
+    Notification,
+    ReferenceItem,
     NodeRef,
+    ProjectInfo,
     ProjectRef,
     Result,
     ServerEvents,
+    SpawnDescription,
     ViewRef
 } from './server';
 
@@ -77,10 +98,15 @@ export interface TestHostAnswers {
     /** How the person answers `host.confirm` and the question before `canvas.remove`. Yes by default. */
     confirm?: boolean | ((options: { title: string; body: string }) => boolean);
     /** Null, by default, is a dismissed prompt. */
-    prompt?: string | null | ((options: { title: string; placeholder?: string; initial?: string }) => string | null);
+    prompt?: string | null | ((options: { title: string; placeholder?: string; initial?: string; masked?: boolean }) => string | null);
     /** The label of the item the person picks, as `label` wrote it. Null, by default, is a dismissed picker. */
     pick?: string | null | ((options: { title: string; labels: string[] }) => string | null);
+    /** The path of the folder the person picks for `host.pickFolder`. Null, by default, is a closed picker. */
     pickFolder?: string | null;
+    /** The name the person saves `host.saveFile` under, which may differ from the one suggested. Null, by default, is a closed dialog. */
+    saveFile?: string | null;
+    /** The file the person picks for `host.pickFile`, held to its `maxBytes`. Null, by default, is a closed picker. */
+    pickFile?: { name: string; bytes: Uint8Array } | null;
     /** What an overlay closes with, by the id it gave `defineOverlay`. Null, by default, is a dismissed one. */
     overlays?: Record<string, (params: never) => unknown>;
     /**
@@ -88,10 +114,11 @@ export interface TestHostAnswers {
      * then the `machine` storage of `useStorage`, as on one machine.
      */
     server?: Record<string, (...args: never[]) => unknown> | TestServer<unknown>;
-    'agents.run'?(options: { prompt: string; context?: string[]; provider?: string }): Answer<{ text: string }>;
+    /** `signal` aborts once the extension lets go of the call, as the CLI on the machine stops then. */
+    'agents.run'?(options: { prompt: string; context?: string[]; provider?: string; signal: AbortSignal }): Answer<{ text: string }>;
     /**
      * The pieces of the answer, in order. An async iterable is read piece by piece: a throw after some pieces ends the
-     * stream with that failure, and `signal` aborts once the extension stops the stream, which then yields no more.
+     * stream with that failure, and `signal` aborts once the extension stops the stream, which then ends with `cancelled`.
      */
     'agents.stream'?(options: { prompt: string; context?: string[]; provider?: string; signal: AbortSignal }): Answer<string[]> | AsyncIterable<string>;
     /** A chat node on the canvas in front by default. */
@@ -105,15 +132,25 @@ export interface TestHostAnswers {
         hidden?: boolean;
     }): Answer<NodeRef>;
     'chats.list'?(): Answer<ChatSummary[]>;
-    'chats.send'?(chatId: string, text: string): Answer<void>;
-    'files.readText'?(path: string): Answer<string>;
-    'files.write'?(path: string, text: string): Answer<void>;
+    'chats.send'?(chat: NodeRef, text: string): Answer<void>;
+    /** With `{ version: true }` a plain text answer reads as version `1`. */
+    'files.readText'?(path: string, options?: { version: true }): Answer<string | VersionedText>;
+    /** Bytes as they came, never through JSON. With `{ version: true }` they read as version `1`. */
+    'files.readBytes'?(path: string): Uint8Array | Promise<Uint8Array>;
+    /** The PDF `render.file` answers. Without it the call answers `unsupported`, as a browser does. */
+    'render.file'?(path: string, options: Omit<RenderOptions, 'signal'>): Uint8Array | Promise<Uint8Array>;
+    /** The PDF `render.component` answers, given the options and `props`. Without it the call answers `unsupported`, as a browser does. */
+    'render.component'?(options: Omit<RenderOptions, 'signal'> & { props?: object }): Uint8Array | Promise<Uint8Array>;
+    /** The version it wrote; `2` without one. */
+    'files.write'?(path: string, text: string, options?: WriteOptions): Answer<string | void>;
+    'files.writeBytes'?(path: string, bytes: Uint8Array, options?: WriteOptions): Answer<string | void>;
     'files.list'?(folder: string): Answer<FileEntry[]>;
+    'files.find'?(options: FindFiles): Answer<FoundFiles>;
     'git.status'?(options: { repository?: string }): Answer<GitStatus>;
     'git.diff'?(options: { path: string; repository?: string; staged?: boolean }): Answer<GitFileDiff>;
     'git.log'?(options: { repository?: string; limit?: number }): Answer<GitCommit[]>;
     'database.connections'?(): Answer<{ id: string; name: string }[]>;
-    'database.query'?(connection: string, sql: string): Answer<{ columns: string[]; rows: DatabaseValue[][]; hasMore: boolean }>;
+    'database.query'?(connection: DatabaseConnectionRef, sql: string): Answer<{ columns: string[]; rows: DatabaseValue[][]; hasMore: boolean }>;
     /** What `context.read` answers; by default the `text` of each node it names and of every node on the view it names. */
     'context.read'?(of: { nodes?: NodeRef[]; view?: ViewRef }): Answer<ContextSource[]>;
     /** `launches`, `routines`, `artifacts`, `browser` and `devices`, by the action each call is: `launches.start` is `launch.start`. */
@@ -123,7 +160,12 @@ export interface TestHostAnswers {
 
 export interface TestHostOptions {
     /** Over `manifest.json` in the folder the test runs in, such as `{ permissions: {} }` to take every permission away. */
-    manifest?: { id?: string; name?: string; permissions?: Record<string, string> };
+    manifest?: { id?: string; name?: string; permissions?: Record<string, string>; provides?: Record<string, string[]>; proposed?: string[] };
+    /**
+     * Where the extension came from. `dev-link` by default, as under `ruimte extension dev`; with `installed`, one that uses a
+     * proposed part does not load, and `createTestHost` rejects with what a person reads in Settings.
+     */
+    provenance?: 'dev-link' | 'installed';
     /** `client/index.ts` by default, loaded afresh for this host. */
     entry?: string;
     /** The open project, with its views and nodes; the first view is in front. Null for no open project. */
@@ -192,6 +234,14 @@ export interface TestDefinition {
     [key: string]: unknown;
 }
 
+/** A mark in the margin of an editor a test opened, with the id of the decoration that put it there and its last line filled in. */
+export interface TestEditorDecoration {
+    decoration: string;
+    line: number;
+    endLine: number;
+    kind: EditorDecoration['kind'];
+}
+
 export interface TestHost {
     /** What the extension defined, in order, with the object each `define*` was given. */
     definitions: { kind: string; definition: TestDefinition }[];
@@ -204,6 +254,14 @@ export interface TestHost {
     node(id: string): TestDefinition;
     card(id: string): TestDefinition;
     overlay(id: string): TestDefinition;
+    /** The id of the language `defineLanguage` gave a file with this name or path, or null for a file none of yours covers. */
+    languageOf(path: string): string | null;
+    /**
+     * A file of the project opening in an editor, which asks every `defineEditorDecoration` for its marks, and again after a
+     * `refresh()`. `decorations()` is what the margin shows now; wait for an answer with `until` of a screen, or a turn of the
+     * event loop. `close()` is the editor going, after which nothing asks for that file.
+     */
+    openEditor(path: string): { decorations(): TestEditorDecoration[]; close(): void };
     /** What every slot tells at this place, filled with the project, view, machine and theme, and the selection where the place tells it. A `{ id }` of a node of the project becomes its `NodeInfo`. */
     context<Place extends SlotName>(place: Place, extra?: Partial<Record<keyof SlotContexts[Place], unknown>>): ContextOf<Place>;
     /** How an action, menu or widget shows at this place, or null where it does not. An unknown place throws. */
@@ -226,6 +284,8 @@ export interface TestHost {
     select(ids: string[]): void;
     /** Changes a setting, as a person would. */
     setSetting(key: string, value: boolean | string): void;
+    /** Changes a field of `defineProjectSettings` for the open project, as a person would in the settings of that project. */
+    setProjectSetting(key: string, value: boolean | string): void;
     /**
      * The agent of a node, or of a chat or terminal open as a view of its own, changing what it does as the machine reports it,
      * and draws again what reads it. Null takes a terminal's agent away, as its CLI ending does.
@@ -237,10 +297,12 @@ export interface TestHost {
     focused: string[];
     /** Writes a stored value as another window or `server/` would, and draws again what reads it. Undefined deletes the key. */
     setStorage(scope: 'computer' | 'project' | 'machine', key: string, value: Json | undefined): void;
-    /** A file of the project changing on the machine, which calls back each `files.watch` of it or of a folder above it. */
+    /** A file of the project changing on the machine, which calls back each `files.watch` of it or of a folder above it with its path. */
     changeFile(path: string): void;
     /** The connection to the machine dropping and coming back: every answer `.use()` kept is dropped, so what read one asks again. */
     reconnect(): void;
+    /** Runs every `onDispose` listener, as the window does when it lets go of the extension, and settles once all did. */
+    dispose(): Promise<void>;
     /**
      * Draws a panel, view, node, widget or card, or a component of your own, into the page, and waits for its lazy import and
      * whatever it suspends on. `node` is the node `useNodeData` reads, `params` what a panel or view gets, `context` a widget's.
@@ -266,16 +328,21 @@ export interface TestHost {
     /** What `host.notify` said, and each failure a person was shown. */
     notifications: { text: string; detail?: string; tone: 'neutral' | 'error'; action?: string }[];
     /** Each question the person was asked, with their answer. */
-    dialogs: { kind: 'confirm' | 'prompt' | 'pick' | 'folder'; title: string; body?: string; answer: unknown }[];
+    dialogs: { kind: 'confirm' | 'prompt' | 'pick' | 'folder' | 'save' | 'file'; title: string; body?: string; answer: unknown }[];
     /** What opened: a panel, view or overlay of the extension by its id, a file by its path, a url, or settings. */
     opened: { kind: 'panel' | 'view' | 'overlay' | 'file' | 'url' | 'settings'; id?: string; params?: unknown }[];
     /** Each panel's state, by the id it gave `definePanel`. */
     panels: Record<string, { title: string; badge: string | null; open: boolean; params: unknown }>;
-    copied: string[];
+    /** What `host.copy` put on the clipboard, each as the extension handed it over. */
+    copied: (string | CopyContent)[];
+    /** Each file `host.saveFile` saved, where the person did not close the dialog: the name they gave it, and `mime` and `data` as the extension handed them over. */
+    saved: { name: string; mime: string; data: Uint8Array | string }[];
     server: { calls: TestCall[] };
     agents: { calls: TestCall[] };
     /** Every call that answered a Result, in order. */
     calls: TestCall[];
+    /** Each terminal `terminals.open` opened, with what `terminals.write` typed into it. Any other terminal refuses a write. */
+    terminals: TestTerminal[];
     /** What `useStorage` holds per scope now, changed in place. */
     storage: { computer: Record<string, Json>; project: Record<string, Json>; machine: Record<string, Json> };
     settings: Record<string, boolean | string>;
@@ -295,7 +362,8 @@ export function createTestHost(options?: TestHostOptions): Promise<TestHost>;
  * to answer a failure. A call nothing answers is `unavailable`.
  */
 export interface TestServerAnswers {
-    'agents.run'?(options: { prompt: string; context?: string[]; provider?: string }): Answer<{ text: string }>;
+    /** `signal` aborts once `server/` lets go of the call, as the CLI on the machine stops then. */
+    'agents.run'?(options: { prompt: string; context?: string[]; provider?: string; signal: AbortSignal }): Answer<{ text: string }>;
     /** `near` holds only the first node, as the machine only uses that one. */
     'agents.start'?(options: {
         project?: ProjectRef;
@@ -309,14 +377,47 @@ export interface TestServerAnswers {
         hidden?: boolean;
     }): Answer<NodeRef>;
     'chats.list'?(): Answer<ChatSummary[]>;
-    'chats.read'?(chatId: string): Answer<string>;
-    'chats.send'?(chatId: string, text: string): Answer<void>;
+    'chats.read'?(chat: NodeRef, options: { since?: number }): Answer<ChatThread>;
+    'chats.send'?(chat: NodeRef, text: string): Answer<void>;
+    'terminals.read'?(terminal: NodeRef): Answer<string>;
     'machine.run'?: { [Name in MachineActionName]?: (input: MachineInput<Name>, project: ProjectRef) => Answer<MachineOutput<Name>> };
+    /** What `machine.linuxRuntime` answers, with `arch` as `server/` gave it. */
+    'machine.linuxRuntime'?(options: { arch?: LinuxArch }): Answer<LinuxRuntime>;
+}
+
+/** A terminal of the machine of a test. */
+export interface TestTerminal {
+    id: string;
+    /** `extension` for one `terminals.open` opened, the only kind `terminals.write` types into. */
+    openedBy: 'extension' | 'person';
+    /** Set it to true for an agent in the terminal that waits for the person, which refuses a write. */
+    needsYou: boolean;
+    /** What `terminals.write` typed, in order. */
+    written: string[];
+    /** The terminal profile it runs, by id. */
+    profile?: string;
+    /** What that profile's `spawn` described when the terminal opened, in a test server. */
+    spawn?: SpawnDescription;
+    title?: string;
+    cwd?: string;
 }
 
 export interface TestServerOptions {
     /** Over `manifest.json` in the folder the test runs in, such as `{ permissions: {} }` to take every permission away. */
-    manifest?: { id?: string; permissions?: Record<string, string> };
+    manifest?: { id?: string; permissions?: Record<string, string>; provides?: Record<string, string[]>; proposed?: string[] };
+    /**
+     * Where the extension came from. `dev-link` by default, as under `ruimte extension dev`; with `installed`, one that uses a
+     * proposed part does not load, and `createTestServer` rejects with what a person reads in Settings.
+     */
+    provenance?: 'dev-link' | 'installed';
+    /** The project a terminal profile is asked about. */
+    project?: Partial<ProjectInfo>;
+    /** Terminals that are there already, opened by a person unless one says otherwise. */
+    terminals?: (Pick<TestTerminal, 'id'> & Partial<TestTerminal>)[];
+    /** The files of the project `files` reads, by their path in the project folder: text, or bytes. */
+    files?: Record<string, string | Uint8Array>;
+    /** The nodes of this extension's own in the project `canvas.nodes` reads: on the view `view-1`, titled by their type, with null data, unless one says otherwise. */
+    nodes?: (Pick<ExtensionNode, 'id' | 'type'> & Partial<ExtensionNode>)[];
     /** `server/index.ts` by default. */
     entry?: string;
     storage?: Record<string, Json>;
@@ -326,7 +427,29 @@ export interface TestServerOptions {
 
 /** A call of `server/` to the machine, with what it was answered. */
 export interface TestAsk {
-    method: 'agents.run' | 'agents.start' | 'chats.list' | 'chats.read' | 'chats.send' | 'machine.run' | 'defineLanguageServer';
+    method:
+        | 'agents.run'
+        | 'agents.start'
+        | 'chats.list'
+        | 'chats.read'
+        | 'chats.send'
+        | 'terminals.read'
+        | 'terminals.open'
+        | 'terminals.write'
+        | 'files.readText'
+        | 'files.readBytes'
+        | 'files.write'
+        | 'files.writeBytes'
+        | 'files.list'
+        | 'files.find'
+        | 'files.watch'
+        | 'problems.report'
+        | 'problems.clear'
+        | 'machine.run'
+        | 'machine.linuxRuntime'
+        | 'canvas.nodes'
+        | 'canvas.update'
+        | 'languageServers.add';
     args: Json[];
     result: Result<unknown>;
 }
@@ -338,7 +461,7 @@ type Method<Api, Name extends keyof Api> = Api[Name] extends (...args: infer Arg
 export interface TestServer<Api> {
     /** Calls a method of `server/index.ts` as the client does: its arguments and answer cross as JSON, a throw answers `failed`. */
     call<Name extends keyof Api & string>(method: Name, ...args: Parameters<Method<Api, Name>>): ReturnType<Method<Api, Name>>;
-    /** What `storage` and `secrets` hold now, changed in place. */
+    /** What `storage.machine` and `secrets` hold now, changed in place. */
     storage: Record<string, Json>;
     secrets: Record<string, string>;
     /** A clock of its own, from 0: `advance('5m')` runs every `schedule` task that falls due on the way, in order, and waits for each. */
@@ -349,10 +472,95 @@ export interface TestServer<Api> {
     emitted: { name: string; payload?: Json }[];
     /** What `server/` asked the machine, in order. */
     asked: TestAsk[];
-    /** What `defineLanguageServer` added. */
-    languageServers: object[];
+    /** What `languageServers.add` added. */
+    languageServers: LanguageServer[];
     /** What `log` wrote, and every refusal, as `ruimte extension dev` prints it. */
     logs: string[];
+    /** The terminals of the machine: those the options gave, and each one `terminals.open` opened, with what was typed into it. */
+    terminals: TestTerminal[];
+    /** A terminal profile `defineTerminalProfile` named, asked as the machine asks it. Throws for one it did not define. */
+    profile(id: string): {
+        title: string;
+        icon?: string;
+        available(project?: Partial<ProjectInfo>): Promise<boolean>;
+        spawn(context?: { project?: Partial<ProjectInfo>; cwd?: string }): Promise<SpawnDescription>;
+    };
+    /**
+     * A launch source `defineLaunchSource` named, asked as the machine asks it. `list` reads its launches and has the source
+     * tell when they change, as the machine does; `changes` counts how often it said so, and `stop` has it stop telling, as
+     * when the project closes. A launch the machine would not take is left out, with the reason in `logs`. Throws for a
+     * source it did not define.
+     */
+    launchSource(id: string): {
+        title: string;
+        list(project?: Partial<ProjectInfo>): Promise<LaunchDescription[]>;
+        stop(project?: Partial<ProjectInfo>): Promise<void>;
+        readonly changes: number;
+    };
+    /**
+     * A machine source `defineMachineSource` named, asked as the machine asks it. `list` reads its places, and one the
+     * machine would not take is left out, with the reason in `logs`. `start` asks what starts a machine in a place by its
+     * id, as the machine does before it holds the start for a person's approval: it answers the description and the lines
+     * the source reported, runs nothing, and aborts the signal the source was handed once `signal` aborts. It rejects
+     * for a description the machine would not take. Throws for a source it did not define.
+     */
+    machineSource(id: string): {
+        title: string;
+        list(project?: Partial<ProjectInfo>): Promise<MachineCandidate[]>;
+        start(candidate: string, options?: { project?: Partial<ProjectInfo>; signal?: AbortSignal }): Promise<{ start: MachineStart; reports: string[] }>;
+    };
+    /**
+     * A reference `defineReference` of `server/` named, asked as the machine asks it for `#` in a chat. `list` leaves
+     * out a thing the machine would not take, with the reason in `logs`, and `read` answers the text that goes in the
+     * prompt. Throws for a reference it did not define.
+     */
+    reference(id: string): {
+        title: string;
+        list(project?: Partial<ProjectInfo>): Promise<ReferenceItem[]>;
+        read(item: ReferenceItem, project?: Partial<ProjectInfo>): Promise<string>;
+    };
+    /** A command `defineSlashCommand` of `server/` named, run as the machine runs it for `/` in a chat. Throws for one it did not define. */
+    slashCommand(name: string): { description: string; run(args?: string, project?: Partial<ProjectInfo>): Promise<string> };
+    /**
+     * An agent `defineAgentProvider` described, as the machine takes it: the kind it goes by among the providers, its name,
+     * the program Ruimte starts for a chat and the models the picker offers first. Nothing starts here. One whose
+     * description the machine does not take is not here, with the reason in `logs`. Rejects for an agent it did not define.
+     */
+    agentProvider(id: string): Promise<{ kind: string; name: string; protocol: 'acp'; spawn: SpawnDescription; models: { id: string; name: string }[] }>;
+    /**
+     * A UI source `defineUiSource` named, read as the machine reads it for a block. `name` is what a block writes as
+     * `source`, and `description` and `parameters` are what an agent is told. `read` hands over the arguments and the
+     * project, and rejects for an answer the machine would not hand a block: one over 32 KB, or a throw. A source whose
+     * description or parameters the machine does not take is not here, with the reason in `logs`. Throws for a source
+     * it did not define.
+     */
+    uiSource(id: string): {
+        name: string;
+        description: string;
+        parameters?: object;
+        read(args?: Record<string, Json>, project?: Partial<ProjectInfo>): Promise<Json>;
+    };
+    /**
+     * A notification channel `defineNotificationChannel` named, handed a notification as the machine hands it one. What
+     * you leave out is filled in: a wait in `project` for the node `node-1`. Answers whether the channel delivered; a throw
+     * of the channel answers false with its reason in `logs`, as the machine writes it to the extension's log. When
+     * Ruimte tells a channel is the machine's to decide, so nothing here waits. Throws for a channel it did not define.
+     */
+    notificationChannel(id: string): { title: string; deliver(notification?: Partial<Notification>): Promise<boolean> };
+    /** What the problem sources hold now, as `problems.report` and `problems.clear` left it: per source, the files with problems. */
+    problems: { source: string; files: FileProblems[] }[];
+    /**
+     * The files of the project, by path, which a write of `server/` changes too. `writeFile` changes one as a person would, or
+     * removes it with null, and tells every `files.watch` that follows it.
+     */
+    files: Record<string, string | Uint8Array>;
+    writeFile(path: string, contents: string | Uint8Array | null): void;
+    /** The nodes of this extension's own in the project, as `canvas.update` left them. */
+    nodes: ExtensionNode[];
+    /** Runs every `onDispose` listener, as a stop of the process does, and settles once all did. */
+    dispose(): Promise<void>;
+    /** A person choosing a field of `defineProjectSettings` in the settings of a project, the test's own unless it names another. */
+    setProjectSetting(key: string, value: boolean | string, project?: { id?: string }): void;
     /** An agent's call of a tool `defineAgentTool` named, by the id it gave, answered in text. */
     tool(id: string): { run(input?: object, context?: { caller?: string }): Promise<string> };
     /** What an agent reads of a node of this type along a line. */

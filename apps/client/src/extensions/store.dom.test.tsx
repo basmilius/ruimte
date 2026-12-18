@@ -16,7 +16,7 @@ const SECOND: Endpoint = {
 };
 
 const ON_MACHINE: ExtensionInfo = {
-    manifest: { id: 'acme.counter', name: 'Counter', version: '1.0.0', api: 1 },
+    manifest: { id: 'acme.counter', name: 'Counter', version: '1.0.0', api: '1.0' },
     hash: 'abc',
     enabled: true,
     hasServer: true,
@@ -105,7 +105,7 @@ describe('a change to an installed extension', () => {
 
 describe('reading a pack from a file', () => {
     test('refuses a valid pack that unpacks past the limit before it shows anything', async () => {
-        const manifest = Buffer.from(JSON.stringify({ id: 'acme.large', name: 'Large', version: '1.0.0', api: 1 })).toString('base64');
+        const manifest = Buffer.from(JSON.stringify({ id: 'acme.large', name: 'Large', version: '1.0.0', api: '1.0' })).toString('base64');
         const json = Buffer.concat([
             Buffer.from(`{"files":{"manifest.json":"${manifest}","client/filler.txt":"`),
             Buffer.alloc(EXTENSION_PACK_MAX_UNPACKED_BYTES, 'A'),

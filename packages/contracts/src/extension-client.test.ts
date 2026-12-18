@@ -4,11 +4,14 @@ import { join } from 'node:path';
 import {
     EXTENSION_CALLS_WITHOUT_PERMISSION,
     EXTENSION_CLIENT_PERMISSIONS,
+    EXTENSION_SERVER_PERMISSIONS,
     extensionCallPermission,
     extensionProjectPath,
     extensionWord,
+    fileExtensionsProblem,
     wordsOver
 } from './extension-client.ts';
+import { languageProblem } from './extension-providers.ts';
 
 describe('a path an extension names', () => {
     test.each([
@@ -61,6 +64,8 @@ interface DeclaredCall {
 function declaredCalls(module: 'client' | 'server', options: { functions: boolean }): DeclaredCall[] {
     const calls: DeclaredCall[] = [];
     let area: { name: string; documented: string | null } | null = null;
+    // An object within an area, such as `computer` of `storage`.
+    let inner: string | null = null;
     let doc = '';
     let inDoc = false;
 
@@ -78,15 +83,21 @@ function declaredCalls(module: 'client' | 'server', options: { functions: boolea
         const open = /^export const (\w+): \{$/.exec(line);
         doc = '';
 
+        const openInner = area !== null && inner === null ? /^ {4}(\w+): \{$/.exec(line) : null;
+
         if (open !== null) {
             area = { name: open[1] as string, documented: objectDocumented };
+        } else if (openInner !== null) {
+            inner = openInner[1] as string;
+        } else if (inner !== null && line === '    };') {
+            inner = null;
         } else if (line === '};') {
             area = null;
         } else if (area !== null) {
-            const member = /^ {4}(\w+)[(<]/.exec(line)?.[1];
+            const member = (inner === null ? /^ {4}(\w+)[(<]/ : /^ {8}(\w+)[(<]/).exec(line)?.[1];
 
             if (member !== undefined) {
-                calls.push({ call: `${area.name}.${member}`, documented: documented ?? area.documented });
+                calls.push({ call: [area.name, inner, member].filter((part) => part !== null).join('.'), documented: documented ?? area.documented });
             }
         } else if (options.functions) {
             const name = /^export function (\w+)/.exec(line)?.[1];
@@ -100,11 +111,22 @@ function declaredCalls(module: 'client' | 'server', options: { functions: boolea
     return calls;
 }
 
+describe('the extensions a call takes', () => {
+    test('are written without the dot everywhere, also those of a name that ends in more than one', () => {
+        expect(fileExtensionsProblem('files.find', ['ts', 'd.ts', 'md'])).toBeNull();
+        expect(fileExtensionsProblem('files.find', ['.ts'])).toBe('files.find takes extensions without the dot, such as ts or md');
+        expect(fileExtensionsProblem('host.pickFile', ['', 'src/ts'])).not.toBeNull();
+        expect(languageProblem({ id: 'lintel', name: 'Lintel', extensions: ['.lintel'], grammar: 'assets/lintel.json' })).toBe(
+            'defineLanguage lintel takes extensions without the dot, such as ts or md'
+        );
+    });
+});
+
 describe('the permission of each call', () => {
     const client = declaredCalls('client', { functions: true });
     const server = declaredCalls('server', { functions: true });
     const members = (calls: DeclaredCall[]) => calls.filter((entry) => entry.call.includes('.')).map((entry) => entry.call);
-    const guarded = Object.keys(EXTENSION_CLIENT_PERMISSIONS);
+    const guarded = [...Object.keys(EXTENSION_CLIENT_PERMISSIONS), ...Object.keys(EXTENSION_SERVER_PERMISSIONS)];
 
     test('is in the table or in the list of calls that need none, for every call of an area the API declares', () => {
         const accounted = new Set([...guarded, ...EXTENSION_CALLS_WITHOUT_PERMISSION]);
@@ -122,7 +144,7 @@ describe('the permission of each call', () => {
     });
 
     test('is the one the docs of a call name', () => {
-        const documented = [...client, ...server].filter((entry) => entry.documented !== null && entry.call in EXTENSION_CLIENT_PERMISSIONS);
+        const documented = [...client, ...server].filter((entry) => entry.documented !== null && guarded.includes(entry.call));
 
         expect(documented.length).toBeGreaterThan(5);
         expect(documented.filter((entry) => extensionCallPermission(entry.call) !== entry.documented)).toEqual([]);

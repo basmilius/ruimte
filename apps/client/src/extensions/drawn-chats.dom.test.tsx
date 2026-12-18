@@ -19,7 +19,7 @@ let page: Mounted;
 
 function extension(enabled: boolean): InstalledClientExtension {
     return {
-        manifest: { id: 'acme.chat', name: 'Acme chat', version: '1.0.0', api: 1 },
+        manifest: { id: 'acme.chat', name: 'Acme chat', version: '1.0.0', api: '1.0' },
         base: '/__extensions/acme.chat/x/',
         enabled,
         hasClient: true,

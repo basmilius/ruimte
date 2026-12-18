@@ -54,6 +54,14 @@ const quickLookBridge = {
     closeFilePreview: () => send('quick-look:close')
 } satisfies Pick<DesktopBridge, 'previewFile' | 'closeFilePreview'>;
 
+/* The quiet machine beside a shell that runs no machine, which the page reaches for extensions alone. */
+const hostBridge = {
+    host: {
+        connection: () => invoke('host:connection'),
+        start: () => invoke('host:start')
+    }
+} satisfies Pick<DesktopBridge, 'host'>;
+
 const bridge = {
     extensions: {
         list: () => invoke('extensions:list'),
@@ -128,6 +136,7 @@ const bridge = {
         end: (id) => invoke('save-stream:end', id),
         abort: (id) => invoke('save-stream:abort', id)
     },
+    printToPdf: (options) => invoke('print:to-pdf', options),
     openImage: (suggestedName, bytes, mime) => invoke('image:open', suggestedName, bytes, mime),
     chooseSavePath: (request) => invoke('dialog:choose-save-path', request),
     chooseOpenPath: (request) => invoke('dialog:choose-open-path', request),
@@ -178,6 +187,7 @@ const bridge = {
     },
     ...(machineMode === 'local' ? localMachineBridge : {}),
     ...(machineMode === 'local' && process.platform === 'darwin' ? quickLookBridge : {}),
+    ...(machineMode === 'none' ? hostBridge : {}),
     pulsar: {
         addressBook: () => invoke('pulsar:address-book'),
         listen: () => invoke('pulsar:login-listen'),

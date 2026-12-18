@@ -6,7 +6,7 @@ import { gunzipSync } from 'node:zlib';
 import { buildExtension, BUILD_FOLDER, packExtension } from './pack.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'ruimte-pack-'));
-const manifest = JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '0.1.0', api: 1 });
+const manifest = JSON.stringify({ id: 'acme.builds', name: 'Builds', version: '0.1.0', api: '1.0' });
 
 function project(name: string, files: Record<string, string>): string {
     const folder = join(root, name);
@@ -37,9 +37,11 @@ describe('building an extension', () => {
         expect(readFileSync(join(outdir, 'server', 'index.js'), 'utf8')).toContain('globalThis.__ruimteExtension.for("acme.builds", import.meta.url).server');
     });
 
-    test('takes charts and the pieces of a chat from Ruimte instead of bundling ADE CORE', async () => {
+    test('takes charts and the pieces of a chat from Ruimte instead of bundling ADE CORE, once the manifest names them as proposed', async () => {
+        const client = `import { Chart } from '@ruimte/extension/charts';\nimport { Markdown } from '@ruimte/extension/agents-ui';\nexport const parts = [Chart, Markdown];`;
         const folder = project('hosted', {
-            'client/index.ts': `import { Chart } from '@ruimte/extension/charts';\nimport { Markdown } from '@ruimte/extension/agents-ui';\nexport const parts = [Chart, Markdown];`
+            'manifest.json': JSON.stringify({ ...JSON.parse(manifest), proposed: ['charts', 'agentsUi'] }),
+            'client/index.ts': client
         });
         const { outdir } = await buildExtension(folder);
         const index = readFileSync(join(outdir, 'client', 'index.js'), 'utf8');
@@ -47,6 +49,9 @@ describe('building an extension', () => {
         expect(index).toContain('globalThis.__ruimteExtension.for("acme.builds", import.meta.url).charts');
         expect(index).toContain('globalThis.__ruimteExtension.for("acme.builds", import.meta.url).agentsUi');
         expect(index).not.toContain('d3-scale');
+        await expect(buildExtension(project('unnamed', { 'client/index.ts': client }))).rejects.toThrow(
+            'Importing @ruimte/extension/charts is still proposed; name charts under proposed in manifest.json'
+        );
     });
 
     test('gathers every stylesheet the client imports, also a lazy one, into index.css beside index.js', async () => {
@@ -102,7 +107,7 @@ describe('building an extension', () => {
 
     test('refuses an icon that is no svg', async () => {
         const folder = project('icon', {
-            'manifest.json': JSON.stringify({ id: 'acme.icon', name: 'Icon', version: '0.1.0', api: 1, color: '#123456', themes: [] }),
+            'manifest.json': JSON.stringify({ id: 'acme.icon', name: 'Icon', version: '0.1.0', api: '1.0', color: '#123456', themes: [] }),
             'client/index.ts': 'export {};',
             'assets/icon.svg': 'not a picture'
         });

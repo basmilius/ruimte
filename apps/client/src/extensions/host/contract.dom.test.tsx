@@ -1,12 +1,17 @@
 import { afterEach } from 'bun:test';
 import { useChats, useProvidersStore } from '@adecore/agents-react/state';
+import { FakeEditor } from '@adecore/editor/fake';
 import { REQUEST_SCHEMAS, type ChatSubagentItem, type ExtensionManifest, type ProjectView, type RequestMap, type RequestType } from '@ruimte/contracts';
+import { parseExtensionActionInput, type ExtensionActionName } from '@ruimte/contracts/extension-actions';
+import { extensionActionOutputToWire } from '@ruimte/contracts/extension-client';
 import { contextSelection } from '@ruimte/contracts/extension-context';
+import { definedLanguageOf, extensionRunRefusal, projectSettingKey } from '@ruimte/contracts/extension-providers';
 import { act, createElement, type ComponentType, type ReactElement } from 'react';
 import { runAction } from '@/extensions/action-runs';
+import { DECORATION_COLORS, useEditorDecorations } from '@/extensions/editor-decorations';
 import { clientApiFor, type LoadedExtension } from '@/extensions/host/client-api';
 import * as ui from '@/extensions/host/extension-ui';
-import { useHostDialog } from '@/extensions/host/host-dialog-state';
+import { useHostDialog, useOverlays } from '@/extensions/host/host-dialog-state';
 import { forgetExtension, registerExtension } from '@/extensions/host/runtime';
 import { baseContext, nodeInfoOf, resolveSlot } from '@/extensions/slots';
 import { provideViewFocus } from '@/extensions/view-focus';
@@ -14,14 +19,16 @@ import { defaultCanvases, focusedCanvas } from '@/state/canvas';
 import type { CanvasNode } from '@/state/canvas-model';
 import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
+import { showDrawnChat } from '@/state/drawn-chat-shows';
 import { useContributions } from '@/state/extension-registry';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useSessions } from '@/state/sessions';
 import { useSnoozes } from '@/state/snooze';
+import { useTheme as useUiTheme } from '@/state/theme';
 import { useToasts } from '@/state/toasts';
 import { TransportError } from '@/transport';
-import { clientContract, NAME, SEED, type ContractScreen, type SeedNode } from '../../../../../extensions/poc/contract/contract/client';
+import { clientContract, NAME, SEED, type ContractScreen, type DefinedKind, type SeedNode } from '../../../../../extensions/poc/contract/contract/client';
 import { chatInfoOf } from '../../../testing/chat-info';
 import { clickOn, mount, until, type Mounted } from '../../../testing/dom';
 import { connectFakeMachine, FakeMachine } from '../../../testing/fake-machine';
@@ -29,6 +36,7 @@ import { fakeProvider } from '../../../testing/fake-provider';
 import { emptyCanvas } from '../../../testing/project-fixtures';
 
 const ID = 'poc.contract';
+const themeBefore = useUiTheme.getState().resolved;
 const mounts: Mounted[] = [];
 let disconnect: (() => void) | null = null;
 let stopAnswering: (() => void) | null = null;
@@ -45,6 +53,7 @@ afterEach(async () => {
     stopAnswering = null;
     forgetExtension(ID);
     delete document.documentElement.dataset.theme;
+    useUiTheme.setState({ resolved: themeBefore });
     useChats.setState({ byKey: {}, statusByKey: {} });
     useSessions.setState({ byKey: {} });
     useSnoozes.setState({ byKey: {} });
@@ -180,13 +189,34 @@ function seedAgents(nodes: readonly SeedNode[]): void {
 
 /* The real client host of `poc.contract`, on a fake machine that keeps what it is told to store and answers by its own rules. */
 clientContract(async (permissions, seed = {}) => {
-    const manifest: ExtensionManifest = { id: ID, name: NAME, version: '0.1.0', api: 1, permissions };
-    const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null };
+    const manifest: ExtensionManifest = {
+        id: ID,
+        name: NAME,
+        version: '0.1.0',
+        api: '1.0',
+        permissions,
+        ...(seed.proposed === undefined ? {} : { proposed: seed.proposed }),
+        ...(seed.provides === undefined ? {} : { provides: seed.provides })
+    };
+    // Linked by its author, which is where a proposed part works, unless a person installed it.
+    const installed = seed.provenance === 'installed';
+    const dev = seed.proposed !== undefined && !installed;
+    const refused = extensionRunRefusal(manifest, installed ? 'installed' : 'dev-link');
+
+    if (refused !== null) {
+        throw new Error(refused);
+    }
+
+    // Its words come with it, so the surface reads none from a page that has no server.
+    const extension: LoadedExtension = { manifest, base: '/', disposers: [], settings: null, words: {}, ...(dev ? { dev } : {}) };
+    const sent: { chat: string; text: string }[] = [];
     const machine = new FakeMachine();
     const stored = new Map<string, unknown>();
     const before = useToasts.getState().toasts.length;
     const nodes = [{ ...SEED.node, text: '' }, ...(seed.nodes ?? []).flatMap((node) => (node.kind === 'extension' ? [] : [node]))];
     const stops = new Map<string, () => void>();
+    const opened = new Set<string>();
+    const typed: { terminal: string; text: string }[] = [];
     const asked = Promise.withResolvers<void>();
     const start = Promise.withResolvers<void>();
     // A chat the machine runs, with or without a node, as `extension.chatRead` finds it.
@@ -211,13 +241,53 @@ clientContract(async (permissions, seed = {}) => {
         )
     }));
     answer('provider.list', () => ({ providers: (seed.providers ?? []).map((provider) => fakeProvider(provider.id, provider.name)) }));
+    answer('extension.agentRun', async ({ runId }) => {
+        asked.resolve();
+
+        // A run that waits ends once it is stopped, as the machine's own run does.
+        if (seed.streamEnd === 'waits' && runId !== undefined) {
+            const { promise, resolve } = Promise.withResolvers<void>();
+
+            stops.set(runId, resolve);
+            await promise;
+        }
+
+        return { text: (seed.stream ?? []).join('') };
+    });
+    answer('chat.list', () => ({
+        chats: (seed.nodes ?? []).flatMap((node) =>
+            node.kind === 'chat' && node.agent !== undefined
+                ? [chatInfoOf(node.id, { provider: node.agent.provider, status: node.agent.doing === 'turn' ? 'running' : 'needs-you' })]
+                : []
+        )
+    }));
+    answer('chat.send', ({ chatId, text }) => {
+        sent.push({ chat: chatId, text });
+
+        return { queued: false };
+    });
+    // The windows of a plan as the machine reports them, which the client reads down to what the API promises.
+    answer('usage.limits', () => ({
+        providers: (seed.limits ?? []).map((limit) => ({
+            kind: limit.provider,
+            plan: limit.plan,
+            checkedAt: 1,
+            source: 'probe',
+            windows: limit.windows.map((window, index) => ({ id: `window-${index}`, kind: 'session', durationMs: 1, ...window })),
+            cost: null,
+            unavailable: null
+        }))
+    }));
     answer('extension.storageGet', ({ key }) => ({ value: stored.get(key) }));
+    // As the machine does, it tells every client of the key once it holds it.
     answer('extension.storageSet', ({ key, value }) => {
         if (value === undefined) {
             stored.delete(key);
         } else {
             stored.set(key, value);
         }
+
+        machine.emit('extension.storageChanged', value === undefined ? { id: ID, key } : { id: ID, key, value });
 
         return {};
     });
@@ -244,6 +314,24 @@ clientContract(async (permissions, seed = {}) => {
 
         return { nodeId };
     });
+    // The machine makes the terminal and keeps who opened it, which is all it goes by when one is typed into.
+    answer('extension.terminalOpen', ({ title }) => {
+        const nodeId = `terminal-${opened.size + 1}`;
+
+        opened.add(nodeId);
+        nodes.push({ id: nodeId, kind: 'terminal', title: title ?? 'Terminal', text: '' });
+
+        return { nodeId };
+    });
+    answer('extension.terminalWrite', ({ id, nodeId, text }) => {
+        if (!opened.has(nodeId)) {
+            throw new TransportError('refused', `${id} did not open the terminal ${nodeId}, so it cannot type into it`);
+        }
+
+        typed.push({ terminal: nodeId, text });
+
+        return {};
+    });
     // As the machine's runtime calls `server/`: only a method of its own, and any throw answers `failed`.
     answer('extension.call', async ({ method, args }) => {
         const run = seed.server !== undefined && Object.hasOwn(seed.server, method) ? seed.server[method] : undefined;
@@ -257,6 +345,22 @@ clientContract(async (permissions, seed = {}) => {
         } catch (e) {
             throw new TransportError('failed', e instanceof Error ? e.message : String(e));
         }
+    });
+    answer('extension.action', ({ action, input }) => {
+        const run = seed.actions !== undefined && Object.hasOwn(seed.actions, action) ? seed.actions[action] : undefined;
+
+        if (run === undefined) {
+            throw new TransportError('unavailable', `This machine does not run ${action} for an extension`);
+        }
+
+        const parsed = parseExtensionActionInput(action as ExtensionActionName, input);
+
+        if (!parsed.ok) {
+            throw new TransportError('invalid-input', parsed.message);
+        }
+
+        // As a machine sends it, with a picture as base64.
+        return { output: extensionActionOutputToWire(action, run(parsed.input)) };
     });
     answer('extension.agentStream', async ({ runId }) => {
         asked.resolve();
@@ -290,9 +394,22 @@ clientContract(async (permissions, seed = {}) => {
         return {};
     });
     disconnect = connectFakeMachine(machine);
-    // A person says yes to what the extension asks, as a test host answers by default.
+    // A person says yes to what the extension asks, as a test host answers by default, and types or picks what the seed says.
+    const { person } = seed;
+    const stopDialogs = useHostDialog.subscribe(({ request }) =>
+        request?.answer(request.choices !== undefined ? (person?.pick ?? '') : request.field !== undefined ? (person?.prompt ?? '') : '')
+    );
+    const stopOverlays = useOverlays.subscribe(({ open }) => {
+        for (const overlay of open.filter((each) => !each.closing)) {
+            overlay.close(person?.overlay);
+        }
+    });
+
     stopAnswering?.();
-    stopAnswering = useHostDialog.subscribe(({ request }) => request?.answer(''));
+    stopAnswering = () => {
+        stopDialogs();
+        stopOverlays();
+    };
     registerExtension(extension);
     useProject.setState({ current: { ...useProject.getState().current, ...PROJECT } });
     // A canvas on screen, so a node on it is on a canvas of this window. The client's events follow the canvas in front
@@ -309,6 +426,7 @@ clientContract(async (permissions, seed = {}) => {
     });
     useDocument.setState({ activeViewId: SEED.view.id });
     document.documentElement.dataset.theme = 'dark';
+    useUiTheme.setState({ resolved: 'dark' });
     focusedCanvas().setState({
         viewId: SEED.view.id,
         nodes: Object.fromEntries(
@@ -371,6 +489,14 @@ clientContract(async (permissions, seed = {}) => {
                 machine.reopen();
             });
         },
+        // As `forgetExtension` does when a person turns the extension off.
+        async letGo() {
+            await act(async () => {
+                for (const dispose of extension.disposers.splice(0)) {
+                    dispose();
+                }
+            });
+        },
         async fromOtherWindow(write) {
             const key = 'storage' in write ? `ruimte.extension.${ID}.${write.storage}` : `ruimte.extension.${ID}.setting.${write.setting}`;
 
@@ -387,6 +513,11 @@ clientContract(async (permissions, seed = {}) => {
                 } else {
                     stored.set(write.storage, write.value);
                 }
+
+                machine.emit(
+                    'extension.storageChanged',
+                    write.value === undefined ? { id: ID, key: write.storage } : { id: ID, key: write.storage, value: write.value }
+                );
             });
         },
         async fileChanged(path) {
@@ -423,6 +554,21 @@ clientContract(async (permissions, seed = {}) => {
             return failed === undefined ? { ok: true, value: undefined } : { ok: false, error: { code: 'failed', message: String(failed.description) } };
         },
         select: (ids) => focusedCanvas().getState().select(ids),
+        showChat: (id) => void showDrawnChat(ID, id),
+        finishTurn: async (chatId) => {
+            const key = endpointKey(currentEndpointId(), chatId);
+            const set = (patch: { status: 'running' | 'idle'; activeTurnId: string | null }): void =>
+                useChats.setState((state) => {
+                    const row = state.statusByKey[key];
+
+                    return row === undefined ? state : { statusByKey: { ...state.statusByKey, [key]: { ...row, info: { ...row.info, ...patch } } } };
+                });
+
+            await act(async () => {
+                set({ status: 'running', activeTurnId: 'turn-1' });
+                set({ status: 'idle', activeTurnId: null });
+            });
+        },
         notes: () =>
             Object.values(focusedCanvas().getState().nodes)
                 .filter((node) => node.kind === 'note' && node.id !== SEED.node.id)
@@ -431,20 +577,107 @@ clientContract(async (permissions, seed = {}) => {
             focusedCanvas()
                 .getState()
                 .edges.map((edge) => ({ from: edge.from, to: edge.to })),
+        typed: () => [...typed],
         focused: () => [...focused],
         settingsSections: () =>
             useContributions
                 .getState()
                 .settingsSections.filter((section) => section.id === ID)
                 .map((section) => section.id),
+        settingsTabs: () =>
+            useContributions
+                .getState()
+                .extensionSchemas.filter((schema) => schema.id === ID)
+                .flatMap((schema) =>
+                    schema.tabs.map((tab) => ({ label: tab.label, fields: tab.groups.flatMap((group) => group.fields.map((each) => each.label)) }))
+                ),
+        projectSettings: () =>
+            useContributions
+                .getState()
+                .projectSettings.filter((section) => section.extension === ID)
+                .map((section) => section.title),
+        languageOf: (path) => definedLanguageOf(useContributions.getState().languages, path)?.language ?? null,
+        // The hook `CodeFile` runs for its editor, on an editor that only keeps what it was told to draw.
+        async openEditor(path) {
+            const editor = new FakeEditor(document.createElement('div'), { text: '' } as never);
+            const full = `${SEED.project.folder}/${path}`;
+            const Open = (): null => {
+                useEditorDecorations(editor, full);
+
+                return null;
+            };
+            const mounted = mount();
+            const kindOf = (color: string): string => Object.entries(DECORATION_COLORS).find(([, token]) => token === color)?.[0] ?? color;
+
+            mounts.push(mounted);
+            await mounted.render(createElement(Open));
+
+            return {
+                marks: () => editor.lineHighlights.map((mark) => ({ line: mark.startLine, endLine: mark.endLine, kind: kindOf(mark.color) })),
+                async close() {
+                    mounts.splice(mounts.indexOf(mounted), 1);
+                    await mounted.unmount();
+                }
+            };
+        },
+        // The dialog's row writes the field to the machine, which tells every window that reads it.
+        async chooseProjectSetting(key, value) {
+            const kept = projectSettingKey(SEED.project.id, key);
+
+            await act(async () => {
+                stored.set(kept, value);
+                machine.emit('extension.storageChanged', { id: ID, key: kept, value });
+            });
+        },
         failures: () =>
             useToasts
                 .getState()
                 .toasts.slice(before)
                 .filter((toast) => toast.kind === 'error')
-                .map((toast) => ({ text: String(toast.title), detail: String(toast.description) }))
+                .map((toast) => ({ text: String(toast.title), detail: String(toast.description) })),
+        defined: (kind) => DEFINED[kind](useContributions.getState()),
+        async fromServerEvent(name, payload) {
+            await act(async () => {
+                machine.emit('extension.message', { id: ID, name, payload });
+            });
+        },
+        sent: () => [...sent],
+        notified: () =>
+            useToasts
+                .getState()
+                .toasts.slice(before)
+                .filter((toast) => toast.kind !== 'error')
+                .map((toast) => String(toast.title))
     };
 });
+
+type Contributions = ReturnType<typeof useContributions.getState>;
+
+/* The ids of the extension's own, under a prefix of the list they are in. */
+function ownIds(entries: readonly { id: string }[], prefix = `${ID}/`): string[] {
+    return entries.flatMap((entry) => (entry.id.startsWith(prefix) ? [entry.id.slice(prefix.length)] : []));
+}
+
+/* Where the client host keeps what each define function registered, by the id the extension gave it. */
+const DEFINED: Record<DefinedKind, (state: Contributions) => string[]> = {
+    definePanel: (state) =>
+        ownIds(
+            state.panels.map((panel) => ({ id: panel.kind })),
+            `extension:${ID}/`
+        ),
+    defineSidebarCard: (state) => ownIds(state.sidebarCards),
+    defineFileViewer: (state) => ownIds(state.fileViewers),
+    defineDiffViewer: (state) => ownIds(state.diffViewers),
+    defineMarkdownBlock: (state) => ownIds(state.markdownBlocks),
+    defineToolResult: (state) => ownIds(state.toolResults),
+    definePaletteSource: (state) => ownIds(state.paletteSources),
+    // A view of its own adds a command to open it, under `view/`, which is no command the extension defined.
+    defineCommand: (state) => ownIds(state.commands, `extension:${ID}/`).filter((id) => !id.startsWith('view/')),
+    defineTemplate: (state) => ownIds(state.slotEntries, `${ID}/template/`),
+    defineVoiceAction: (state) => ownIds(state.voiceActions),
+    defineMenu: (state) => ownIds(state.slotEntries.filter((entry) => entry.kind === 'menu')),
+    defineWidget: (state) => ownIds(state.slotEntries.filter((entry) => entry.kind === 'widget'))
+};
 
 const PROJECT = {
     projectId: SEED.project.id,

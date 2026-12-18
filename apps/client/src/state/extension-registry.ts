@@ -1,4 +1,4 @@
-import type { ExtensionManifest, ExtensionSlotName, ExtensionTheme } from '@ruimte/contracts';
+import type { EditorDecorationMark, ExtensionManifest, ExtensionSlotName, ExtensionTheme } from '@ruimte/contracts';
 import type { LucideIcon } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { create } from 'zustand';
@@ -134,20 +134,6 @@ export interface PaletteSourceContribution {
     onFailure?: (text: string) => void;
 }
 
-interface SlashCommandContribution {
-    id: string;
-    name: string;
-    description: string;
-    expand: (args: string) => Promise<string>;
-}
-
-interface ReferenceContribution {
-    id: string;
-    title: string;
-    list: () => Promise<readonly { id: string; name: string }[]>;
-    read: (item: { id: string; name: string }) => Promise<string>;
-}
-
 interface DiffViewerContribution {
     id: string;
     title: string;
@@ -178,6 +164,8 @@ interface FileViewerContribution {
     id: string;
     title: string;
     extensions: readonly string[];
+    /* The text the viewer gets of a file, or null for one it may not read or that is no text. */
+    readText: (path: string) => Promise<string | null>;
     component: ComponentType<{ file: { path: string; name: string; extension: string; text: string | null } }>;
 }
 
@@ -211,11 +199,66 @@ export interface BuiltInThemeContribution {
     thumbnailUrl: string;
 }
 
+/* A tab of an extension's settings page: groups Ruimte draws, or the extension's own component. */
+export interface ExtensionSettingsTab {
+    id: string;
+    label: string;
+    groups: readonly SettingGroup[];
+    component: ComponentType | null;
+}
+
 interface ExtensionSchemaContribution {
     id: string;
-    // Every field of every group, for a lookup by key.
+    // Every field of every group and tab, for a lookup by key.
     fields: readonly SettingField[];
     groups: readonly SettingGroup[];
+    // Empty for a page without tabs, which draws `groups`.
+    tabs: readonly ExtensionSettingsTab[];
+}
+
+/* The section an extension has in the settings of a project, whose pane reads the project from the dialog it draws in. */
+export interface ProjectSettingsContribution {
+    // `<extension id>/<section>`.
+    id: string;
+    // The extension that stores what a person chose, under keys shared by all of its sections.
+    extension: string;
+    icon: LucideIcon;
+    title: string;
+    description: string;
+    fields: readonly SettingField[];
+    groups: readonly SettingGroup[];
+    component: ComponentType;
+}
+
+/* A language an extension defined: the files it covers. Its grammar waits with the highlighter (`code-highlighter.ts`). */
+export interface LanguageContribution {
+    // `<extension id>/<language>`.
+    id: string;
+    // What the highlighter and a language server know it by.
+    language: string;
+    name: string;
+    extensions: readonly string[];
+    filenames: readonly string[];
+}
+
+/* Marks an extension puts in the margin of an editor, asked per file. It is told the file and nothing of what is in it. */
+export interface EditorDecorationContribution {
+    // `<extension id>/<decoration>`.
+    id: string;
+    provide(file: { path: string; name: string; extension: string }): Promise<readonly EditorDecorationMark[]>;
+    /* Calls back when the extension said its marks changed, until the function it answers is called. */
+    onRefresh(listener: () => void): () => void;
+    onFailure(text: string): void;
+}
+
+/* The section of an extension among those of a project's settings, which no section of Ruimte's own is named like. */
+export function projectSettingsSectionId(id: string): string {
+    return `extension:${id}`;
+}
+
+/* The row of one field in that section, which a search of the dialog leads to. */
+export function projectSettingRowId(id: string, key: string): string {
+    return `${projectSettingsSectionId(id)}.${key}`;
 }
 
 interface BuiltInContribution {
@@ -236,9 +279,7 @@ export interface Contributions {
     fileViewers: readonly FileViewerContribution[];
     markdownBlocks: readonly MarkdownBlockContribution[];
     toolResults: readonly ToolResultContribution[];
-    slashCommands: readonly SlashCommandContribution[];
     paletteSources: readonly PaletteSourceContribution[];
-    references: readonly ReferenceContribution[];
     diffViewers: readonly DiffViewerContribution[];
     voiceActions: readonly VoiceActionContribution[];
     sidebarCards: readonly SidebarCardContribution[];
@@ -247,6 +288,9 @@ export interface Contributions {
     commands: readonly CommandContribution[];
     extensionSettings: readonly ExtensionSettingsContribution[];
     extensionSchemas: readonly ExtensionSchemaContribution[];
+    projectSettings: readonly ProjectSettingsContribution[];
+    languages: readonly LanguageContribution[];
+    editorDecorations: readonly EditorDecorationContribution[];
 }
 
 type ContributionKind = keyof Contributions;
@@ -262,9 +306,7 @@ export const useContributions = create<Contributions>(() => ({
     fileViewers: [],
     markdownBlocks: [],
     toolResults: [],
-    slashCommands: [],
     paletteSources: [],
-    references: [],
     diffViewers: [],
     voiceActions: [],
     sidebarCards: [],
@@ -272,7 +314,10 @@ export const useContributions = create<Contributions>(() => ({
     extensionViews: [],
     commands: [],
     extensionSettings: [],
-    extensionSchemas: []
+    extensionSchemas: [],
+    projectSettings: [],
+    languages: [],
+    editorDecorations: []
 }));
 
 /* Whether a stored entry is an extension's: every Ruimte keeps it as an unknown kind, so it survives one without the extension. */

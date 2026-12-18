@@ -1,23 +1,23 @@
 import { useChats } from '@adecore/agents-react/state';
-import { extensionAgentStatus, extensionChatOf, sessionStatus, type ExtensionAgentStatus } from '@ruimte/contracts';
+import { extensionChatOf, extensionTerminalStatus, type ExtensionAgentStatus } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
 import { nodeInfoOf, type NodeInfo } from '@/extensions/slots';
 import { defaultCanvases, focusedCanvas, type CanvasState } from '@/state/canvas';
 import { useDocument } from '@/state/document';
 import { splitKey } from '@/state/keys';
 import { endpointOfNodeId } from '@/state/node-endpoint';
-import { useProject } from '@/state/project';
+import { shownFolderOf, useProject } from '@/state/project';
 import { useSessions } from '@/state/sessions';
 
 export interface ClientEvents {
     'node.added': { node: NodeInfo };
-    'node.removed': { id: string };
+    'node.removed': { node: { id: string } };
     'node.changed': { node: NodeInfo };
     'selection.changed': { nodes: NodeInfo[] };
-    'view.changed': { viewId: string | null };
-    'project.opened': { projectId: string };
-    'agent.status': { nodeId: string; status: ExtensionAgentStatus };
-    'chat.turnFinished': { chatId: string };
+    'view.changed': { view: { id: string } | null };
+    'project.opened': { project: { id: string; name: string; folder: string | null } };
+    'agent.status': { node: { id: string }; status: ExtensionAgentStatus };
+    'chat.turnFinished': { chat: { id: string } };
 }
 
 type Listener = (event: never) => void;
@@ -85,7 +85,7 @@ function start(): void {
 
             for (const id of Object.keys(previous.nodes)) {
                 if (state.nodes[id] === undefined) {
-                    emit('node.removed', { id });
+                    emit('node.removed', { node: { id } });
                 }
             }
         });
@@ -99,12 +99,12 @@ function start(): void {
     defaultCanvases.subscribeShape(followCanvas);
     useDocument.subscribe((state, previous) => {
         if (state.activeViewId !== previous.activeViewId) {
-            emit('view.changed', { viewId: state.activeViewId });
+            emit('view.changed', { view: state.activeViewId === null ? null : { id: state.activeViewId } });
         }
     });
     useProject.subscribe((state, previous) => {
         if (state.current?.projectId !== previous.current?.projectId && state.current) {
-            emit('project.opened', { projectId: state.current.projectId });
+            emit('project.opened', { project: { id: state.current.projectId, name: state.current.name, folder: shownFolderOf(state.current) } });
         }
     });
     // Only the statuses, which stay put while a chat streams its answer.
@@ -122,21 +122,21 @@ function start(): void {
             const { id } = splitKey(key);
 
             if (row.info.status !== before?.status) {
-                emit('agent.status', { nodeId: id, status: extensionChatOf(row.info).status });
+                emit('agent.status', { node: { id }, status: extensionChatOf(row.info).status });
             }
 
             // The turn in flight ended, which waiting on a person does not do: it keeps its turn until it goes on.
             if (before !== undefined && before.activeTurnId !== null && row.info.activeTurnId !== before.activeTurnId) {
-                emit('chat.turnFinished', { chatId: id });
+                emit('chat.turnFinished', { chat: { id } });
             }
         }
     });
     useSessions.subscribe((state, previous) => {
         for (const [key, row] of Object.entries(state.byKey)) {
-            const status = sessionStatus(row);
+            const status = extensionTerminalStatus(row);
 
-            if (status !== sessionStatus(previous.byKey[key]) && inThisWorkspace(key)) {
-                emit('agent.status', { nodeId: splitKey(key).id, status: extensionAgentStatus(status) });
+            if (status !== extensionTerminalStatus(previous.byKey[key]) && inThisWorkspace(key)) {
+                emit('agent.status', { node: { id: splitKey(key).id }, status });
             }
         }
     });

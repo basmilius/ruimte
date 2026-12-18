@@ -6,11 +6,13 @@ import { gzipSync } from 'node:zlib';
 import {
     EXTENSION_API_VERSION,
     EXTENSION_ICON_PATH,
+    extensionApiText,
     ExtensionManifestSchema,
     extensionManifestProblem,
     ExtensionThemeSchema,
     extensionThemeCssProblem,
     isSafePackPath,
+    proposedModuleRefusal,
     MAX_THEME_THUMBNAIL_BYTES,
     type ExtensionManifest,
     type ExtensionPack
@@ -52,7 +54,7 @@ export function readManifest(folder: string): ExtensionManifest {
 
     const problem = extensionManifestProblem(parsed.data, {
         subject: 'manifest.json',
-        refusesApi: (manifest) => `manifest.json asks for API ${manifest.api}; this Ruimte has ${EXTENSION_API_VERSION}`
+        refusesApi: (manifest) => `manifest.json asks for API ${extensionApiText(manifest.api)}; this Ruimte has ${EXTENSION_API_VERSION}`
     });
 
     if (problem !== null) {
@@ -125,13 +127,32 @@ function realPathOf(path: string): string {
  * only types cross. Checked on every file the bundle loads, by its real path, so no absolute import, alias or link
  * carries `server/` and its secrets into the public client bundle.
  */
-function hostPlugin(id: string, hosted: Readonly<Record<string, string>>, forbidden: string, part: string, violations: string[]): BunPlugin {
+function hostPlugin(
+    manifest: Pick<ExtensionManifest, 'id' | 'proposed'>,
+    hosted: Readonly<Record<string, string>>,
+    forbidden: string,
+    part: string,
+    violations: string[]
+): BunPlugin {
+    const { id } = manifest;
     const forbiddenFolder = realPathOf(forbidden);
 
     return {
         name: 'ruimte-extension-host',
         setup(build) {
-            build.onResolve({ filter: /.*/ }, (args) => (hosted[args.path] !== undefined ? { path: args.path, namespace: 'ruimte-host' } : undefined));
+            build.onResolve({ filter: /.*/ }, (args) => {
+                if (hosted[args.path] === undefined) {
+                    return undefined;
+                }
+
+                const refused = proposedModuleRefusal(manifest, args.path);
+
+                if (refused !== null && !violations.includes(refused)) {
+                    violations.push(refused);
+                }
+
+                return { path: args.path, namespace: 'ruimte-host' };
+            });
             build.onLoad({ filter: /.*/, namespace: 'file' }, (args) => {
                 const target = realPathOf(args.path);
 
@@ -188,6 +209,42 @@ async function bundle(
     }
 }
 
+/*
+ * The `server/` of an extension as one module, bundled as a pack bundles it, for a built-in the daemon carries as text.
+ * One file, since the daemon writes it out beside its manifest and runs nothing else of the folder.
+ */
+export async function bundleServerModule(folder: string): Promise<{ manifest: ExtensionManifest; source: string }> {
+    const root = realpathSync(resolve(folder));
+    const manifest = readManifest(root);
+    const entry = entryIn(join(root, 'server'));
+
+    if (entry === null) {
+        throw new ExtensionBuildError(`${folder} has no server/index.ts, which a built-in of the machine needs`);
+    }
+
+    const violations: string[] = [];
+    const result = await Bun.build({
+        entrypoints: [entry],
+        target: 'bun',
+        format: 'esm',
+        minify: false,
+        define: { 'process.env.NODE_ENV': '"production"' },
+        plugins: [hostPlugin(manifest, SERVER_HOSTED, join(root, 'client'), 'server/', violations)],
+        throw: false
+    });
+    const [output] = result.outputs;
+
+    if (violations.length > 0) {
+        throw new ExtensionBuildError(violations.join('\n'));
+    }
+
+    if (!result.success || output === undefined || result.outputs.length !== 1) {
+        throw new ExtensionBuildError(`${folder}/server did not bundle into one module: ${result.logs.map((log) => String(log)).join('\n')}`);
+    }
+
+    return { manifest, source: await output.text() };
+}
+
 /* Builds a project into `<folder>/dist`, as a pack holds it and a dev link reads it. */
 export async function buildExtension(folder: string): Promise<{ manifest: ExtensionManifest; outdir: string }> {
     // Real, since a bundler names importers by their real path and a temporary folder may be a link.
@@ -236,7 +293,7 @@ async function buildInto(root: string, manifest: ExtensionManifest, outdir: stri
             clientEntry,
             join(outdir, 'client'),
             'browser',
-            hostPlugin(manifest.id, CLIENT_HOSTED, join(root, 'server'), 'client/', violations),
+            hostPlugin(manifest, CLIENT_HOSTED, join(root, 'server'), 'client/', violations),
             violations,
             // Shadows the page's, so what an extension in development logs also reaches its terminal.
             `const console = globalThis.__ruimteExtension.for(${JSON.stringify(manifest.id)}, import.meta.url).console;`
@@ -244,13 +301,7 @@ async function buildInto(root: string, manifest: ExtensionManifest, outdir: stri
     }
 
     if (serverEntry !== null) {
-        await bundle(
-            serverEntry,
-            join(outdir, 'server'),
-            'bun',
-            hostPlugin(manifest.id, SERVER_HOSTED, join(root, 'client'), 'server/', violations),
-            violations
-        );
+        await bundle(serverEntry, join(outdir, 'server'), 'bun', hostPlugin(manifest, SERVER_HOSTED, join(root, 'client'), 'server/', violations), violations);
     }
 
     copyFileSync(join(root, 'manifest.json'), join(outdir, 'manifest.json'));

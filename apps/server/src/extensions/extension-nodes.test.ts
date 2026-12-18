@@ -1,0 +1,86 @@
+import { describe, expect, test } from 'bun:test';
+import { ProjectViewSchema, type ProjectContent } from '@ruimte/contracts';
+import { extensionNodes } from './extension-nodes.ts';
+import { ExtensionRefusal } from './refusal.ts';
+
+function storedNode(id: string, extension: string, extra: object = {}) {
+    return { kind: 'extension', id, extension, type: 'issue', title: id, x: 0, y: 0, w: 320, h: 200, data: { key: id }, ...extra };
+}
+
+function projectWith(nodes: object[]): ProjectContent {
+    const view = ProjectViewSchema.parse({ id: 'view-1', kind: 'canvas', name: 'Main', nodes, texts: [], edges: [] });
+
+    return { name: 'Shop', views: [view] } as unknown as ProjectContent;
+}
+
+/* A store of one project in memory, which counts its writes. */
+function storeOf(content: ProjectContent) {
+    const held = { content, writes: 0 };
+
+    return {
+        held,
+        store: {
+            folderOf: (projectId: string) => (projectId === 'project-1' ? '/work/shop' : null),
+            read: async () => held.content,
+            mutate: async <T>(_projectId: string, apply: (content: ProjectContent) => { content: ProjectContent | null; result: T }) => {
+                const { content: next, result } = apply(held.content);
+
+                if (next !== null) {
+                    held.content = next;
+                    held.writes += 1;
+                }
+
+                return result;
+            }
+        }
+    };
+}
+
+describe('the nodes of an extension in server/', () => {
+    test('lists only its own nodes, of one type when asked, with the version their data has', async () => {
+        const { store } = storeOf(
+            projectWith([
+                storedNode('TRK-1', 'acme.trackline', { dataVersion: 2 }),
+                storedNode('TRK-2', 'acme.trackline', { type: 'board' }),
+                storedNode('OTHER-1', 'acme.other'),
+                { kind: 'note', id: 'note-1', title: 'Note', x: 0, y: 0, w: 200, h: 100, body: '' }
+            ])
+        );
+        const nodes = extensionNodes(store);
+
+        expect(await nodes.list('acme.trackline', 'project-1', 'issue')).toEqual([
+            { id: 'TRK-1', type: 'issue', title: 'TRK-1', data: { key: 'TRK-1' }, dataVersion: 2, view: { id: 'view-1' } }
+        ]);
+        expect(
+            ((await nodes.list('acme.trackline', 'project-1', undefined)) as { id: string; dataVersion: number }[]).map((node) => [node.id, node.dataVersion])
+        ).toEqual([
+            ['TRK-1', 2],
+            ['TRK-2', 1]
+        ]);
+    });
+
+    test('updates the title, data and version of its own node through one write of the store', async () => {
+        const { store, held } = storeOf(projectWith([storedNode('TRK-1', 'acme.trackline')]));
+        const nodes = extensionNodes(store);
+
+        await nodes.update('acme.trackline', 'project-1', 'TRK-1', { title: 'TRK-1 done', data: { key: 'TRK-1', done: true }, dataVersion: 3 });
+
+        expect(held.writes).toBe(1);
+        expect(await nodes.list('acme.trackline', 'project-1', undefined)).toEqual([
+            { id: 'TRK-1', type: 'issue', title: 'TRK-1 done', data: { key: 'TRK-1', done: true }, dataVersion: 3, view: { id: 'view-1' } }
+        ]);
+    });
+
+    test('refuses a node of another extension and a project the machine does not know, and writes nothing', async () => {
+        const { store, held } = storeOf(projectWith([storedNode('OTHER-1', 'acme.other')]));
+        const nodes = extensionNodes(store);
+
+        await expect(nodes.update('acme.trackline', 'project-1', 'OTHER-1', { title: 'Mine now' })).rejects.toEqual(
+            new ExtensionRefusal('not-found', 'No node OTHER-1 of acme.trackline in this project')
+        );
+        await expect(nodes.list('acme.trackline', 'project-2', undefined)).rejects.toEqual(
+            new ExtensionRefusal('not-found', 'No project project-2 on this machine')
+        );
+        expect(held.writes).toBe(0);
+    });
+});

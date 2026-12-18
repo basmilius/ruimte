@@ -28,7 +28,7 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 describe('the files a client with no shell loads', () => {
     test('are every file of the pack but its server part, also a theme and what it names outside the usual folders', async () => {
         const folder = project('palette', {
-            'manifest.json': JSON.stringify({ id: 'acme.palette', name: 'Palette', version: '0.1.0', api: 1, themes: ['palette.json'] }),
+            'manifest.json': JSON.stringify({ id: 'acme.palette', name: 'Palette', version: '0.1.0', api: '1.0', themes: ['palette.json'] }),
             'palette.json': JSON.stringify(theme),
             'palette.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
             'palette.css': '.palette { color: red; }',
@@ -67,7 +67,7 @@ describe('the files a client with no shell loads', () => {
         symlinkSync(join(outside, 'secret.txt'), join(folder, 'palette.svg'));
         symlinkSync(join(folder, 'client'), join(folder, 'client', 'again'));
 
-        const files = await clientFilesOf(folder, { id: 'acme.linked', name: 'Linked', version: '0.1.0', api: 1, themes: ['palette.json'] });
+        const files = await clientFilesOf(folder, { id: 'acme.linked', name: 'Linked', version: '0.1.0', api: '1.0', themes: ['palette.json'] });
 
         expect(Object.keys(files).sort()).toEqual(['client/index.js', 'manifest.json', 'palette.json']);
     });

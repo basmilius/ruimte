@@ -4,10 +4,34 @@ import { parseExtensionActionInput, type ExtensionActionName } from '@ruimte/con
  * what the host holds or what the test scripted, and a hook reads the host as React draws. Held to the public types, so a
  * member the API gains and the fake lacks breaks the check rather than an author's test.
  */
-import { extensionWord, lazyComponentProblem, shortcutProblem } from '@ruimte/contracts/extension-client';
+import {
+    EXTENSION_FILE_MAX_BYTES,
+    EXTENSION_PICK_MAX_BYTES,
+    extensionActionInputToWire,
+    extensionActionOutputGap,
+    extensionActionOutputOf,
+    extensionActionOutputToWire,
+    extensionWord,
+    fileExtensionsProblem,
+    isCopyContent,
+    lazyComponentProblem,
+    missingPermissionMessage,
+    shortcutProblem,
+    unwrapExtensionResult
+} from '@ruimte/contracts/extension-client';
 import { contextSelection } from '@ruimte/contracts/extension-context';
+import {
+    extensionPointOf,
+    extensionPointRefusal,
+    languageProblem,
+    projectSettingKey,
+    proposedSlotRefusal,
+    settingsTabsProblem
+} from '@ruimte/contracts/extension-providers';
+import { extensionChatFor } from '@ruimte/contracts/extension-results';
 import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
 import type * as PublicClient from '../../../../packages/extension/client';
+import { terminalProfileRefusal, terminalWriteRefusal } from './policy.ts';
 import { callHandler, MissingHandler } from './server-api.ts';
 import { NEW_NODE, Refused, wire, type Entry, type TestHost } from './test-host.ts';
 import { formatModule, nodeContextOf, react } from './test-react.ts';
@@ -20,9 +44,19 @@ type Slots = Record<string, unknown>;
 type Lazy = { component?: unknown; frame?: unknown };
 
 const ARRANGE_GAP = 40;
+const RUN_STOPPED = 'The run was stopped';
 
 function assertLazy(surface: Lazy, what: string): void {
     const problem = lazyComponentProblem(surface, what);
+
+    if (problem !== null) {
+        throw new TypeError(problem);
+    }
+}
+
+/* A list of `extensions` the API takes, or a throw that says how to write one, as Ruimte throws it. */
+function assertFileExtensions(call: string, extensions: unknown): void {
+    const problem = fileExtensionsProblem(call, extensions);
 
     if (problem !== null) {
         throw new TypeError(problem);
@@ -134,7 +168,7 @@ function machineCalls<Name extends ExtensionActionName>(
                 (input: object = {}) =>
                     host.settle(path, [input], async () => {
                         const project = host.projectId();
-                        const parsed = parseExtensionActionInput(action, wire(input));
+                        const parsed = parseExtensionActionInput(action, wire(extensionActionInputToWire(action, input)));
 
                         if (!parsed.ok) {
                             throw new TypeError(`${path}: ${parsed.message}`);
@@ -148,7 +182,14 @@ function machineCalls<Name extends ExtensionActionName>(
                             throw new Refused('unavailable', `Nothing answers ${action} in this test. Give it under answers['machine.run']`);
                         }
 
-                        return wire(await run(parsed.input, { id: project }));
+                        const output = wire(extensionActionOutputToWire(action, await run(parsed.input, { id: project })));
+                        const gap = extensionActionOutputGap(action, output);
+
+                        if (gap !== null) {
+                            throw new Refused('unsupported', gap);
+                        }
+
+                        return extensionActionOutputOf(action, output);
                     })
             ];
         })
@@ -175,14 +216,15 @@ function nodeText(host: TestHost, id: string, kind: 'terminal' | 'chat'): string
     return node.text;
 }
 
-function settingDefault(host: TestHost, key: string): unknown {
+function settingDefault(host: TestHost, of: 'settings' | 'projectSettings', key: string): unknown {
     for (const { kind, definition } of host.definitions) {
-        if (kind !== 'settings') {
+        if (kind !== of) {
             continue;
         }
 
-        const settings = definition as { fields?: PublicClient.SettingField[]; groups?: PublicClient.SettingGroup[] };
-        const field = (settings.fields ?? settings.groups?.flatMap((group) => group.fields) ?? []).find((each) => each.key === key);
+        const settings = definition as { fields?: PublicClient.SettingField[]; groups?: PublicClient.SettingGroup[]; tabs?: PublicClient.SettingsTab[] };
+        const pages = [settings, ...(settings.tabs ?? [])] as { fields?: PublicClient.SettingField[]; groups?: PublicClient.SettingGroup[] }[];
+        const field = pages.flatMap((page) => page.fields ?? page.groups?.flatMap((group) => group.fields) ?? []).find((each) => each.key === key);
 
         if (field !== undefined) {
             return field.default;
@@ -200,6 +242,10 @@ function ask<Value>(answer: Value | ((options: never) => Value) | undefined, opt
     return answer === undefined ? fallback : answer;
 }
 
+function cancelledRun(): Result<never> {
+    return { ok: false, error: { code: 'cancelled', message: RUN_STOPPED } };
+}
+
 function iteratorOf(pieces: string[] | AsyncIterable<string>): AsyncIterator<string> | Iterator<string> {
     return Symbol.asyncIterator in pieces ? pieces[Symbol.asyncIterator]() : pieces[Symbol.iterator]();
 }
@@ -213,8 +259,97 @@ export function clientApi(host: TestHost) {
 
             return host.scripted<Value>(what, args);
         });
-    const entry = (definition: object, details: Omit<Entry, 'slots'> & { slots?: Slots }): void =>
-        host.addEntry(definition, { ...details, slots: details.slots ?? {} });
+    // Bytes do not survive the JSON a scripted answer otherwise goes through, so a read or a render answers them as they came.
+    const readBytes = async (path: string): Promise<Uint8Array> => {
+        const answer = host.answers['files.readBytes'];
+
+        if (answer === undefined) {
+            throw new Refused('unavailable', 'Nothing answers files.readBytes in this test. Give it under answers');
+        }
+
+        return new Uint8Array(await answer(path));
+    };
+    const rendered = async (what: 'render.file' | 'render.component', args: unknown[], signal: AbortSignal | undefined): Promise<PublicClient.Rendered> => {
+        const answer = host.answers[what] as ((...values: unknown[]) => Uint8Array | Promise<Uint8Array>) | undefined;
+        const stop = (): never => {
+            throw new Refused('cancelled', 'The render was stopped');
+        };
+
+        if (signal?.aborted === true) {
+            stop();
+        }
+
+        if (answer === undefined) {
+            throw new Refused('unsupported', `Nothing answers ${what} in this test, as in a browser. Give it under answers`);
+        }
+
+        const bytes = new Uint8Array(await answer(...wire<unknown[]>(args)));
+
+        if (signal?.aborted === true) {
+            stop();
+        }
+
+        return { data: bytes, mime: 'application/pdf' };
+    };
+    // A write answers the version it wrote, `2` when the test's answer names none.
+    const written = async (what: 'files.write' | 'files.writeBytes', path: string, contents: string | Uint8Array, options?: PublicClient.WriteOptions) => {
+        host.inProject(path);
+
+        const answer = host.answers[what] as ((...values: unknown[]) => unknown) | undefined;
+
+        if (answer === undefined) {
+            throw new Refused('unavailable', `Nothing answers ${what} in this test. Give it under answers`);
+        }
+
+        const version = await answer(
+            path,
+            typeof contents === 'string' ? contents : new Uint8Array(contents),
+            ...(options === undefined ? [] : [wire(options)])
+        );
+
+        return typeof version === 'string' ? version : '2';
+    };
+    const renderOptions = (what: string, options: PublicClient.RenderOptions): Omit<PublicClient.RenderOptions, 'signal'> => {
+        if (options?.format !== 'pdf') {
+            throw new TypeError(`${what} renders only format 'pdf'`);
+        }
+
+        if (options.signal !== undefined && !(options.signal instanceof AbortSignal)) {
+            throw new TypeError(`${what} takes signal as an AbortSignal`);
+        }
+
+        const { signal: _signal, ...rest } = options;
+
+        return rest;
+    };
+    const entry = (definition: object, details: Omit<Entry, 'slots'> & { slots?: Slots }): void => {
+        const slots = details.slots ?? {};
+        const refused = proposedSlotRefusal(host.manifest, slots, host.proposedAllowed);
+
+        if (refused !== null) {
+            throw new Error(refused);
+        }
+
+        host.addEntry(definition, { ...details, slots });
+    };
+    const mayProvide = (define: string, provided: string): void => {
+        const permission = extensionPointOf('client', define)?.point.permission;
+
+        if (permission !== undefined && !host.permissions.has(permission)) {
+            throw new Error(missingPermissionMessage(host.name, permission));
+        }
+
+        const refused = extensionPointRefusal(host.manifest, 'client', define, provided, host.proposedAllowed);
+
+        if (refused !== null) {
+            throw new Error(refused);
+        }
+    };
+    const useServerEvent = <Payload>(name: string, listener: (payload: Payload) => void): void => {
+        react().useEffect(() => host.listen(`server:${name}`, listener as (payload: never) => void), [name, listener]);
+    };
+    const onServerEvent = <Payload>(name: string, listener: (payload: Payload) => void): (() => void) =>
+        host.listen(`server:${name}`, listener as (payload: never) => void);
     const actionHandle = (id: string): PublicClient.ActionHandle & { actionId: string } => ({
         actionId: id,
         run: async (context?: object) => {
@@ -321,8 +456,9 @@ export function clientApi(host: TestHost) {
 
             host.record('canvasOverlay', overlay);
         },
-        defineFileViewer(viewer: { id: string; component: unknown }): void {
+        defineFileViewer(viewer: { id: string; extensions: string[]; component: unknown }): void {
             assertLazy(viewer, `defineFileViewer ${viewer.id}`);
+            assertFileExtensions(`defineFileViewer ${viewer.id}`, viewer.extensions);
             host.record('fileViewer', viewer);
         },
         defineMarkdownBlock(block: { language: string; component: unknown }): void {
@@ -349,13 +485,38 @@ export function clientApi(host: TestHost) {
             host.record('toolResult', result);
         },
         definePaletteSource: (source: object): void => host.record('paletteSource', source),
-        defineSlashCommand: (command: object): void => host.record('slashCommand', command),
-        defineReference: (reference: object): void => host.record('reference', reference),
-        defineDiffViewer(viewer: { id: string; component: unknown }): void {
+        defineDiffViewer(viewer: { id: string; extensions: string[]; component: unknown }): void {
             assertLazy(viewer, `defineDiffViewer ${viewer.id}`);
+            assertFileExtensions(`defineDiffViewer ${viewer.id}`, viewer.extensions);
             host.record('diffViewer', viewer);
         },
-        defineFileIcon: (icon: object): void => host.record('fileIcon', icon),
+        defineLanguage(language: { id: string; name: string; extensions: string[]; filenames?: string[]; grammar: string }): void {
+            mayProvide('defineLanguage', language.id);
+
+            const problem = languageProblem(language);
+
+            if (problem !== null) {
+                throw new TypeError(problem);
+            }
+
+            host.record('language', language);
+        },
+        defineEditorDecoration(decoration: { id: string; provide(file: PublicClient.FileInfo): unknown }): { refresh(): void } {
+            mayProvide('defineEditorDecoration', decoration.id);
+            host.record('editorDecoration', decoration);
+
+            return {
+                refresh: () => {
+                    for (const ask of [...host.editors]) {
+                        ask();
+                    }
+                }
+            };
+        },
+        defineFileIcon(icon: { extensions: string[]; path: string }): void {
+            assertFileExtensions('defineFileIcon', icon.extensions);
+            host.record('fileIcon', icon);
+        },
         defineVoiceAction: (action: object): void => host.record('voiceAction', action),
         defineTemplate(template: { id: string; title: string; icon?: string; create(context: never): void | Promise<void> }): void {
             host.record('template', template);
@@ -369,8 +530,26 @@ export function clientApi(host: TestHost) {
             });
         },
         defineCommand: (command: object): void => host.record('command', command),
-        defineExtensionSettings(settings: { component?: unknown; fields?: unknown; groups?: unknown; section?: PublicClient.SettingsSection }): void {
-            if (settings.fields === undefined && settings.groups === undefined) {
+        defineExtensionSettings(settings: {
+            component?: unknown;
+            fields?: unknown;
+            groups?: unknown;
+            tabs?: PublicClient.SettingsTab[];
+            section?: PublicClient.SettingsSection;
+        }): void {
+            if (settings.tabs !== undefined) {
+                const problem = settingsTabsProblem(settings.tabs);
+
+                if (problem !== null) {
+                    throw new TypeError(`defineExtensionSettings ${host.id}: ${problem}`);
+                }
+
+                for (const tab of settings.tabs) {
+                    if ('component' in tab) {
+                        assertLazy(tab, `defineExtensionSettings ${host.id}, tab ${tab.id}`);
+                    }
+                }
+            } else if (settings.fields === undefined && settings.groups === undefined) {
                 assertLazy(settings, `defineExtensionSettings ${host.id}`);
             }
 
@@ -387,6 +566,10 @@ export function clientApi(host: TestHost) {
             }
 
             host.record('settings', settings);
+        },
+        defineProjectSettings(settings: PublicClient.ProjectSettings): void {
+            mayProvide('defineProjectSettings', settings.id);
+            host.record('projectSettings', settings);
         },
         defineAction(action: { id: string; title: string; icon?: string; shortcut?: string; slots?: Slots; run(context: never): void | Promise<void> }) {
             const problem = action.shortcut === undefined ? null : shortcutProblem(action.shortcut);
@@ -423,16 +606,38 @@ export function clientApi(host: TestHost) {
             host.record('widget', widget);
             entry(widget, { id: fullId(widget.id), kind: 'widget', title: widget.id, slots: widget.slots as Slots });
         },
-        useServer: <Server>(): PublicClient.ServerClient<Server> => {
+        useServer: <Server>(options: { reloadOn?: readonly string[] } = {}): PublicClient.ServerClient<Server> => {
             // Drawn again when `reload` drops a kept answer, so `.use()` asks once more.
             useHost(host);
+
+            const reloadOn = (options.reloadOn ?? []).join('\n');
+
+            react().useEffect(() => {
+                const stops = (reloadOn === '' ? [] : reloadOn.split('\n')).map((name) =>
+                    host.listen(`server:${name}`, () => {
+                        if (host.serverCache.size > 0) {
+                            host.serverCache.clear();
+                            host.changed();
+                        }
+                    })
+                );
+
+                return () => {
+                    for (const stop of stops) {
+                        stop();
+                    }
+                };
+            }, [reloadOn]);
 
             return serverClient(host) as PublicClient.ServerClient<Server>;
         },
         getServer: <Server>(): PublicClient.ServerCalls<Server> => serverClient(host) as PublicClient.ServerCalls<Server>,
-        useServerEvent<Payload>(name: string, listener: (payload: Payload) => void): void {
-            react().useEffect(() => host.listen(`server:${name}`, listener as (payload: never) => void), [name, listener]);
+        useServerEvent,
+        serverEvents: () => ({ useEvent: useServerEvent, on: onServerEvent }),
+        onDispose(listener: () => void | Promise<void>): void {
+            host.disposers.push(listener);
         },
+        onServerEvent,
         useUsageLimits(): ReturnType<typeof PublicClient.useUsageLimits> {
             host.hookPermission('useUsageLimits');
 
@@ -450,7 +655,11 @@ export function clientApi(host: TestHost) {
 
             return [host.nodes.get(nodeId)?.data as Data, (next) => host.changeNode(nodeId, { data: wire(next) })];
         },
-        useStorage<Value>(key: string, initial: Value, scope: 'computer' | 'project' | 'machine' = 'computer'): [Value, (next: Value) => void] {
+        useStorage<Value>(key: string, initial: Value, scope: PublicClient.StorageScope): [Value, (next: Value) => void] {
+            if (!Object.hasOwn(host.storage, scope)) {
+                throw new TypeError(`useStorage ${key}: scope is computer, project or machine`);
+            }
+
             useHost(host);
 
             const values = host.storage[scope];
@@ -492,12 +701,23 @@ export function clientApi(host: TestHost) {
         useSetting<Value extends boolean | string>(key: string): Value {
             useHost(host);
 
-            return (Object.hasOwn(host.settings, key) ? host.settings[key] : settingDefault(host, key)) as Value;
+            return (Object.hasOwn(host.settings, key) ? host.settings[key] : settingDefault(host, 'settings', key)) as Value;
+        },
+        useProjectSetting<Value extends boolean | string>(key: string): Value {
+            useHost(host);
+
+            // On the machine, as the client keeps it, so a test server handed to this host reads the same value.
+            const kept = projectSettingKey(host.project?.id ?? '', key);
+
+            return (Object.hasOwn(host.storage.machine, kept) ? host.storage.machine[kept] : settingDefault(host, 'projectSettings', key)) as Value;
         },
         useMachine: () => ({ id: host.machineId }),
         useTheme: () => ({ side: host.theme }),
+        // A test host draws no render, so there is nothing to hold.
+        useRenderReady: () => () => undefined,
         // Any chat of the machine, on a canvas or in a view of its own, as the client reads it from the chats it hears of.
-        useChat(chatId: string): PublicClient.ChatSummary | null {
+        useChat({ id: chatId }: NodeRef): PublicClient.ChatSummary | null {
+            host.hookPermission('useChat');
             useHost(host);
 
             const chat = host.chats.get(chatId);
@@ -506,18 +726,19 @@ export function clientApi(host: TestHost) {
                 return null;
             }
 
-            const agent = host.nodes.has(chatId) ? host.info(chatId).agent : undefined;
-
-            return {
+            const agent = host.nodeAgent(chatId);
+            const summary = {
                 id: chatId,
                 provider: agent?.provider ?? chat.provider,
                 status: agent?.status ?? chat.status,
                 model: null,
                 cwd: agent?.cwd ?? host.project?.folder ?? ''
             };
+
+            return extensionChatFor(summary, host.permissions.has('agents.status'));
         },
         // A chat as a test reads it: its thread as text under its title, or that the machine has no chat of that id.
-        Chat({ id }: { id: string }) {
+        Chat({ chat: { id } }: { chat: NodeRef }) {
             host.hookPermission('Chat');
             useHost(host);
 
@@ -528,7 +749,7 @@ export function clientApi(host: TestHost) {
             >;
         },
         // Only a node of the canvas the surface is on, the one in front unless it draws a node: any other reads as unknown.
-        useNode: (id: string) => {
+        useNode: ({ id }: NodeRef) => {
             useHost(host);
 
             const canvas = useSurfaceCanvas(host);
@@ -559,10 +780,10 @@ export function clientApi(host: TestHost) {
             };
         },
         useEvent<Name extends keyof PublicClient.ClientEvents>(name: Name, listener: (event: PublicClient.ClientEvents[Name]) => void): void {
-            react().useEffect(() => host.listen(name, listener as (payload: never) => void), [name, listener]);
+            react().useEffect(() => host.follow('useEvent', name, listener as (payload: never) => void), [name, listener]);
         },
         onEvent: <Name extends keyof PublicClient.ClientEvents>(name: Name, listener: (event: PublicClient.ClientEvents[Name]) => void) =>
-            host.listen(name, listener as (payload: never) => void),
+            host.follow('onEvent', name, listener as (payload: never) => void),
         useAgents() {
             host.hookPermission('useAgents');
             useHost(host);
@@ -589,36 +810,8 @@ export function clientApi(host: TestHost) {
 
             return host.providers.map((provider) => ({ ...provider }));
         },
-        // The `computer` storage of `useStorage`, which a test reads and changes as `storage.computer` and `setStorage`.
-        storage: {
-            get<Value extends PublicClient.Json>(key: string): Value | undefined {
-                const values = host.storage.computer;
-
-                return (Object.hasOwn(values, key) ? values[key] : undefined) as Value | undefined;
-            },
-            set: (key: string, value: PublicClient.Json) =>
-                host.attempt('storage.set', [key, value], () => {
-                    host.storage.computer[key] = wire(value);
-                    host.changed();
-                }),
-            delete: (key: string) =>
-                host.attempt('storage.delete', [key], () => {
-                    delete host.storage.computer[key];
-                    host.changed();
-                }),
-            watch(key: string, listener: () => void): () => void {
-                let text = JSON.stringify(host.storage.computer[key] ?? null);
-
-                return host.subscribe(() => {
-                    const next = JSON.stringify(host.storage.computer[key] ?? null);
-
-                    if (next !== text) {
-                        text = next;
-                        listener();
-                    }
-                });
-            }
-        },
+        // The scopes of `useStorage`, which a test reads and changes as `storage` and `setStorage`.
+        storage: { computer: store(host, 'computer'), machine: store(host, 'machine'), project: store(host, 'project') },
         useCanvasView<Value>(select: (view: PublicClient.CanvasView) => Value): Value {
             useHost(host);
 
@@ -641,6 +834,7 @@ export function clientApi(host: TestHost) {
 
             return value;
         },
+        unwrap: unwrapExtensionResult,
         host: {
             async busy<Value>(work: { title: string; nodes?: NodeRef[] }, run: (signal: AbortSignal) => Value | Promise<Value>): Promise<Value> {
                 const tracked = { actionId: null, nodeIds: (work.nodes ?? []).map((node) => node.id) };
@@ -658,13 +852,14 @@ export function clientApi(host: TestHost) {
             notify(text: string, options?: { tone?: 'neutral' | 'error'; action?: { title: string; run(): void } }): void {
                 host.notifications.push({ text, tone: options?.tone ?? 'neutral', ...(options?.action === undefined ? {} : { action: options.action.title }) });
             },
-            pickFolder: async (initial?: string) => host.ask('folder', initial ?? '', host.answers.pickFolder ?? null),
+            pickFolder: (initial?: string) =>
+                host.settle('host.pickFolder', [initial], () => host.ask('folder', initial ?? '', host.answers.pickFolder ?? null)),
             openSettings(): void {
                 host.opened.push({ kind: 'settings' });
             },
             confirm: async (options: { title: string; body: string; danger?: boolean }) =>
                 host.ask('confirm', options.title, ask(host.answers.confirm, options, true), options.body),
-            prompt: async (options: { title: string; placeholder?: string; initial?: string }) =>
+            prompt: async (options: { title: string; placeholder?: string; initial?: string; masked?: boolean }) =>
                 host.ask('prompt', options.title, ask(host.answers.prompt, options, null)),
             async pick<Item>(options: { title: string; items: readonly Item[]; label(item: Item): string }): Promise<Item | null> {
                 const labels = options.items.map(options.label);
@@ -675,22 +870,128 @@ export function clientApi(host: TestHost) {
             openUrl(url: string): void {
                 host.opened.push({ kind: 'url', id: url });
             },
-            copy(text: string): void {
-                host.copied.push(text);
-            }
+            copy: (content: string | PublicClient.CopyContent) =>
+                host.settle('host.copy', [content], async () => {
+                    if (typeof content !== 'string' && !isCopyContent(content)) {
+                        throw new TypeError('host.copy takes a string, or text, html or png');
+                    }
+
+                    host.copied.push(content);
+                }),
+            saveFile: (options: { name: string; data: Uint8Array | string; mime: string }) =>
+                host.settle('host.saveFile', [options], async () => {
+                    if (typeof options?.name !== 'string' || options.name === '' || typeof options.mime !== 'string') {
+                        throw new TypeError('host.saveFile takes a name and a mime');
+                    }
+
+                    if (typeof options.data !== 'string' && !(options.data instanceof Uint8Array)) {
+                        throw new TypeError('host.saveFile takes data as a string or a Uint8Array');
+                    }
+
+                    const name = host.ask('save', options.name, host.answers.saveFile ?? null);
+
+                    if (name === null) {
+                        return null;
+                    }
+
+                    host.saved.push({ name, mime: options.mime, data: options.data });
+
+                    return { name, finished: true };
+                }),
+            pickFile: (options?: { extensions?: string[]; maxBytes?: number }) =>
+                host.settle('host.pickFile', [options], async () => {
+                    const maxBytes = options?.maxBytes ?? EXTENSION_PICK_MAX_BYTES;
+
+                    if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) {
+                        throw new TypeError('host.pickFile takes maxBytes as a whole number above 0');
+                    }
+
+                    if (options?.extensions !== undefined) {
+                        assertFileExtensions('host.pickFile', options.extensions);
+                    }
+
+                    const picked = host.ask('file', (options?.extensions ?? []).join(', '), host.answers.pickFile ?? null);
+
+                    if (picked !== null && picked.bytes.length > maxBytes) {
+                        throw new Refused('limit', `${picked.name} has ${picked.bytes.length} bytes, over the ${maxBytes} this call takes`);
+                    }
+
+                    return picked;
+                })
+        },
+        render: {
+            file: (path: string, options: PublicClient.RenderOptions) =>
+                host.settle('render.file', [path, options], async () => {
+                    const plain = renderOptions('render.file', options);
+
+                    host.inProject(path);
+
+                    if (!/\.(md|markdown|mdx)$/i.test(path)) {
+                        throw new Refused('unsupported', `${path} has no document view to render, only a markdown file has one`);
+                    }
+
+                    return rendered('render.file', [path, plain], options.signal);
+                }),
+            component: <Props extends object>(component: PublicClient.LazyComponent<Props>, options: PublicClient.RenderOptions & { props?: Props }) =>
+                host.settle('render.component', [options], async () => {
+                    const plain = renderOptions('render.component', options);
+
+                    if (typeof component !== 'function') {
+                        throw new TypeError('render.component takes a function that imports a component');
+                    }
+
+                    return rendered('render.component', [plain], options.signal);
+                })
         },
         files: {
-            readText: (path: string) => inFolder<string>('files.readText', path, [path]),
-            write: (path: string, text: string) =>
-                host.settle('files.write', [path, text], async () => {
-                    host.inProject(path);
-                    await host.scripted<void>('files.write', [path, text]);
+            readText: ((path: string, options?: { version: true }) =>
+                host.settle('files.readText', [path], async () => {
+                    host.readableInProject(path);
+
+                    const read = await host.scripted<string | PublicClient.VersionedText>('files.readText', options === undefined ? [path] : [path, options]);
+                    const versioned = typeof read === 'string' ? { text: read, version: '1' } : read;
+
+                    return options?.version === true ? versioned : versioned.text;
+                })) as typeof PublicClient.files.readText,
+            readBytes: ((path: string, options?: { version: true }) =>
+                host.settle('files.readBytes', [path], async () => {
+                    host.readableInProject(path);
+
+                    const bytes = await readBytes(path);
+
+                    return options?.version === true ? { bytes, version: '1' } : bytes;
+                })) as typeof PublicClient.files.readBytes,
+            write: (path: string, text: string, options?: PublicClient.WriteOptions) =>
+                host.settle('files.write', [path, text], () => written('files.write', path, text, options)),
+            writeBytes: (path: string, bytes: Uint8Array, options?: PublicClient.WriteOptions) =>
+                host.settle('files.writeBytes', [path], () => {
+                    if (!(bytes instanceof Uint8Array)) {
+                        throw new TypeError('files.writeBytes takes a Uint8Array');
+                    }
+
+                    if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+                        throw new Refused('limit', `One write carries at most ${EXTENSION_FILE_MAX_BYTES} bytes`);
+                    }
+
+                    return written('files.writeBytes', path, bytes, options);
                 }),
-            list: (folder: string) => inFolder<PublicClient.FileEntry[]>('files.list', folder, [folder]),
+            list: (folder: string) =>
+                host.settle('files.list', [folder], () => {
+                    host.readableInProject(folder);
+
+                    return host.scripted<PublicClient.FileEntry[]>('files.list', [folder]);
+                }),
+            find: async (options: PublicClient.FindFiles = {}) => {
+                if (options.extensions !== undefined) {
+                    assertFileExtensions('files.find', options.extensions);
+                }
+
+                return inFolder<PublicClient.FoundFiles>('files.find', options.folder ?? '.', [options]);
+            },
             // Called back by `changeFile` of the test host, for this path or anything under it.
-            watch: (path: string, listener: () => void) =>
-                host.attempt('files.watch', [path], () => {
-                    const watch = { path: host.inProject(path), listener };
+            watch: (path: string, listener: (change: PublicClient.FileChange) => void) =>
+                host.settle('files.watch', [path], () => {
+                    const watch = { path: host.readableInProject(path), listener };
 
                     host.watches.add(watch);
 
@@ -698,9 +999,11 @@ export function clientApi(host: TestHost) {
                         host.watches.delete(watch);
                     };
                 }),
-            open(path: string): void {
-                host.opened.push({ kind: 'file', id: path });
-            }
+            open: (path: string) =>
+                host.settle('files.open', [path], async () => {
+                    host.readableInProject(path);
+                    host.opened.push({ kind: 'file', id: path });
+                })
         },
         git: {
             status: (options: { repository?: string } = {}) => inFolder<PublicClient.GitStatus>('git.status', options.repository ?? '.', [options]),
@@ -713,7 +1016,9 @@ export function clientApi(host: TestHost) {
             'launch.read',
             'launch.start',
             'launch.restart',
-            'launch.stop'
+            'launch.stop',
+            'launch.create',
+            'launch.edit'
         ]) as unknown as typeof PublicClient.launches,
         routines: machineCalls(host, 'routines', ['routine.list', 'routine.run', 'routine.pause', 'routine.resume']) as unknown as typeof PublicClient.routines,
         artifacts: machineCalls(host, 'artifacts', ['artifact.list', 'artifact.read', 'artifact.publish']) as unknown as typeof PublicClient.artifacts,
@@ -735,17 +1040,50 @@ export function clientApi(host: TestHost) {
         terminals: {
             read: (terminal: NodeRef) =>
                 host.settle('terminals.read', [terminal], () => host.scripted('terminals.read', [terminal], () => nodeText(host, terminal.id, 'terminal'))),
-            open: (options: { title?: string; cwd?: string; near?: NodeRef[] } = {}) =>
-                host.attempt('terminals.open', [options], () =>
-                    host.addNode('terminal', host.beside(options.near), {
-                        ...(options.title === undefined ? {} : { title: options.title }),
-                        ...(options.cwd === undefined ? {} : { path: options.cwd })
-                    })
-                )
+            open: (options: { profile?: string; title?: string; cwd?: string; near?: NodeRef[] } = {}) =>
+                host.settle('terminals.open', [options], () => {
+                    const { profile, title, cwd } = options;
+                    const refused = profile === undefined ? null : terminalProfileRefusal(host.manifest, profile, host.proposedAllowed);
+
+                    if (refused !== null) {
+                        throw new Refused(refused.code, refused.message);
+                    }
+
+                    const opened = host.addNode('terminal', host.beside(options.near), {
+                        ...(title === undefined ? {} : { title }),
+                        ...(cwd === undefined ? {} : { path: cwd })
+                    });
+
+                    host.terminals.push({
+                        id: opened.id,
+                        openedBy: 'extension',
+                        needsYou: false,
+                        written: [],
+                        ...(profile === undefined ? {} : { profile }),
+                        ...(title === undefined ? {} : { title }),
+                        ...(cwd === undefined ? {} : { cwd })
+                    });
+
+                    return opened;
+                }),
+            write: (terminal: NodeRef, text: string) =>
+                host.settle('terminals.write', [terminal, text], () => {
+                    const opened = host.terminals.find((candidate) => candidate.id === terminal.id);
+                    const record = opened === undefined ? null : { openedBy: opened.openedBy === 'extension' ? host.id : undefined };
+                    const refused = terminalWriteRefusal(host.id, terminal.id, record, opened?.needsYou === true);
+
+                    if (refused !== null) {
+                        throw new Refused(refused.code, refused.message);
+                    }
+
+                    opened?.written.push(text);
+
+                    return undefined;
+                })
         },
         database: {
             connections: () => host.settle('database.connections', [], () => host.scripted<{ id: string; name: string }[]>('database.connections', [])),
-            query: (connection: string, sql: string) =>
+            query: (connection: PublicClient.DatabaseConnectionRef, sql: string) =>
                 host.settle('database.query', [connection, sql], () => {
                     host.projectId();
 
@@ -753,12 +1091,26 @@ export function clientApi(host: TestHost) {
                 })
         },
         chats: {
-            list: () => host.settle('chats.list', [], () => host.scripted<PublicClient.ChatSummary[]>('chats.list', [])),
-            read: (chatId: string) => host.settle('chats.read', [chatId], () => host.scripted('chats.read', [chatId], () => nodeText(host, chatId, 'chat'))),
-            send: (chatId: string, text: string) =>
-                host.settle('chats.send', [chatId, text], async () => {
-                    await host.scripted<void>('chats.send', [chatId, text]);
-                })
+            list: () =>
+                host.settle('chats.list', [], async () => {
+                    const seesStatus = host.permissions.has('agents.status');
+
+                    return (await host.scripted<PublicClient.ChatSummary[]>('chats.list', [])).map((chat) => extensionChatFor(chat, seesStatus));
+                }),
+            // A test host keeps no seq of a chat, so it reads the whole thread, as a machine does for a `since` it cannot answer.
+            read: (chat: NodeRef, options: { since?: number } = {}) =>
+                host.settle('chats.read', options.since === undefined ? [chat] : [chat, options], () =>
+                    host.scripted<PublicClient.ChatThread>('chats.read', [chat, options], () => ({
+                        text: nodeText(host, chat.id, 'chat'),
+                        seq: 0,
+                        whole: true
+                    }))
+                ),
+            send: (chat: NodeRef, text: string) =>
+                host.settle('chats.send', [chat, text], async () => {
+                    await host.scripted<void>('chats.send', [chat, text]);
+                }),
+            ...(machineCalls(host, 'chats', ['chat.inspect']) as unknown as Pick<typeof PublicClient.chats, 'inspect'>)
         },
         views: {
             open(view: { id: string }): void {
@@ -768,7 +1120,7 @@ export function clientApi(host: TestHost) {
                 host.focused.push(view.id);
             },
             createCanvas: (name: string) =>
-                host.attempt('views.createCanvas', [name], () => {
+                host.settle('views.createCanvas', [name], () => {
                     host.projectId();
 
                     // Opened as it is made, as a person's new canvas is, so a node made next lands on it.
@@ -779,7 +1131,7 @@ export function clientApi(host: TestHost) {
                     return view;
                 }),
             rename: (view: { id: string }, name: string) =>
-                host.attempt('views.rename', [view, name], () => {
+                host.settle('views.rename', [view, name], () => {
                     const found = host.views.find((each) => each.id === view.id);
 
                     if (found === undefined) {
@@ -805,12 +1157,45 @@ export function clientApi(host: TestHost) {
                 })
         },
         agents: {
-            run: (options: { prompt: string; context?: string[]; provider?: string }) =>
-                host.settle('agents.run', [options], () => {
+            async run(options: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }) {
+                const { signal, ...asked } = options;
+                const stop = new AbortController();
+                const answered = host.settle('agents.run', [asked], () => {
+                    if (signal?.aborted === true) {
+                        throw new Refused('cancelled', RUN_STOPPED);
+                    }
+
                     host.projectId();
 
-                    return host.scripted<{ text: string }>('agents.run', [options]);
-                }),
+                    const answer = host.answers['agents.run'];
+
+                    if (answer === undefined) {
+                        return host.scripted<{ text: string }>('agents.run', [asked]);
+                    }
+
+                    // The signal crosses as it is, which the JSON of a scripted answer would drop.
+                    return Promise.resolve(answer({ ...wire<typeof asked>(asked), signal: stop.signal })).then((value) => wire<{ text: string }>(value));
+                });
+
+                if (signal === undefined) {
+                    return answered;
+                }
+
+                // As on the machine: the call answers `cancelled`, and the answer's own signal aborts, as the CLI stops.
+                const { promise: aborted, resolve } = Promise.withResolvers<Result<{ text: string }>>();
+                const abort = (): void => {
+                    stop.abort(signal.reason);
+                    resolve(cancelledRun());
+                };
+
+                signal.addEventListener('abort', abort, { once: true });
+
+                try {
+                    return await Promise.race([answered, aborted]);
+                } finally {
+                    signal.removeEventListener('abort', abort);
+                }
+            },
             async *stream(options: { prompt: string; context?: string[]; provider?: string; signal?: AbortSignal }): AsyncGenerator<Result<{ text: string }>> {
                 const { signal, ...asked } = options;
 
@@ -827,6 +1212,8 @@ export function clientApi(host: TestHost) {
 
                 // Aborted before it began, so no run starts, as in Ruimte; a refusal still answers first, below.
                 if (signal?.aborted === true && !refused()) {
+                    yield cancelledRun();
+
                     return;
                 }
 
@@ -871,6 +1258,8 @@ export function clientApi(host: TestHost) {
                             () => undefined
                         );
 
+                        yield cancelledRun();
+
                         return;
                     }
 
@@ -893,13 +1282,19 @@ export function clientApi(host: TestHost) {
                             return;
                         }
 
-                        // A run stopped while a piece was on its way says no more, and no error, as in Ruimte.
-                        if (next === 'stopped' || next.done === true || stop.signal.aborted) {
+                        // A run stopped while a piece was on its way says no more than that it was stopped, as in Ruimte.
+                        if (next === 'stopped' || stop.signal.aborted) {
+                            break;
+                        }
+
+                        if (next.done === true) {
                             return;
                         }
 
                         yield { ok: true, value: { text: String(next.value) } };
                     }
+
+                    yield cancelledRun();
                 } finally {
                     signal?.removeEventListener('abort', stopRun);
 
@@ -951,7 +1346,7 @@ export function clientApi(host: TestHost) {
         },
         canvas: {
             createNote: (note: { title?: string; text: string; near?: NodeRef[]; color?: PublicClient.NodeColor }) =>
-                host.attempt('canvas.createNote', [note], () => {
+                host.settle('canvas.createNote', [note], () => {
                     const created = host.addNode('note', host.beside(note.near), {
                         ...(note.title === undefined ? {} : { title: note.title }),
                         text: note.text,
@@ -963,9 +1358,13 @@ export function clientApi(host: TestHost) {
                     return created;
                 }),
             createFile: (path: string, options: { near?: NodeRef[] } = {}) =>
-                host.attempt('canvas.createFile', [path, options], () => host.addNode('file', host.beside(options.near), { path })),
+                host.settle('canvas.createFile', [path, options], () => {
+                    host.readableInProject(path);
+
+                    return host.addNode('file', host.beside(options.near), { path });
+                }),
             createBrowser: (url: string, options: { near?: NodeRef[] } = {}) =>
-                host.attempt('canvas.createBrowser', [url, options], () => host.addNode('browser', host.beside(options.near), { url })),
+                host.settle('canvas.createBrowser', [url, options], () => host.addNode('browser', host.beside(options.near), { url })),
             createNode: <Data>(type: string, options: { data?: Data; title?: string; near?: NodeRef[] } = {}) => {
                 const node = host.definitions.find((each) => each.kind === 'node' && (each.definition as { id: string }).id === type);
 
@@ -976,7 +1375,7 @@ export function clientApi(host: TestHost) {
 
                 const defined = node.definition as { title: string; size?: { width: number; height: number }; initialData?: unknown; dataVersion?: number };
 
-                return host.attempt('canvas.createNode', [type, options], () =>
+                return host.settle('canvas.createNode', [type, options], () =>
                     host.addNode(
                         'extension',
                         options.near === undefined ? { x: 0, y: 0 } : host.beside(options.near),
@@ -991,7 +1390,7 @@ export function clientApi(host: TestHost) {
                 );
             },
             update: (node: NodeRef, patch: { title?: string; x?: number; y?: number; width?: number; height?: number }) =>
-                host.attempt('canvas.update', [node, patch], () => {
+                host.settle('canvas.update', [node, patch], () => {
                     const { bounds, title } = host.nodeOnCanvas(node);
 
                     host.changeNode(node.id, {
@@ -1000,12 +1399,12 @@ export function clientApi(host: TestHost) {
                     });
                 }),
             writeNote: (node: NodeRef, text: string) =>
-                host.attempt('canvas.writeNote', [node, text], () => {
+                host.settle('canvas.writeNote', [node, text], () => {
                     host.nodeOnCanvas(node);
                     host.changeNode(node.id, { text });
                 }),
             arrange: (nodes: NodeRef[], layout: 'row' | 'column' | 'grid') =>
-                host.attempt('canvas.arrange', [nodes, layout], () => {
+                host.settle('canvas.arrange', [nodes, layout], () => {
                     const viewId = host.canvasInFront();
                     const placed = nodes.flatMap((node) => {
                         const found = host.nodes.get(node.id);
@@ -1048,7 +1447,7 @@ export function clientApi(host: TestHost) {
                     host.remove(nodes.map((node) => node.id));
                 }),
             group: (nodes: NodeRef[]) =>
-                host.attempt('canvas.group', [nodes], () => {
+                host.settle('canvas.group', [nodes], () => {
                     const group = host.addGroup(nodes.map((node) => node.id));
 
                     if (group === null) {
@@ -1058,13 +1457,13 @@ export function clientApi(host: TestHost) {
                     return group;
                 }),
             link: (from: NodeRef, to: NodeRef) =>
-                host.attempt('canvas.link', [from, to], () => {
+                host.settle('canvas.link', [from, to], () => {
                     host.nodeOnCanvas(from);
                     host.addEdge(from.id, to.id);
                     host.changed();
                 }),
             unlink: (from: NodeRef, to: NodeRef) =>
-                host.attempt('canvas.unlink', [from, to], () => {
+                host.settle('canvas.unlink', [from, to], () => {
                     host.nodeOnCanvas(from);
 
                     const at = host.edges.findIndex((edge) => (edge.from === from.id && edge.to === to.id) || (edge.from === to.id && edge.to === from.id));
@@ -1085,3 +1484,48 @@ export function clientApi(host: TestHost) {
 }
 
 export type ClientApi = ReturnType<typeof clientApi>;
+
+/*
+ * A scope of `useStorage` outside a component, over what the test host holds of it. The test host has one project, so
+ * `project` needs it open and keeps its keys as they are.
+ */
+function store(host: TestHost, scope: PublicClient.StorageScope) {
+    const values = (): Record<string, PublicClient.Json> => {
+        if (scope === 'project') {
+            host.projectId();
+        }
+
+        return host.storage[scope];
+    };
+
+    return {
+        get: <Value extends PublicClient.Json>(key: string) =>
+            host.settle(`storage.${scope}.get`, [key], () => {
+                const kept = values();
+
+                return (Object.hasOwn(kept, key) ? kept[key] : undefined) as Value | undefined;
+            }),
+        set: (key: string, value: PublicClient.Json) =>
+            host.settle(`storage.${scope}.set`, [key, value], () => {
+                values()[key] = wire(value);
+                host.changed();
+            }),
+        delete: (key: string) =>
+            host.settle(`storage.${scope}.delete`, [key], () => {
+                delete values()[key];
+                host.changed();
+            }),
+        watch(key: string, listener: () => void): () => void {
+            let text = JSON.stringify(host.storage[scope][key] ?? null);
+
+            return host.subscribe(() => {
+                const next = JSON.stringify(host.storage[scope][key] ?? null);
+
+                if (next !== text) {
+                    text = next;
+                    listener();
+                }
+            });
+        }
+    };
+}

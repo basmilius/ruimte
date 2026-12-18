@@ -61,6 +61,13 @@ function browserOf(outcome: ActionOutput<'browser.inspect'>): ExtensionBrowserSt
 }
 
 const node = (input: { node: { id: string } }) => ({ nodeId: input.node.id });
+const drivenNode = ({ nodeId }: { nodeId: string }) => ({ node: { id: nodeId } });
+const launchOf = (input: { launch: { id: string } }) => ({ launch: input.launch.id });
+const routineInput = (input: { routine: { id: string } }) => ({ routineId: input.routine.id });
+const withMemberIds = <Input extends { members?: { id: string }[] | undefined }>({ members, ...input }: Input) => ({
+    ...input,
+    ...(members === undefined ? {} : { members: members.map((member) => member.id) })
+});
 const launchNamed = (output: { launchId: string; name: string }) => ({ id: output.launchId, name: output.name });
 const routineNamed = (output: { routineId: string; title: string }) => ({ id: output.routineId, title: output.title });
 
@@ -71,25 +78,28 @@ const routineNamed = (output: { routineId: string; title: string }) => ({ id: ou
 const MACHINE_ACTIONS: { [Name in Exclude<ExtensionActionName, 'artifact.publish'>]: Entry<Name, ActionName> } = {
     'launch.list': entry('launch.list', {
         input: () => ({}),
-        output: ({ launches }) => ({ launches: launches.map(({ launchId, ...launch }) => ({ id: launchId, ...launch })) })
+        output: ({ launches }) => ({ launches: launches.map(({ launchId, source, ...launch }) => ({ id: launchId, ...launch, source: source ?? null })) })
     }),
     'launch.read': entry('launch.read', {
-        input: ({ launch, tail }) => ({ launch, tail: tail ?? null }),
+        input: ({ launch, tail }) => ({ launch: launch.id, tail: tail ?? null }),
         output: ({ launchId, name, text }) => ({ id: launchId, name, text })
     }),
-    'launch.start': entry('launch.start', { input: ({ launch }) => ({ launch }), output: launchNamed }),
-    'launch.restart': entry('launch.restart', { input: ({ launch }) => ({ launch }), output: launchNamed }),
+    'launch.start': entry('launch.start', { input: launchOf, output: launchNamed }),
+    'launch.restart': entry('launch.restart', { input: launchOf, output: launchNamed }),
     'launch.stop': entry('launch.stop', {
-        input: ({ launch }) => ({ launch }),
+        input: launchOf,
         output: ({ launchId, name, stopping }) => ({ id: launchId, name, stopping })
     }),
+    // Never `shared`: which file a launch lives in is a person's, so an extension's launch goes in this person's own.
+    'launch.create': entry('launch.create', { input: withMemberIds, output: launchNamed }),
+    'launch.edit': entry('launch.edit', { input: (input) => ({ ...withMemberIds(input), launch: input.launch.id }), output: launchNamed }),
     'routine.list': entry('routine.list', { input: () => ({}), output: ({ routines }) => ({ routines: routines.map(routineOf) }) }),
     'routine.run': entry('routine.run', {
-        input: ({ routine }) => ({ routineId: routine }),
+        input: routineInput,
         output: ({ routineId, title, runId }) => ({ id: routineId, title, runId })
     }),
-    'routine.pause': entry('routine.pause', { input: ({ routine }) => ({ routineId: routine }), output: routineNamed }),
-    'routine.resume': entry('routine.resume', { input: ({ routine }) => ({ routineId: routine }), output: routineNamed }),
+    'routine.pause': entry('routine.pause', { input: routineInput, output: routineNamed }),
+    'routine.resume': entry('routine.resume', { input: routineInput, output: routineNamed }),
     'artifact.list': entry('artifact.list', {
         input: () => ({}),
         output: ({ artifacts }) => ({
@@ -107,8 +117,8 @@ const MACHINE_ACTIONS: { [Name in Exclude<ExtensionActionName, 'artifact.publish
     }),
     'artifact.read': entry('artifact.read', {
         input: ({ artifact, version, file }) => ({
-            artifactId: artifact,
-            ...(version === undefined ? {} : { versionId: version }),
+            artifactId: artifact.id,
+            ...(version === undefined ? {} : { versionId: version.id }),
             ...(file === undefined ? {} : { file })
         }),
         output: ({ artifact, version, file, text, truncated }) => ({
@@ -120,11 +130,13 @@ const MACHINE_ACTIONS: { [Name in Exclude<ExtensionActionName, 'artifact.publish
         })
     }),
     'browser.inspect': entry('browser.inspect', { input: node, output: browserOf }),
-    'browser.navigate': entry('browser.navigate', { input: (input) => ({ ...node(input), url: input.url }), output: browserOf }),
-    'browser.back': entry('browser.back', { input: node, output: browserOf }),
-    'browser.forward': entry('browser.forward', { input: node, output: browserOf }),
-    'browser.reload': entry('browser.reload', { input: (input) => ({ ...node(input), hard: input.hard ?? false }), output: browserOf }),
-    'browser.screenshot': entry('browser.screenshot', { input: node, output: (output) => ({ ...browserOf(output), path: output.path }) }),
+    // Control drives a page and reads nothing of it, so where it stands is `browser.inspect`'s to give.
+    'browser.navigate': entry('browser.navigate', { input: (input) => ({ ...node(input), url: input.url }), output: drivenNode }),
+    'browser.back': entry('browser.back', { input: node, output: drivenNode }),
+    'browser.forward': entry('browser.forward', { input: node, output: drivenNode }),
+    'browser.reload': entry('browser.reload', { input: (input) => ({ ...node(input), hard: input.hard ?? false }), output: drivenNode }),
+    // `png` holds the path of a screenshot until `withPicture` reads the picture there.
+    'browser.screenshot': entry('browser.screenshot', { input: node, output: (output) => ({ ...browserOf(output), png: output.path }) }),
     'device.list': entry('device.list', {
         input: () => ({}),
         output: ({ devices }) => ({
@@ -152,10 +164,26 @@ const MACHINE_ACTIONS: { [Name in Exclude<ExtensionActionName, 'artifact.publish
     }),
     'device.screenshot': entry('device.screenshot', {
         input: node,
-        output: ({ nodeId, path, width, height }) => ({ node: { id: nodeId }, path, width, height })
+        output: ({ nodeId, path, width, height }) => ({ node: { id: nodeId }, png: path, width, height })
     }),
     'device.tap': entry('device.tap', { input: (input) => ({ ...node(input), x: input.x, y: input.y }), output: ({ nodeId }) => ({ node: { id: nodeId } }) }),
-    'device.launch': entry('device.launch', { input: (input) => ({ ...node(input), app: input.app }), output: ({ nodeId }) => ({ node: { id: nodeId } }) })
+    'device.launch': entry('device.launch', { input: (input) => ({ ...node(input), app: input.app }), output: ({ nodeId }) => ({ node: { id: nodeId } }) }),
+    // Counts and a kind only: the words of a question, an approval or a queued message are for who may answer them.
+    'chat.inspect': entry('chat.inspect', {
+        input: ({ chat }) => ({ chatId: chat.id }),
+        output: (output) => ({
+            id: output.chatId,
+            title: output.chat,
+            provider: output.provider,
+            model: output.model,
+            mode: output.runtimeMode,
+            working: output.working,
+            queued: output.queue.length,
+            waitsOn: output.approvals.length > 0 ? 'approval' : output.questions.length > 0 ? 'question' : null,
+            subagents: output.subagents.length,
+            background: output.tasks.length
+        })
+    })
 };
 
 export function outputOf<Action extends ActionName>(result: ActionResult<Action>): ActionOutput<Action> {
@@ -195,7 +223,29 @@ async function publishOf(input: ExtensionActionInput<'artifact.publish'>, publis
     return { artifact: artifactOf(artifact), version: { id: version.versionId, number: version.number }, existing: result.existing };
 }
 
-export async function runMachineAction(name: string, input: unknown, execute: ExecuteAction, publish: PublishFiles): Promise<unknown> {
+/* Reads a picture an action wrote on this machine, outside any project, which an extension gets as its bytes instead of a path. */
+export type ReadPicture = (path: string) => Promise<Uint8Array>;
+
+// `path` stays beside the picture for a client of 0.32.0-beta.13, which reads a screenshot as where it is.
+async function withPicture(output: unknown, readPicture: ReadPicture): Promise<unknown> {
+    if (typeof output !== 'object' || output === null || !('png' in output)) {
+        return output;
+    }
+
+    if (typeof output.png !== 'string') {
+        return { ...output, path: null };
+    }
+
+    return { ...output, path: output.png, png: Buffer.from(await readPicture(output.png)).toString('base64') };
+}
+
+export async function runMachineAction(
+    name: string,
+    input: unknown,
+    execute: ExecuteAction,
+    publish: PublishFiles,
+    readPicture: ReadPicture
+): Promise<unknown> {
     if (!isExtensionActionName(name)) {
         throw new ExtensionRefusal('not-found', `An extension cannot ask for ${name}`);
     }
@@ -212,5 +262,5 @@ export async function runMachineAction(name: string, input: unknown, execute: Ex
 
     const translate = MACHINE_ACTIONS[name] as Entry<ExtensionActionName, ActionName>;
 
-    return translate.output(await execute(translate.action, translate.input(parsed.input as never)));
+    return withPicture(translate.output(await execute(translate.action, translate.input(parsed.input as never))), readPicture);
 }

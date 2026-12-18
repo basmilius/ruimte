@@ -12,10 +12,12 @@ import type {
 import type { BrowserRouteBinding, BrowserRouteBlocked } from './browser.ts';
 import type { OpenPathRequest, SavePathRequest } from './database.ts';
 import type { InstalledClientExtension } from './extensions.ts';
+import type { HostConnection } from './host.ts';
 import type { MachinePortsOpened, MachinePortsRequest, MachinePortsToPage, MachinePortsToShell } from './machine-ports.ts';
 import type { MachineStopPreview } from './machine.ts';
 import type { MenuSpec } from './menu.ts';
 import type { KeepAwakeRequest, SystemIdleState } from './power.ts';
+import type { PrintToPdfOptions } from './print.ts';
 import type { BackgroundServiceState } from './service.ts';
 import type { SpeechEvent, SpeechState } from './speech.ts';
 import type { AgentActivity, ReleaseNotesState, UpdateState, UpdateTrack } from './update.ts';
@@ -77,6 +79,7 @@ export const IPC_INVOKE = {
     'browser:capture': invoke<[webContentsId: number], Uint8Array | null>(),
     'dialog:pick-folder': invoke<[initialPath?: string], string | null>(),
     'dialog:save-file': invoke<[suggestedName: string, bytes: Uint8Array, mime: string], string | null>(),
+    'print:to-pdf': invoke<[options: PrintToPdfOptions], Uint8Array>(),
     'dialog:choose-save-path': invoke<[request: SavePathRequest], string | null>(),
     'dialog:choose-open-path': invoke<[request: OpenPathRequest], string | null>(),
     'shell:open-external': invoke<[url: string]>(),
@@ -120,6 +123,8 @@ export const IPC_INVOKE = {
     'speech:cancel': invoke<[sessionId: string]>(),
     'machine:stop-preview': invoke<[], MachineStopPreview>(),
     'machine:choose': invoke<[mode: 'local' | 'none']>(),
+    'host:connection': invoke<[], HostConnection | null>(),
+    'host:start': invoke<[], HostConnection>(),
     'pulsar:address-book': invoke<[], string>(),
     'pulsar:login-listen': invoke<[], { redirectUri: string }>(),
     'pulsar:login-callback': invoke<[], unknown>(),

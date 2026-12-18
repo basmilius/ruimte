@@ -9,16 +9,20 @@ import { join } from 'node:path';
 import {
     EXTENSION_SLOT_NAMES,
     extensionCallPermission,
+    extensionClientEventPermission,
     extensionProjectPath,
     isExtensionSlotName,
     missingPermissionMessage,
     wordsOver,
     type ExtensionWords
 } from '@ruimte/contracts/extension-client';
+import { allowsProposed, extensionRunRefusal } from '@ruimte/contracts/extension-providers';
 import { CANVAS_GRID, DEFAULT_TITLES, groupFrame, NODE_SIZE } from '@ruimte/contracts/node-defaults';
 import type * as PublicClient from '../../../../packages/extension/client';
 import type * as PublicServer from '../../../../packages/extension/server';
 import type * as PublicTesting from '../../../../packages/extension/testing';
+import { isClosedToExtensions } from './file-rules.ts';
+import { permissionsOf } from './policy.ts';
 import { machineStorageOf, TestRefusal } from './test-server.ts';
 
 type Result<Value> = PublicClient.Result<Value>;
@@ -116,9 +120,11 @@ export function wire<Value>(value: unknown): Value {
     return value === undefined ? (undefined as Value) : (JSON.parse(JSON.stringify(value)) as Value);
 }
 
-function manifestIn(folder: string): { id?: string; name?: string; permissions?: Record<string, string> } {
+type TestManifest = NonNullable<Options['manifest']> & { api?: number | string };
+
+function manifestIn(folder: string): TestManifest {
     try {
-        return JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8')) as { id?: string; name?: string; permissions?: Record<string, string> };
+        return JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8')) as TestManifest;
     } catch {
         return {};
     }
@@ -157,8 +163,10 @@ export class TestHost {
     readonly viewAgents = new Map<string, { agent?: Partial<PublicClient.AgentInfo>; subagents?: PublicTesting.TestSubagent[] }>();
     readonly providers: { id: string; name: string }[];
     readonly focused: string[] = [];
+    // What asks the decorations of each editor a test opened again, which `refresh` of a decoration runs.
+    readonly editors = new Set<() => void>();
     canvasView: PublicClient.CanvasView;
-    readonly watches = new Set<{ path: string; listener: () => void }>();
+    readonly watches = new Set<{ path: string; listener: (change: PublicClient.FileChange) => void }>();
     readonly edges: { from: string; to: string }[] = [];
     readonly createdIds: string[] = [];
     readonly notes: string[] = [];
@@ -170,13 +178,20 @@ export class TestHost {
     readonly dialogs: PublicTesting.TestHost['dialogs'] = [];
     readonly opened: PublicTesting.TestHost['opened'] = [];
     readonly panels: PublicTesting.TestHost['panels'] = {};
-    readonly copied: string[] = [];
+    readonly copied: PublicTesting.TestHost['copied'] = [];
+    readonly saved: PublicTesting.TestHost['saved'] = [];
     readonly calls: PublicTesting.TestCall[] = [];
+    readonly terminals: PublicTesting.TestTerminal[] = [];
+    readonly manifest: TestManifest & { id: string };
+    readonly proposedAllowed: boolean;
+    // Why a client of Ruimte would not load this extension, as `createTestHost` rejects with it.
+    readonly notLoaded: string | null;
     readonly logs: string[] = [];
     readonly storage: { computer: Record<string, Json>; project: Record<string, Json>; machine: Record<string, Json> };
     readonly settings: Record<string, boolean | string>;
     readonly words: ExtensionWords;
     readonly serverCache = new Map<string, Promise<Result<unknown>>>();
+    readonly disposers: (() => void | Promise<void>)[] = [];
     readonly runs: { actionId: string | null; nodeIds: readonly string[] }[] = [];
 
     activeViewId: string | null;
@@ -198,10 +213,16 @@ export class TestHost {
                       folder: options.project?.folder === undefined ? '/test/project' : options.project.folder
                   };
 
+        // An author's own run is a dev link, where a proposed part works; a test names `installed` to see what a person gets.
+        const provenance = options.provenance ?? 'dev-link';
+
         this.id = manifest.id ?? 'test.extension';
+        this.manifest = { ...manifest, id: this.id };
+        this.proposedAllowed = allowsProposed(provenance);
+        this.notLoaded = extensionRunRefusal(this.manifest, provenance);
         this.name = manifest.name ?? this.id;
         this.folder = folder;
-        this.permissions = new Set(Object.keys(manifest.permissions ?? {}));
+        this.permissions = permissionsOf(manifest);
         this.answers = options.answers ?? {};
         this.language = options.language ?? 'en';
         this.theme = options.theme ?? 'dark';
@@ -356,12 +377,25 @@ export class TestHost {
         }
     }
 
-    hookPermission(hook: 'useAgents' | 'useAgent' | 'useSubagents' | 'useUsageLimits' | 'Chat'): void {
+    hookPermission(hook: 'useAgents' | 'useAgent' | 'useSubagents' | 'useUsageLimits' | 'useChat' | 'Chat'): void {
         const permission = extensionCallPermission(hook);
 
         if (permission !== null && !this.permissions.has(permission)) {
             throw new Error(missingPermissionMessage(this.name, permission));
         }
+    }
+
+    /* As the client host follows an event: one without its permission hears nothing, and the reason goes to `logs`. */
+    follow(what: 'useEvent' | 'onEvent', event: string, listener: Listener): () => void {
+        const permission = extensionClientEventPermission(event);
+
+        if (permission !== null && !this.permissions.has(permission)) {
+            this.logs.push(`${what} ${event}: ${missingPermissionMessage(this.name, permission)}`);
+
+            return () => undefined;
+        }
+
+        return this.listen(event, listener);
     }
 
     private refusalOf(what: string, args: unknown[], e: unknown): Result<never> {
@@ -445,6 +479,21 @@ export class TestHost {
 
         if (full === null) {
             throw new Refused('outside-project', `${path} is outside the project folder`);
+        }
+
+        return full;
+    }
+
+    /* A path a read, a watch, an open or a file node may name: inside the project folder and outside `.git` and `.ruimte`, as the machine holds it. */
+    readableInProject(path: string): string {
+        const full = this.inProject(path);
+        const inProject = full
+            .slice(this.project?.folder?.length ?? 0)
+            .replace(/^[\\/]+/, '')
+            .replaceAll('\\', '/');
+
+        if (isClosedToExtensions(inProject)) {
+            throw new Refused('refused', `${path} is the state of a repository or of Ruimte, which no extension reads or writes`);
         }
 
         return full;
@@ -550,12 +599,16 @@ export class TestHost {
 
     changeFile(path: string): void {
         const full = this.inProject(path);
+        const inProject = full
+            .slice(this.project?.folder?.length ?? 0)
+            .replace(/^[\\/]+/, '')
+            .replaceAll('\\', '/');
 
         for (const watch of [...this.watches]) {
             const folder = /[\\/]$/.test(watch.path) ? watch.path : `${watch.path}/`;
 
             if (full === watch.path || full.startsWith(folder) || full.startsWith(folder.replace(/\/$/, '\\'))) {
-                watch.listener();
+                watch.listener({ paths: [inProject] });
             }
         }
     }
@@ -636,7 +689,7 @@ export class TestHost {
 
         for (const id of gone) {
             this.nodes.delete(id);
-            this.deliver('node.removed', { id });
+            this.deliver('node.removed', { node: { id } });
         }
 
         this.edges.splice(0, this.edges.length, ...this.edges.filter((edge) => !gone.includes(edge.from) && !gone.includes(edge.to)));
@@ -657,7 +710,7 @@ export class TestHost {
 
         this.activeViewId = id;
         this.changed();
-        this.deliver('view.changed', { viewId: id });
+        this.deliver('view.changed', { view: { id } });
     }
 
     /* What the client host says of a node that is not on the canvas it reads. */
@@ -676,7 +729,10 @@ export class TestHost {
         };
     }
 
-    /* A readable copy, as the client host hands out: an extension never holds the host's own node. */
+    /*
+     * A readable copy, as the client host hands out: an extension never holds the host's own node, and reads its agent
+     * only with `agents.status`.
+     */
     info(id: string): NodeInfo {
         const node = this.nodes.get(id);
 
@@ -684,7 +740,7 @@ export class TestHost {
             return this.unknownNode(id, this.activeViewId ?? '');
         }
 
-        const agent = agentIn(node.kind, node.agent);
+        const agent = this.permissions.has('agents.status') ? this.nodeAgent(id) : undefined;
 
         return {
             id,
@@ -705,12 +761,18 @@ export class TestHost {
         };
     }
 
+    nodeAgent(id: string): PublicClient.AgentInfo | undefined {
+        const node = this.nodes.get(id);
+
+        return node === undefined ? undefined : agentIn(node.kind, node.agent);
+    }
+
     /* The agent of a node on this canvas, or of a chat or terminal open as a view of its own. */
     agentOf(id: string, canvas: string): PublicClient.AgentInfo | null {
         const node = this.nodes.get(id);
 
         if (node !== undefined) {
-            return node.viewId === canvas ? (this.info(id).agent ?? null) : null;
+            return node.viewId === canvas ? (this.nodeAgent(id) ?? null) : null;
         }
 
         const view = this.views.find((each) => each.id === id);
@@ -973,7 +1035,7 @@ export class TestHost {
         });
     }
 
-    ask<Value>(kind: 'confirm' | 'prompt' | 'pick' | 'folder', title: string, answer: Value, body?: string): Value {
+    ask<Value>(kind: PublicTesting.TestHost['dialogs'][number]['kind'], title: string, answer: Value, body?: string): Value {
         this.dialogs.push({ kind, title, ...(body === undefined ? {} : { body }), answer });
 
         return answer;

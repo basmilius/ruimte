@@ -90,6 +90,7 @@ describe('wireDaemon', () => {
                 'templates',
                 'terminals',
                 'tunnels',
+                'uiSources',
                 'untrusted',
                 'viewImages',
                 'visuals',

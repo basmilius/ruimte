@@ -2,11 +2,14 @@ import { EXTENSION_ICON_PATH, EXTENSION_PACK_MAX_UNPACKED_BYTES, PackTooLargeErr
 import { EXTENSION_STORE_PUBLIC_KEY, extensionStoreMessage, ExtensionStoreIndexSchema, type ExtensionStoreEntry } from '@ruimte/pulsar';
 import { verifySignature } from '@ruimte/pulsar/verify-web';
 import { desktop } from '@/desktop/bridge';
+import { useInstalledExtensions } from '@/extensions/installed';
 import { syncExtensions } from '@/extensions/loader';
 import { extensionRequest } from '@/extensions/machine-request';
 import { currentEndpointId } from '@/state/current-endpoint';
+import { hasQuietHost } from '@/state/local-machine';
 import { machineTransport, TransportError, type Transport } from '@/transport';
 import { machineAnswers } from '@/transport/features';
+import { startHostLink } from '@/transport/host-transport';
 
 const STORE_BASE = 'https://cdn.jsdelivr.net/gh/ruimte-app/extensions@main/';
 
@@ -76,16 +79,33 @@ export interface PackInstall {
     machineFailure: string | null;
 }
 
-async function installOn(link: Transport, bytes: Uint8Array, fromStore: boolean): Promise<PackInstall> {
+/*
+ * Where the part of a change for a machine goes. An app without a machine of its own sends it to its quiet machine,
+ * started for it, when the extension has a `server/` there or may have: that machine is the only one on this computer.
+ */
+async function machineFor(inFront: Transport, onHost: boolean): Promise<Transport> {
+    return hasQuietHost() && onHost ? startHostLink() : inFront;
+}
+
+async function hasServerPart(bytes: Uint8Array): Promise<boolean> {
+    const pack = await readExtensionPack(bytes, gunzip);
+
+    return pack.ok && Object.keys(pack.files).some((path) => path.startsWith('server/'));
+}
+
+async function installOn(inFront: Transport, bytes: Uint8Array, fromStore: boolean): Promise<PackInstall> {
     await desktop()?.extensions?.install(bytes, { fromStore });
 
-    const result = await extensionRequest(link, 'extension.install', { pack: base64Of(bytes) }).then(
-        () => ({ onMachine: true, machineFailure: null }),
-        (e: unknown) => ({
-            onMachine: false,
-            machineFailure: e instanceof TransportError && e.code === 'forbidden' ? null : e instanceof Error ? e.message : String(e)
-        })
-    );
+    const onHost = hasQuietHost() && (await hasServerPart(bytes));
+    const result = await machineFor(inFront, onHost)
+        .then((link) => extensionRequest(link, 'extension.install', { pack: base64Of(bytes) }))
+        .then(
+            () => ({ onMachine: true, machineFailure: null }),
+            (e: unknown) => ({
+                onMachine: false,
+                machineFailure: e instanceof TransportError && e.code === 'forbidden' ? null : e instanceof Error ? e.message : String(e)
+            })
+        );
 
     await syncExtensions();
 
@@ -157,17 +177,19 @@ export async function readPack(file: Blob): Promise<PackPreview> {
  * What the machine said of its part of a change: null once it made it or had no such part, and why otherwise. Its
  * own list says whether it has one, since an extension with only a client part is no failure on the machine.
  */
-async function changeOnMachine(link: Transport, id: string, change: () => Promise<unknown>): Promise<string | null> {
-    // A machine from before the extension API has no part to change.
-    if (!machineAnswers(link.connection, 'extension.list')) {
-        return null;
-    }
-
+async function changeOnMachine(machine: Promise<Transport>, id: string, change: (link: Transport) => Promise<unknown>): Promise<string | null> {
     try {
+        const link = await machine;
+
+        // A machine from before the extension API has no part to change.
+        if (!machineAnswers(link.connection, 'extension.list')) {
+            return null;
+        }
+
         const { extensions } = await extensionRequest(link, 'extension.list', {});
 
         if (extensions.some((entry) => entry.manifest.id === id)) {
-            await change();
+            await change(link);
         }
 
         return null;
@@ -181,12 +203,22 @@ export interface MachineChange {
     machineFailure: string | null;
 }
 
+/*
+ * A host that does not run may still hold the extension, and only it can say: a person's removal or switch starts it,
+ * unless this window already knows the host holds none of that id.
+ */
+function mayBeOnHost(id: string): boolean {
+    const onHost = useInstalledExtensions.getState().onHost;
+
+    return onHost === undefined || onHost.includes(id);
+}
+
 export async function removeExtension(id: string): Promise<MachineChange> {
-    const link = machineInFront();
+    const inFront = machineInFront();
 
     await desktop()?.extensions?.remove(id);
 
-    const machineFailure = await changeOnMachine(link, id, () => extensionRequest(link, 'extension.remove', { id }));
+    const machineFailure = await changeOnMachine(machineFor(inFront, mayBeOnHost(id)), id, (link) => extensionRequest(link, 'extension.remove', { id }));
 
     await syncExtensions();
 
@@ -194,11 +226,13 @@ export async function removeExtension(id: string): Promise<MachineChange> {
 }
 
 export async function setExtensionEnabled(id: string, enabled: boolean): Promise<MachineChange> {
-    const link = machineInFront();
+    const inFront = machineInFront();
 
     await desktop()?.extensions?.setEnabled(id, enabled);
 
-    const machineFailure = await changeOnMachine(link, id, () => extensionRequest(link, 'extension.setEnabled', { id, enabled }));
+    const machineFailure = await changeOnMachine(machineFor(inFront, mayBeOnHost(id)), id, (link) =>
+        extensionRequest(link, 'extension.setEnabled', { id, enabled })
+    );
 
     await syncExtensions();
 

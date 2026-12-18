@@ -27,7 +27,7 @@ Keeping a secret and calling a service from the server part need no permission. 
     "id": "acme.tickets",
     "name": "Tickets",
     "version": "1.0.0",
-    "api": 1,
+    "api": "1.0",
     "publisher": "Acme",
     "description": "Your tracker's open tickets beside the canvas.",
     "color": "#ea580c"
@@ -39,7 +39,7 @@ Keeping a secret and calling a service from the server part need no permission. 
 `server/index.ts` exports what the client may call. Each method is async, and its arguments and answer must survive JSON:
 
 ```ts
-import { defineServer, log, secrets } from '@ruimte/extension/server';
+import { defineServer, log, secrets, unwrap } from '@ruimte/extension/server';
 
 export interface Ticket {
     key: string;
@@ -48,10 +48,10 @@ export interface Ticket {
 
 const api = defineServer({
     async saveKey(key: string) {
-        await secrets.set('trackerKey', key);
+        unwrap(await secrets.set('trackerKey', key));
     },
     async tickets(): Promise<Ticket[]> {
-        const key = await secrets.get('trackerKey');
+        const key = unwrap(await secrets.get('trackerKey'));
 
         if (key === undefined) {
             throw new Error('Add your tracker key under Settings, Extensions');
@@ -76,7 +76,7 @@ export type Api = typeof api;
 export default api;
 ```
 
-`secrets` keeps strings in a file on the machine that only the person who runs it can read. Only the server part has `secrets`. No method here hands the key back, so no window ever reads it.
+`secrets` keeps strings in a file on the machine that only the person who runs it can read. Only the server part has `secrets`. No method here hands the key back, so no window ever reads it. Each call answers a `Result`, and `unwrap` turns a failed one into a throw, which the client reads as `failed` with its message.
 
 Ruimte starts the server part on the first call, and again on the next call after a crash. After three crashes in a row, Settings marks it as crashed until the person turns it on again.
 
@@ -194,4 +194,4 @@ With `bun run dev` running, every save builds both parts, restarts the server pa
 
 ## More on the machine
 
-The server part can also tell every window something with `emit`, follow the machine's events with `onEvent`, run on a clock with `schedule`, and keep data with `storage`. [The server part](/docs/extensions/server) covers each.
+The server part can also tell every window something with `emit`, follow the machine's events with `onEvent`, run on a clock with `schedule`, and keep data with `storage.machine`. [The server part](/docs/extensions/server) covers each.

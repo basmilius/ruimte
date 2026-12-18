@@ -281,7 +281,7 @@ export class GatedHost {
 
     private stored(plan: Plan): StoredExtension {
         return {
-            manifest: { name: plan.manifest.id, version: '0.1.0', api: 1, ...plan.manifest },
+            manifest: { name: plan.manifest.id, version: '0.1.0', api: '1.0', ...plan.manifest },
             hash: 'hash',
             enabled: true,
             folder: `/extensions/${plan.manifest.id}`

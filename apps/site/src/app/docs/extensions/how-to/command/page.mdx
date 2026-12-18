@@ -24,7 +24,7 @@ Writing the note reads the canvas, asks an agent and writes on the canvas:
     "id": "acme.standup",
     "name": "Standup",
     "version": "1.2.0",
-    "api": 1,
+    "api": "1.0",
     "publisher": "Acme",
     "description": "Collects what every agent did since yesterday.",
     "color": "#0891b2",
@@ -121,7 +121,7 @@ defineAction({
             throw new Error(answer.error.message);
         }
 
-        canvas.createNote({
+        await canvas.createNote({
             title: 'Standup',
             text: answer.value.text
         });

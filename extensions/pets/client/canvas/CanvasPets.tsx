@@ -36,7 +36,7 @@ export function CanvasPets() {
 /* The pet on one node, in that node's own layer, which a person turns on in Settings, Pets. */
 export function CanvasNodePet({ node }: { node: NodeRef }) {
     const { t } = useLocale();
-    const kind = useNode(node.id).kind;
+    const kind = useNode(node).kind;
     const on = usePetSettings((s) => s.pets && s.petsPlace === 'nodes');
     // Turned off, or sent to the bottom of the screen, the pet beams out first.
     const shown = useLinger(on);

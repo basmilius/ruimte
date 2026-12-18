@@ -177,10 +177,10 @@ function keptSprites(entries: readonly unknown[]): CustomPetSprite[] {
     return kept;
 }
 
-function readSprites(): CustomPetSprite[] {
-    const stored = storage.get<Json>(PET_SPRITES_KEY);
+async function readSprites(): Promise<CustomPetSprite[]> {
+    const stored = await storage.computer.get<Json>(PET_SPRITES_KEY);
 
-    return Array.isArray(stored) ? keptSprites(stored) : [];
+    return stored.ok && Array.isArray(stored.value) ? keptSprites(stored.value) : [];
 }
 
 function stripJson({ image, frameSize, frames }: PetStrip): Json {
@@ -201,8 +201,8 @@ function spriteJson(sprite: CustomPetSprite): Json {
 }
 
 /* False when this computer refused to keep them. */
-function writeSprites(sprites: readonly CustomPetSprite[]): boolean {
-    return storage.set(PET_SPRITES_KEY, sprites.map(spriteJson)).ok;
+async function writeSprites(sprites: readonly CustomPetSprite[]): Promise<boolean> {
+    return (await storage.computer.set(PET_SPRITES_KEY, sprites.map(spriteJson))).ok;
 }
 
 export function stripFor(sprite: CustomPetSprite, pose: PetPose): { pose: PetPose; strip: PetStrip } {
@@ -231,42 +231,41 @@ export function sheetLayout(width: number, height: number): { frameSize: number;
 interface PetSpritesStore {
     sprites: CustomPetSprite[];
     /* Adds a sprite, or puts it in the place of the one with its id. False when the storage refused it, which keeps nothing. */
-    put(sprite: CustomPetSprite): boolean;
+    put(sprite: CustomPetSprite): Promise<boolean>;
     remove(id: string): void;
     /* Reads what another window wrote. */
-    reload(): void;
+    reload(): Promise<void>;
 }
 
-export const usePetSprites = create<PetSpritesStore>((set, get) => {
-    movedFromBefore(LEGACY_SPRITES_KEY, PET_SPRITES_KEY);
-
-    return {
-        sprites: readSprites(),
-        put(sprite) {
-            const sprites = get().sprites;
-            const next = sprites.some((each) => each.id === sprite.id) ? sprites.map((each) => (each.id === sprite.id ? sprite : each)) : [...sprites, sprite];
-            if (!writeSprites(next)) {
-                return false;
-            }
-            forgetImages(next);
-            set({ sprites: next });
-            return true;
-        },
-        remove(id) {
-            const next = get().sprites.filter((sprite) => sprite.id !== id);
-            writeSprites(next);
-            forgetImages(next);
-            set({ sprites: next });
-        },
-        reload() {
-            const next = readSprites();
-            forgetImages(next);
-            set({ sprites: next });
+// None until what this computer keeps is read, which storage answers a moment later.
+export const usePetSprites = create<PetSpritesStore>((set, get) => ({
+    sprites: [],
+    async put(sprite) {
+        const sprites = get().sprites;
+        const next = sprites.some((each) => each.id === sprite.id) ? sprites.map((each) => (each.id === sprite.id ? sprite : each)) : [...sprites, sprite];
+        if (!(await writeSprites(next))) {
+            return false;
         }
-    };
-});
+        forgetImages(next);
+        set({ sprites: next });
+        return true;
+    },
+    remove(id) {
+        const next = get().sprites.filter((sprite) => sprite.id !== id);
+        void writeSprites(next);
+        forgetImages(next);
+        set({ sprites: next });
+    },
+    async reload() {
+        const next = await readSprites();
+        forgetImages(next);
+        set({ sprites: next });
+    }
+}));
 
-onPetSpritesChanged(() => usePetSprites.getState().reload());
+void movedFromBefore(LEGACY_SPRITES_KEY, PET_SPRITES_KEY).then(() => usePetSprites.getState().reload());
+
+onPetSpritesChanged(() => void usePetSprites.getState().reload());
 
 export interface SheetFile {
     name: string;
@@ -350,7 +349,7 @@ export function spriteOf(id: string, name: string, strips: PetStrips): CustomPet
  * Keeps a sprite a person made or changed. The limits are asked here, at the last moment, since another
  * window, or a second dialog in this one, may have taken the last place or the room while it was open.
  */
-export function savePetSprite(sprite: CustomPetSprite): { sprite: CustomPetSprite } | { problem: SheetProblem } {
+export async function savePetSprite(sprite: CustomPetSprite): Promise<{ sprite: CustomPetSprite } | { problem: SheetProblem }> {
     const others = usePetSprites.getState().sprites.filter((each) => each.id !== sprite.id);
     if (others.length >= SHEET_LIMITS.maxSprites) {
         return { problem: 'full' };
@@ -358,7 +357,7 @@ export function savePetSprite(sprite: CustomPetSprite): { sprite: CustomPetSprit
     if (others.reduce((sum, each) => sum + spriteBytes(each), spriteBytes(sprite)) > SHEET_LIMITS.allBytes) {
         return { problem: 'room' };
     }
-    return usePetSprites.getState().put(sprite) ? { sprite } : { problem: 'storage' };
+    return (await usePetSprites.getState().put(sprite)) ? { sprite } : { problem: 'storage' };
 }
 
 export const browserSheetReader: SheetReader = {

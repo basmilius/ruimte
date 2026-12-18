@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import type { ExtensionManifest } from '@ruimte/contracts';
-import { ExtensionHost, type ExtensionHostOptions } from './extension-host.ts';
+import { ExtensionHost, type ExtensionFilesPort, type ExtensionHostOptions } from './extension-host.ts';
 import type { ExtensionStore, StoredExtension } from './store.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'ruimte-extension-host-unit-'));
@@ -49,15 +49,23 @@ interface Hosted {
 
 function hostWith(
     manifest: Partial<ExtensionManifest>,
-    options: Partial<Pick<ExtensionHostOptions, 'removeLanguageServers' | 'asks' | 'now' | 'files' | 'runAction' | 'startChat'>> = {}
+    options: Partial<
+        Pick<
+            ExtensionHostOptions,
+            'removeLanguageServers' | 'asks' | 'now' | 'files' | 'runAction' | 'startChat' | 'terminals' | 'openProjects' | 'projectFiles'
+        >
+    > = {},
+    // With `devFolder` it is a dev link, where a proposed part works; without, one a person installed.
+    stored: Partial<Pick<StoredExtension, 'devFolder'>> = {}
 ): Hosted {
     const folder = mkdtempSync(join(root, 'extension-'));
     const children: FakeChild[] = [];
     const extension: StoredExtension = {
-        manifest: { id: 'acme.builds', name: 'Builds', version: '0.1.0', api: 1, ...manifest },
+        manifest: { id: 'acme.builds', name: 'Builds', version: '0.1.0', api: '1.0', ...manifest },
         hash: 'hash',
         enabled: true,
-        folder
+        folder,
+        ...stored
     };
     let held: Promise<void> | null = null;
     const store = {
@@ -134,6 +142,13 @@ async function runningChild({ host, children }: Hosted, whileReady: (child: Fake
     return child;
 }
 
+const PROJECT = { id: 'project-1', name: 'Project', folder: '/work' };
+const PROFILES: Partial<ExtensionManifest> = {
+    permissions: { 'terminalProfiles.provide': 'Adds a shell' },
+    provides: { terminalProfiles: ['build-shell'] },
+    proposed: ['terminalProfiles']
+};
+
 afterEach(() => hosts.splice(0).forEach((host) => host.stopAll()));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
@@ -152,26 +167,40 @@ describe('ExtensionHost', () => {
         expect(children[0]?.killed).toBe(true);
     });
 
+    test('tells a process that starts to follow project.opened of the projects already open, once', async () => {
+        const project = { id: 'p1', name: 'Shop', folder: '/work/shop' };
+        const hosted = hostWith({ permissions: { 'projects.read': 'Follows your projects' } }, { openProjects: async () => [project] });
+        const child = await runningChild(hosted);
+
+        child.say({ type: 'subscribe', name: 'project.opened' });
+        child.say({ type: 'subscribe', name: 'project.opened' });
+        await until(() => child.told.some((message) => message.type === 'event'));
+        // A second telling would arrive within these turns.
+        await new Promise((resolve) => setImmediate(resolve));
+        await new Promise((resolve) => setImmediate(resolve));
+
+        expect(child.told.filter((message) => message.type === 'event')).toEqual([{ type: 'event', name: 'project.opened', payload: { project } }]);
+    });
+
     test('hands on only the events its permissions cover, as much of them as the API names', async () => {
-        const hosted = hostWith({ permissions: { 'chats.read': 'Counts your chats' } });
+        const hosted = hostWith({ permissions: { 'agents.status': 'Shows what your agents do' } });
         const child = await runningChild(hosted, (ready) => {
             ready.say({ type: 'subscribe', name: 'chat.status' });
-            ready.say({ type: 'subscribe', name: 'session.status' });
+            ready.say({ type: 'subscribe', name: 'chat.event' });
             ready.say({ type: 'subscribe', name: 'session.output' });
         });
         const info = { chatId: 'chat-1', provider: 'claude', status: 'needs-you', model: 'opus', cwd: '/work', requests: [], agentSessionId: 'secret' };
 
         hosted.host.forwardEvent('chat.status', { chatId: 'chat-1', info });
-        hosted.host.forwardEvent('session.status', { sessionId: 'term-1', agent: null });
         hosted.host.forwardEvent('session.output', { sessionId: 'term-1', data: 'ls' });
         await until(() => child.told.some((message) => message.type === 'event'));
 
         expect(child.told.filter((message) => message.type === 'event')).toEqual([
-            { type: 'event', name: 'chat.status', payload: { chat: { id: 'chat-1', provider: 'claude', status: 'needsYou', model: 'opus', cwd: '/work' } } }
+            { type: 'event', name: 'chat.status', payload: { chat: { id: 'chat-1' }, status: 'needsYou' } }
         ]);
         // The two refusals reach the log in either order, so wait for both.
-        await until(() => hosted.log().includes('session.output') && hosted.log().includes('session.status'));
-        expect(hosted.log()).toContain('session.status needs the permission terminals.read');
+        await until(() => hosted.log().includes('session.output') && hosted.log().includes('chat.event'));
+        expect(hosted.log()).toContain('chat.event needs the permission chats.read');
         expect(hosted.log()).toContain('session.output is no event an extension can follow');
     });
 
@@ -254,7 +283,7 @@ describe('ExtensionHost', () => {
     test('a turn off or a removal whose language servers stay saved says so, and every client hears of it all the same', async () => {
         const heard: unknown[] = [];
         const hosted = hostWith(
-            { permissions: { 'languages.servers': 'Adds one' } },
+            { permissions: { 'languageServers.provide': 'Adds one' } },
             {
                 removeLanguageServers: async () => {
                     throw new Error('custom.json is read-only');
@@ -274,7 +303,7 @@ describe('ExtensionHost', () => {
     test('turning it off takes its language servers away, and turning it on starts it to add them again', async () => {
         const removed: string[] = [];
         const { host, children } = hostWith(
-            { permissions: { 'languages.servers': 'Adds one' } },
+            { permissions: { 'languageServers.provide': 'Adds one' } },
             { removeLanguageServers: async (id) => void removed.push(id) }
         );
 
@@ -406,6 +435,146 @@ describe('ExtensionHost', () => {
         await host.storageSet('acme.builds', '__proto__', 'own');
 
         expect(await host.storageGet('acme.builds', '__proto__')).toBe('own');
+    });
+
+    test('an installed extension that uses a proposed part does not run, with the reason on its row', async () => {
+        const { host, children } = hostWith(PROFILES);
+        const reason =
+            'This extension uses a part of Ruimte that is not final yet (terminalProfiles). It works while its author develops it, and an installed extension cannot use it.';
+
+        expect((await host.list())[0]).toMatchObject({ provenance: 'installed', refused: reason, status: 'idle' });
+        await expect(host.call('acme.builds', 'add', [])).rejects.toMatchObject({ code: 'unavailable', message: reason });
+        await expect(host.runAction('acme.builds', 'project-1', 'launch.list', {})).rejects.toMatchObject({ code: 'unavailable', message: reason });
+        expect(await host.terminalProfiles(PROJECT)).toEqual([]);
+        expect(children).toEqual([]);
+    });
+
+    test('an extension whose api is a bare number, from an earlier preview, does not run, and its row still reads', async () => {
+        const { host, children } = hostWith({ api: 1 });
+        const [row] = await host.list();
+
+        expect(row).toMatchObject({ manifest: { api: 1 }, refused: expect.stringContaining('earlier preview of the extension API; rebuild it for 1.0') });
+        expect(row?.apiVersion).toBeUndefined();
+        await expect(host.call('acme.builds', 'add', [])).rejects.toMatchObject({ code: 'unavailable' });
+        expect(children).toEqual([]);
+    });
+
+    test('an extension made for a later minor of the API does not run, and its row carries the major a client of before minors reads', async () => {
+        const { host, children } = hostWith({ api: '1.9999' }, {}, { devFolder: '/work/builds' });
+        const [row] = await host.list();
+
+        expect(row).toMatchObject({ manifest: { api: 1 }, apiVersion: '1.9999', refused: expect.stringContaining('needs version 1.9999') });
+        await expect(host.call('acme.builds', 'add', [])).rejects.toMatchObject({ code: 'unavailable' });
+        expect(children).toEqual([]);
+    });
+
+    test('the same extension under a dev link runs, with no reason on its row', async () => {
+        const hosted = hostWith(PROFILES, {}, { devFolder: '/work/builds' });
+
+        await runningChild(hosted);
+
+        expect((await hosted.host.list())[0]).toMatchObject({ provenance: 'dev-link', status: 'running' });
+        expect((await hosted.host.list())[0]?.refused).toBeUndefined();
+    });
+
+    test('a profile is listed from the manifest, and takes the name and the say its process gives it', async () => {
+        const hosted = hostWith(PROFILES, {}, { devFolder: '/work/builds' });
+
+        expect(await hosted.host.terminalProfiles(PROJECT)).toEqual([{ extension: 'acme.builds', id: 'build-shell', title: 'Builds' }]);
+
+        const child = await runningChild(hosted, (ready) => {
+            ready.say({ type: 'profile', id: 'build-shell', title: 'Build shell', icon: 'hammer', available: true });
+            // One the manifest does not list is no profile, whatever the process says.
+            ready.say({ type: 'profile', id: 'stray', title: 'Stray', available: false });
+        });
+        const listing = hosted.host.terminalProfiles(PROJECT);
+
+        await until(() => child.told.some((message) => message.type === 'profile'));
+        child.say({ type: 'result', id: child.told.at(-1)?.id, result: false });
+
+        expect(await listing).toEqual([]);
+        await until(() => hosted.log().includes('stray'));
+        expect(hosted.log()).toContain('defineTerminalProfile got stray, which manifest.json does not list under provides.terminalProfiles');
+    });
+
+    test('what a profile describes is checked before the machine starts it', async () => {
+        const hosted = hostWith(PROFILES, {}, { devFolder: '/work/builds' });
+        const child = await runningChild(hosted, (ready) => ready.say({ type: 'profile', id: 'build-shell', title: 'Build shell', available: false }));
+        const context = { project: PROJECT, cwd: '/work' };
+        const answered = async (result: unknown): Promise<unknown> => {
+            const asked = child.told.length;
+            const spawn = hosted.host.profileSpawn('acme.builds', 'build-shell', context).catch((e: unknown) => e);
+
+            await until(() => child.told.length > asked);
+            child.say({ type: 'result', id: child.told.at(-1)?.id, result });
+
+            return spawn;
+        };
+
+        expect(await answered({ command: 'make', args: ['shell'], env: { STAGE: 'dev' } })).toEqual({
+            command: 'make',
+            args: ['shell'],
+            env: { STAGE: 'dev' }
+        });
+        expect(child.told.at(-1)).toMatchObject({ type: 'profile', profile: 'build-shell', method: 'spawn', input: context });
+        expect(await answered({ command: '' })).toMatchObject({ code: 'failed' });
+        expect(await answered({ command: 'make', env: { 'NOT A NAME': '1' } })).toMatchObject({ code: 'failed' });
+        await expect(hosted.host.profileSpawn('acme.builds', 'another', context)).rejects.toMatchObject({ code: 'not-found' });
+    });
+
+    test('a terminal opens and takes text only within the manifest, and a person picks a profile without terminals.control', async () => {
+        const opened: unknown[] = [];
+        const typed: unknown[] = [];
+        const terminals = {
+            open: async (id: string, start: object) => {
+                opened.push({ id, ...start });
+
+                return { nodeId: 'terminal-1' };
+            },
+            write: async (...args: unknown[]) => void typed.push(args),
+            read: async () => 'screen'
+        };
+        const { host } = hostWith(PROFILES, { terminals: () => terminals }, { devFolder: '/work/builds' });
+        const start = { projectId: 'project-1', profile: 'build-shell' };
+
+        await expect(host.openTerminal('acme.builds', start)).rejects.toMatchObject({ code: 'permission-denied' });
+        await expect(host.openTerminal('acme.builds', { ...start, profile: 'another', picked: true })).rejects.toMatchObject({ code: 'not-found' });
+        await expect(host.writeTerminal('acme.builds', 'terminal-1', 'ls\n')).rejects.toMatchObject({ code: 'permission-denied' });
+        expect(await host.openTerminal('acme.builds', { ...start, picked: true })).toEqual({ nodeId: 'terminal-1' });
+        expect(opened).toEqual([{ id: 'acme.builds', ...start, picked: true }]);
+        expect(typed).toEqual([]);
+    });
+
+    test('a client reads, writes and finds the files of a project only within the manifest, its bytes as base64', async () => {
+        const written: unknown[] = [];
+        const port = {
+            readText: async () => ({ text: 'Hi', version: 'v1' }),
+            readBytes: async () => ({ bytes: new Uint8Array([0, 255]), version: 'v1' }),
+            write: async (...args: unknown[]) => {
+                written.push(args);
+
+                return 'v2';
+            },
+            find: async () => ({ paths: ['a.ts'], truncated: false })
+        } as unknown as ExtensionFilesPort;
+        const reads = hostWith({ permissions: { 'files.read': 'Reads' } }, { projectFiles: () => port });
+        const writes = hostWith({ permissions: { 'files.write': 'Writes' } }, { projectFiles: () => port });
+        const write = { projectId: 'project-1', path: 'logo.png', content: { kind: 'bytes' as const, data: 'AP8=' }, version: 'v1' };
+
+        expect(await reads.host.readFile('acme.builds', 'project-1', 'logo.png', 'bytes')).toEqual({ kind: 'bytes', data: 'AP8=', version: 'v1' });
+        expect(await reads.host.findFiles('acme.builds', 'project-1', { extensions: ['.ts'] })).toEqual({ paths: ['a.ts'], truncated: false });
+        await expect(reads.host.writeFile('acme.builds', write)).rejects.toMatchObject({ code: 'permission-denied' });
+        await expect(writes.host.readFile('acme.builds', 'project-1', 'notes.md', 'text')).rejects.toMatchObject({ code: 'permission-denied' });
+        expect(await writes.host.writeFile('acme.builds', write)).toEqual({ version: 'v2' });
+        expect(written).toEqual([['project-1', 'logo.png', new Uint8Array([0, 255]), 'v1']]);
+    });
+
+    test('holds a request a client names an extension in to what its manifest asks, and one it does not know to nothing', async () => {
+        const { host } = hostWith({ permissions: { 'chats.read': 'Reads' } });
+
+        expect(await host.requirePermission('acme.builds', 'chats.read')).toBeUndefined();
+        await expect(host.requirePermission('acme.builds', 'agents.run')).rejects.toMatchObject({ code: 'permission-denied' });
+        await expect(host.requirePermission('acme.other', 'chats.read')).rejects.toMatchObject({ code: 'permission-denied' });
     });
 
     test('a line on stdout that is no message neither stops the machine nor the extension', async () => {

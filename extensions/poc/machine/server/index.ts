@@ -1,8 +1,8 @@
-import { defineLanguageServer, defineServer } from '@ruimte/extension/server';
+import { defineServer, languageServers } from '@ruimte/extension/server';
 
 const api = defineServer({
     async addServer() {
-        const added = await defineLanguageServer({ name: 'POC language server', command: 'cat', languages: ['poc'], patterns: ['*.poc'] });
+        const added = await languageServers.add({ name: 'POC language server', command: 'cat', languages: ['poc'], patterns: ['*.poc'] });
 
         return added.ok ? 'Look in Settings, Language servers' : added.error.message;
     }

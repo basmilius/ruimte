@@ -220,6 +220,52 @@ export function nodeInfoOf(id: string): NodeInfo {
     );
 }
 
+// The info of a node without its agent, kept per info so it stays the same object while the info does.
+const bareInfos = new WeakMap<NodeInfo, NodeInfo>();
+
+function withoutAgent(info: NodeInfo): NodeInfo {
+    if (info.agent === undefined) {
+        return info;
+    }
+
+    let bare = bareInfos.get(info);
+
+    if (bare === undefined) {
+        bare = { ...info };
+        delete bare.agent;
+        issued.add(bare);
+        bareInfos.set(info, bare);
+    }
+
+    return bare;
+}
+
+function bareValue(value: unknown): unknown {
+    if (Array.isArray(value)) {
+        const bare = value.map(bareValue);
+
+        return bare.every((each, i) => each === value[i]) ? value : bare;
+    }
+
+    return typeof value === 'object' && value !== null && issued.has(value) ? withoutAgent(value as NodeInfo) : value;
+}
+
+/*
+ * What an extension without `agents.status` reads of a node: its info, also in a list or in a slot's context, without the
+ * agent. A value with no agent in it comes back as it was.
+ */
+export function withoutAgents<Value>(value: Value): Value {
+    const bare = bareValue(value);
+
+    if (bare !== value || typeof value !== 'object' || value === null || Array.isArray(value)) {
+        return bare as Value;
+    }
+
+    const entries = Object.entries(value).map(([key, each]) => [key, bareValue(each)] as const);
+
+    return entries.every(([key, each]) => each === (value as Record<string, unknown>)[key]) ? value : (Object.fromEntries(entries) as Value);
+}
+
 /* Of nested groups that each hold the node, the innermost. */
 export function groupOf(nodes: Readonly<Record<string, CanvasNode>>, id: string): CanvasNode | undefined {
     return groupsOf(nodes).get(id);

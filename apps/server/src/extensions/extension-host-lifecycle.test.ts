@@ -89,7 +89,7 @@ describe('ExtensionHost under forced orders', () => {
 
     test('a language server added while a disable runs is gone once it is off', async () => {
         const gated = gatedHost({
-            manifest: { id: 'acme.one', permissions: { 'languages.servers': 'Adds one' } },
+            manifest: { id: 'acme.one', permissions: { 'languageServers.provide': 'Adds one' } },
             onLoad: (child) =>
                 child.say({ type: 'ask', id: 1, method: 'languages.add', args: [{ name: 'one', command: 'one', languages: ['one'], patterns: [] }] })
         });
@@ -114,7 +114,7 @@ describe('ExtensionHost under forced orders', () => {
 
     test('a tool its process named just before a disable is not listed after it', async () => {
         const gated = gatedHost({
-            manifest: { id: 'acme.one', permissions: { 'agents.tools': 'Offers a tool' } },
+            manifest: { id: 'acme.one', permissions: { 'tools.provide': 'Offers a tool' } },
             onLoad: (child) => child.say({ type: 'tool', name: 'fact', description: 'A fact', parameters: {} })
         });
         const { host, gates } = gated;
@@ -238,7 +238,7 @@ describe('ExtensionHost under forced orders', () => {
 
     test('a save in dev starts again an extension that runs with the machine, with its tool', async () => {
         const gated = gatedHost({
-            manifest: { id: 'acme.one', permissions: { 'agents.tools': 'Offers a tool' } },
+            manifest: { id: 'acme.one', permissions: { 'tools.provide': 'Offers a tool' } },
             onLoad: (child) => child.say({ type: 'tool', name: 'fact', description: 'A fact', parameters: {} })
         });
         const { host, gates } = gated;

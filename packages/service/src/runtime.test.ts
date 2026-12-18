@@ -10,9 +10,12 @@ import {
     CLIENT_DEV_PORT,
     DEFAULT_PORT,
     DEV_HOME_FOLDER_NAME,
+    DEV_HOST_PORT,
     DEV_PORT,
     devRuimteHome,
     HOME_FOLDER_NAME,
+    HOST_PORT,
+    hostRuimteHome,
     ruimteHome,
     SERVICE_LABEL
 } from './runtime';
@@ -31,6 +34,14 @@ describe('the home of a daemon', () => {
     test('is $RUIMTE_HOME, else a folder in the home of the account', () => {
         expect(ruimteHome({ RUIMTE_HOME: '/data/ruimte' }, '/Users/test')).toBe('/data/ruimte');
         expect(ruimteHome({}, '/Users/test')).toBe(join('/Users/test', '.ruimte'));
+    });
+
+    test('of the quiet machine of an app without a machine is a folder of its own under the app, on a port no other daemon takes', () => {
+        expect(hostRuimteHome('/Users/test/Library/Application Support/Ruimte')).toBe(join('/Users/test/Library/Application Support/Ruimte', 'host-machine'));
+
+        const taken = [DEFAULT_PORT, DEV_PORT].flatMap((port) => [port, port + 10, port + 20]);
+
+        expect([HOST_PORT, DEV_HOST_PORT, HOST_PORT + 10, DEV_HOST_PORT + 10].filter((port) => [...taken, CLIENT_DEV_PORT].includes(port))).toEqual([]);
     });
 
     test('is $RUIMTE_DEV_HOME for a checkout, and an empty variable is none', () => {

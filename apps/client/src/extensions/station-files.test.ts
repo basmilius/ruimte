@@ -143,7 +143,7 @@ function machine(extensions: Served[]) {
 function extension(id: string, hash: string, code: string, more: Partial<ExtensionInfo> = {}): Served {
     return {
         info: {
-            manifest: { id, name: id, version: '0.1.0', api: 1, permissions: {} },
+            manifest: { id, name: id, version: '0.1.0', api: '1.0', permissions: {} },
             hash,
             enabled: true,
             hasServer: false,

@@ -1,11 +1,21 @@
 import { homedir } from 'node:os';
 import { cliExecutable, type ChatProvider } from '@adecore/agents/providers';
-import { isCanvasView, sourceOf, type ContextSource, type ExtensionDatabaseValue, type ProjectNode, type ProjectView } from '@ruimte/contracts';
+import {
+    isCanvasView,
+    sourceOf,
+    type ContextSource,
+    type ExtensionDatabaseValue,
+    type ExtensionTerminalProfile,
+    type ProjectNode,
+    type ProjectView
+} from '@ruimte/contracts';
 import { contextSelection } from '@ruimte/contracts/extension-context';
 import type { Area } from '../area.ts';
 import { type Dispatcher } from '../dispatcher.ts';
 import { errorText } from '../error-text.ts';
-import type { ExtensionHost } from '../extensions/extension-host.ts';
+import type { ExtensionChatThread } from '../extensions/chat-changes.ts';
+import type { ExtensionHost, ExtensionProject } from '../extensions/extension-host.ts';
+import type { NotificationChannels } from '../extensions/notification-channels.ts';
 import { asExtensionRefusal, ExtensionRefusal } from '../extensions/refusal.ts';
 import { oneShotProvider, oneShotRun, runOneShot } from '../git/one-shot.ts';
 import type { ProviderRegistry } from '../providers/registry.ts';
@@ -19,12 +29,16 @@ export interface ExtensionHandlerDeps {
     folderOf(projectId: string): string | null;
     readSource(source: ContextSource, projectId: string): Promise<string>;
     providers: ProviderRegistry;
+    terminalProfiles(projectId: string): Promise<ExtensionTerminalProfile[]>;
+    notificationChannels: Pick<NotificationChannels, 'list' | 'set'>;
+    /* A project as an extension is told of it; rejects for one this machine does not have. */
+    projectOf(projectId: string): Promise<ExtensionProject>;
     databaseQuery(projectId: string, connection: string, sql: string): Promise<{ columns: string[]; rows: ExtensionDatabaseValue[][]; hasMore: boolean }>;
 }
 
 interface ExtensionsDeps extends ExtensionHandlerDeps {
     host: ExtensionHost;
-    readChat(chatId: string): Promise<string>;
+    readChat(chatId: string, since?: number): Promise<ExtensionChatThread>;
 }
 
 function nodesIn(views: readonly ProjectView[], of: { nodeIds?: readonly string[] | undefined; viewId?: string | undefined }): ProjectNode[] {
@@ -41,6 +55,11 @@ class StreamStop {
 
     started(child: { kill(): void }): void {
         this.child = child;
+
+        // A stop that came while the CLI started.
+        if (this.stopped) {
+            child.kill();
+        }
     }
 
     kill(): void {
@@ -102,14 +121,26 @@ async function tailOf(stream: ReadableStream<Uint8Array>, limit: number): Promis
 /* One process that reads a prompt and prints an answer, for `agents.run` in `server/`, with no project behind it. */
 export async function runExtensionPrompt(
     providers: ProviderRegistry,
-    options: { prompt: string; context?: string[]; provider?: string }
+    options: { prompt: string; context?: string[]; provider?: string },
+    signal?: AbortSignal
 ): Promise<{ text: string }> {
     const provider = await oneShotProvider(
         providers,
         options.provider === undefined ? {} : { provider: options.provider as ChatProvider['kind'] },
         'answer an extension'
     );
-    const result = await runOneShot(provider, homedir(), [options.prompt, ...(options.context ?? [])].join('\n\n'), AGENT_RUN_TIMEOUT_MS, {});
+
+    signal?.throwIfAborted();
+
+    // The extension let go of the answer, so the CLI it waited on stops.
+    const onSpawn = (kill: () => void): void => {
+        if (signal?.aborted === true) {
+            kill();
+        } else {
+            signal?.addEventListener('abort', kill, { once: true });
+        }
+    };
+    const result = await runOneShot(provider, homedir(), [options.prompt, ...(options.context ?? [])].join('\n\n'), AGENT_RUN_TIMEOUT_MS, { onSpawn });
 
     if (result.code !== 0) {
         throw new Error(`${provider.name} did not answer: ${result.stderr.trim()}`);
@@ -134,7 +165,30 @@ export function extensionsArea(deps: ExtensionsDeps): Area {
             registerExtensionCalls(extensionDispatcher, host, deps);
             registerExtensionAdmin(dispatcher, host);
             // The text of one chat as `chats.read` gives it, so a chat in a view of its own reads as well.
-            dispatcher.register('extension.chatRead', async ({ chatId }) => ({ text: await deps.readChat(chatId) }));
+            dispatcher.register('extension.chatRead', async ({ id, chatId, since }) => {
+                await permitted(host, id, 'chats.read');
+
+                return deps.readChat(chatId, since);
+            });
+            // What `server/` of the extensions offers after `#` and `/`, for a client that did not load their `client/`.
+            extensionDispatcher.register('extension.composerItems', async ({ projectId }) => host.composerItems(await deps.projectOf(projectId)));
+            extensionDispatcher.register('extension.referenceRead', async ({ projectId, extension, reference, id, name }) => ({
+                text: await host.readReference(extension, reference, { id, name }, await deps.projectOf(projectId))
+            }));
+            extensionDispatcher.register('extension.commandExpand', async ({ projectId, extension, name, args }) => ({
+                text: await host.expandCommand(extension, name, args, await deps.projectOf(projectId))
+            }));
+            // Owner only: a channel carries word of a person's agents out of Ruimte, so only the app on this machine turns one on.
+            dispatcher.register('extension.notificationChannels', async () => ({ channels: await deps.notificationChannels.list() }), { owner: true });
+            dispatcher.register(
+                'extension.notificationChannelSet',
+                ({ extension, channel, on }) => {
+                    deps.notificationChannels.set(extension, channel, on);
+
+                    return {};
+                },
+                { owner: true }
+            );
         },
         stop: [{ phase: 'drain', label: 'Stopping extensions', run: () => host.stopAll() }]
     };
@@ -159,8 +213,29 @@ function forExtension(dispatcher: Dispatcher): Pick<Dispatcher, 'register'> {
     };
 }
 
+/*
+ * Holds a request to the permission of the extension its client names, as the file requests are held. A client of
+ * 0.32.0-beta.13 names none, and checks the permission alone.
+ */
+async function permitted(host: Pick<ExtensionHost, 'requirePermission'>, id: string | undefined, permission: string): Promise<void> {
+    if (id !== undefined) {
+        await host.requirePermission(id, permission);
+    }
+}
+
+/* What a read of nodes takes: a terminal's screen `terminals.read`, a chat's thread `chats.read`, anything else `context.read`. */
+function contextPermission(kind: string | undefined): string {
+    if (kind === 'terminal') {
+        return 'terminals.read';
+    }
+
+    return kind === 'chat' ? 'chats.read' : 'context.read';
+}
+
 function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: ExtensionHost, deps: ExtensionHandlerDeps): void {
     dispatcher.register('extension.contextRead', async (payload) => {
+        await permitted(host, payload.id, contextPermission(payload.kind));
+
         const folder = deps.folderOf(payload.projectId);
         const views = deps.viewsOf(payload.projectId);
 
@@ -185,21 +260,40 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
         };
     });
 
-    // One process that reads a prompt and prints an answer, on the person's own CLI and plan.
-    dispatcher.register('extension.agentRun', async (payload) => {
-        const options = payload.provider === undefined ? {} : { provider: payload.provider as ChatProvider['kind'] };
-        const provider = await oneShotProvider(deps.providers, options, 'answer an extension');
-
-        const result = await runOneShot(provider, deps.folderOf(payload.projectId) ?? homedir(), payload.prompt, AGENT_RUN_TIMEOUT_MS, options);
-
-        if (result.code !== 0) {
-            throw new Error(`${provider.name} did not answer: ${result.stderr.trim()}`);
-        }
-
-        return { text: result.stdout };
-    });
-
     const streams = new AgentStreams();
+
+    // One process that reads a prompt and prints an answer, on the person's own CLI and plan. With a `runId`, `agentStop` stops it.
+    dispatcher.register('extension.agentRun', async (payload, client) => {
+        // Taken before the first await, as for a stream.
+        const stop = payload.runId === undefined ? null : streams.claim(client.id, payload.runId);
+
+        try {
+            await permitted(host, payload.id, 'agents.run');
+
+            const options = payload.provider === undefined ? {} : { provider: payload.provider as ChatProvider['kind'] };
+            const provider = await oneShotProvider(deps.providers, options, 'answer an extension');
+            const folder = deps.folderOf(payload.projectId) ?? homedir();
+            // A stop that came before the CLI started ends it as it starts.
+            const result = await runOneShot(provider, folder, payload.prompt, AGENT_RUN_TIMEOUT_MS, {
+                ...options,
+                ...(stop === null ? {} : { onSpawn: (kill: () => void) => stop.started({ kill }) })
+            });
+
+            if (stop?.stopped === true) {
+                throw new ExtensionRefusal('failed', 'The extension stopped the run');
+            }
+
+            if (result.code !== 0) {
+                throw new Error(`${provider.name} did not answer: ${result.stderr.trim()}`);
+            }
+
+            return { text: result.stdout };
+        } finally {
+            if (stop !== null && payload.runId !== undefined) {
+                streams.release(client.id, payload.runId, stop);
+            }
+        }
+    });
 
     // The same process as above, read as it writes rather than when it is done, its pieces only to the client that asked.
     dispatcher.register('extension.agentStream', async (payload, client) => {
@@ -207,6 +301,8 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
         const stop = streams.claim(client.id, payload.runId);
 
         try {
+            await permitted(host, payload.id, 'agents.run');
+
             return await streamAgent(payload, stop, (text) => {
                 if (client.closed !== true) {
                     sendEvent(client, 'extension.agentChunk', { runId: payload.runId, text });
@@ -284,17 +380,35 @@ function registerExtensionCalls(dispatcher: Pick<Dispatcher, 'register'>, host: 
 
     dispatcher.register('extension.agentStart', async ({ id, ...start }) => host.startAgent(id, start));
 
+    dispatcher.register('extension.terminalProfiles', async ({ projectId }) => ({ profiles: await deps.terminalProfiles(projectId) }));
+    dispatcher.register('extension.terminalOpen', async ({ id, ...start }) => host.openTerminal(id, start));
+    dispatcher.register('extension.terminalWrite', async ({ id, nodeId, text }) => {
+        await host.writeTerminal(id, nodeId, text);
+
+        return {};
+    });
+
     dispatcher.register('extension.agentStop', async (payload, client) => {
         streams.stop(client.id, payload.runId);
 
         return {};
     });
 
-    dispatcher.register('extension.databaseQuery', async (payload) => deps.databaseQuery(payload.projectId, payload.connection, payload.sql));
+    dispatcher.register('extension.databaseQuery', async (payload) => {
+        await permitted(host, payload.id, 'database.read');
+
+        return deps.databaseQuery(payload.projectId, payload.connection, payload.sql);
+    });
 
     dispatcher.register('extension.list', async () => ({ extensions: await host.list() }));
 
     dispatcher.register('extension.call', async (payload) => ({ result: await host.call(payload.id, payload.method, payload.args) }));
+
+    dispatcher.register('extension.fileRead', ({ id, projectId, path, as }) => host.readFile(id, projectId, path, as));
+    dispatcher.register('extension.fileWrite', ({ id, ...write }) => host.writeFile(id, write));
+    dispatcher.register('extension.fileFind', ({ id, projectId, ...options }) => host.findFiles(id, projectId, options));
+    dispatcher.register('extension.fileCheck', ({ id, projectId, path }) => host.checkFile(id, projectId, path));
+    dispatcher.register('extension.fileView', ({ id, projectId, path }) => host.viewFile(id, projectId, path));
 
     dispatcher.register('extension.storageGet', async (payload) => ({ value: await host.storageGet(payload.id, payload.key) }));
     dispatcher.register('extension.storageSet', async (payload) => {

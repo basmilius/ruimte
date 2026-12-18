@@ -25,13 +25,13 @@ let workspace: FakeWorkspace | null = null;
 let page: Mounted | null = null;
 
 beforeAll(() => {
-    const manifest: ExtensionManifest = { id: 'acme.views', name: 'Views', version: '0.1.0', api: 1, permissions: { 'agents.start': 'Draws a chat' } };
+    const manifest: ExtensionManifest = { id: 'acme.views', name: 'Views', version: '0.1.0', api: '1.0', permissions: { 'agents.start': 'Draws a chat' } };
     const extension = { manifest, base: '/', disposers: [], settings: null };
     const api = clientApiFor(extension);
 
     registerExtension(extension);
     api.defineView({ id: 'board', title: 'Board view', component: async () => ({ default: BoardBody }) });
-    api.defineView({ id: 'chat', title: 'Chat view', component: async () => ({ default: () => <api.Chat id="plans-chat" /> }) });
+    api.defineView({ id: 'chat', title: 'Chat view', component: async () => ({ default: () => <api.Chat chat={{ id: 'plans-chat' }} /> }) });
 });
 afterAll(() => forgetExtension('acme.views'));
 afterEach(async () => {

@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { chmod, copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { BUILD_FILE } from '@ruimte/service/runtime';
@@ -13,6 +13,7 @@ import { placeDatabaseHelper } from './database-helper.ts';
  *   bun scripts/compile.ts                                     the machine it runs on
  *   bun scripts/compile.ts --os mac --arch x64                 cross-compile
  *   bun scripts/compile.ts --target darwin-arm64 --outdir out  the names the npm packages use, into a folder of choice
+ *   bun scripts/compile.ts --target linux-arm64 --unless-current   nothing when no file the last compile read changed
  */
 const { values: flags } = parseArgs({
     args: process.argv.slice(2),
@@ -20,7 +21,8 @@ const { values: flags } = parseArgs({
         os: { type: 'string', default: process.platform === 'darwin' ? 'mac' : process.platform === 'win32' ? 'win' : 'linux' },
         arch: { type: 'string', default: process.arch },
         target: { type: 'string' },
-        outdir: { type: 'string' }
+        outdir: { type: 'string' },
+        'unless-current': { type: 'boolean', default: false }
     },
     strict: true
 });
@@ -40,6 +42,15 @@ if (!(values.os in bunOs) || !['x64', 'arm64'].includes(values.arch)) {
 const root = join(import.meta.dir, '..');
 const outDir = flags.outdir ? resolve(flags.outdir) : join(root, 'dist', `${values.os}-${values.arch}`);
 const binary = join(outDir, values.os === 'win' ? 'ruimte.exe' : 'ruimte');
+// What the last compile into this folder read, so a machine source that compiles on every start waits only after a change.
+const stampFile = `${outDir}.inputs.json`;
+const metafile = `${outDir}.metafile.json`;
+const stampSalt = [`${values.os}-${values.arch}`, process.env.RUIMTE_VERSION ?? '', process.env.RUIMTE_TELEMETRY ?? ''];
+if (flags['unless-current'] && existsSync(binary) && (await currentStamp()) !== null) {
+    console.log(`${binary} is current: nothing it was compiled from changed`);
+    process.exit(0);
+}
+await rm(stampFile, { force: true });
 await mkdir(outDir, { recursive: true });
 
 const entries = [
@@ -102,7 +113,7 @@ const rustTarget = `${values.arch === 'arm64' ? 'aarch64' : 'x86_64'}-apple-darw
 
 // The daemon and every native helper write to places of their own, so they build side by side.
 const builds: Array<Promise<number>> = [
-    run(['bun', ...args, '--sourcemap=none', '--outfile', binary], root).then(async (exitCode) => {
+    run(['bun', ...args, '--sourcemap=none', `--metafile=${metafile}`, '--outfile', binary], root).then(async (exitCode) => {
         if (exitCode !== 0 || values.os !== 'mac') {
             return exitCode;
         }
@@ -189,7 +200,52 @@ if (values.os === 'mac' || values.os === 'linux') {
 }
 
 await writeFile(join(outDir, BUILD_FILE), `${buildId}\n`);
+await writeStamp();
 console.log(`Compiled ${binary}`);
+
+/* A digest of every input the bundle read, by its size and time, with this script and what it stamps in. */
+async function digestOf(inputs: readonly string[]): Promise<string | null> {
+    const hash = new Bun.CryptoHasher('sha256').update(JSON.stringify(stampSalt));
+
+    for (const input of [import.meta.path, ...inputs]) {
+        const path = resolve(root, input);
+
+        if (!existsSync(path)) {
+            return null;
+        }
+
+        const { size, mtimeMs } = await stat(path);
+
+        hash.update(`${path}\n${size}\n${mtimeMs}\n`);
+    }
+
+    return hash.digest('hex');
+}
+
+/* The stamp of the last compile when every file it read is as it was, else null. */
+async function currentStamp(): Promise<string | null> {
+    const kept = JSON.parse((await readFile(stampFile, 'utf8').catch(() => 'null')) as string) as { digest?: string; inputs?: string[] } | null;
+
+    if (kept?.digest === undefined || kept.inputs === undefined) {
+        return null;
+    }
+
+    return (await digestOf(kept.inputs)) === kept.digest ? kept.digest : null;
+}
+
+async function writeStamp(): Promise<void> {
+    const meta = JSON.parse((await readFile(metafile, 'utf8').catch(() => 'null')) as string) as { inputs?: Record<string, unknown> } | null;
+
+    await rm(metafile, { force: true });
+
+    // Bun names a few inputs that are no file, such as its own runtime modules.
+    const inputs = Object.keys(meta?.inputs ?? {}).filter((input) => existsSync(resolve(root, input)));
+    const digest = inputs.length === 0 ? null : await digestOf(inputs);
+
+    if (digest !== null) {
+        await writeFile(stampFile, JSON.stringify({ digest, inputs }));
+    }
+}
 
 /*
  * The source map of the binary, from a second build with the same arguments, which lays the bundle out

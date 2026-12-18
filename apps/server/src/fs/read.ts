@@ -74,6 +74,11 @@ interface FileStat {
     version: string;
 }
 
+/* The version of a file in the stat of it, so a stat of the open handle names the same version as one of its path. */
+export function versionOfStats(stats: { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number }): string {
+    return `${stats.dev}-${stats.ino}-${stats.size}-${stats.mtimeMs}-${stats.ctimeMs}`;
+}
+
 // Wider than the grain of any clock a volume keeps (two seconds on FAT), as git treats a file changed as late as its index.
 const SETTLED_AFTER_MS = 2000;
 
@@ -107,8 +112,15 @@ async function statFile(path: string): Promise<FileStat> {
         dev: stats.dev,
         ino: stats.ino,
         touched: Math.max(stats.mtimeMs, stats.ctimeMs),
-        version: `${stats.dev}-${stats.ino}-${stats.size}-${stats.mtimeMs}-${stats.ctimeMs}`
+        version: versionOfStats(stats)
     };
+}
+
+/* The size and version of the file a path leads to now, the version as a read names it, whether or not it settled. */
+export async function fileVersion(path: string): Promise<{ size: number; version: string }> {
+    const { size, version } = await statFile(path);
+
+    return { size, version };
 }
 
 export const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
@@ -146,6 +158,16 @@ function decodeWhole(bytes: Uint8Array): string | null {
     } catch {
         return null;
     }
+}
+
+/* Whether the head of a file reads as text by the rules of `readFile`, where an SVG is an image and no text. */
+export function headReadsAsText(head: Uint8Array, size: number): boolean {
+    return !sniffMime(head, size) && !looksBinary(head, head.length === SNIFF_BYTES) && !looksLikeSvg(head);
+}
+
+/* A whole file as text by the rules of `readFile`, or null for one that is no text. */
+export function textOfBytes(bytes: Uint8Array): string | null {
+    return headReadsAsText(bytes.subarray(0, SNIFF_BYTES), bytes.length) ? decodeWhole(bytes) : null;
 }
 
 /*

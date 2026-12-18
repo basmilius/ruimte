@@ -37,9 +37,19 @@ render(readme.value);
 | `limit` | Too many calls in a while, such as a 21st `chats.send` to one chat within an hour. |
 | `timeout` | No answer in time. |
 | `unavailable` | The machine, or your server part, cannot answer now. |
+| `unsupported` | This window cannot do it at all, such as a render in a browser or a copy without a clipboard. |
+| `cancelled` | The `signal` you passed stopped the call. |
 | `failed` | Anything else; `message` says what. |
 
-A call throws only for an argument of the wrong shape, which is a mistake in your code. Hooks such as `useNodes`, the `define*` functions and `host.notify`, `host.copy` and `host.openUrl` answer no Result. While `ruimte extension dev` runs, every failed call also shows in its terminal.
+Where a failure ends the work, such as in the `run` of an action, `unwrap` gives the value or throws the error with its `code` on it. An action shows the person what it throws:
+
+```ts
+import { files, unwrap } from '@ruimte/extension/client';
+
+const text = unwrap(await files.readText('README.md'));
+```
+
+A call throws only for an argument of the wrong shape or a registration Ruimte cannot take, which are mistakes in your code. A dialog the person dismissed answers `null`. Hooks such as `useNodes`, the `define*` functions and `host.notify` and `host.openUrl` answer no Result. While `ruimte extension dev` runs, every failed call also shows in its terminal.
 
 ## What is on screen
 
@@ -49,7 +59,7 @@ const terminals = useNodes((node) => node.kind === 'terminal');
 const project = useProject();
 ```
 
-`useNode`, `useViews`, `useActiveView`, `useMachine` and `useTheme` read the rest. [Events](/docs/extensions/events) tells you when any of it changes.
+`useNode`, `useViews`, `useActiveView`, `useMachine` and `useTheme` read the rest. A chat's or a terminal's node carries its `agent` only with `agents.status`, wherever a node reaches you: these hooks, the context of a slot and an event. [Events](/docs/extensions/events) tells you when any of it changes.
 
 A node's `color` is one of Ruimte's accents, or `null` for none. `nodeColorValue(color)` gives the `#rrggbb` it is drawn in.
 
@@ -66,36 +76,59 @@ const aiming = useCanvasView((view) => view.gesture === 'line');
 With `canvas.write`:
 
 ```ts
-const note = canvas.createNote({
+const note = await canvas.createNote({
     title: 'Summary',
     text,
     near: selection
 });
 
 if (note.ok) {
-    canvas.link(selection[0], note.value);
-    canvas.arrange(selection, 'grid');
+    await canvas.link(selection[0], note.value);
+    await canvas.arrange(selection, 'grid');
 }
 ```
 
-`canvas` also creates file, browser and your own nodes, groups and moves nodes, and links and unlinks them. Each answers a `Result`, with `no-canvas` when no canvas is in front. `canvas.remove` asks the person first and answers `refused` when they keep the nodes. `select` and `reveal` need no permission.
+`canvas` also creates file, browser and your own nodes, groups and moves nodes, and links and unlinks them. Each answers a promise of a `Result`, with `no-canvas` when no canvas is in front. `canvas.remove` asks the person first and answers `refused` when they keep the nodes. `select` and `reveal` need no permission.
 
 With `views.write`, `views.createCanvas` and `views.rename` change views; `views.open` needs nothing. Neither does `views.focus`, which hands the keyboard to a chat or terminal on screen: a chat's open question, or else the field to write in.
 
 ## Files and git
 
-Paths are relative to the project folder. A path outside it answers `outside-project`.
+Paths are relative to the project folder. A path outside it answers `outside-project`, also one that leads out through a symlink. Nothing in `.git` or `.ruimte` is read, listed, followed, opened or written; such a path answers `refused`, also through a symlink that leads there.
 
 ```ts
 const readme = await files.readText('README.md');
-const watching = files.watch('src', () => refresh());
+const watching = await files.watch('src', ({ paths }) => refresh(paths));
 
 if (watching.ok) {
     stopLater(watching.value);
 }
 ```
 
-`files.readText` and `list` need `files.read`, `write` needs `files.write`, and `open` shows a file in the editor without either. `git.status`, `git.diff` and `git.log` need `git.read`:
+`files.readText`, `readBytes`, `list` and `find` need `files.read`, `write` and `writeBytes` need `files.write`, and `open` shows a file of the project in the editor without either. `open` answers a `Result` too, `outside-project` for a path outside the folder, and checks the path without reading the file. `watch` answers once the machine follows the path, and follows a file through its folder, so a save that replaces the file is still heard. One read or write carries at most 8 MB, and `readText` at most 2 MB of text; past that, it answers `limit`. A write makes a file that is not there, with its folders.
+
+To change a file only if nobody else did since you read it, read it with `{ version: true }` and hand that version to the write. The write answers `changed` and leaves the file alone when it changed in between. Every write answers the version it wrote, for the next one:
+
+```ts
+const read = await files.readText('notes.md', { version: true });
+
+if (read.ok) {
+    const written = await files.write('notes.md', `${read.value.text}\nOne more line`, { version: read.value.version });
+
+    if (!written.ok && written.error.code === 'changed') {
+        // Read it again and redo the change.
+    }
+}
+```
+
+`files.find` lists the files of the project a person keeps, sorted: what git does not ignore, or outside a repository what a walk finds. Narrow it with `folder`, `extensions` and `globs`, with each extension written without the dot, as everywhere in the API; it answers at most `limit` paths, 1000 unless you name another and 5000 at most, and says with `truncated` that there were more. A watch tells its listener which paths changed under what it follows, or `null` when Ruimte could not name them all, so rescan everything then:
+
+```ts
+const found = await files.find({ folder: 'src', extensions: ['ts', 'tsx'] });
+const logo = await files.readBytes('assets/logo.png');
+```
+
+`git.status`, `git.diff` and `git.log` need `git.read`:
 
 ```ts
 const status = await git.status();
@@ -107,7 +140,7 @@ const log = await git.log({
 });
 ```
 
-`git.diff` reads one file of the working tree, or of the index with `staged: true`. `git.log` answers the newest commits first, each with `at` in milliseconds.
+`repository` is a folder of the project, the project folder by default, held to it past every symlink. `git.diff` reads one file of the working tree, or of the index with `staged: true`. `git.log` answers the newest commits first, each with `at` in milliseconds.
 
 ## Databases
 
@@ -118,7 +151,7 @@ const connections = await database.connections();
 const [connection] = connections.ok ? connections.value : [];
 
 if (connection !== undefined) {
-    const result = await database.query(connection.id, 'select count(*) from orders');
+    const result = await database.query(connection, 'select count(*) from orders');
 
     if (result.ok) {
         render(result.value.rows);
@@ -137,15 +170,30 @@ A query answers at most 500 rows. `hasMore` says whether there were more.
 
 ## What the machine runs
 
-Each of these calls the machine action of the same name, so `launches.start({ launch: 'web' })` is `launch.start`. Each answers a `Result` with a typed `value`, listed under `MachineActions` in the [reference](/docs/extensions/reference/client).
+Each of these calls the machine action of the same name, so `launches.start({ launch: { id: 'web' } })` is `launch.start`. A launch, routine or piece of Output goes by a ref, `{ id }`, with the id its `list` answers, and so do the members of a group launch and a version of Output that `artifacts.read` names. Each answers a `Result` with a typed `value`, listed under `MachineActions` in the [reference](/docs/extensions/reference/client).
 
 | Object | Calls | Permissions |
 | --- | --- | --- |
-| `launches` | `list`, `read`, `start`, `restart`, `stop` | `launches.read` to read, `launches.run` for the rest |
+| `launches` | `list`, `read`, `start`, `restart`, `stop`, `create`, `edit` | `launches.read` to read, `launches.write` for `create` and `edit`, `launches.run` for the rest |
 | `routines` | `list`, `run`, `pause`, `resume` | `routines.read` to list, `routines.run` for the rest |
 | `artifacts` | `list`, `read`, `publish` | `artifacts.read` to read, `artifacts.write` to publish |
-| `browser` | `inspect`, `navigate`, `back`, `forward`, `reload`, `screenshot` | `browser.control` |
-| `devices` | `list`, `inspect`, `screenshot`, `tap`, `launch` | `devices.control` |
+| `browser` | `inspect`, `navigate`, `back`, `forward`, `reload`, `screenshot` | `browser.read` for `inspect` and `screenshot`, `browser.control` for the rest |
+| `devices` | `list`, `inspect`, `screenshot`, `tap`, `launch` | `devices.read` for `list`, `inspect` and `screenshot`, `devices.control` for `tap` and `launch` |
+
+`navigate`, `back`, `forward` and `reload` answer the node they drove, and nothing of the page: where it stands is `inspect`'s, with `browser.read`, so `browser.control` alone reads nothing of what a person browses. `browser.screenshot` and `devices.screenshot` answer the picture itself as `png`, the bytes of a PNG, which you can publish to Output with `artifacts.publish` or hand to `host.copy`.
+
+`launches.create` adds a launch to the person's own launches, and `launches.edit` changes one. Neither approves anything. The launch starts only after the person approved it from the launch menu, and `launches.start` answers `refused` until then:
+
+```ts
+const added = await launches.create({
+    name: 'Preview',
+    kind: 'service',
+    command: 'bun run preview',
+    url: 'http://localhost:4173'
+});
+```
+
+Each launch in `launches.list` has a `source`: the title of the [launch source](/docs/extensions/server#launch-sources) that lists it, or `null` for a launch of the project's own files. A launch of a source cannot be edited.
 
 A browser or device takes the node it is on:
 
@@ -179,7 +227,23 @@ The same `key` adds a new version to the same artifact. Pass a `requestId` of yo
 
 ## Terminals
 
-`terminals.read(node)` answers what a terminal shows, with `terminals.read`. `terminals.open()` opens a shell beside the nodes you name, with `canvas.write`. Only a person types into a terminal.
+`terminals.read(node)` answers what a terminal shows, with `terminals.read`.
+
+`terminals.open()` opens a terminal on the canvas in front, beside the nodes you name, with `terminals.control`. The machine makes the terminal and starts it, so the call answers a promise. With `profile` it runs a [terminal profile](/docs/extensions/server#terminal-profiles) of your extension instead of a plain shell.
+
+`terminals.write(terminal, text)` types into a terminal, with `terminals.control` as well. The text goes in as it is, so end a line with `\n` to run it:
+
+```ts
+const opened = await terminals.open({
+    title: 'Build'
+});
+
+if (opened.ok) {
+    await terminals.write(opened.value, 'make build\n');
+}
+```
+
+An extension types only into a terminal it opened itself. The machine writes down who opened a terminal when it makes it, and goes by that record alone. `write` answers `refused` for every other terminal, also one a person opened with your profile. It answers `refused` in your own terminal as well while an agent there waits for the person, since that answer is theirs.
 
 ## Context
 
@@ -193,7 +257,7 @@ With `context.read`, `context.read({ nodes })` answers what an agent would read 
 host.notify('Saved', {
     action: {
         title: 'Open',
-        run: () => files.open('notes.md')
+        run: () => void files.open('notes.md')
     }
 });
 
@@ -204,7 +268,68 @@ const confirmed = await host.confirm({
 });
 ```
 
-`host.prompt`, `host.pick`, `host.pickFolder`, `host.openUrl`, `host.copy` and `host.openSettings` do what their names say.
+`host.prompt`, `host.pick`, `host.pickFolder`, `host.openUrl` and `host.openSettings` do what their names say. For a key or a password, `host.prompt` takes `masked: true`, and the field hides what the person types. `host.pickFolder` answers a `Result` with the path, as `host.pickFile` answers one with the file: null when the person closed the picker, and `unsupported` in a browser, where only the desktop app picks a folder.
+
+## Saving and copying
+
+`host.saveFile` opens the app's save dialog, or starts a download in a browser. The person picks the place, so it needs no permission. The file lands on the computer the window runs on, which is not always the machine. `data` takes bytes or a string. It answers a `Result` with the name the person gave the file, or null when they closed the dialog. `finished` is true once the app saved it, and false for a download in a browser, which has only started.
+
+```ts
+const saved = await host.saveFile({
+    name: 'plan.pdf',
+    data: pdf,
+    mime: 'application/pdf'
+});
+```
+
+`host.pickFile` answers the name and the bytes of a file the person picks, or null. A file over `maxBytes`, 32 MB unless you pass another, answers `limit`. Call it from what a person clicked or pressed, before a long wait: the page opens a picker only right after that, and answers `refused` otherwise.
+
+`host.copy` takes a string, or an object with `text`, `html` and `png`, at least one of them, which it puts on the clipboard as one item: a chat app takes the picture and an editor takes the HTML. It answers a `Result`, `unsupported` in a window without a clipboard.
+
+## Rendering to PDF
+
+`render` draws something the way Ruimte draws it and answers `{ data, mime }`, named as `host.saveFile` takes them, so the answer spreads into it. With `files.read`, `render.file` takes a markdown file of the project as its node shows it; its images come from the project alone, and any other file answers `unsupported`. `render.component` takes a component of your own, whose hooks work as in a panel, and `props` for it, which it gets as a copy it cannot change.
+
+```ts
+const pdf = await render.file('docs/plan.md', {
+    format: 'pdf',
+    theme: 'light',
+    page: {
+        size: 'A4'
+    }
+});
+
+if (pdf.ok) {
+    await host.saveFile({ ...pdf.value, name: 'plan.pdf' });
+}
+```
+
+The page size and orientation set how wide it draws. `css` adds rules of your own, such as page breaks, and reaches only what the render draws. `@page` and `@font-face` in it apply too. Ruimte keeps a heading, a diagram and a table row on one page.
+
+A render prints once its lazy parts loaded, fonts and images are drawn, and every component that called `useRenderReady` said it is ready. Call it in a component that loads after it mounts, such as one that fetches in an effect, and call `ready()` once it is drawn:
+
+```tsx
+function Report({ month }: { month: string }) {
+    const ready = useRenderReady();
+    const [rows, setRows] = useState<Row[] | null>(null);
+
+    useEffect(() => {
+        void loadRows(month).then((loaded) => {
+            setRows(loaded);
+            ready();
+        });
+    }, [month]);
+
+    return rows === null ? null : <Table rows={rows} />;
+}
+
+const pdf = await render.component(() => import('./Report'), {
+    format: 'pdf',
+    props: { month: '2026-12' }
+});
+```
+
+A component that throws, an image that does not load and a draw past 20 seconds answer an error, never a PDF of it. A `signal` stops a render, which then answers `cancelled`. Only the desktop app renders: in a browser the call answers `unsupported`. One render runs at a time, and one that waits answers `unavailable` once the window goes to another machine or project.
 
 ## Usage
 

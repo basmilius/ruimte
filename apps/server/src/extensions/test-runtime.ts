@@ -5,6 +5,9 @@
  */
 import { plugin } from 'bun';
 import { afterAll, afterEach } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { proposedModuleRefusal } from '@ruimte/contracts/extension-providers';
 import type * as PublicServer from '../../../../packages/extension/server';
 import type * as PublicTesting from '../../../../packages/extension/testing';
 import { unmountAll } from './test-dom.ts';
@@ -13,6 +16,25 @@ import { agentsUiModule, chartsModule, uiModule } from './test-react.ts';
 import { createTestServer, currentServer, refusal, removeTestFolders } from './test-server.ts';
 
 type Server = typeof PublicServer;
+
+/* A module that is a proposed part, refused as the pack refuses it unless `manifest.json` of the extension under test names it. */
+function proposedModule(module: string, load: () => Record<string, unknown>): Record<string, unknown> {
+    let proposed: string[] = [];
+
+    try {
+        proposed = (JSON.parse(readFileSync(join(process.cwd(), 'manifest.json'), 'utf8')) as { proposed?: string[] }).proposed ?? [];
+    } catch {
+        // Without a manifest the test names nothing under `proposed`.
+    }
+
+    const refused = proposedModuleRefusal({ proposed }, module);
+
+    if (refused !== null) {
+        throw new Error(refused);
+    }
+
+    return load();
+}
 
 /* A function of `@ruimte/extension/server`, which an extension imports once, calling the test server of the moment. */
 function through<Name extends keyof Server>(name: Name): Server[Name] {
@@ -35,16 +57,33 @@ const server = {
     defineServer: through('defineServer'),
     onEvent: through('onEvent'),
     emit: through('emit'),
+    serverEvents: through('serverEvents'),
+    onDispose: through('onDispose'),
     defineNodeContext: through('defineNodeContext'),
     defineAgentTool: through('defineAgentTool'),
     schedule: through('schedule'),
-    defineLanguageServer: through('defineLanguageServer'),
+    defineTerminalProfile: through('defineTerminalProfile'),
+    defineLaunchSource: through('defineLaunchSource'),
+    defineProblemSource: through('defineProblemSource'),
+    defineMachineSource: through('defineMachineSource'),
+    defineNotificationChannel: through('defineNotificationChannel'),
+    defineUiSource: through('defineUiSource'),
+    defineReference: through('defineReference'),
+    defineSlashCommand: through('defineSlashCommand'),
+    defineAgentProvider: through('defineAgentProvider'),
+    problems: forwarded('problems'),
+    files: forwarded('files'),
+    canvas: forwarded('canvas'),
+    terminals: forwarded('terminals'),
     agents: forwarded('agents'),
     chats: forwarded('chats'),
     storage: forwarded('storage'),
+    projectSettings: forwarded('projectSettings'),
     secrets: forwarded('secrets'),
     machine: forwarded('machine'),
-    log: forwarded('log')
+    languageServers: forwarded('languageServers'),
+    log: forwarded('log'),
+    unwrap: through('unwrap')
 } satisfies Server;
 
 const testing = { createTestHost, createTestServer, refusal } satisfies typeof PublicTesting;
@@ -61,7 +100,7 @@ plugin({
         build.module('@ruimte/extension/testing', () => ({ exports: testing, loader: 'object' }));
         // What a pack hands an extension in Ruimte, loaded only when a test imports it.
         build.module('@ruimte/extension/ui', () => ({ exports: uiModule(), loader: 'object' }));
-        build.module('@ruimte/extension/charts', () => ({ exports: chartsModule(), loader: 'object' }));
-        build.module('@ruimte/extension/agents-ui', () => ({ exports: agentsUiModule(), loader: 'object' }));
+        build.module('@ruimte/extension/charts', () => ({ exports: proposedModule('@ruimte/extension/charts', chartsModule), loader: 'object' }));
+        build.module('@ruimte/extension/agents-ui', () => ({ exports: proposedModule('@ruimte/extension/agents-ui', agentsUiModule), loader: 'object' }));
     }
 });

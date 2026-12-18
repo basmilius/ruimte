@@ -21,6 +21,8 @@ It is a folder with a manifest, a client part that runs in Ruimte's window and, 
 - **Keep running on the machine.** Follow events, keep secrets, run on a clock, add a language server. See [The server part](/docs/extensions/server).
 - **Change how Ruimte looks.** A theme is data and needs no code. See [Themes](/docs/extensions/themes).
 
+Inside the editor, an extension only [marks lines in the margin](/docs/extensions/surfaces#marks-in-the-editors-margin). Around it, it colors a language, adds a language server and puts actions in the editor's toolbar, menu and status bar. It never reads the editor's text or selection, shows a hover in it or makes an edit, by choice. An idea that depends on those does not fit Ruimte.
+
 Each How to page builds one of these end to end, such as [a panel from the rail](/docs/extensions/how-to/panel), [a node](/docs/extensions/how-to/node) or [a tool for agents](/docs/extensions/how-to/agent-tool).
 
 ## What an extension is trusted with

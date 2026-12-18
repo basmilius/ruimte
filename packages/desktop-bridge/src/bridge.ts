@@ -3,11 +3,13 @@ import type { SessionLoginCode } from '@ruimte/pulsar';
 import type { BrowserRouteBinding, BrowserRouteBlocked } from './browser.ts';
 import type { DatabaseSecretsBridge, OpenPathRequest, SavePathRequest } from './database.ts';
 import type { ExtensionsBridge } from './extensions.ts';
+import type { HostBridge } from './host.ts';
 import type { MachinePortsOpened, MachinePortsRequest, MachinePortsToPage, MachinePortsToShell } from './machine-ports.ts';
 import type { MachineModeBridge } from './machine.ts';
 import type { MenuSpec } from './menu.ts';
 import type { MicrophoneBridge } from './microphone.ts';
 import type { KeepAwakeRequest, SystemIdleState } from './power.ts';
+import type { PrintToPdfOptions } from './print.ts';
 import type { BackgroundServiceState } from './service.ts';
 import type { SpeechBridge } from './speech.ts';
 import type { AgentActivity, ReleaseNotesState, UpdateState, UpdateTrack } from './update.ts';
@@ -257,6 +259,8 @@ export interface DesktopBridge {
     /* The same dialog for a file too large to hold in the page, written as it arrives. Without it the
        client saves only what fits in memory. */
     saveFileStream?: SaveFileStreamBridge;
+    /* Prints the window that asks to a PDF, as its print styles show it. Without it the client renders no PDF. */
+    printToPdf?(options: PrintToPdfOptions): Promise<Uint8Array>;
     /* Opens a temporary image copy in the system viewer; older shells fall back to a download. */
     openImage?(suggestedName: string, bytes: Uint8Array, mime: string): Promise<void>;
     /* A native save dialog that writes nothing itself. Without it a database offers no export. */
@@ -317,4 +321,6 @@ export interface DesktopBridge {
     pulsar?: PulsarBridge;
     /* Absent from a shell from before the mode, which always ran a machine. */
     machine?: MachineModeBridge;
+    /* Only in machine mode `none`: the quiet machine beside the app. Without it no extension's `server/` runs on this computer. */
+    host?: HostBridge;
 }

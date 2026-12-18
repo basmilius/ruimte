@@ -2,10 +2,11 @@
  * What an extension may do, decided without doing it: the host refuses with it, and `ruimte extension test` holds an
  * author's code to the same answers. Pure, so both carry it, and it imports nothing that needs zod.
  */
-import type { AgentInfo, ChatInfo, ExtensionManifest } from '@ruimte/contracts';
-import { missingPermissionMessage } from '@ruimte/contracts/extension-client';
+import type { AgentInfo, ChatInfo, ExtensionManifest, LaunchStatus } from '@ruimte/contracts';
+import { EXTENSION_CALLS_WITHOUT_PERMISSION, extensionCallPermission, missingPermissionMessage } from '@ruimte/contracts/extension-client';
 import { extensionActionPermission } from '@ruimte/contracts/extension-permissions';
-import { extensionAgentStatus, extensionChatOf, type ExtensionErrorCode } from '@ruimte/contracts/extension-results';
+import { EXTENSION_POINTS, providedIds } from '@ruimte/contracts/extension-providers';
+import { extensionAgentStatus, type ExtensionErrorCode } from '@ruimte/contracts/extension-results';
 
 /* Why the host does not do what an extension asked, under the code it reads. */
 export interface Refusal {
@@ -15,25 +16,65 @@ export interface Refusal {
 
 /*
  * The machine events `server/` may follow, the `ServerEvents` of `@ruimte/extension`: the permission each takes, and
- * what of the event it hears. A chat's thread or a terminal's state says as much as reading it, so it takes that permission.
+ * what of the event it hears. A chat's thread says as much as reading it, so it takes that permission; what an agent is
+ * doing takes `agents.status`, as the agent of a node does in `client/`.
  */
-const SERVER_EVENTS: Readonly<Record<string, { permission: string; payload(payload: never): object }>> = {
+const SERVER_EVENTS: Readonly<Record<string, { permission: string; payload(payload: never): object | null }>> = {
     'chat.status': {
-        permission: 'chats.read',
-        payload: ({ info }: { info: ChatInfo }) => ({ chat: extensionChatOf(info) })
+        permission: 'agents.status',
+        payload: ({ info }: { info: ChatInfo }) => ({
+            chat: { id: info.chatId },
+            status: extensionAgentStatus(info.status, (info.requests?.length ?? 0) > 0)
+        })
     },
     'chat.event': {
         permission: 'chats.read',
-        payload: ({ chatId }: { chatId: string }) => ({ chatId })
+        payload: chatEventPayload
     },
     'session.status': {
-        permission: 'terminals.read',
+        permission: 'agents.status',
         payload: ({ sessionId, agent }: { sessionId: string; agent: AgentInfo | null }) => ({
-            nodeId: sessionId,
+            node: { id: sessionId },
             status: extensionAgentStatus(agent?.status, (agent?.requests?.length ?? 0) > 0)
         })
+    },
+    // Not the session it runs in nor where: its output is `launch.read`'s to give.
+    'launch.status': {
+        permission: 'launches.read',
+        payload: ({ projectId, launchId, state, exitCode }: LaunchStatus) => ({ project: { id: projectId }, launch: { id: launchId }, state, exitCode })
+    },
+    'project.opened': {
+        permission: 'projects.read',
+        payload: ({ project }: { project: { id: string; name: string; folder: string } }) => ({
+            project: { id: project.id, name: project.name, folder: project.folder }
+        })
+    },
+    'project.closed': {
+        permission: 'projects.read',
+        payload: ({ projectId }: { projectId: string }) => ({ project: { id: projectId } })
     }
 };
+
+/* What changed in a chat, never what was said: that is `chats.read`'s to give. An event the chat's log did not number is left out, since no `since` reaches it. */
+function chatEventPayload({ chatId, event, seq }: { chatId: string; event: { type: string; item?: { id?: unknown }; itemId?: unknown }; seq?: number }) {
+    if (seq === undefined) {
+        return null;
+    }
+
+    const chat = { id: chatId };
+
+    switch (event.type) {
+        case 'item':
+            return { chat, seq, change: 'item', item: typeof event.item?.id === 'string' ? event.item.id : null };
+        case 'delta':
+            return { chat, seq, change: 'text', item: typeof event.itemId === 'string' ? event.itemId : null };
+        case 'info':
+        case 'reset':
+            return { chat, seq, change: event.type, item: null };
+        default:
+            return null;
+    }
+}
 
 function serverEvent(name: string): (typeof SERVER_EVENTS)[string] | null {
     return Object.hasOwn(SERVER_EVENTS, name) ? (SERVER_EVENTS[name] ?? null) : null;
@@ -45,7 +86,7 @@ export function permissionsOf(manifest: Pick<ExtensionManifest, 'permissions'> |
 
 /* A tool only exists once its process said so, and an agent cannot ask for what it does not see. */
 export function startsWithMachine(manifest: Pick<ExtensionManifest, 'autostart' | 'permissions'>): boolean {
-    return manifest.autostart === true || permissionsOf(manifest).has('agents.tools');
+    return manifest.autostart === true || permissionsOf(manifest).has('tools.provide');
 }
 
 export function eventRefusal(name: string, permissions: ReadonlySet<string>): string | null {
@@ -86,7 +127,7 @@ const STORAGE_ASKS: ReadonlySet<string> = new Set(['storage.get', 'storage.set',
 
 /* What `server/` asks the host, each behind the permission it names: `action` takes the action's own. */
 export function askRefusal(id: string, method: string, args: readonly unknown[], permissions: ReadonlySet<string>): Refusal | null {
-    if (STORAGE_ASKS.has(method)) {
+    if (STORAGE_ASKS.has(method) || EXTENSION_CALLS_WITHOUT_PERMISSION.includes(method)) {
         return null;
     }
 
@@ -95,10 +136,60 @@ export function askRefusal(id: string, method: string, args: readonly unknown[],
     }
 
     if (method === 'languages.add') {
-        return missingPermission(id, 'languages.servers', permissions);
+        return missingPermission(id, 'languageServers.provide', permissions);
     }
 
-    return missingPermission(id, method === 'chats.list' || method === 'chats.read' ? 'chats.read' : method, permissions);
+    // Stopping a watch is part of having one.
+    if (method === 'files.unwatch') {
+        return missingPermission(id, 'files.read', permissions);
+    }
+
+    return missingPermission(id, extensionCallPermission(method) ?? method, permissions);
+}
+
+/* What the machine keeps of a terminal an extension had a hand in; null for one a person or an agent opened. */
+export interface TerminalRecord {
+    openedBy?: string | undefined;
+}
+
+/*
+ * Why an extension may not type into a terminal: it did not open that terminal itself, by the machine's own record and
+ * never by what the extension says, or an agent in it waits for the person, whose answer stays theirs.
+ */
+export function terminalWriteRefusal(id: string, nodeId: string, record: TerminalRecord | null, awaitsPerson: boolean): Refusal | null {
+    if (record?.openedBy !== id) {
+        return { code: 'refused', message: `${id} did not open the terminal ${nodeId}, so it cannot type into it` };
+    }
+
+    if (awaitsPerson) {
+        return { code: 'refused', message: `An agent in the terminal ${nodeId} waits for the person, so nothing is typed into it` };
+    }
+
+    return null;
+}
+
+type ProvidingManifest = Pick<ExtensionManifest, 'id' | 'permissions' | 'provides' | 'proposed'>;
+
+/* Why an extension may not act for one thing of a kind it supplies: without the permission, or an id its manifest may not supply here. */
+function providedRefusal(manifest: ProvidingManifest, kind: string, what: string, id: string, proposedAllowed: boolean): Refusal | null {
+    const permission = EXTENSION_POINTS[kind]?.permission;
+    const missing = permission === undefined ? null : missingPermission(manifest.id, permission, permissionsOf(manifest));
+
+    if (missing !== null) {
+        return missing;
+    }
+
+    return providedIds(manifest, kind, proposedAllowed).includes(id) ? null : { code: 'not-found', message: `${manifest.id} supplies no ${what} ${id}` };
+}
+
+/* Why a terminal cannot run a profile of an extension: one its manifest may not supply here. Null when it can. */
+export function terminalProfileRefusal(manifest: ProvidingManifest, profile: string, proposedAllowed: boolean): Refusal | null {
+    return providedRefusal(manifest, 'terminalProfiles', 'terminal profile', profile, proposedAllowed);
+}
+
+/* Why an extension cannot report or clear problems under a source: one its manifest may not supply here. Null when it can. */
+export function problemSourceRefusal(manifest: ProvidingManifest, source: string, proposedAllowed: boolean): Refusal | null {
+    return providedRefusal(manifest, 'problemSources', 'problem source', source, proposedAllowed);
 }
 
 // A loop of an extension and a chat costs the person's plan, so a chat stops listening well before that hurts.

@@ -23,7 +23,7 @@ Each permission is for one call below. The person reads the reasons before insta
     "id": "acme.explain",
     "name": "Explain",
     "version": "1.0.0",
-    "api": 1,
+    "api": "1.0",
     "publisher": "Acme",
     "description": "Asks an agent about a terminal or a canvas.",
     "color": "#7c3aed",
@@ -31,7 +31,8 @@ Each permission is for one call below. The person reads the reasons before insta
         "terminals.read": "Reads the terminal you ask about",
         "context.read": "Reads the canvas you ask about",
         "agents.run": "Asks one of your agents",
-        "canvas.write": "Writes the answer as a note"
+        "canvas.write": "Writes the answer as a note",
+        "agents.status": "Waits while the agent in a terminal works"
     }
 }
 ```
@@ -67,7 +68,7 @@ defineAction({
             throw new Error(answer.error.message);
         }
 
-        canvas.createNote({
+        await canvas.createNote({
             title: 'Why it fails',
             text: answer.value.text,
             near: [node]
@@ -116,7 +117,7 @@ defineAction({
             throw new Error(answer.error.message);
         }
 
-        const note = canvas.createNote({
+        const note = await canvas.createNote({
             title: 'Summary',
             text: answer.value.text
         });

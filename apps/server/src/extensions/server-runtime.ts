@@ -8,7 +8,18 @@ import { Console } from 'node:console';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type * as PublicServer from '../../../../packages/extension/server';
-import { callHandler, createServerApi, MissingHandler, ownValue, parseKeyValues, type KeyValues } from './server-api.ts';
+import {
+    callHandler,
+    cancelledAsk,
+    createServerApi,
+    MissingHandler,
+    ownValue,
+    parseKeyValues,
+    type KeyValues,
+    type LaunchSourceMethod,
+    type MachineSourceAsk,
+    type ReferenceAsk
+} from './server-api.ts';
 
 type Result<Value> = PublicServer.Result<Value>;
 
@@ -56,13 +67,33 @@ process.stdout.write = process.stderr.write.bind(process.stderr) as typeof proce
 const asked = new Map<number, { resolve(value: Result<unknown>): void; reject(error: Error): void }>();
 let nextAsk = 1;
 
-function ask(method: string, args: unknown[]): Promise<Result<unknown>> {
+function ask(method: string, args: unknown[], signal?: AbortSignal): Promise<Result<unknown>> {
     const id = nextAsk;
 
     nextAsk += 1;
 
+    if (signal?.aborted === true) {
+        return Promise.resolve(cancelledAsk());
+    }
+
     return new Promise((resolve, reject) => {
-        asked.set(id, { resolve, reject });
+        const abandon = (): void => {
+            asked.delete(id);
+            send({ type: 'abandon', id });
+            resolve(cancelledAsk());
+        };
+
+        signal?.addEventListener('abort', abandon, { once: true });
+        asked.set(id, {
+            resolve: (value) => {
+                signal?.removeEventListener('abort', abandon);
+                resolve(value);
+            },
+            reject: (error) => {
+                signal?.removeEventListener('abort', abandon);
+                reject(error);
+            }
+        });
         send({ type: 'ask', id, method, args });
     });
 }
@@ -100,38 +131,48 @@ function writeJsonFile(name: string, value: object): void {
     renameSync(temporary, file);
 }
 
+/* A file that cannot be read or written answers `failed` with the reason, as a refusal of the daemon would. */
+async function fileResult<Value>(run: () => Value): Promise<Result<Value>> {
+    try {
+        return { ok: true, value: run() };
+    } catch (e) {
+        return { ok: false, error: { code: 'failed', message: e instanceof Error ? e.message : String(e) } };
+    }
+}
+
 /* Only this process writes `secrets.json`, and each write is whole before the next begins. */
 function secretValues(): KeyValues {
     const name = 'secrets.json';
 
     return {
-        get: async (key) => ownValue(jsonFile(name), key),
-        set: async (key, value) => writeJsonFile(name, { ...jsonFile(name), [key]: value }),
-        async delete(key) {
-            const { [key]: _gone, ...rest } = jsonFile(name);
+        get: (key) => fileResult(() => ownValue(jsonFile(name), key)),
+        set: (key, value) => fileResult(() => writeJsonFile(name, { ...jsonFile(name), [key]: value })),
+        delete: (key) =>
+            fileResult(() => {
+                const { [key]: _gone, ...rest } = jsonFile(name);
 
-            writeJsonFile(name, rest);
-        }
+                writeJsonFile(name, rest);
+            })
     };
 }
 
 /* `storage.json` is the daemon's, which a client's `useStorage` writes too, so every change waits in its one queue there. */
 function storageValues(): KeyValues {
-    const asking = async (method: string, args: unknown[]): Promise<unknown> => {
+    const done = async (method: string, args: unknown[]): Promise<Result<void>> => {
         const answer = await ask(method, args);
 
-        if (!answer.ok) {
-            throw new Error(answer.error.message);
-        }
-
-        return answer.value;
+        return answer.ok ? { ok: true, value: undefined } : answer;
     };
 
     return {
         // In an object, since a value that is not there crosses the pipe as nothing at all.
-        get: async (key) => ((await asking('storage.get', [key])) as { value?: unknown }).value,
-        set: async (key, value) => void (await asking('storage.set', [key, value])),
-        delete: async (key) => void (await asking('storage.delete', [key]))
+        async get(key) {
+            const answer = await ask('storage.get', [key]);
+
+            return answer.ok ? { ok: true, value: (answer.value as { value?: unknown }).value } : answer;
+        },
+        set: (key, value) => done('storage.set', [key, value]),
+        delete: (key) => done('storage.delete', [key])
     };
 }
 
@@ -139,6 +180,8 @@ const core = createServerApi({
     dataFolder: folder,
     platform: process.platform,
     permissions: new Set<string>(JSON.parse(process.env.RUIMTE_EXTENSION_PERMISSIONS ?? '[]') as string[]),
+    provides: { id: process.env.RUIMTE_EXTENSION_ID ?? '', ...(JSON.parse(process.env.RUIMTE_EXTENSION_PROVIDES ?? '{}') as object) },
+    proposedAllowed: process.env.RUIMTE_EXTENSION_PROPOSED === '1',
     ask,
     clock: { every: (ms, run) => void setInterval(run, ms) },
     send,
@@ -153,6 +196,11 @@ const core = createServerApi({
 (globalThis as Record<string, unknown>).__ruimteExtension = {
     for: () => ({ server: core.server })
 };
+
+// A stop is one SIGTERM, with a SIGKILL from the daemon after its wait, so the listeners get that long.
+process.once('SIGTERM', () => {
+    void core.dispose().finally(() => process.exit(0));
+});
 
 const { promise: loaded, resolve: resolveLoaded } = Promise.withResolvers<Readonly<Record<string, unknown>>>();
 
@@ -174,6 +222,13 @@ interface Incoming {
     node: string;
     data: unknown;
     context: { caller: string };
+    profile: string;
+    source: string;
+    channel: string;
+    watch: number;
+    paths?: string[] | null;
+    run: number;
+    input: unknown;
     // The daemon answers under a code of `ExtensionErrorCode`, or `invalid-input` for an argument of the wrong shape.
     result?: unknown;
     error?: string;
@@ -204,6 +259,57 @@ function handle(message: Incoming): void {
 
             return core.runTool(message.method, message.payload, message.context);
         });
+    } else if (message.type === 'profile') {
+        void answer(message.id, async () => {
+            await loaded;
+
+            return core.askProfile(message.profile, message.method as 'available' | 'spawn', message.input);
+        });
+    } else if (message.type === 'launchSource') {
+        void answer(message.id, async () => {
+            await loaded;
+
+            return core.askLaunchSource(message.source, message.method as LaunchSourceMethod, message.input as PublicServer.ProjectInfo);
+        });
+    } else if (message.type === 'machineSource') {
+        void answer(message.id, async () => {
+            await loaded;
+
+            return core.askMachineSource(message.source, message.method as 'list' | 'start', message.input as MachineSourceAsk);
+        });
+    } else if (message.type === 'notificationChannel') {
+        void answer(message.id, async () => {
+            await loaded;
+
+            return core.deliverNotification(message.channel, message.input as PublicServer.Notification);
+        });
+    } else if (message.type === 'uiSource') {
+        void answer(message.id, async () => {
+            await loaded;
+
+            const { args, project } = message.input as { args: Record<string, PublicServer.Json>; project: PublicServer.ProjectInfo };
+
+            return core.readUiSource(message.source, args, project);
+        });
+    } else if (message.type === 'reference') {
+        void answer(message.id, async () => {
+            await loaded;
+
+            return core.askReference(message.source, message.method as 'list' | 'read', message.input as ReferenceAsk);
+        });
+    } else if (message.type === 'slashCommand') {
+        void answer(message.id, async () => {
+            await loaded;
+
+            const { args, project } = message.input as { args: string; project: PublicServer.ProjectInfo };
+
+            return core.expandCommand(message.source, args, project);
+        });
+    } else if (message.type === 'machineAbort') {
+        // Behind the same wait as the start it stops, so a stop that came in with its ask still finds it.
+        void loaded.then(() => core.abortMachineStart(message.run));
+    } else if (message.type === 'fileChanged') {
+        core.fileChanged(message.watch, message.paths ?? null);
     } else if (message.type === 'nodeContext') {
         void answer(message.id, async () => {
             await loaded;

@@ -67,7 +67,7 @@ A call that asks the machine, such as `git.log`, answers what you put under its 
 
 `createTestHost` throws for an option or an answer it does not know, so a misspelled name fails the test at once instead of leaving a call unanswered.
 
-`agents.stream` takes a list of pieces, or an async generator for a stream that fails halfway or waits. A throw after some pieces ends the stream with that failure. The `signal` it gets aborts once your extension stops the stream:
+`agents.stream` takes a list of pieces, or an async generator for a stream that fails halfway or waits. A throw after some pieces ends the stream with that failure. The `signal` it gets aborts once your extension stops the stream, which then ends with `cancelled`, as in Ruimte:
 
 ```ts
 const host = await createTestHost({
@@ -80,7 +80,7 @@ const host = await createTestHost({
 });
 ```
 
-`changeFile(path)` changes a file of the project as the machine sees it, which calls back every `files.watch` of that file or of a folder above it. `setStorage(scope, key, value)` writes a key as another window or your server part would, and `undefined` deletes it.
+`changeFile(path)` changes a file of the project as the machine sees it, which calls back every `files.watch` of that file or of a folder above it with that path. Answer `files.readBytes` with a `Uint8Array`, which reaches the extension as it came. A read with `{ version: true }` of an answer without one reads as version `1`, and a write whose answer names no version answers `2`. `setStorage(scope, key, value)` writes a key as another window or your server part would, and `undefined` deletes it. `dispose()` runs every `onDispose`, as the window does when it lets go of your extension. An answer under `agents.run` gets a `signal` that aborts once your extension lets go of the run.
 
 ## A surface
 
@@ -110,7 +110,7 @@ test('the panel greets, and counts per project', async () => {
 
 `click` and `type` take the words a person reads, or an element. Each waits for what React does after it. `until(check)` waits until `check` neither throws nor answers false. Pass `node` for the node `useNodeData` reads, and `params` for what a panel or view gets. A surface that throws while it draws makes `render` reject, as a missing permission for `useAgents` does.
 
-`answers.server` stands in for your server part as `useServer` and `getServer` reach it. It goes under `answers`, never beside it. Give it methods, or a test server from `createTestServer`, so the client and the server part run together in one test. With a test server, its `storage` is the `machine` storage of `useStorage`, as on one machine.
+`answers.server` stands in for your server part as `useServer` and `getServer` reach it. It goes under `answers`, never beside it. Give it methods, or a test server from `createTestServer`, so the client and the server part run together in one test. With a test server, its `storage` is what `storage.machine` keeps, the `machine` storage of `useStorage`, as on one machine.
 
 The page needs `@happy-dom/global-registrator`, which a new project already has:
 
@@ -150,6 +150,106 @@ test('pokes a chat at most 20 times an hour', async () => {
 ```
 
 Storage and secrets live in memory, `clock.advance('5m')` runs every `schedule` that falls due, and `fire` hands a machine event to `onEvent` only with its permission. `machine.run` checks its input as the machine does and throws for one of the wrong shape. `machine.dataFolder` is a fresh folder of each test server's own, removed once the tests are done. `emitted` lists what `emit` said; an `emit` without a payload has none there, as a client hears it.
+
+A test server opens terminals itself. `terminals` lists each one with the profile it runs, what that profile's `spawn` described and what `terminals.write` typed into it. Give `terminals` in the options for one a person opened, which refuses a write, and set `needsYou` on one for an agent that waits. `profile(id)` asks a terminal profile what the machine asks it:
+
+```ts
+const machine = await createTestServer<typeof server>();
+
+await machine.call('openShell', 'project-1');
+
+expect(machine.terminals[0]).toMatchObject({
+    profile: 'service-shell',
+    written: ['ls\n']
+});
+expect(await machine.profile('service-shell').spawn()).toMatchObject({
+    command: 'sh'
+});
+```
+
+Give the project's files under `files`, by path, as text or as a `Uint8Array`. Every call of `files` reads them, a write of the server part changes them, and `writeFile(path, contents)` changes one as a person would and tells every watch that follows it which path changed. A file's version starts at `1` and moves with every write, so a write against an old version answers `changed`. `launchSource(id)` asks a launch source what the machine asks it, and `problems` holds what the problem sources reported:
+
+```ts
+const machine = await createTestServer<typeof server>({
+    files: {
+        'compose.yaml': 'services:\n  web:\n    command: bun run dev\n'
+    }
+});
+const source = machine.launchSource('compose');
+const [before] = await source.list();
+
+machine.writeFile('compose.yaml', 'services:\n  web:\n    command: bun run dev --host\n');
+
+const [after] = await source.list();
+
+expect(source.changes).toBe(1);
+expect(after?.fingerprint).not.toBe(before?.fingerprint);
+```
+
+`list` leaves out a launch the machine would not take, and `logs` says why. `fire('project.opened', { project })` and `fire('launch.status', ...)` hand over the machine events of the same name.
+
+Give the nodes of your own types in the test's project under `nodes`. `canvas.nodes` reads them and `canvas.update` changes them in place, so `nodes` shows what a sync wrote. `dispose()` runs every `onDispose`, as a stop of the process does:
+
+```ts
+const machine = await createTestServer<typeof server>({
+    nodes: [{ id: 'issue-1', type: 'issue', data: { key: 'TRK-1' } }]
+});
+
+await machine.clock.advance('5m');
+
+expect(machine.nodes[0]?.data).toEqual({ key: 'TRK-1', state: 'closed' });
+```
+
+An answer under `agents.run` gets a `signal` that aborts once the server part lets go of the call, and one under `chats.read` gets the `since` it was asked with.
+
+`machineSource(id)` asks a machine source the same way. `start` takes the id of a place and answers the description with the lines the source reported. It runs nothing:
+
+```ts
+const source = machine.machineSource('container');
+const [place] = await source.list();
+const { start, reports } = await source.start(place.id);
+
+expect(reports).toEqual(['Reading container.json']);
+expect(start.steps.map((step) => step.title)).toEqual(['Build the image', 'Start the container']);
+```
+
+Pass `{ signal }` to stop the start while the source describes it. `start` rejects for a description the machine would not take.
+
+`reference(id)` and `slashCommand(name)` ask what your server part offers after `#` and `/`:
+
+```ts
+const tickets = machine.reference('tickets');
+const [first] = await tickets.list();
+
+expect(await tickets.read(first)).toContain(first.name);
+expect(await machine.slashCommand('ticket').run('T-1')).toStartWith('T-1');
+```
+
+`uiSource(id)` reads a UI source as the machine reads it for a block, and holds the answer to the same size:
+
+```ts
+const source = machine.uiSource('checks');
+
+expect(source.name).toBe('acme.builds/checks');
+expect(await source.read({ change: '42' })).toEqual([
+    {
+        name: 'unit',
+        state: 'passed'
+    }
+]);
+```
+
+`notificationChannel(id)` hands a channel one notification, as the machine does once it decided one goes out. What you leave out is filled in:
+
+```ts
+const channel = machine.notificationChannel('room');
+
+expect(await channel.deliver({ title: 'Import', reason: 'limit' })).toBe(true);
+```
+
+It answers false for a `deliver` that threw, with the reason in `logs`.
+
+A test host and a test server run your extension as `ruimte extension dev` does, so a [proposed part](/docs/extensions/manifest#proposed-parts) works. With `provenance: 'installed'` they run it as an extension a person installed, and `createTestHost` and `createTestServer` reject with what that person reads in Settings. In a test host, `terminals` lists what `terminals.open` opened and what was typed into each.
 
 Each test host and test server loads your files afresh, so no state carries from one test to the next. A package from `node_modules` loads once.
 

@@ -1,5 +1,7 @@
+import { earlierApiPreviewRefusal, EXTENSION_API_VERSION, extensionApiText, supportsExtensionApi } from './extension-api.ts';
 import { extensionPermissionProblems } from './extension-permissions.ts';
-import { clashingPackPath, EXTENSION_API_VERSION, ExtensionManifestSchema, ExtensionPackSchema, isSafePackPath, type ExtensionManifest } from './extension.ts';
+import { extensionProvidesProblems, proposedRefusal } from './extension-providers.ts';
+import { clashingPackPath, ExtensionManifestSchema, ExtensionPackSchema, isSafePackPath, type ExtensionManifest } from './extension.ts';
 
 const TOO_LARGE_MESSAGE = 'This pack unpacks to more than an extension may hold';
 
@@ -32,7 +34,7 @@ export type ExtensionPackReading =
 /* How a refusal of another API version reads where the check runs: the build, the machine and the shell each word it. */
 export type ApiRefusal = (manifest: ExtensionManifest) => string;
 
-const THIS_RUIMTE: ApiRefusal = (manifest) => `${manifest.id} needs API ${manifest.api}; this Ruimte has ${EXTENSION_API_VERSION}`;
+const THIS_RUIMTE: ApiRefusal = (manifest) => `${manifest.id} needs API ${extensionApiText(manifest.api)}; this Ruimte has ${EXTENSION_API_VERSION}`;
 
 interface ManifestWords {
     /* What a refusal of the permissions names; the extension's id by default. */
@@ -41,17 +43,22 @@ interface ManifestWords {
 }
 
 /*
- * What a manifest must meet wherever it comes from: the API version of this Ruimte, and permissions it knows. Refused
- * when it comes in, never when it loads, so one already installed keeps working on a Ruimte that knows less.
+ * What a manifest must meet wherever it comes from: an API this Ruimte has (`supportsExtensionApi`), permissions it
+ * knows, and a `provides` and `proposed` that hold together. Only the API is checked again when it loads; the rest is
+ * refused when it comes in, so one already installed keeps working on a Ruimte that knows less.
  */
 export function extensionManifestProblem(manifest: ExtensionManifest, words: ManifestWords = {}): ExtensionPackProblem | null {
     const { subject = manifest.id, refusesApi = THIS_RUIMTE } = words;
 
-    if (manifest.api !== EXTENSION_API_VERSION) {
+    if (typeof manifest.api === 'number') {
+        return { code: 'pack-api', message: earlierApiPreviewRefusal(manifest.name) };
+    }
+
+    if (!supportsExtensionApi(manifest.api)) {
         return { code: 'pack-api', message: refusesApi(manifest) };
     }
 
-    const problems = extensionPermissionProblems(manifest.permissions);
+    const problems = [...extensionPermissionProblems(manifest.permissions), ...extensionProvidesProblems(manifest)];
 
     return problems.length > 0 ? { code: 'pack-manifest', message: `${subject}: ${problems.join('; ')}` } : null;
 }
@@ -111,7 +118,14 @@ function readUnzipped(unzipped: Uint8Array, refusesApi: ApiRefusal): ExtensionPa
 
     const problem = extensionManifestProblem(manifest.data, { refusesApi });
 
-    return problem === null ? { ok: true, manifest: manifest.data, files: pack.data.files } : { ok: false, ...problem };
+    if (problem !== null) {
+        return { ok: false, ...problem };
+    }
+
+    // A pack is read to install it, and what a person installed never runs a proposed part.
+    const proposed = proposedRefusal(manifest.data, 'installed');
+
+    return proposed === null ? { ok: true, manifest: manifest.data, files: pack.data.files } : { ok: false, code: 'pack-manifest', message: proposed };
 }
 
 /*

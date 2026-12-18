@@ -39,6 +39,22 @@ export const HOME_FOLDERS = {
 
 export type HomeFolder = keyof typeof HOME_FOLDERS;
 
+/*
+ * What a machine holds of its extensions, under `extensions`: the ids installed, each one's version in use and whether it
+ * is on, and the folders `ruimte extension dev` linked with the ones a person turned off. The daemon writes them
+ * (`apps/server/src/extensions/store.ts`); the desktop shell in machine mode `none` reads them, to know without
+ * starting its quiet machine whether an extension there needs it.
+ */
+export const EXTENSION_STORE = {
+    folder: 'extensions',
+    installed: 'installed.json',
+    current: 'current.json',
+    versions: 'versions',
+    links: 'dev-links.json',
+    linksOff: 'dev-links-off.json',
+    builtInsOff: 'built-ins-off.json'
+} as const;
+
 /* The shots computer use takes, under its helper's folder. */
 export const COMPUTER_USE_SCREENSHOTS = 'screenshots';
 
