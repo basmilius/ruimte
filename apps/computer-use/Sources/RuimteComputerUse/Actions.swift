@@ -370,6 +370,7 @@ extension Agent {
         if request.front != true {
             let keys = try keyTarget(app)
             return try await act(app, request, at: focusPoint(app), as: look, reportPoint: false) {
+                try self.checkKeyTarget(keys, in: app)
                 let target = AX.summary(keys.focused ?? keys.window)
                 if let field = keys.focused, await Self.insert(text, into: field) {
                     return ["typed": text.count, "method": "AXSelectedText", "target": target]
@@ -404,6 +405,7 @@ extension Agent {
         return try await act(app, request, at: focusPoint(app), as: look, reportPoint: false) {
             var answer: [String: Any] = ["pressed": combos.map(\.name)]
             if let keys {
+                try self.checkKeyTarget(keys, in: app)
                 answer["target"] = AX.summary(keys.focused ?? keys.window)
                 answer["method"] = "keys to the app"
                 Self.aimKeys(keys, main: true)
@@ -414,8 +416,9 @@ extension Agent {
             var pressedItems: [String] = []
             for combo in combos {
                 try self.checkStopped()
-                if keys != nil {
+                if let keys {
                     try self.checkAction(app, request)
+                    try self.checkKeyTarget(keys, in: app)
                 }
                 if keys != nil, let item = Self.menuItem(for: combo, in: app) {
                     let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
@@ -611,10 +614,28 @@ extension Agent {
         if AX.attribute(window, kAXMinimizedAttribute) as? Bool == true {
             throw AgentError.needsFront("The window of \(name) is minimized, so keys need the app in front")
         }
-        let focused = focusedElement(app).flatMap { element -> AXUIElement? in
+        let focused = focusedControl(app)
+        return KeyTarget(window: window, focused: focused, aim: focused.flatMap(Self.aim(at:)))
+    }
+
+    private func focusedControl(_ app: NSRunningApplication) -> AXUIElement? {
+        focusedElement(app).flatMap { element -> AXUIElement? in
             AX.role(element) == kAXApplicationRole || AX.role(element) == kAXWindowRole ? nil : element
         }
-        return KeyTarget(window: window, focused: focused, aim: focused.flatMap(Self.aim(at:)))
+    }
+
+    /// The window can stay key while another control takes the input during a glide or between keys.
+    /// Read only the approved app. Avoid walking a browser's ancestors on every character.
+    private func checkKeyTarget(_ keys: KeyTarget, in app: NSRunningApplication) throws {
+        try checkStopped()
+        let window = AX.keyWindow(of: AXUIElementCreateApplication(app.processIdentifier))
+        let focused = focusedControl(app)
+        let owner = focused == keys.focused ? keys.aim : focused.flatMap(Self.aim(at:))
+        guard !app.isTerminated, !app.isHidden,
+              FocusLanding.unchanged(window: keys.window, focused: keys.focused, owner: keys.aim,
+                                     currentWindow: window, currentFocus: focused, currentOwner: owner) else {
+            throw AgentError("the input target changed. No further keys were sent. Check what reached the field before continuing")
+        }
     }
 
     private static func aim(at focused: AXUIElement) -> AXUIElement? {
@@ -699,10 +720,11 @@ extension Agent {
         let valueNow = { keys.aim.flatMap { AX.describe(AX.attribute($0, kAXValueAttribute)) } }
         let before = valueNow()
         try checkAction(app, request)
+        try checkKeyTarget(keys, in: app)
         let generation = overlay.spaceGeneration
         Self.aimKeys(keys, main: true)
         return try await KeysBehind.type(text, before: before, send: { character in
-            try self.checkStopped()
+            try self.checkKeyTarget(keys, in: app)
             guard self.overlay.spaceGeneration == generation else {
                 throw AgentError("the Space changed while typing. Check what reached the field")
             }

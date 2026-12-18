@@ -88,6 +88,7 @@ final class Agent {
     private var chromium: [pid_t: ChromiumMode] = [:]
     private var queueTail: Task<Void, Never>?
     private var queued: [UUID: Task<Data, Never>] = [:]
+    private var desktop = DesktopSession()
 
     init(home: Home) {
         self.home = home
@@ -104,6 +105,39 @@ final class Agent {
             for task in self.queued.values {
                 task.cancel()
             }
+        }
+        observeDesktop()
+    }
+
+    private func observeDesktop() {
+        let workspace = NSWorkspace.shared.notificationCenter
+        let distributed = DistributedNotificationCenter.default()
+        // The distributed signals are advisory. A lock invalidates work, an unlock never
+        // authorizes a write. Neither the screen waking nor a quiet input device is an unlock.
+        let changes: [(NotificationCenter, Notification.Name, DesktopSession.Change)] = [
+            (workspace, NSWorkspace.sessionDidResignActiveNotification, .leftConsole),
+            (workspace, NSWorkspace.sessionDidBecomeActiveNotification, .returnedToConsole),
+            (distributed, Notification.Name("com.apple.screenIsLocked"), .locked),
+            (distributed, Notification.Name("com.apple.screenIsUnlocked"), .unlocked),
+        ]
+        for (center, name, change) in changes {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.desktopChanged(change)
+                }
+            }
+        }
+    }
+
+    private func desktopChanged(_ change: DesktopSession.Change) {
+        desktop.receive(change)
+        for task in queued.values {
+            task.cancel()
+        }
+        releaseWindows()
+        // A session the person paused or took over must not resume on unlock.
+        if overlay.control.mode == .running {
+            _ = try? overlay.presence("end", step: nil, ends: false)
         }
     }
 
@@ -123,7 +157,7 @@ final class Agent {
         switch request.command {
         case "doctor":
             return await respond {
-                var result = Permissions.doctor(prompt: request.prompt ?? true, only: request.grant)
+                var result = Permissions.doctor(prompt: !self.desktop.unavailable && (request.prompt ?? true), only: request.grant)
                 result["session"] = self.overlay.control.summary
                 result["instance"] = Self.instance
                 result["sequence"] = Self.supportsSequence
@@ -138,6 +172,9 @@ final class Agent {
             }
             return Response.success(["stopped": true])
         case "presence":
+            if desktop.unavailable && request.state != "end" {
+                return Response.success(["session": false, "shown": NSNull()])
+            }
             return await respond { try self.overlay.presence(request.state, step: request.step, ends: request.ends == true) }
         case "clear-stop":
             // The daemon tells the stopped agent itself, so another agent it serves is not refused for that stop.
@@ -198,14 +235,28 @@ final class Agent {
     /// Waits for the task while a pause, a take-over or a stop can cancel it.
     private func interruptible(_ task: Task<Data, Never>) async -> Data {
         let id = UUID()
+        let generation = desktop.generation
         queued[id] = task
         let result = await task.value
         queued[id] = nil
+        // A write may have reached the app before cancellation. Never report a user stop or
+        // hand out information from the preceding desktop, even after a rapid lock and unlock.
+        if generation != desktop.generation {
+            return Response.failure("the desktop session changed. Check the current state after unlock. Do not retry an interrupted action")
+        }
         return result
     }
 
     private func perform(_ request: Request, started: ContinuousClock.Instant = .now) async throws -> [String: Any] {
         try Task.checkCancellation()
+        try desktop.check(request.command)
+        // A helper started after a switch may have missed the notification.
+        guard let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+              session[kCGSessionOnConsoleKey] as? Bool == true,
+              session[kCGSessionLoginDoneKey] as? Bool == true,
+              NSWorkspace.shared.frontmostApplication?.bundleIdentifier != "com.apple.loginwindow" else {
+            throw AgentError("the desktop session is unavailable. Wait for the person, then read a fresh state")
+        }
         try Permissions.requireAccessibility()
         try bindSession(request)
         let app: NSRunningApplication
@@ -241,7 +292,10 @@ final class Agent {
             case "state":
                 overlay.clearStop()
                 try checkStopped()
-                return try await look(app, request)
+                let state = try await look(app, request)
+                try checkStopped()
+                desktop.inspected()
+                return state
             case "click":
                 result = try await click(app, request)
             case "scroll":
