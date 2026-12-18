@@ -345,11 +345,16 @@ struct WorkflowStatusIcon: View {
 @MainActor final class ChatActivityDerivation {
     private var key: (revision: Int, count: Int)?
     private var cached: [ChatSubagentItem] = []
+    private let derive: ([ChatItem]) -> [ChatSubagentItem]
+
+    init(derive: @escaping ([ChatItem]) -> [ChatSubagentItem] = ChatSubagents.activity) {
+        self.derive = derive
+    }
 
     func subagents(revision: Int, count: Int, items: () -> [ChatItem]) -> [ChatSubagentItem] {
         if let key, key.revision == revision, key.count == count { return cached }
         key = (revision, count)
-        cached = ChatSubagents.activity(items())
+        cached = derive(items())
         return cached
     }
 }

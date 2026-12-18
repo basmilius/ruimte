@@ -169,7 +169,7 @@ final class SessionScreenTests: XCTestCase {
     }
 }
 
-private final class InvalidationFlag: Sendable {
+final class InvalidationFlag: Sendable {
     private let state = Mutex(false)
     var raised: Bool {
         get { state.withLock { $0 } }
