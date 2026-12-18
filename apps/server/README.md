@@ -228,7 +228,8 @@ $RUIMTE_HOME/
   computer-use/                    0700, shared with the computer use helper
     settings.json                  whether computer use is on, and the language it speaks
     grants.json                    apps let in for always, and apps seen running shells
-    overlay.json                   the words of the helper's menu bar item and its menu
+    overlay.json                   helper language, menu labels and daemon PID
+    guardian-active                empty marker until the preview closes or a stop is acknowledged
     agent.sock, screenshots/       the helper's own (apps/computer-use/README.md); captures swept after an hour
   browser/                         the profile of the pages the daemon runs for clients without a browser
   screenshots/                     pngs `browser_shot` and `device_shot` wrote, swept after a day
@@ -352,6 +353,8 @@ A terminal agent's permission request is answered in its CLI's prompt; the hook 
 An agent operates the apps of this Mac through the `computer_*` tools, carried out by the helper app in `apps/computer-use` (`src/computer`). `apps/computer-use/README.md` covers the helper and `src/computer/CLAUDE.md` what the daemon enforces.
 
 The helper is `Contents/Helpers/Ruimte Computer Use.app` in Ruimte.app and `apps/computer-use/dist/Ruimte Computer Use Dev.app` in a checkout. The daemon starts it with `open -g <app> --args --home $RUIMTE_HOME` on first need and quits it when the feature is turned off or the daemon stops. A daemon from npm or on Linux has no helper and answers `unavailable`. `computer.restart` relaunches it, since macOS applies a Screen Recording grant only to a fresh launch.
+
+In Ruimte Dev the person can preview the session on all displays from the helper's menu. The preview belongs to one turn and grants no permission to work while locked. See [Guardian](../computer-use/README.md#guardian).
 
 ## Devices
 

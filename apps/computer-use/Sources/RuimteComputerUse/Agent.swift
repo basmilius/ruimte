@@ -78,6 +78,7 @@ final class Agent {
     private static let queuedCommands: Set<String> = ["state", "click", "scroll", "type", "key", "set-value", "open", "menu", "read", "drag", "sequence-step", "sequence-state"]
 
     let home: Home
+    private let trialOwner: pid_t?
     let overlay: Overlay
     var snapshots: [pid_t: Snapshot] = [:]
     var sequence: GuardedSequence?
@@ -89,10 +90,19 @@ final class Agent {
     private var queueTail: Task<Void, Never>?
     private var queued: [UUID: Task<Data, Never>] = [:]
     private var desktop = DesktopSession()
+    private var foregroundCalls = 0
+    private var quitting = false
 
-    init(home: Home) {
+    init(home: Home, trialOwner: pid_t? = nil) {
         self.home = home
-        overlay = Overlay(configPath: home.overlayConfigPath)
+        self.trialOwner = trialOwner
+        overlay = Overlay(home: home, trial: trialOwner != nil)
+        overlay.presentationSession = { [weak self] config in
+            guard let self, !self.quitting, Home.isDevelopment(bundleIdentifier: Bundle.main.bundleIdentifier),
+                  !self.desktop.unavailable else { return nil }
+            return GuardianSession(config: config, turn: self.sessionID, control: self.overlay.control,
+                                   foregroundBusy: self.foregroundCalls > 0)
+        }
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1.5)
         overlay.onEnd = { [weak self] in
             self?.releaseWindows()
@@ -135,21 +145,40 @@ final class Agent {
             task.cancel()
         }
         releaseWindows()
+        if overlay.guardian != nil {
+            overlay.stop(presentFeedback: false)
+            return
+        }
         // A session the person paused or took over must not resume on unlock.
         if overlay.control.mode == .running {
             _ = try? overlay.presence("end", step: nil, ends: false)
         }
     }
 
+    func prepareForTermination() {
+        guard !quitting else { return }
+        quitting = true
+        for task in queued.values {
+            task.cancel()
+        }
+        overlay.dismissGuardian()
+    }
+
     func handle(_ data: Data) async -> Data {
         if let refusal = authenticate(data) {
             return Response.failure(refusal, code: "home-refused")
+        }
+        guard !quitting else {
+            return Response.failure("the Computer Use helper is quitting")
         }
         let request: Request
         do {
             request = try JSONDecoder().decode(Request.self, from: data)
         } catch {
             return Response.failure("malformed request: \(error)")
+        }
+        if let trialOwner, !GuardianTrial.allows(request, parent: trialOwner) {
+            return Response.failure("outside the guardian preview")
         }
         if let action = SessionAction(rawValue: request.command) {
             return Response.success(overlay.press(action))
@@ -166,6 +195,7 @@ final class Agent {
         case "apps":
             return await respond { Targets.list() }
         case "quit":
+            prepareForTermination()
             Task {
                 try? await Task.sleep(for: .milliseconds(150))
                 NSApp.terminate(nil)
@@ -213,6 +243,9 @@ final class Agent {
         do {
             return Response.success(try await body())
         } catch is CancellationError {
+            if quitting {
+                return Response.failure("the Computer Use helper is quitting")
+            }
             return Response.failure(overlay.refusal ?? AgentError.stopped)
         } catch let error as AgentError {
             return Response.failure(error)
@@ -250,6 +283,20 @@ final class Agent {
     private func perform(_ request: Request, started: ContinuousClock.Instant = .now) async throws -> [String: Any] {
         try Task.checkCancellation()
         try desktop.check(request.command)
+        if overlay.recovering {
+            throw AgentError.stopped
+        }
+        if let guardian = overlay.guardian {
+            if guardian.turn != request.sessionID {
+                overlay.dismissGuardian(restoreFocus: true)
+            }
+            try guardian.check(request)
+        }
+        let foreground = request.front == true
+        if foreground { foregroundCalls += 1 }
+        defer {
+            if foreground { foregroundCalls -= 1 }
+        }
         // A helper started after a switch may have missed the notification.
         guard let session = CGSessionCopyCurrentDictionary() as? [String: Any],
               session[kCGSessionOnConsoleKey] as? Bool == true,
@@ -292,8 +339,17 @@ final class Agent {
             case "state":
                 overlay.clearStop()
                 try checkStopped()
-                let state = try await look(app, request)
+                var state = try await look(app, request)
                 try checkStopped()
+                if let trialOwner {
+                    let fields = snapshots[trialOwner]?.handles.byIndex.filter {
+                        AX.role($0.value) == kAXTextFieldRole && AX.string($0.value, kAXIdentifierAttribute) == GuardianTrial.field
+                    }
+                    guard fields?.count == 1, let index = fields?.first?.key else {
+                        throw AgentError("the guardian sample field is missing or ambiguous")
+                    }
+                    state["sample"] = index
+                }
                 desktop.inspected()
                 return state
             case "click":
@@ -305,6 +361,13 @@ final class Agent {
             case "key":
                 result = try await key(app, request)
             case "set-value":
+                if let trialOwner {
+                    guard let index = request.element, let field = snapshots[trialOwner]?.handles.byIndex[index],
+                          AX.role(field) == kAXTextFieldRole,
+                          AX.string(field, kAXIdentifierAttribute) == GuardianTrial.field else {
+                        throw AgentError("outside the guardian sample field")
+                    }
+                }
                 result = try await setValue(app, request)
             case "menu":
                 result = try await menu(app, request)
@@ -651,6 +714,7 @@ final class Agent {
         try checkStopped()
         begin(app, request, near: point, window: actionWindowFrame(app, request))
         if request.front != true {
+            overlay.expectGuardianActivation(of: app.processIdentifier, for: 3)
             overlay.keepPersonInFront(for: 3)
         }
         defer {

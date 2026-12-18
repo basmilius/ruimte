@@ -224,6 +224,30 @@ In an AppKit trial on December 18, 2026, the sample app's counter advanced throu
 - A stop cancels what runs and ends the session. Later commands get `stopped` until the next `cu state` or a `clear-stop`, which the daemon sends once it told its agents.
 - `pause`, `resume` and `stop` on the socket are the same items. `doctor` answers with `session` (`active`, `mode`, `stopped`) without changing it.
 
+### Guardian
+
+**The preview leaves the Mac unlocked.** In Ruimte Dev, start a Computer Use turn and choose **Preview on unlocked Mac** from the helper's menu. The choice applies to the turn that opened the menu. No agent command starts it. Each display shows the current step, elapsed time and controls over its own blurred wallpaper. The helper keeps the wallpaper in memory. App grants still apply and foreground actions are refused.
+
+Use Option-Space to pause or resume, Return to take over, or Option-Escape to stop. Taking over follows the ordinary session rules. The preview closes when the turn ends or the helper quits. An app that brings itself forward during its own launch or background action closes the preview without stopping the agent. Other focus changes, switching Spaces, changing displays, sleep, locking or losing the daemon interrupt the preview and stop input. A helper that restarts with a pending `guardian-active` marker reports a stop and refuses app requests until the daemon acknowledges it.
+
+#### Locked use
+
+**Allow while your Mac is locked** is disabled in Ruimte Dev. There is no stored consent. If macOS locks, the person unlocks it through macOS. Neither the wallpaper nor the recovery marker protects an unlocked desktop if the helper exits.
+
+The signed Codex Computer Use bundle inspected on December 18, 2026 (26.916.1001103) ships a service, a lock screen guardian, an installer and an authorization plug-in. The bundle establishes which components ship. [OpenAI's locked use documentation](https://learn.chatgpt.com/docs/computer-use#locked-use) describes a temporary unlock limited to a trusted turn, with a return to the system lock on local input.
+
+Ruimte installs no authorization plug-in. Enabling this setting would require a separate local opt-in, system authentication on return, and independent enforcement that restores the system lock on local input, loss of display coverage, timeout or failure of any component. Verify those cases with multiple displays, sleep and user switching before allowing unattended use. A normal app window cannot enforce these guarantees.
+
+#### Standalone trial
+
+From `apps/computer-use`, run `bun scripts/build.ts --guardian-preview` and open `dist/Ruimte Guardian Preview.app`. This development build leaves the Mac unlocked. Its panels provide no security boundary. Keep using the macOS lock screen when you step away.
+
+Preview shows the current wallpaper if available and runs without a helper. Computer Use starts a private helper limited to the preview's sample field and three fixed values. It requires Accessibility access and checks each write against both the field and the helper's readback. The preview reads the language from the development machine's Computer Use settings when available. It saves no consent, grants or language changes.
+
+Choose a mode, optionally select all displays, allow one test and press Start test. Each run ends after at most 15 seconds. Return, Escape, leaving the app or locking the Mac ends the trial early. A new run needs fresh consent.
+
+Keep both apps together in `dist`. In Computer Use mode, Request access asks macOS for Accessibility from **Ruimte Guardian Helper**. macOS can assign a nested app's permission to the outer app instead, so the helper has its own bundle beside the preview. Neither Ruimte Guardian Preview nor Ruimte Computer Use Dev needs a grant for this test. The system permission lasts until revoked. Returning from Settings never starts a test.
+
 ### The look
 
 `Sources/Phantom` holds the look (`OverlayStyle.swift`, `PhantomForms.swift`, `PhantomLook.swift`, `Motion.swift`), after 8a and 9a of the design. The cursor is graphite with a white rim on every ground, and color appears only in its signs. Every form is an outline of 160 points, so any two morph point by point. The cursor travels on an arc that bows up the screen, and a longer way takes longer (`PhantomTravel`); under Reduce Motion it jumps. `cu render` draws it offscreen without a grant or screen:

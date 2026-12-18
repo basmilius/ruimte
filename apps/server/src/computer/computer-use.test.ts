@@ -37,7 +37,9 @@ describe('computer use', () => {
         const { computer, home } = await computerSetup({ enabled: false });
         const overlay = async (): Promise<{ menuTitle: string }> => JSON.parse(await readFile(join(home, 'computer-use', 'overlay.json'), 'utf8'));
         await computer.setEnabled(true, 'nl-NL');
-        expect((await overlay()).menuTitle).toBe('Ruimte bedient deze Mac');
+
+        expect(await overlay()).toMatchObject({ menuTitle: 'Ruimte bedient deze Mac', language: 'nl', daemonPid: process.pid });
+
         await computer.setLanguage('en');
         expect((await overlay()).menuTitle).toBe('Ruimte is using this Mac');
         await computer.setEnabled(false, undefined);

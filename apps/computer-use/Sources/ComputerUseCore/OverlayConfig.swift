@@ -3,6 +3,8 @@ import Foundation
 /// The words of the menu bar item. The daemon writes it in the language of the interface; a missing file or key
 /// falls back to English.
 public struct OverlayConfig: Decodable, Equatable, Sendable {
+    public var language = "en"
+    public var daemonPid: Int32?
     public var menuTitle = "Ruimte is using this Mac"
     public var pause = "Pause"
     public var resume = "Resume"
@@ -34,8 +36,9 @@ public struct OverlayConfig: Decodable, Equatable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        daemonPid = try? container.decode(Int32.self, forKey: .daemonPid)
         let words: [(CodingKeys, WritableKeyPath<OverlayConfig, String>)] = [
-            (.menuTitle, \.menuTitle), (.pause, \.pause), (.resume, \.resume),
+            (.language, \.language), (.menuTitle, \.menuTitle), (.pause, \.pause), (.resume, \.resume),
             (.takeOver, \.takeOver), (.stop, \.stop), (.backgroundMenuTitle, \.backgroundMenuTitle),
         ]
         for (key, path) in words {
@@ -49,6 +52,8 @@ public struct OverlayConfig: Decodable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
+        case language
+        case daemonPid
         case menuTitle
         case pause
         case resume

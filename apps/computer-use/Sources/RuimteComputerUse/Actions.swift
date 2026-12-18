@@ -491,6 +491,9 @@ extension Agent {
         if let running = try? Targets.resolve(query) {
             app = running
             if app.isHidden {
+                if behind {
+                    overlay.expectGuardianActivation(of: app.processIdentifier, for: 3)
+                }
                 app.unhide()
             }
             if !behind {
@@ -502,15 +505,17 @@ extension Agent {
             }
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = !behind
-            overlay.expectActivation(for: 10)
+            overlay.expectLaunch(at: url, for: 10)
             if behind {
                 overlay.keepPersonInFront(for: 10)
             }
             do {
                 app = try await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
             } catch {
+                overlay.finishLaunch(pid: nil)
                 throw AgentError("could not launch \(url.path): \(error.localizedDescription)")
             }
+            overlay.finishLaunch(pid: app.processIdentifier)
             // Many apps activate themselves once they finished launching, whatever the configuration asked.
             overlay.operating(in: nil, pid: app.processIdentifier)
             launched = true

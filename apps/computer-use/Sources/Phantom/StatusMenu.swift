@@ -3,7 +3,7 @@ import ComputerUseCore
 
 /// The menu bar item while a session runs (1a of the session design): a template arrow and the time, or a pulsing
 /// amber dot and what the agent waits for. Its menu holds a head with the title, the step and the time, then pause,
-/// take over and stop. It is the only control of a session on the screen.
+/// take over and stop. Full-screen presentation is a separate, local choice.
 @MainActor
 public final class StatusMenu: NSObject, NSMenuDelegate {
     public struct Content: Equatable {
@@ -31,6 +31,8 @@ public final class StatusMenu: NSObject, NSMenuDelegate {
     public var onTogglePause: (() -> Void)?
     public var onTakeOver: (() -> Void)?
     public var onStop: (() -> Void)?
+    public var onShowGuardian: ((GuardianSession) -> Void)?
+    public var guardianSession: (() -> GuardianSession?)?
     private var item: NSStatusItem?
     private var content: Content?
     private var config = OverlayConfig()
@@ -101,6 +103,14 @@ public final class StatusMenu: NSObject, NSMenuDelegate {
         headItem.view = head
         menu.addItem(headItem)
 
+        if let session = guardianSession?() {
+            let title = config.language == "nl" ? "Test scherm met ontgrendelde Mac" : "Preview on unlocked Mac"
+            let show = NSMenuItem(title: title, action: #selector(showGuardian(_:)), keyEquivalent: "")
+            show.representedObject = session
+            show.target = self
+            menu.addItem(show)
+        }
+
         let pause = NSMenuItem(title: content.mode == .running ? config.pause : config.resume, action: #selector(togglePause), keyEquivalent: content.pauseKey ? " " : "")
         pause.keyEquivalentModifierMask = .option
         pause.target = self
@@ -123,6 +133,12 @@ public final class StatusMenu: NSObject, NSMenuDelegate {
 
     @objc private func togglePause() {
         onTogglePause?()
+    }
+
+    @objc private func showGuardian(_ item: NSMenuItem) {
+        if let session = item.representedObject as? GuardianSession {
+            onShowGuardian?(session)
+        }
     }
 
     @objc private func takeOver() {

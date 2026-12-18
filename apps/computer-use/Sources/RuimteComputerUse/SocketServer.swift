@@ -13,11 +13,13 @@ final class SocketServer: Sendable {
     static let answerDeadline: Duration = .seconds(10)
 
     private let path: String
+    private let trialOwner: pid_t?
     private let handler: @Sendable (Data) async -> Data
     private let slots = DispatchSemaphore(value: SocketServer.maxConnections)
 
-    init(path: String, handler: @escaping @Sendable (Data) async -> Data) {
+    init(path: String, trialOwner: pid_t? = nil, handler: @escaping @Sendable (Data) async -> Data) {
         self.path = path
+        self.trialOwner = trialOwner
         self.handler = handler
     }
 
@@ -70,6 +72,14 @@ final class SocketServer: Sendable {
             guard getpeereid(client, &uid, &gid) == 0, uid == getuid() else {
                 close(client)
                 continue
+            }
+            if let trialOwner {
+                var peer: pid_t = 0
+                var size = socklen_t(MemoryLayout.size(ofValue: peer))
+                guard getsockopt(client, SOL_LOCAL, LOCAL_PEERPID, &peer, &size) == 0, peer == trialOwner else {
+                    close(client)
+                    continue
+                }
             }
             UnixSocket.disableSigpipe(client)
             slots.wait()

@@ -31,6 +31,16 @@ enum Permissions {
         }
     }
 
+    /// Only the preview's explicit permission button takes this path. No socket is opened.
+    static func requestTrialAccessibility() {
+        if !AXIsProcessTrusted(), !askedBefore("accessibility") {
+            AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+            noteAsked("accessibility")
+        } else if let pane = URL(string: accessibilityPane) {
+            NSWorkspace.shared.open(pane)
+        }
+    }
+
     static func doctor(prompt: Bool, only grant: String? = nil) -> [String: Any] {
         let accessibility = AXIsProcessTrusted()
         let screenRecording = CGPreflightScreenCaptureAccess()
