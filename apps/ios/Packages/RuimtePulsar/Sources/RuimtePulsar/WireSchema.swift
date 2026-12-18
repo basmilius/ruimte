@@ -65,13 +65,39 @@ public enum JSONValue: Codable, Sendable, Equatable {
     public var boolValue: Bool? { if case .bool(let value) = self { value } else { nil } }
 
     /// Built from `JSONSerialization`, about four times faster than `JSONDecoder`, whose `init(from:)` above throws an
-    /// error for every type a value is not. A document `JSONSerialization` refuses still gets `JSONDecoder`'s verdict.
+    /// error for every type a value is not. A document `JSONSerialization` refuses still gets `JSONDecoder`'s verdict,
+    /// and so does one holding a byte order mark: `JSONSerialization` drops U+FEFF from the start of a string, which
+    /// would change a file's contents.
     public static func decode(_ data: Data) throws -> JSONValue {
         let cleaned = replacingLoneSurrogates(in: data)
-        guard let object = try? JSONSerialization.jsonObject(with: cleaned, options: .fragmentsAllowed) else {
+        guard !holdsByteOrderMark(cleaned),
+            let object = try? JSONSerialization.jsonObject(with: cleaned, options: .fragmentsAllowed)
+        else {
             return try JSONDecoder().decode(JSONValue.self, from: cleaned)
         }
         return JSONValue(serialized: object)
+    }
+
+    /// U+FEFF as UTF-8 or as a `﻿` escape in any case.
+    static func holdsByteOrderMark(_ data: Data) -> Bool {
+        data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> Bool in
+            var index = 0
+            while index + 2 < bytes.count {
+                let byte = bytes[index]
+                if byte == 0xEF, bytes[index + 1] == 0xBB, bytes[index + 2] == 0xBF {
+                    return true
+                }
+                if byte == UInt8(ascii: "\\"), index + 5 < bytes.count, bytes[index + 1] == UInt8(ascii: "u"),
+                    bytes[index + 2] | 0x20 == UInt8(ascii: "f"), bytes[index + 3] | 0x20 == UInt8(ascii: "e"),
+                    bytes[index + 4] | 0x20 == UInt8(ascii: "f"), bytes[index + 5] | 0x20 == UInt8(ascii: "f")
+                {
+                    return true
+                }
+                // An escaped backslash is two bytes, so `\\ufeff` is no escape of U+FEFF.
+                index += byte == UInt8(ascii: "\\") ? 2 : 1
+            }
+            return false
+        }
     }
 
     private init(serialized object: Any) {

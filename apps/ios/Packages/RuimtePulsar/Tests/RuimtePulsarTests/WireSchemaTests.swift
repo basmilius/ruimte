@@ -200,6 +200,15 @@ struct WireSchemaTests {
         }
     }
 
+    @Test func aByteOrderMarkAtTheStartOfAStringSurvives() throws {
+        let raw = #"{"text":"\uFEFFa","escaped":"\ufeffb","plain":"\#u{FEFF}c"}"#
+        let value = try JSONValue.decode(Data(raw.utf8))
+        #expect(value["text"]?.stringValue == "\u{FEFF}a")
+        #expect(value["escaped"]?.stringValue == "\u{FEFF}b")
+        #expect(value["plain"]?.stringValue == "\u{FEFF}c")
+        #expect(!JSONValue.holdsByteOrderMark(Data(#"{"path":"C:\\ufeff"}"#.utf8)))
+    }
+
     @Test func optionalNullableHasThreeStates() throws {
         let fixture = try wireFixture()
         let entries = try #require(fixture["validations"]?.arrayValue).filter {
