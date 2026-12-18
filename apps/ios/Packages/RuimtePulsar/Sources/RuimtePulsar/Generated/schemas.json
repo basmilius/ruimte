@@ -86569,6 +86569,15 @@
                         "items": {
                           "type": "string"
                         }
+                      },
+                      "referenceNames": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "string"
+                        }
                       }
                     },
                     "required": [
@@ -86672,15 +86681,6 @@
                               "type": "array",
                               "items": {
                                 "type": "object",
-                      },
-                      "referenceNames": {
-                        "type": "object",
-                        "propertyNames": {
-                          "type": "string"
-                        },
-                        "additionalProperties": {
-                          "type": "string"
-                        }
                                 "properties": {
                                   "code": {
                                     "type": "string"
@@ -90126,6 +90126,15 @@
                           "items": {
                             "type": "string"
                           }
+                        },
+                        "referenceNames": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "additionalProperties": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": [
@@ -90229,15 +90238,6 @@
                                 "type": "array",
                                 "items": {
                                   "type": "object",
-                        },
-                        "referenceNames": {
-                          "type": "object",
-                          "propertyNames": {
-                            "type": "string"
-                          },
-                          "additionalProperties": {
-                            "type": "string"
-                          }
                                   "properties": {
                                     "code": {
                                       "type": "string"
