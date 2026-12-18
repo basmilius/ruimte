@@ -527,13 +527,13 @@ export interface PickedFile {
  * `context.read` and what each node on it reads, so one file or note needs `files.read` and one chat `chats.read` and
  * `files.read`, asked before anything is drawn, and only the nodes it asked for are drawn. A chat on it shows the end of
  * its thread, as much as its frame holds, as on the canvas, and a file the beginning it shows. A node of a kind that
- * does not render, such as a terminal, is drawn as its frame and title alone and asks nothing, and so is a node it cannot
+ * does not render, such as a terminal, is drawn as its frame and title alone and asks nothing. So is a node it cannot
  * draw, such as a PDF, a file outside the project, gone or too large, a chat it cannot read, or a note with a picture on
- * the web, with a line that says why, so the rest is drawn; a missing permission or a timeout still fails the whole call. It renders to `png`, one pixel per unit of the canvas times `scale`, and wider than 8192 units too, within the bounds
- * of a PNG, so lower `scale` for a wide canvas; and to `svg`
- * only while every node is a drawing, a diagram or a group, each in an `<svg>` of its own with its own `viewBox`; any
- * other node answers `unavailable`. A canvas `view` also draws the free texts and lines drawn on it, which `nodes`
- * leaves out, since it names nodes alone.
+ * the web, with a line that says why, so the rest is drawn. A missing permission or a timeout still fails the whole
+ * call. It renders to `png`, one pixel per unit of the canvas times `scale`, also wider than 8192 units within the bounds
+ * of a PNG, so lower `scale` for a wide canvas. It renders to `svg` only while every node is a drawing, a diagram or a
+ * group, each in an `<svg>` of its own with its own `viewBox`; any other node answers `unavailable`. A canvas `view`
+ * also draws the free texts and lines drawn on it, which `nodes` leaves out, since it names nodes alone.
  */
 export type RenderTarget<Props = {}> =
     | { file: string }
@@ -596,11 +596,11 @@ export const host: {
     /**
      * Draws `target` out of view in this window, waits until it settled (pictures, fonts, diagrams and whatever the
      * component marks `data-render-pending`) and answers the bytes of the PDF, PNG or SVG, writing nothing. A file outside
-     * the project, or one that names a picture outside it or on the web, answers `outside-project` (in a chat it is a placeholder); a file that is HTML or
-     * no text `unavailable`; a node or view not in the open project `not-found`; what does not settle within 30 seconds,
-     * or does not print within 30 more, `timeout`; content that failed, such as a diagram that cannot be drawn or a
-     * component that throws, `failed`; and a document or file past 32 MiB, or a PNG past 32 million pixels or longer than
-     * 16384 pixels on a side (its width or height times `scale`), `limit`. A window renders one document at a time with
+     * the project, or one that names a picture outside it or on the web, answers `outside-project`, where a chat draws a
+     * placeholder; a file that is HTML or no text `unavailable`; a node or view not in the open project `not-found`; what
+     * does not settle within 30 seconds, or does not print within 30 more, `timeout`; content that failed, such as a
+     * diagram that cannot be drawn or a component that throws, `failed`; and a document or file past 32 MiB, or a PNG past
+     * 32 million pixels or longer than 16384 pixels on a side (its width or height times `scale`), `limit`. A window renders one document at a time with
      * two waiting, so a call takes about a minute at most, and one that waits behind two others up to about two. A call
      * while three are going answers `limit` at once, so render a batch one after another. Only the desktop app prints and
      * captures a document. In a browser, or a desktop app from before it, a PDF and a PNG of anything but a drawing or a

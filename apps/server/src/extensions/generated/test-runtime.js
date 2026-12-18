@@ -6427,7 +6427,7 @@ function renderPermissions(target) {
   return "node" in target || "nodes" in target || "view" in target ? ["context.read"] : [];
 }
 function renderMemberPermissions(kinds) {
-  return [...new Set(kinds.flatMap((kind) => kind !== "canvas" && Object.hasOwn(RENDER_KINDS, kind) ? RENDER_KINDS[kind].permissions : []))];
+  return [...new Set(kinds.flatMap((kind) => kind === "canvas" ? [] : renderKindOf(kind)?.permissions ?? []))];
 }
 function renderVectorProblem(kinds) {
   const other = kinds.find((kind) => !RENDER_VECTOR_KINDS.includes(kind));

@@ -78,7 +78,7 @@ export function readFontStacks(scope?: Element): Record<DrawingFont, string> {
     };
 }
 
-/* What a canvas is drawn in around its drawings: its ground, its lines and the frame, title and border of a node. */
+/* The colors of a canvas around its drawings, which the drawing palette leaves out. */
 export interface CanvasColors {
     ground: string;
     line: string;
