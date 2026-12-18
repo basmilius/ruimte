@@ -117,9 +117,14 @@ export function extensionCallPermission(call: string): string | null {
     return Object.hasOwn(EXTENSION_CLIENT_PERMISSIONS, call) ? (EXTENSION_CLIENT_PERMISSIONS[call] ?? null) : null;
 }
 
-/* Why `files.writeBytes` was handed something other than bytes and its options, or null. A `Uint8Array` of another realm counts. */
+/* A `Uint8Array` of another realm, such as a frame's, counts too, where `instanceof` would say no. */
+export function isUint8Array(value: unknown): value is Uint8Array {
+    return Object.prototype.toString.call(value) === '[object Uint8Array]';
+}
+
+/* Why `files.writeBytes` was handed something other than bytes and its options, or null. */
 export function writeBytesProblem(bytes: unknown, options: unknown): string | null {
-    if (Object.prototype.toString.call(bytes) !== '[object Uint8Array]') {
+    if (!isUint8Array(bytes)) {
         return 'files.writeBytes: bytes must be a Uint8Array';
     }
 

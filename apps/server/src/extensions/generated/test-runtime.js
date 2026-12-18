@@ -6149,8 +6149,11 @@ var EXTENSION_CLIENT_PERMISSIONS = {
 function extensionCallPermission(call) {
   return Object.hasOwn(EXTENSION_CLIENT_PERMISSIONS, call) ? EXTENSION_CLIENT_PERMISSIONS[call] ?? null : null;
 }
+function isUint8Array(value) {
+  return Object.prototype.toString.call(value) === "[object Uint8Array]";
+}
 function writeBytesProblem(bytes, options) {
-  if (Object.prototype.toString.call(bytes) !== "[object Uint8Array]") {
+  if (!isUint8Array(bytes)) {
     return "files.writeBytes: bytes must be a Uint8Array";
   }
   if (options === undefined) {
@@ -8159,7 +8162,7 @@ function clientApi(host) {
           throw new Refused("unavailable", "Nothing answers files.readBytes in this test. Give it under answers");
         }
         const bytes = await answer(path);
-        if (Object.prototype.toString.call(bytes) !== "[object Uint8Array]") {
+        if (!isUint8Array(bytes)) {
           throw new Refused("failed", "files.readBytes under answers has to give a Uint8Array");
         }
         if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
