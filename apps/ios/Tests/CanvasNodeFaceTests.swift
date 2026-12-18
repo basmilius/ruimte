@@ -81,6 +81,38 @@ import XCTest
         XCTAssertNil(faces["release"])
     }
 
+    func testANewScreenChangesOnlyItsTerminalsFace() {
+        let board = canvas(
+            [
+                node("check", "terminal", ["command": .string("bun run check")]),
+                node("shell", "terminal", ["command": .string("bun dev")]),
+                node("notes", "chat"),
+            ],
+            edges: [.object(["id": .string("e"), "from": .string("shell"), "to": .string("notes")])])
+        let screens = ["check": ["$ x"], "shell": ["ready"]]
+        var faces = CanvasNodeFaces.make(board, sources: CanvasFaceSources(screens: screens))
+        let before = faces
+        let commands = ["check": "bun run check", "shell": "bun dev"]
+
+        var next = screens
+        next["check"] = ["$ x", "✓ types"]
+        next["shell"] = ["changed but not named"]
+        let changed = CanvasNodeFaces.update(&faces, screens: next, of: ["check", "notes"], commands: commands)
+
+        XCTAssertEqual(changed, ["check"])
+        XCTAssertEqual(faces["check"]?.body, .terminal(["$ x", "✓ types"]))
+        XCTAssertEqual(faces["shell"], before["shell"])
+        XCTAssertEqual(faces["notes"], before["notes"])
+        XCTAssertEqual(
+            faces,
+            CanvasNodeFaces.make(
+                board, sources: CanvasFaceSources(screens: ["check": next["check"]!, "shell": ["ready"]])))
+
+        next["check"] = nil
+        XCTAssertEqual(CanvasNodeFaces.update(&faces, screens: next, of: ["check"], commands: commands), ["check"])
+        XCTAssertEqual(faces["check"]?.body, .terminal(["$ bun run check"]))
+    }
+
     func testAnUnseenEndIsMarkedDoneAndAnIdleNodeNotAtAll() {
         let sources = CanvasFaceSources(unseen: ["a"])
         XCTAssertEqual(CanvasNodeFaces.mark("a", sources: sources), .done)

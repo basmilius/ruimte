@@ -1,3 +1,4 @@
+import RuimtePulsar
 import UIKit
 
 /// A line between two canvas nodes as the desktop routes it when nothing stands in the way (`edge-route.ts`): out of
@@ -77,20 +78,50 @@ enum CanvasEdgeRoute {
         return path
     }
 
-    /// A chevron at a line's end, pointing into the node across `side`.
-    static func head(at point: CGPoint, side: String, color: UIColor, width: CGFloat) {
+    /// A chevron at a line's end, pointing into the node across `side`, added to the heads stroked together.
+    static func addHead(at point: CGPoint, side: String, to path: UIBezierPath) {
         let outward = normal(side)
         let back = CGPoint(x: point.x + outward.x * 7, y: point.y + outward.y * 7)
         let across = CGPoint(x: -outward.y * 5, y: outward.x * 5)
-        let path = UIBezierPath()
         path.move(to: CGPoint(x: back.x + across.x, y: back.y + across.y))
         path.addLine(to: point)
         path.addLine(to: CGPoint(x: back.x - across.x, y: back.y - across.y))
-        path.lineWidth = width
-        path.lineCapStyle = .round
-        path.lineJoinStyle = .round
-        color.setStroke()
-        path.stroke()
+    }
+
+    /// Whether a line between two nodes can reach into the viewport: it never leaves their frames by more than its
+    /// gap and head.
+    static func reaches(_ a: CGRect, _ b: CGRect, into viewport: CGRect) -> Bool {
+        a.union(b).insetBy(dx: -20, dy: -20).intersects(viewport)
+    }
+
+    /// The lines a canvas draws, in edge order: each edge between two nodes it holds, with the first later edge that
+    /// runs back between the same two, which the line shares as a head at both ends.
+    static func lines(_ edges: [StoredCanvasViewEdgesItem], nodes: Set<String>) -> [CanvasEdgeLine] {
+        var byEnds: [CanvasEdgeEnds: [Int]] = [:]
+        for (index, edge) in edges.enumerated() {
+            byEnds[CanvasEdgeEnds(from: edge.from, to: edge.to), default: []].append(index)
+        }
+        // Every edge before the one at hand is taken, so a cursor per pair of ends only moves forward.
+        var cursors: [CanvasEdgeEnds: Int] = [:]
+        var taken = [Bool](repeating: false, count: edges.count)
+        var lines: [CanvasEdgeLine] = []
+        for (index, edge) in edges.enumerated() where !taken[index] {
+            taken[index] = true
+            guard edge.from != edge.to, nodes.contains(edge.from), nodes.contains(edge.to) else { continue }
+            let reverse = CanvasEdgeEnds(from: edge.to, to: edge.from)
+            var back: Int?
+            if let candidates = byEnds[reverse] {
+                var cursor = cursors[reverse] ?? 0
+                while cursor < candidates.count, taken[candidates[cursor]] { cursor += 1 }
+                if cursor < candidates.count {
+                    back = candidates[cursor]
+                    taken[candidates[cursor]] = true
+                }
+                cursors[reverse] = cursor
+            }
+            lines.append(CanvasEdgeLine(edge: index, back: back))
+        }
+        return lines
     }
 
     /// Halfway along the line's length, where its label sits.
@@ -119,4 +150,15 @@ enum CanvasEdgeRoute {
     }
 
     private static func isVertical(_ side: String) -> Bool { side == "top" || side == "bottom" }
+}
+
+/// One line on a canvas, by the index of its edge, and of the edge running back that gives it a second head.
+struct CanvasEdgeLine: Equatable {
+    let edge: Int
+    let back: Int?
+}
+
+private struct CanvasEdgeEnds: Hashable {
+    let from: String
+    let to: String
 }
