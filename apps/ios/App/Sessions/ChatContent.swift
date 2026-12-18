@@ -539,6 +539,33 @@ enum ChatInlineFonts {
     }
 }
 
+/// The thumbnails drawn so far. A row scrolled out of view and back is built anew, and without them it would
+/// show its loading row again and grow once the picture came, which moves the thread under the reader.
+@MainActor private enum ChatInlineThumbnails {
+    private static let cache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 200
+        return cache
+    }()
+    private static let encoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return encoder
+    }()
+
+    static func image(for resource: JSONValue) -> UIImage? {
+        key(resource).flatMap { cache.object(forKey: $0) }
+    }
+
+    static func remember(_ image: UIImage, for resource: JSONValue) {
+        if let key = key(resource) { cache.setObject(image, forKey: key) }
+    }
+
+    private static func key(_ resource: JSONValue) -> NSString? {
+        (try? encoder.encode(resource)).map { String(decoding: $0, as: UTF8.self) as NSString }
+    }
+}
+
 struct ChatInlineImage: View {
     let resource: JSONValue
     let name: String
@@ -548,6 +575,13 @@ struct ChatInlineImage: View {
     @Environment(\.chatImageGroup) private var group
     @State private var ownSources = ChatLightboxSources()
     @State private var image: UIImage?
+
+    init(resource: JSONValue, name: String, square: Bool = false) {
+        self.resource = resource
+        self.name = name
+        self.square = square
+        _image = State(initialValue: ChatInlineThumbnails.image(for: resource))
+    }
     @State private var failure = false
     @State private var lightbox: ChatLightboxStart?
 
@@ -586,6 +620,11 @@ struct ChatInlineImage: View {
             }
         }
         .task(id: resource) {
+            if let cached = ChatInlineThumbnails.image(for: resource) {
+                image = cached
+                failure = false
+                return
+            }
             guard let context else {
                 failure = true
                 return
@@ -598,6 +637,7 @@ struct ChatInlineImage: View {
                 }.value
                 try Task.checkCancellation()
                 image = thumbnail.map { UIImage(cgImage: $0) }
+                if let image { ChatInlineThumbnails.remember(image, for: resource) }
                 failure = image == nil
             } catch is CancellationError {} catch { failure = true }
         }
