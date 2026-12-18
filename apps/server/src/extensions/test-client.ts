@@ -750,15 +750,15 @@ export function clientApi(host: TestHost) {
 
                     const bytes: unknown = await answer(target as PublicClient.RenderTarget<unknown>, options);
 
-                    if (Object.prototype.toString.call(bytes) !== '[object Uint8Array]') {
+                    if (!isUint8Array(bytes)) {
                         throw new Refused('failed', 'render under answers has to give a Uint8Array');
                     }
 
-                    if ((bytes as Uint8Array).byteLength > EXTENSION_FILE_MAX_BYTES) {
+                    if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
                         throw new Refused('limit', fileTooLargeMessage('The document'));
                     }
 
-                    return new Uint8Array(bytes as Uint8Array);
+                    return new Uint8Array(bytes);
                 });
             },
             openSettings(): void {

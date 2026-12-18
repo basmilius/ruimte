@@ -8213,7 +8213,7 @@ function clientApi(host) {
             host.inProject(target.file);
           }
           const bytes = await answer(target, options);
-          if (Object.prototype.toString.call(bytes) !== "[object Uint8Array]") {
+          if (!isUint8Array(bytes)) {
             throw new Refused("failed", "render under answers has to give a Uint8Array");
           }
           if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
