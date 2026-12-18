@@ -15,6 +15,24 @@ struct TrialWindow: View {
 
     private var status: String {
         let language = controller.language
+        if controller.mode == .authorization {
+            switch controller.trial.verificationState {
+            case .pending:
+                return language.text("Waiting for macOS to verify your identity.", "Wacht op bevestiging door macOS.")
+            case .verified:
+                return language.text("Verified. Start the test within 10 seconds.", "Bevestigd. Start de proef binnen 10 seconden.")
+            case .unavailable:
+                return language.text("Could not load the authorization plug-in.", "Kan de autorisatieplug-in niet laden.")
+            case .denied:
+                return language.text("Verification canceled or denied.", "Bevestiging geannuleerd of geweigerd.")
+            case .expired:
+                return language.text("Time ran out. Verify again to start.", "De tijd is om. Bevestig opnieuw om te starten.")
+            case .idle:
+                if controller.trial.allowed && controller.trial.id == nil {
+                    return language.text("Verify with macOS before starting.", "Bevestig eerst je identiteit via macOS.")
+                }
+            }
+        }
         if controller.launchFailed {
             return language.text("Could not start Ruimte Guardian Helper. Keep both apps together.", "Kan Ruimte Guardian Helper niet starten. Houd beide apps in dezelfde map.")
         }
@@ -39,16 +57,32 @@ struct TrialWindow: View {
         }
     }
 
+    private var explanation: String {
+        let language = controller.language
+        switch controller.mode {
+        case .preview:
+            return language.text("Your Mac stays unlocked. This preview runs for 15 seconds without Computer Use.",
+                                 "Je Mac blijft ontgrendeld. Dit voorbeeld duurt 15 seconden en gebruikt geen Computer Use.")
+        case .computerUse:
+            return language.text("Your Mac stays unlocked. Computer Use changes only the test field and stops within 15 seconds.",
+                                 "Je Mac blijft ontgrendeld. Computer Use wijzigt alleen het testveld en stopt binnen 15 seconden.")
+        case .authorization:
+            return language.text("Your Mac stays unlocked. The plug-in only approves a 15-second test in the sample field. It does not change how you sign in.",
+                                 "Je Mac blijft ontgrendeld. De plug-in geeft alleen toestemming voor een proef van 15 seconden in het testveld. Je blijft op dezelfde manier inloggen.")
+        }
+    }
+
     var body: some View {
         let language = controller.language
-        let running = controller.viewingDesign || controller.trial.id != nil
+        let running = controller.viewingDesign || controller.trial.id != nil || controller.verifying
+        let fixed = running || controller.trial.verificationState == .verified
         VStack(spacing: 0) {
             let display = controller.presentationStatus
             GuardianScreen(screen: screen, dutch: display.dutch, step: display.step, elapsed: display.elapsed,
                            paused: display.paused, waiting: display.waiting, fullScreen: false,
                            takeOver: { controller.action(.takeOver) }, stop: { controller.action(.stop) },
                            togglePause: { controller.action(.togglePause) })
-                .allowsHitTesting(running)
+                .allowsHitTesting(running && !controller.verifying)
                 .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeScreenNotification)) { event in
                     if let window = event.object as? NSWindow, window == controller.field.window {
                         screen = window.screen
@@ -56,21 +90,22 @@ struct TrialWindow: View {
                 }
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
-                    Picker("Mode", selection: $controller.designOnly) {
-                        Text(language.text("Preview", "Voorbeeld")).tag(true)
-                        Text("Computer Use").tag(false)
-                    }.labelsHidden().pickerStyle(.segmented).fixedSize().disabled(running)
-                        .onChange(of: controller.designOnly) { controller.optIn(false) }
+                    Picker("Mode", selection: $controller.mode) {
+                        Text(language.text("Preview", "Voorbeeld")).tag(TrialController.Mode.preview)
+                        Text("Computer Use").tag(TrialController.Mode.computerUse)
+                        Text(language.text("Authorization plug-in", "Autorisatieplug-in")).tag(TrialController.Mode.authorization)
+                    }.labelsHidden().pickerStyle(.segmented).fixedSize().disabled(fixed)
+                        .onChange(of: controller.mode) { controller.optIn(false) }
                     Spacer()
                     if !controller.designOnly {
-                        Text("\(controller.trial.count) / \(GuardianTrial.values.count)").monospacedDigit().foregroundStyle(.secondary)
-                        SampleView(field: controller.field).frame(width: 100, height: 24)
+                        Text("\(controller.trial.count) / \(GuardianTrial.values.count)").monospacedDigit().fixedSize().foregroundStyle(.secondary)
+                        SampleView(field: controller.field).frame(minWidth: 76, maxWidth: 100, minHeight: 24, maxHeight: 24)
                     }
                 }
                 if !controller.designOnly {
                     HStack {
                         Text(status).fixedSize(horizontal: false, vertical: true)
-                        if !running {
+                        if !fixed {
                             Spacer()
                             Button(language.text("Request access…", "Vraag toegang…"), action: controller.requestAccessibility)
                         }
@@ -84,21 +119,17 @@ struct TrialWindow: View {
                     Picker("Language", selection: $controller.language) {
                         Text("NL").tag(TrialLanguage.nl)
                         Text("EN").tag(TrialLanguage.en)
-                    }.labelsHidden().pickerStyle(.segmented).frame(width: 100).disabled(running)
+                    }.labelsHidden().pickerStyle(.segmented).frame(width: 100).disabled(fixed)
                 }
-                Text(controller.designOnly ? language.text("Your Mac stays unlocked. This preview runs for 15 seconds without Computer Use.",
-                                   "Je Mac blijft ontgrendeld. Dit voorbeeld duurt 15 seconden en gebruikt geen Computer Use.") :
-                     language.text("Your Mac stays unlocked. Computer Use changes only the test field and stops within 15 seconds.",
-                                   "Je Mac blijft ontgrendeld. Computer Use wijzigt alleen het testveld en stopt binnen 15 seconden."))
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(explanation).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Toggle(language.text("Show on all displays", "Toon op alle beeldschermen"), isOn: $controller.allDisplays)
-                        .disabled(running)
+                        .disabled(fixed)
                     Spacer()
                     if running {
                         Button(language.text("Stop test", "Stop proef"), action: controller.stop)
                     } else {
-                        Button(language.text("Start test", "Start proef"), action: controller.start)
+                        Button(controller.needsVerification ? language.text("Verify…", "Bevestig…") : language.text("Start test", "Start proef"), action: controller.start)
                             .buttonStyle(.borderedProminent).disabled(!controller.trial.allowed)
                     }
                 }

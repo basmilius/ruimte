@@ -1,4 +1,5 @@
 import AppKit
+import GuardianTrialHost
 import SwiftUI
 
 @MainActor
@@ -32,6 +33,10 @@ final class PreviewDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
+
+if CommandLine.arguments.dropFirst().first == "--check-authorization-plugin" {
+    exit(GuardianAuthorizationHost.probe() ? EXIT_SUCCESS : EXIT_FAILURE)
 }
 
 let application = NSApplication.shared

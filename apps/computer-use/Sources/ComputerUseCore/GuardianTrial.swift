@@ -22,24 +22,71 @@ public struct GuardianTrial: Sendable {
     public private(set) var count = 0
     public private(set) var result: Result?
     private var deadline: ContinuousClock.Instant?
+    private var verification: UUID?
+    public private(set) var verificationState: Verification = .idle
+    public enum Verification: Sendable {
+        case idle, pending, verified, denied, expired, unavailable
+    }
+
+    public static let verificationLimit: Duration = .seconds(30)
+    public static let startLimit: Duration = .seconds(10)
 
     public init() {}
 
     public mutating func optIn(_ enabled: Bool) {
-        if enabled && id != nil {
+        if enabled && (id != nil || allowed) {
             return
         }
         if !enabled, let id {
             end(id, .interrupted)
         }
         allowed = enabled
+        verification = nil
+        verificationState = .idle
+        deadline = nil
     }
 
-    public mutating func begin(now: ContinuousClock.Instant) -> UUID? {
-        guard allowed, id == nil else {
+    public mutating func requestVerification(now: ContinuousClock.Instant) -> UUID? {
+        guard allowed, id == nil, verification == nil else { return nil }
+        let attempt = UUID()
+        verification = attempt
+        verificationState = .pending
+        deadline = now + Self.verificationLimit
+        result = nil
+        count = 0
+        return attempt
+    }
+
+    public mutating func resolve(_ attempt: UUID, approved: Bool?, now: ContinuousClock.Instant) {
+        guard verification == attempt, verificationState == .pending, let deadline else { return }
+        if now >= deadline {
+            expire(attempt, now: now)
+        } else if approved == true {
+            verificationState = .verified
+            self.deadline = now + Self.startLimit
+        } else {
+            optIn(false)
+            verificationState = approved == nil ? .unavailable : .denied
+        }
+    }
+
+    public mutating func expire(_ attempt: UUID, now: ContinuousClock.Instant) {
+        guard verification == attempt, let deadline, now >= deadline else { return }
+        optIn(false)
+        verificationState = .expired
+    }
+
+    public mutating func begin(now: ContinuousClock.Instant, verified: Bool = false) -> UUID? {
+        guard allowed, id == nil, verified == (verification != nil) else {
             return nil
         }
-        let run = UUID()
+        if let verification {
+            expire(verification, now: now)
+            guard verificationState == .verified else { return nil }
+        }
+        let run = verification ?? UUID()
+        verification = nil
+        verificationState = .idle
         id = run
         count = 0
         result = nil

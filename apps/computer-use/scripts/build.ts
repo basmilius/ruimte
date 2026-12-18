@@ -78,7 +78,8 @@ function signingIdentity(): { identity: string; label: string } {
     return { identity: '-', label: 'ad hoc' };
 }
 
-const swiftBuild = ['swift', 'build', '-c', 'release', '--arch', swiftArch[values.arch] ?? values.arch];
+const architecture = swiftArch[values.arch] ?? values.arch;
+const swiftBuild = ['swift', 'build', '-c', 'release', '--arch', architecture];
 const products = guardian ? [executable, 'GuardianPreview'] : development ? [executable, 'cu'] : [executable];
 const binPath = run([...swiftBuild, '--show-bin-path'], true);
 for (const product of products) {
@@ -160,6 +161,35 @@ if (guardian) {
         await copyFile(icon, join(shell, 'Resources', 'AppIcon.icns'));
     }
 
+    const pluginName = 'RuimteGuardianAuthorization';
+    const plugin = join(shell, 'PlugIns', `${pluginName}.bundle`);
+    const pluginContents = join(plugin, 'Contents');
+    const pluginInfo = join(pluginContents, 'Info.plist');
+    await mkdir(join(pluginContents, 'MacOS'), { recursive: true });
+    await copyFile(join(root, 'Resources', 'GuardianAuthorization.plist'), pluginInfo);
+    run(['plutil', '-replace', 'CFBundleShortVersionString', '-string', version, pluginInfo]);
+    run(['plutil', '-replace', 'CFBundleVersion', '-string', version, pluginInfo]);
+
+    run([
+        'xcrun',
+        'clang',
+        '-arch',
+        architecture,
+        '-mmacosx-version-min=26.0',
+        '-bundle',
+        '-fobjc-arc',
+        '-framework',
+        'Foundation',
+        '-framework',
+        'Security',
+        '-framework',
+        'LocalAuthentication',
+        join(root, 'Sources', 'GuardianAuthorization', 'Plugin.m'),
+        '-o',
+        join(pluginContents, 'MacOS', pluginName)
+    ]);
+
+    run([...sign, plugin]);
     run([...sign, preview]);
     run(['codesign', '--verify', '--strict', '--deep', preview]);
     console.log(`Built ${preview}`);

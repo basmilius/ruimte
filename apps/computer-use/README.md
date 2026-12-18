@@ -250,6 +250,16 @@ Choose a mode, optionally select all displays, allow one test and press Start te
 
 Keep both apps together in `dist`. In Computer Use mode, Request access asks macOS for Accessibility from **Ruimte Guardian Helper**. macOS can assign a nested app's permission to the outer app instead, so the helper has its own bundle beside the preview. Neither Ruimte Guardian Preview nor Ruimte Computer Use Dev needs a grant for this test. The system permission lasts until revoked. Returning from Settings never starts a test.
 
+#### Authorization plug-in trial
+
+The development preview bundles a private [Authorization Services plug-in](https://developer.apple.com/documentation/security/extending-authorization-services-with-plug-ins). The preview hosts its callbacks in process. The plug-in refuses other hosts, including the system authorization host. Nothing installs it, changes login policy or unlocks the Mac. This trial checks the plug-in interface and one-time owner confirmation. It cannot establish whether a system unlock would work.
+
+1. With the Mac unlocked, choose **Authorization plug-in** and allow one test. Choose **Verify**. Only macOS handles authentication.
+2. Cancel the prompt. No helper or full-screen view should start. Allow a new test and verify again. Wait ten seconds. The approval should expire.
+3. Verify again and choose **Start test** within ten seconds. Check the three values as in Computer Use mode. Stopping, locking, switching users or sleeping must invalidate the attempt. Returning to the preview must never restart it.
+
+The prompt has a 30-second limit. Each confirmation belongs to one test and expires even if the app stops processing events. To check the signed bundle without a prompt, run `"dist/Ruimte Guardian Preview.app/Contents/MacOS/GuardianPreview" --check-authorization-plugin` from this folder. This checks loading, rejection of an unknown mechanism and deactivation without invoking authentication.
+
 ### The look
 
 `Sources/Phantom` holds the look (`OverlayStyle.swift`, `PhantomForms.swift`, `PhantomLook.swift`, `Motion.swift`), after 8a and 9a of the design. The cursor is graphite with a white rim on every ground, and color appears only in its signs. Every form is an outline of 160 points, so any two morph point by point. The cursor travels on an arc that bows up the screen, and a longer way takes longer (`PhantomTravel`); under Reduce Motion it jumps. `cu render` draws it offscreen without a grant or screen:

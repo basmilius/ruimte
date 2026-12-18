@@ -3,6 +3,78 @@ import Foundation
 import Testing
 
 struct GuardianTrialTests {
+    @Test func verificationIsBoundToOneExplicitStart() throws {
+        var trial = GuardianTrial()
+        let now = ContinuousClock.now
+        #expect(trial.requestVerification(now: now) == nil)
+        trial.optIn(true)
+        #expect(trial.begin(now: now, verified: true) == nil)
+        let request = trial.requestVerification(now: now)
+        let attempt = try #require(request)
+        #expect(trial.requestVerification(now: now) == nil)
+        #expect(trial.begin(now: now) == nil)
+        #expect(trial.begin(now: now, verified: true) == nil)
+        trial.resolve(attempt, approved: true, now: now)
+        #expect(trial.verificationState == .verified)
+        #expect(trial.id == nil)
+        #expect(trial.begin(now: now) == nil)
+        let started = trial.begin(now: now, verified: true)
+        #expect(started == attempt)
+        trial.expire(attempt, now: now + GuardianTrial.startLimit)
+        #expect(trial.id == attempt)
+        trial.optIn(false)
+        trial.optIn(true)
+        trial.resolve(attempt, approved: true, now: now)
+        #expect(trial.begin(now: now, verified: true) == nil)
+    }
+
+    @Test func aLateReplyCannotApproveAnotherTest() throws {
+        var trial = GuardianTrial()
+        let now = ContinuousClock.now
+        trial.optIn(true)
+        let first = trial.requestVerification(now: now)
+        let stale = try #require(first)
+        trial.optIn(false)
+        trial.optIn(true)
+        let second = trial.requestVerification(now: now)
+        let current = try #require(second)
+        trial.resolve(stale, approved: true, now: now)
+        trial.expire(stale, now: now + GuardianTrial.verificationLimit)
+        #expect(trial.verificationState == .pending)
+        trial.resolve(current, approved: true, now: now + GuardianTrial.verificationLimit)
+        #expect(trial.verificationState == .expired)
+        #expect(!trial.allowed)
+    }
+
+    @Test func aDuplicateReplyCannotExtendTheStartDeadline() throws {
+        var trial = GuardianTrial()
+        let now = ContinuousClock.now
+        trial.optIn(true)
+        let request = trial.requestVerification(now: now)
+        let attempt = try #require(request)
+        trial.resolve(attempt, approved: true, now: now)
+        trial.resolve(attempt, approved: true, now: now + .seconds(2))
+        let started = trial.begin(now: now + GuardianTrial.startLimit, verified: true)
+        #expect(started == nil)
+        #expect(trial.verificationState == .expired)
+        #expect(!trial.allowed)
+    }
+
+    @Test func missingOrDeniedAuthorizationRequiresFreshConsent() throws {
+        for approved: Bool? in [nil, false] {
+            var trial = GuardianTrial()
+            let now = ContinuousClock.now
+            trial.optIn(true)
+            let request = trial.requestVerification(now: now)
+            let attempt = try #require(request)
+            trial.resolve(attempt, approved: approved, now: now)
+            trial.resolve(attempt, approved: true, now: now)
+            #expect(trial.verificationState == (approved == nil ? .unavailable : .denied))
+            #expect(!trial.allowed)
+            #expect(trial.begin(now: now) == nil)
+        }
+    }
+
     @Test func thePermissionHolderIsAStandaloneTrialApp() {
         let preview = URL(fileURLWithPath: "/tmp/Trial/Ruimte Guardian Preview.app", isDirectory: true)
         let helper = GuardianTrial.companion(of: preview, named: GuardianTrial.helperName)

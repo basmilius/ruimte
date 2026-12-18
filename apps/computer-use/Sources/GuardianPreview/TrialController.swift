@@ -1,5 +1,6 @@
 import AppKit
 import ComputerUseCore
+import GuardianTrialHost
 import GuardianUI
 import SwiftUI
 
@@ -45,7 +46,12 @@ final class SampleField: NSTextField {
 final class TrialController: ObservableObject {
     @Published var language = TrialLanguage.preferred()
     @Published var allDisplays = false
-    @Published var designOnly = true
+    enum Mode { case preview, computerUse, authorization }
+    @Published var mode = Mode.preview
+    var designOnly: Bool { mode == .preview }
+    var verifying: Bool { trial.verificationState == .pending }
+    var needsVerification: Bool { mode == .authorization && trial.verificationState != .verified }
+    private var authorization: GuardianAuthorizationHost?
     @Published private(set) var viewingDesign = false
     @Published private(set) var trial = GuardianTrial()
     @Published private(set) var needsAccessibility = false
@@ -72,12 +78,18 @@ final class TrialController: ObservableObject {
             (workspace, NSWorkspace.screensDidSleepNotification),
             (workspace, NSWorkspace.activeSpaceDidChangeNotification),
             (DistributedNotificationCenter.default(), Notification.Name("com.apple.screenIsLocked")),
+            (DistributedNotificationCenter.default(), Notification.Name("com.apple.screenIsUnlocked")),
+            (.default, NSApplication.didChangeScreenParametersNotification),
             (.default, NSApplication.didResignActiveNotification),
             (.default, NSApplication.willTerminateNotification)
         ]
         for (center, name) in events {
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.stop() }
+                MainActor.assumeIsolated {
+                    // The system prompt can take focus. Returning from it never starts a test.
+                    if name == NSApplication.didResignActiveNotification && self?.verifying == true { return }
+                    self?.stop()
+                }
             }
         }
     }
@@ -139,12 +151,60 @@ final class TrialController: ObservableObject {
         }
     }
 
+    private func verify() {
+        guard let attempt = trial.requestVerification(now: .now) else { return }
+        let host = GuardianAuthorizationHost()
+        authorization = host
+        expireVerification(attempt, after: GuardianTrial.verificationLimit)
+        let started = host.verify(language == .nl) { [weak self, weak host] approved in
+            MainActor.assumeIsolated {
+                guard let self, let host, self.authorization === host else { return }
+                self.trial.resolve(attempt, approved: approved, now: .now)
+                self.cancelVerification()
+                if self.trial.verificationState == .verified {
+                    self.expireVerification(attempt, after: GuardianTrial.startLimit)
+                }
+            }
+        }
+        if !started {
+            trial.resolve(attempt, approved: nil, now: .now)
+            cancelVerification()
+        }
+    }
+
+    private func expireVerification(_ attempt: UUID, after delay: Duration) {
+        timeout = Task {
+            do {
+                try await Task.sleep(for: delay)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            trial.expire(attempt, now: .now)
+            cancelVerification()
+        }
+    }
+
+    private func cancelVerification() {
+        timeout?.cancel()
+        timeout = nil
+        authorization?.cancel()
+        authorization = nil
+    }
+
     func start() {
         guard NSApp.isActive, !requestingAccess, !viewingDesign, trial.id == nil, trial.allowed else {
             return
         }
         needsAccessibility = false
         launchFailed = false
+        if needsVerification {
+            verify()
+            return
+        }
+        let run = designOnly ? nil : trial.begin(now: .now, verified: mode == .authorization)
+        guard designOnly || run != nil else { return }
+        cancelVerification()
         elapsed = 0
         clock.begin(at: ProcessInfo.processInfo.systemUptime)
         tick = Task {
@@ -192,10 +252,7 @@ final class TrialController: ObservableObject {
             }
             return
         }
-        guard let run = trial.begin(now: .now) else {
-            cleanUp()
-            return
-        }
+        guard let run else { return }
         field.reset()
         work = Task {
             guard trial.id == run else { return }
@@ -241,8 +298,7 @@ final class TrialController: ObservableObject {
         field.accepting = false
         work?.cancel()
         work = nil
-        timeout?.cancel()
-        timeout = nil
+        cancelVerification()
         helper?.stop()
         helper = nil
         if let monitor {

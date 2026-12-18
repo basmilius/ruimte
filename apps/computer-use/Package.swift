@@ -10,7 +10,8 @@ let package = Package(
         .target(name: "GuardianUI", dependencies: ["ComputerUseCore", "Phantom"]),
         .executableTarget(name: "RuimteComputerUse", dependencies: ["ComputerUseCore", "Phantom", "GuardianUI"]),
         .executableTarget(name: "cu", dependencies: ["ComputerUseCore", "Phantom"]),
-        .executableTarget(name: "GuardianPreview", dependencies: ["ComputerUseCore", "GuardianUI"]),
+        .target(name: "GuardianTrialHost"),
+        .executableTarget(name: "GuardianPreview", dependencies: ["ComputerUseCore", "GuardianUI", "GuardianTrialHost"]),
         .testTarget(name: "ComputerUseCoreTests", dependencies: ["ComputerUseCore"]),
         .testTarget(name: "PhantomTests", dependencies: ["ComputerUseCore", "Phantom"]),
     ]
