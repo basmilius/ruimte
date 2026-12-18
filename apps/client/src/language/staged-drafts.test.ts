@@ -18,8 +18,13 @@ const MAIN = '/work/app/src/main.ts';
 const greetingUri = `file://${GREETING}`;
 const mainUri = `file://${MAIN}`;
 
-const greetingText = (name: string) => `export function greet() {}\nexport function ${name}() {}\n`;
-const mainText = (name: string) => `import { greet, ${name} } from './greeting';\ngreet();\n${name}();\n`;
+function greetingText(name: string) {
+    return `export function greet() {}\nexport function ${name}() {}\n`;
+}
+
+function mainText(name: string) {
+    return `import { greet, ${name} } from './greeting';\ngreet();\n${name}();\n`;
+}
 
 /* The edit TypeScript answers a rename of `from` to `to` with: the declaration and the import and call of main.ts. */
 function renameEdit(from: string, to: string): WorkspaceEdit {

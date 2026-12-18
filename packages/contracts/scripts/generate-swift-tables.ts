@@ -1,4 +1,3 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { RuntimeModeSchema } from '@adecore/agent-contracts/model';
 import { PROJECT_ICON_GROUPS, PROJECT_ICON_KEYWORDS } from '../../../apps/client/src/surface/project-icons.ts';
@@ -17,6 +16,7 @@ import { CANVAS_GRID, GROUP_HEADER, GROUP_PADDING } from '../src/node-defaults.t
 import { NodeKindSchema, PROJECT_VIEW_KINDS } from '../src/project.ts';
 import { PushNotifyKindSchema } from '../src/push.ts';
 import { DEFAULT_VOICE_PREFERENCES } from '../src/voice.ts';
+import { writeGenerated } from './generated.ts';
 
 /*
  * The closed lists the app offers or matches, written from the schemas and tables that own them, so no Swift file
@@ -107,15 +107,6 @@ ${Object.keys(SIGNING_PURPOSES)
 
 const outputs = new Map<string, string>([[resolve(ios, 'Packages/RuimtePulsar/Sources/RuimtePulsar/Generated/WireVocabulary.swift'), vocabulary]]);
 
-for (const [destination, contents] of outputs) {
-    if (process.argv.includes('--check')) {
-        if ((await readFile(destination, 'utf8').catch(() => '')) !== contents) {
-            throw new Error(`Stale generated file: ${destination}`);
-        }
-    } else {
-        await mkdir(resolve(destination, '..'), { recursive: true });
-        await writeFile(destination, contents);
-    }
-}
+const written = await writeGenerated(outputs);
 
-console.log(`${process.argv.includes('--check') ? 'Checked' : 'Generated'} ${outputs.size} Swift tables.`);
+console.log(`${written} ${outputs.size} Swift tables.`);

@@ -26,7 +26,7 @@ let page: Mounted | null = null;
 afterEach(async () => {
     await page?.unmount();
     page = null;
-    useChats.setState({ byKey: {}, statusByKey: {} });
+    useChats.setState({ byKey: {}, statusByKey: {}, activityByKey: {} });
     usePlans.getState().forget(currentEndpointId());
     useUi.setState({ planAnchor: null });
 });

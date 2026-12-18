@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { shortcut, shortcutText } from '@adecore/ui';
 import { overridesSnapshot } from '@/surface/shortcut-overrides';
-import { filterShortcuts, shortcutGroupOf, shortcutGroups, shortcutRowId } from './shortcuts.ts';
+import { filterShortcuts, shortcutGroupOf, shortcutGroups, shortcutRowId, type ShortcutGroup } from './shortcuts.ts';
 
 describe('shortcutGroups', () => {
     const labels = (apple: boolean): string[] => shortcutGroups(apple).flatMap((group) => group.shortcuts.map((row) => row.label));
@@ -23,12 +23,21 @@ describe('shortcutGroups', () => {
         });
 
         test('Linux quits on Mod+Q and Windows redoes in a text field on Mod+Y instead, each outside the editor that shares the key', () => {
-            const shared = ['Cut Mod+X', 'Minimize window (outside the editor) Mod+M', 'Full screen F11', 'Developer tools Mod+Shift+I'];
+            const shared = ['Cut Mod+X', 'Full screen F11', 'Developer tools Mod+Shift+I'];
 
             expect(general(false, 'linux')).toEqual(expect.arrayContaining([...shared, 'Quit Ruimte (outside a code file) Mod+Q']));
             expect(general(false, 'linux').some((row) => row.startsWith('Redo'))).toBe(false);
             expect(general(false, 'win32')).toEqual(expect.arrayContaining([...shared, 'Redo in a text field (outside the editor) Mod+Y']));
             expect(general(false, 'win32').some((row) => row.startsWith('Quit Ruimte'))).toBe(false);
+        });
+
+        test('Windows and Linux list no minimize key, since the menu has no such role there', () => {
+            for (const shell of ['win32', 'linux']) {
+                expect(
+                    general(false, shell).some((row) => row.startsWith('Minimize')),
+                    shell
+                ).toBe(false);
+            }
         });
 
         test('a row drops the editor once a person moved the editor off its key', () => {
@@ -44,7 +53,7 @@ describe('shortcutGroups', () => {
                     .find((group) => group.id === 'general')!
                     .shortcuts.map((row) => `${row.label} ${shortcutText(row.keys)}`);
 
-            expect(rows('win32')).toEqual(expect.arrayContaining(['Minimize window Mod+M', 'Redo in a text field Mod+Y']));
+            expect(rows('win32')).toContain('Redo in a text field Mod+Y');
             expect(rows('linux')).toContain('Quit Ruimte Mod+Q');
         });
 
@@ -84,5 +93,41 @@ describe('filterShortcuts', () => {
         expect(found(filterShortcuts(mac, '⇧ ⌘ z', true))).toEqual(['Redo']);
         expect(found(filterShortcuts(other, 'ctrl+shift+z', false))).toEqual(['Redo']);
         expect(found(filterShortcuts(other, '⌘z', false))).toEqual([]);
+    });
+
+    describe('keys in any order, under any name of a modifier', () => {
+        const rows: ShortcutGroup[] = [
+            {
+                id: 'general',
+                title: 'General',
+                shortcuts: [
+                    { keys: shortcut('Mod+Shift+K'), label: 'Delete branch' },
+                    { keys: shortcut('Mod+K'), label: 'Palette' },
+                    { keys: shortcut('Ctrl+Alt+ArrowLeft'), label: 'Back' }
+                ]
+            }
+        ];
+
+        test.each(['shift cmd k', 'cmd shift k', 'command+shift+k', '⌘ ⇧ k', '⇧⌘k', 'K Shift Command'])('finds Cmd+Shift+K on macOS for "%s"', (query) => {
+            expect(found(filterShortcuts(rows, query, true))).toEqual(['Delete branch']);
+        });
+
+        test.each(['shift ctrl k', 'k control shift', 'ctrl+shift+k'])('finds Ctrl+Shift+K elsewhere for "%s"', (query) => {
+            expect(found(filterShortcuts(rows, query, false))).toEqual(['Delete branch']);
+        });
+
+        test('reads option and opt as alt, and control as ctrl', () => {
+            expect(found(filterShortcuts(rows, 'option control', true))).toEqual(['Back']);
+            expect(found(filterShortcuts(rows, 'opt control', true))).toEqual(['Back']);
+            expect(found(filterShortcuts(rows, 'alt ctrl', false))).toEqual(['Back']);
+        });
+
+        test('lists every row that holds all the keys asked for', () => {
+            expect(found(filterShortcuts(rows, 'cmd k', true))).toEqual(['Delete branch', 'Palette']);
+        });
+
+        test('does not read cmd as ctrl off macOS', () => {
+            expect(found(filterShortcuts(rows, 'cmd k', false))).toEqual([]);
+        });
     });
 });

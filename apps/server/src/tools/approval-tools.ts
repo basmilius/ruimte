@@ -4,8 +4,8 @@ import { isCanvasView, nodeChats, viewChats, type ProjectContent, type RuntimeMo
 import { z } from 'zod';
 import { field } from '../agent-calls/host.ts';
 import { modeRank } from '../agent-calls/mode.ts';
-import { scopedProjects } from './external-reach.ts';
-import { defineTool, type Tool, type ToolCall } from './tool.ts';
+import { externalOf, scopedProjects } from './external-reach.ts';
+import { defineTool, type Tool } from './tool.ts';
 
 type ApprovalKind = 'chat' | 'command' | 'launch' | 'routine' | 'mode';
 
@@ -136,14 +136,6 @@ function itemOf(id: string): ApprovalItem | null {
     return parts.length === 4 && ['chat', 'command', 'launch', 'routine', 'mode'].includes(parts[0]!)
         ? { kind: parts[0] as ApprovalKind, projectId: parts[1]!, subject: parts[2]!, key: parts[3]!, text: '' }
         : null;
-}
-
-function externalOf(call: ToolCall): NonNullable<ToolCall['external']> {
-    if (call.external === undefined) {
-        throw new ToolRefusal('not-external', 'This tool is for a client elsewhere');
-    }
-
-    return call.external;
 }
 
 /*

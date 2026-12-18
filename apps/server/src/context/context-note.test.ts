@@ -12,9 +12,10 @@ const TERMINAL_NOTE = toolsNote({ depth: 0, terminal: true });
 const VISUAL_NOTE = toolsNote({ depth: 0, standalone: true, visuals: true, databases: true, uiFence: RUIMTE_UI_FENCE });
 
 // Only the argument schemas are read; a source that ran would be a bug in the test.
-const unused = (): never => {
+function unused(): never {
     throw new Error('unused');
-};
+}
+
 const SOURCE_HOSTS: UiSourceHosts = {
     place: unused,
     node: unused,

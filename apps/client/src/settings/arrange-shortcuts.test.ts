@@ -3,7 +3,9 @@ import { shortcut, shortcutParts, type Shortcut, isApplePlatform } from '@adecor
 import { commandIds, commandSpec } from '@/commands/registry';
 import { arrangeShortcuts } from '@/settings/arrange-shortcuts';
 import { commandArea, editorShortcutRows, isEditorCommand } from '@/settings/editor-shortcuts';
-import { KEYBOARD_AREAS, shortcutGroups, type ShortcutGroup } from '@/settings/shortcuts';
+import { KEYBOARD_AREAS, NO_KEY, shortcutGroups, type ShortcutGroup } from '@/settings/shortcuts';
+import { UNBOUND_KEY_ROWS } from '@/surface/default-keys';
+import type { OverrideSnapshot } from '@/surface/shortcut-overrides';
 
 const EDITOR_AREAS = ['editor', 'navigation', 'code'];
 
@@ -47,7 +49,7 @@ describe.each([true, false])('arrangeShortcuts, apple %p', (apple) => {
         const kept = COMMAND_ROWS.filter((row) => !isEditorCommand(row.id));
         const fixed = shortcutGroups(apple).flatMap((group) => group.shortcuts);
         const listed = groups.flatMap((group) => group.shortcuts);
-        expect(listed.length).toBe(fixed.length + kept.length + editorShortcutRows(apple).length);
+        expect(listed.length).toBe(fixed.length + kept.length + UNBOUND_KEY_ROWS.length + editorShortcutRows(apple).length);
         const identities = listed.map((row) => `${row.label}|${signatureOf(row.keys, apple)}|${row.then ?? ''}`);
         expect(new Set(identities).size).toBe(identities.length);
         for (const row of kept) {
@@ -83,6 +85,31 @@ describe.each([true, false])('arrangeShortcuts, apple %p', (apple) => {
         for (const row of COMMAND_ROWS) {
             expect(KEYBOARD_AREAS).toContain(commandArea(row.id));
         }
+    });
+});
+
+describe('a row that ships with no key', () => {
+    // No command rows at all, as when the palette offers none of them at this moment.
+    const rows = (snapshot?: OverrideSnapshot) =>
+        arrangeShortcuts(true, [], snapshot)
+            .flatMap((group) => group.shortcuts)
+            .filter((row) => row.id === 'chat-turn-next');
+
+    test('is listed with an id and no key, whatever the palette offers', () => {
+        expect(rows()).toEqual([{ id: 'chat-turn-next', keys: NO_KEY, label: 'Next turn' }]);
+    });
+
+    test('shows the key a person gave it', () => {
+        const chord = shortcut('Mod+Alt+Y');
+
+        expect(rows({ keys: new Map([['chat-turn-next', chord]]) })).toEqual([{ id: 'chat-turn-next', keys: chord, label: 'Next turn' }]);
+    });
+
+    test('is in the category of its menu once, beside the other chat rows', () => {
+        const groups = arrangeShortcuts(true, []);
+
+        expect(labelsOf(groups, 'chat')).toEqual(expect.arrayContaining(['Previous turn', 'Next turn']));
+        expect(labelsOf(groups).filter((label) => label === 'Next turn')).toHaveLength(1);
     });
 });
 

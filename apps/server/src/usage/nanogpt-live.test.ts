@@ -21,7 +21,9 @@ function gate() {
     };
 }
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+function flush() {
+    return new Promise((resolve) => setTimeout(resolve, 0));
+}
 
 describe('following a subscription quota', () => {
     test('calls that come while a question is out share the next one, after a pause', async () => {

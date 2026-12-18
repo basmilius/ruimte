@@ -201,7 +201,7 @@ export function nodesInWorktree<T extends NodeLike>(nodes: readonly T[], worktre
     );
 }
 
-export function nodeNames(nodes: readonly NodeLike[]): string {
+export function nodeNames(nodes: readonly Pick<NodeLike, 'title' | 'kind'>[]): string {
     return nodes.map((node) => node.title || node.kind).join(', ');
 }
 

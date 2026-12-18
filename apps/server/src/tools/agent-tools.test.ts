@@ -321,7 +321,7 @@ describe('agent', () => {
         const [id, , , , edgeId] = lines[0]!.split('\t');
         const [row, readEdgeId, from, to] = lines[1]!.split('\t');
         expect([row, from, to]).toEqual(['reads', 'note-1', id!]);
-        // Into the new agent, the direction that makes the note readable to it, and labelled like every line that lands in one.
+        // Into the new agent, the direction that makes the note readable to it, and labeled like every line that lands in one.
         expect((await fx.canvasOnDisk()).edges).toEqual([
             { id: edgeId!, from: 'term-1', to: id!, label: 'context' },
             { id: readEdgeId!, from: 'note-1', to: id!, label: 'context' }

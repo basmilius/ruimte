@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { isAsciiStl, isBinaryGltf, isBinaryStl, isUsdz, sniffModelMime } from './model-sniff.ts';
 
-const latin1 = (value: string): Uint8Array => Uint8Array.from(value, (character) => character.charCodeAt(0));
+function latin1(value: string): Uint8Array {
+    return Uint8Array.from(value, (character) => character.charCodeAt(0));
+}
 
 /* A binary STL with `triangles` zeroed triangles behind an 80-byte header that opens with `header`. */
 function binaryStl(triangles: number, header = ''): Uint8Array {

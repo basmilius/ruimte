@@ -37,7 +37,7 @@ function say(key: string, options?: Record<string, unknown>): string {
 
 /*
  * Explain: a summary of a function or a selection from the model on the machine, shown in the hover card as
- * it streams. The explanation belongs to the card it was asked in and is cancelled when that card goes.
+ * it streams. The explanation belongs to the card it was asked in and is canceled when that card goes.
  */
 export class ExplainFeature {
     readonly store: StoreApi<ExplainView> = createStore<ExplainView>(() => IDLE);
@@ -198,27 +198,21 @@ const FUNCTION_KINDS = new Set([6, 9, 12]);
 
 /* The innermost symbol of any kind whose lines hold a line: a class, a field, a constant. A function is found first by `innermostFunction`; this is for a caret outside every one. */
 export function innermostSymbol(symbols: readonly SymbolLike[] | null, line: number): EditorRange | null {
-    let found: EditorRange | null = null;
-    const walk = (list: readonly SymbolLike[]): void => {
-        for (const symbol of list) {
-            const range = symbol.range ?? symbol.location?.range;
-            if (range !== undefined && range.start.line <= line && line <= range.end.line) {
-                found = range;
-                walk(symbol.children ?? []);
-            }
-        }
-    };
-    walk(symbols ?? []);
-    return found;
+    return innermostMatching(symbols, line, () => true);
 }
 
 export function innermostFunction(symbols: readonly SymbolLike[] | null, line: number): EditorRange | null {
+    return innermostMatching(symbols, line, (symbol) => symbol.kind !== undefined && FUNCTION_KINDS.has(symbol.kind));
+}
+
+/* Walks outside in, so the last symbol that holds the line and passes `accept` is the innermost. */
+function innermostMatching(symbols: readonly SymbolLike[] | null, line: number, accept: (symbol: SymbolLike) => boolean): EditorRange | null {
     let found: EditorRange | null = null;
     const walk = (list: readonly SymbolLike[]): void => {
         for (const symbol of list) {
             const range = symbol.range ?? symbol.location?.range;
             if (range !== undefined && range.start.line <= line && line <= range.end.line) {
-                if (symbol.kind !== undefined && FUNCTION_KINDS.has(symbol.kind)) {
+                if (accept(symbol)) {
                     found = range;
                 }
                 walk(symbol.children ?? []);

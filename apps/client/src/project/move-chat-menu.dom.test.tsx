@@ -142,7 +142,7 @@ describe('moving a chat out of Chats, from its view menu', () => {
             await act(async () => moveChatDialog.set(null));
         });
 
-        test('neither is offered while the chat works, since the palette cannot grey a row', async () => {
+        test('neither is offered while the chat works, since the palette cannot gray a row', async () => {
             await open({ scratch: true });
             await setChatStatus('running');
             await openPalette();

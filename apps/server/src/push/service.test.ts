@@ -173,7 +173,9 @@ function chatInfo(value: AgentStatus, requests?: ChatRequestSummary[], backgroun
     };
 }
 
-const alertBodies = (): unknown[] => pushes.filter((push) => push.pushType === 'alert').map((push) => (decrypt(push) as { body: string }).body);
+function alertBodies(): unknown[] {
+    return pushes.filter((push) => push.pushType === 'alert').map((push) => (decrypt(push) as { body: string }).body);
+}
 
 describe('offline push delivery', () => {
     // A terminal on conversation activities is covered by the foreground test below.

@@ -6,7 +6,7 @@ import { defineBehaviors, takeKey, type CommandBehavior, type KeyHandler } from 
 import { viewDialog } from '@/project/dialogs';
 import { askDeleteView, askViewSettings, newSubheaderView, openSessionInKind, setViewShared, showView, viewAtIndex } from '@/project/views';
 import { currentEndpointId } from '@/state/current-endpoint';
-import { useDocument } from '@/state/document';
+import { activeViewId } from '@/state/document';
 import { useUi } from '@/state/ui';
 import { VIEW_SHORTCUTS } from '@/surface/canvas/shortcuts';
 import { transportFor } from '@/transport';
@@ -15,10 +15,6 @@ import { withActiveView } from '@/views/active-view';
 
 function creating(kind: Parameters<typeof createViewAction>[0]): CommandBehavior {
     return { run: () => void createViewAction(kind), offered: (moment) => moment.inWorkspace };
-}
-
-function activeViewId(): string | null {
-    return useDocument.getState().activeViewId;
 }
 
 export const VIEW_BEHAVIORS = defineBehaviors({

@@ -3,7 +3,7 @@ import { ClientSinks } from '../client-sinks.ts';
 import { errorText } from '../error-text.ts';
 import type { NodeLifecycle } from '../node-lifecycle.ts';
 import type { Timers } from '../timers.ts';
-import type { SessionEvent, SessionSink } from '../wire.ts';
+import { exitedChatOf, type SessionEvent, type SessionSink } from '../wire.ts';
 import type { SecretFiles } from './secret-files.ts';
 import {
     SecretRequests,
@@ -80,13 +80,9 @@ export class SecretService {
     }
 
     observe(event: SessionEvent): void {
-        if (event.event !== 'chat.event') {
-            return;
-        }
+        const chatId = exitedChatOf(event);
 
-        const { chatId, event: chat } = event.payload;
-
-        if ((chat.type === 'info' || chat.type === 'reset') && chat.info.status === 'exited') {
+        if (chatId !== null) {
             this.requests.forget(chatId);
         }
     }

@@ -1,6 +1,6 @@
-import { Icon, Select, isApplePlatform } from '@adecore/ui';
+import { Icon, IconButton, Input, Select, isApplePlatform } from '@adecore/ui';
 import { SettingsSection as Section, type SettingsSectionProps as SectionProps } from '@adecore/ui/settings';
-import { Laptop, Server, type LucideIcon } from 'lucide-react';
+import { Laptop, Search, Server, X, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { desktop } from '@/desktop/bridge';
@@ -95,4 +95,50 @@ export function SettingsSection({ scope, machine, ...props }: SettingsSectionPro
         ) : undefined;
 
     return <Section {...props} tag={tag} />;
+}
+
+/* A search box above a settings list. Escape clears it first, so the dialog only closes on an empty field. */
+export function SettingsSearchField({
+    value,
+    onChange,
+    label,
+    clearLabel,
+    className
+}: {
+    value: string;
+    onChange: (value: string) => void;
+    label: string;
+    clearLabel: string;
+    className?: string;
+}) {
+    return (
+        <div className={className === undefined ? 'relative shrink-0' : `relative shrink-0 ${className}`}>
+            <Icon icon={Search} size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-text-faint" aria-hidden />
+            <Input
+                className="px-8 text-xs"
+                placeholder={label}
+                aria-label={label}
+                value={value}
+                spellCheck={false}
+                autoComplete="off"
+                onChange={(e) => onChange(e.target.value)}
+                onKeyDown={(e) => {
+                    if (e.key === 'Escape' && value) {
+                        e.stopPropagation();
+                        onChange('');
+                    }
+                }}
+            />
+            {value && (
+                <IconButton
+                    icon={X}
+                    size="sm"
+                    label={clearLabel}
+                    tooltip={false}
+                    className="absolute top-1/2 right-1 -translate-y-1/2"
+                    onClick={() => onChange('')}
+                />
+            )}
+        </div>
+    );
 }

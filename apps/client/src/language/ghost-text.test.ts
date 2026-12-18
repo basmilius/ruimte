@@ -14,7 +14,10 @@ import { RuimteProject } from './ruimte-project';
 installWorkspaceRegistries();
 
 const uri = 'file:///work/app/src/a.ts';
-const at = (line: number, character: number) => ({ line, character });
+
+function at(line: number, character: number) {
+    return { line, character };
+}
 
 const TEXT = 'export function bestMatch(pool: Candidate[]): Candidate | null {\n    \n}\n';
 
@@ -52,7 +55,9 @@ async function suggested({ model, language }: Pick<Awaited<ReturnType<typeof set
     await settle();
 }
 
-const key = (name: string, extra: Record<string, boolean> = {}) => ({ key: name, ...extra });
+function key(name: string, extra: Record<string, boolean> = {}) {
+    return { key: name, ...extra };
+}
 
 beforeEach(() => {
     useToasts.setState({ toasts: [] });

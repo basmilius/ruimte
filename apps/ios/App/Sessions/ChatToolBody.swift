@@ -42,7 +42,7 @@ enum ChatToolBody {
 
     /// The command of a shell call, as it was run; nil for any other call or one without a command.
     static func shellCommand(name: String, input: JSONValue) -> String? {
-        guard name == "Bash", let command = input["command"]?.stringValue,
+        guard ChatToolPresentation.isShell(name), let command = input["command"]?.stringValue,
             !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return nil }
         return command

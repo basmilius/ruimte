@@ -38,9 +38,14 @@ async function setChat(id: string, patch: Partial<ChatInfo> = {}): Promise<void>
     const key = `${useEndpoints.getState().activeId}:${id}`;
 
     await act(async () => {
-        useChats.setState((state) => ({
-            statusByKey: { ...state.statusByKey, [key]: { info: { ...(state.statusByKey[key]?.info ?? chatInfoOf(id)), status: 'idle', ...patch } } }
-        }));
+        useChats.setState((state) => {
+            const statusByKey = {
+                ...state.statusByKey,
+                [key]: { info: { ...(state.statusByKey[key]?.info ?? chatInfoOf(id)), status: 'idle' as const, ...patch } }
+            };
+
+            return { statusByKey, activityByKey: statusByKey };
+        });
     });
 }
 

@@ -1,5 +1,6 @@
 import type { GitActionPayload, GitActionPhase, GitActionResult } from '@ruimte/contracts';
 import { conflictedFiles } from './conflict.ts';
+import { readMergeHooks } from './merge-hooks.ts';
 import {
     LEAVE_NOTHING_OUT,
     READ_ONLY_GIT,
@@ -15,8 +16,17 @@ import {
 } from './run.ts';
 import { stashStamp } from './stage.ts';
 
-// A push over a slow link is allowed to take this long before the daemon gives up on it.
+// A push over a slow link is allowed to take this long before the daemon gives up on it, a pre-push hook included.
 const NETWORK_TIMEOUT_MS = 120_000;
+
+// Fails an HTTPS transfer that moved less than 1 KB a second for 30 seconds, long before the timeout above.
+const LOW_SPEED = ['-c', 'http.lowSpeedLimit=1000', '-c', 'http.lowSpeedTime=30'];
+
+// What git writes for each ref a server's hook refused, such as `(pre-receive hook declined)`.
+const REMOTE_HOOK = /\(([\w-]+) hook declined\)/;
+
+// A line git writes per ref the remote refused. A pre-push hook stops git before any ref is sent, so it leaves none.
+const REF_REFUSED = /^\s*!\s*\[/m;
 
 export type ProgressSink = (phase: GitActionPhase, line: string) => void;
 
@@ -42,17 +52,21 @@ export class Job {
 }
 
 interface StepOptions {
-    timeout?: number;
+    /* Talks to a remote: ended after NETWORK_TIMEOUT_MS, and a stalled HTTPS transfer fails sooner. */
+    network?: boolean;
 }
 
 type Step = (phase: GitActionPhase, args: string[], options?: StepOptions) => Promise<string>;
 
 /* A step whose failure is an outcome rather than the end of the action, such as a merge that conflicts. */
-type Attempt = (phase: GitActionPhase, args: string[], options?: StepOptions) => Promise<{ code: number; text: string }>;
+type Attempt = (phase: GitActionPhase, args: string[], options?: StepOptions) => Promise<{ code: number; text: string; timedOut: boolean }>;
+
+type Fail = (text: string, args: string[], code?: GitErrorCode) => never;
 
 interface Steps {
     step: Step;
     attempt: Attempt;
+    fail: Fail;
     joining(phase: GitActionPhase, args: string[], clean: (text: string) => string, options?: StepOptions): Promise<GitActionResult>;
     done(summary: string, extra?: Partial<GitActionResult>): GitActionResult;
 }
@@ -114,6 +128,8 @@ export class GitActions {
     private async perform(payload: GitActionPayload, sink: ProgressSink, job: Job): Promise<GitActionResult> {
         const top = await toplevel(payload.cwd);
         const output: string[] = [];
+        // Set when the network timeout ended the job, so the failure says time ran out and not that a person canceled.
+        let timedOut = false;
 
         /* One call: its lines go out as progress and are kept for the result at the same time. */
         const attempt: Attempt = async (phase, args, options = {}) => {
@@ -121,17 +137,24 @@ export class GitActions {
                 throw new GitError('git-failed', 'The action was canceled.');
             }
             sink(phase, '');
-            const timeout = options.timeout ?? 0;
-            const timer = timeout > 0 ? setTimeout(() => job.cancel(), timeout) : null;
+            const timer =
+                options.network === true
+                    ? setTimeout(() => {
+                          timedOut = true;
+                          job.cancel();
+                      }, NETWORK_TIMEOUT_MS)
+                    : null;
             try {
-                const result = await streamCommand('git', args, top, {
+                const result = await streamCommand('git', [...(options.network === true ? LOW_SPEED : []), ...args], top, {
                     onLine: (line) => sink(phase, line),
                     onSpawn: (kill) => job.hold(kill),
                     group: true
                 });
                 const text = textOf(result.stdout, result.stderr);
                 output.push(text);
-                return { code: result.code, text };
+                const ended = timedOut && result.code !== 0;
+
+                return { code: result.code, text: ended ? timeoutText(args[0] ?? 'git', text) : text, timedOut: ended };
             } finally {
                 if (timer !== null) {
                     clearTimeout(timer);
@@ -139,9 +162,9 @@ export class GitActions {
             }
         };
 
-        const fail = (text: string, args: string[], code: GitErrorCode = 'git-failed'): never => {
+        const fail: Fail = (text, args, code = 'git-failed') => {
             sink('failed', text);
-            throw new GitError(code, job.canceled ? 'The action was canceled.' : text || `git ${args[0]} failed`);
+            throw new GitError(code, job.canceled && !timedOut ? 'The action was canceled.' : text || `git ${args[0]} failed`);
         };
 
         const step: Step = async (phase, args, options = {}) => {
@@ -170,7 +193,7 @@ export class GitActions {
             }
             return done(conflicts.length === 1 ? '1 file conflicts.' : `${conflicts.length} files conflict.`, { conflicts });
         };
-        const steps: Steps = { step, attempt, joining, done };
+        const steps: Steps = { step, attempt, fail, joining, done };
 
         const [head, tracking] = await Promise.all([
             git(['rev-parse', '--abbrev-ref', 'HEAD'], top),
@@ -181,7 +204,7 @@ export class GitActions {
 
         switch (payload.kind) {
             case 'fetch': {
-                const text = await step('fetch', ['fetch', '--prune', '--progress'], { timeout: NETWORK_TIMEOUT_MS });
+                const text = await step('fetch', ['fetch', '--prune', '--progress'], { network: true });
                 return done(text === '' ? 'Nothing new to fetch.' : 'Fetched from the remote.');
             }
             case 'pull': {
@@ -190,7 +213,7 @@ export class GitActions {
             case 'push':
             case 'publish':
             case 'force-push': {
-                return done(await this.push(payload, step, branch, upstream));
+                return done(await this.push(payload, steps, branch, upstream, top));
             }
             case 'sync': {
                 if (upstream !== null) {
@@ -200,7 +223,7 @@ export class GitActions {
                         return pulled;
                     }
                 }
-                await this.push(payload, step, branch, upstream);
+                await this.push(payload, steps, branch, upstream, top);
                 return done(`Synced ${branch}.`);
             }
             case 'checkout': {
@@ -258,7 +281,7 @@ export class GitActions {
             }
             case 'commit-push': {
                 const commit = await this.commit(payload, step, top);
-                const pushed = await this.push(payload, step, branch, upstream);
+                const pushed = await this.push(payload, steps, branch, upstream, top);
                 return done(`Committed ${commit.subject}. ${pushed}`, { commit });
             }
         }
@@ -273,20 +296,20 @@ export class GitActions {
     private async pull(payload: GitActionPayload, steps: Steps, branch: string, top: string): Promise<GitActionResult> {
         const summary = (text: string): string => (text.includes('Already up to date') ? 'Already up to date.' : `Pulled into ${branch}.`);
         if (payload.strategy === undefined) {
-            const { code, text } = await steps.attempt('pull', ['pull', '--ff-only', '--progress'], { timeout: NETWORK_TIMEOUT_MS });
+            const { code, text, timedOut } = await steps.attempt('pull', ['pull', '--ff-only', '--progress'], { network: true });
             if (code === 0) {
                 return steps.done(summary(text));
             }
-            if (await diverged(top)) {
+            if (!timedOut && (await diverged(top))) {
                 throw new GitError('diverged', `${branch} and the remote have both moved on.`);
             }
             throw new GitError('git-failed', text || 'git pull failed');
         }
         const args = ['pull', payload.strategy === 'rebase' ? '--rebase' : '--no-rebase', '--no-edit', '--progress'];
-        return await steps.joining('pull', args, summary, { timeout: NETWORK_TIMEOUT_MS });
+        return await steps.joining('pull', args, summary, { network: true });
     }
 
-    private async push(payload: GitActionPayload, step: Step, branch: string, upstream: string | null): Promise<string> {
+    private async push(payload: GitActionPayload, steps: Steps, branch: string, upstream: string | null, top: string): Promise<string> {
         const args = ['push', '--progress'];
         if (payload.kind === 'force-push') {
             args.push('--force-with-lease');
@@ -294,7 +317,12 @@ export class GitActions {
         if (upstream === null) {
             args.push('--set-upstream', 'origin', branch);
         }
-        const text = await step('push', args, { timeout: NETWORK_TIMEOUT_MS });
+        const { code, text, timedOut } = await steps.attempt('push', args, { network: true });
+
+        if (code !== 0) {
+            steps.fail(pushFailure(text, timedOut, await hasPrePushHook(top)), args);
+        }
+
         if (text.includes('Everything up-to-date')) {
             return 'Everything was already pushed.';
         }
@@ -352,6 +380,41 @@ async function checkoutArgs(top: string, ref: string): Promise<string[]> {
             : ['checkout', '--track', '--end-of-options', ref];
     }
     return ['checkout', '--end-of-options', ref];
+}
+
+function timeoutText(command: string, text: string): string {
+    const said = text === '' ? '' : ` Git said: ${text}`;
+
+    return `git ${command} took longer than ${NETWORK_TIMEOUT_MS / 60_000} minutes, so the machine stopped it.${said}`;
+}
+
+/* Whether the checkout runs a pre-push hook, which git counts inside the time a push has. */
+async function hasPrePushHook(top: string): Promise<boolean> {
+    const read = await readMergeHooks([{ cwd: top, events: ['pre-push'] }]).catch(() => null);
+
+    return read !== null && read.hooks.length > 0;
+}
+
+/*
+ * Why a push failed, in words a person can act on. Git says nothing of a pre-push hook that refused, only that the
+ * push failed, so a failure with a hook in place and no ref the remote refused is put down to the hook.
+ */
+export function pushFailure(text: string, timedOut: boolean, prePushHook: boolean): string {
+    if (timedOut) {
+        return prePushHook ? `${text} The pre-push hook of this repository runs within that time.` : text;
+    }
+
+    const remoteHook = REMOTE_HOOK.exec(text)?.[1];
+
+    if (remoteHook !== undefined) {
+        return `The ${remoteHook} hook of the remote refused the push.\n\n${text}`;
+    }
+
+    if (prePushHook && !REF_REFUSED.test(text) && text.includes('failed to push some refs')) {
+        return `The pre-push hook of this repository refused the push.\n\n${text}`;
+    }
+
+    return text;
 }
 
 async function diverged(cwd: string): Promise<boolean> {

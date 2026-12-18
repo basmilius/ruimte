@@ -59,7 +59,7 @@ function useNodeRows(node: StatusOf): [SessionsByKey, ChatStatuses, string] {
     const endpointId = useEndpointId();
     const key = endpointKey(useEndpointOfNode(node, endpointId), node.id);
     const session = useSessions((s) => s.byKey[key]);
-    const chat = useChats((s) => s.statusByKey[key]);
+    const chat = useChats((s) => s.activityByKey[key]);
     return [session ? { [key]: session } : {}, chat ? { [key]: chat } : {}, endpointId];
 }
 
@@ -83,7 +83,7 @@ export function useChildWait(node: StatusOf): ChildWait | null {
     const tasks = useTasks((s) => s.byEndpoint[machine]);
     const delegates = (node.kind === 'chat' || node.kind === 'design') && openChildTasks(tasks, node.id).length > 0;
     const sessions = useSessions((s) => (delegates ? s.byKey : NO_ROWS));
-    const chats = useChats((s) => (delegates ? s.statusByKey : NO_ROWS));
+    const chats = useChats((s) => (delegates ? s.activityByKey : NO_ROWS));
 
     return delegates ? childWaitOf(node.id, tasks, sessions, chats, machine) : null;
 }

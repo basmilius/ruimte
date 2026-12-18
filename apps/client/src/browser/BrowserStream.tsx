@@ -10,6 +10,7 @@ import { FramePainter } from '@/transport/live-stream';
 import { followLiveStream } from '@/transport/live-stream-fetch';
 import { browserClientFor } from '@/workspace/connections';
 import { initialStreamUrl, useBrowserRow } from '../clients/browser/registry';
+import { keyText } from './key-text';
 import { browserStreamScaleLimit, clampBrowserStreamScale, useBrowserStreamQuality } from './stream-quality';
 
 function modifiersOf(event: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): number {
@@ -203,12 +204,15 @@ export function BrowserStream({ id, initialUrl: savedUrl, className }: { id: str
                 onKeyDown={(event) => {
                     event.preventDefault();
                     event.stopPropagation();
+
+                    const text = keyText(event.key);
+
                     send({
                         kind: 'key',
                         phase: 'down',
                         key: event.key,
                         code: event.code,
-                        ...(event.key.length === 1 ? { text: event.key } : {}),
+                        ...(text === null ? {} : { text }),
                         modifiers: modifiersOf(event)
                     });
                 }}

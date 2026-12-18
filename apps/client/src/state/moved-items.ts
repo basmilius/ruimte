@@ -90,8 +90,8 @@ export function weighItemsMove(
     return { move, effects: itemsMoveEffects(move, shared), shared };
 }
 
-function canvasIn(views: readonly ProjectView[], id: string): ProjectCanvasView | null {
-    const view = views.find((candidate) => candidate.id === id);
+export function canvasIn(views: readonly ProjectView[], viewId: string): ProjectCanvasView | null {
+    const view = views.find((candidate) => candidate.id === viewId);
 
     return view && isCanvasView(view) ? view : null;
 }

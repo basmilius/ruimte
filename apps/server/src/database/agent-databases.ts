@@ -12,7 +12,7 @@ import type { DatabaseAccessStore } from './agent-access.ts';
 import type { DatabasePasswords } from './agent-passwords.ts';
 import { inOwnedSession, type DatabaseCalls, type SessionCall } from './owned-session.ts';
 
-/* How long one tool may keep its session; past it the call is cancelled and its session closed. */
+/* How long one tool may keep its session; past it the call is canceled and its session closed. */
 const AGENT_DATABASE_LIMIT_MS = 120_000;
 
 /* The longest text or binary value a row prints whole; a longer one prints its start and its length. */
