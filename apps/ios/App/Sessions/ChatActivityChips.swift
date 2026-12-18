@@ -199,8 +199,10 @@ struct ChatActivityChips: View {
             ForEach(items, id: \.id) { item in
                 let task = task(of: item)
                 let word = ChatSubagents.statusWord(item, task: task)
-                let detail = [word.title, ChatSubagents.entryTime(item, task: task, now: .now)]
-                    .compactMap { $0 }.joined(separator: " · ")
+                // No running time, as for a workflow's agents: a row that changes every second rebuilds the open menu,
+                // which scrolls it back to the top.
+                let time = item.status == .running ? nil : ChatSubagents.entryTime(item, task: task, now: .now)
+                let detail = [word.title, time].compactMap { $0 }.joined(separator: " · ")
                 Button {
                     model.presentation.conversationRequest = SubagentCrumb(item)
                 } label: {
@@ -263,7 +265,9 @@ struct ChatActivityChips: View {
                     id: task.id, description: description, command: task.command, kind: task.kind)
                 let detail = [
                     !description.isEmpty && !command.isEmpty ? command : nil,
-                    ChatBackground.time(id: task.id, startedAt: task.startedAt, now: .now),
+                    // Only when it wakes: a running time would scroll the open menu back to the top, as for sub-agents.
+                    ChatBackground.wakesAt(task.id) == nil
+                        ? nil : ChatBackground.time(id: task.id, startedAt: task.startedAt, now: .now),
                 ].compactMap { $0 }.joined(separator: " · ")
                 let opens = reads && ChatBackground.wakesAt(task.id) == nil
                 Button {
