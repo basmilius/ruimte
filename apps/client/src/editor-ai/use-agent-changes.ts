@@ -87,6 +87,9 @@ export function useAgentChanges(editor: Editor | null, path: string, language: s
     }, [changes, commits]);
 
     const review = useSyncExternalStore(reviews.subscribe, reviews.get);
-    const state = useSyncExternalStore(changes?.subscribe ?? noSubscription, changes?.getState ?? (() => NOT_DRAWN));
+    const state = useSyncExternalStore(
+        (listener) => changes?.subscribe(listener) ?? noSubscription(),
+        () => changes?.getState() ?? NOT_DRAWN
+    );
     return { ...state, review, holdCard: (inside: boolean) => changes?.holdCard(inside) };
 }

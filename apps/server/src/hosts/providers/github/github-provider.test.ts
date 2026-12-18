@@ -14,7 +14,10 @@ interface Answer {
 }
 
 /* A `gh` that answers by the first words of its arguments, and keeps every call. */
-function recorded(answers: Record<string, Answer>): { provider: GitHubProvider; calls: string[][] } {
+function recorded(
+    answers: Record<string, Answer>,
+    inHistory: (cwd: string, commit: string, branch: string) => Promise<boolean> = async () => false
+): { provider: GitHubProvider; calls: string[][] } {
     const calls: string[][] = [];
     const run: GhRunner = async (args) => {
         calls.push(args);
@@ -25,7 +28,7 @@ function recorded(answers: Record<string, Answer>): { provider: GitHubProvider; 
         return { code: answer.code ?? 0, stdout: answer.stdout ?? '', stderr: answer.stderr ?? '' };
     };
 
-    return { provider: new GitHubProvider(run), calls };
+    return { provider: new GitHubProvider(run, inHistory), calls };
 }
 
 const PR_VIEW = {
@@ -273,14 +276,54 @@ describe('change', () => {
         const { provider, calls } = recorded({
             'pr list': {
                 stdout: JSON.stringify([
-                    { number: 4, state: 'CLOSED' },
-                    { number: 9, state: 'OPEN' }
+                    { number: 4, state: 'CLOSED', headRefOid: 'old', headRepositoryOwner: { login: 'owner' } },
+                    { number: 9, state: 'OPEN', headRefOid: 'new', headRepositoryOwner: { login: 'owner' } }
                 ])
             }
         });
 
         expect(await provider.changeOfBranch(REPO, 'lexer')).toBe(9);
-        expect(calls[0]).toEqual(['pr', 'list', '--repo', 'owner/app', '--head', 'lexer', '--state', 'all', '--json', 'number,state', '--limit', '10']);
+        expect(calls).toEqual([
+            ['pr', 'list', '--repo', 'owner/app', '--head', 'lexer', '--state', 'all', '--json', 'number,state,headRefOid,headRepositoryOwner', '--limit', '10']
+        ]);
+    });
+
+    test("leaves out a fork's pull request from a branch of the same name", async () => {
+        const { provider } = recorded({
+            'pr list': {
+                stdout: JSON.stringify([
+                    { number: 12, state: 'OPEN', headRefOid: 'theirs', headRepositoryOwner: { login: 'someone' } },
+                    { number: 9, state: 'OPEN', headRefOid: 'ours', headRepositoryOwner: { login: 'Owner' } }
+                ])
+            }
+        });
+
+        expect(await provider.changeOfBranch(REPO, 'lexer')).toBe(9);
+    });
+
+    test('among several open pull requests takes the one whose head the local branch holds', async () => {
+        const { provider } = recorded(
+            {
+                'pr list': {
+                    stdout: JSON.stringify([
+                        { number: 15, state: 'OPEN', headRefOid: 'elsewhere', headRepositoryOwner: { login: 'owner' } },
+                        { number: 14, state: 'OPEN', headRefOid: 'local', headRepositoryOwner: { login: 'owner' } }
+                    ])
+                }
+            },
+            async (_cwd, commit) => commit === 'local'
+        );
+
+        expect(await provider.changeOfBranch(REPO, 'lexer')).toBe(14);
+    });
+
+    test("a closed pull request of an earlier branch with the same name is not this branch's", async () => {
+        const { provider } = recorded(
+            { 'pr list': { stdout: JSON.stringify([{ number: 3, state: 'MERGED', headRefOid: 'gone', headRepositoryOwner: { login: 'owner' } }]) } },
+            async () => false
+        );
+
+        expect(await provider.changeOfBranch(REPO, 'lexer')).toBeNull();
     });
 });
 

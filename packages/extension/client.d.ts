@@ -603,8 +603,8 @@ export const host: {
      * 16384 pixels on a side (its width or height times `scale`), `limit`. A window renders one document at a time with
      * two waiting, so a call takes about a minute at most, and one that waits behind two others up to about two. A call
      * while three are going answers `limit` at once, so render a batch one after another. Only the desktop app prints and
-     * captures a document: in a browser, or a desktop app from before it, a PDF, and a PNG of anything but a drawing or a
-     * diagram, answer `unavailable`, as does a format this Ruimte does not know. Throws for a target or options of the
+     * captures a document. In a browser, or a desktop app from before it, a PDF and a PNG of anything but a drawing or a
+     * diagram answer `unavailable`, as does a format this Ruimte does not know. Throws for a target or options of the
      * wrong shape.
      */
     render<Props = {}>(target: RenderTarget<Props>, options: RenderOptions): Promise<Result<Uint8Array>>;

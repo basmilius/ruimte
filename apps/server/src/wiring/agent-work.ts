@@ -82,7 +82,7 @@ export function wireAgentWork({ home, identity, stores, agents, projects, remote
         now: () => clock.now(),
         random: seams.random
     });
-    worker.handle('connect-peer', reconnect.handler);
+    worker.handle('connect-peer', (entry) => reconnect.handler(entry));
     remote.onLeave(async () => {
         await reconnect.lapseAll((id) => outbox.remove(id));
         await remoteTasks.leave();
@@ -132,9 +132,9 @@ export function wireAgentWork({ home, identity, stores, agents, projects, remote
         now: () => clock.now(),
         log: (line) => console.error(line)
     });
-    worker.handle('start-remote-agent', remoteTasks.start);
-    worker.handle('stop-remote-agent', remoteTasks.stop);
-    worker.handle('take-remote-result', remoteTasks.take);
+    worker.handle('start-remote-agent', (entry) => remoteTasks.start(entry));
+    worker.handle('stop-remote-agent', (entry) => remoteTasks.stop(entry));
+    worker.handle('take-remote-result', (entry) => remoteTasks.take(entry));
     lifecycle.on('leaving', (projectId, ids) => remoteTasks.places(projectId, ids));
     const peerTasks = new PeerTasks({
         links: projects.peers,
@@ -161,7 +161,7 @@ export function wireAgentWork({ home, identity, stores, agents, projects, remote
         notify: seams.peerNotify((machineId, nodeId) => later.clients().notifyPeer(machineId, nodeId)),
         log: (line) => console.error(line)
     });
-    worker.handle('deliver-remote-result', peerTasks.deliver);
+    worker.handle('deliver-remote-result', (entry) => peerTasks.deliver(entry));
     stores.tasks.onChange((task) => peerTasks.changed(task));
     // A machine that works for this one says its task settled; the entry that waits for the result looks again.
     remote.connections.onFrame((machineId, raw) => {

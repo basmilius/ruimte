@@ -4,7 +4,7 @@ import { connectApiMcp, type ApiMcpConnection } from './api-mcp.ts';
 const NEVER_ABORTED = new AbortController().signal;
 
 describe.skipIf(process.platform === 'win32')('Api MCP configured HTTP connection', () => {
-    // A cancelled call is api-mcp.test.ts, which sees the request's own signal end.
+    // A canceled call is api-mcp.test.ts, which sees the request's own signal end.
     test('negotiates and calls the configured local server with headers', async () => {
         const requests: Array<{ method: string; authorization: string | null }> = [];
         const http = Bun.serve({

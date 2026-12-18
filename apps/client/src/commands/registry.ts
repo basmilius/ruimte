@@ -1,6 +1,6 @@
 import { matchesShortcut, type KeyLike, type Shortcut } from '@adecore/ui';
 import type { CommandSpec, MenuPlace } from '@/commands/types';
-import { hasDefaultKey } from '@/surface/default-keys';
+import { hasDefaultKey, isUnboundKeyRow } from '@/surface/default-keys';
 import { isRebound, keyIn, overridesSnapshot, type OverrideSnapshot } from '@/surface/shortcut-overrides';
 
 const specs = new Map<string, CommandSpec>();
@@ -58,6 +58,10 @@ export function commandKey(id: string, snapshot: OverrideSnapshot = overridesSna
 
     if (keymap !== undefined) {
         return keyIn(snapshot, keymap);
+    }
+
+    if (isUnboundKeyRow(id)) {
+        return keyIn(snapshot, id);
     }
 
     return hasDefaultKey(id) ? keyIn(snapshot, id) : shortcut;

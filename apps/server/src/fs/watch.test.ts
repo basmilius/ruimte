@@ -174,7 +174,7 @@ describe('watch startup handoff', () => {
         }
     });
 
-    test('a cancelled readiness barrier leaves a replacement registration alone', async () => {
+    test('a canceled readiness barrier leaves a replacement registration alone', async () => {
         const starts: Array<() => unknown> = [];
         const watcher = new FolderWatcher(
             'darwin',

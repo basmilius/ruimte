@@ -303,7 +303,7 @@ export function Canvas() {
         const lift = (panning: boolean): void => {
             const world = worldRef.current;
             if (!panning || !world) {
-                // Finished, not cancelled: a cancel rejects `finished`, which nothing here waits on.
+                // Finished, not canceled: a cancel rejects `finished`, which nothing here waits on.
                 lifted?.animation.finish();
                 lifted = null;
                 return;

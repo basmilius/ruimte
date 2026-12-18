@@ -61,7 +61,7 @@ describe('editor model handlers', () => {
         expect(rig.frames).toContainEqual({ id: 'r1', ok: true, result: { state: 'aborted', text: '' } });
     });
 
-    test('a client that went away has its generation cancelled at the next text', async () => {
+    test('a client that went away has its generation canceled at the next text', async () => {
         const rig = harness();
         const done = rig.request('r', 'editor.generate', { id: 'g', purpose: 'explain', prompt: 'code', stream: true });
         rig.client.closed = true;

@@ -17,11 +17,13 @@ beforeEach(() => {
     ends = [];
 });
 
-const handlers = (): PortStreamHandlers => ({
-    data: (bytes) => received.push(bytes),
-    flushed: (total) => flushed.push(total),
-    end: (reason) => ends.push(reason)
-});
+function handlers(): PortStreamHandlers {
+    return {
+        data: (bytes) => received.push(bytes),
+        flushed: (total) => flushed.push(total),
+        end: (reason) => ends.push(reason)
+    };
+}
 
 async function opened(window = PORT_WINDOW_BYTES): Promise<PortStreamClient> {
     fake.reply('port.open', () => ({ window }));

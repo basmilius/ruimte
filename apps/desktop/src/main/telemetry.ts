@@ -27,8 +27,8 @@ const waiting: ShellProblem[] = [];
  * into the bundle, so a checkout, `bun dev` and a local `dist` stay silent whatever their environment says.
  * `DO_NOT_TRACK` silences a release too.
  */
-export function telemetryBuild(env: NodeJS.ProcessEnv = process.env, packaged: boolean = app.isPackaged): boolean {
-    return reportsIn(packaged, env);
+export function telemetryBuild(env: NodeJS.ProcessEnv = process.env, release: boolean = app.isPackaged && process.env.RUIMTE_TELEMETRY === '1'): boolean {
+    return reportsIn(release, env);
 }
 
 /*

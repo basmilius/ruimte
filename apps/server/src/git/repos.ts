@@ -18,8 +18,45 @@ const REPO_SCAN_DEPTH = 1;
 // Past this the panel draws more sections than anybody reads, and every one of them costs a status run.
 export const MAX_REPOS = 24;
 
-// Folders the scan never enters: they hold dependencies or build output, never a checkout a person works in.
-const SKIPPED = new Set(['node_modules', 'vendor', 'dist', 'build', 'target', 'coverage', 'Pods']);
+/*
+ * Folders the scan never enters: they hold dependencies, caches or build output, never a checkout a person works in.
+ * Any other dot folder is looked at, since `.github` or `.docs` may be a checkout of its own.
+ */
+const SKIPPED = new Set([
+    'node_modules',
+    'vendor',
+    'dist',
+    'build',
+    'target',
+    'coverage',
+    'Pods',
+    '.git',
+    PROJECT_DIR,
+    '.cache',
+    '.venv',
+    '.next',
+    '.nuxt',
+    '.output',
+    '.svelte-kit',
+    '.angular',
+    '.turbo',
+    '.parcel-cache',
+    '.vercel',
+    '.expo',
+    '.yarn',
+    '.pnpm-store',
+    '.gradle',
+    '.dart_tool',
+    '.build',
+    '.swiftpm',
+    '.terraform',
+    '.tox',
+    '.mypy_cache',
+    '.pytest_cache',
+    '.ruff_cache',
+    '.idea',
+    '.vscode'
+]);
 
 /* What the panel calls a repository: its path under the project folder with forward slashes, the way
    a launch stores its folder, or its own name when the folder sits inside it instead of the other way round. */
@@ -91,9 +128,7 @@ async function scan(folder: string, dir: string, depth: number, found: Set<strin
     } catch {
         return;
     }
-    const candidates = entries
-        .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.') && !SKIPPED.has(entry.name))
-        .map((entry) => join(dir, entry.name));
+    const candidates = entries.filter((entry) => entry.isDirectory() && !SKIPPED.has(entry.name)).map((entry) => join(dir, entry.name));
     // Outside a repository nothing is ignored, which is the answer `check-ignore` gives there anyway.
     const ignored = await ignoredPaths(candidates, folder);
     for (const path of candidates) {

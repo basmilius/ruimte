@@ -3,7 +3,9 @@ import { gzipSync, gunzipSync } from 'node:zlib';
 import { extensionManifestProblem, readExtensionPack } from './extension-pack.ts';
 import { EXTENSION_API_VERSION } from './extension.ts';
 
-const gunzip = (bytes: Uint8Array): Uint8Array => gunzipSync(bytes);
+function gunzip(bytes: Uint8Array): Uint8Array {
+    return gunzipSync(bytes);
+}
 
 function base64Of(text: string): string {
     return Buffer.from(text).toString('base64');

@@ -7,7 +7,9 @@ import { useFiles } from './files.ts';
 import { useProject } from './project.ts';
 import { useTextDrafts, type TextDraft, type TextDrafts } from './text-drafts.ts';
 
-const row = (text: string): TextDraft => ({ disk: 'disk', mtime: 1, text, saving: false, problem: null });
+function row(text: string): TextDraft {
+    return { disk: 'disk', mtime: 1, text, saving: false, problem: null };
+}
 
 function drafts(refuse: string[] = []): { fake: TextDrafts; saved: string[] } {
     const saved: string[] = [];

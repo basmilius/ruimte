@@ -10,7 +10,9 @@ beforeEach(async () => {
     home = await newHome();
 });
 
-const piece = (size: number): Uint8Array => new Uint8Array(size);
+function piece(size: number): Uint8Array {
+    return new Uint8Array(size);
+}
 
 /* Whether the file is there, without `made`, which counts as beginning to read it. */
 function written(store: BundleStore, id: string): Promise<boolean> {

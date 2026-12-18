@@ -16,6 +16,7 @@ import { WorkingMark } from '@/attention/WorkingMark';
 import { useBrowserDisplayTitle } from '@/browser/title';
 import { accentColor, accentHeaderStyle, accentShades, notePaperClass, notePaperFill } from '@/canvas-model/accents';
 import type { Point } from '@/canvas-model/math';
+import { useBodyTurn } from '@/canvas/body-turns';
 import { useHeldWhileVisible, useNodeInViewport, useRenderZoom } from '@/canvas/culling';
 import { deleteSelectionAsking } from '@/canvas/delete-selection';
 import { useGhostLanding } from '@/canvas/ghost-landing';
@@ -288,13 +289,14 @@ function NodeFrameContent({ id, z }: { id: string; z: number }) {
     const renderBody = useRenderZoom() || maximized;
     const sessionNode = node?.kind === 'chat' || node?.kind === 'terminal';
     const sessionLive = useHeldWhileVisible(!sessionNode || (inViewport && renderBody) || maximized || active);
-    /* A body goes live in a render after the frames, so a canvas that opens is on screen before its
-       bodies fill and a pan goes on while they do. The node a person types in does not wait, so a new
-       chat has the keyboard at once. */
+    /* A body goes live in a render after the frames and on its turn (`body-turns.ts`), so a canvas that opens
+       is on screen before its bodies fill and a pan goes on while they do. The node a person types in does
+       not wait, so a new chat has the keyboard at once. */
     const immediate = active || maximized;
-    const deferredLive = useDeferredValue(live, false);
-    const deferredRenderBody = useDeferredValue(renderBody, false);
-    const deferredSessionLive = useDeferredValue(sessionLive, false);
+    const turn = useBodyTurn(canvasStore, id, immediate);
+    const deferredLive = useDeferredValue(live, false) && turn;
+    const deferredRenderBody = useDeferredValue(renderBody, false) && turn;
+    const deferredSessionLive = useDeferredValue(sessionLive, false) && turn;
     const [renaming, setRenaming] = useState(false);
     // Where a right-click landed on a group, in the canvas's own coordinates, for what its menu adds there.
     const menuPoint = useRef<Point>({ x: 0, y: 0 });

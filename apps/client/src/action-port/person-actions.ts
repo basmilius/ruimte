@@ -28,7 +28,7 @@ import type { CellAt, SplitDirection, SplitZone } from '@/layout/split';
 import type { AgentSession } from '@/state/agent-availability';
 import { defaultCanvases, focusedCanvas, type CanvasState, type Locks } from '@/state/canvas';
 import { closeCellsRightOfGuarded, closeOtherCellsGuarded } from '@/state/cell-close';
-import { activeViewOf, useDocument, viewOfNode } from '@/state/document';
+import { activeViewId, activeViewOf, useDocument, viewOfNode } from '@/state/document';
 import { lastFlagColor, rememberFlagColor } from '@/state/flag-color';
 import { backOffer, showMoveToast } from '@/state/show-toast';
 import { closeTabGuarded, closeTabsAround, type TabsClosing } from '@/state/tab-close';
@@ -55,10 +55,6 @@ export const PERSON_PROMPT_CLIENTS: ChatPromptClients = {
 /* The machine's own card about operating an app, answered the same way; false when it no longer waited. */
 export async function answerComputerAsPerson(requestId: string, choice: ComputerApprovalChoice): Promise<boolean> {
     return (await perform('computer.answerApproval', { requestId, choice })).accepted;
-}
-
-function activeViewId(): string | null {
-    return useDocument.getState().activeViewId;
 }
 
 export function focusViewAction(viewId: string): void {

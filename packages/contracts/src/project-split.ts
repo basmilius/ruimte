@@ -350,7 +350,7 @@ export function splitContent(
     const views = content.views.map(withoutHome);
     const ids = sharedIdsOf(views, shared);
     const overlay: Record<string, ProjectNodeOverlay> = {};
-    const travelling: ProjectView[] = [];
+    const traveling: ProjectView[] = [];
     const rest: ProjectView[] = [];
     for (const view of views) {
         if (!ids.has(view.id)) {
@@ -362,7 +362,7 @@ export function splitContent(
             if (entry !== undefined) {
                 overlay[view.id] = entry;
             }
-            travelling.push(view);
+            traveling.push(view);
             continue;
         }
         const carried = withCarriers(view, (id, carrier) => {
@@ -373,7 +373,7 @@ export function splitContent(
             overlay[id] = held;
             return withoutOverlay(carrier, held);
         });
-        travelling.push(withoutSessionTitles(carried, overlay));
+        traveling.push(withoutSessionTitles(carried, overlay));
     }
     // A flag is one person's mark, so it stays here whichever file its view went to.
     const flags = liveFlags(content.flags, content.views);
@@ -383,7 +383,7 @@ export function splitContent(
             name: content.name,
             color: content.color,
             ...(content.icon ? { icon: content.icon } : {}),
-            views: travelling
+            views: traveling
         },
         private: {
             version: PROJECT_PRIVATE_VERSION,

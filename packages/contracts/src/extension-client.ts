@@ -119,9 +119,14 @@ export function extensionCallPermission(call: string): string | null {
     return Object.hasOwn(EXTENSION_CLIENT_PERMISSIONS, call) ? (EXTENSION_CLIENT_PERMISSIONS[call] ?? null) : null;
 }
 
-/* Why `files.writeBytes` was handed something other than bytes and its options, or null. A `Uint8Array` of another realm counts. */
+/* A `Uint8Array` of another realm, such as a frame's, counts too, where `instanceof` would say no. */
+export function isUint8Array(value: unknown): value is Uint8Array {
+    return Object.prototype.toString.call(value) === '[object Uint8Array]';
+}
+
+/* Why `files.writeBytes` was handed something other than bytes and its options, or null. */
 export function writeBytesProblem(bytes: unknown, options: unknown): string | null {
-    if (Object.prototype.toString.call(bytes) !== '[object Uint8Array]') {
+    if (!isUint8Array(bytes)) {
         return 'files.writeBytes: bytes must be a Uint8Array';
     }
 
@@ -336,7 +341,7 @@ export function copyContentProblem(content: unknown): string | null {
         return 'copy: html must be a string';
     }
 
-    if (png !== undefined && (Object.prototype.toString.call(png) !== '[object Uint8Array]' || pngSize(png as Uint8Array) === null)) {
+    if (png !== undefined && (!isUint8Array(png) || pngSize(png) === null)) {
         return 'copy: png must be the bytes of a PNG image as a Uint8Array';
     }
 
@@ -423,6 +428,11 @@ export const RENDER_KINDS: Readonly<Record<string, { formats: readonly Extension
 /* The nodes on a canvas an SVG of it can hold: what is drawn as vectors, and a group, which is only its frame. */
 export const RENDER_VECTOR_KINDS: readonly string[] = ['drawing', 'diagram', 'group'];
 const DIRECT_RENDER_FORMATS: readonly ExtensionRenderFormat[] = ['pdf', 'png'];
+
+// `Object.hasOwn`, so a kind such as `constructor` reads nothing from the prototype.
+function renderKindOf(kind: string): (typeof RENDER_KINDS)[string] | null {
+    return Object.hasOwn(RENDER_KINDS, kind) ? (RENDER_KINDS[kind] ?? null) : null;
+}
 
 function isRenderFormat(format: string): format is ExtensionRenderFormat {
     return (RENDER_FORMATS as readonly string[]).includes(format);
@@ -592,7 +602,7 @@ export function renderPermissions(target: object): readonly string[] {
  * A node of a kind that does not render is drawn as its frame and title alone, so it reads nothing and asks nothing.
  */
 export function renderMemberPermissions(kinds: readonly string[]): readonly string[] {
-    return [...new Set(kinds.flatMap((kind) => (kind !== 'canvas' && Object.hasOwn(RENDER_KINDS, kind) ? RENDER_KINDS[kind]!.permissions : [])))];
+    return [...new Set(kinds.flatMap((kind) => (kind === 'canvas' ? [] : (renderKindOf(kind)?.permissions ?? []))))];
 }
 
 /* Why a canvas of nodes of these kinds does not render to SVG, or null when every one is a vector. */
@@ -604,7 +614,7 @@ export function renderVectorProblem(kinds: readonly string[]): string | null {
 
 /* What a node or a view of this kind asks beside `context.read`, or null for a kind that does not render. */
 export function renderKindPermissions(kind: string): readonly string[] | null {
-    return Object.hasOwn(RENDER_KINDS, kind) ? RENDER_KINDS[kind]!.permissions : null;
+    return renderKindOf(kind)?.permissions ?? null;
 }
 
 /*
@@ -621,11 +631,13 @@ export function renderUnavailable(kind: string | null, format: string): string |
         return DIRECT_RENDER_FORMATS.includes(format) ? null : `Only a drawing or a diagram renders to ${format}`;
     }
 
-    if (!Object.hasOwn(RENDER_KINDS, kind)) {
+    const renders = renderKindOf(kind);
+
+    if (renders === null) {
         return `A ${kind} cannot be rendered`;
     }
 
-    return RENDER_KINDS[kind]!.formats.includes(format) ? null : `A ${kind} cannot be rendered to ${format}`;
+    return renders.formats.includes(format) ? null : `A ${kind} cannot be rendered to ${format}`;
 }
 
 /* What an extension's `locales/<language>.json` holds: words, by key, nested as deep as it likes. */

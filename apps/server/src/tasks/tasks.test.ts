@@ -180,11 +180,14 @@ describe('a task wakes the chat that gave it', () => {
         expect(items.filter((item) => item.kind === 'user')).toHaveLength(1);
         expect(items.find((item) => item.kind === 'note' && item.turnId === wake!.id)).toMatchObject({ text: 'Woken by 3 finished tasks' });
         const answer = items.find((item) => item.kind === 'assistant' && item.turnId === wake!.id);
-        expect(answer?.kind === 'assistant' ? answer.text : '').toStartWith('echo: 3 tasks you gave have settled. Their results:');
+        expect(answer?.kind === 'assistant' ? answer.text : '').toStartWith('echo: 3 tasks you gave have settled.');
         for (const child of children) {
-            expect(answer?.kind === 'assistant' ? answer.text : '').toContain(`(node ${child.childId}, task ${child.taskId}): done`);
-            expect(answer?.kind === 'assistant' ? answer.text : '').toContain('echo: fix the');
+            expect(answer?.kind === 'assistant' ? answer.text : '').toContain(
+                `(node ${child.childId}, task ${child.taskId}): done\ntask_list with id ${child.taskId} reads its result.`
+            );
         }
+        // The results stay out of the prompt, which a CLI keeps verbatim through compaction.
+        expect(answer?.kind === 'assistant' ? answer.text : '').not.toContain('echo: fix the');
         expect(daemon.tasks.ofParent('chat-lead').map((task) => task.wake)).toEqual(['sent', 'sent', 'sent']);
         expect(daemon.outbox.list()).toEqual([]);
 
@@ -245,9 +248,12 @@ describe('a task wakes the chat that gave it', () => {
         const settledWakes = (count: number) => (): boolean =>
             wakeTurns(daemon).length === count && wakeTurns(daemon).every((turn) => turn.state !== 'running');
 
-        // A result of `slow` keeps the wake it opens running, so the next two settle during a wake.
-        await report(daemon, one, 'slow');
-        await daemon.until(() => wakeTurns(daemon).some((turn) => turn.state === 'running'));
+        await report(daemon, one, 'one is done');
+        await daemon.until(settledWakes(1));
+        await daemon.worker.settled();
+
+        // A wake carries no result to stall the fake CLI on, so the next two settle while the person's turn runs.
+        await daemon.chats.send('chat-lead', 'slow');
         await report(daemon, two, 'two is done');
         await report(daemon, three, 'three is done');
         expect(wakeTurns(daemon)).toHaveLength(1);
@@ -487,7 +493,7 @@ describe('the tasks of one team call wake the lead together', () => {
         const wake = wakeTurns(daemon)[0]!;
         const answer = leadItems(daemon).find((item) => item.kind === 'assistant' && item.turnId === wake.id);
         const text = answer?.kind === 'assistant' ? answer.text : '';
-        expect(text).toStartWith('echo: 3 tasks you gave have settled. Their results:');
+        expect(text).toStartWith('echo: 3 tasks you gave have settled.');
         expect(text).toContain('The tasks of one team call come in together, once every one of them has settled.');
         expect(text).not.toContain('still out');
         expect(daemon.tasks.ofParent('chat-lead').map((task) => task.wake)).toEqual(['sent', 'sent', 'sent']);

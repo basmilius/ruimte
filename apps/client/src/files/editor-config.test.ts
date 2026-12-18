@@ -10,7 +10,9 @@ import {
     resolveMaxLineLength
 } from '@/files/editor-config';
 
-const file = (dir: string, text: string) => ({ dir, config: parseEditorConfig(text) });
+function file(dir: string, text: string) {
+    return { dir, config: parseEditorConfig(text) };
+}
 
 describe('parseEditorConfig', () => {
     test('reads the preamble, sections and lowercases keys and values', () => {

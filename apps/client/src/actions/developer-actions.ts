@@ -2,6 +2,7 @@ import { messageOf } from '@adecore/ui';
 import {
     ACTION_DEFINITIONS,
     ActionRefusal,
+    sameActor,
     worktreeDiffOutput,
     type ActionActor,
     type ActionCall,
@@ -65,10 +66,6 @@ interface Checkout {
 type GitRun = ActionOutput<'git.publishBranch'>;
 type GitRuns = ActionOutput<'git.push'>;
 type Call = ActionCall<void> & { confirmed: boolean };
-
-function sameActor(left: ActionActor, right: ActionActor): boolean {
-    return left.kind === right.kind && left.id === right.id;
-}
 
 /* A person's own dialogs already asked; everyone else answers the action's question first. */
 export function asksFirst(call: Call): boolean {

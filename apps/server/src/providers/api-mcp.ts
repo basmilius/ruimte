@@ -8,34 +8,34 @@ import { z } from 'zod';
 import { bestEffort } from '../best-effort.ts';
 import { MCP_MAX_IMAGE_BYTES, MCP_REQUEST_TIMEOUT_S, MCP_SERVER } from '../ruimte-mcp.ts';
 
-const common = { enabled: z.boolean().optional(), allowedTools: z.array(z.string().min(1).max(200)).max(100).optional() };
+// `disabled` is the spelling of a config pasted from Claude's own.
+const common = { enabled: z.boolean().optional(), disabled: z.boolean().optional(), allowedTools: z.array(z.string().min(1).max(200)).max(100).optional() };
+const ApiMcpServerSchema = z.union([
+    z
+        .object({
+            ...common,
+            type: z.literal('stdio').optional(),
+            command: z.string().min(1).max(4096),
+            args: z.array(z.string().max(4096)).max(64).default([]),
+            env: z.record(z.string(), z.string().max(8192)).default({})
+        })
+        .strict(),
+    z
+        .object({
+            ...common,
+            type: z.literal('http').optional(),
+            url: z.string().url().max(4096),
+            headers: z.record(z.string(), z.string().max(8192)).default({})
+        })
+        .strict()
+]);
+// A server is checked on its own below, so one of a type this file cannot hold leaves the others alone.
 const ApiMcpConfigSchema = z.object({
     mcpServers: z
-        .record(
-            z.string().regex(/^[a-zA-Z0-9_-]{1,120}$/),
-            z.union([
-                z
-                    .object({
-                        ...common,
-                        type: z.literal('stdio').optional(),
-                        command: z.string().min(1).max(4096),
-                        args: z.array(z.string().max(4096)).max(64).default([]),
-                        env: z.record(z.string(), z.string().max(8192)).default({})
-                    })
-                    .strict(),
-                z
-                    .object({
-                        ...common,
-                        type: z.literal('http').optional(),
-                        url: z.string().url().max(4096),
-                        headers: z.record(z.string(), z.string().max(8192)).default({})
-                    })
-                    .strict()
-            ])
-        )
+        .record(z.string().regex(/^[a-zA-Z0-9_-]{1,120}$/), z.unknown())
         .refine((servers) => Object.keys(servers).length <= 32, 'At most 32 MCP servers may be configured.')
 });
-export type ApiMcpServer = z.infer<typeof ApiMcpConfigSchema>['mcpServers'][string];
+export type ApiMcpServer = z.infer<typeof ApiMcpServerSchema>;
 export type ApiHttpMcpServer = Extract<ApiMcpServer, { url: string }>;
 
 const CONFIG_FILE = 'api-mcp.json';
@@ -51,7 +51,29 @@ function checkConfigFile(info: { isFile(): boolean; size: number }): void {
     }
 }
 
-function parseApiMcpConfig(bytes: Buffer, bytesRead: number): Record<string, ApiMcpServer> {
+/* Tells a server a person turned off, in either spelling, before its other keys are checked. */
+function isTurnedOff(raw: unknown): boolean {
+    if (typeof raw !== 'object' || raw === null) {
+        return false;
+    }
+
+    return ('disabled' in raw && raw.disabled === true) || ('enabled' in raw && raw.enabled === false);
+}
+
+/* The `type` of a server that is neither stdio nor HTTP, such as the `sse` and `ws` of a config pasted from another client. */
+function unsupportedType(raw: unknown): string | null {
+    if (typeof raw !== 'object' || raw === null || !('type' in raw) || typeof raw.type !== 'string') {
+        return null;
+    }
+
+    return raw.type === 'stdio' || raw.type === 'http' ? null : raw.type;
+}
+
+function warnSkipped(name: string, type: string): void {
+    console.warn(`Skipped MCP server ${name} in api-mcp.json: type ${type} is not supported, use stdio or http.`);
+}
+
+function parseApiMcpConfig(bytes: Buffer, bytesRead: number, onSkipped: (name: string, type: string) => void): Record<string, ApiMcpServer> {
     if (bytesRead > MAX_CONFIG_BYTES) {
         throw new Error('Api MCP configuration exceeds 128 KiB.');
     }
@@ -62,11 +84,34 @@ function parseApiMcpConfig(bytes: Buffer, bytesRead: number): Record<string, Api
         throw new Error('Invalid api-mcp.json. Use mcpServers with named stdio or HTTP server configurations.');
     }
 
-    return Object.fromEntries(Object.entries(parsed.data.mcpServers).filter(([, server]) => server.enabled !== false));
+    const servers: Record<string, ApiMcpServer> = {};
+
+    for (const [name, raw] of Object.entries(parsed.data.mcpServers)) {
+        if (isTurnedOff(raw)) {
+            continue;
+        }
+
+        const type = unsupportedType(raw);
+
+        if (type !== null) {
+            onSkipped(name, type);
+            continue;
+        }
+
+        const server = ApiMcpServerSchema.safeParse(raw);
+
+        if (!server.success) {
+            throw new Error('Invalid api-mcp.json. Use mcpServers with named stdio or HTTP server configurations.');
+        }
+
+        servers[name] = server.data;
+    }
+
+    return servers;
 }
 
 /* Read where a backend is made, which cannot wait; the file is small enough to read at once. */
-export function readApiMcpConfigSync(home: string): Record<string, ApiMcpServer> {
+export function readApiMcpConfigSync(home: string, onSkipped: (name: string, type: string) => void = warnSkipped): Record<string, ApiMcpServer> {
     let fd;
     try {
         fd = openSync(join(home, CONFIG_FILE), 'r');
@@ -80,7 +125,7 @@ export function readApiMcpConfigSync(home: string): Record<string, ApiMcpServer>
     try {
         checkConfigFile(fstatSync(fd));
         const bytes = Buffer.alloc(MAX_CONFIG_BYTES + 1);
-        return parseApiMcpConfig(bytes, readSync(fd, bytes, 0, bytes.length, 0));
+        return parseApiMcpConfig(bytes, readSync(fd, bytes, 0, bytes.length, 0), onSkipped);
     } finally {
         closeSync(fd);
     }
@@ -154,7 +199,7 @@ export const RUIMTE_MCP_LIMITS: ApiMcpLimits = {
 
 export type ConnectApiMcp = (server: ApiHttpMcpServer, env: Record<string, string>, signal: AbortSignal, limits?: ApiMcpLimits) => Promise<ApiMcpConnection>;
 
-/* The signal of the tool call a request of the transport is for, so a call that is cancelled ends its request too. */
+/* The signal of the tool call a request of the transport is for, so a call that is canceled ends its request too. */
 const callSignal = new AsyncLocalStorage<AbortSignal>();
 
 export async function connectApiMcp(

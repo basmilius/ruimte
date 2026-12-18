@@ -288,8 +288,9 @@ async function openReady(host: LanguageHost, path = 'src/a.ts', text = 'let a = 
     return result;
 }
 
-const open = (host: LanguageHost, path = 'src/a.ts', text = 'let a = 1;\n', clientId = 'client-1', languageId = 'typescript') =>
-    host.open(clientId, { projectId: 'p1', path, languageId, text });
+function open(host: LanguageHost, path = 'src/a.ts', text = 'let a = 1;\n', clientId = 'client-1', languageId = 'typescript') {
+    return host.open(clientId, { projectId: 'p1', path, languageId, text });
+}
 
 function editIdOf(event: SessionEvent | undefined): string {
     return (event as { payload: { editId: string } }).payload.editId;

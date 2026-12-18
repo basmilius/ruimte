@@ -3,10 +3,13 @@ import type { ChatItem } from '@ruimte/contracts';
 import { namedAccount } from './agents.ts';
 import type { AgentCall, AgentHost } from './host.ts';
 
-const user = (id: string, text: string, turnId: string | null): ChatItem => ({ id, kind: 'user', text, createdAt: 1, turnId }) as ChatItem;
+function user(id: string, text: string, turnId: string | null): ChatItem {
+    return { id, kind: 'user', text, createdAt: 1, turnId } as ChatItem;
+}
 
-const turn = (id: string, origin: 'user' | 'agent'): ChatItem =>
-    ({ id, kind: 'turn', turnId: id, state: 'done', origin, createdAt: 1, endedAt: 2, costUsd: 0 }) as ChatItem;
+function turn(id: string, origin: 'user' | 'agent'): ChatItem {
+    return { id, kind: 'turn', turnId: id, state: 'done', origin, createdAt: 1, endedAt: 2, costUsd: 0 } as ChatItem;
+}
 
 function callWith(items: ChatItem[] | null, off: readonly string[] = []): AgentCall {
     const host = {

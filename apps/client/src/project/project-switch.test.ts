@@ -142,7 +142,7 @@ describe('switching to a project', () => {
         });
     });
 
-    test('cancelling while connecting is over at once, and undoes nothing that moved', async () => {
+    test('canceling while connecting is over at once, and undoes nothing that moved', async () => {
         const projectSwitch = new ProjectSwitch(fakeClock());
         const { run, log } = controlledRun();
         const outcome = projectSwitch.start(target, () => run);
@@ -153,7 +153,7 @@ describe('switching to a project', () => {
         expect(log).toEqual(['connect', 'back']);
     });
 
-    test('cancelling while opening goes back once the open stopped', async () => {
+    test('canceling while opening goes back once the open stopped', async () => {
         const clock = fakeClock();
         const projectSwitch = new ProjectSwitch(clock);
         const { run, log, connect, open } = controlledRun();

@@ -109,7 +109,7 @@ describe('what the shell is told', () => {
     afterEach(() => {
         delete scope.window;
         useSessions.setState({ byKey: {} });
-        useChats.setState({ byKey: {}, statusByKey: {} });
+        useChats.setState({ byKey: {}, statusByKey: {}, activityByKey: {} });
         useSettings.setState(settings('off', { keepAwakeDisplay: false, keepAwakeOnBattery: false }));
         useServers.setState({ byEndpoint: {} });
     });

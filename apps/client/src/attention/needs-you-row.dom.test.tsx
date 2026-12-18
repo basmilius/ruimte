@@ -22,11 +22,13 @@ describe('a chat that waits on you, in the sidebar', () => {
         page = mount();
         await page.renderApp();
         await act(async () => {
-            useChats.setState((state) => ({
-                statusByKey: Object.fromEntries(
-                    Object.entries(state.statusByKey).map(([key, row]) => [key, { ...row, info: { ...row.info, status: 'needs-you' } }])
-                )
-            }));
+            useChats.setState((state) => {
+                const statusByKey = Object.fromEntries(
+                    Object.entries(state.statusByKey).map(([key, row]) => [key, { ...row, info: { ...row.info, status: 'needs-you' as const } }])
+                );
+
+                return { statusByKey, activityByKey: statusByKey };
+            });
         });
         await until(() => page.host.querySelector(`[data-sidebar-row="needs:${CHAT.id}"]`) !== null);
 

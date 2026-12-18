@@ -219,6 +219,7 @@ export async function publishBytes(
 
         const written = temporary;
         const found = write.found;
+
         const publish = async (): Promise<FsWriteResult> => {
             assertUnchanged(write, foundOf(await lstat(place.real).catch(() => null)));
 
@@ -238,10 +239,8 @@ export async function publishBytes(
         throw failure(e, place.target);
     } finally {
         if (temporary !== null) {
-            const left = temporary;
-
             // After a link the name it was written under is still there, and after a failure the whole file is.
-            await bestEffort('fs.byteUpload.cleanup', rm(left, { force: true }));
+            await bestEffort('fs.byteUpload.cleanup', rm(temporary, { force: true }));
         }
     }
 }

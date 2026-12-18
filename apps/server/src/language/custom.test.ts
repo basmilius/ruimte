@@ -17,7 +17,11 @@ beforeEach(async () => {
 });
 
 const known = new Set(['zls', '/usr/local/bin/taplo']);
-const resolve = (command: string) => (known.has(command) ? `/bin/${command}` : null);
+
+function resolve(command: string) {
+    return known.has(command) ? `/bin/${command}` : null;
+}
+
 const zig: CustomLanguageServerInput = { name: 'Zig', command: 'zls', args: [], languages: ['zig'], patterns: ['*.zon'] };
 
 function store(): CustomLanguageServers {

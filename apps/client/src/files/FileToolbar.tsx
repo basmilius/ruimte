@@ -1,5 +1,5 @@
-import { cameThroughPortal, IconButton, Separator, Menu, TextMenu, ContextMenu } from '@adecore/ui';
-import { MoreHorizontal, type LucideIcon } from 'lucide-react';
+import { cameThroughPortal, ButtonGroup, IconButton, Separator, Menu, TextMenu, ContextMenu } from '@adecore/ui';
+import { Columns2, MoreHorizontal, Rows2, type LucideIcon } from 'lucide-react';
 import { useContext, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
@@ -8,6 +8,7 @@ import { SlotRow } from '@/extensions/SlotSurfaces';
 import { FileMenuRowsContext, useFileActions, type FileActions } from '@/files/file-actions';
 import { FileActionItems } from '@/files/FileActionItems';
 import { FileMenuItems } from '@/files/FileMenuItems';
+import { useSettings } from '@/state/settings';
 import { FILE_TOOLBAR } from '@/surface/panels/classes';
 import { useFileToolbarSlot } from '@/surface/panels/file-toolbar-slot';
 
@@ -66,6 +67,29 @@ export function FileToolbarToggle({ icon, label, active, disabled = false, onCli
                 }
             }}
         />
+    );
+}
+
+/* The stacked or split layout of a diff, one setting for every diff in the window. */
+export function DiffLayoutToggle() {
+    const { t } = useTranslation('panels');
+    const layout = useSettings((state) => state.diffLayout);
+
+    return (
+        <ButtonGroup render={<span />}>
+            <FileToolbarToggle
+                icon={Rows2}
+                label={t('diff.layout.stacked')}
+                active={layout === 'stacked'}
+                onClick={() => useSettings.getState().update({ diffLayout: 'stacked' })}
+            />
+            <FileToolbarToggle
+                icon={Columns2}
+                label={t('diff.layout.split')}
+                active={layout === 'split'}
+                onClick={() => useSettings.getState().update({ diffLayout: 'split' })}
+            />
+        </ButtonGroup>
     );
 }
 

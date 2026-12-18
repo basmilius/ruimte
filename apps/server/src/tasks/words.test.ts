@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { RESULT_PREVIEW_BYTES, wakePrompt } from '@adecore/agents/coordination';
+import { wakePrompt } from '@adecore/agents/coordination';
 import type { ChatQuestionItem, Task } from '@ruimte/contracts';
 import { TASK_WORDS } from './words.ts';
 
@@ -38,15 +38,13 @@ test("a child's question is answered with agent_answer and its fields", () => {
     );
 });
 
-test('a cut result tells the parent in the tools of the MCP server where the rest is read', () => {
-    const text = 'x'.repeat(RESULT_PREVIEW_BYTES + 1);
-    const prompt = wakePrompt([task('a', { result: { text, source: 'done', at: 1 } })], 0, TASK_WORDS.restOf);
-    expect(prompt).toEndWith(
-        '\n\n[The result was cut at 8 KiB. context_read chat-a shows the rest once a line runs from that node into you; link_new to chat-a draws it.]'
-    );
+test('a wake leaves the result out and names the tool of the MCP server that reads it', () => {
+    const prompt = wakePrompt([task('a')], TASK_WORDS);
+    expect(prompt).toContain('## Title a (node chat-a, task a): done\ntask_list with id a reads its result.');
+    expect(prompt).not.toContain('result of a');
 });
 
 test('a wake ends with how to give a settled node more work in the same chat', () => {
-    const prompt = wakePrompt([task('a')], 0, TASK_WORDS.restOf, TASK_WORDS.followUp);
+    const prompt = wakePrompt([task('a')], TASK_WORDS);
     expect(prompt).toEndWith('\n\ntask_new on one of these nodes gives it more work in the same chat, with what it already knows.');
 });

@@ -1,8 +1,7 @@
-import { z } from 'zod';
 import { create } from 'zustand';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
-import { storedJson } from '@/state/stored-json';
+import { storedIdLists } from '@/state/stored-json';
 import { useCurrentProjectKey } from '@/state/view-pins';
 
 /*
@@ -11,14 +10,7 @@ import { useCurrentProjectKey } from '@/state/view-pins';
  */
 const NOTE_PREVIEWS_STORAGE_KEY = 'ruimte.canvas.notePreviews';
 
-const storedPreviews = storedJson(
-    NOTE_PREVIEWS_STORAGE_KEY,
-    z
-        .record(z.string(), z.array(z.unknown()))
-        .transform((projects) =>
-            Object.fromEntries(Object.entries(projects).map(([key, ids]) => [key, ids.filter((id): id is string => typeof id === 'string')]))
-        )
-);
+const storedPreviews = storedIdLists(NOTE_PREVIEWS_STORAGE_KEY);
 
 interface NotePreviewsState {
     /* By `endpointKey(endpointId, projectId)`. */

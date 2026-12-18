@@ -45,7 +45,7 @@ export interface ViewOffers {
 
 /*
  * What a view can be asked, so the sidebar, the view menu, a cell's bar and the application menu read
- * the same rule. A row that needs a canvas to land on is left out without one rather than greyed.
+ * the same rule. A row that needs a canvas to land on is left out without one rather than grayed.
  */
 export function viewOffers(input: ViewOffersInput): ViewOffers {
     const drawn = isDrawnKind(input.kind);
