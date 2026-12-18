@@ -5,9 +5,25 @@ import XCTest
 @testable import Ruimte
 
 final class ChatDiffViewTests: XCTestCase {
+    static let long = "+" + String(repeating: "const value = compute(input, options) ", count: 8)
+
     @MainActor func testALineWiderThanTheCardScrollsSideways() async throws {
-        let long = "+" + String(repeating: "const value = compute(input, options) ", count: 8)
-        let host = UIHostingController(rootView: ChatDiffView(diff: "@@ -1 +1 @@\n-short\n\(long)").frame(width: 300))
+        let scrollView = try await Self.horizontalScrollView(
+            in: ChatDiffView(diff: "@@ -1 +1 @@\n-short\n\(Self.long)").frame(width: 300))
+        XCTAssertGreaterThan(scrollView.contentSize.width, scrollView.bounds.width + 100)
+    }
+
+    @MainActor func testALongLineFarBelowTheVisibleRowsStillScrollsSideways() async throws {
+        let diff = (["@@ -1,300 +1,300 @@"] + Array(repeating: " short", count: 300) + [Self.long])
+            .joined(separator: "\n")
+        let scrollView = try await Self.horizontalScrollView(
+            in: ScrollView(.vertical) { ChatDiffView(diff: diff) }.frame(width: 300, height: 200))
+        XCTAssertGreaterThan(scrollView.contentSize.width, scrollView.bounds.width + 100)
+    }
+
+    /// Lays the view out in a window and finds the first scroll view that scrolls sideways.
+    @MainActor static func horizontalScrollView(in view: some View) async throws -> UIScrollView {
+        let host = UIHostingController(rootView: view)
         guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
             throw XCTSkip("Needs an active window scene")
         }
@@ -20,15 +36,11 @@ final class ChatDiffViewTests: XCTestCase {
             await Task.yield()
             window.layoutIfNeeded()
         }
-        let scrollView = try XCTUnwrap(Self.scrollView(in: host.view))
-        XCTAssertGreaterThan(scrollView.contentSize.width, scrollView.bounds.width + 100)
+        return try XCTUnwrap(scrollViews(in: host.view).first { $0.contentSize.width > $0.bounds.width })
     }
 
-    private static func scrollView(in view: UIView) -> UIScrollView? {
-        if let scrollView = view as? UIScrollView { return scrollView }
-        for subview in view.subviews {
-            if let found = scrollView(in: subview) { return found }
-        }
-        return nil
+    private static func scrollViews(in view: UIView) -> [UIScrollView] {
+        let own = (view as? UIScrollView).map { [$0] } ?? []
+        return own + view.subviews.flatMap { scrollViews(in: $0) }
     }
 }
