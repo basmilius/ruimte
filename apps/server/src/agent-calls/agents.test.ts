@@ -11,9 +11,14 @@ function turn(id: string, origin: 'user' | 'agent'): ChatItem {
     return { id, kind: 'turn', turnId: id, state: 'done', origin, createdAt: 1, endedAt: 2, costUsd: 0 } as ChatItem;
 }
 
+const ACCOUNTS = [
+    { id: 'codex_work', kind: 'codex', label: 'Codex Work' },
+    { id: 'claude-two', kind: 'claude', label: 'Claude Two' }
+];
+
 function callWith(items: ChatItem[] | null, off: readonly string[] = []): AgentCall {
     const host = {
-        starts: { accountOf: () => ({ kind: 'codex', account: 'codex_home' }), accountsOff: () => off },
+        starts: { accountOf: () => ({ kind: 'codex', account: 'codex_home' }), accountsOff: () => off, accounts: () => ACCOUNTS },
         chatThreads: { items: async () => items, info: async () => null }
     } as unknown as AgentHost;
 
@@ -36,6 +41,20 @@ describe('namedAccount', () => {
 
         expect(await namedAccount(callWith(onModel), 'codex', 'p1', 'codex_work', null)).toBe('codex_work');
         await expect(namedAccount(callWith(onModel), 'claude', 'p1', 'codex_work', null)).rejects.toMatchObject({ code: 'account-other-cli' });
+    });
+
+    test('takes an account a person named by its label in plain words, by id or by that label', async () => {
+        const inWords = [turn('t1', 'user'), user('u1', 'Use opus sub-agents on the account claude two.', 't1')];
+
+        expect(await namedAccount(callWith(inWords), 'claude', 'p1', 'claude-two', null)).toBe('claude-two');
+        expect(await namedAccount(callWith(inWords), 'claude', 'p1', 'Claude Two', null)).toBe('claude-two');
+        await expect(namedAccount(callWith(inWords), 'codex', 'p1', 'codex_work', null)).rejects.toMatchObject({ code: 'account-not-named' });
+    });
+
+    test('refuses a label that only sits inside a longer word', async () => {
+        const inWord = [turn('t1', 'user'), user('u1', 'Claude Twofold is no account.', 't1')];
+
+        await expect(namedAccount(callWith(inWord), 'claude', 'p1', 'claude-two', null)).rejects.toMatchObject({ code: 'account-not-named' });
     });
 
     test('refuses an account only an agent turn spelled, one no message spelled, or any for a terminal caller', async () => {
