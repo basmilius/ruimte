@@ -97,21 +97,25 @@ describe('refusalOf against the fixed keys', () => {
         expect(refusalIn('Mod+Q', false, 'win32')).not.toMatchObject({ label: expect.stringMatching(/^Quit Ruimte/) });
 
         for (const shell of ['win32', 'linux']) {
-            expect(takenOn('Mod+M', false, shell), shell).toBe(true);
             expect(takenOn('Mod+Shift+I', false, shell), shell).toBe(true);
         }
     });
 
-    test('lets an editor row take back the default it shares with a fixed key, and no other row', () => {
+    test('names no shell row for Ctrl+M on Windows and Linux, since the menu has no minimize role there', () => {
         for (const shell of ['win32', 'linux']) {
-            const moved = keyboardGroups(false, { keys: new Map([['matchBrace', shortcut('Ctrl+Alt+M')]]) }, shell);
-
-            expect(refusalOf(shortcut('Ctrl+M'), 'matchBrace', moved, { apple: false, browserTab: false }), shell).toBeNull();
-            expect(refusalOf(shortcut('Ctrl+M'), 'goToSymbol', moved, { apple: false, browserTab: false }), shell).toEqual({
-                reason: 'taken',
-                label: 'Minimize window'
-            });
+            expect(refusalIn('Mod+M', false, shell), shell).toEqual({ reason: 'taken', label: 'Move to matching bracket' });
         }
+    });
+
+    test('lets an editor row take back the default it shares with a fixed key, and no other row', () => {
+        const groups: ShortcutGroup[] = [
+            { id: 'general', title: 'General', shortcuts: [{ keys: shortcut('Ctrl+M'), label: 'Fixed row' }] },
+            { id: 'editor', title: 'Editor', shortcuts: [{ id: 'matchBrace', keys: shortcut('Ctrl+Alt+M'), label: 'Move to matching bracket' }] }
+        ];
+        const context = { apple: false, browserTab: false };
+
+        expect(refusalOf(shortcut('Ctrl+M'), 'matchBrace', groups, context)).toBeNull();
+        expect(refusalOf(shortcut('Ctrl+M'), 'goToSymbol', groups, context)).toEqual({ reason: 'taken', label: 'Fixed row' });
     });
 
     test('in a browser tab on macOS, says the browser keeps what macOS holds', () => {

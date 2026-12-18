@@ -29,7 +29,11 @@ const server = createServer((req, res) => {
         `<title>Distance ${url.pathname}</title><body style="margin:0;background:#c03"><input id="field"><div style="height:4000px">${url.pathname}</div></body>`
     );
 });
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+function delay(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function until<T>(read: () => Promise<T>, accepts: (value: T) => boolean, what: string): Promise<T> {
     const end = Date.now() + 10_000;
     let value = await read();

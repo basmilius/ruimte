@@ -16,9 +16,18 @@ import { RuimteProject } from './ruimte-project';
 installWorkspaceRegistries();
 
 const uri = 'file:///work/app/src/a.ts';
-const at = (line: number, character: number) => ({ line, character });
-const range = (line: number, start: number, end: number) => ({ start: at(line, start), end: at(line, end) });
-const lines = (first: number, last: number) => ({ start: at(first, 0), end: at(last, 1) });
+
+function at(line: number, character: number) {
+    return { line, character };
+}
+
+function range(line: number, start: number, end: number) {
+    return { start: at(line, start), end: at(line, end) };
+}
+
+function lines(first: number, last: number) {
+    return { start: at(first, 0), end: at(last, 1) };
+}
 
 const TEXT = 'function skillOverlap(have: string[], need: string[]): number {\n    return need.length === 0 ? 1 : 0;\n}\nconst share = skillOverlap([], []);';
 

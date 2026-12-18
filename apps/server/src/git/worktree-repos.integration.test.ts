@@ -30,7 +30,7 @@ test('a worktree of one repository of a folder that is none is made under the wo
         () => 1,
         () => null,
         undefined,
-        async (folder) => (await listRepos(folder)).repos
+        (folder) => listRepos(folder)
     );
     const host = checkoutHost(worktrees, new WorktreeSets(worktrees, NO_WORKTREE_AGENTS));
     const { worktree } = await host.add(join(project, 'api'), { fresh: 'lexer' }, 'project-1');
@@ -51,7 +51,7 @@ test("a child's branch made from its parent's worktree starts at the parent's br
         () => 1,
         () => null,
         undefined,
-        async (folder) => (await listRepos(folder)).repos
+        (folder) => listRepos(folder)
     );
     const host = checkoutHost(worktrees, new WorktreeSets(worktrees, NO_WORKTREE_AGENTS));
     const web = join(project, 'web');

@@ -98,7 +98,9 @@ class LiveTransport extends FakeTransport {
     }
 }
 
-const settle = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+function settle(): Promise<void> {
+    return new Promise((resolve) => setImmediate(resolve));
+}
 
 function listReads(transport: FakeTransport): number {
     return transport.calls.filter((call) => call.type === 'device.list').length;

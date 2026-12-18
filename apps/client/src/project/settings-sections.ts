@@ -1,23 +1,19 @@
 import { lazyNamed } from '@adecore/ui';
 import i18next from 'i18next';
 import { FolderGit2, SlidersHorizontal, Users } from 'lucide-react';
-import type { ProjectSettingsSectionDefinition } from '@/registry/project-settings-sections';
-
-function words(key: string): () => string {
-    return () => i18next.t(`shell:projectSettings.${key}`);
-}
+import { projectSettingsWords, type ProjectSettingsSectionDefinition } from '@/registry/project-settings-sections';
 
 /* The sections of Project settings this folder brings, in the order of the navigation. */
 export const PROJECT_SETTINGS_SECTIONS: readonly ProjectSettingsSectionDefinition[] = [
     {
         id: 'general',
         icon: SlidersHorizontal,
-        label: words('sections.general.label'),
-        description: words('sections.general.description'),
+        label: projectSettingsWords('sections.general.label'),
+        description: projectSettingsWords('sections.general.description'),
         pane: lazyNamed(() => import('@/project/ProjectGeneralPane'), 'ProjectGeneralPane'),
         rows: [
-            { id: 'general.name', label: words('name') },
-            { id: 'general.color', label: words('color') },
+            { id: 'general.name', label: projectSettingsWords('name') },
+            { id: 'general.color', label: projectSettingsWords('color') },
             { id: 'general.icon', label: () => i18next.t('common:icon.label') },
             { id: 'general.symbol', label: () => i18next.t('common:icon.symbol') }
         ]
@@ -25,8 +21,8 @@ export const PROJECT_SETTINGS_SECTIONS: readonly ProjectSettingsSectionDefinitio
     {
         id: 'accounts',
         icon: Users,
-        label: words('accounts'),
-        description: words('accountsNote'),
+        label: projectSettingsWords('accounts'),
+        description: projectSettingsWords('accountsNote'),
         pane: lazyNamed(() => import('@/project/ProjectAccountsPane'), 'ProjectAccountsPane'),
         rows: [],
         // The accounts come with the project this window holds, and the Chats project follows the machine.
@@ -35,8 +31,8 @@ export const PROJECT_SETTINGS_SECTIONS: readonly ProjectSettingsSectionDefinitio
     {
         id: 'repositories',
         icon: FolderGit2,
-        label: words('repositories.label'),
-        description: words('repositories.description'),
+        label: projectSettingsWords('repositories.label'),
+        description: projectSettingsWords('repositories.description'),
         pane: lazyNamed(() => import('@/project/ProjectRepositoriesPane'), 'ProjectRepositoriesPane'),
         rows: [],
         available: ({ scratch }) => !scratch

@@ -1,3 +1,4 @@
+import i18next from 'i18next';
 import type { LucideIcon } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { createRegistry } from './create-registry';
@@ -29,3 +30,8 @@ export interface ProjectSettingsSectionDefinition {
 }
 
 export const projectSettingsSectionRegistry = createRegistry<ProjectSettingsSectionDefinition>('project settings section');
+
+/* A label of the `shell:projectSettings` words, read when asked so it follows the language. */
+export function projectSettingsWords(key: string): () => string {
+    return () => i18next.t(`shell:projectSettings.${key}`);
+}

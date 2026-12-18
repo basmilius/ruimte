@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { FakeWatch } from '@adecore/agents/testing';
 import { GitStatusWatcher } from '../src/git/status-watcher.ts';
 import { gitIn, initRepo } from '../src/git/test-repo.ts';
+import { pause } from './measure-helpers.ts';
 
 /*
  * How many git processes the status watcher starts: one `git.status` round of one client, twenty clients
@@ -36,10 +37,6 @@ Object.assign(Bun, {
         return spawn(...args);
     }
 });
-
-function pause(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
-}
 
 async function measure(name: string, scenario: () => Promise<void>): Promise<void> {
     started.length = 0;

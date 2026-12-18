@@ -6,10 +6,10 @@ import { useAppShortcuts } from '@/shell/app-shortcuts';
 import { menuContext } from '@/shell/menu/context';
 import { menuModel } from '@/shell/menu/model';
 import { useUi } from '@/state/ui';
-import { DEFAULT_KEYS } from '@/surface/default-keys';
+import { DEFAULT_KEYS, UNBOUND_KEY_ROWS } from '@/surface/default-keys';
 import { isShortcutRecording, removeOverrideOf } from '@/surface/shortcut-overrides';
 import { clickOn, mount, pressKey, until, type Mounted } from '../../../testing/dom';
-import { buttonWithText, everything, installDesktop, removeDesktop } from '../../../testing/dom-helpers';
+import { buttonWithText, everything } from '../../../testing/dom-helpers';
 import { KeyboardPane } from './KeyboardPane';
 
 const apple = isApplePlatform();
@@ -76,7 +76,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
     await page.unmount();
-    removeOverrideOf(ALL_ROWS);
+    removeOverrideOf([...ALL_ROWS, ...UNBOUND_KEY_ROWS]);
     useUi.getState().setPaletteOpen(false);
 });
 
@@ -94,6 +94,25 @@ describe('rebinding in the Keyboard pane', () => {
         expect(useUi.getState().paletteOpen).toBe(true);
 
         expect(menuAccelerator('palette')).toBe('CommandOrControl+Alt+Y');
+    });
+
+    test('lists a row that ships with no key, with no chat open, and takes the key a person records on it', async () => {
+        const chat = [...document.querySelectorAll('button')].find((button) => button.textContent?.startsWith('Chat and prompts'));
+        await clickOn(chat ?? null);
+
+        expect(recorder('Next turn')).not.toBeNull();
+        expect(recorder('Previous turn')).not.toBeNull();
+        expect(everything()).toContain('Not set');
+
+        await record('Next turn', 'y', { ...MOD, altKey: true });
+
+        expect(recorder('Next turn')!.textContent).toContain('Y');
+        expect(resetButton('Next turn')).not.toBeNull();
+
+        await clickOn(resetButton('Next turn'));
+
+        expect(resetButton('Next turn')).toBeNull();
+        expect(everything()).toContain('Not set');
     });
 
     test('the palette prints a key a row has now', async () => {
@@ -168,38 +187,5 @@ describe('rebinding in the Keyboard pane', () => {
         expect(resetButton('Voice Control: press to toggle, hold to talk')).toBeNull();
         await pressKey(document.body, 'k', MOD);
         expect(useUi.getState().paletteOpen).toBe(true);
-    });
-});
-
-describe('the keys the editor shares with the menu, on Windows', () => {
-    beforeEach(async () => {
-        await page.unmount();
-        installDesktop({ platform: 'win32' });
-        page = mount();
-        await page.render(<KeyboardPane />);
-    });
-
-    afterEach(async () => {
-        await page.unmount();
-        removeOverrideOf(['matchBrace', 'goToSymbol']);
-        removeDesktop();
-    });
-
-    const openCategory = async (title: string): Promise<void> => {
-        await clickOn([...document.querySelectorAll('button')].find((button) => button.textContent?.startsWith(title)) ?? null);
-    };
-
-    test('the editor row takes its default back by hand, and another row is refused it', async () => {
-        await openCategory('Editor navigation');
-        await record('Move to matching bracket', 'm', { ctrlKey: true, altKey: true });
-        await record('Move to matching bracket', 'm', { ctrlKey: true });
-
-        expect(isShortcutRecording()).toBe(false);
-        expect(recorder('Move to matching bracket')!.textContent).not.toContain('Alt');
-
-        await record('Go to symbol', 'm', { ctrlKey: true });
-
-        expect(everything()).toContain('Minimize window (outside the editor) already uses this key');
-        expect(isShortcutRecording()).toBe(true);
     });
 });

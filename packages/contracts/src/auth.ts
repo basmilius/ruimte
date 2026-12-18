@@ -153,7 +153,9 @@ export const EndpointChangedEventSchema = z.object({
 });
 export type EndpointChangedEvent = z.infer<typeof EndpointChangedEventSchema>;
 
-const NodeSideSchema = (min: number) => z.number().int().min(min).max(NODE_SIZE_MAX);
+function NodeSideSchema(min: number) {
+    return z.number().int().min(min).max(NODE_SIZE_MAX);
+}
 
 /*
  * `endpoint.setNodeSize`: the size new nodes of a kind take on this machine, a person's node and an

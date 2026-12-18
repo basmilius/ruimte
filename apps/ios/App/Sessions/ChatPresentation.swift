@@ -293,6 +293,20 @@ final class ChatPresentation {
     /// The items that show the chat as waiting on a person, by item id; each needs a card in the composer.
     private(set) var holdingTurn: Set<String> = []
     @ObservationIgnored private var activeID: String?
+    /// Set while `batch` runs; a rebuild asked for meanwhile happens once at its end.
+    @ObservationIgnored private var batching = false
+    @ObservationIgnored private var rebuildOwed = false
+
+    /// Applies many changes with one rebuild. A reattach replays every event since the last one, and a rebuild per
+    /// event held the main thread for seconds on a long chat.
+    func batch(_ changes: () -> Void) {
+        batching = true
+        changes()
+        batching = false
+        guard rebuildOwed else { return }
+        rebuildOwed = false
+        rebuild()
+    }
 
     func replace(_ values: [ChatItem], info: ChatInfo?) {
         records = [:]
@@ -490,6 +504,10 @@ final class ChatPresentation {
     }
 
     private func rebuild() {
+        if batching {
+            rebuildOwed = true
+            return
+        }
         let all = order.compactMap { records[$0] }
         let pointed = ChatReferables.referenced(all.map(\.item))
         if pointed != referenced { referenced = pointed }
@@ -895,9 +913,9 @@ enum ChatToolPresentation {
     private static let summaryKeys: [String: [String]] = [
         "Read": ["file_path"], "NotebookRead": ["file_path", "notebook_path"], "Edit": ["file_path"],
         "Write": ["file_path"], "MultiEdit": ["file_path"], "NotebookEdit": ["file_path", "notebook_path"],
-        "ApplyPatch": ["summary"], "Bash": ["description", "command"], "Grep": ["pattern"], "Glob": ["pattern"],
-        "WebFetch": ["url", "query"], "WebSearch": ["url", "query"], "Task": ["description"],
-        "Agent": ["description"], "Skill": ["skill"], "TodoWrite": [], "Workflow": [],
+        "ApplyPatch": ["summary"], "Bash": ["description", "command"], "PowerShell": ["description", "command"],
+        "Grep": ["pattern"], "Glob": ["pattern"], "WebFetch": ["url", "query"], "WebSearch": ["url", "query"],
+        "Task": ["description"], "Agent": ["description"], "Skill": ["skill"], "TodoWrite": [], "Workflow": [],
     ]
 
     /// Whether the summary of a call is the path of a file, which a row cuts in the middle so the name stays.
@@ -922,7 +940,7 @@ enum ChatToolPresentation {
         switch name {
         case "Read", "NotebookRead": "eye"
         case "Edit", "MultiEdit", "Write", "NotebookEdit", "ApplyPatch": "square-pen"
-        case "Bash": "terminal"
+        case "Bash", "PowerShell": "terminal"
         case "Grep": "search"
         case "Glob": "folder-search"
         case "WebFetch", "WebSearch": "globe"
@@ -980,7 +998,7 @@ enum ChatToolPresentation {
                 edited.insert(tool.input["file_path"]?.stringValue ?? tool.id)
                 key = "edited"
             } else if sentenceNames.contains(name) {
-                key = name
+                key = sentenceName(name)
             } else {
                 other += 1
                 continue
@@ -1025,8 +1043,15 @@ enum ChatToolPresentation {
     }
 
     private static let sentenceNames: Set<String> = [
-        "Read", "NotebookEdit", "Bash", "Grep", "Glob", "WebFetch", "WebSearch", "Task", "Agent", "Skill", "TodoWrite",
+        "Read", "NotebookEdit", "Bash", "PowerShell", "Grep", "Glob", "WebFetch", "WebSearch", "Task", "Agent", "Skill",
+        "TodoWrite",
     ]
+
+    /// Claude Code's two shells, which `TOOL_CATALOG` in ADE CORE marks `shell`.
+    static func isShell(_ name: String) -> Bool { name == "Bash" || name == "PowerShell" }
+
+    /// The name whose sentence a call shares, so a run of Bash and PowerShell calls in a turn counts as one.
+    private static func sentenceName(_ name: String) -> String { isShell(name) ? "Bash" : name }
 
     // The sentences of `chat:group.tools` in the client's English locale.
     private static func sentence(_ name: String, count: Int) -> String {
@@ -1061,7 +1086,7 @@ enum ChatToolPresentation {
         let only = names.count == 1 ? names.first : nil
         let failed = tools.filter(failedFileChange).count
         if let only, sentenceNames.contains(only) || only == "Write", failed == 0 {
-            return ChatToolSentence(text: sentence(only, count: count))
+            return ChatToolSentence(text: sentence(sentenceName(only), count: count))
         }
         if tools.allSatisfy({ fileChanges.contains($0.name) }), failed < count {
             let paths = Set(tools.filter { !failedFileChange($0) }.map { $0.input["file_path"]?.stringValue ?? $0.id })

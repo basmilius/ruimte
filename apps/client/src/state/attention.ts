@@ -108,7 +108,7 @@ export function groupAttention(
 export function useWaitingCount(viewId?: string): number {
     const endpointId = useEndpointId();
     const sessions = useSessions((state) => state.byKey);
-    const chats = useChats((state) => state.statusByKey);
+    const chats = useChats((state) => state.activityByKey);
     const snoozes = useSnoozes((state) => state.byKey);
     const tasks = useTasks((state) => state.byEndpoint);
 

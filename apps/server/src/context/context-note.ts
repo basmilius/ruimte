@@ -205,7 +205,7 @@ export function toolsNote({
         standalone ? TERMINAL_VIEW_NOTE : CANVAS_NODE_NOTE,
         ...(opens === null ? [] : [opens, AGENT_PERMISSION_NOTE, ...(terminal ? [] : [TAG_NOTE])]),
         ...(depth < MAX_AGENT_DEPTH && !standalone
-            ? ['With a `task`, the result comes back as your next message, so end your turn instead of polling.', FOLLOW_UP_NOTE]
+            ? ['With a `task`, your next message says how to read its result; end your turn, do not poll.', FOLLOW_UP_NOTE]
             : []),
         ...closing
     ].join(' ');

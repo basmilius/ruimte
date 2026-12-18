@@ -24,6 +24,8 @@ export const PALETTE_ORDER: readonly PaletteOrderEntry[] = [
     'chat-effort-down',
     'chat-message-previous',
     'chat-message-next',
+    'chat-turn-previous',
+    'chat-turn-next',
     'chat-make-project',
     'chat-move-to-project',
     'find-in-files',

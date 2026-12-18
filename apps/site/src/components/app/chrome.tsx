@@ -280,6 +280,18 @@ export function Rail({
 /** A surface that floats over a view: the dock, a toast. */
 export const FLOAT = 'border border-border bg-[color-mix(in_srgb,var(--surface-raised)_88%,transparent)] shadow-float backdrop-blur-[14px]';
 
+/** Zoom out, the zoom level, zoom in and fit, as the dock and a drawing view's toolbar show them. */
+export function ZoomControls() {
+    return (
+        <span className="inline-flex items-center gap-px">
+            <IconButton icon={Minus} />
+            <span className="flex h-8 min-w-14 items-center justify-center rounded-lg px-1 text-[13px] text-text-muted tabular-nums">100%</span>
+            <IconButton icon={Plus} />
+            <IconButton icon={Maximize} />
+        </span>
+    );
+}
+
 /** The dock of a canvas view: what waits and works, add, zoom and lock. */
 export function Dock({ waiting = 0, working = 0, finished = 0 }: { readonly waiting?: number; readonly working?: number; readonly finished?: number }) {
     const counts = waiting + working + finished > 0;
@@ -312,12 +324,7 @@ export function Dock({ waiting = 0, working = 0, finished = 0 }: { readonly wait
             )}
             <IconButton icon={Plus} />
             <Separator />
-            <span className="inline-flex items-center gap-px">
-                <IconButton icon={Minus} />
-                <span className="flex h-8 min-w-14 items-center justify-center rounded-lg px-1 text-[13px] text-text-muted tabular-nums">100%</span>
-                <IconButton icon={Plus} />
-                <IconButton icon={Maximize} />
-            </span>
+            <ZoomControls />
             <Separator />
             <span className="inline-flex items-center gap-px">
                 <IconButton icon={LockOpen} />

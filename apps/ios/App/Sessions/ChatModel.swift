@@ -357,7 +357,9 @@ final class ChatModel {
                 Task { [weak self] in self?.reloadOverUnreadEvent() }
                 return
             }
-            for event in events { apply(event) }
+            presentation.batch {
+                for event in events { apply(event) }
+            }
             if snapshot.info != info {
                 info = snapshot.info
                 presentation.setInfo(info)

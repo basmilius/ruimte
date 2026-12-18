@@ -83,7 +83,7 @@ beforeEach(async () => {
         now: () => clock.now(),
         random: () => random
     });
-    worker = new OutboxWorker({ store: outbox, clock, handlers: handlersWith(reconnect.handler) });
+    worker = new OutboxWorker({ store: outbox, clock, handlers: handlersWith((entry) => reconnect.handler(entry)) });
     worker.start();
 });
 
@@ -263,7 +263,7 @@ describe('the reconnect of a link to another machine', () => {
         await restartConnectPeers(fresh, clock.now());
         expect(fresh.list()[0]).toMatchObject({ id: entry.id, notBefore: clock.now(), attempts: 0 });
         const attempts = connections.attempts;
-        const restarted = new OutboxWorker({ store: fresh, clock, handlers: handlersWith(reconnect.handler) });
+        const restarted = new OutboxWorker({ store: fresh, clock, handlers: handlersWith((entry) => reconnect.handler(entry)) });
         restarted.start();
         await restarted.settled();
         restarted.stop();

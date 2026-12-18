@@ -6,7 +6,9 @@ import { ArtifactStore } from './artifact-store.ts';
 import { Artifacts, MAX_OPEN_UPLOADS } from './artifacts.ts';
 import { MemoryArtifactFs } from './memory-artifact-fs.ts';
 
-const bytes = (value: string): Uint8Array => new TextEncoder().encode(value);
+function bytes(value: string): Uint8Array {
+    return new TextEncoder().encode(value);
+}
 
 async function setup(pinned = new Set<string>()) {
     const fs = new MemoryArtifactFs();

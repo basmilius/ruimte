@@ -74,7 +74,7 @@ export class RemoteTasks {
         this.deps = deps;
     }
 
-    readonly start = async (entry: StartRemoteAgentEntry): Promise<'wait' | undefined> => {
+    async start(entry: StartRemoteAgentEntry): Promise<'wait' | undefined> {
         const { deps } = this;
         const { machineId, taskId } = entry.payload;
         const era = this.leaves;
@@ -147,7 +147,7 @@ export class RemoteTasks {
             this.wakeStarts(machineId, entry.target);
         }
         return undefined;
-    };
+    }
 
     /*
      * A machine said a task of this one settled: its result is asked for, and the tasks that waited for a place
@@ -276,7 +276,7 @@ export class RemoteTasks {
      * as a branch here, the task settles from what the machine said (waking the parent once), and only
      * then does the machine hear that it has the result. A restart in between asks again and settles nothing twice.
      */
-    readonly take = async (entry: TakeRemoteResultEntry): Promise<'wait' | undefined> => {
+    async take(entry: TakeRemoteResultEntry): Promise<'wait' | undefined> {
         const { deps } = this;
         const { machineId, taskId } = entry.payload;
         const era = this.leaves;
@@ -336,7 +336,7 @@ export class RemoteTasks {
             );
         }
         return undefined;
-    };
+    }
 
     /*
      * Settles the task from what the machine reported, with the branch it sent back named in the result.
@@ -459,7 +459,7 @@ export class RemoteTasks {
         deps.refresh?.(machineId);
     }
 
-    readonly stop = async (entry: StopRemoteAgentEntry): Promise<'wait' | undefined> => {
+    async stop(entry: StopRemoteAgentEntry): Promise<'wait' | undefined> {
         const { deps } = this;
         const { machineId, nodeId, once } = entry.payload;
         const era = this.leaves;
@@ -497,7 +497,7 @@ export class RemoteTasks {
             deps.log?.(`The other machine would not stop ${nodeId}: ${errorText(e)}`);
         }
         return undefined;
-    };
+    }
 
     /*
      * The agent behind a node is ended or its node is gone. What waited to start is dropped, and an agent

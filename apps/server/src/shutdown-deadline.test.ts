@@ -30,7 +30,9 @@ function fakeTimers(): Timers & { fire(): void; armedFor: number[] } {
     };
 }
 
-const never = (): Promise<void> => new Promise(() => undefined);
+function never(): Promise<void> {
+    return new Promise(() => undefined);
+}
 
 test('a shutdown past its limit still ends the terminals and exits with a failure', async () => {
     const timers = fakeTimers();

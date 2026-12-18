@@ -49,7 +49,11 @@ const server = createServer((req, res) => {
     res.end('<title>Route fixture</title><body>Route fixture<a id="link">Navigate</a><form id="form" method="POST"><button>Send</button></form></body>');
 });
 const windows: Electron.BrowserWindow[] = [];
-const delay = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+function delay(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function until<T>(read: () => Promise<T>, accepts: (value: T) => boolean): Promise<T> {
     const end = Date.now() + 8_000;
     while (Date.now() < end) {

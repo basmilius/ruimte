@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { ProjectProposal } from '@ruimte/contracts';
 import { ClientSinks } from '../client-sinks.ts';
+import { findCard, type ProposalChats, type ProposalWake } from '../proposal-cards.ts';
 import { realTimers, type Timers } from '../timers.ts';
-import type { SessionEvent, SessionSink } from '../wire.ts';
+import { exitedChatOf, type SessionEvent, type SessionSink } from '../wire.ts';
 
 /* A card is a suggestion to think over, so it outlasts the turn that raised it; a day without a new ask takes it down. */
 export const PROPOSAL_CARD_MS = 24 * 60 * 60_000;
@@ -21,16 +22,10 @@ export interface ProposalAnswer {
     outcome: ProposalOutcome;
 }
 
-/* Holds the suggesting chat at `needs-you` while its card stands, the way a question of its CLI does. */
-interface ProposalChats {
-    hold(chatId: string, key: string): void;
-    release(chatId: string, key: string): void;
-}
-
 interface ProjectProposalsOptions {
     chats: ProposalChats;
-    /* Owes the chat a turn with a person's answer (`deliver-answer`); absent in a test that only reads the cards. */
-    answered?(chatId: string, wake: { text: string; label: string }): void;
+    /* Absent in a test that only reads the cards. */
+    answered?(chatId: string, wake: ProposalWake): void;
     now?: () => number;
     timers?: Timers;
     cardMs?: number;
@@ -63,7 +58,7 @@ function proposalWake(name: string, outcome: 'confirmed' | 'declined'): { text: 
  */
 export class ProjectProposals {
     private readonly chats: ProposalChats;
-    private readonly answered: (chatId: string, wake: { text: string; label: string }) => void;
+    private readonly answered: (chatId: string, wake: ProposalWake) => void;
     private readonly now: () => number;
     private readonly timers: Timers;
     private readonly cardMs: number;
@@ -151,17 +146,14 @@ export class ProjectProposals {
     }
 
     observe(event: SessionEvent): void {
-        if (event.event !== 'chat.event') {
-            return;
-        }
-        const { chatId, event: chat } = event.payload;
-        if ((chat.type === 'info' || chat.type === 'reset') && chat.info.status === 'exited') {
+        const chatId = exitedChatOf(event);
+        if (chatId !== null) {
             this.forget(chatId);
         }
     }
 
     private find(proposalId: string): Pending | undefined {
-        return [...this.pending.values()].find((pending) => pending.proposal.proposalId === proposalId);
+        return findCard(this.pending, proposalId);
     }
 
     private raise(ask: ProposalAsk): Pending {

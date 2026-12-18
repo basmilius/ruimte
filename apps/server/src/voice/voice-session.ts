@@ -238,7 +238,7 @@ export class VoiceSession {
                     started: (callId, name) => this.#activity(callId, name, 'running'),
                     asked: (callId, name, question) => this.#activity(callId, name, 'running', confirmationOf(question)),
                     finished: (callId, name, ok, declined) =>
-                        this.#activity(callId, name, ok ? 'completed' : 'failed', undefined, declined === true ? 'Cancelled' : '')
+                        this.#activity(callId, name, ok ? 'completed' : 'failed', undefined, declined === true ? 'Canceled' : '')
                 }
             });
             const executor = this.#executor;
@@ -312,7 +312,7 @@ export class VoiceSession {
         this.#delivery?.report(
             `confirm:${token}`,
             'confirmations',
-            `Ruimte confirmation event. On the phone the user ${approved ? 'confirmed' : 'cancelled'} the action that asked first. Result: ${said}`,
+            `Ruimte confirmation event. On the phone the user ${approved ? 'confirmed' : 'canceled'} the action that asked first. Result: ${said}`,
             'The confirmation event just supplied is the user’s answer from the phone. Tell the user briefly what became of the action. Do not wait for another user message.'
         );
         return true;

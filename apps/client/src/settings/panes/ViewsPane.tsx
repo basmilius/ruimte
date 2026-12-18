@@ -1,7 +1,6 @@
 import { Segmented, Select, Switch, Keys, shortcut } from '@adecore/ui';
 import { formatNumber } from '@adecore/ui/format';
-import { SettingsRow, SettingsTabs, useSettingsTarget } from '@adecore/ui/settings';
-import { useState } from 'react';
+import { SettingsRow, SettingsTabs } from '@adecore/ui/settings';
 import { useTranslation } from 'react-i18next';
 import { NODE_SORT_THENS, NODE_SORTS, sortHasGroups } from '@/canvas-model/node-sort';
 import { RENDER_DISTANCES } from '@/canvas-model/render-distance';
@@ -9,6 +8,7 @@ import { useCaptureAbility } from '@/capture/availability';
 import { canSwipeBetweenPages } from '@/desktop/bridge';
 import { SettingsSection } from '@/machines/SettingsSection';
 import { NodeSizeSection } from '@/settings/NodeSizeSection';
+import { useTargetTab } from '@/settings/use-target-tab';
 import { CAPTURE_FPS_CHOICES, CAPTURE_SCALES, useSettings } from '@/state/settings';
 import { SettingSwitchRow } from '@/surface/SettingSwitchRow';
 
@@ -177,7 +177,6 @@ function CaptureTab({ video }: { video: boolean }) {
  */
 export function ViewsPane() {
     const { t } = useTranslation('settings');
-    const { target } = useSettingsTarget();
     const capture = useCaptureAbility();
     // A browser page has one setting, and only where the trackpad can swipe; elsewhere its tab would be empty.
     const tabs: readonly ViewTab[] = [
@@ -186,18 +185,7 @@ export function ViewsPane() {
         ...(canSwipeBetweenPages() ? (['browser'] as const) : []),
         ...(capture.photo || capture.video ? (['capture'] as const) : [])
     ];
-    const [tab, setTab] = useState<ViewTab>(() => tabOfTarget(target) ?? 'canvas');
-    const [seenTarget, setSeenTarget] = useState(target);
-
-    // A search result opens its own tab; adjusted while rendering so the row exists in the frame it is lit.
-    if (target !== seenTarget) {
-        setSeenTarget(target);
-        const next = tabOfTarget(target);
-
-        if (next !== null) {
-            setTab(next);
-        }
-    }
+    const [tab, setTab] = useTargetTab(tabOfTarget, 'canvas');
 
     return (
         <>

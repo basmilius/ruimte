@@ -60,7 +60,7 @@ describe('coalesced', () => {
         expect(runs).toBe(2);
     });
 
-    test('a cancelled request never runs', () => {
+    test('a canceled request never runs', () => {
         let runs = 0;
         const reload = coalesced(() => runs++, PREVIEW_RELOAD_MS);
 
