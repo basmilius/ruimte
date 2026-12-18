@@ -23,6 +23,7 @@ function confirmed(request: HelperRequest): SequenceStepResult {
 async function prepared(choice: 'once' | 'always' = 'once') {
     const helper = new FakeHelper();
     helper.sequence = true;
+    helper.desktop = { token: 'original', unavailable: false };
     helper.sequenceStep = async (request) => confirmed(request);
 
     helper.state = {
@@ -90,12 +91,33 @@ describe('guarded computer use sequence', () => {
         expect(calls.map((request) => request.timeout)).toEqual([45, 44, 43, 42]);
 
         for (const request of calls) {
-            expect(request).toMatchObject({ app: '501', sessionID: initial?.sessionID, screenshot: false, deadlineMs: 1_000 + CALL_BUDGET_MS });
+            expect(request).toMatchObject({
+                app: '501',
+                desktopToken: 'original',
+                sessionID: initial?.sessionID,
+                screenshot: false,
+                deadlineMs: 1_000 + CALL_BUDGET_MS
+            });
             expect(request.front).toBeUndefined();
         }
 
         expect(await codeOf(run())).toBe('stale-state');
         expect(helper.acted).toHaveLength(5);
+    });
+
+    test('a desktop change between writes ends the sequence even when the helper stays alive', async () => {
+        const { helper, run } = await prepared();
+
+        helper.sequenceStep = async (request) => {
+            helper.desktop = { token: 'another', unavailable: false };
+
+            return confirmed(request);
+        };
+
+        const answer = await run();
+
+        expect(answer).toMatchObject({ confirmed: [1], uncertain: null, skipped: [2, 3], state: null });
+        expect(helper.acted.map((request) => request.command)).toEqual(['state', 'sequence-step']);
     });
 
     test('without an eligible full state or on an older helper there is no reference', async () => {

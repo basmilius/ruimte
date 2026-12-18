@@ -5,6 +5,7 @@ import { READ_MAX_CHARS } from '../actions/computer-actions.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import { MAX_HOLD_MS } from '../computer/approvals.ts';
 import { computerSetup, SAMPLE_STATE, SAMPLE_WINDOW, until, type ComputerSetup } from '../computer/computer-test-helpers.ts';
+import type { HelperRequest } from '../computer/helper-protocol.ts';
 import { toolAnswer, toolCall } from './tool-test-helpers.ts';
 
 /* Only what a computer tool reaches: where the caller stands, and the machine's computer use. */
@@ -25,6 +26,12 @@ async function approved(setup: ComputerSetup): Promise<void> {
     await until(() => setup.computer.pendingApprovals().length === 1);
     await setup.computer.answer(setup.computer.pendingApprovals()[0]!.requestId, 'once');
     await call;
+}
+
+function actionFields({ secret: _secret, sessionID: _sessionID, desktopToken: _desktopToken, deadlineMs, ...request }: HelperRequest) {
+    expect(deadlineMs).toBeGreaterThan(0);
+
+    return request;
 }
 
 /* The state rows after an action on a window that did not change. */
@@ -162,6 +169,18 @@ describe('computer tools', () => {
         expect(setup.helper.acted.at(-1)).toMatchObject({ command: 'click', app: '501', element: 4, count: 2, withState: true });
     });
 
+    test('the desktop token stays between the machine and its helper', async () => {
+        const setup = await computerSetup();
+        setup.helper.desktop = { token: 'private-desktop', unavailable: false };
+        await approved(setup);
+        const apps = await run(setup, 'computer_apps', {});
+        const state = await run(setup, 'computer_state', { app: 'TextEdit' });
+
+        expect(setup.helper.acted.at(-1)?.desktopToken).toBe('private-desktop');
+        expect(apps.join(' ')).not.toContain('private-desktop');
+        expect(state.join(' ')).not.toContain('private-desktop');
+    });
+
     test('maps every action onto the helper command and its fields', async () => {
         const setup = await computerSetup();
         await approved(setup);
@@ -175,7 +194,7 @@ describe('computer tools', () => {
 
         expect(sessions.size).toBe(1);
         expect(sessions.has(undefined)).toBe(false);
-        expect(setup.helper.acted.slice(-6).map(({ secret: _secret, sessionID: _sessionID, ...request }) => request)).toEqual([
+        expect(setup.helper.acted.slice(-6).map(actionFields)).toEqual([
             { command: 'type', app: '501', text: '--flag' },
             { command: 'key', app: '501', combos: ['cmd+n', 'return'] },
             { command: 'set-value', app: '501', element: 2, value: 'hi' },
@@ -352,7 +371,7 @@ describe('computer tools', () => {
         await run(setup, 'computer_act', { action: 'drag', app: 'TextEdit', from: 3, to_x: 40, to_y: 50.5 });
         await run(setup, 'computer_act', { action: 'drag', app: 'TextEdit', from_x: 1, from_y: 2, to: 7 });
 
-        expect(setup.helper.acted.slice(-2).map(({ secret: _secret, sessionID: _sessionID, ...request }) => request)).toEqual([
+        expect(setup.helper.acted.slice(-2).map(actionFields)).toEqual([
             { command: 'drag', app: '501', element: 3, toX: 40, toY: 50.5 },
             { command: 'drag', app: '501', x: 1, y: 2, toElement: 7 }
         ]);

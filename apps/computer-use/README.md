@@ -38,9 +38,17 @@ A connection carries one request: the client writes one JSON object and half-clo
 
 - The helper accepts a connection only from a process of the same user.
 - It accepts a request only when `secret` matches `local.key`, read again per request and compared in constant time. A request without it gets a `home-refused` failure (its message starts with `refused:`) before anything else is read.
-- The reply is `{"ok": true, "result": {...}}` or `{"ok": false, "error": "...", "code": "..."}`. `code` appears only for refusals a caller branches on (`paused`, `taken-over`, `stopped`, `needs-front`).
+- The reply is `{"ok": true, "result": {...}}` or `{"ok": false, "error": "...", "code": "..."}`. `code` appears only for refusals a caller branches on (`paused`, `taken-over`, `stopped`, `needs-front`, `desktop-changed`, `desktop-unavailable`, `timeout`).
 
 The commands are those `cu` sends, with field names in `Wire.swift`. `doctor` also takes `grant` (`accessibility` or `screenRecording`) to ask macOS for one grant without opening the pane; `cu` has no flag for it.
+
+The daemon reads `doctor.desktop` before listing or operating apps. Its token changes when the helper starts or observes a lock, unlock or user switch. The daemon echoes it as `desktopToken` so a request that spent time waiting for permission or connecting to the socket cannot cross that change. The token grants no access. Older helpers omit `desktop` and cannot provide this check. Commands for an app also carry an absolute `deadlineMs` in Unix milliseconds.
+
+To check the real socket on an unlocked Mac, build the dev helper and run this from the repository root. The test starts two successive copies with a temporary home. It sends no input and requests no screenshots or permissions.
+
+```sh
+RUIMTE_COMPUTER_USE_TEST_APP="$PWD/apps/computer-use/dist/Ruimte Computer Use Dev.app" bun run test:devices ./apps/server/src/computer/desktop-session.device.integration.test.ts
+```
 
 Acting commands run one at a time, in order. `wait` only reads and may take two minutes, so it runs beside the queue; a pause, take-over or stop cancels it too. Every state carries `instance`, a UUID per helper run, because handles restart at 0 after a restart.
 
@@ -209,11 +217,11 @@ Set `RUIMTE_COMPUTER_TIMINGS=1` on the dev daemon to print one local line per co
 
 ### The phantom cursor
 
-During a session the helper draws its own click-through cursor immediately above the operated window. macOS layers covering windows above the cursor. The cursor is clipped to the target and hidden when the window is off the active Space or its frame matches several windows of the app. The helper's screenshots exclude the cursor. The real pointer only visits a point for a mouse event and returns. A session ends on a stop, on `done`, or two minutes after the last command, unless it waits on the person or the person holds it.
+During a session the helper draws its own click-through cursor immediately above the operated window. macOS layers covering windows above the cursor. The cursor is clipped to the target and hidden when the window is off the active Space or its frame matches several windows of the app. The helper's screenshots exclude the cursor. The helper restores the pointer after a mouse event only while the original app still has focus and the session is valid. A session ends on a stop, on `done`, or two minutes after the last command, unless it waits on the person or the person holds it.
 
 ### Pause, take over, stop
 
-The helper cancels queued work and drops its window references when it observes a screen lock or console switch. After returning, read a fresh state before sending input. No interrupted action is replayed. A display waking up does not clear a lock. The distributed lock notifications are advisory and can be missed, especially at startup. The console and login checks alone cannot prove that a Mac is unlocked.
+The helper cancels queued work and drops its window references when it observes a screen lock or console switch. After returning, read a fresh state of the target app in the same turn before sending input. A new `open` can also supply that state if the app has a window. No interrupted action is replayed. A display waking up does not clear a lock. The distributed lock notifications are advisory and can be missed, especially at startup. The console and login checks alone cannot prove that a Mac is unlocked.
 
 In an AppKit trial on December 18, 2026, the sample app's counter advanced throughout a 14.5 second lock. The helper failed 17 consecutive reads, including after display wake. Live readings returned around unlock. The trial used no screenshots or input.
 

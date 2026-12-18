@@ -201,9 +201,9 @@ export class ComputerHelper {
         return this.appPath !== null;
     }
 
-    /* Sends a request, starting the helper first when it is not running, and checks the result against `schema`. */
-    async request<Schema extends z.ZodType>(request: HelperRequest, schema: Schema): Promise<z.infer<Schema>> {
-        const reply = await timeHelperCall(request.command, () => this.deliver(request, true));
+    /* Only the initial status check can launch a helper. An app request belongs to one running process. */
+    async request<Schema extends z.ZodType>(request: HelperRequest, schema: Schema, canSend?: () => void): Promise<z.infer<Schema>> {
+        const reply = await timeHelperCall(request.command, () => this.deliver(request, true, canSend));
 
         return this.resultOf(reply, schema);
     }
@@ -301,9 +301,16 @@ export class ComputerHelper {
                 return null;
             }
         }
+        if (request.command !== 'doctor') {
+            throw new HelperFailure('helper-unreachable', 'The helper closed before the request was sent. Read a fresh computer_state.');
+        }
+
+        canSend?.();
         await this.start(this.appPath);
-        return this.transport.send(signed).catch((error: unknown) => {
-            throw unreachable(error);
+        canSend?.();
+
+        return this.transport.send(signed, canSend && check).catch((error: unknown) => {
+            throw refused ? error : unreachable(error);
         });
     }
 

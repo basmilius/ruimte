@@ -8,7 +8,7 @@ extension Agent {
         guard let index = request.element else {
             throw AgentError("read needs element N")
         }
-        try checkStopped()
+        try checkSession(request)
         let element = try snapshot(for: app).element(index)
         guard let info = ElementInfo.read(element) else {
             throw AgentError("element \(index) is gone; run `cu state` again")
@@ -40,7 +40,7 @@ extension Agent {
     func wait(_ app: NSRunningApplication, _ request: Request) async throws -> [String: Any] {
         let condition = try WaitCondition(request)
         let timeout = min(max(request.timeout ?? WaitCondition.defaultTimeout, 0), WaitCondition.maxTimeout)
-        try checkStopped()
+        try checkSession(request)
         var watched: AXUIElement?
         if case let .value(index, _) = condition {
             watched = try snapshot(for: app).element(index)
@@ -62,6 +62,7 @@ extension Agent {
                 interval: .milliseconds(250),
                 observe: { AXValueWait.observe(watched, pid: app.processIdentifier, wake: $0) },
                 read: {
+                    try checkSession(request)
                     try checkRead(app, window: watchedWindow)
                     return VisibleText.clean(AX.describe(AX.attribute(watched, kAXValueAttribute)))
                 },
@@ -70,7 +71,7 @@ extension Agent {
             met = result.met
         } else {
             while true {
-                try checkStopped()
+                try checkSession(request)
                 let elements = walkKeyWindow(app, expected: watchedWindow, maxElements: Self.searchLimit)?.elements
                 if condition.holds(elements, value: nil) {
                     met = true
@@ -83,7 +84,7 @@ extension Agent {
                 try await clock.sleep(until: min(deadline, clock.now + .milliseconds(250)))
             }
         }
-        try checkStopped()
+        try checkSession(request)
         let waited = clock.now - started
         var result: [String: Any] = [
             "app": Targets.descriptor(app),

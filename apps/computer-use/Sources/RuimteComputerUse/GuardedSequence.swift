@@ -123,6 +123,8 @@ extension Agent {
             var final = Request(command: "sequence-state")
             final.screenshot = false
             final.sessionID = request.sessionID
+            final.desktopToken = request.desktopToken
+            final.deadlineMs = request.deadlineMs
             return try await buildState(app, final, expected: snapshot.window)
         }
         guard let index = request.element, let value = request.value, current.ticket.allows(index, value: value),
@@ -143,9 +145,9 @@ extension Agent {
             let confirmation = try await AXValueWait.confirm(element, pid: app.processIdentifier, wanted: value, deadline: deadline) {
                 try self.checkStopped()
                 try self.checkField(element, expected: expected, in: snapshot, until: deadline)
-                try self.checkStopped()
+                try self.checkSession(request)
                 try self.checkTakeover(snapshot)
-                guard ContinuousClock.now < deadline, self.sessionID == request.sessionID else {
+                guard ContinuousClock.now < deadline else {
                     throw AgentError("the sequence expired before the write")
                 }
                 attempted = true

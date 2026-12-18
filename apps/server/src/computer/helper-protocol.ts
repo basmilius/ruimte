@@ -27,6 +27,8 @@ export interface HelperRequest extends StateOptions {
     secret?: string;
     // Opaque to the helper. A new holder or turn starts with no usable window from the old one.
     sessionID?: string;
+    // Opaque to the daemon. A lock, console change or helper restart retires it.
+    desktopToken?: string;
     // Only on sequence-step and sequence-state, which older helpers cannot mistake for an unguarded write.
     sequenceToken?: string;
     // Both ends run on this Mac. Include time the helper spends in the socket and its queue.
@@ -93,6 +95,7 @@ export const DoctorResultSchema = z.object({
     ready: z.boolean(),
     sequence: z.boolean().optional(),
     instance: z.string().optional(),
+    desktop: z.object({ token: z.string().min(1), unavailable: z.boolean() }).optional(),
     // Absent from a helper older than session control.
     session: HelperSessionSchema.optional(),
     // The grants macOS showed its own dialog for on this request.

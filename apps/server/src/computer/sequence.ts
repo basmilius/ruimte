@@ -36,6 +36,7 @@ export interface ComputerTurn {
     callerId: string;
     run: string;
     sessionID: string;
+    desktopToken: string | undefined;
     reference: SequenceReference | null;
 }
 
@@ -129,6 +130,7 @@ export async function runSequence(options: SequenceOptions): Promise<SequenceRes
     const request = (command: 'sequence-step' | 'sequence-state'): HelperRequest => ({
         command,
         sessionID: turn.sessionID,
+        desktopToken: turn.desktopToken,
         app: String(reference.pid),
         sequenceToken: token,
         deadlineMs: deadline,

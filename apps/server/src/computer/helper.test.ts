@@ -131,6 +131,17 @@ describe('the helper', () => {
         expect((await failureOf(helper.request({ command: 'apps' }, DoctorResultSchema))).code).toBe('unavailable');
     });
 
+    test('a disconnected action never launches another process', async () => {
+        const fake = new FakeHelper();
+        fake.running = false;
+        const launches: string[] = [];
+        const helper = await helperOver(fake, launches);
+        const failure = await failureOf(helper.request({ command: 'click', app: '1' }, StateResultSchema));
+
+        expect(failure.code).toBe('helper-unreachable');
+        expect(launches).toEqual([]);
+    });
+
     test('gives up on a helper that never opens its socket', async () => {
         const fake = new FakeHelper();
         fake.running = false;
@@ -142,7 +153,7 @@ describe('the helper', () => {
             sleep: async () => undefined,
             startWaitMs: 300
         });
-        expect((await failureOf(helper.request({ command: 'apps' }, DoctorResultSchema))).code).toBe('helper-unreachable');
+        expect((await failureOf(helper.request({ command: 'doctor', prompt: false }, DoctorResultSchema))).code).toBe('helper-unreachable');
     });
 });
 

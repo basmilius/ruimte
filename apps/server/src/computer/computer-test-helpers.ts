@@ -72,6 +72,7 @@ export class FakeHelper implements HelperTransport {
     screenRecording = true;
     sequence = false;
     instance?: string;
+    desktop?: { token: string; unavailable: boolean };
     sequenceStep: ((request: HelperRequest) => Promise<SequenceStepResult>) | null = null;
     // The grants macOS already showed its dialog for, which it shows once per app.
     readonly askedBefore = new Set<string>();
@@ -139,6 +140,7 @@ export class FakeHelper implements HelperTransport {
                     ready: this.accessibility && this.screenRecording,
                     ...(this.sequence ? { sequence: true } : {}),
                     ...(this.instance ? { instance: this.instance } : {}),
+                    ...(this.desktop ? { desktop: this.desktop } : {}),
                     session: this.session,
                     ...(asks ? { asked: [grant] } : {})
                 }

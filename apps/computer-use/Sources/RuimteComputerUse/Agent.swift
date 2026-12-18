@@ -205,14 +205,18 @@ final class Agent {
         switch request.command {
         case "doctor":
             return await respond {
-                var result = Permissions.doctor(prompt: !self.desktop.unavailable && (request.prompt ?? true), only: request.grant)
+                var result = Permissions.doctor(prompt: (request.prompt ?? true) && self.desktopAvailable, only: request.grant)
                 result["session"] = self.overlay.control.summary
                 result["instance"] = Self.instance
+                result["desktop"] = ["token": self.desktop.token, "unavailable": !self.desktopAvailable] as [String: Any]
                 result["sequence"] = Self.supportsSequence
                 return result
             }
         case "apps":
-            return await respond { Targets.list() }
+            return await respond {
+                try self.checkDesktop(request)
+                return Targets.list()
+            }
         case "quit":
             prepareForTermination()
             Task {
@@ -291,20 +295,36 @@ final class Agent {
         queued[id] = task
         let result = await task.value
         queued[id] = nil
-        // A write may have reached the app before cancellation. Never report a user stop or
-        // hand out information from the preceding desktop, even after a rapid lock and unlock.
+        // The app may have received a write before cancellation. Never return stale results.
         if generation != desktop.generation {
-            return Response.failure("the desktop session changed. Check the current state after unlock. Do not retry an interrupted action")
+            return Response.failure(overlay.recovering || overlay.control.stopped ? .stopped : .desktopChanged)
         }
         return result
     }
 
-    private func perform(_ request: Request, started: ContinuousClock.Instant = .now) async throws -> [String: Any] {
-        try Task.checkCancellation()
-        try desktop.check(request.command)
-        if overlay.recovering {
+    // A helper started after a switch may have missed the notification.
+    private var desktopAvailable: Bool {
+        guard !desktop.unavailable, let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+        return session[kCGSessionOnConsoleKey] as? Bool == true
+            && session[kCGSessionLoginDoneKey] as? Bool == true
+            && NSWorkspace.shared.frontmostApplication?.bundleIdentifier != "com.apple.loginwindow"
+    }
+
+    func checkDesktop(_ request: Request) throws {
+        if overlay.recovering || (overlay.control.stopped && request.command != "state") {
             throw AgentError.stopped
         }
+        guard desktopAvailable else { throw AgentError.desktopUnavailable }
+        try desktop.checkToken(request.desktopToken)
+        try request.checkDeadline(nowMs: Date().timeIntervalSince1970 * 1000)
+    }
+
+    private func perform(_ request: Request, started: ContinuousClock.Instant = .now) async throws -> [String: Any] {
+        try Task.checkCancellation()
+        try checkDesktop(request)
+        let target = request.command == "open" ? nil : try Targets.resolve(request.app)
+        let previous = target.flatMap { snapshots[$0.processIdentifier] }
+        try desktop.check(request, hasSnapshot: sessionID == request.sessionID && previous?.app.isTerminated == false)
         if let guardian = overlay.guardian {
             if guardian.turn != request.sessionID {
                 overlay.dismissGuardian(restoreFocus: true)
@@ -316,21 +336,12 @@ final class Agent {
         defer {
             if foreground { foregroundCalls -= 1 }
         }
-        // A helper started after a switch may have missed the notification.
-        guard let session = CGSessionCopyCurrentDictionary() as? [String: Any],
-              session[kCGSessionOnConsoleKey] as? Bool == true,
-              session[kCGSessionLoginDoneKey] as? Bool == true,
-              NSWorkspace.shared.frontmostApplication?.bundleIdentifier != "com.apple.loginwindow" else {
-            throw AgentError("the desktop session is unavailable. Wait for the person, then read a fresh state")
-        }
         try Permissions.requireAccessibility()
         try bindSession(request)
         let app: NSRunningApplication
         var result: [String: Any]
-        if request.command == "open" {
-            (app, result) = try await open(request)
-        } else {
-            app = try Targets.resolve(request.app)
+        if let target {
+            app = target
             let pid = app.processIdentifier
             if snapshots[pid]?.app.isTerminated == true {
                 snapshots[pid] = nil
@@ -399,6 +410,8 @@ final class Agent {
             default:
                 throw AgentError("unknown command \"\(request.command)\"")
             }
+        } else {
+            (app, result) = try await open(request)
         }
         if let activationNote = overlay.takeActivationNote() {
             result["note"] = [result["note"] as? String, activationNote].compactMap { $0 }.joined(separator: "; ")
@@ -408,6 +421,7 @@ final class Agent {
             try checkStopped()
             do {
                 result["state"] = try await buildState(app, request)
+                if request.command == "open" { desktop.inspected() }
             } catch let error as AgentError {
                 result["state"] = ["error": error.message]
             }
@@ -416,13 +430,11 @@ final class Agent {
     }
 
     func buildState(_ app: NSRunningApplication, _ request: Request, expected: AXUIElement? = nil) async throws -> [String: Any] {
-        try checkStopped()
-        guard request.sessionID == sessionID else {
-            throw AgentError("the computer use session changed")
-        }
+        try checkSession(request)
         let pid = app.processIdentifier
         let appElement = AXUIElementCreateApplication(pid)
         var mode = await prepareChromium(app, appElement)
+        try checkSession(request)
         let keyWindow = try targetWindow(app, expected: expected)
         let generation = overlay.spaceGeneration
         // A sheet is its own AX element and its own window on screen; the tree and the picture start at its parent.
@@ -507,6 +519,7 @@ final class Agent {
             screenshot["error"] = "Screen Recording is not granted to \(Permissions.appName); run `cu doctor`"
             captureProblem = "the last state has no screenshot because Screen Recording is not granted; run `cu doctor`"
         } else if let windowTarget {
+            try checkSession(request)
             do {
                 shot = try await WindowCapture.capture(
                     pid: pid,
@@ -524,14 +537,14 @@ final class Agent {
                 captureProblem = "the last state has no screenshot (\(message))"
             }
         }
-        try checkStopped()
+        try checkSession(request)
         if let shot {
             let current = WindowStack.cursorTarget(pid: pid, frame: AX.frame(root) ?? .zero, in: WindowCapture.stack(includingOtherSpaces: true))
             guard current?.id == shot.windowID, current?.onScreen == true, current?.frame == windowTarget?.frame else {
                 throw AgentError("the original window changed while taking its screenshot. Read a fresh state")
             }
         }
-        guard request.sessionID == sessionID, generation == overlay.spaceGeneration, !app.isTerminated, snapshots[pid]?.revision == earlier?.revision else {
+        guard generation == overlay.spaceGeneration, !app.isTerminated, snapshots[pid]?.revision == earlier?.revision else {
             throw AgentError("the session or Space changed while reading the window. Read a fresh state")
         }
         let snapshot = Snapshot(

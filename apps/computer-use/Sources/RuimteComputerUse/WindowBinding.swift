@@ -72,12 +72,18 @@ extension Agent {
         }
     }
 
-    /// Keys, clicks and menus can move focus. In the background they require a current, on-screen target.
-    func checkAction(_ app: NSRunningApplication, _ request: Request) throws {
+    // A wait can overlap a queued action and outlive the session that started it.
+    func checkSession(_ request: Request) throws {
         try checkStopped()
+        try checkDesktop(request)
         guard request.sessionID == sessionID else {
             throw AgentError("the computer use session changed")
         }
+    }
+
+    /// Keys, clicks and menus can move focus. In the background they require a current, on-screen target.
+    func checkAction(_ app: NSRunningApplication, _ request: Request) throws {
+        try checkSession(request)
         let pid = app.processIdentifier
         let snapshot = snapshots[pid]
         if let snapshot, snapshot.spaceGeneration != overlay.spaceGeneration {

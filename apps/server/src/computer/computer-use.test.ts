@@ -598,7 +598,9 @@ describe('the presence at the cursor', () => {
         expect(helper.presences).toEqual([]);
         expect(computer.holder).toBe('chat-1');
         release();
-        await call;
+
+        expect(await codeOf(call)).toBe('not-in-session');
+
         await until(() => helper.presences.length === 1);
         expect(helper.presences).toEqual(['end']);
         expect(computer.holder).toBeNull();
