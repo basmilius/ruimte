@@ -210,6 +210,7 @@ const computerSequence = defineActionTool('computer', {
     input: ACTION_DEFINITIONS['computer.sequence'].input,
     async run(input, call) {
         const result = await runAction(call, 'computer.sequence', input);
+
         return [
             `confirmed\t${result.confirmed.join(' ') || 'none'}`,
             ...(result.uncertain === null ? [] : [`unconfirmed\t${result.uncertain}\tCheck before retrying`]),

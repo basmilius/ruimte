@@ -406,6 +406,7 @@ export class ComputerUse {
         if (kind !== 'terminal' && (kind === 'always' || nodeId === undefined || nodeId === this.turn?.callerId)) {
             this.turn = null;
         }
+
         const removed =
             kind === 'always'
                 ? await this.store.revokeAlways(bundleId)
@@ -424,6 +425,7 @@ export class ComputerUse {
                 if (agent.status !== 'running' && agent.status !== 'needs-you') {
                     this.endTurn(sessionId);
                 }
+
                 this.approvals.agentStatus(sessionId, agent.status);
                 this.presence.status(sessionId, agent.status);
                 if (agent.status === 'exited') {
@@ -436,6 +438,7 @@ export class ComputerUse {
                 if (chat.info.status !== 'running' && chat.info.status !== 'needs-you') {
                     this.endTurn(chatId);
                 }
+
                 this.approvals.agentStatus(chatId, chat.info.status);
                 this.presence.status(chatId, chat.info.status);
             }
@@ -485,6 +488,7 @@ export class ComputerUse {
         try {
             const doctor = this.store.enabled ? await this.helper.request(DOCTOR, DoctorResultSchema) : await this.helper.ask(DOCTOR, DoctorResultSchema);
             this.noteDoctor(doctor);
+
             return this.setStatus(doctor === null ? notRunning : { ...runningStatus(doctor), enabled: this.store.enabled });
         } catch (error) {
             return this.setStatus({ ...notRunning, problem: errorText(error) });
@@ -529,6 +533,7 @@ export class ComputerUse {
         }
         const doctor = await this.helper.request({ command: 'doctor', prompt: true, grant }, DoctorResultSchema);
         this.noteDoctor(doctor);
+
         return { ...this.setStatus(runningStatus(doctor)), prompted: doctor.asked?.includes(grant) ?? false };
     }
 
@@ -548,9 +553,11 @@ export class ComputerUse {
         if (!this.store.enabled) {
             return this.current;
         }
+
         if (action !== 'resume' && this.turn) {
             this.turn.reference = null;
         }
+
         const reply = await this.helper.ask({ command: action }, PressResultSchema);
         this.heard(reply?.session ?? null);
         return this.current;
@@ -626,6 +633,7 @@ export class ComputerUse {
         if (this.sequencing && this.holder === callerId) {
             throw new ComputerRefusal('busy', 'A sequence is still running. Wait for its result before operating an app');
         }
+
         this.presence.calling(callerId);
         try {
             return await this.operateNow(callerId, command, query, input, Math.min(holdMs ?? this.waitMs, MAX_HOLD_MS), holdMs !== undefined);
@@ -676,22 +684,29 @@ export class ComputerUse {
         if (this.sequencing) {
             throw new ComputerRefusal('busy', 'A sequence is still running. Wait for its result before operating an app');
         }
+
         this.refuseOnceIfStopped(callerId);
+
         if (this.holder !== null && this.holder !== callerId) {
             throw await this.busy();
         }
+
         if (this.holder === null || this.runOf(callerId) !== run) {
             throw notInSessionRefusal();
         }
+
         if (!this.approvals.allowed(callerId, run, app.bundleId)) {
             throw declinedRefusal(app.name);
         }
+
         if (this.turn?.callerId !== callerId || this.turn.run !== run) {
             this.turn = { callerId, run, sessionID: randomUUID(), reference: null };
         }
+
         const turn = this.turn;
         const action = ++this.actionNumber;
         turn.reference = null;
+
         const request: HelperRequest = {
             ...input,
             sessionID: turn.sessionID,
@@ -699,8 +714,10 @@ export class ComputerUse {
             command,
             app: pid === null ? app.bundleId : String(pid)
         };
+
         if (command === 'state') {
             const state = await this.act(callerId, deadline, () => this.helper.request(request, StateResultSchema));
+
             const eligible =
                 action === this.actionNumber &&
                 turn === this.turn &&
@@ -711,16 +728,20 @@ export class ComputerUse {
                 input.within === undefined &&
                 this.runOf(callerId) === run &&
                 this.approvals.allowed(callerId, run, app.bundleId);
+
             const reference = eligible ? sequenceReference(state, app.bundleId, pid, this.now()) : null;
             delete state.sequenceToken;
             delete state.sequenceElements;
+
             if (reference) {
                 turn.reference = reference;
                 state.sequenceToken = reference.reference;
                 state.sequenceElements = [...reference.elements];
             }
+
             return state;
         }
+
         const result = await this.act<HelperAnswer>(callerId, deadline, () => this.helper.request(request, ANSWER_SCHEMAS[command]));
         // An app that did not run until now is checked once it does, before its tree or anything else of it goes back.
         if (command === 'open' && pid === null && result.app?.bundleId !== undefined) {
@@ -737,24 +758,31 @@ export class ComputerUse {
         if (!this.enabled) {
             throw offRefusal();
         }
+
         this.refuseOnceIfStopped(callerId);
+
         if (!this.supportsSequence()) {
             throw new ComputerRefusal('unavailable', 'This computer use helper cannot run a sequence. Use individual actions');
         }
+
         if (this.sequencing || this.presence.hasActionInFlight) {
             throw new ComputerRefusal('busy', 'Another action is still running. Wait for its result and read a fresh computer_state');
         }
+
         const turn = this.turn;
         const bound = turn?.reference;
+
         if (!turn || !bound || turn.callerId !== callerId || bound.reference !== reference) {
             throw new ComputerRefusal('stale-state', 'Read a fresh computer_state with no_screenshot on this turn before running a sequence');
         }
+
         const validated = checkedSteps(bound, steps);
         const check = (): void => this.checkSequence(turn, bound);
         check();
         this.sequencing = true;
         this.presence.calling(callerId);
         this.presence.acting(callerId);
+
         try {
             const result = await runSequence({
                 turn,
@@ -768,10 +796,12 @@ export class ComputerUse {
                 call: (work) => this.call(work),
                 words: agentWords
             });
+
             if (this.stopped.delete(callerId)) {
                 result.reason = STOPPED_WORDS;
                 result.state = null;
             }
+
             return result;
         } finally {
             turn.reference = null;
@@ -785,15 +815,19 @@ export class ComputerUse {
         if (!this.enabled) {
             throw offRefusal();
         }
+
         const { callerId, run } = turn;
         this.refuseOnceIfStopped(callerId);
         const held = this.heldCode();
+
         if (held !== null) {
             throw new ComputerRefusal(held, HELD_WORDS[held]);
         }
+
         if (!this.approvals.allowed(callerId, run, bound.bundleId)) {
             throw declinedRefusal(bound.bundleId);
         }
+
         if (
             this.turn !== turn ||
             turn.reference !== bound ||
@@ -814,21 +848,28 @@ export class ComputerUse {
         guard();
         this.noteDoctor(doctor);
         this.setStatus(doctor ? runningStatus(doctor) : this.notRunning());
+
         if (doctor && (!doctor.accessibility.granted || !doctor.screenRecording.granted)) {
             throw new ComputerRefusal('not-granted', 'The helper lost its macOS permissions. Only a person can restore them in Computer Use settings');
         }
+
         guard();
+
         if (doctor?.instance !== undefined && doctor.instance !== bound.instance) {
             throw new ComputerRefusal('stale-state', 'Ruimte Computer Use restarted. Read a fresh computer_state');
         }
+
         const listed = await this.call(() => this.helper.ask({ command: 'apps' }, AppsResultSchema, guard));
         guard();
         const target = resolveApp(query, listed?.apps ?? []);
+
         if (target.kind !== 'running' || target.app.pid !== bound.pid || target.app.bundleId !== bound.bundleId) {
             throw new ComputerRefusal('stale-state', 'The app or process does not match the state. Read a fresh computer_state');
         }
+
         const rows = await this.processes();
         guard();
+
         if (await this.isTerminal(bound.bundleId, target.app.name, bound.pid, rows)) {
             throw terminalRefusal(target.app.name);
         }
@@ -984,9 +1025,11 @@ export class ComputerUse {
         const stoppedNow = session?.stopped === true && this.session?.stopped !== true;
         const endedNow = this.session?.active === true && session?.active !== true;
         this.session = session;
+
         if (this.turn && (!session?.active || session.mode !== 'running')) {
             this.turn.reference = null;
         }
+
         if (stoppedNow) {
             this.personStopped();
         } else if (endedNow && !ours) {

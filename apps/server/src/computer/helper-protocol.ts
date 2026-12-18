@@ -152,6 +152,7 @@ export const SequenceStepResultSchema = z.object({
     note: z.string().optional(),
     sequenceToken: z.string().min(1).optional()
 });
+
 export type SequenceStepResult = z.infer<typeof SequenceStepResultSchema>;
 
 const TargetSchema = z.object({

@@ -40,11 +40,13 @@ describe('the helper', () => {
 
     test('checks authority after loading the secret and again when the socket connects', async () => {
         const events: string[] = [];
+
         const helper = new ComputerHelper({
             home: await tempHome(),
             appPath: '/Apps/Helper.app',
             secret: async () => {
                 events.push('secret');
+
                 return 'secret';
             },
             transport: {
@@ -52,17 +54,22 @@ describe('the helper', () => {
                     events.push('connected');
                     canSend?.();
                     events.push('sent');
+
                     return {};
                 }
             }
         });
+
         const refusal = new Error('revoked');
+
         const check = () => {
             events.push('check');
+
             if (events.includes('connected')) {
                 throw refusal;
             }
         };
+
         expect(await helper.ask({ command: 'sequence-state' }, StateResultSchema, check).catch((error: unknown) => error)).toBe(refusal);
         expect(events).toEqual(['secret', 'check', 'connected', 'check']);
     });

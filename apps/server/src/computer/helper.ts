@@ -88,6 +88,7 @@ export function answerWithinMs(request: HelperRequest, baseMs: number = REQUEST_
     if (request.command === 'sequence-step' || request.command === 'sequence-state') {
         return Math.max(1, Math.ceil((request.timeout ?? 0) * 1000));
     }
+
     return baseMs + (request.timeout ?? 0) * 1000 + keysOf(request) * KEY_MS;
 }
 
@@ -108,8 +109,10 @@ function socketTransport(socketPath: string, timeoutMs: number = REQUEST_TIMEOUT
                     } catch (error) {
                         socket.destroy();
                         fail(error);
+
                         return;
                     }
+
                     connected = true;
                     socket.end(JSON.stringify(request));
                 });
@@ -145,9 +148,11 @@ function socketTransport(socketPath: string, timeoutMs: number = REQUEST_TIMEOUT
 /* `open` hands the app to launchd, so it runs as the person's app and not as a child of the daemon. */
 async function openApp(appPath: string, home: string): Promise<void> {
     const flags = process.env.RUIMTE_COMPUTER_OBSERVER === '0' ? ['--poll-only'] : [];
+
     if (process.env.RUIMTE_COMPUTER_SEQUENCE === '0') {
         flags.push('--no-sequence');
     }
+
     const child = Bun.spawn(['open', '-g', appPath, '--args', '--home', home, ...flags], { stdout: 'ignore', stderr: 'pipe' });
     const code = await child.exited;
     if (code !== 0) {
@@ -198,12 +203,14 @@ export class ComputerHelper {
     /* Sends a request, starting the helper first when it is not running, and checks the result against `schema`. */
     async request<Schema extends z.ZodType>(request: HelperRequest, schema: Schema): Promise<z.infer<Schema>> {
         const reply = await timeHelperCall(request.command, () => this.deliver(request, true));
+
         return this.resultOf(reply, schema);
     }
 
     /* The same, but only to a helper that already runs; null when none does. */
     async ask<Schema extends z.ZodType>(request: HelperRequest, schema: Schema, canSend?: () => void): Promise<z.infer<Schema> | null> {
         const reply = await timeHelperCall(request.command, () => this.deliver(request, false, canSend));
+
         return reply === null ? null : this.resultOf(reply, schema);
     }
 
@@ -272,17 +279,20 @@ export class ComputerHelper {
         const signed = { ...request, secret };
         canSend?.();
         let refused = false;
+
         const check = () => {
             refused = true;
             canSend?.();
             refused = false;
         };
+
         try {
             return await this.transport.send(signed, canSend && check);
         } catch (error) {
             if (refused) {
                 throw error;
             }
+
             if (!(error instanceof HelperUnreachable)) {
                 throw unreachable(error);
             }

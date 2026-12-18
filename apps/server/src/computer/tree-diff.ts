@@ -58,6 +58,7 @@ function wholeBecause(before: RememberedTree | undefined, after: RememberedTree)
     if (before.instance !== after.instance || before.pid !== after.pid) {
         return 'the app or Ruimte Computer Use started again, so the numbers start over';
     }
+
     if (before.windowID !== after.windowID || before.root !== after.root) {
         return 'a new window';
     }

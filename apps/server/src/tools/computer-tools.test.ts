@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test';
+import { ok as assert } from 'node:assert/strict';
 import { MAX_KEY_COMBOS, MAX_TYPED_LENGTH } from '@ruimte/actions';
 import { READ_MAX_CHARS } from '../actions/computer-actions.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import { MAX_HOLD_MS } from '../computer/approvals.ts';
-import { computerSetup, SAMPLE_STATE, until, type ComputerSetup } from '../computer/computer-test-helpers.ts';
+import { computerSetup, SAMPLE_STATE, SAMPLE_WINDOW, until, type ComputerSetup } from '../computer/computer-test-helpers.ts';
 import { toolAnswer, toolCall } from './tool-test-helpers.ts';
 
 /* Only what a computer tool reaches: where the caller stands, and the machine's computer use. */
@@ -33,6 +34,7 @@ describe('computer tools', () => {
     test('fills three fields from a single state and delivers only final changes with no picture', async () => {
         const setup = await computerSetup();
         setup.helper.sequence = true;
+
         setup.helper.state = {
             ...SAMPLE_STATE,
             screenshot: {},
@@ -41,22 +43,34 @@ describe('computer tools', () => {
             sequenceToken: 'private-token',
             sequenceElements: [1, 2, 3],
             elements: 4,
-            tree: [SAMPLE_STATE.tree[0]!, '[1] TextField "City"', '[2] TextField "Street"', '[3] TextField "Number"']
+            tree: [SAMPLE_WINDOW, '[1] TextField "City"', '[2] TextField "Street"', '[3] TextField "Number"']
         };
+
         const state = run(setup, 'computer_state', { app: 'TextEdit', no_screenshot: true });
         await until(() => setup.computer.pendingApprovals().length === 1);
-        await setup.computer.answer(setup.computer.pendingApprovals()[0]!.requestId, 'once');
+        const [approval] = setup.computer.pendingApprovals();
+
+        assert(approval);
+
+        await setup.computer.answer(approval.requestId, 'once');
         const lines = await state;
         const reference = lines.find((line) => line.startsWith('sequence\t'))?.split('\t')[1];
+
         expect(reference).toBeTruthy();
         expect(lines.join('\n')).not.toContain('private-token');
         expect(lines).toContain(`sequence\t${reference}\telements\t1 2 3`);
+
         setup.helper.sequenceStep = async ({ element, value }) => {
-            setup.helper.state.tree[element!] += ` value="${value}"`;
+            assert(element !== undefined);
+
+            setup.helper.state.tree[element] += ` value="${value}"`;
+
             return { attempted: true, confirmed: true, sequenceToken: `next-${element}` };
         };
+
         const steps = ['Leiden', 'Breestraat', '1'].map((value, index) => ({ element: index + 1, value }));
         const result = await toolAnswer('computer_sequence', { app: 'TextEdit', reference, steps }, toolCall('chat-1', hostFor(setup)));
+
         expect(result.images).toEqual([]);
         expect(result.lines[0]).toBe('confirmed\t1 2 3');
         expect(result.lines).toContain('changes\t0 new\t0 gone\t3 changed');
@@ -67,6 +81,7 @@ describe('computer tools', () => {
         const setup = await computerSetup();
         setup.helper.sequence = true;
         await approved(setup);
+
         setup.helper.state = {
             ...SAMPLE_STATE,
             screenshot: {},
@@ -75,18 +90,22 @@ describe('computer tools', () => {
             sequenceToken: 'secret',
             sequenceElements: [1, 2, 3],
             elements: 4,
-            tree: [SAMPLE_STATE.tree[0]!, '[1] TextField', '[2] TextField', '[3] TextField']
+            tree: [SAMPLE_WINDOW, '[1] TextField', '[2] TextField', '[3] TextField']
         };
+
         const lines = await run(setup, 'computer_state', { app: 'TextEdit', no_screenshot: true });
         const reference = lines.find((line) => line.startsWith('sequence\t'))?.split('\t')[1];
+
         setup.helper.sequenceStep = async ({ element }) => ({
             attempted: true,
             confirmed: element === 1,
             sequenceToken: `step-${element}`,
             ...(element === 2 ? { note: 'No reply' } : {})
         });
+
         const steps = [1, 2, 3].map((element) => ({ element, value: 'sample' }));
         const report = await run(setup, 'computer_sequence', { app: 'TextEdit', reference, steps });
+
         expect(report.slice(0, 4)).toEqual(['confirmed\t1', 'unconfirmed\t2\tCheck before retrying', 'skipped\t3', 'stopped\tNo reply']);
     });
 
@@ -153,6 +172,7 @@ describe('computer tools', () => {
         await run(setup, 'computer_menu', { app: 'TextEdit', item: ['File > Save'] });
         await run(setup, 'computer_open', { app: 'TextEdit' });
         const sessions = new Set(setup.helper.acted.map((request) => request.sessionID));
+
         expect(sessions.size).toBe(1);
         expect(sessions.has(undefined)).toBe(false);
         expect(setup.helper.acted.slice(-6).map(({ secret: _secret, sessionID: _sessionID, ...request }) => request)).toEqual([
@@ -331,6 +351,7 @@ describe('computer tools', () => {
         await approved(setup);
         await run(setup, 'computer_act', { action: 'drag', app: 'TextEdit', from: 3, to_x: 40, to_y: 50.5 });
         await run(setup, 'computer_act', { action: 'drag', app: 'TextEdit', from_x: 1, from_y: 2, to: 7 });
+
         expect(setup.helper.acted.slice(-2).map(({ secret: _secret, sessionID: _sessionID, ...request }) => request)).toEqual([
             { command: 'drag', app: '501', element: 3, toX: 40, toY: 50.5 },
             { command: 'drag', app: '501', x: 1, y: 2, toElement: 7 }

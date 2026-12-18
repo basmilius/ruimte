@@ -48,6 +48,7 @@ describe('a tree told against the last one', () => {
     test('a different window with identical handles and title still needs a whole tree', () => {
         const before = rememberTree({ ...stateOf(INBOX), windowID: 'first' });
         const after = rememberTree({ ...stateOf(INBOX), windowID: 'second' });
+
         expect(diffTree(before, after)).toEqual({ kind: 'full', reason: 'a new window' });
     });
 

@@ -15,16 +15,19 @@ export async function timeComputerTool(
     const start = performance.now();
     let images = 0;
     let lines: string[] | undefined;
+
     try {
         lines = await phases.run(sample, () =>
             run(() => {
                 images++;
             })
         );
+
         return lines;
     } finally {
         // A session timer started during the call can keep this async context beyond the reply.
         sample.finished = true;
+
         report({
             tool,
             ms: performance.now() - start,
@@ -37,10 +40,13 @@ export async function timeComputerTool(
 
 export function timeHelperCall<Result>(command: HelperRequest['command'], send: () => Promise<Result>): Promise<Result> {
     const sample = phases.getStore();
+
     if (!sample || sample.finished) {
         return send();
     }
+
     const start = performance.now();
+
     return send().finally(() => {
         if (!sample.finished) {
             sample.calls.push({ command, ms: performance.now() - start });

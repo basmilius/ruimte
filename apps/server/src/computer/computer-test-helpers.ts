@@ -43,15 +43,17 @@ export class ManualTimers implements Timers {
     }
 }
 
-export const TEXT_EDIT: RunningApp = { name: 'TextEdit', pid: 501, bundleId: 'com.example.textedit', frontmost: true };
+export const TEXT_EDIT = { name: 'TextEdit', pid: 501, bundleId: 'com.example.textedit', frontmost: true } satisfies RunningApp;
 export const SHELL_APP: RunningApp = { name: 'Shells', pid: 777, bundleId: 'com.example.shells' };
+
+export const SAMPLE_WINDOW = '[0] Window:StandardWindow "Untitled" (292,161 586x488)';
 
 export const SAMPLE_STATE = {
     app: { name: 'TextEdit', pid: 501, bundleId: 'com.example.textedit' },
     window: { title: 'Untitled', frame: { x: 292, y: 161, width: 586, height: 488 } },
     screenshot: { path: '/home/computer-use/screenshots/shot.png', width: 1172, height: 976, scale: 2, origin: { x: 292, y: 161 } },
     elements: 2,
-    tree: ['[0] Window:StandardWindow "Untitled" (292,161 586x488)', '  [1] TextArea value="hi" (292,261 586x382) focused']
+    tree: [SAMPLE_WINDOW, '  [1] TextArea value="hi" (292,261 586x382) focused']
 };
 
 const HELD_REFUSALS = {
@@ -165,13 +167,17 @@ export class FakeHelper implements HelperTransport {
         if (request.command === 'state') {
             return { ok: true, result: this.state };
         }
+
         if (request.command === 'sequence-step' && this.sequence && this.sequenceStep) {
             return { ok: true, result: await this.sequenceStep(request) };
         }
+
         if (request.command === 'sequence-state' && this.sequence) {
             const { sequenceToken: _token, sequenceElements: _elements, ...state } = this.state;
+
             return { ok: true, result: { ...state, screenshot: {} } };
         }
+
         if (request.command === 'read') {
             return {
                 ok: true,
