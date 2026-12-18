@@ -242,11 +242,11 @@ Ruimte installs no authorization plug-in. Enabling this setting would require a 
 
 #### Standalone trial
 
-From `apps/computer-use`, run `bun scripts/build.ts --guardian-preview` and open `dist/Ruimte Guardian Preview.app`. This development build leaves the Mac unlocked. Its panels provide no security boundary. Keep using the macOS lock screen when you step away.
+From `apps/computer-use`, run `bun scripts/build.ts --guardian-preview` and open `dist/Ruimte Guardian Preview.app`. The development preview never locks or unlocks the Mac. Its panels provide no security boundary. Keep using the macOS lock screen when you step away.
 
 Preview shows the current wallpaper if available and runs without a helper. Computer Use starts a private helper limited to the preview's sample field and three fixed values. It requires Accessibility access and checks each write against both the field and the helper's readback. The preview reads the language from the development machine's Computer Use settings when available. It saves no consent, grants or language changes.
 
-Choose a mode, optionally select all displays, allow one test and press Start test. Each run ends after at most 15 seconds. Return, Escape, leaving the app or locking the Mac ends the trial early. A new run needs fresh consent.
+For a wallpaper or sample write test, optionally select all displays, allow one test and press Start test. Each run ends after at most 15 seconds. Return, Escape, leaving the app or locking the Mac ends the trial early. A new run needs fresh consent.
 
 Keep both apps together in `dist`. In Computer Use mode, Request access asks macOS for Accessibility from **Ruimte Guardian Helper**. macOS can assign a nested app's permission to the outer app instead, so the helper has its own bundle beside the preview. Neither Ruimte Guardian Preview nor Ruimte Computer Use Dev needs a grant for this test. The system permission lasts until revoked. Returning from Settings never starts a test.
 
@@ -259,6 +259,16 @@ The development preview bundles a private [Authorization Services plug-in](https
 3. Verify again and choose **Start test** within ten seconds. Check the three values as in Computer Use mode. Stopping, locking, switching users or sleeping must invalidate the attempt. Returning to the preview must never restart it.
 
 The prompt has a 30-second limit. Each confirmation belongs to one test and expires even if the app stops processing events. To check the signed bundle without a prompt, run `"dist/Ruimte Guardian Preview.app/Contents/MacOS/GuardianPreview" --check-authorization-plugin` from this folder. This checks loading, rejection of an unknown mechanism and deactivation without invoking authentication.
+
+#### Mac lock trial
+
+Choose **Mac lock** or open the preview with `--mac-lock`. Allow one test, verify with macOS and choose **Start test**. Wait for **Lock your Mac**. Press Control-Command-Q and unlock normally within 60 seconds of starting. The preview stays in its own window. No agent, wallpaper panel or automatic unlock is involved.
+
+The private helper reads the sample window once before the lock. The initial report closes its socket to all requests except reports for the rest of that process. The preview consumes the one-time approval and leaves the field empty. Neither process sends input or captures the screen during this check.
+
+Both processes must observe a lock followed by an unlock. The same helper must have released the sample window and rejected input through its normal desktop checks both at lock and before a fresh inspection on return. It evaluates those checks without attempting a write. Missing or out-of-order signals, a session switch, sleep, timeout or helper replacement prevent confirmation. These advisory events only test how Ruimte responds. They cannot establish the security of the system lock or authorize a later action.
+
+On December 18, 2026, a manual lock and unlock produced **Sample field access ended**. Both processes observed the cycle, the field stayed empty and the one-time consent box was clear. This trial did not exercise unattended Computer Use.
 
 ### The look
 

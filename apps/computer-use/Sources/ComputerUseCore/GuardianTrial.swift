@@ -121,10 +121,14 @@ public struct GuardianTrial: Sendable {
         deadline = nil
     }
 
-    public static func allows(_ request: Request, parent: Int32) -> Bool {
+    public static func allows(_ request: Request, parent: Int32, lockReport: GuardianLockReport? = nil) -> Bool {
         guard parent > 1, request.front != true, request.grant == nil, request.prompt != true else {
             return false
         }
+        if request.command == GuardianLockReport.command {
+            return request.app == String(parent) && request.prompt == false && request.screenshot == false && request.withState != true
+        }
+        guard lockReport == nil else { return false }
         switch request.command {
         case "doctor", "stop", "quit":
             return true

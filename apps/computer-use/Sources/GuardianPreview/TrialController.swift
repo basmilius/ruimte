@@ -27,10 +27,10 @@ final class SampleField: NSTextField {
     private(set) var writes = 0
     var accepting = false
 
-    func reset() {
+    func reset(accepting: Bool = true) {
         writes = 0
         stringValue = ""
-        accepting = true
+        self.accepting = accepting
     }
 
     override func setAccessibilityValue(_ accessibilityValue: Any?) {
@@ -46,11 +46,15 @@ final class SampleField: NSTextField {
 final class TrialController: ObservableObject {
     @Published var language = TrialLanguage.preferred()
     @Published var allDisplays = false
-    enum Mode { case preview, computerUse, authorization }
+    enum Mode { case preview, computerUse, authorization, macLock }
     @Published var mode = Mode.preview
     var designOnly: Bool { mode == .preview }
     var verifying: Bool { trial.verificationState == .pending }
-    var needsVerification: Bool { mode == .authorization && trial.verificationState != .verified }
+    var needsVerification: Bool { (mode == .authorization || mode == .macLock) && trial.verificationState != .verified }
+    @Published private(set) var lockCheck: GuardianLockCheck?
+    var checkingLock: Bool { lockCheck?.active == true }
+    private static let locked = Notification.Name("com.apple.screenIsLocked")
+    private static let unlocked = Notification.Name("com.apple.screenIsUnlocked")
     private var authorization: GuardianAuthorizationHost?
     @Published private(set) var viewingDesign = false
     @Published private(set) var trial = GuardianTrial()
@@ -77,8 +81,8 @@ final class TrialController: ObservableObject {
             (workspace, NSWorkspace.willSleepNotification),
             (workspace, NSWorkspace.screensDidSleepNotification),
             (workspace, NSWorkspace.activeSpaceDidChangeNotification),
-            (DistributedNotificationCenter.default(), Notification.Name("com.apple.screenIsLocked")),
-            (DistributedNotificationCenter.default(), Notification.Name("com.apple.screenIsUnlocked")),
+            (DistributedNotificationCenter.default(), Self.locked),
+            (DistributedNotificationCenter.default(), Self.unlocked),
             (.default, NSApplication.didChangeScreenParametersNotification),
             (.default, NSApplication.didResignActiveNotification),
             (.default, NSApplication.willTerminateNotification)
@@ -86,6 +90,10 @@ final class TrialController: ObservableObject {
         for (center, name) in events {
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
+                    if let self, self.checkingLock {
+                        self.observeLockCheck(name)
+                        return
+                    }
                     // The system prompt can take focus. Returning from it never starts a test.
                     if name == NSApplication.didResignActiveNotification && self?.verifying == true { return }
                     // Guardian checks the actual displays, including while it hides the Dock.
@@ -128,8 +136,19 @@ final class TrialController: ObservableObject {
         presentation.show(keepKeyWindow: true)
     }
 
+    func changeMode() {
+        stop()
+        lockCheck = nil
+        needsAccessibility = false
+        launchFailed = false
+        trial = GuardianTrial()
+        field.reset(accepting: false)
+    }
+
     func optIn(_ enabled: Bool) {
         if enabled {
+            guard !checkingLock else { return }
+            lockCheck = nil
             trial.optIn(true)
         } else {
             stop()
@@ -137,7 +156,7 @@ final class TrialController: ObservableObject {
     }
 
     func requestAccessibility() {
-        guard !requestingAccess, trial.id == nil, !viewingDesign else { return }
+        guard !requestingAccess, trial.id == nil, !viewingDesign, !checkingLock else { return }
         stop()
         requestingAccess = true
         launchFailed = false
@@ -195,13 +214,17 @@ final class TrialController: ObservableObject {
     }
 
     func start() {
-        guard NSApp.isActive, !requestingAccess, !viewingDesign, trial.id == nil, trial.allowed else {
+        guard NSApp.isActive, !requestingAccess, !viewingDesign, !checkingLock, trial.id == nil, trial.allowed else {
             return
         }
         needsAccessibility = false
         launchFailed = false
         if needsVerification {
             verify()
+            return
+        }
+        if mode == .macLock {
+            startLockCheck()
             return
         }
         let run = designOnly ? nil : trial.begin(now: .now, verified: mode == .authorization)
@@ -290,7 +313,70 @@ final class TrialController: ObservableObject {
         }
     }
 
+    private func startLockCheck() {
+        guard let check = GuardianLockCheck(consuming: &trial, now: .now) else { return }
+        cancelVerification()
+        field.reset(accepting: false)
+        lockCheck = check
+        timeout = Task {
+            do {
+                try await Task.sleep(for: GuardianLockCheck.limit)
+            } catch {
+                return
+            }
+            guard lockCheck?.id == check.id, checkingLock else { return }
+            stop()
+        }
+        work = Task {
+            guard lockCheck?.id == check.id, checkingLock else { return }
+            do {
+                let child = try TrialHelper()
+                helper = child
+                try await child.inspect()
+                try Task.checkCancellation()
+                let report = try await child.lockReport()
+                record(report, for: check.id)
+            } catch {
+                guard lockCheck?.id == check.id, checkingLock else { return }
+                needsAccessibility = (error as? AgentError)?.code == "accessibility"
+                launchFailed = (error as? AgentError)?.code == "missing-helper"
+                record(.interrupted, for: check.id)
+            }
+        }
+    }
+
+    private func observeLockCheck(_ name: Notification.Name) {
+        guard let check = lockCheck else { return }
+        switch name {
+        case Self.locked: lockCheck?.receive(.locked, now: .now)
+        case Self.unlocked: lockCheck?.receive(.unlocked, now: .now)
+        case NSWorkspace.sessionDidResignActiveNotification, NSWorkspace.willSleepNotification, NSApplication.willTerminateNotification:
+            stop()
+            return
+        default:
+            // Locking can change focus, Space and display power before the lock signal arrives.
+            if check.stage == .preparing { stop() }
+            return
+        }
+        guard checkingLock else {
+            cleanUp()
+            return
+        }
+        guard check.stage == .locked, lockCheck?.stage == .checking, let helper else { return }
+        work = Task {
+            let report = try? await helper.reportAfterUnlock()
+            record(report ?? .interrupted, for: check.id)
+        }
+    }
+
+    private func record(_ report: GuardianLockReport, for id: UUID) {
+        guard lockCheck?.id == id, checkingLock else { return }
+        lockCheck?.report(report, unchanged: field.writes == 0 && field.stringValue.isEmpty, now: .now)
+        if !checkingLock { cleanUp() }
+    }
+
     func stop() {
+        lockCheck?.cancel(now: .now)
         trial.optIn(false)
         cleanUp()
     }

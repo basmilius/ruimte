@@ -8,6 +8,9 @@ final class PreviewDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var window: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if CommandLine.arguments.dropFirst().first == "--mac-lock" {
+            controller.mode = .macLock
+        }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 600),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Ruimte Guardian Preview"

@@ -12,6 +12,7 @@ final class TrialHelper {
     private let secret = UUID().uuidString + UUID().uuidString
     private let session = UUID().uuidString
     private var element: Int?
+    private var instanceID: String?
     private var closed = false
 
     init() throws {
@@ -74,11 +75,34 @@ final class TrialHelper {
             throw AgentError("Allow Ruimte Guardian Helper in macOS Accessibility to run the test.", code: "accessibility")
         }
         let state = try await request(Request(command: "state"))
-        guard let app = state["app"] as? [String: Any], app["pid"] as? Int32 == getpid(),
+        guard let id = status["instance"] as? String, !id.isEmpty,
+              let app = state["app"] as? [String: Any], app["pid"] as? Int32 == getpid(),
               let number = state["sample"] as? Int else {
             throw AgentError("Keep the test field visible and try again.")
         }
+        instanceID = id
         element = number
+    }
+
+    func lockReport() async throws -> GuardianLockReport {
+        element = nil
+        let report = try await request(Request(command: GuardianLockReport.command))
+        guard let instanceID, report["instance"] as? String == instanceID,
+              let phase = report["phase"] as? String, let result = GuardianLockReport(rawValue: phase) else {
+            throw AgentError("The test helper changed during the lock check.")
+        }
+        return result
+    }
+
+    func reportAfterUnlock() async throws -> GuardianLockReport {
+        // The helper can receive its unlock notification later than the preview.
+        let deadline = ContinuousClock.now + .seconds(2)
+        while ContinuousClock.now < deadline {
+            let report = try await lockReport()
+            if report == .returned || report == .interrupted { return report }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        return .interrupted
     }
 
     func write(_ value: String) async throws -> String {

@@ -79,6 +79,7 @@ final class Agent {
 
     let home: Home
     private let trialOwner: pid_t?
+    private var trialLockReport: GuardianLockReport?
     let overlay: Overlay
     var snapshots: [pid_t: Snapshot] = [:]
     var sequence: GuardedSequence?
@@ -140,11 +141,18 @@ final class Agent {
     }
 
     private func desktopChanged(_ change: DesktopSession.Change) {
+        let hadTrialWindow = trialOwner.map { snapshots[$0] != nil } ?? false
         desktop.receive(change)
         for task in queued.values {
             task.cancel()
         }
         releaseWindows()
+        if trialOwner != nil {
+            let released = snapshots.isEmpty && menuTables.isEmpty && sequence == nil && sessionID == nil
+            var report = trialLockReport ?? .interrupted
+            report.receive(change, desktop: desktop, hadWindow: hadTrialWindow, windowsReleased: released)
+            trialLockReport = report
+        }
         if overlay.guardian != nil {
             overlay.stop(presentFeedback: false)
             return
@@ -177,8 +185,19 @@ final class Agent {
         } catch {
             return Response.failure("malformed request: \(error)")
         }
-        if let trialOwner, !GuardianTrial.allows(request, parent: trialOwner) {
-            return Response.failure("outside the guardian preview")
+        if let trialOwner {
+            guard GuardianTrial.allows(request, parent: trialOwner, lockReport: trialLockReport) else {
+                return Response.failure("outside the guardian preview")
+            }
+            if request.command == GuardianLockReport.command {
+                // Revoke input before asking the person to lock, even if a notification is lost.
+                let report = trialLockReport ?? (snapshots[trialOwner] != nil && queued.isEmpty ? .ready : .interrupted)
+                trialLockReport = report
+                for task in queued.values {
+                    task.cancel()
+                }
+                return Response.success(["instance": Self.instance, "phase": report.rawValue])
+            }
         }
         if let action = SessionAction(rawValue: request.command) {
             return Response.success(overlay.press(action))
