@@ -4,6 +4,7 @@ import { isWithin } from '@adecore/utils/path';
 import type { GitRepo, WorktreeWork } from '@ruimte/contracts';
 import { errorText } from '../error-text.ts';
 import { folderKey } from './checkpoints.ts';
+import { MAX_REPOS } from './repos.ts';
 import { GitError, verifyRev } from './run.ts';
 import type { WorktreeAgents } from './worktree-merge.ts';
 import type { WorktreeSetMember, WorktreeSetRecord } from './worktree-set-register.ts';
@@ -63,8 +64,17 @@ export class WorktreeSets {
         const joining: Joining[] = [];
         const skipped: string[] = [];
         const mains = new Set<string>();
+        const { repos, truncated } = await this.worktrees.repoList(folder);
 
-        for (const repo of await this.worktrees.repos(folder)) {
+        // A set without some of the repositories would let an agent believe it branched them all.
+        if (truncated) {
+            throw new GitError(
+                'git-failed',
+                `${folder} holds more than ${MAX_REPOS} repositories, more than a worktree set takes. Start the agent in the folder of one repository.`
+            );
+        }
+
+        for (const repo of repos) {
             if (repo.kind === 'submodule') {
                 continue;
             }

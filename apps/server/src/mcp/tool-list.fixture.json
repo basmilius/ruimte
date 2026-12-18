@@ -3438,13 +3438,17 @@
         },
         {
             "name": "task_list",
-            "description": "Lists the open tasks you gave and the one you were given.",
+            "description": "Lists the open tasks you gave and the one you were given, or reads one whole with its result.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "all": {
                         "type": "boolean",
                         "description": "Also settled tasks"
+                    },
+                    "id": {
+                        "type": "string",
+                        "description": "A task to read with its whole result"
                     }
                 }
             },

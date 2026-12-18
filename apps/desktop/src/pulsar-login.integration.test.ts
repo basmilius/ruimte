@@ -53,7 +53,7 @@ describe('listenForLogin', () => {
         expect(await login.callback).toEqual({ code: null, state: 'the-state', error: 'access_denied' });
     });
 
-    test('a login that waits too long, or is cancelled, rejects and closes the port', async () => {
+    test('a login that waits too long, or is canceled, rejects and closes the port', async () => {
         const slow = await listenForLogin({ timeoutMs: 20 });
         await expect(slow.callback).rejects.toThrow('took too long');
         await slow.callback.catch(() => undefined);
@@ -61,7 +61,7 @@ describe('listenForLogin', () => {
 
         const cancelled = await listenForLogin();
         cancelled.cancel();
-        await expect(cancelled.callback).rejects.toThrow('cancelled');
+        await expect(cancelled.callback).rejects.toThrow('canceled');
         await cancelled.callback.catch(() => undefined);
         expect(await fetch(cancelled.redirectUri).catch(() => null)).toBeNull();
     });

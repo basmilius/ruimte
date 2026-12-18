@@ -153,7 +153,7 @@ describe('the hooks of Grok, Copilot and Antigravity', () => {
         return { hookEventName: event.toLowerCase(), sessionId: 'grok-1', ...hook(event, { session_id: 'grok-1', ...extra }) };
     }
 
-    test("Grok's turn that was cancelled leaves it idle, and a permission prompt waits on the person", () => {
+    test("Grok's turn that was canceled leaves it idle, and a permission prompt waits on the person", () => {
         expect(normalizeHook(grok('StopCancelled'), 'grok')?.status).toBe('idle');
         expect(normalizeHook(grok('Notification', { notification_type: 'permission_prompt' }), 'grok')?.status).toBe('needs-you');
         expect(normalizeHook(grok('Notification', { notification_type: 'idle_prompt' }), 'grok')?.status).toBe('idle');

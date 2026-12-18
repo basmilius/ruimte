@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileExists } from '@adecore/utils/fs';
 import type { WorktreeMergePayload } from '@ruimte/contracts';
@@ -215,6 +215,26 @@ describe('WorktreeMerge', () => {
         expect((await gitIn(path, ['rev-parse', 'HEAD'])).trim()).toBe(tip);
         expect((await gitIn(path, ['status', '--porcelain'])).trim()).toBe('');
         expect((await worktrees.list(repo, { inspect: true }))[0]?.work?.operation).toBeUndefined();
+    });
+
+    test('a rebase a hook refused is no conflict, and says what git said', async () => {
+        const path = await lexer();
+        await writeFile(join(repo, 'other.txt'), 'main\n');
+        await gitIn(repo, ['add', 'other.txt']);
+        await gitIn(repo, ['commit', '--quiet', '--message', 'main edit']);
+        const hook = join(repo, '.git', 'hooks', 'pre-rebase');
+        await mkdir(join(repo, '.git', 'hooks'), { recursive: true });
+        await writeFile(hook, '#!/bin/sh\necho "rebases are off here" >&2\nexit 1\n');
+        await chmod(hook, 0o755);
+
+        try {
+            await expect(run(path, { strategy: 'rebase' })).rejects.toMatchObject({
+                code: 'git-failed',
+                message: expect.stringContaining('rebases are off here')
+            });
+        } finally {
+            await rm(hook, { force: true });
+        }
     });
 
     test('a target branch checked out nowhere is refused with the branch the project folder is on', async () => {

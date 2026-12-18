@@ -173,7 +173,7 @@ function originOf(url: string): string {
 /* The session every browser page shares unless it shows another machine's local server (`apps/desktop/src/web-guards.ts`). */
 const BROWSER_PARTITION = 'persist:ruimte';
 
-// A load the page itself cancelled (a redirect, a new navigation) is not an error worth a banner.
+// A load the page itself canceled (a redirect, a new navigation) is not an error worth a banner.
 const ABORTED = -3;
 
 /* Longer than any picture of a drawn page takes, which is tens of milliseconds. */

@@ -43,7 +43,9 @@ function memoryPlace(initial: string | null = null): TabsPlace & { written: (str
     };
 }
 
-const tabs = (keys: string[], active: string | null): WindowTabs => ({ keys, active });
+function tabs(keys: string[], active: string | null): WindowTabs {
+    return { keys, active };
+}
 
 describe('the tabs of a window', () => {
     test('a new project goes right after the tab in front', () => {

@@ -84,7 +84,7 @@
         "paused": "paused",
         "done": "done",
         "failed": "failed",
-        "cancelled": "cancelled"
+        "cancelled": "canceled"
     },
     "taskMark": "Task: {{title}} ({{status}})",
     "unseen": "Finished while you were away",

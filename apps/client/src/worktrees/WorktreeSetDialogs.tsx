@@ -1,6 +1,6 @@
 import { useChats } from '@adecore/agents-react/state';
-import { Button, Checkbox, Dialog, Field, FieldHint, PromptDialog, Segmented, Switch, messageOf } from '@adecore/ui';
-import type { WorktreeMergeStrategy, WorktreeSet } from '@ruimte/contracts';
+import { Button, Checkbox, Dialog, Field, PromptDialog, messageOf } from '@adecore/ui';
+import type { WorktreeSet } from '@ruimte/contracts';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useProjectNodes, worktreeLists } from '@/controllers/worktrees';
@@ -14,16 +14,9 @@ import { useTransport } from '@/workspace/context';
 import { nodeNames, nodesInWorktree, worktreeSessionsOf } from '@/worktree-rules/worktree-rows';
 import { memberWorktree, setAsWorktree, setWorkSentence } from '@/worktree-rules/worktree-sets';
 import { worktreeSetMergeDialog, worktreeSetRemovalDialog, type WorktreeSetRequest } from '@/worktrees/dialogs';
-import { mergeWithToasts } from '@/worktrees/merge-toasts';
-import {
-    defaultSubject,
-    hasLooseWork,
-    MERGE_STRATEGIES,
-    mergeContents,
-    mergeStrategyLabel,
-    mergeStrategyLine,
-    type MergeRun
-} from '@/worktrees/worktree-merge';
+import { mergeWithToasts, showRemoveFailure } from '@/worktrees/merge-toasts';
+import { defaultSubject, hasLooseWork, mergeContents, type MergeRun } from '@/worktrees/worktree-merge';
+import { CommitFirstRow, MergeStrategyField, StoppingNote } from '@/worktrees/WorktreeDialogParts';
 
 type Reading = { request: WorktreeSetRequest; set: WorktreeSet | null; error: string | null };
 
@@ -165,27 +158,8 @@ export function MergeWorktreeSetDialog() {
                                 })}
                             </ul>
                         </Field>
-                        {loose && (
-                            <div className="mt-4">
-                                <label className="flex items-center justify-between gap-3">
-                                    <span className="text-sm text-text">{t('merge.commitFirst')}</span>
-                                    <Switch
-                                        label={t('merge.commitFirst')}
-                                        checked={draft.commitFirst}
-                                        onCheckedChange={(commitFirst) => setDraft({ ...draft, commitFirst })}
-                                    />
-                                </label>
-                                {!draft.commitFirst && <FieldHint>{t('merge.commitFirstHint')}</FieldHint>}
-                            </div>
-                        )}
-                        <Field group label={t('merge.strategy')} hint={mergeStrategyLine(strategy)} className="mt-4">
-                            <Segmented
-                                label={t('merge.strategy')}
-                                value={strategy}
-                                options={MERGE_STRATEGIES.map((value) => ({ id: value, label: mergeStrategyLabel(value) }))}
-                                onValueChange={(value: WorktreeMergeStrategy) => useSettings.getState().update({ worktreeMergeStrategy: value })}
-                            />
-                        </Field>
+                        {loose && <CommitFirstRow checked={draft.commitFirst} onChange={(commitFirst) => setDraft({ ...draft, commitFirst })} />}
+                        <MergeStrategyField />
                     </>
                 )}
                 <Dialog.Footer>
@@ -257,8 +231,7 @@ export function RemoveWorktreeSetDialog() {
             }
 
             close();
-            const message = messageOf(error, t('removeWorktree.didNotWork'));
-            useToasts.getState().show({ title: t('removeWorktree.failed'), description: message, kind: 'error', output: message });
+            showRemoveFailure(error);
         } finally {
             setBusy(false);
             worktreeLists.reload(endpointId, request.folder);
@@ -277,13 +250,7 @@ export function RemoveWorktreeSetDialog() {
                 ) : (
                     <>
                         {force ? t('removeWorktree.setHolding', { work }) : t('removeWorktree.setClean', { count: set?.members.length ?? 0 })}
-                        {stopping && (
-                            <span className="mt-2 block text-sm text-status-needs-you">
-                                {working.length > 0
-                                    ? t('removeWorktree.working', { count: working.length, names: nodeNames(working) })
-                                    : t('removeWorktree.agentWorking')}
-                            </span>
-                        )}
+                        {stopping && <StoppingNote working={working} />}
                     </>
                 )
             }

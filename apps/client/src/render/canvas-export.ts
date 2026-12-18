@@ -25,9 +25,9 @@ import { failureOf } from './sources';
 
 /*
  * A canvas view, or some nodes of one, drawn whole in world units: every node where it stands, back to front, with the
- * lines between them, and for a view the texts and lines drawn on it, whatever the camera shows or the person selected. As an SVG it holds only vectors, each drawing
- * or diagram in an `<svg>` of its own; as a PNG each node is drawn on the stage as Ruimte shows its kind, and a kind that
- * does not render is its frame and title alone.
+ * lines between them, and for a view the texts and lines drawn on it, whatever the camera shows or the person selected.
+ * As an SVG it holds only vectors, each drawing or diagram in an `<svg>` of its own. As a PNG each node is drawn on the
+ * stage as Ruimte shows its kind, and a kind that does not render is its frame and title alone.
  */
 
 /* What stands between a node's frame and a picture inside it, in world units. */

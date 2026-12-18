@@ -132,7 +132,7 @@ beforeEach(async () => {
             setRule: async (install, prompt) => {
                 ruleRequests.push({ install, prompt });
                 if (lidCancels) {
-                    throw new ClosedLidError('closed-lid-cancelled', 'The administrator dialog was cancelled');
+                    throw new ClosedLidError('closed-lid-cancelled', 'The administrator dialog was canceled');
                 }
                 lidRule = install;
             }

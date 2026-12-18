@@ -6,7 +6,7 @@ export interface FixtureFile {
     mode?: number;
 }
 
-function octal(value: number, length: number): string {
+export function octal(value: number, length: number): string {
     return `${value.toString(8).padStart(length - 1, '0')}\0`;
 }
 

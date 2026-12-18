@@ -152,7 +152,7 @@ export function Sidebar({ brandMenu }: { brandMenu?: ReactNode }) {
     const endpoints = useEndpoints((s) => s.endpoints);
     const projectMenu = useProjectMenu();
     const sessions = useSessions((s) => s.byKey);
-    const chats = useChats((s) => s.statusByKey);
+    const chats = useChats((s) => s.activityByKey);
     const drafts = useDrafts((s) => s.ids);
     const warnings = useProcessWarnings((s) => s.byEndpoint);
     const unseen = useAttention((s) => s.unseen);

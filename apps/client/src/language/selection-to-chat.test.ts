@@ -8,16 +8,18 @@ import { currentEndpointId } from '@/state/current-endpoint';
 import { useDocument } from '@/state/document';
 import { fenceOf, lineRangeLabel, offerSelection, selectionBlock, startLinkedChat, type SelectionOffer } from './selection-to-chat';
 
-const node = (id: string, kind: 'file' | 'chat', x: number, extra: Record<string, unknown> = {}) => ({
-    id,
-    kind,
-    title: id,
-    x,
-    y: 0,
-    w: 300,
-    h: 200,
-    ...extra
-});
+function node(id: string, kind: 'file' | 'chat', x: number, extra: Record<string, unknown> = {}) {
+    return {
+        id,
+        kind,
+        title: id,
+        x,
+        y: 0,
+        w: 300,
+        h: 200,
+        ...extra
+    };
+}
 
 function documentWith(chats: string[], edges: Array<[string, string]>): ProjectDocument {
     return {

@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { GitBlameCommit, GitBlameResult } from '@ruimte/contracts';
-import { insideCheckout } from './diff.ts';
+import { assertInsideCheckout } from './diff.ts';
 import { GitError, runGit, toplevel } from './run.ts';
 
 /* Past this the daemon does not blame: the walk grows with the file and the history behind each line. */
@@ -73,9 +73,7 @@ export function parseBlame(output: string): GitBlameResult {
  */
 export async function blameFile(cwd: string, path: string): Promise<GitBlameResult> {
     const top = await toplevel(cwd);
-    if (!(await insideCheckout(top, path))) {
-        throw new GitError('outside-checkout', `${path} is not inside the checkout.`);
-    }
+    await assertInsideCheckout(top, path);
     const size = await stat(join(top, path)).then(
         (info) => info.size,
         () => null

@@ -113,10 +113,13 @@ const exits: Promise<unknown>[] = [];
 const texts = new Map<string, string>();
 const versions = new Map<string, number>();
 
-const uriOf = (path: string): string => `file://${join(project, path)}`;
+function uriOf(path: string): string {
+    return `file://${join(project, path)}`;
+}
 
-const ask = (path: string, method: string, params: unknown): Promise<LanguageRequestResult> =>
-    host.request({ projectId: 'p1', path, method: method as never, params });
+function ask(path: string, method: string, params: unknown): Promise<LanguageRequestResult> {
+    return host.request({ projectId: 'p1', path, method: method as never, params });
+}
 
 async function open(path: string): Promise<string> {
     const text = FILES[path]!;

@@ -1,6 +1,5 @@
 import { ErrorBoundary } from '@adecore/ui';
-import { SettingsTabs, useSettingsTarget } from '@adecore/ui/settings';
-import { useState } from 'react';
+import { SettingsTabs } from '@adecore/ui/settings';
 import { useTranslation } from 'react-i18next';
 import { EditorAiTab } from '@/editor-ai/EditorAiTab';
 import { LanguageServersTab } from '@/language/LanguageServersTab';
@@ -9,6 +8,7 @@ import { CodeSection } from '@/settings/panes/CodeSection';
 import { EditorFoldingTab } from '@/settings/panes/EditorFoldingTab';
 import { EditorGeneralTab } from '@/settings/panes/EditorGeneralTab';
 import { SmartKeysSection } from '@/settings/panes/SmartKeysSection';
+import { useTargetTab } from '@/settings/use-target-tab';
 
 type EditorTab = 'general' | 'colors' | 'folding' | 'smartKeys' | 'templates' | 'ai' | 'languageServers';
 
@@ -41,18 +41,7 @@ function tabOfTarget(target: string | null): EditorTab | null {
 
 export function EditorPane() {
     const { t } = useTranslation('settings');
-    const { target } = useSettingsTarget();
-    const [tab, setTab] = useState<EditorTab>(() => tabOfTarget(target) ?? 'general');
-    const [seenTarget, setSeenTarget] = useState(target);
-
-    // A search result opens its own tab; adjusted while rendering so the row exists in the frame it is lit.
-    if (target !== seenTarget) {
-        setSeenTarget(target);
-        const next = tabOfTarget(target);
-        if (next !== null) {
-            setTab(next);
-        }
-    }
+    const [tab, setTab] = useTargetTab(tabOfTarget, 'general');
 
     return (
         <>

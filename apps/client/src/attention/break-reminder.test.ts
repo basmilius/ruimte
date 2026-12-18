@@ -38,7 +38,9 @@ async function elapse(minutes: number, idle: SystemIdleState = 'active'): Promis
     }
 }
 
-const toast = () => useToasts.getState().toasts.find((entry) => entry.id === 'break-reminder');
+function toast() {
+    return useToasts.getState().toasts.find((entry) => entry.id === 'break-reminder');
+}
 
 function begin(): void {
     stop = startBreakReminder({ idleState: async () => state, focused: () => focused, now: () => now });

@@ -524,11 +524,11 @@ export interface PickedFile {
  * the pictures their markdown names, a drawing or a diagram nothing more; a call short of any of them answers
  * `permission-denied` before anything is drawn. A file or a note renders to `pdf`, `png` and `html`, a drawing or a
  * diagram to `png` and `svg`, and a chat, a node or a view of its own, to `pdf`, `png` and `html` with `chats.read` and
- * `files.read`: its whole thread as the machine keeps it, never only what its view shows, drawn as the chat draws it. Its plans come first
- * as lists of their steps, then what the person and the agent wrote, each tool call as the one line of its row, a
- * question with its answer and a sub-agent as one line with its title; no output of a tool, id or usage. A chat node on
- * another machine is read there while this window is connected to it, and answers `unavailable` otherwise, as a chat
- * on a machine from before this release does. A picture in a chat on the web or outside the project is a placeholder,
+ * `files.read`: its whole thread as the machine keeps it, never only what its view shows, drawn as the chat draws it.
+ * Its plans come first as lists of their steps, then what the person and the agent wrote, each tool call as the one
+ * line of its row, a question with its answer and a sub-agent as one line with its title; no output of a tool, id or
+ * usage. A chat node on another machine is read there while this window is connected to it, and answers `unavailable`
+ * otherwise, as a chat on a machine from before this release does. A picture in a chat on the web or outside the project is a placeholder,
  * "Image not included" with its alt text, where a file or a note answers `outside-project`. Every other kind answers
  * `unavailable`, naming it. A PNG of a file, a note or a chat wears the node's padding, and a PNG or a PDF of a note
  * lies on its own paper in the theme asked, the margins of each page too.
@@ -538,13 +538,13 @@ export interface PickedFile {
  * `context.read` and what each node on it reads, so one file or note needs `files.read` and one chat `chats.read` and
  * `files.read`, asked before anything is drawn, and only the nodes it asked for are drawn. A chat on it shows the end of
  * its thread, as much as its frame holds, as on the canvas, and a file the beginning it shows. A node of a kind that
- * does not render, such as a terminal, is drawn as its frame and title alone and asks nothing, and so is a node it cannot
+ * does not render, such as a terminal, is drawn as its frame and title alone and asks nothing. So is a node it cannot
  * draw, such as a PDF, a file outside the project, gone or too large, a chat it cannot read, or a note with a picture on
- * the web, with a line that says why, so the rest is drawn; a missing permission or a timeout still fails the whole call. It renders to `png`, one pixel per unit of the canvas times `scale`, and wider than 8192 units too, within the bounds
- * of a PNG, so lower `scale` for a wide canvas; and to `svg`
- * only while every node is a drawing, a diagram or a group, each in an `<svg>` of its own with its own `viewBox`; any
- * other node answers `unavailable`. A canvas `view` also draws the free texts and lines drawn on it, which `nodes`
- * leaves out, since it names nodes alone.
+ * the web, with a line that says why, so the rest is drawn. A missing permission or a timeout still fails the whole
+ * call. It renders to `png`, one pixel per unit of the canvas times `scale`, also wider than 8192 units within the bounds
+ * of a PNG, so lower `scale` for a wide canvas. It renders to `svg` only while every node is a drawing, a diagram or a
+ * group, each in an `<svg>` of its own with its own `viewBox`; any other node answers `unavailable`. A canvas `view`
+ * also draws the free texts and lines drawn on it, which `nodes` leaves out, since it names nodes alone.
  */
 export type RenderTarget<Props = {}> =
     | { file: string }
@@ -621,16 +621,16 @@ export const host: {
      * URLs, its CSP lets nothing run or load, and it names no address of Ruimte, the machine or a local path, so it opens
      * offline as it is. A file, a note and a chat render to `html`; a drawing, a diagram and a canvas, whose `svg` is
      * what they are, answer `unavailable`. A file outside the project, or one that names a picture outside it or on the
-     * web, answers `outside-project` (in a chat it is a placeholder); a file that is HTML or no text `unavailable`; a node
-     * or view not in the open project `not-found`; what does not settle within 30 seconds, or does not print within 30
-     * more, `timeout`; content that failed, such as a diagram that cannot be drawn or a component that throws, `failed`;
-     * and a document or file past 32 MiB, or a PNG past 32 million pixels or longer than 16384 pixels on a side (its
-     * width or height times `scale`), `limit`. A window renders one document at a time with two waiting, so a call takes
-     * about a minute at most, and one that waits behind two others up to about two. A call while three are going answers
-     * `limit` at once, so render a batch one after another. A print whose dialog is open is not one of them: a render
-     * runs past it. Only the desktop app prints and captures a document: in a browser, or a desktop app from before it, a
-     * PDF, and a PNG of anything but a drawing or a diagram, answer `unavailable`, as does a format this Ruimte does not
-     * know; `html` works in a browser too. Throws for a target or options of the wrong shape.
+     * web, answers `outside-project`, where a chat draws a placeholder; a file that is HTML or no text `unavailable`; a
+     * node or view not in the open project `not-found`; what does not settle within 30 seconds, or does not print within
+     * 30 more, `timeout`; content that failed, such as a diagram that cannot be drawn or a component that throws,
+     * `failed`; and a document or file past 32 MiB, or a PNG past 32 million pixels or longer than 16384 pixels on a side
+     * (its width or height times `scale`), `limit`. A window renders one document at a time with two waiting, so a call
+     * takes about a minute at most, and one that waits behind two others up to about two. A call while three are going
+     * answers `limit` at once, so render a batch one after another. A print whose dialog is open is not one of them: a
+     * render runs past it. Only the desktop app prints and captures a document. In a browser, or a desktop app from
+     * before it, a PDF and a PNG of anything but a drawing or a diagram answer `unavailable`, as does a format this
+     * Ruimte does not know; `html` works in a browser too. Throws for a target or options of the wrong shape.
      */
     render<Props = {}>(target: RenderTarget<Props>, options: RenderOptions): Promise<Result<Uint8Array>>;
     /**

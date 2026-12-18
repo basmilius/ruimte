@@ -1,22 +1,14 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import { z } from 'zod';
 import { field } from '../agent-calls/host.ts';
-import { accepted, scopedProjects } from './external-reach.ts';
-import { defineTool, type ToolCall } from './tool.ts';
+import { accepted, externalOf, scopedProjects } from './external-reach.ts';
+import { defineTool } from './tool.ts';
 
-function externalOf(call: ToolCall): NonNullable<ToolCall['external']> {
-    if (call.external === undefined) {
-        throw new ToolRefusal('not-external', 'This tool is for a client elsewhere');
-    }
-
-    return call.external;
-}
-
-const projectId = (tool: string): z.ZodString => {
+function projectId(tool: string): z.ZodString {
     const needs = `${tool} needs project_id, the id of a project; project_list lists them`;
 
     return z.string({ error: needs }).min(1, needs);
-};
+}
 
 const projectList = defineTool('project', {
     name: 'project_list',

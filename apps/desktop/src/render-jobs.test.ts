@@ -69,7 +69,9 @@ function harness(overrides: Partial<RenderJobsOptions> = {}) {
     };
 }
 
-const settle = () => new Promise<void>((resolve) => queueMicrotask(resolve));
+function settle(): Promise<void> {
+    return new Promise<void>((resolve) => queueMicrotask(resolve));
+}
 
 describe('a render job', () => {
     test('prints and answers the bytes, and its document is served once under its token', async () => {

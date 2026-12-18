@@ -56,7 +56,9 @@ async function conflict(): Promise<void> {
     await gitIn(repo, ['merge', 'side']).catch(() => undefined);
 }
 
-const untrusted = (): OneShotPlace => new OneShotPlace(home, { inFolder: () => true });
+function untrusted(): OneShotPlace {
+    return new OneShotPlace(home, { inFolder: () => true });
+}
 
 describe.skipIf(process.platform === 'win32')('outside a checkout that came from another machine', () => {
     test('a commit message is written', async () => {

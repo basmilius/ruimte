@@ -7,6 +7,16 @@ describe('rankFiles', () => {
         expect(rankFiles(['src/chat/composer.ts'], 'pmc', 1)).toEqual([]);
     });
 
+    test('finds a decomposed file name from a composed query and the other way around', () => {
+        const decomposed = 'notes/café.md';
+        const composedPath = 'notes/café.md';
+
+        expect(rankFiles([decomposed], 'café', 1)).toEqual([decomposed]);
+        expect(rankFiles([composedPath], 'café', 1)).toEqual([composedPath]);
+        expect(rankFiles([decomposed], 'CAFÉ', 1)).toEqual([decomposed]);
+        expect(rankFiles([decomposed], 'cafe', 1)).toEqual([decomposed]);
+    });
+
     test('prefers the file name over a directory hit and a prefix over a scattered match', () => {
         expect(rankFiles(['chat/x.ts', 'src/chat.ts', 'src/changes/hat.ts'], 'chat', 3)).toEqual(['src/chat.ts', 'chat/x.ts', 'src/changes/hat.ts']);
     });

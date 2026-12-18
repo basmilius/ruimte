@@ -115,6 +115,15 @@ describe('task list', () => {
             expect((await fx.invoke('task_list', {}, 'term')).lines).toEqual([
                 'note\tYou have given no task and were given none; agent_start with task gives one'
             ]);
+            // A wake carries no result, so the parent reads it whole here, also a settled one the plain list hides.
+            await fx.tasks.markWoken([taskId!]);
+            expect((await fx.invoke('task_list', { id: taskId }, 'chat')).lines).toEqual([
+                `task\t${taskId}\tgave\tdone\t${childId}\tLexer\tsent\tFixed\t-`,
+                '',
+                'Fixed',
+                'both bugs'
+            ]);
+            expect((await fx.invoke('task_list', { id: taskId }, 'term')).lines[0]).toStartWith('refused\ttask-not-found\t');
         } finally {
             delete TOKENS.child;
         }

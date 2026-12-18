@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { checkFileName, checkKey, kindOf, mimeOf, relativeSegments } from './artifact-names.ts';
 
-const text = (value: string): Uint8Array => new TextEncoder().encode(value);
+function text(value: string): Uint8Array {
+    return new TextEncoder().encode(value);
+}
+
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
 
 describe('artifact names', () => {

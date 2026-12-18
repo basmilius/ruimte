@@ -1,4 +1,5 @@
 import { crc32, deflateRawSync } from 'node:zlib';
+import { octal } from '../disk/test-archives.ts';
 
 /* Archives built byte by byte for the tests, so each one holds exactly the oddity a test is about. */
 
@@ -120,10 +121,6 @@ interface TarFixtureEntry {
 
 function field(block: Buffer, offset: number, length: number, text: string): void {
     block.write(text, offset, Math.min(length, Buffer.byteLength(text)), 'utf-8');
-}
-
-function octal(value: number, length: number): string {
-    return `${value.toString(8).padStart(length - 1, '0')}\0`;
 }
 
 export function tarHeader(entry: TarFixtureEntry): Buffer {

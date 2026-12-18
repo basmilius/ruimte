@@ -223,8 +223,8 @@ describe('splitContent', () => {
             chats: [{ id: 'board-2', name: 'Dense', node: { provider: 'codex', resume: 'thread-4' } }]
         });
         const split = splitContent(content([canvas('c1', [board])]), ['c1'], 1);
-        const [travelled] = (split.shared.views[0] as ProjectCanvasView).nodes;
-        expect(travelled!.chats).toEqual([{ id: 'board-2', name: 'Dense', node: { provider: 'codex' } }]);
+        const [traveled] = (split.shared.views[0] as ProjectCanvasView).nodes;
+        expect(traveled!.chats).toEqual([{ id: 'board-2', name: 'Dense', node: { provider: 'codex' } }]);
         expect(split.private.overlay['board-2']).toEqual({ resume: 'thread-4' });
     });
 

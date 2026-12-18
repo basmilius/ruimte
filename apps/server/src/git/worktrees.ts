@@ -2,13 +2,13 @@ import { mkdir, realpath, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { KeyedSerializer } from '@adecore/utils/async';
 import { fileExists } from '@adecore/utils/fs';
-import type { GitRepo, Worktree, WorktreeWork } from '@ruimte/contracts';
+import type { GitRepo, GitReposResult, Worktree, WorktreeWork } from '@ruimte/contracts';
 import { homeFolder } from '@ruimte/service/home';
 import { ClientSinks } from '../client-sinks.ts';
 import type { SessionSink } from '../wire.ts';
 import { checkpointIndexFile, folderKey } from './checkpoints.ts';
 import { existingGitPaths } from './conflict.ts';
-import { parseWorktreeList, type Listed } from './refs.ts';
+import { parseWorktreeList, withOperationBranches, type Listed } from './refs.ts';
 import { cachedRepos } from './repo-cache.ts';
 import { GitError, READ_ONLY_GIT, git, gitOrThrow as run, runGit, toplevel, verifyRev } from './run.ts';
 import { parsePorcelain, resolveBase } from './status.ts';
@@ -79,13 +79,30 @@ export function workSentence(branch: string, work: WorktreeWork, target: string 
     return `${branch} holds ${parts[0]}, ${parts[1]} and ${parts[2]}${operation}`;
 }
 
+/* Git keeps a branch as a file under `refs/heads`, so `fix` and `fix/lexer` cannot both exist. */
+function collides(name: string, taken: ReadonlySet<string>): boolean {
+    return [...taken].some((other) => other === name || other.startsWith(`${name}/`) || name.startsWith(`${other}/`));
+}
+
+/*
+ * The name, or the first of name-2, name-3 that no branch takes, also as a folder of the other. A name below a taken
+ * branch (`fix/lexer` beside `fix`) stays below it whatever the suffix, so its slashes go first.
+ */
 export function freeBranch(base: string, taken: ReadonlySet<string>): string {
-    if (!taken.has(base)) {
+    if (!collides(base, taken)) {
         return base;
     }
+
+    const flat = [...taken].some((other) => base.startsWith(`${other}/`)) ? base.replaceAll('/', '-') : base;
+
+    if (!collides(flat, taken)) {
+        return flat;
+    }
+
     for (let suffix = 2; ; suffix++) {
-        const candidate = `${base}-${suffix}`;
-        if (!taken.has(candidate)) {
+        const candidate = `${flat}-${suffix}`;
+
+        if (!collides(candidate, taken)) {
             return candidate;
         }
     }
@@ -117,7 +134,7 @@ export class Worktrees {
     private readonly agents: WorktreeAgents;
     private readonly foreign: ForeignWork | undefined;
     private readonly now: () => number;
-    private readonly listRepos: (folder: string) => Promise<GitRepo[]>;
+    private readonly listRepos: (folder: string) => Promise<GitReposResult>;
     readonly sets: WorktreeSetRegister;
     private readonly sinks = new ClientSinks();
     // One removal at a time per repository, so two clients never inspect the same worktree against each other's half-done work.
@@ -132,7 +149,7 @@ export class Worktrees {
         checkoutRoot: () => string | null = () => null,
         foreign?: ForeignWork,
         // The repositories of a project folder, as the git panel lists them.
-        listRepos: (folder: string) => Promise<GitRepo[]> = async (folder) => (await cachedRepos(folder)).repos
+        listRepos: (folder: string) => Promise<GitReposResult> = cachedRepos
     ) {
         this.listRepos = listRepos;
         this.agents = agents;
@@ -155,7 +172,12 @@ export class Worktrees {
 
     /* The repositories of a project folder as the git panel lists them; empty when it holds none. */
     async repos(folder: string): Promise<GitRepo[]> {
-        return await this.listRepos(folder).catch(() => []);
+        return (await this.repoList(folder)).repos;
+    }
+
+    /* `repos` with whether the panel's cap left some out, which a worktree set must not do silently. */
+    async repoList(folder: string): Promise<GitReposResult> {
+        return await this.listRepos(folder).catch(() => ({ repos: [], truncated: false }));
     }
 
     /*
@@ -564,7 +586,7 @@ export class Worktrees {
         if (listed.code !== 0) {
             throw new GitError('git-failed', listed.stderr.trim() || 'git worktree failed');
         }
-        return parseWorktreeList(listed.stdout);
+        return await withOperationBranches(parseWorktreeList(listed.stdout));
     }
 
     private async branchExists(main: string, branch: string): Promise<boolean> {

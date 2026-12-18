@@ -29,7 +29,7 @@
         "open": "task",
         "done": "done",
         "failed": "failed",
-        "cancelled": "cancelled"
+        "cancelled": "canceled"
     },
     "localMachineWithModel": "This {{model}}"
 }

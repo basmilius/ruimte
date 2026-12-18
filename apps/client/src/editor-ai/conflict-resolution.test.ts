@@ -105,8 +105,13 @@ function agentWrites(text: string, mtime = 5): void {
     drafts.received(MACHINE, PATH, { text, mtime });
 }
 
-const draft = () => useTextDrafts.getState().rows[KEY]!;
-const rowIds = (): string[] => (editor.widgetsByOwner.get('conflict') ?? []).map((row) => row.id);
+function draft() {
+    return useTextDrafts.getState().rows[KEY]!;
+}
+
+function rowIds(): string[] {
+    return (editor.widgetsByOwner.get('conflict') ?? []).map((row) => row.id);
+}
 
 describe('what merges by itself', () => {
     test('stretches only the other side changed land in the editor as one edit, and the draft saves over what the agent wrote', async () => {

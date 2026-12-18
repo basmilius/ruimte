@@ -36,7 +36,7 @@ export interface CommandBehavior {
     run(): void;
     /*
      * Whether the palette offers the row at this moment, and in which words. Absent offers it always. The
-     * palette cannot grey a row, so a command that cannot act now answers false.
+     * palette cannot gray a row, so a command that cannot act now answers false.
      */
     offered?(moment: CommandMoment): boolean | PaletteOptions;
     /* A frame later, since the palette hands the focus back as it closes and that focus says which surface is meant. */

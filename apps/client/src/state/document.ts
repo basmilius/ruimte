@@ -284,6 +284,10 @@ export function viewOfNode(views: readonly ProjectView[], nodesOf: (view: Projec
     return views.find(holds) ?? null;
 }
 
+export function activeViewId(): string | null {
+    return useDocument.getState().activeViewId;
+}
+
 export function activeViewOf(state: Pick<DocumentState, 'views' | 'activeViewId'>): ProjectView | null {
     return cellViewOf(state, state.activeViewId);
 }

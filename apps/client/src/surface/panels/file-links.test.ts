@@ -74,6 +74,118 @@ describe('parseFileRef', () => {
     });
 });
 
+describe('parseFileRef on the lines tools print', () => {
+    const file = (path: string, position: object = {}) => ({ path, ...position, directory: false });
+
+    test.each([
+        ['src/app.ts(12,5)', file('src/app.ts', { line: 12, column: 5 })],
+        ['file.cpp(12)', file('file.cpp', { line: 12 })],
+        ['src/app.ts(12,5):', file('src/app.ts', { line: 12, column: 5 })],
+        ['src/my file.ts(3,1)', file('src/my file.ts', { line: 3, column: 1 })]
+    ])('a parenthesized position, %s', (text, expected) => {
+        expect(parseFileRef(text, true)).toEqual(expected);
+    });
+
+    test.each(['fn(2)', 'useFiles.getState(3)', 'src/app.ts(0)', 'src/app.ts(0,1)'])('a call or a zero position stays text, %s', (text) => {
+        expect(parseFileRef(text, true)).toBeNull();
+    });
+
+    test.each([
+        ['File "x.py", line 12', file('x.py', { line: 12 })],
+        ['File "/home/me/my app/x.py", line 12, in main', file('/home/me/my app/x.py', { line: 12 })],
+        ['File "src/x.py", line 3', file('src/x.py', { line: 3 })]
+    ])('a Python traceback frame, %s', (text, expected) => {
+        expect(parseFileRef(text)).toEqual(expected);
+    });
+
+    test.each(['File "notes", line 3', 'File "x.py", line 0', 'File "x.py" is gone'])('a frame that names no file or line stays text, %s', (text) => {
+        expect(parseFileRef(text)).toBeNull();
+    });
+
+    test.each([
+        ['in /var/www/x.php on line 12', file('/var/www/x.php', { line: 12 })],
+        ['in /var/www/my site/x.php on line 12.', file('/var/www/my site/x.php', { line: 12 })],
+        ['in C:\\www\\x.php on line 7', file('C:\\www\\x.php', { line: 7 })],
+        ['in index.php on line 3', file('index.php', { line: 3 })]
+    ])('a PHP message, %s', (text, expected) => {
+        expect(parseFileRef(text)).toEqual(expected);
+    });
+
+    test.each(['in the end on line 3', 'in src/a.ts and src/b.ts on line 3', 'in /x.php on line 0'])(
+        'a sentence that looks like a PHP message stays text, %s',
+        (text) => {
+            expect(parseFileRef(text)).toBeNull();
+        }
+    );
+
+    test.each([
+        ['(/path/file.js:10:5)', file('/path/file.js', { line: 10, column: 5 })],
+        ['(src/file.js:10)', file('src/file.js', { line: 10 })],
+        ['(src/file.js)', file('src/file.js')],
+        ['(file:///path/file.js:10:5)', file('/path/file.js', { line: 10, column: 5 })]
+    ])('a Node stack frame wraps its location, %s', (text, expected) => {
+        expect(parseFileRef(text)).toEqual(expected);
+    });
+
+    test.each([
+        ['file:///abs/path/x.ts:12', file('/abs/path/x.ts', { line: 12 })],
+        ['file:///abs/my%20dir/x.ts:3:4', file('/abs/my dir/x.ts', { line: 3, column: 4 })],
+        ['file://localhost/abs/x.ts', file('/abs/x.ts')],
+        ['file:///C:/project/x.ts#L9', file('C:/project/x.ts', { line: 9 })],
+        ['file:///abs/dir/', { path: '/abs/dir/', directory: true }]
+    ])('a file URL, %s', (text, expected) => {
+        expect(parseFileRef(text)).toEqual(expected);
+    });
+
+    test.each(['file://server/share/x.ts', 'file:///abs/%zz/x.ts', 'file:///abs/%00/x.ts', 'http://example.com/x.ts'])(
+        'a URL that is not a local path stays text, %s',
+        (text) => {
+            expect(parseFileRef(text)).toBeNull();
+        }
+    );
+
+    test.each([
+        ['src/a.ts#L10C5-L20C3', file('src/a.ts', { line: 10, column: 5, endLine: 20 })],
+        ['src/a.ts#L10C5-L20', file('src/a.ts', { line: 10, column: 5, endLine: 20 })],
+        ['src/a.ts#L10-20', file('src/a.ts', { line: 10, endLine: 20 })],
+        ['src/a.ts#L10C5', file('src/a.ts', { line: 10, column: 5 })]
+    ])('a GitHub position, %s', (text, expected) => {
+        expect(parseFileRef(text)).toEqual(expected);
+    });
+
+    test.each(['src/a.ts#L20C3-L10', 'src/a.ts#L10C0'])('a range that runs backward or has no column stays text, %s', (text) => {
+        expect(parseFileRef(text)).toBeNull();
+    });
+
+    test.each(['.gitignore', '.editorconfig', '.env.example', '.env.local', '.env.production', 'Pipfile', 'Tiltfile', 'Rakefile', 'Jenkinsfile'])(
+        'a name without an extension, %s',
+        (text) => {
+            expect(parseFileRef(text)).toEqual(file(text));
+        }
+    );
+
+    test.each(['.foo.bar', 'Pipfiles', 'Tiltfiles', 'file'])('a name that only looks like one stays text, %s', (text) => {
+        expect(parseFileRef(text)).toBeNull();
+    });
+
+    test.each([
+        ['src/foo.ts:const', file('src/foo.ts')],
+        ['foo.ts:const', file('foo.ts')],
+        ['src/foo.ts:12:const', file('src/foo.ts', { line: 12 })],
+        ['src/foo.ts:12:5:const', file('src/foo.ts', { line: 12, column: 5 })],
+        ['C:\\project\\foo.ts:const', file('C:\\project\\foo.ts')]
+    ])('grep output links the file and drops the matched text, %s', (text, expected) => {
+        expect(parseFileRef(text)).toEqual(expected);
+    });
+
+    test.each(['mailto:me@example.com', 'https://ruimte.app/docs.md', 'localhost:3000', 'error:something', 'src/foo.ts:0:const'])(
+        'a colon that is not grep output stays text, %s',
+        (text) => {
+            expect(parseFileRef(text)).toBeNull();
+        }
+    );
+});
+
 describe('resolveFileRef', () => {
     test('a relative reference counts from the folder it was read in, even when it climbs out of it', () => {
         expect(resolveFileRef('/repo', { path: 'src/main.ts', directory: false })).toBe('/repo/src/main.ts');

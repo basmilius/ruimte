@@ -33,8 +33,13 @@ const VIEWS = [
     { kind: 'note', id: 'other-note', name: 'Research' }
 ] as unknown as ProjectView[];
 
-const nodesOf = (view: ProjectView): readonly ProjectNode[] => (isCanvasView(view) ? view.nodes : []);
-const textsOf = (view: ProjectView): readonly ProjectText[] => (isCanvasView(view) ? view.texts : []);
+function nodesOf(view: ProjectView): readonly ProjectNode[] {
+    return isCanvasView(view) ? view.nodes : [];
+}
+
+function textsOf(view: ProjectView): readonly ProjectText[] {
+    return isCanvasView(view) ? view.texts : [];
+}
 
 describe('projectReferables', () => {
     test('a chat on a canvas gets what stands there first, a drawing node standing for its view', () => {

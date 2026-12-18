@@ -84,8 +84,8 @@ function findIn(container, text, preferred) {
 }
 function fieldIn(container, name) {
   const fields = [...container.querySelectorAll("input, textarea")];
-  const labelled = fields.find((field) => field.placeholder === name || field.name === name || field.getAttribute("aria-label") === name || field.id !== "" && textOf(container.querySelector(`label[for="${field.id}"]`) ?? document.createElement("i")) === name || field.closest("label") !== null && textOf(field.closest("label")).includes(name));
-  return labelled ?? null;
+  const labeled = fields.find((field) => field.placeholder === name || field.name === name || field.getAttribute("aria-label") === name || field.id !== "" && textOf(container.querySelector(`label[for="${field.id}"]`) ?? document.createElement("i")) === name || field.closest("label") !== null && textOf(field.closest("label")).includes(name));
+  return labeled ?? null;
 }
 async function settle(module, check, failure) {
   let last = null;
@@ -6150,8 +6150,11 @@ var EXTENSION_CLIENT_PERMISSIONS = {
 function extensionCallPermission(call) {
   return Object.hasOwn(EXTENSION_CLIENT_PERMISSIONS, call) ? EXTENSION_CLIENT_PERMISSIONS[call] ?? null : null;
 }
+function isUint8Array(value) {
+  return Object.prototype.toString.call(value) === "[object Uint8Array]";
+}
 function writeBytesProblem(bytes, options) {
-  if (Object.prototype.toString.call(bytes) !== "[object Uint8Array]") {
+  if (!isUint8Array(bytes)) {
     return "files.writeBytes: bytes must be a Uint8Array";
   }
   if (options === undefined) {
@@ -6274,7 +6277,7 @@ function copyContentProblem(content) {
   if (html !== undefined && typeof html !== "string") {
     return "copy: html must be a string";
   }
-  if (png !== undefined && (Object.prototype.toString.call(png) !== "[object Uint8Array]" || pngSize(png) === null)) {
+  if (png !== undefined && (!isUint8Array(png) || pngSize(png) === null)) {
     return "copy: png must be the bytes of a PNG image as a Uint8Array";
   }
   return null;
@@ -6325,6 +6328,9 @@ var RENDER_KINDS = {
 };
 var RENDER_VECTOR_KINDS = ["drawing", "diagram", "group"];
 var DIRECT_RENDER_FORMATS = ["pdf", "png", "html"];
+function renderKindOf(kind) {
+  return Object.hasOwn(RENDER_KINDS, kind) ? RENDER_KINDS[kind] ?? null : null;
+}
 function isRenderFormat(format) {
   return RENDER_FORMATS.includes(format);
 }
@@ -6446,14 +6452,14 @@ function renderPermissions(target) {
   return "node" in target || "nodes" in target || "view" in target ? ["context.read"] : [];
 }
 function renderMemberPermissions(kinds) {
-  return [...new Set(kinds.flatMap((kind) => kind !== "canvas" && Object.hasOwn(RENDER_KINDS, kind) ? RENDER_KINDS[kind].permissions : []))];
+  return [...new Set(kinds.flatMap((kind) => kind === "canvas" ? [] : renderKindOf(kind)?.permissions ?? []))];
 }
 function renderVectorProblem(kinds) {
   const other = kinds.find((kind) => !RENDER_VECTOR_KINDS.includes(kind));
   return other === undefined ? null : `A canvas renders to svg only while every node on it is a drawing, a diagram or a group, and this one holds a ${other}`;
 }
 function renderKindPermissions(kind) {
-  return Object.hasOwn(RENDER_KINDS, kind) ? RENDER_KINDS[kind].permissions : null;
+  return renderKindOf(kind)?.permissions ?? null;
 }
 function renderUnavailable(kind, format) {
   if (!isRenderFormat(format)) {
@@ -6462,10 +6468,11 @@ function renderUnavailable(kind, format) {
   if (kind === null) {
     return DIRECT_RENDER_FORMATS.includes(format) ? null : `Only a drawing or a diagram renders to ${format}`;
   }
-  if (!Object.hasOwn(RENDER_KINDS, kind)) {
+  const renders = renderKindOf(kind);
+  if (renders === null) {
     return `A ${kind} cannot be rendered`;
   }
-  return RENDER_KINDS[kind].formats.includes(format) ? null : `A ${kind} cannot be rendered to ${format}`;
+  return renders.formats.includes(format) ? null : `A ${kind} cannot be rendered to ${format}`;
 }
 function wordsOver(english, own) {
   const merged = { ...english };
@@ -8446,7 +8453,7 @@ function clientApi(host) {
             host.inProject(target.file);
           }
           const bytes = await answer(target, options);
-          if (Object.prototype.toString.call(bytes) !== "[object Uint8Array]") {
+          if (!isUint8Array(bytes)) {
             throw new Refused("failed", "render under answers has to give a Uint8Array");
           }
           if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
@@ -8517,7 +8524,7 @@ function clientApi(host) {
           throw new Refused("unavailable", "Nothing answers files.readBytes in this test. Give it under answers");
         }
         const bytes = await answer(path);
-        if (Object.prototype.toString.call(bytes) !== "[object Uint8Array]") {
+        if (!isUint8Array(bytes)) {
           throw new Refused("failed", "files.readBytes under answers has to give a Uint8Array");
         }
         if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {

@@ -38,7 +38,9 @@ interface SettingRow {
     ownerSees?: true;
 }
 
-const row = <const Row extends SettingRow>(spec: Row): Row => spec;
+function row<const Row extends SettingRow>(spec: Row): Row {
+    return spec;
+}
 
 export const MACHINE_SETTINGS = {
     // Lets `view_delete` remove views an agent did not make. The daemon enforces it, so it lives in `endpoint.json`.

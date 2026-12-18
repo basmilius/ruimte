@@ -77,8 +77,9 @@ let host: LanguageHost;
 const events: SessionEvent[] = [];
 const exits: Promise<unknown>[] = [];
 
-const ask = (path: string, method: string, params: unknown): Promise<LanguageRequestResult> =>
-    host.request({ projectId: 'p1', path, method: method as never, params });
+function ask(path: string, method: string, params: unknown): Promise<LanguageRequestResult> {
+    return host.request({ projectId: 'p1', path, method: method as never, params });
+}
 
 function diagnosticsOf(path: string): Diagnostic[] {
     const report = events.findLast((event) => event.event === 'language.diagnostics' && event.payload.path === path);

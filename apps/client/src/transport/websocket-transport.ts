@@ -4,7 +4,7 @@ import { protocolRefusal, withProtocol } from './protocol';
 
 export type { SocketAddress } from './link-transport';
 
-/* The wire as it always travelled: one WebSocket per connection, the credential in its URL. */
+/* The wire as it always traveled: one WebSocket per connection, the credential in its URL. */
 export function socketLink(url: string, events: LinkEvents): Link {
     const socket = new WebSocket(withProtocol(url));
     socket.binaryType = 'arraybuffer';

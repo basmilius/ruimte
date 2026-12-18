@@ -554,7 +554,7 @@ export class PeerTasks {
         }
     }
 
-    /* Owes the machine its result once a task of it settled; a task it cancelled itself owes nothing. */
+    /* Owes the machine its result once a task of it settled; a task it canceled itself owes nothing. */
     changed(task: Task): void {
         const machineId = this.peerOfTask(task);
         if (machineId !== null && task.status !== 'open' && this.openCount(machineId) === 0) {
@@ -591,14 +591,14 @@ export class PeerTasks {
     }
 
     /* The work of the `deliver-remote-result` entry: say once that the result waits, then wait for the acknowledgment. */
-    readonly deliver = async (entry: DeliverRemoteResultEntry): Promise<'wait' | undefined> => {
+    async deliver(entry: DeliverRemoteResultEntry): Promise<'wait' | undefined> {
         const task = this.deps.tasks.get(entry.payload.taskId);
         if (task === undefined || task.wake !== 'pending') {
             return undefined;
         }
         this.deps.notify(entry.payload.machineId, entry.payload.nodeId);
         return 'wait';
-    };
+    }
 
     /* The ids that stand in for the parents of such tasks in a project: the canvases of the machines that work in it. */
     parents(projectId: string): ReadonlySet<string> {
