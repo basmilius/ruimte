@@ -33,6 +33,40 @@ async function failureOf(work: Promise<unknown>): Promise<HelperFailure> {
 }
 
 describe('the helper', () => {
+    test('a sequence gets only the remaining budget, including the final state', () => {
+        expect(answerWithinMs({ command: 'sequence-step', timeout: 1.5 })).toBe(1500);
+        expect(answerWithinMs({ command: 'sequence-state', timeout: 0.1 })).toBe(100);
+    });
+
+    test('checks authority after loading the secret and again when the socket connects', async () => {
+        const events: string[] = [];
+        const helper = new ComputerHelper({
+            home: await tempHome(),
+            appPath: '/Apps/Helper.app',
+            secret: async () => {
+                events.push('secret');
+                return 'secret';
+            },
+            transport: {
+                async send(_request, canSend) {
+                    events.push('connected');
+                    canSend?.();
+                    events.push('sent');
+                    return {};
+                }
+            }
+        });
+        const refusal = new Error('revoked');
+        const check = () => {
+            events.push('check');
+            if (events.includes('connected')) {
+                throw refusal;
+            }
+        };
+        expect(await helper.ask({ command: 'sequence-state' }, StateResultSchema, check).catch((error: unknown) => error)).toBe(refusal);
+        expect(events).toEqual(['secret', 'check', 'connected', 'check']);
+    });
+
     test('gets the time a wait waits for on top of the time any request has to answer in', () => {
         expect(answerWithinMs({ command: 'click' })).toBe(20_000);
         expect(answerWithinMs({ command: 'wait', timeout: 110 })).toBe(130_000);

@@ -6,6 +6,27 @@ const swipe = { nodeId: 'device-1', fromX: 10, fromY: 600, toX: 10, toY: 100, ms
 const signal = { pid: 4210, startTime: 1_760_000_000, name: 'bun', signal: 'SIGTERM' } as const;
 
 export const cases: WriteCases = {
+    'computer.sequence': {
+        actors: ['agent'],
+        input: { app: 'Contacts', reference: 'snapshot', steps: [{ element: 1, value: 'Leiden' }] },
+        refused: {
+            'no reference': { app: 'Contacts', steps: [{ element: 1, value: 'Leiden' }] },
+            'no steps': { app: 'Contacts', reference: 'snapshot', steps: [] },
+            'reused field': {
+                app: 'Contacts',
+                reference: 'snapshot',
+                steps: [
+                    { element: 1, value: 'a' },
+                    { element: 1, value: 'b' }
+                ]
+            },
+            'a sixth field': { app: 'Contacts', reference: 'snapshot', steps: Array.from({ length: 6 }, (_unused, element) => ({ element, value: '' })) },
+            'a key': { app: 'Contacts', reference: 'snapshot', steps: [{ element: 1, value: 'a\n' }] },
+            'an oversized value': { app: 'Contacts', reference: 'snapshot', steps: [{ element: 1, value: 'x'.repeat(501) }] },
+            foreground: { app: 'Contacts', reference: 'snapshot', front: true, steps: [{ element: 1, value: 'a' }] },
+            'a click': { app: 'Contacts', reference: 'snapshot', steps: [{ element: 1, value: '', action: 'click' }] }
+        }
+    },
     'computer.answerApproval': {
         actors: ['person'],
         input: { requestId: 'request-1', choice: 'once' },

@@ -7,6 +7,7 @@ import type { z } from 'zod';
 import { readLocalSecret } from '../auth/local-secret.ts';
 import { errorText } from '../error-text.ts';
 import { HelperReplySchema, type HelperRequest } from './helper-protocol.ts';
+import { timeHelperCall } from './timings.ts';
 
 /* The helper's code for a request that does not carry the secret of the home it serves. */
 const HOME_REFUSED = 'home-refused';
@@ -43,7 +44,7 @@ export class HelperUnreachable extends Error {}
 
 export interface HelperTransport {
     /* One request over one connection, answered with the helper's reply as it came. */
-    send(request: HelperRequest): Promise<unknown>;
+    send(request: HelperRequest, canSend?: () => void): Promise<unknown>;
 }
 
 /* An action waits up to 5 s for a window and 3 s for the UI to settle, so past this the helper is stuck, not slow. */
@@ -84,13 +85,16 @@ function keysOf(request: HelperRequest): number {
 
 /* How long a request may go without an answer: a `wait` gets the time it waits for on top, a `type` or `key` the time its keys take. */
 export function answerWithinMs(request: HelperRequest, baseMs: number = REQUEST_TIMEOUT_MS): number {
+    if (request.command === 'sequence-step' || request.command === 'sequence-state') {
+        return Math.max(1, Math.ceil((request.timeout ?? 0) * 1000));
+    }
     return baseMs + (request.timeout ?? 0) * 1000 + keysOf(request) * KEY_MS;
 }
 
 /* One request per connection: write the JSON, half-close, read until the helper closes. */
 function socketTransport(socketPath: string, timeoutMs: number = REQUEST_TIMEOUT_MS): HelperTransport {
     return {
-        send: (request) =>
+        send: (request, canSend) =>
             new Promise<unknown>((settle, fail) => {
                 const socket = connect(socketPath);
                 const chunks: Buffer[] = [];
@@ -98,6 +102,14 @@ function socketTransport(socketPath: string, timeoutMs: number = REQUEST_TIMEOUT
                 const limitMs = answerWithinMs(request, timeoutMs);
                 socket.setTimeout(limitMs, () => socket.destroy(new Error(`the computer use helper did not answer within ${limitMs / 1000} s`)));
                 socket.on('connect', () => {
+                    // A grant can be revoked while connect is pending. Never send even one byte then.
+                    try {
+                        canSend?.();
+                    } catch (error) {
+                        socket.destroy();
+                        fail(error);
+                        return;
+                    }
                     connected = true;
                     socket.end(JSON.stringify(request));
                 });
@@ -132,7 +144,11 @@ function socketTransport(socketPath: string, timeoutMs: number = REQUEST_TIMEOUT
 
 /* `open` hands the app to launchd, so it runs as the person's app and not as a child of the daemon. */
 async function openApp(appPath: string, home: string): Promise<void> {
-    const child = Bun.spawn(['open', '-g', appPath, '--args', '--home', home], { stdout: 'ignore', stderr: 'pipe' });
+    const flags = process.env.RUIMTE_COMPUTER_OBSERVER === '0' ? ['--poll-only'] : [];
+    if (process.env.RUIMTE_COMPUTER_SEQUENCE === '0') {
+        flags.push('--no-sequence');
+    }
+    const child = Bun.spawn(['open', '-g', appPath, '--args', '--home', home, ...flags], { stdout: 'ignore', stderr: 'pipe' });
     const code = await child.exited;
     if (code !== 0) {
         const stderr = (await new Response(child.stderr).text()).trim();
@@ -181,13 +197,13 @@ export class ComputerHelper {
 
     /* Sends a request, starting the helper first when it is not running, and checks the result against `schema`. */
     async request<Schema extends z.ZodType>(request: HelperRequest, schema: Schema): Promise<z.infer<Schema>> {
-        const reply = await this.deliver(request, true);
+        const reply = await timeHelperCall(request.command, () => this.deliver(request, true));
         return this.resultOf(reply, schema);
     }
 
     /* The same, but only to a helper that already runs; null when none does. */
-    async ask<Schema extends z.ZodType>(request: HelperRequest, schema: Schema): Promise<z.infer<Schema> | null> {
-        const reply = await this.deliver(request, false);
+    async ask<Schema extends z.ZodType>(request: HelperRequest, schema: Schema, canSend?: () => void): Promise<z.infer<Schema> | null> {
+        const reply = await timeHelperCall(request.command, () => this.deliver(request, false, canSend));
         return reply === null ? null : this.resultOf(reply, schema);
     }
 
@@ -245,7 +261,7 @@ export class ComputerHelper {
         return result.data;
     }
 
-    private async deliver(request: HelperRequest, start: boolean): Promise<unknown> {
+    private async deliver(request: HelperRequest, start: boolean, canSend?: () => void): Promise<unknown> {
         if (this.appPath === null) {
             throw new HelperFailure('unavailable', 'This machine has no Ruimte Computer Use: it comes with Ruimte for macOS');
         }
@@ -254,9 +270,19 @@ export class ComputerHelper {
             throw new HelperFailure('helper-unreachable', `There is no local secret in ${this.home} yet`);
         }
         const signed = { ...request, secret };
+        canSend?.();
+        let refused = false;
+        const check = () => {
+            refused = true;
+            canSend?.();
+            refused = false;
+        };
         try {
-            return await this.transport.send(signed);
+            return await this.transport.send(signed, canSend && check);
         } catch (error) {
+            if (refused) {
+                throw error;
+            }
             if (!(error instanceof HelperUnreachable)) {
                 throw unreachable(error);
             }

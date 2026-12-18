@@ -16,10 +16,10 @@ enum WindowCapture {
     /// its own and cannot be captured alone: a sheet comes back over its parent shrunk into the sheet's size.
     /// With one of those up, the app's windows are composed on their display instead, which only an app's windows
     /// on screen can be, and which leaves the windows of other apps out all the same. The overlay is in neither.
-    static func capture(pid: pid_t, windowFrame: CGRect, label: String, maxWidth: CGFloat, directory: URL) async throws -> Shot {
+    static func capture(pid: pid_t, windowID: CGWindowID, windowFrame: CGRect, label: String, maxWidth: CGFloat, directory: URL) async throws -> Shot {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         let own = content.windows.filter { $0.owningApplication?.processID == pid }
-        guard let root = rootWindow(among: own, frame: windowFrame) else {
+        guard let root = own.first(where: { $0.windowID == windowID && $0.windowLayer == 0 && $0.frame.intersects(windowFrame) }) else {
             throw AgentError("no window of this app to capture (on another Space?)")
         }
         let above = root.isOnScreen ? windowsAbove(root.windowID, pid: pid) : []
@@ -69,17 +69,6 @@ enum WindowCapture {
         configuration.showsCursor = false
         configuration.backgroundColor = CGColor.clear
         return configuration
-    }
-
-    /// The window the accessibility frame belongs to: the normal window of the app nearest to that frame, one on screen first.
-    private static func rootWindow(among windows: [SCWindow], frame: CGRect) -> SCWindow? {
-        let distance = { (window: SCWindow) -> CGFloat in
-            abs(window.frame.minX - frame.minX) + abs(window.frame.minY - frame.minY)
-                + abs(window.frame.width - frame.width) + abs(window.frame.height - frame.height)
-        }
-        return windows
-            .filter { $0.windowLayer == 0 && $0.frame.intersects(frame) }
-            .min { (distance($0), $0.isOnScreen ? 0 : 1) < (distance($1), $1.isOnScreen ? 0 : 1) }
     }
 
     /// The app's windows in front of the window: its sheets, open menus and popovers.

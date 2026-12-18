@@ -4,6 +4,14 @@ import ComputerUseCore
 import Phantom
 
 struct Snapshot {
+    let app: NSRunningApplication
+    let revision = UUID()
+    let windowID: String
+    let windowNumber: CGWindowID?
+    let seenOnScreen: Bool
+    let wasActive: Bool
+    let spaceGeneration: Int
+    let fields: [Int: SequenceField]
     let window: AXUIElement
     let frame: CGRect
     let handles: HandleTable
@@ -66,11 +74,16 @@ final class Agent {
     static let searchLimit = 5000
     /// Tells a daemon that the handles it remembers came from another run of this app, which numbers from 0 again.
     static let instance = UUID().uuidString
-    private static let queuedCommands: Set<String> = ["state", "click", "scroll", "type", "key", "set-value", "open", "menu", "read", "drag"]
+    static let supportsSequence = !CommandLine.arguments.contains("--no-sequence")
+    private static let queuedCommands: Set<String> = ["state", "click", "scroll", "type", "key", "set-value", "open", "menu", "read", "drag", "sequence-step", "sequence-state"]
 
     let home: Home
     let overlay: Overlay
     var snapshots: [pid_t: Snapshot] = [:]
+    var sequence: GuardedSequence?
+    var sessionID: String?
+    /// Releasing AX objects at a turn boundary must not make an old number point at a new element.
+    private var nextHandle: [pid_t: Int] = [:]
     var menuTables: [pid_t: HandleTable] = [:]
     private var chromium: [pid_t: ChromiumMode] = [:]
     private var queueTail: Task<Void, Never>?
@@ -80,10 +93,14 @@ final class Agent {
         self.home = home
         overlay = Overlay(configPath: home.overlayConfigPath)
         AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1.5)
+        overlay.onEnd = { [weak self] in
+            self?.releaseWindows()
+        }
         overlay.onInterrupt = { [weak self] _ in
             guard let self else {
                 return
             }
+            self.sequence = nil
             for task in self.queued.values {
                 task.cancel()
             }
@@ -108,6 +125,8 @@ final class Agent {
             return await respond {
                 var result = Permissions.doctor(prompt: request.prompt ?? true, only: request.grant)
                 result["session"] = self.overlay.control.summary
+                result["instance"] = Self.instance
+                result["sequence"] = Self.supportsSequence
                 return result
             }
         case "apps":
@@ -125,8 +144,9 @@ final class Agent {
             overlay.clearStop()
             return Response.success(["session": overlay.control.summary])
         case let command where Self.queuedCommands.contains(command):
+            let started = ContinuousClock.now
             return await enqueue {
-                await self.respond { try await self.perform(request) }
+                await self.respond { try await self.perform(request, started: started) }
             }
         case "wait":
             // Outside the queue, since it only reads and may take two minutes; a pause or a stop still cancels it.
@@ -184,15 +204,40 @@ final class Agent {
         return result
     }
 
-    private func perform(_ request: Request) async throws -> [String: Any] {
+    private func perform(_ request: Request, started: ContinuousClock.Instant = .now) async throws -> [String: Any] {
+        try Task.checkCancellation()
         try Permissions.requireAccessibility()
+        try bindSession(request)
         let app: NSRunningApplication
         var result: [String: Any]
         if request.command == "open" {
             (app, result) = try await open(request)
         } else {
             app = try Targets.resolve(request.app)
+            let pid = app.processIdentifier
+            if snapshots[pid]?.app.isTerminated == true {
+                snapshots[pid] = nil
+                menuTables[pid] = nil
+                chromium[pid] = nil
+                sequence = nil
+            }
             switch request.command {
+            case "click", "type", "key", "scroll", "drag", "menu", "set-value":
+                try checkAction(app, request)
+            case "read", "wait":
+                if let index = request.element, let snapshot = snapshots[pid],
+                   snapshot.spaceGeneration != overlay.spaceGeneration, snapshot.handles.byIndex[index] == nil {
+                    throw AgentError("the Space changed. Read a fresh state before using an older element")
+                }
+                if request.command == "read" {
+                    try checkRead(app, window: snapshots[pid]?.window)
+                }
+            default:
+                break
+            }
+            switch request.command {
+            case "sequence-step", "sequence-state":
+                return try await runSequenceCommand(app, request, started: started)
             case "state":
                 overlay.clearStop()
                 try checkStopped()
@@ -234,23 +279,33 @@ final class Agent {
         return result
     }
 
-    func buildState(_ app: NSRunningApplication, _ request: Request) async throws -> [String: Any] {
+    func buildState(_ app: NSRunningApplication, _ request: Request, expected: AXUIElement? = nil) async throws -> [String: Any] {
+        try checkStopped()
+        guard request.sessionID == sessionID else {
+            throw AgentError("the computer use session changed")
+        }
         let pid = app.processIdentifier
         let appElement = AXUIElementCreateApplication(pid)
         var mode = await prepareChromium(app, appElement)
-        guard let keyWindow = AX.keyWindow(of: appElement) else {
-            if Targets.hasWindowElsewhere(pid) {
-                throw AgentError("accessibility cannot currently find a window of \(Targets.name(app)). It may be minimized or on another Space")
-            }
-            throw AgentError("\(Targets.name(app)) has no window open that accessibility can see")
-        }
+        let keyWindow = try targetWindow(app, expected: expected)
+        let generation = overlay.spaceGeneration
         // A sheet is its own AX element and its own window on screen; the tree and the picture start at its parent.
         let root = AX.container(of: keyWindow).window ?? keyWindow
         let rootFrame = AX.frame(root) ?? .zero
+        let windowTarget = WindowStack.cursorTarget(pid: pid, frame: rootFrame, in: WindowCapture.stack(includingOtherSpaces: true))
         let earlier = snapshots[pid]
         let sameWindow = earlier.flatMap { CFEqual($0.window, root) ? $0 : nil }
         // Never retire handles into a different window, where an identical label could redirect an action.
-        let previous = sameWindow?.handles ?? HandleTable(startingAt: earlier?.handles.nextIndex ?? 0)
+        let previous = sameWindow?.handles ?? HandleTable(startingAt: nextHandle[pid] ?? 0)
+        let sameSpace = sameWindow?.spaceGeneration == generation
+        if let earlier, sameWindow == nil, earlier.spaceGeneration != generation {
+            // A sibling on this Space may have replaced the app's key window while the agent was away.
+            snapshots[pid] = nil
+            throw AgentError("the Space and window changed. Read a fresh state before operating another window")
+        }
+        if let index = request.within, !sameSpace, sameWindow?.handles.byIndex[index] == nil {
+            throw AgentError("the window or Space changed. Read the full state first")
+        }
         let subtree = try request.within.map { index in
             guard earlier != nil else {
                 throw AgentError("no state for \(Targets.name(app)) yet; run `cu state \(Targets.name(app))` first, then name one of its elements in within")
@@ -274,10 +329,12 @@ final class Agent {
             throw AgentError("accessibility lost the requested window or element while reading it")
         }
         var handles = walker.handles
-        if subtree != nil {
-            handles.keep(previous)
-        } else {
-            handles.retire(previous)
+        if sameSpace {
+            if subtree != nil {
+                handles.keep(previous)
+            } else {
+                handles.retire(previous)
+            }
         }
         var lines = walker.lines
         var truncation = walker.truncation
@@ -298,10 +355,14 @@ final class Agent {
         var capture: CaptureResult?
         var shot: WindowCapture.Shot?
         var captureProblem: String?
-        if request.screenshot == false {
+        if windowTarget?.onScreen != true || (sameWindow?.windowNumber != nil && sameWindow?.windowNumber != windowTarget?.id) {
+            captureProblem = "the window is outside the active Space, minimized, or could not be matched uniquely"
+            screenshot["error"] = captureProblem
+            notes.append("no current picture of the original window is available")
+        } else if request.screenshot == false {
             screenshot["error"] = "skipped (no_screenshot)"
             // Pixels the agent reads off its last picture still map while the window has not moved or changed size.
-            if let sameWindow, let picture = sameWindow.capture, sameWindow.frame == rootFrame {
+            if sameSpace, let sameWindow, let picture = sameWindow.capture, sameWindow.frame == rootFrame {
                 capture = picture
             } else {
                 captureProblem = "the window moved or changed size since the last screenshot, and this state was taken with no_screenshot; run `cu state \(Targets.name(app))` without it"
@@ -309,10 +370,11 @@ final class Agent {
         } else if !CGPreflightScreenCaptureAccess() {
             screenshot["error"] = "Screen Recording is not granted to \(Permissions.appName); run `cu doctor`"
             captureProblem = "the last state has no screenshot because Screen Recording is not granted; run `cu doctor`"
-        } else {
+        } else if let windowTarget {
             do {
                 shot = try await WindowCapture.capture(
                     pid: pid,
+                    windowID: windowTarget.id,
                     windowFrame: rootFrame,
                     label: app.bundleIdentifier ?? "pid-\(pid)",
                     maxWidth: Self.maxScreenshotWidth,
@@ -326,7 +388,26 @@ final class Agent {
                 captureProblem = "the last state has no screenshot (\(message))"
             }
         }
-        snapshots[pid] = Snapshot(window: root, frame: rootFrame, handles: handles, capture: capture, captureProblem: captureProblem)
+        try checkStopped()
+        if let shot {
+            let current = WindowStack.cursorTarget(pid: pid, frame: AX.frame(root) ?? .zero, in: WindowCapture.stack(includingOtherSpaces: true))
+            guard current?.id == shot.windowID, current?.onScreen == true, current?.frame == windowTarget?.frame else {
+                throw AgentError("the original window changed while taking its screenshot. Read a fresh state")
+            }
+        }
+        guard request.sessionID == sessionID, generation == overlay.spaceGeneration, !app.isTerminated, snapshots[pid]?.revision == earlier?.revision else {
+            throw AgentError("the session or Space changed while reading the window. Read a fresh state")
+        }
+        let snapshot = Snapshot(
+            app: app, windowID: sameWindow?.windowID ?? UUID().uuidString,
+            windowNumber: sameWindow?.windowNumber ?? windowTarget?.id,
+            seenOnScreen: sameWindow?.seenOnScreen == true || windowTarget?.onScreen == true,
+            wasActive: app.isActive, spaceGeneration: generation, fields: walker.sequenceFields, window: root,
+            frame: rootFrame, handles: handles, capture: capture, captureProblem: captureProblem
+        )
+        sequence = nil
+        snapshots[pid] = snapshot
+        nextHandle[pid] = handles.nextIndex
 
         var window: [String: Any] = [
             "title": VisibleText.clean(AX.string(root, kAXTitleAttribute)) ?? "",
@@ -341,11 +422,15 @@ final class Agent {
         var result: [String: Any] = [
             "app": Targets.descriptor(app),
             "window": window,
+            "windowID": snapshot.windowID,
             "screenshot": screenshot,
             "elements": lines.count,
             "tree": lines,
             "instance": Self.instance,
         ]
+        if Self.supportsSequence, request.offersSequence, let sessionID = request.sessionID {
+            offerSequence(snapshot, sessionID: sessionID, walker: walker, result: &result)
+        }
         if let truncation {
             result["truncated"] = truncation
         }
@@ -360,10 +445,10 @@ final class Agent {
             notes.append("the app is hidden: its windows are off screen, cannot be captured, and AppKit reports them with subrole Dialog; `cu open \(Targets.name(app))` shows it")
         }
         if AX.attribute(root, kAXMinimizedAttribute) as? Bool == true {
-            notes.append("the window is minimized: the picture is the last frame it showed, and keys cannot reach it without front")
-        } else if mode != .none, let shot, !shot.onScreen || WindowStack.isCovered(shot.windowID, in: WindowCapture.onScreenStack()) {
+            notes.append("the window is minimized. Its contents may be stale and keys cannot reach it without front")
+        } else if mode != .none, let windowTarget, !windowTarget.onScreen || WindowStack.isCovered(windowTarget.id, in: WindowCapture.onScreenStack().filter { $0.pid != getpid() }) {
             // Chromium stops drawing and updating its tree for a window nothing of which shows.
-            notes.append("other windows cover this window whole, so the picture and the tree may be stale until part of it shows")
+            notes.append("no part of this window is visible. Its picture and accessibility tree may be stale")
         }
         switch mode {
         case .manual:
@@ -388,6 +473,7 @@ final class Agent {
             maxText: max(10, request.maxText ?? Self.defaultMaxText),
             previous: previous
         )
+        walker.collectFields = request.command != "poll"
         let rootFrame = AX.frame(root) ?? .infinite
         if let subtree {
             walker.walk(subtree, visible: rootFrame)
@@ -405,13 +491,13 @@ final class Agent {
 
     /// Waits until the tree stops changing: the same text three polls in a row, or a timeout.
     func settle(_ app: NSRunningApplication, timeout: Duration = .seconds(3)) async -> Bool {
-        let appElement = AXUIElementCreateApplication(app.processIdentifier)
+        let expected = snapshots[app.processIdentifier]?.window
         let clock = ContinuousClock()
         let deadline = clock.now + timeout
         var stability = TreeStability()
         try? await Task.sleep(for: .milliseconds(120))
         while !Task.isCancelled && clock.now < deadline {
-            if stability.observe(walkKeyWindow(appElement, maxElements: 400)?.lines) {
+            if stability.observe(walkKeyWindow(app, expected: expected, maxElements: 400)?.lines) {
                 return true
             }
             try? await Task.sleep(for: .milliseconds(120))
@@ -420,11 +506,12 @@ final class Agent {
     }
 
     /// The key window as it is now, with handles of its own: for a check that compares text and keeps nothing.
-    func walkKeyWindow(_ appElement: AXUIElement, maxElements: Int) -> TreeWalker? {
-        guard let keyWindow = AX.keyWindow(of: appElement) else {
+    func walkKeyWindow(_ app: NSRunningApplication, expected: AXUIElement?, maxElements: Int) -> TreeWalker? {
+        let appElement = AXUIElementCreateApplication(app.processIdentifier)
+        guard let keyWindow = try? targetWindow(app, expected: expected) else {
             return nil
         }
-        var request = Request(command: "state")
+        var request = Request(command: "poll")
         request.maxElements = maxElements
         let walker = walkTree(appElement, root: AX.container(of: keyWindow).window ?? keyWindow, keyWindow: keyWindow, request: request, previous: HandleTable())
         return walker.readRoot ? walker : nil
@@ -447,7 +534,7 @@ final class Agent {
     }
 
     /// Every Chromium-based bundle ships renderer helper apps, either beside its frameworks or inside one of them.
-    private static func looksChromiumBased(_ bundleURL: URL?) -> Bool {
+    static func looksChromiumBased(_ bundleURL: URL?) -> Bool {
         guard let frameworks = bundleURL?.appendingPathComponent("Contents/Frameworks", isDirectory: true) else {
             return false
         }
@@ -518,7 +605,7 @@ final class Agent {
         if let point {
             try await overlay.glide(to: point)
         }
-        try checkStopped()
+        try checkAction(app, request)
         var shown = action
         // A click points first and presses at the moment the event goes out.
         if action.state == .click {

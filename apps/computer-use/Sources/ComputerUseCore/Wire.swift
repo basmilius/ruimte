@@ -6,6 +6,12 @@ public struct Request: Codable, Sendable {
     public var secret: String?
     public var command: String
     public var app: String?
+    /// A daemon assigns a new ID when the holder, turn, or grant changes.
+    public var sessionID: String?
+    /// One use, for the next guarded step or its final reading.
+    public var sequenceToken: String?
+    /// The daemon's deadline in Unix milliseconds, including time spent waiting for the socket and the main actor.
+    public var deadlineMs: Double?
     public var element: Int?
     public var x: Double?
     public var y: Double?

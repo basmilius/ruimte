@@ -30,6 +30,66 @@ async function approved(setup: ComputerSetup): Promise<void> {
 const UNCHANGED = ['window\tUntitled\t292,161\t586x488', 'shot\t/home/computer-use/screenshots/shot.png\t1172x976\t2\t292,161', 'changes\tnone'];
 
 describe('computer tools', () => {
+    test('fills three fields from a single state and delivers only final changes with no picture', async () => {
+        const setup = await computerSetup();
+        setup.helper.sequence = true;
+        setup.helper.state = {
+            ...SAMPLE_STATE,
+            screenshot: {},
+            instance: 'helper',
+            windowID: 'window',
+            sequenceToken: 'private-token',
+            sequenceElements: [1, 2, 3],
+            elements: 4,
+            tree: [SAMPLE_STATE.tree[0]!, '[1] TextField "City"', '[2] TextField "Street"', '[3] TextField "Number"']
+        };
+        const state = run(setup, 'computer_state', { app: 'TextEdit', no_screenshot: true });
+        await until(() => setup.computer.pendingApprovals().length === 1);
+        await setup.computer.answer(setup.computer.pendingApprovals()[0]!.requestId, 'once');
+        const lines = await state;
+        const reference = lines.find((line) => line.startsWith('sequence\t'))?.split('\t')[1];
+        expect(reference).toBeTruthy();
+        expect(lines.join('\n')).not.toContain('private-token');
+        expect(lines).toContain(`sequence\t${reference}\telements\t1 2 3`);
+        setup.helper.sequenceStep = async ({ element, value }) => {
+            setup.helper.state.tree[element!] += ` value="${value}"`;
+            return { attempted: true, confirmed: true, sequenceToken: `next-${element}` };
+        };
+        const steps = ['Leiden', 'Breestraat', '1'].map((value, index) => ({ element: index + 1, value }));
+        const result = await toolAnswer('computer_sequence', { app: 'TextEdit', reference, steps }, toolCall('chat-1', hostFor(setup)));
+        expect(result.images).toEqual([]);
+        expect(result.lines[0]).toBe('confirmed\t1 2 3');
+        expect(result.lines).toContain('changes\t0 new\t0 gone\t3 changed');
+        expect(result.lines.filter((line) => line.startsWith('tree\t'))).toHaveLength(3);
+    });
+
+    test('separates unconfirmed writes from untouched fields when an app stops responding', async () => {
+        const setup = await computerSetup();
+        setup.helper.sequence = true;
+        await approved(setup);
+        setup.helper.state = {
+            ...SAMPLE_STATE,
+            screenshot: {},
+            instance: 'helper',
+            windowID: 'window',
+            sequenceToken: 'secret',
+            sequenceElements: [1, 2, 3],
+            elements: 4,
+            tree: [SAMPLE_STATE.tree[0]!, '[1] TextField', '[2] TextField', '[3] TextField']
+        };
+        const lines = await run(setup, 'computer_state', { app: 'TextEdit', no_screenshot: true });
+        const reference = lines.find((line) => line.startsWith('sequence\t'))?.split('\t')[1];
+        setup.helper.sequenceStep = async ({ element }) => ({
+            attempted: true,
+            confirmed: element === 1,
+            sequenceToken: `step-${element}`,
+            ...(element === 2 ? { note: 'No reply' } : {})
+        });
+        const steps = [1, 2, 3].map((element) => ({ element, value: 'sample' }));
+        const report = await run(setup, 'computer_sequence', { app: 'TextEdit', reference, steps });
+        expect(report.slice(0, 4)).toEqual(['confirmed\t1', 'unconfirmed\t2\tCheck before retrying', 'skipped\t3', 'stopped\tNo reply']);
+    });
+
     test('lists apps with their access, one row each', async () => {
         const setup = await computerSetup();
         expect(await run(setup, 'computer_apps', {})).toEqual([
@@ -92,7 +152,10 @@ describe('computer tools', () => {
         await run(setup, 'computer_act', { action: 'scroll', app: 'TextEdit', x: 10.5, y: 20, direction: 'down', pages: 2 });
         await run(setup, 'computer_menu', { app: 'TextEdit', item: ['File > Save'] });
         await run(setup, 'computer_open', { app: 'TextEdit' });
-        expect(setup.helper.acted.slice(-6).map(({ secret: _secret, ...request }) => request)).toEqual([
+        const sessions = new Set(setup.helper.acted.map((request) => request.sessionID));
+        expect(sessions.size).toBe(1);
+        expect(sessions.has(undefined)).toBe(false);
+        expect(setup.helper.acted.slice(-6).map(({ secret: _secret, sessionID: _sessionID, ...request }) => request)).toEqual([
             { command: 'type', app: '501', text: '--flag' },
             { command: 'key', app: '501', combos: ['cmd+n', 'return'] },
             { command: 'set-value', app: '501', element: 2, value: 'hi' },
@@ -268,7 +331,7 @@ describe('computer tools', () => {
         await approved(setup);
         await run(setup, 'computer_act', { action: 'drag', app: 'TextEdit', from: 3, to_x: 40, to_y: 50.5 });
         await run(setup, 'computer_act', { action: 'drag', app: 'TextEdit', from_x: 1, from_y: 2, to: 7 });
-        expect(setup.helper.acted.slice(-2).map(({ secret: _secret, ...request }) => request)).toEqual([
+        expect(setup.helper.acted.slice(-2).map(({ secret: _secret, sessionID: _sessionID, ...request }) => request)).toEqual([
             { command: 'drag', app: '501', element: 3, toX: 40, toY: 50.5 },
             { command: 'drag', app: '501', x: 1, y: 2, toElement: 7 }
         ]);

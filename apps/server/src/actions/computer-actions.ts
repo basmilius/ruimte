@@ -237,7 +237,17 @@ export const computerActions: ActionHandlers<ServerActionContext> = {
         const state = await computer.operate(actor.id, 'state', input.app, { ...cutOf(input), ...part }, holdOf(input));
         // Only a whole window is a tree the next change can be told against.
         const whole = !given(input.find) && !given(input.within);
-        return { output: { ...stateOf(state, whole ? computer.treeView(actor.id, state, 'full') : null), within: input.within ?? null } };
+        const sequence =
+            whole && actor.kind === 'agent' && state.sequenceToken && state.sequenceElements?.length
+                ? { reference: state.sequenceToken, elements: state.sequenceElements }
+                : undefined;
+        return { output: { ...stateOf(state, whole ? computer.treeView(actor.id, state, 'full') : null), within: input.within ?? null, sequence } };
+    },
+    'computer.sequence': async (input, { actor, context }) => {
+        const computer = computerOf(context);
+        const result = await computer.sequence(actor.id, input.app, input.reference, input.steps);
+        const state = result.state;
+        return { output: { ...result, state: state === null ? null : stateOf(state, computer.treeView(actor.id, state, 'diff')) } };
     },
     'computer.read': async (input, { actor, context }) => {
         const read = await computerOf(context).operate(actor.id, 'read', input.app, { element: input.element, ...frontOf(input) }, holdOf(input));

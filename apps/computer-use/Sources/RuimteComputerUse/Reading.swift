@@ -45,7 +45,7 @@ extension Agent {
         if case let .value(index, _) = condition {
             watched = try snapshot(for: app).element(index)
         }
-        let appElement = AXUIElementCreateApplication(app.processIdentifier)
+        let watchedWindow = snapshots[app.processIdentifier]?.window
         let window = actionWindowFrame(app, request)
         begin(app, request, near: window?.center, window: window)
         defer {
@@ -55,20 +55,35 @@ extension Agent {
         let clock = ContinuousClock()
         let started = clock.now
         let deadline = started + .seconds(timeout)
-        var met = false
-        while true {
-            try checkStopped()
-            let value = watched.flatMap { AX.describe(AX.attribute($0, kAXValueAttribute)) }.flatMap(VisibleText.clean)
-            let elements = watched == nil ? walkKeyWindow(appElement, maxElements: Self.searchLimit)?.elements : nil
-            if condition.holds(elements, value: value) {
-                met = true
-                break
+        let met: Bool
+        if let watched {
+            let result = try await ValueWait.run(
+                deadline: deadline,
+                interval: .milliseconds(250),
+                observe: { AXValueWait.observe(watched, pid: app.processIdentifier, wake: $0) },
+                read: {
+                    try checkRead(app, window: watchedWindow)
+                    return VisibleText.clean(AX.describe(AX.attribute(watched, kAXValueAttribute)))
+                },
+                matches: { condition.holds(nil, value: $0) }
+            )
+            met = result.met
+        } else {
+            while true {
+                try checkStopped()
+                let elements = walkKeyWindow(app, expected: watchedWindow, maxElements: Self.searchLimit)?.elements
+                if condition.holds(elements, value: nil) {
+                    met = true
+                    break
+                }
+                if clock.now >= deadline {
+                    met = false
+                    break
+                }
+                try await clock.sleep(until: min(deadline, clock.now + .milliseconds(250)))
             }
-            if clock.now >= deadline {
-                break
-            }
-            try await Task.sleep(for: .milliseconds(250))
         }
+        try checkStopped()
         let waited = clock.now - started
         var result: [String: Any] = [
             "app": Targets.descriptor(app),
@@ -77,7 +92,7 @@ extension Agent {
             "waited": (waited / .milliseconds(100)).rounded() / 10,
         ]
         do {
-            result["state"] = try await buildState(app, request)
+            result["state"] = try await buildState(app, request, expected: watchedWindow)
         } catch let error as AgentError {
             result["state"] = ["error": error.message]
         }

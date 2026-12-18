@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -41,6 +42,7 @@ import {
 import { HelperFailure, helperDirectory, type ComputerHelper } from './helper.ts';
 import { overlayWords, presenceWords } from './overlay-words.ts';
 import { ComputerPresence, type LineOutcome, type PresenceShow } from './presence.ts';
+import { checkedSteps, runSequence, sequenceReference, type ComputerTurn, type SequenceReference, type SequenceResult, type SequenceStep } from './sequence.ts';
 import { writeHelperFile, type ComputerUseStore } from './store.ts';
 import { isKnownTerminal, readProcessTable, runsShells, type ProcessRow, type ProcessTable } from './terminal-apps.ts';
 import { diffTree, rememberTree, type RememberedTree, type TreeView } from './tree-diff.ts';
@@ -250,8 +252,7 @@ export interface ComputerUseOptions {
 
 type HelperAnswer = StateResult | ReadResult | WaitResult | ActionResult;
 
-const ANSWER_SCHEMAS: Record<AppCommand, typeof StateResultSchema | typeof ReadResultSchema | typeof WaitResultSchema | typeof ActionResultSchema> = {
-    state: StateResultSchema,
+const ANSWER_SCHEMAS: Record<Exclude<AppCommand, 'state'>, typeof ReadResultSchema | typeof WaitResultSchema | typeof ActionResultSchema> = {
     read: ReadResultSchema,
     wait: WaitResultSchema,
     click: ActionResultSchema,
@@ -265,7 +266,10 @@ const ANSWER_SCHEMAS: Record<AppCommand, typeof StateResultSchema | typeof ReadR
 };
 
 /* The fields of a helper request an agent's call fills, besides the command and the app. */
-export type OperateInput = Omit<HelperRequest, 'command' | 'app' | 'secret' | 'prompt' | 'state' | 'label' | 'step' | 'ends'>;
+export type OperateInput = Omit<
+    HelperRequest,
+    'command' | 'app' | 'secret' | 'sessionID' | 'sequenceToken' | 'deadlineMs' | 'prompt' | 'state' | 'label' | 'step' | 'ends'
+>;
 
 /* What a call keeps of its budget for the state `wait` answers with once it stops reading. */
 const WAIT_STATE_MS = 5_000;
@@ -310,6 +314,10 @@ export class ComputerUse {
     private publishedGrants = '';
     // The last whole tree each agent got per app. Kept here, not in the helper: its one element map serves every agent, and only the daemon knows which agent got which tree.
     private readonly trees = new Map<string, RememberedTree>();
+    private sequenceCapable = false;
+    private turn: ComputerTurn | null = null;
+    private sequencing = false;
+    private actionNumber = 0;
 
     constructor(options: ComputerUseOptions) {
         this.home = options.home;
@@ -328,7 +336,10 @@ export class ComputerUse {
             send: (show) => this.showPresence(show),
             words: () => presenceWords(this.store.language),
             alive: (nodeId) => this.runOf(nodeId) !== null,
-            onHolder: () => this.setStatus(this.current),
+            onHolder: () => {
+                this.turn = null;
+                this.setStatus(this.current);
+            },
             onLine: () => this.setStatus(this.current),
             ...(options.log ? { log: options.log } : {})
         });
@@ -359,6 +370,16 @@ export class ComputerUse {
         return this.store.enabled && this.current.accessibility === true && this.current.screenRecording === true;
     }
 
+    supportsSequence(): boolean {
+        return this.usable && this.current.running && this.sequenceCapable;
+    }
+
+    private endTurn(callerId: string): void {
+        if (this.turn?.callerId === callerId) {
+            this.turn = null;
+        }
+    }
+
     status(): ComputerUseStatus {
         return this.current;
     }
@@ -382,6 +403,9 @@ export class ComputerUse {
 
     /* A person takes a grant back. The next call of an agent in that app asks again, or is looked at for shells again. */
     async revoke(bundleId: string, kind: ComputerRevokeKind, nodeId?: string): Promise<boolean> {
+        if (kind !== 'terminal' && (kind === 'always' || nodeId === undefined || nodeId === this.turn?.callerId)) {
+            this.turn = null;
+        }
         const removed =
             kind === 'always'
                 ? await this.store.revokeAlways(bundleId)
@@ -397,6 +421,9 @@ export class ComputerUse {
         if (event.event === 'session.status') {
             const { sessionId, agent } = event.payload;
             if (agent) {
+                if (agent.status !== 'running' && agent.status !== 'needs-you') {
+                    this.endTurn(sessionId);
+                }
                 this.approvals.agentStatus(sessionId, agent.status);
                 this.presence.status(sessionId, agent.status);
                 if (agent.status === 'exited') {
@@ -406,6 +433,9 @@ export class ComputerUse {
         } else if (event.event === 'chat.event') {
             const { chatId, event: chat } = event.payload;
             if (chat.type === 'info') {
+                if (chat.info.status !== 'running' && chat.info.status !== 'needs-you') {
+                    this.endTurn(chatId);
+                }
                 this.approvals.agentStatus(chatId, chat.info.status);
                 this.presence.status(chatId, chat.info.status);
             }
@@ -421,17 +451,20 @@ export class ComputerUse {
 
     /* A turn ending takes back what was given for it, and its agent stops being shown at work. */
     turnEnded(chatId: string, state: 'done' | 'aborted' | 'error'): void {
+        this.endTurn(chatId);
         this.approvals.turnEnded(chatId);
         this.presence.turnEnded(chatId, state);
     }
 
     exited(nodeId: string): void {
+        this.endTurn(nodeId);
         this.approvals.forget(nodeId);
         this.presence.closed(nodeId);
     }
 
     /* A chat or terminal goes; a chat says nothing to an observer when it does. */
     nodeClosed(nodeId: string): void {
+        this.endTurn(nodeId);
         this.callers.delete(nodeId);
         this.stopped.delete(nodeId);
         for (const key of this.trees.keys()) {
@@ -451,7 +484,7 @@ export class ComputerUse {
         }
         try {
             const doctor = this.store.enabled ? await this.helper.request(DOCTOR, DoctorResultSchema) : await this.helper.ask(DOCTOR, DoctorResultSchema);
-            this.noteSession(doctor?.session ?? null);
+            this.noteDoctor(doctor);
             return this.setStatus(doctor === null ? notRunning : { ...runningStatus(doctor), enabled: this.store.enabled });
         } catch (error) {
             return this.setStatus({ ...notRunning, problem: errorText(error) });
@@ -495,7 +528,7 @@ export class ComputerUse {
             return this.refreshStatus();
         }
         const doctor = await this.helper.request({ command: 'doctor', prompt: true, grant }, DoctorResultSchema);
-        this.noteSession(doctor.session ?? null);
+        this.noteDoctor(doctor);
         return { ...this.setStatus(runningStatus(doctor)), prompted: doctor.asked?.includes(grant) ?? false };
     }
 
@@ -515,6 +548,9 @@ export class ComputerUse {
         if (!this.store.enabled) {
             return this.current;
         }
+        if (action !== 'resume' && this.turn) {
+            this.turn.reference = null;
+        }
         const reply = await this.helper.ask({ command: action }, PressResultSchema);
         this.heard(reply?.session ?? null);
         return this.current;
@@ -530,6 +566,7 @@ export class ComputerUse {
 
     /* The daemon stops, and the helper with it: nobody is left to ask it anything. */
     async stop(): Promise<void> {
+        this.turn = null;
         this.cancelPoll?.();
         this.cancelPoll = null;
         await this.helper.quit();
@@ -586,6 +623,9 @@ export class ComputerUse {
         holdMs?: number
     ): Promise<ActionResult>;
     async operate(callerId: string, command: AppCommand, query: string, input: OperateInput, holdMs?: number): Promise<HelperAnswer> {
+        if (this.sequencing && this.holder === callerId) {
+            throw new ComputerRefusal('busy', 'A sequence is still running. Wait for its result before operating an app');
+        }
         this.presence.calling(callerId);
         try {
             return await this.operateNow(callerId, command, query, input, Math.min(holdMs ?? this.waitMs, MAX_HOLD_MS), holdMs !== undefined);
@@ -631,12 +671,56 @@ export class ComputerUse {
             throw declinedRefusal(app.name);
         }
         await this.holdWhileHeld(deadline);
+        // Waiting for the Mac or a grant may have outlasted the turn, or another command may have
+        // started a sequence in the meantime. Claim no new session on behalf of that delayed call.
+        if (this.sequencing) {
+            throw new ComputerRefusal('busy', 'A sequence is still running. Wait for its result before operating an app');
+        }
+        this.refuseOnceIfStopped(callerId);
+        if (this.holder !== null && this.holder !== callerId) {
+            throw await this.busy();
+        }
+        if (this.holder === null || this.runOf(callerId) !== run) {
+            throw notInSessionRefusal();
+        }
+        if (!this.approvals.allowed(callerId, run, app.bundleId)) {
+            throw declinedRefusal(app.name);
+        }
+        if (this.turn?.callerId !== callerId || this.turn.run !== run) {
+            this.turn = { callerId, run, sessionID: randomUUID(), reference: null };
+        }
+        const turn = this.turn;
+        const action = ++this.actionNumber;
+        turn.reference = null;
         const request: HelperRequest = {
             ...input,
+            sessionID: turn.sessionID,
             ...(command === 'wait' && input.timeout !== undefined ? { timeout: waitSliceS(input.timeout, started, this.now()) } : {}),
             command,
             app: pid === null ? app.bundleId : String(pid)
         };
+        if (command === 'state') {
+            const state = await this.act(callerId, deadline, () => this.helper.request(request, StateResultSchema));
+            const eligible =
+                action === this.actionNumber &&
+                turn === this.turn &&
+                this.supportsSequence() &&
+                input.screenshot === false &&
+                !input.front &&
+                input.find === undefined &&
+                input.within === undefined &&
+                this.runOf(callerId) === run &&
+                this.approvals.allowed(callerId, run, app.bundleId);
+            const reference = eligible ? sequenceReference(state, app.bundleId, pid, this.now()) : null;
+            delete state.sequenceToken;
+            delete state.sequenceElements;
+            if (reference) {
+                turn.reference = reference;
+                state.sequenceToken = reference.reference;
+                state.sequenceElements = [...reference.elements];
+            }
+            return state;
+        }
         const result = await this.act<HelperAnswer>(callerId, deadline, () => this.helper.request(request, ANSWER_SCHEMAS[command]));
         // An app that did not run until now is checked once it does, before its tree or anything else of it goes back.
         if (command === 'open' && pid === null && result.app?.bundleId !== undefined) {
@@ -645,6 +729,109 @@ export class ComputerUse {
             }
         }
         return result;
+    }
+
+    /* A sequence can only follow this agent's own unfiltered state. The hold covers all the steps,
+     * including their checks, so another call cannot change the helper's snapshot in between. */
+    async sequence(callerId: string, query: string, reference: string, steps: readonly SequenceStep[]): Promise<SequenceResult> {
+        if (!this.enabled) {
+            throw offRefusal();
+        }
+        this.refuseOnceIfStopped(callerId);
+        if (!this.supportsSequence()) {
+            throw new ComputerRefusal('unavailable', 'This computer use helper cannot run a sequence. Use individual actions');
+        }
+        if (this.sequencing || this.presence.hasActionInFlight) {
+            throw new ComputerRefusal('busy', 'Another action is still running. Wait for its result and read a fresh computer_state');
+        }
+        const turn = this.turn;
+        const bound = turn?.reference;
+        if (!turn || !bound || turn.callerId !== callerId || bound.reference !== reference) {
+            throw new ComputerRefusal('stale-state', 'Read a fresh computer_state with no_screenshot on this turn before running a sequence');
+        }
+        const validated = checkedSteps(bound, steps);
+        const check = (): void => this.checkSequence(turn, bound);
+        check();
+        this.sequencing = true;
+        this.presence.calling(callerId);
+        this.presence.acting(callerId);
+        try {
+            const result = await runSequence({
+                turn,
+                reference: bound,
+                steps: validated,
+                helper: this.helper,
+                now: this.now,
+                timers: this.timers,
+                check,
+                verify: (guard) => this.verifySequence(query, bound, guard),
+                call: (work) => this.call(work),
+                words: agentWords
+            });
+            if (this.stopped.delete(callerId)) {
+                result.reason = STOPPED_WORDS;
+                result.state = null;
+            }
+            return result;
+        } finally {
+            turn.reference = null;
+            this.sequencing = false;
+            this.presence.answered(callerId);
+            this.presence.acted(callerId);
+        }
+    }
+
+    private checkSequence(turn: ComputerTurn, bound: SequenceReference): void {
+        if (!this.enabled) {
+            throw offRefusal();
+        }
+        const { callerId, run } = turn;
+        this.refuseOnceIfStopped(callerId);
+        const held = this.heldCode();
+        if (held !== null) {
+            throw new ComputerRefusal(held, HELD_WORDS[held]);
+        }
+        if (!this.approvals.allowed(callerId, run, bound.bundleId)) {
+            throw declinedRefusal(bound.bundleId);
+        }
+        if (
+            this.turn !== turn ||
+            turn.reference !== bound ||
+            this.holder !== callerId ||
+            this.runOf(callerId) !== run ||
+            !this.supportsSequence() ||
+            !this.session?.active ||
+            this.now() >= bound.expires
+        ) {
+            throw new ComputerRefusal('stale-state', 'The state or session expired. Read a fresh computer_state before continuing');
+        }
+    }
+
+    /* Check again before each write and before the final read. Do not start a helper, ask for more
+     * permission, or wait out an interruption on the strength of an earlier window. */
+    private async verifySequence(query: string, bound: SequenceReference, guard: () => void): Promise<void> {
+        const doctor = await this.call(() => this.helper.ask(DOCTOR, DoctorResultSchema, guard));
+        guard();
+        this.noteDoctor(doctor);
+        this.setStatus(doctor ? runningStatus(doctor) : this.notRunning());
+        if (doctor && (!doctor.accessibility.granted || !doctor.screenRecording.granted)) {
+            throw new ComputerRefusal('not-granted', 'The helper lost its macOS permissions. Only a person can restore them in Computer Use settings');
+        }
+        guard();
+        if (doctor?.instance !== undefined && doctor.instance !== bound.instance) {
+            throw new ComputerRefusal('stale-state', 'Ruimte Computer Use restarted. Read a fresh computer_state');
+        }
+        const listed = await this.call(() => this.helper.ask({ command: 'apps' }, AppsResultSchema, guard));
+        guard();
+        const target = resolveApp(query, listed?.apps ?? []);
+        if (target.kind !== 'running' || target.app.pid !== bound.pid || target.app.bundleId !== bound.bundleId) {
+            throw new ComputerRefusal('stale-state', 'The app or process does not match the state. Read a fresh computer_state');
+        }
+        const rows = await this.processes();
+        guard();
+        if (await this.isTerminal(bound.bundleId, target.app.name, bound.pid, rows)) {
+            throw terminalRefusal(target.app.name);
+        }
     }
 
     /* Holds a call in line until the Mac is this caller's, and refuses once its budget is spent or the session went without a word. */
@@ -736,12 +923,8 @@ export class ComputerUse {
         return true;
     }
 
-    /* One call that reaches the helper for an app, only while the caller still holds the Mac: its turn may have ended while it waited. */
+    /* One app command, after the last check on its holder. */
     private async act<Result>(callerId: string, deadline: number, work: () => Promise<Result>): Promise<Result> {
-        this.refuseOnceIfStopped(callerId);
-        if (!this.presence.take(callerId)) {
-            throw await this.busy();
-        }
         this.presence.acting(callerId);
         let result: Result;
         try {
@@ -801,6 +984,9 @@ export class ComputerUse {
         const stoppedNow = session?.stopped === true && this.session?.stopped !== true;
         const endedNow = this.session?.active === true && session?.active !== true;
         this.session = session;
+        if (this.turn && (!session?.active || session.mode !== 'running')) {
+            this.turn.reference = null;
+        }
         if (stoppedNow) {
             this.personStopped();
         } else if (endedNow && !ours) {
@@ -862,7 +1048,7 @@ export class ComputerUse {
             throw offRefusal();
         }
         const doctor = await this.call(() => this.helper.request(DOCTOR, DoctorResultSchema));
-        this.noteSession(doctor.session ?? null);
+        this.noteDoctor(doctor);
         this.setStatus(runningStatus(doctor));
         const missing = [...(doctor.accessibility.granted ? [] : ['Accessibility']), ...(doctor.screenRecording.granted ? [] : ['Screen Recording'])];
         if (missing.length > 0) {
@@ -947,7 +1133,13 @@ export class ComputerUse {
     /* Asks a running helper how its session stands; a helper that cannot be reached has no session. */
     private async readSession(): Promise<void> {
         const doctor = await this.helper.ask(DOCTOR, DoctorResultSchema).catch(() => null);
-        this.heard(doctor?.session ?? null);
+        this.noteDoctor(doctor);
+        this.setStatus(this.current);
+    }
+
+    private noteDoctor(doctor: DoctorResult | null): void {
+        this.sequenceCapable = doctor?.ready === true && doctor.sequence === true;
+        this.noteSession(doctor?.session ?? null);
     }
 
     private async writeOverlay(): Promise<void> {

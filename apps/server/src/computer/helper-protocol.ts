@@ -8,7 +8,7 @@ import { z } from 'zod';
 
 /* The commands that read or operate one app, which is what a person has to let an agent into. */
 export type AppCommand = 'state' | 'click' | 'scroll' | 'type' | 'key' | 'set-value' | 'open' | 'menu' | 'drag' | 'read' | 'wait';
-type HelperCommand = 'doctor' | 'apps' | 'quit' | 'presence' | 'pause' | 'resume' | 'stop' | 'clear-stop' | AppCommand;
+type HelperCommand = 'doctor' | 'apps' | 'quit' | 'presence' | 'pause' | 'resume' | 'stop' | 'clear-stop' | 'sequence-step' | 'sequence-state' | AppCommand;
 
 /* How the tree and the picture of a `state` are cut, for `state` itself and every action with `withState`. */
 interface StateOptions {
@@ -25,6 +25,12 @@ export interface HelperRequest extends StateOptions {
     command: HelperCommand;
     // The content of `$RUIMTE_HOME/local.key`; the transport puts it on, so nothing above it holds the secret.
     secret?: string;
+    // Opaque to the helper. A new holder or turn starts with no usable window from the old one.
+    sessionID?: string;
+    // Only on sequence-step and sequence-state, which older helpers cannot mistake for an unguarded write.
+    sequenceToken?: string;
+    // Both ends run on this Mac. Include time the helper spends in the socket and its queue.
+    deadlineMs?: number;
     // A pid for an app that runs, a bundle id for one `open` launches: never a name, so the helper acts on the app a person let in.
     app?: string;
     element?: number;
@@ -85,6 +91,8 @@ export const DoctorResultSchema = z.object({
     accessibility: z.object({ granted: z.boolean() }),
     screenRecording: z.object({ granted: z.boolean() }),
     ready: z.boolean(),
+    sequence: z.boolean().optional(),
+    instance: z.string().optional(),
     // Absent from a helper older than session control.
     session: HelperSessionSchema.optional(),
     // The grants macOS showed its own dialog for on this request.
@@ -130,10 +138,21 @@ export const StateResultSchema = z.object({
     note: z.string().optional(),
     // This run of the helper, which numbers elements from 0 again after a restart; absent from a helper older than the diff.
     instance: z.string().optional(),
+    windowID: z.string().optional(),
+    sequenceToken: z.string().optional(),
+    sequenceElements: z.array(z.number().int().nonnegative()).optional(),
     // With `find`: how many elements hold the text.
     matches: z.number().int().optional()
 });
 export type StateResult = z.infer<typeof StateResultSchema>;
+
+export const SequenceStepResultSchema = z.object({
+    attempted: z.boolean(),
+    confirmed: z.boolean(),
+    note: z.string().optional(),
+    sequenceToken: z.string().min(1).optional()
+});
+export type SequenceStepResult = z.infer<typeof SequenceStepResultSchema>;
 
 const TargetSchema = z.object({
     role: z.string().optional(),

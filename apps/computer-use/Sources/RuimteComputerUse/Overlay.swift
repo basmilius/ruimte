@@ -54,6 +54,8 @@ final class Overlay {
 
     /// Called when the person pauses, takes over or stops, with what an agent command answers from then on.
     var onInterrupt: ((AgentError) -> Void)?
+    var onEnd: (() -> Void)?
+    private(set) var spaceGeneration = 0
     private(set) var control = SessionControl()
     private let configPath: String
     private var config = OverlayConfig()
@@ -113,6 +115,7 @@ final class Overlay {
         }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
+                self?.spaceGeneration += 1
                 self?.followSpace()
             }
         }
@@ -248,6 +251,21 @@ final class Overlay {
             activationNote = nil
         }
         return activationNote
+    }
+
+    /// A locally verified sequence can advance faster than a glide can finish.
+    func point(at globalPoint: CGPoint) {
+        guard let screen else {
+            return
+        }
+        let target = Geometry.local(globalPoint, on: screen)
+        cursorPoint = target
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        cursor.layer.removeAnimation(forKey: "position")
+        cursor.layer.position = target
+        cursor.layer.isHidden = false
+        CATransaction.commit()
     }
 
     /// Moves the cursor to the target, showing `state` on the way; the real pointer stays put.
@@ -543,6 +561,7 @@ final class Overlay {
     }
 
     private func endSession() {
+        onEnd?()
         if control.isActive {
             control.end(at: now)
         }

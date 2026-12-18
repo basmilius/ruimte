@@ -1,10 +1,11 @@
 import { ToolRefusal } from '@adecore/agents/context';
-import type { ActionOutput } from '@ruimte/actions';
+import { ACTION_DEFINITIONS, type ActionOutput } from '@ruimte/actions';
 import { z } from 'zod';
 import { READ_MAX_CHARS, WAIT_TIMEOUT_S } from '../actions/computer-actions.ts';
 import { field, requiredField, yesNo } from '../agent-calls/host.ts';
+import { timeComputerTool } from '../computer/timings.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
-import { defineTool, defineToolkit, type ToolCall } from './tool.ts';
+import { defineTool, defineToolkit, type Tool, type ToolCall } from './tool.ts';
 
 type ComputerState = ActionOutput<'computer.state'>;
 type ComputerOutcome = ActionOutput<'computer.click'>;
@@ -40,14 +41,14 @@ function pixelInput(name: string) {
 }
 
 function appInput(tool: string) {
-    return requiredField(`${tool} needs app, the name, bundle id or pid of an app`).describe('Name, bundle id or pid');
+    return requiredField(`${tool} needs app, the name, bundle id or pid of an app`).describe('Name, bundle ID or PID');
 }
 
 const ELEMENT_INPUT = wholeInput('element', 0, 1_000_000);
 
-const WAIT_INPUT = wholeInput('wait', 1, 110).optional().describe('Seconds to hold for the person');
+const WAIT_INPUT = wholeInput('wait', 1, 110).optional().describe('Seconds to wait for user');
 
-const FRONT_INPUT = z.boolean().optional().describe('Real pointer and keyboard; interrupts the person, so ask first');
+const FRONT_INPUT = z.boolean().optional().describe('Interrupts user input. Ask first');
 
 /* How long a call holds for the person, and how the state it answers with is cut. */
 const CUT_INPUT = {
@@ -61,7 +62,7 @@ const CUT_INPUT = {
 
 /* The fields of an action, which answers with the state after it only when `state` asks. */
 const ACTION_INPUT = {
-    state: z.enum(['on', 'full'], { error: 'state is on, or full for the whole tree' }).optional().describe('on answers what changed, full the whole tree'),
+    state: z.enum(['on', 'full'], { error: 'state is on, or full for the whole tree' }).optional().describe('Changes or full tree'),
     ...CUT_INPUT
 };
 
@@ -134,6 +135,7 @@ function stateLines(state: ComputerState, call: ToolCall): string[] {
         `app\t${field(state.app.name)}\t${state.app.bundleId ?? '-'}\t${state.app.pid}`,
         ...windowLines(state, call),
         `elements\t${state.elements}`,
+        ...(state.sequence ? [`sequence\t${field(state.sequence.reference)}\telements\t${state.sequence.elements.join(' ')}`] : []),
         ...(state.matches === null || state.matches === undefined ? [] : [`matches\t${state.matches}`]),
         ...(state.within === null || state.within === undefined ? [] : [`within\t${state.within}`]),
         ...remarkLines(state),
@@ -163,7 +165,7 @@ function outcomeLines(word: string, outcome: ComputerOutcome, call: ToolCall): s
 const computerApps = defineActionTool('computer', {
     name: 'computer_apps',
     action: 'computer.apps',
-    description: 'Lists the running apps and how far you may use each.',
+    description: 'Lists running apps and access.',
     annotations: { readOnly: true },
     audience: 'computer',
     input: z.object({}),
@@ -184,13 +186,13 @@ const computerApps = defineActionTool('computer', {
 const computerState = defineActionTool('computer', {
     name: 'computer_state',
     action: 'computer.state',
-    description: "Reads the accessibility tree of an app's key window, with a picture of it.",
+    description: 'Reads a window tree and screenshot.',
     annotations: { readOnly: true },
     audience: 'computer',
     input: z.object({
         app: appInput('computer_state'),
         find: z.string().min(1, 'find needs the text to look for').optional(),
-        within: wholeInput('within', 0, 1_000_000).optional().describe('An element of the last state to read inside'),
+        within: wholeInput('within', 0, 1_000_000).optional().describe('Subtree root'),
         ...CUT_INPUT
     }),
     async run(input, call) {
@@ -200,10 +202,29 @@ const computerState = defineActionTool('computer', {
     }
 });
 
+const computerSequence = defineActionTool('computer', {
+    name: 'computer_sequence',
+    action: 'computer.sequence',
+    description: 'Sets 1-5 distinct text fields using the reference and elements from computer_state with no_screenshot. Stops on uncertainty.',
+    audience: 'computer',
+    input: ACTION_DEFINITIONS['computer.sequence'].input,
+    async run(input, call) {
+        const result = await runAction(call, 'computer.sequence', input);
+        return [
+            `confirmed\t${result.confirmed.join(' ') || 'none'}`,
+            ...(result.uncertain === null ? [] : [`unconfirmed\t${result.uncertain}\tCheck before retrying`]),
+            ...(result.skipped.length === 0 ? [] : [`skipped\t${result.skipped.join(' ')}`]),
+            ...(result.reason === null ? [] : [`stopped\t${field(result.reason)}`]),
+            ...(result.stateError === null ? [] : [`state\tnone\t${field(result.stateError)}`]),
+            ...(result.state === null ? [] : stateLines(result.state, call))
+        ];
+    }
+});
+
 const computerRead = defineActionTool('computer', {
     name: 'computer_read',
     action: 'computer.read',
-    description: 'Reads one element of an app whole.',
+    description: 'Reads a whole element.',
     annotations: { readOnly: true },
     audience: 'computer',
     input: z.object({
@@ -235,7 +256,7 @@ const computerRead = defineActionTool('computer', {
 const computerWait = defineActionTool('computer', {
     name: 'computer_wait',
     action: 'computer.wait',
-    description: 'Waits until a text appears or goes, or an element has a value.',
+    description: 'Waits for text, its removal or a value.',
     audience: 'computer',
     input: z.object({
         app: appInput('computer_wait'),
@@ -289,7 +310,7 @@ const computerWait = defineActionTool('computer', {
 /* A click, typing, keys, a value, a scroll and a drag meet the same approval and answer alike, so one tool picks among them. */
 const computerAct = defineTool('computer', {
     name: 'computer_act',
-    description: 'Clicks, types, presses keys, sets a value, scrolls or drags in an app.',
+    description: 'Clicks, types, sets values, scrolls or drags.',
     audience: 'computer',
     input: z.object({
         action: z.enum(ACTS, { error: `computer_act needs action, one of ${ACTS.join(', ')}` }),
@@ -395,7 +416,7 @@ const computerAct = defineTool('computer', {
 const computerMenu = defineActionTool('computer', {
     name: 'computer_menu',
     action: 'computer.menu',
-    description: 'Lists the menu bar of an app, or runs one of its items.',
+    description: 'Lists or runs menu items.',
     audience: 'computer',
     input: z.object({
         app: appInput('computer_menu'),
@@ -424,7 +445,7 @@ const computerMenu = defineActionTool('computer', {
 const computerOpen = defineActionTool('computer', {
     name: 'computer_open',
     action: 'computer.open',
-    description: 'Starts or shows an app and waits for a window.',
+    description: 'Opens an app and awaits its window.',
     audience: 'computer',
     input: z.object({ app: appInput('computer_open'), ...ACTION_INPUT }),
     async run(input, call) {
@@ -432,5 +453,25 @@ const computerOpen = defineActionTool('computer', {
     }
 });
 
-/* Named as the usage counter its calls add to, which the usage report and the client know. */
-export const computerToolkit = defineToolkit('computer', [computerApps, computerState, computerRead, computerWait, computerAct, computerMenu, computerOpen]);
+function measured(tool: Tool): Tool {
+    return {
+        ...tool,
+        run(input, call) {
+            return timeComputerTool(
+                tool.name,
+                (count) =>
+                    tool.run(input, {
+                        ...call,
+                        image(path) {
+                            count();
+                            call.image(path);
+                        }
+                    }),
+                (sample) => console.error('[computer-timing]', JSON.stringify(sample))
+            );
+        }
+    };
+}
+
+const tools = [computerApps, computerState, computerRead, computerWait, computerAct, computerSequence, computerMenu, computerOpen];
+export const computerToolkit = defineToolkit('computer', process.env.RUIMTE_COMPUTER_TIMINGS === '1' ? tools.map(measured) : tools);

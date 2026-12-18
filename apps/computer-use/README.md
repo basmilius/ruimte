@@ -24,7 +24,7 @@ The daemon starts the helper with its home:
 open -g "<path>/Ruimte Computer Use.app" --args --home "$RUIMTE_HOME"
 ```
 
-Without `--home` the helper takes `~/.ruimte`, or `~/.ruimte-dev` for the dev app. macOS runs one instance per bundle id, so a helper serving another home must quit first.
+Without `--home` the helper takes `~/.ruimte`, or `~/.ruimte-dev` for the dev app. macOS runs one instance per bundle id, so a helper serving another home must quit first. Enabling computer use or starting a daemon with it enabled starts the helper. It stays running between commands, even after the cursor session ends. The daemon asks it to quit on disable or shutdown.
 
 Its files sit under `$RUIMTE_HOME/computer-use/` (mode `0700`):
 
@@ -164,9 +164,43 @@ Every result has `target`: the role, label, identifier and window acted on.
 
 - Before a mouse event on an element, the helper hit-tests the point and refuses unless it finds that element or a descendant. `click --x --y` is refused when another app's window covers the point.
 - `type` takes at most 500 characters and `key` at most 50 combos per call, refused before anything is typed.
-- `set-value` reads the value back for up to a second; `note` says when it differs.
+- `set-value` registers for value changes before the write and reads back immediately. A notification from the watched element wakes the reader. Only a matching value confirms the write. The helper also checks every 100 ms for up to a second if notifications are missing. It never repeats the write.
 - `drag` releases the button also when the person interrupts. Only its start is hit-tested.
-- `wait` reads every 250 ms and answers with the final state, also on timeout.
+- `wait` by value uses the same notification mechanism with a 250 ms fallback. Waiting for text to appear or disappear still polls the window every 250 ms. Both return the final state or a reading error.
+
+### Guarded form entry
+
+The agent can use `computer_sequence` for several known text values in one visible window. This is an agent tool, separate from the commands of the debugging CLI. The helper advertises support in `doctor`. The usual per-app grants and session controls apply.
+
+1. Call `computer_state` with `app` and `no_screenshot: true`, without `find`, `within` or `front`. An eligible window returns a `sequence` row with a single-use reference and the eligible element numbers. Use individual actions if the row is absent.
+2. Send the reference, the same app and one to five distinct fields. Each value may have up to 500 UTF-16 code units and no control characters. A step sets a value directly. No step presses Return, submits a form or brings an app forward.
+
+```json
+{
+    "app": "Computer Use Sample",
+    "reference": "<reference from the sequence row>",
+    "steps": [
+        { "element": 2, "value": "Leiden" },
+        { "element": 4, "value": "Breestraat" },
+        { "element": 6, "value": "1" }
+    ]
+}
+```
+
+The reference expires after two minutes or when the session, turn, grant or inspected state changes. The daemon holds the Mac for the sequence and checks the caller, app, process, grants and time remaining before each step. The helper checks the original window and field again, including its initial value, availability and any accessible dialog. Each helper token works once. The entire call has 45 seconds. A pause, stop, takeover, unexpected dialog, Space switch or unconfirmed write ends the sequence. An AX write already sent cannot be retracted.
+
+The reply gives the element numbers confirmed, possibly written but unconfirmed, and skipped. A safe final read shows changes against the last tree the agent saw, without a picture. If the read fails, the individual confirmations still stand. Inspect uncertain fields before deciding what to do next. Apps with custom dialogs that expose no accessibility signal require particular care.
+
+### Manual comparison
+
+Build the disposable sample with `sh Fixtures/build-form.sh` from this folder. It prints a temporary app path and does not launch anything. Open it for the joint test, allow it for this turn and reset between trials. Only the sample's three fields are written. It has no submit action.
+
+- Use a new unsaved TextEdit document for one field. Compare the direct write with a read of the same element.
+- In Computer Use Sample, read the current field numbers and enter the example values. Check the three actual values and the sample's write counts of 1, 1, 1.
+- With the dialog option checked, the sheet must open at Street. Number must remain empty. Check counts of 1, 1, 0 and the report of the skipped field. Dismiss and reset manually.
+- Separately, switch to another full-screen app after reading the sample. Verify a direct read and a single eligible native write without focus or Space changes. A sequence must stop on the switch. Repeat with a minimized window, another window of the same app and Ruimte Dev.
+
+Set `RUIMTE_COMPUTER_TIMINGS=1` on the dev daemon to print one local line per computer tool with milliseconds, helper requests, text bytes and image count. It omits app names, field values, errors, paths and images. Measure model turns and end-to-end time separately. For a freshly launched helper, `RUIMTE_COMPUTER_OBSERVER=0` uses polling alone and `RUIMTE_COMPUTER_SEQUENCE=0` disables the new tool independently. Compare single actions with screenshots, AX-only actions with polling and with notifications, single actions with only a final state, and the sequence. Use the same initial conditions and verify results before comparing median and p95.
 
 ### Menus
 
@@ -200,8 +234,9 @@ The menu bar item (`StatusMenu.swift`) shows a template arrow and the time, or, 
 ## Known limitations
 
 - `cmd+z` on AZERTY or Dvorak presses the US-position key, since keys are ANSI key codes. `type` is unaffected.
-- A full state reads the key window, its sheet and open menus. A window on another Space may be missing from `AXWindows` even while its focused or main window reference and existing elements still answer. In an AppKit trial (2026-12-18), `read`, `set-value` and `state --no-screenshot` kept working after a different app went full screen. Starting with the target already on another Space failed. Other apps and screenshots may behave differently. A minimized window gives its last frame.
-- When accessibility loses the window, the missing reading cannot satisfy `wait --gone` and breaks the three equal readings needed for `settled`. A wait for an element value can still check that element directly.
+- A full state reads the key window, its sheet and open menus. A window on another Space may be missing from `AXWindows` even while its focused or main window reference and existing elements still answer. In an AppKit trial (2026-12-18), `read`, `set-value` and `state --no-screenshot` kept working after a different app went full screen. Starting with the target already on another Space failed.
+- A saved, live AX window can still supply a read when the key window disappears and the original window can be identified. Old pixels are invalid after a Space switch. Off-Space background writes are restricted to a single direct value change in an unchanged native text field with a live key window. Chromium and Electron cannot use that path. The helper skips screenshots of windows it cannot uniquely identify on the current Space.
+- When accessibility loses the window, the missing reading cannot satisfy `wait --gone` and breaks the three equal readings needed for `settled`. A wait for an element value checks that its original window is still available before reading that element.
 - The screenshot composes the app's windows in stacking order, so another window of the same app can show behind the key window.
 - Autocorrect and smart substitutions in the target app still apply.
 - Some apps report an `AXPress` as done without acting. Click on coordinates then.

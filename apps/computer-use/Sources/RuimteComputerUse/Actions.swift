@@ -375,7 +375,7 @@ extension Agent {
                     return ["typed": text.count, "method": "AXSelectedText", "target": target]
                 }
                 var answer: [String: Any] = ["typed": text.count, "method": "keys to the app", "target": target]
-                answer["note"] = try await self.typeBehind(text, app: app, keys)
+                answer["note"] = try await self.typeBehind(text, app: app, keys, request: request)
                 return answer
             }
         }
@@ -414,6 +414,9 @@ extension Agent {
             var pressedItems: [String] = []
             for combo in combos {
                 try self.checkStopped()
+                if keys != nil {
+                    try self.checkAction(app, request)
+                }
                 if keys != nil, let item = Self.menuItem(for: combo, in: app) {
                     let result = AXUIElementPerformAction(item, kAXPressAction as CFString)
                     guard result == .success || result == .cannotComplete else {
@@ -455,24 +458,19 @@ extension Agent {
         }
         return try await act(app, request, at: visibleCenter(of: element, frame: frame), as: ActionLook(state: .type, target: targetName(element, app))) {
             let target = AX.summary(element)
-            let result = AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, newValue)
-            guard result == .success else {
-                throw AgentError("the app refused the value (AXError \(result.rawValue))")
+            let confirmation = try await AXValueWait.confirm(element, pid: app.processIdentifier, wanted: text, numeric: numeric) {
+                try self.checkSetValue(app, request, element: element)
+                let result = AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, newValue)
+                guard result == .success else {
+                    throw AgentError("the app refused the value (AXError \(result.rawValue))")
+                }
             }
             var answer: [String: Any] = ["element": index, "target": target]
-            // Some apps answer success and keep the old value, or take it a moment later.
-            var readBack = AX.describe(AX.attribute(element, kAXValueAttribute))
-            var reads = 1
-            while !ValueMatch.holds(readBack, wanted: text, numeric: numeric) && reads <= 10 {
-                try await Task.sleep(for: .milliseconds(100))
-                readBack = AX.describe(AX.attribute(element, kAXValueAttribute))
-                reads += 1
-            }
-            if let readBack {
+            if let readBack = confirmation.value {
                 answer["value"] = readBack
             }
-            if !ValueMatch.holds(readBack, wanted: text, numeric: numeric) {
-                answer["note"] = "the app said yes, but element \(index) holds \"\(readBack ?? "")\" a second later: the value may not have taken; read the state, or click the field and type"
+            if !confirmation.met {
+                answer["note"] = "the app said yes, but element \(index) holds \"\(confirmation.value ?? "")\" a second later: the value may not have taken; read the state, or click the field and type"
             }
             return answer
         }
@@ -696,13 +694,18 @@ extension Agent {
         return false
     }
 
-    private func typeBehind(_ text: String, app: NSRunningApplication, _ keys: KeyTarget) async throws -> String? {
+    private func typeBehind(_ text: String, app: NSRunningApplication, _ keys: KeyTarget, request: Request) async throws -> String? {
         let pid = app.processIdentifier
         let valueNow = { keys.aim.flatMap { AX.describe(AX.attribute($0, kAXValueAttribute)) } }
         let before = valueNow()
+        try checkAction(app, request)
+        let generation = overlay.spaceGeneration
         Self.aimKeys(keys, main: true)
         return try await KeysBehind.type(text, before: before, send: { character in
             try self.checkStopped()
+            guard self.overlay.spaceGeneration == generation else {
+                throw AgentError("the Space changed while typing. Check what reached the field")
+            }
             await SyntheticInput.type(character, to: pid)
             try await Task.sleep(for: SyntheticInput.characterGap)
         }, after: {
