@@ -224,6 +224,7 @@ final class Agent {
         }
         if request.withState == true {
             result["settled"] = await settle(app)
+            try checkStopped()
             do {
                 result["state"] = try await buildState(app, request)
             } catch let error as AgentError {
@@ -238,19 +239,24 @@ final class Agent {
         let appElement = AXUIElementCreateApplication(pid)
         var mode = await prepareChromium(app, appElement)
         guard let keyWindow = AX.keyWindow(of: appElement) else {
-            // macOS lets accessibility see only the windows on the Space the person looks at.
             if Targets.hasWindowElsewhere(pid) {
-                throw AgentError("the window of \(Targets.name(app)) is on another Space or minimized, where accessibility cannot see it; ask the person to bring it to the Space they are on")
+                throw AgentError("accessibility cannot currently find a window of \(Targets.name(app)). It may be minimized or on another Space")
             }
             throw AgentError("\(Targets.name(app)) has no window open that accessibility can see")
         }
         // A sheet is its own AX element and its own window on screen; the tree and the picture start at its parent.
         let root = AX.container(of: keyWindow).window ?? keyWindow
         let rootFrame = AX.frame(root) ?? .zero
-        let previous = snapshots[pid]?.handles ?? HandleTable()
+        let earlier = snapshots[pid]
+        let sameWindow = earlier.flatMap { CFEqual($0.window, root) ? $0 : nil }
+        // Never retire handles into a different window, where an identical label could redirect an action.
+        let previous = sameWindow?.handles ?? HandleTable(startingAt: earlier?.handles.nextIndex ?? 0)
         let subtree = try request.within.map { index in
-            guard let snapshot = snapshots[pid] else {
+            guard earlier != nil else {
                 throw AgentError("no state for \(Targets.name(app)) yet; run `cu state \(Targets.name(app))` first, then name one of its elements in within")
+            }
+            guard let snapshot = sameWindow else {
+                throw AgentError("the window changed; run `cu state` again before reading a subtree")
             }
             return try snapshot.element(index)
         }
@@ -263,6 +269,9 @@ final class Agent {
             mode = .enhanced
             try await Task.sleep(for: .milliseconds(600))
             walker = walkTree(appElement, root: root, keyWindow: keyWindow, request: request, previous: previous, from: subtree)
+        }
+        guard walker.readRoot else {
+            throw AgentError("accessibility lost the requested window or element while reading it")
         }
         var handles = walker.handles
         if subtree != nil {
@@ -292,8 +301,8 @@ final class Agent {
         if request.screenshot == false {
             screenshot["error"] = "skipped (no_screenshot)"
             // Pixels the agent reads off its last picture still map while the window has not moved or changed size.
-            if let earlier = snapshots[pid], earlier.capture != nil, earlier.frame == rootFrame {
-                capture = earlier.capture
+            if let sameWindow, let picture = sameWindow.capture, sameWindow.frame == rootFrame {
+                capture = picture
             } else {
                 captureProblem = "the window moved or changed size since the last screenshot, and this state was taken with no_screenshot; run `cu state \(Targets.name(app))` without it"
             }
@@ -399,19 +408,11 @@ final class Agent {
         let appElement = AXUIElementCreateApplication(app.processIdentifier)
         let clock = ContinuousClock()
         let deadline = clock.now + timeout
-        var last: [String]?
-        var repeats = 0
+        var stability = TreeStability()
         try? await Task.sleep(for: .milliseconds(120))
-        while clock.now < deadline {
-            let lines = walkKeyWindow(appElement, maxElements: 400)?.lines ?? []
-            if lines == last {
-                repeats += 1
-                if repeats >= 2 {
-                    return true
-                }
-            } else {
-                repeats = 0
-                last = lines
+        while !Task.isCancelled && clock.now < deadline {
+            if stability.observe(walkKeyWindow(appElement, maxElements: 400)?.lines) {
+                return true
             }
             try? await Task.sleep(for: .milliseconds(120))
         }
@@ -425,7 +426,8 @@ final class Agent {
         }
         var request = Request(command: "state")
         request.maxElements = maxElements
-        return walkTree(appElement, root: AX.container(of: keyWindow).window ?? keyWindow, keyWindow: keyWindow, request: request, previous: HandleTable())
+        let walker = walkTree(appElement, root: AX.container(of: keyWindow).window ?? keyWindow, keyWindow: keyWindow, request: request, previous: HandleTable())
+        return walker.readRoot ? walker : nil
     }
 
     /// Chromium and Electron build their accessibility tree only once an assistive app asks for it.
@@ -477,6 +479,14 @@ final class Agent {
         AX.keyWindow(of: AXUIElementCreateApplication(app.processIdentifier)).flatMap(AX.frame)
     }
 
+    /// An element or pixel belongs to the window we inspected, even if another window is now key.
+    func actionWindowFrame(_ app: NSRunningApplication, _ request: Request) -> CGRect? {
+        if request.command != "menu", request.element != nil || request.x != nil || request.command == "drag" {
+            return snapshots[app.processIdentifier].flatMap { AX.frame($0.window) }
+        }
+        return keyWindowFrame(app)
+    }
+
     /// Starts or keeps the session for a call on the app: `point` picks the screen, and the person's hand in
     /// `window` takes over. Behind the person's work, which is unless the call asked for the front, the menu names the app.
     func begin(_ app: NSRunningApplication, _ request: Request, near point: CGPoint?, window: CGRect?) {
@@ -498,7 +508,7 @@ final class Agent {
     /// Wraps one action in the overlay: in front the cursor glides to the target first and shows the action there.
     func act(_ app: NSRunningApplication, _ request: Request, at point: CGPoint?, as action: ActionLook, reportPoint: Bool = true, _ body: () async throws -> [String: Any]) async throws -> [String: Any] {
         try checkStopped()
-        begin(app, request, near: point, window: keyWindowFrame(app))
+        begin(app, request, near: point, window: actionWindowFrame(app, request))
         if request.front != true {
             overlay.keepPersonInFront(for: 3)
         }

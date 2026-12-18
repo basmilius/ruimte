@@ -93,9 +93,13 @@ enum WindowCapture {
         }
     }
 
-    /// Every window on screen, front to back.
     static func onScreenStack() -> [StackedWindow] {
-        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        stack(includingOtherSpaces: false)
+    }
+
+    static func stack(includingOtherSpaces: Bool) -> [StackedWindow] {
+        let scope: CGWindowListOption = includingOtherSpaces ? .optionAll : .optionOnScreenOnly
+        let list = CGWindowListCopyWindowInfo([scope, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         return list.compactMap { entry in
             guard let id = entry[kCGWindowNumber as String] as? Int,
                   let pid = entry[kCGWindowOwnerPID as String] as? Int,
@@ -108,7 +112,8 @@ enum WindowCapture {
                 pid: pid_t(pid),
                 layer: entry[kCGWindowLayer as String] as? Int ?? 0,
                 frame: frame,
-                alpha: entry[kCGWindowAlpha as String] as? Double ?? 1
+                alpha: entry[kCGWindowAlpha as String] as? Double ?? 1,
+                onScreen: !includingOtherSpaces || entry[kCGWindowIsOnscreen as String] as? Bool == true
             )
         }
     }

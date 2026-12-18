@@ -13,7 +13,7 @@ extension Agent {
         guard let info = ElementInfo.read(element) else {
             throw AgentError("element \(index) is gone; run `cu state` again")
         }
-        let window = keyWindowFrame(app)
+        let window = actionWindowFrame(app, request)
         begin(app, request, near: info.frame?.center, window: window)
         defer {
             overlay.finishAction()
@@ -46,7 +46,7 @@ extension Agent {
             watched = try snapshot(for: app).element(index)
         }
         let appElement = AXUIElementCreateApplication(app.processIdentifier)
-        let window = keyWindowFrame(app)
+        let window = actionWindowFrame(app, request)
         begin(app, request, near: window?.center, window: window)
         defer {
             overlay.finishAction()
@@ -59,7 +59,7 @@ extension Agent {
         while true {
             try checkStopped()
             let value = watched.flatMap { AX.describe(AX.attribute($0, kAXValueAttribute)) }.flatMap(VisibleText.clean)
-            let elements = watched == nil ? walkKeyWindow(appElement, maxElements: Self.searchLimit)?.elements ?? [] : []
+            let elements = watched == nil ? walkKeyWindow(appElement, maxElements: Self.searchLimit)?.elements : nil
             if condition.holds(elements, value: value) {
                 met = true
                 break

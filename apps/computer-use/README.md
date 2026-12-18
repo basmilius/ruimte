@@ -134,7 +134,7 @@ One line per meaningful element: controls, anything with a title, value or descr
     [36] Button "Save" id="OKButton" (679,469 81x26)
 ```
 
-- `[N]` is the handle for `--element`, stable for the same element and never reused until `instance` changes. A handle of the state before the last still works while its element answers, or, when the app made a new object for it, while the last state lists exactly one element with the same role, label and identifier.
+- `[N]` is the handle for `--element`, stable for the same element and never reused until `instance` changes. Within the same window a handle of the state before the last still works while its element answers, or, when the app made a new object for it, while the last state lists exactly one element with the same role, label and identifier. A change of window discards old handles and screenshot coordinates.
 - Frames are screen points, top-left origin of the main display. A mouse event on an `offscreen` element is refused until `scroll --element` brings it in.
 - The tree stops at 500 elements and 60 levels by default (`truncated` says why). `--find T` reads up to 5000 elements and keeps matches with their ancestors. `--within N` lists only element `N`.
 - `screenshot.path` is a PNG of the window alone, at most 1280 px wide, without other apps or the overlay. Map a pixel with `screenX = origin.x + px / scale`.
@@ -174,7 +174,7 @@ Every result has `target`: the role, label, identifier and window acted on.
 
 ### The phantom cursor
 
-During a session the helper draws its own click-through cursor, which never appears in a screenshot, and only on the Space where the operated app has a window on screen. The real pointer only visits a point for a mouse event and returns. A session ends on a stop, on `done`, or two minutes after the last command, unless it waits on the person or the person holds it.
+During a session the helper draws its own click-through cursor immediately above the operated window. macOS layers covering windows above the cursor. The cursor is clipped to the target and hidden when the window is off the active Space or its frame matches several windows of the app. The helper's screenshots exclude the cursor. The real pointer only visits a point for a mouse event and returns. A session ends on a stop, on `done`, or two minutes after the last command, unless it waits on the person or the person holds it.
 
 ### Pause, take over, stop
 
@@ -200,7 +200,8 @@ The menu bar item (`StatusMenu.swift`) shows a template arrow and the time, or, 
 ## Known limitations
 
 - `cmd+z` on AZERTY or Dvorak presses the US-position key, since keys are ANSI key codes. `type` is unaffected.
-- Only the key window is read, with its sheet and open menus. A window on another Space cannot be read or captured, since accessibility sees only the Space the person looks at; the refusal says so, and the person brings it over. Reaching it anyway takes private SkyLight calls, which in a trial (2026-11-09) also brought the app forward, so the helper does not use them. A minimized window gives its last frame.
+- A full state reads the key window, its sheet and open menus. A window on another Space may be missing from `AXWindows` even while its focused or main window reference and existing elements still answer. In an AppKit trial (2026-12-18), `read`, `set-value` and `state --no-screenshot` kept working after a different app went full screen. Starting with the target already on another Space failed. Other apps and screenshots may behave differently. A minimized window gives its last frame.
+- When accessibility loses the window, the missing reading cannot satisfy `wait --gone` and breaks the three equal readings needed for `settled`. A wait for an element value can still check that element directly.
 - The screenshot composes the app's windows in stacking order, so another window of the same app can show behind the key window.
 - Autocorrect and smart substitutions in the target app still apply.
 - Some apps report an `AXPress` as done without acting. Click on coordinates then.

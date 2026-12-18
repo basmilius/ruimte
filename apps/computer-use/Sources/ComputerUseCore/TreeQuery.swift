@@ -43,6 +43,25 @@ public enum TreeQuery {
     }
 }
 
+/// A lost window breaks the run of equal readings, even if the same text comes back later.
+public struct TreeStability {
+    private var last: [String]?
+    private var count = 0
+
+    public init() {}
+
+    public mutating func observe(_ lines: [String]?) -> Bool {
+        guard let lines else {
+            last = nil
+            count = 0
+            return false
+        }
+        count = lines == last ? count + 1 : 1
+        last = lines
+        return count >= 3
+    }
+}
+
 /// What `wait` holds out for.
 public enum WaitCondition: Equatable, Sendable {
     /// Some element carries the text.
@@ -79,12 +98,12 @@ public enum WaitCondition: Equatable, Sendable {
     }
 
     /// `value` is the live value of the element a `.value` condition names, nil when it has none.
-    public func holds(_ elements: [ElementText], value: String?) -> Bool {
+    public func holds(_ elements: [ElementText]?, value: String?) -> Bool {
         switch self {
         case let .text(text):
-            return elements.contains { $0.contains(text) }
+            return elements?.contains { $0.contains(text) } == true
         case let .gone(text):
-            return !elements.contains { $0.contains(text) }
+            return elements?.contains { $0.contains(text) } == false
         case let .value(_, wanted):
             return value == wanted
         }

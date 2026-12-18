@@ -378,6 +378,8 @@ struct TreeWalker {
     let previous: HandleTable
 
     private(set) var lines: [String] = []
+    /// A menu or sheet may still answer after the window itself disappeared.
+    private(set) var readRoot = false
     /// The whole text of each line, in the same order.
     private(set) var elements: [ElementText] = []
     private(set) var handles: HandleTable
@@ -434,7 +436,13 @@ struct TreeWalker {
             return
         }
         visits += 1
-        guard let info = ElementInfo.read(element), !Self.skippedRoles.contains(info.role) else {
+        guard let info = ElementInfo.read(element) else {
+            return
+        }
+        if visits == 1 {
+            readRoot = !info.role.isEmpty
+        }
+        guard !Self.skippedRoles.contains(info.role) else {
             return
         }
         let repeatsParent = info.role == kAXStaticTextRole && info.label != nil && info.label == parentLabel
