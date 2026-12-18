@@ -565,8 +565,16 @@ final class ChatPresentation {
                 if active { rows.append(Self.workingRow(turnID: turnID, turn: turn, conversation: conversation)) }
                 continue
             }
-            // Steering splits the conversation inside a turn. Earlier responses keep their place above it.
-            let split = (conversation.lastIndex { if case .user = $0.item { true } else { false } } ?? -1) + 1
+            // Steering, by a person or a message of another node, splits the conversation inside a turn. Earlier
+            // responses keep their place above it.
+            let lastInput = conversation.lastIndex {
+                switch $0.item {
+                case .user: true
+                case .note(let note): note.message != nil
+                default: false
+                }
+            }
+            let split = (lastInput ?? -1) + 1
             rows += shown(rowsFor(Array(conversation[..<split]), children: children))
             let work = Array(conversation[split...])
             let workRows = rowsFor(work, children: children)
