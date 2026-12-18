@@ -3,6 +3,7 @@ import { connect } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { CodedError } from '@adecore/agents';
 import { homeFolder } from '@ruimte/service/home';
+import { computerUseAppPath } from '@ruimte/service/runtime';
 import type { z } from 'zod';
 import { readLocalSecret } from '../auth/local-secret.ts';
 import { errorText } from '../error-text.ts';
@@ -70,9 +71,9 @@ export function locateHelperApp(options: { platform: string; compiled: boolean; 
     if (options.platform !== 'darwin') {
         return null;
     }
-    const path = options.compiled
-        ? join(dirname(options.execPath), '..', '..', 'Helpers', 'Ruimte Computer Use.app')
-        : resolve(options.sourceDir, '..', '..', 'computer-use', 'dist', 'Ruimte Computer Use Dev.app');
+
+    const path = computerUseAppPath(options.compiled ? { resources: dirname(dirname(options.execPath)) } : { apps: resolve(options.sourceDir, '..', '..') });
+
     return existsSync(path) ? path : null;
 }
 

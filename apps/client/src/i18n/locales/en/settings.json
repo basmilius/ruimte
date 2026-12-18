@@ -1638,6 +1638,10 @@
         "description": "Agents see and operate only the apps you allow.",
         "enable": "Allow computer use on {{machine}}",
         "allow": "Allow computer use",
+        "lockedUse": {
+            "label": "Allow while your Mac is locked",
+            "description": "This version of Ruimte can only control apps while your Mac is unlocked."
+        },
         "failed": "Could not load Computer use",
         "machine": {
             "notConnected": "Not connected. Change this from the machine's details under Account, or while a project on it is open.",
@@ -1667,6 +1671,11 @@
             "unknown": "Checking…"
         },
         "open": "Open System Settings",
+        "helper": {
+            "description": "If this app isn't listed in System Settings, drag it from Finder into the permissions list.",
+            "reveal": "Show in Finder",
+            "failed": "Couldn't show {{name}} in Finder."
+        },
         "restartNote": "Screen Recording takes effect when you return to this window.",
         "checkAgain": "Check again",
         "remote": "Allow these on {{machine}} itself, in System Settings > Privacy & Security.",

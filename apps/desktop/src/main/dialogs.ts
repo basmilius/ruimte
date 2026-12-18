@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isWebLink } from '@adecore/shell';
+import { computerUseAppPath } from '@ruimte/service/runtime';
 import { allFilesLabel, openDialogPlan, parseOpenPathRequest, parseSavePathRequest } from '../database-bridge';
 import { electron } from '../electron';
 import { copyablePaths, copyFilesOnWindows, fileClipboard, osClipboardFormat } from '../file-clipboard';
@@ -30,6 +31,20 @@ async function askSavePath(window: Electron.BrowserWindow, suggestedName: string
             ...(extension ? { filters: [{ name: mime, extensions: [extension] }] } : {})
         })
     );
+}
+
+export function installComputerUseReveal(ipc: DesktopIpc, repoRoot: string): void {
+    const path = computerUseAppPath(app.isPackaged ? { resources: process.resourcesPath } : { apps: join(repoRoot, 'apps') });
+
+    ipc.handle('shell:reveal-computer-use', () => {
+        if (!existsSync(path)) {
+            return false;
+        }
+
+        shell.showItemInFolder(path);
+
+        return true;
+    });
 }
 
 export function installDialogs(ipc: DesktopIpc, language: () => string | undefined): void {

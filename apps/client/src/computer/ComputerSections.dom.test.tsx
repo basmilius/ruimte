@@ -3,7 +3,8 @@ import type { ComputerAppGrants } from '@ruimte/contracts';
 import { act } from 'react';
 import { startComputerWatch } from '@/computer/watch';
 import type { DesktopBridge } from '@/desktop/bridge';
-import { useEndpoints, type Endpoint } from '@/state/endpoints';
+import { LOCAL_ENDPOINT_ID, useEndpoints, type Endpoint } from '@/state/endpoints';
+import { useServers } from '@/state/server';
 import { useUi } from '@/state/ui';
 import { useWindow } from '@/workspace/window';
 import { clickOn, mount, until, type Mounted } from '../../testing/dom';
@@ -37,8 +38,8 @@ let page: Mounted;
 let chosen: string[];
 let release: (() => void) | null;
 
-async function open(platform: string, machine: DesktopBridge['machine']): Promise<void> {
-    installDesktop({ platform, machine });
+async function open(platform: string, machine: DesktopBridge['machine'], bridge: Partial<DesktopBridge> = {}): Promise<void> {
+    installDesktop({ ...bridge, platform, machine });
     useEndpoints.getState().add(ATTIC);
     page = mount();
     await page.renderApp();
@@ -46,7 +47,7 @@ async function open(platform: string, machine: DesktopBridge['machine']): Promis
     await until(() => everything().includes('Allow computer use on Attic'));
 }
 
-async function openGrants(grants: ComputerAppGrants): Promise<FakeMachine> {
+async function openGrants(grants: ComputerAppGrants, bridge: Partial<DesktopBridge> = {}): Promise<FakeMachine> {
     const machine = new FakeMachine();
     machine.answer('computer.status', () => ({ enabled: true, present: true, running: true, accessibility: true, screenRecording: true }));
     machine.answer('computer.grants', () => grants);
@@ -56,7 +57,7 @@ async function openGrants(grants: ComputerAppGrants): Promise<FakeMachine> {
         stopWatch();
         releaseMachine();
     };
-    await open('darwin', machineBridge('local'));
+    await open('darwin', machineBridge('local'), bridge);
     await until(() => everything().includes('Allowed apps'));
     return machine;
 }
@@ -111,6 +112,68 @@ describe('Settings > Agents > Computer use of an app that runs no machine', () =
 });
 
 describe('Settings > Agents > Computer use app grants', () => {
+    test('a missing permission offers the local helper in Finder without requesting access', async () => {
+        let reveals = 0;
+
+        const machine = await openGrants(
+            { always: [], terminals: [], thisTime: [] },
+            {
+                openSystemSettings: async () => undefined,
+                revealComputerUse: async () => ++reveals > 1
+            }
+        );
+
+        const status = { enabled: true, present: true, running: true, accessibility: true, screenRecording: false };
+        const previous = useServers.getState();
+
+        try {
+            await act(async () => {
+                useServers.getState().setInfo(LOCAL_ENDPOINT_ID, { platform: 'darwin', version: null, model: null, home: null });
+                machine.emit('computer.status', status);
+            });
+
+            await until(() => buttonWithText('Show in Finder') !== null);
+            await clickOn(buttonWithText('Show in Finder'));
+
+            expect(everything()).toContain("Couldn't show Ruimte Computer Use");
+
+            await clickOn(buttonWithText('Show in Finder'));
+
+            expect(everything()).not.toContain("Couldn't show Ruimte Computer Use");
+            expect(reveals).toBe(2);
+            expect(machine.requests('computer.requestGrant')).toEqual([]);
+
+            await act(async () => machine.emit('computer.status', { ...status, screenRecording: true }));
+
+            expect(buttonWithText('Show in Finder')).toBeNull();
+        } finally {
+            await act(async () => useServers.setState(previous, true));
+        }
+    });
+
+    test('a preview cannot grant permission to use a locked Mac', async () => {
+        const previous = import.meta.env.DEV;
+
+        try {
+            Object.assign(import.meta.env, { DEV: true });
+            const machine = await openGrants({ always: [], terminals: [], thisTime: [] });
+            const switches = document.querySelectorAll('[role="switch"][aria-label="Allow while your Mac is locked"]');
+            const control = switches.item(0);
+
+            expect(switches).toHaveLength(1);
+            expect(control.getAttribute('aria-checked')).toBe('false');
+            expect(control.hasAttribute('disabled') || control.getAttribute('aria-disabled') === 'true').toBe(true);
+            expect(everything()).toContain('only control apps while your Mac is unlocked');
+            expect(machine.requests('computer.setEnabled')).toEqual([]);
+        } finally {
+            if (previous === undefined) {
+                Reflect.deleteProperty(import.meta.env, 'DEV');
+            } else {
+                Object.assign(import.meta.env, { DEV: previous });
+            }
+        }
+    });
+
     test('empty app grants show their empty states without revoke controls', async () => {
         const machine = await openGrants({ always: [], terminals: [], thisTime: [] });
         expect(everything()).toContain('No apps allowed.');

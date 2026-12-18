@@ -162,6 +162,7 @@ export interface DesktopBridge {
     openExternal(url: string): Promise<void>;
     /* Opens a pane of System Settings on macOS, only the ones the shell allows (`isSystemSettingsPane`). */
     openSystemSettings?(url: string): Promise<void>;
+    revealComputerUse?(): Promise<boolean>;
     openGuestDevTools(webContentsId: number): void;
     /* A png of a guest page, which is how an agent gets a picture of the page it drives. */
     capturePage?(webContentsId: number): Promise<Uint8Array | null>;
