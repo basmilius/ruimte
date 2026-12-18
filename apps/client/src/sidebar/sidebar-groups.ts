@@ -35,7 +35,7 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
     const activities = useNodeActivity((state) => state.byKey);
     const activeWaiting = useWaitingCount();
     const sessions = useSessions((state) => state.byKey);
-    const chats = useChats((state) => state.statusByKey);
+    const chats = useChats((state) => state.activityByKey);
     const waitingSince = useWaitingSince((state) => state.byKey);
     const cardWaits = useCardWaits();
     // Kept by hand: an effect depends on it.

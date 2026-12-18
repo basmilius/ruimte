@@ -64,7 +64,9 @@ describe('a page that frames another page of its folder', () => {
     });
 });
 
-const weight = (html: string): number => new TextEncoder().encode(html).length;
+function weight(html: string): number {
+    return new TextEncoder().encode(html).length;
+}
 
 describe('what a standing page builds', () => {
     test('stays within the bounds of a visual however often one page is framed, the rest staying the path they were', async () => {

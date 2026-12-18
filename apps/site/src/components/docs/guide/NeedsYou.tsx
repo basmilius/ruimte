@@ -1,12 +1,11 @@
 'use client';
 
 import { ArrowUp, Circle, CircleCheck, Hash, MessageCircleQuestionMark, Terminal } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
 import { CanvasNode } from '../../app/canvas.tsx';
-import { AssistantText, PromptStack, WorkingRow } from '../../app/chat.tsx';
+import { AssistantText, PromptDrawer, PromptStack, WorkingRow } from '../../app/chat.tsx';
 import { AppWindow, Dock, Rail, Sidebar, type SidebarRow, TopRow } from '../../app/chrome.tsx';
 import { Button } from '../../app/primitives.tsx';
-import { EASE, useTimeline } from '../../film/playback.ts';
+import { useTimeline } from '../../film/playback.ts';
 import { Stage } from '../../film/Stage.tsx';
 
 const STEPS = [1800, 2000, 400, 4200] as const;
@@ -65,23 +64,11 @@ function NeedsYouScene() {
                         </div>
                     </CanvasNode>
                     {/* `canvas/PromptStack.tsx`: the canvas's prompts above the dock, at most `max-w-xl` wide. */}
-                    <AnimatePresence>
-                        {!answered && (
-                            <motion.div
-                                className="absolute inset-x-0 bottom-16 flex justify-center px-6"
-                                initial={{ opacity: 0, y: 16 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                exit={{ opacity: 0, y: 10 }}
-                                transition={{ duration: 0.4, ease: EASE }}
-                            >
-                                <div className="w-full max-w-[576px]">
-                                    <PromptStack title="Saved carts" status="needs-you" meta="Claude Code · chat · 12:04">
-                                        <QuestionCard picked={step >= 1} pressed={step === 2} />
-                                    </PromptStack>
-                                </div>
-                            </motion.div>
-                        )}
-                    </AnimatePresence>
+                    <PromptDrawer shown={!answered} width={576} inset="px-6">
+                        <PromptStack title="Saved carts" status="needs-you" meta="Claude Code · chat · 12:04">
+                            <QuestionCard picked={step >= 1} pressed={step === 2} />
+                        </PromptStack>
+                    </PromptDrawer>
                     <div className="absolute inset-x-0 bottom-4 flex justify-center">
                         <Dock waiting={waiting.length} working={answered ? 1 : 0} />
                     </div>

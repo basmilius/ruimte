@@ -7,8 +7,13 @@ function run(start: number, end: number, extra: Partial<ProvenanceRun> = {}): Pr
     return { id: `run-${start}`, chatId: 'chat-a', turnId: 'turn-1', at: 1, promptExcerpt: '', start, end, review: 'pending', via: 'tool', ...extra };
 }
 
-const lines = (text: string): string[] => text.split(' ');
-const hashes = (text: string): string[] => hashLines(lines(text));
+function lines(text: string): string[] {
+    return text.split(' ');
+}
+
+function hashes(text: string): string[] {
+    return hashLines(lines(text));
+}
 
 describe('mapRuns', () => {
     test('lines inserted above move the run down', () => {

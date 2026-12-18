@@ -15,7 +15,9 @@ import {
     Terminal,
     type LucideIcon
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import type { ReactNode } from 'react';
+import { EASE } from '../film/playback.ts';
 import { StatusDot, type AgentStatus, ClaudeMark } from './canvas.tsx';
 import { Button, IconButton, Typed } from './primitives.tsx';
 
@@ -198,6 +200,39 @@ export function ApprovalCard({
                 </Button>
             </div>
         </div>
+    );
+}
+
+/** A `PromptStack` that rises over the dock while `shown`, `width` pixels wide at most. */
+export function PromptDrawer({
+    shown,
+    width,
+    inset,
+    children
+}: {
+    readonly shown: boolean;
+    readonly width: number;
+    /** The Tailwind side padding of the strip it sits in. */
+    readonly inset: 'px-4' | 'px-6';
+    readonly children: ReactNode;
+}) {
+    return (
+        <AnimatePresence>
+            {shown && (
+                <motion.div
+                    key="stack"
+                    className={`absolute inset-x-0 bottom-16 flex justify-center ${inset}`}
+                    initial={{ opacity: 0, y: 16 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: 10 }}
+                    transition={{ duration: 0.4, ease: EASE }}
+                >
+                    <div className="w-full" style={{ maxWidth: width }}>
+                        {children}
+                    </div>
+                </motion.div>
+            )}
+        </AnimatePresence>
     );
 }
 

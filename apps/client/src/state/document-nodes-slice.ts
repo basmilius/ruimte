@@ -16,7 +16,7 @@ import { activateTab, closeTab, locateView, replaceViewId } from '@/layout/split
 import { crossMoveHistory, nextId } from '@/state/canvas-model';
 import type { DocumentState } from '@/state/document';
 import { centerOfView, withRenamedNode, type DocumentKit } from '@/state/document-model';
-import { canvasPatchBetween, movedItemsOf, withMovedItemsBack, type CrossMove, type MovedItems } from '@/state/moved-items';
+import { canvasIn, canvasPatchBetween, movedItemsOf, withMovedItemsBack, type CrossMove, type MovedItems } from '@/state/moved-items';
 import { defaultNodeSize, machineNodeSizes } from '@/state/node-size';
 
 /*
@@ -46,11 +46,6 @@ function reloadShownCanvas(peers: DocumentKit['peers'], views: readonly ProjectV
 
 function canvasHolding(views: readonly ProjectView[], nodeId: string): ProjectCanvasView | undefined {
     return views.filter(isCanvasView).find((view) => view.nodes.some((node) => node.id === nodeId));
-}
-
-function canvasIn(views: readonly ProjectView[], viewId: string): ProjectCanvasView | null {
-    const view = views.find((candidate) => candidate.id === viewId);
-    return view && isCanvasView(view) ? view : null;
 }
 
 /*

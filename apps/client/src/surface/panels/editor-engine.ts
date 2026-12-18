@@ -1,5 +1,5 @@
 import type { EditorEngine } from '@adecore/editor';
-import { isApplePlatform } from '@adecore/ui';
+import { isApplePlatform, prefetcher } from '@adecore/ui';
 import { codeHighlighter } from '@/code-highlighter';
 import { currentEditorKeymap } from '@/surface/shortcut-overrides';
 import { shellShortcuts } from '@/surface/terminal-keymap';
@@ -9,7 +9,7 @@ let loading: Promise<EditorEngine> | null = null;
 let loaded: EditorEngine | null = null;
 
 /*
- * The editor loads with the first file opened. It colors with the highlighter the viewer's `codeToHtml`
+ * The editor loads with the first file opened, or earlier when the page is idle. It colors with the highlighter the viewer's `codeToHtml`
  * sits on (`highlight.ts`), so a grammar loads once for both, and it hands back the shortcuts any text
  * field does, so the palette opens from a file the way it does from the composer.
  */
@@ -45,3 +45,6 @@ async function createEngine(): Promise<EditorEngine> {
 export function loadedEditorEngine(): EditorEngine | null {
     return loaded;
 }
+
+// A canvas full of files then mounts editors at once, instead of plain placeholders the editors replace.
+prefetcher.register(loadEditorEngine);

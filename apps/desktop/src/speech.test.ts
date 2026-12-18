@@ -109,7 +109,7 @@ test('an old process closing cannot clear a new session', async () => {
     const old = run.service.start('old', 'nl-NL');
     const rejection = old.catch((error: Error) => error.message);
     run.service.cancel('old');
-    expect(await rejection).toContain('cancelled');
+    expect(await rejection).toContain('canceled');
     const fresh = run.service.start('new', 'nl-NL');
     run.children[0]!.emit('close', 0);
     run.emit(0, { type: 'failed', sessionId: 'old', message: 'old' });

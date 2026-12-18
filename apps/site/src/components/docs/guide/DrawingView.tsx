@@ -7,7 +7,6 @@ import {
     Hand,
     Hash,
     LockOpen,
-    Maximize,
     Minus,
     MoreHorizontal,
     MousePointer2,
@@ -15,14 +14,13 @@ import {
     Palette,
     Pencil,
     PenTool,
-    Plus,
     Redo2,
     Square,
     StickyNote,
     Type,
     Undo2
 } from 'lucide-react';
-import { FLOAT } from '../../app/chrome.tsx';
+import { FLOAT, ZoomControls } from '../../app/chrome.tsx';
 import { Sketch } from '../../app/drawing.tsx';
 import { IconButton, Separator } from '../../app/primitives.tsx';
 import { useTimeline } from '../../film/playback.ts';
@@ -80,12 +78,7 @@ function DrawingScene() {
                         <IconButton icon={Palette} />
                     </span>
                     <Separator />
-                    <span className="inline-flex items-center gap-px">
-                        <IconButton icon={Minus} />
-                        <span className="flex h-8 min-w-14 items-center justify-center rounded-lg px-1 text-[13px] text-text-muted tabular-nums">100%</span>
-                        <IconButton icon={Plus} />
-                        <IconButton icon={Maximize} />
-                    </span>
+                    <ZoomControls />
                     <Separator />
                     <span className="inline-flex items-center gap-px">
                         <IconButton icon={MoreHorizontal} />

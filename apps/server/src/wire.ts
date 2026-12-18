@@ -5,6 +5,17 @@ export type SessionEvent = { [E in EventType]: { event: E; payload: EventMap[E] 
 
 export type SessionSink = (event: SessionEvent) => void;
 
+/* The chat an event says has exited, or null for any other event. */
+export function exitedChatOf(event: SessionEvent): string | null {
+    if (event.event !== 'chat.event') {
+        return null;
+    }
+
+    const { chatId, event: chat } = event.payload;
+
+    return (chat.type === 'info' || chat.type === 'reset') && chat.info.status === 'exited' ? chatId : null;
+}
+
 export interface ClientAccess {
     reachability: 'loopback' | 'lan' | 'tunnel' | 'public';
     // The session behind the socket; null for a client that presented the local secret.

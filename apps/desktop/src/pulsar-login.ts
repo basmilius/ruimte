@@ -15,7 +15,7 @@ export interface LoginCallback {
 
 export interface LoopbackLogin {
     redirectUri: string;
-    // Settles with the first callback, rejects when the wait runs out or the login is cancelled.
+    // Settles with the first callback, rejects when the wait runs out or the login is canceled.
     callback: Promise<LoginCallback>;
     cancel(): void;
 }
@@ -107,7 +107,7 @@ export function listenForLogin(options: { timeoutMs?: number; ports?: readonly n
             resolveListening({
                 redirectUri: `http://127.0.0.1:${port}${APP_REDIRECT_LOOPBACK_PATH}`,
                 callback,
-                cancel: () => finish({ error: new Error('The sign-in was cancelled') })
+                cancel: () => finish({ error: new Error('The sign-in was canceled') })
             });
         });
         listenNext();

@@ -41,7 +41,9 @@ describe('the count of what needs you in the dock', () => {
             useChats.setState((state) => {
                 const [key, row] = Object.entries(state.statusByKey).find(([each]) => splitKey(each).id === 'asking')!;
                 const waiting = { ...row, info: { ...row.info, status: 'needs-you' as const } };
-                return { statusByKey: { ...state.statusByKey, [key]: waiting, [endpointKey(splitKey(key).endpointId, LATER.id)]: waiting } };
+                const statusByKey = { ...state.statusByKey, [key]: waiting, [endpointKey(splitKey(key).endpointId, LATER.id)]: waiting };
+
+                return { statusByKey, activityByKey: statusByKey };
             });
         });
         await until(() => waitingCount() === '1');
@@ -66,13 +68,13 @@ describe('the count of what needs you in the dock', () => {
             useChats.setState((state) => {
                 const [key, row] = Object.entries(state.statusByKey).find(([each]) => splitKey(each).id === 'asking')!;
                 const waiting = (requests: ChatRequestSummary[]) => ({ ...row, info: { ...row.info, status: 'needs-you' as const, requests } });
-                return {
-                    statusByKey: {
-                        ...state.statusByKey,
-                        [key]: waiting([question(2_000, 'Which database?')]),
-                        [endpointKey(splitKey(key).endpointId, LATER.id)]: waiting([question(1_000, 'Ship it today?')])
-                    }
+                const statusByKey = {
+                    ...state.statusByKey,
+                    [key]: waiting([question(2_000, 'Which database?')]),
+                    [endpointKey(splitKey(key).endpointId, LATER.id)]: waiting([question(1_000, 'Ship it today?')])
                 };
+
+                return { statusByKey, activityByKey: statusByKey };
             });
         });
         await until(() => waitingCount() === '2');

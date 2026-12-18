@@ -112,7 +112,7 @@ describe('opening a project', () => {
         expect(steps).toEqual(['ensure:local']);
     });
 
-    test('a run cancelled while connecting stops before anything moves, and going back undoes nothing', async () => {
+    test('a run canceled while connecting stops before anything moves, and going back undoes nothing', async () => {
         const controller = new AbortController();
         const { deps, steps } = spyDeps(HERE, {
             ensure: (_endpointId, signal) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(new Error('stopped'))))
@@ -197,7 +197,7 @@ describe('one project in one window', () => {
         expect(here()).toEqual(HERE);
     });
 
-    test('a run cancelled after the claim asks for the project on screen again', async () => {
+    test('a run canceled after the claim asks for the project on screen again', async () => {
         const claims: string[] = [];
         const controller = new AbortController();
         const { deps, steps } = spyDeps(HERE, {

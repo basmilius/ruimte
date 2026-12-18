@@ -106,7 +106,7 @@ describe('the listener', () => {
         await expect(pending).rejects.toBeDefined();
         release();
 
-        // The work was never tied to the connection: nothing cancelled it, and nothing ended on the way.
+        // The work was never tied to the connection: nothing canceled it, and nothing ended on the way.
         for (let waited = 0; !finished && waited < 200; waited++) {
             await Bun.sleep(5);
         }

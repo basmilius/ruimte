@@ -17,7 +17,7 @@ import { moveTargetsOf, pickOf } from '@/canvas/move-pick';
 import { askMoveToNewCanvas, moveToCanvas, stepHistory } from '@/canvas/move-to';
 import { isNotePreviewLocked, setNotePreviewLocked } from '@/canvas/note-previews';
 import { focusedChatTextSize, resetChatTextSize } from '@/chat/text-size';
-import { defineBehaviors, type Command, type CommandBehavior, type KeyPress } from '@/commands/behavior';
+import { defineBehaviors, takeKey, type Command, type CommandBehavior } from '@/commands/behavior';
 import { keyboardOnCanvas, keyFree, onNonCanvasView } from '@/commands/key-context';
 import type { CommandMoment } from '@/commands/moment';
 import type { SplitDirection } from '@/layout/split';
@@ -31,13 +31,6 @@ import { activeViewOf, useDocument } from '@/state/document';
 import { focusedDrawing } from '@/state/drawing';
 import { useUi } from '@/state/ui';
 import { isTypingTarget } from '@/surface/canvas/typing-target';
-
-function takeKey(press: KeyPress, run: () => void): true {
-    press.event.preventDefault();
-    run();
-
-    return true;
-}
 
 /* A drawing has a camera of its own, so the same three rows act on whichever is on screen. */
 function zoomTarget() {

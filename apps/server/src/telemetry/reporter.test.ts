@@ -28,8 +28,13 @@ describe('telemetryBuild', () => {
     });
 
     test('is off in a release while DO_NOT_TRACK is set', () => {
-        expect(telemetryBuild({ RUIMTE_TELEMETRY: '1' }, true)).toBe(true);
-        expect(telemetryBuild({ RUIMTE_TELEMETRY: '1', DO_NOT_TRACK: '1' }, true)).toBe(false);
+        expect(telemetryBuild({}, true)).toBe(true);
+        expect(telemetryBuild({ DO_NOT_TRACK: '1' }, true)).toBe(false);
+    });
+
+    test('reads the stamp as the expression the compile defines, since a release has no RUIMTE_TELEMETRY in its environment', () => {
+        const source = readFileSync(new URL('./reporter.ts', import.meta.url), 'utf8');
+        expect(source).toContain("process.env.RUIMTE_TELEMETRY === '1'");
     });
 });
 

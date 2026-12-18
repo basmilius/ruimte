@@ -12,10 +12,12 @@ function editorWith(text: string, range: EditorRange): Editor {
     } as unknown as Editor;
 }
 
-const range = (startLine: number, startCharacter: number, endLine: number, endCharacter: number): EditorRange => ({
-    start: { line: startLine, character: startCharacter },
-    end: { line: endLine, character: endCharacter }
-});
+function range(startLine: number, startCharacter: number, endLine: number, endCharacter: number): EditorRange {
+    return {
+        start: { line: startLine, character: startCharacter },
+        end: { line: endLine, character: endCharacter }
+    };
+}
 
 describe('seeding the find from the selection', () => {
     test('searches for the selected text', () => {

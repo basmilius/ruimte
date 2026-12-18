@@ -238,19 +238,21 @@ const STUBS_URL = `https://codeload.github.com/JetBrains/phpstorm-stubs/tar.gz/$
 const STUBS = tarGz([{ path: `stubs-${COMMIT}/standard/a.php`, text: '<?php' }]);
 const BINARY = tarGz([{ path: 'php-language-server', text: '#!/bin/sh\n', mode: 0o755 }]);
 
-const releaseOf = (version: string, stubsCommit = COMMIT, checksum = sha256(BINARY)): NativeRelease => ({
-    sourceRevision: COMMIT,
-    version,
-    stubsCommit,
-    assets: {
-        [`${process.platform}-${process.arch}`]: {
-            url: `https://example.test/${version}.tar.gz`,
-            sha256: checksum,
-            format: 'tar.gz',
-            executable: 'php-language-server'
+function releaseOf(version: string, stubsCommit = COMMIT, checksum = sha256(BINARY)): NativeRelease {
+    return {
+        sourceRevision: COMMIT,
+        version,
+        stubsCommit,
+        assets: {
+            [`${process.platform}-${process.arch}`]: {
+                url: `https://example.test/${version}.tar.gz`,
+                sha256: checksum,
+                format: 'tar.gz',
+                executable: 'php-language-server'
+            }
         }
-    }
-});
+    };
+}
 
 describe('native install', () => {
     const checkout = () => ({ folder: join(root, 'repo'), version: '0.1.0', stubsCommit: COMMIT });

@@ -95,7 +95,7 @@ test('a start without a task is completed once the agent ran its first turn', as
     ]);
 });
 
-test('a cancelled start reads cancelled once its turn stopped, and not completed', async () => {
+test('a canceled start reads cancelled once its turn stopped, and not completed', async () => {
     const [line] = await invokeTool(daemon, 'chat-lead', 'agent_start', { cli: 'claude', prompt: 'slow' });
     const child = line!.split('\t')[0]!;
     const id = `agent.start:${child}`;

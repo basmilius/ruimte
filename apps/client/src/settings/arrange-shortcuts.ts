@@ -1,7 +1,18 @@
+import i18next from 'i18next';
 import type { Command } from '@/commands/behavior';
+import { commandKey, commandSpec } from '@/commands/registry';
 import { commandArea, editorShortcutRows, isEditorCommand } from '@/settings/editor-shortcuts';
-import { areaTitle, KEYBOARD_AREAS, shellPlatform, shortcutGroups, type KeyboardArea, type ShortcutGroup, type ShortcutRow } from '@/settings/shortcuts';
-import { hasDefaultKey } from '@/surface/default-keys';
+import {
+    areaTitle,
+    KEYBOARD_AREAS,
+    NO_KEY,
+    shellPlatform,
+    shortcutGroups,
+    type KeyboardArea,
+    type ShortcutGroup,
+    type ShortcutRow
+} from '@/settings/shortcuts';
+import { hasDefaultKey, isUnboundKeyRow, UNBOUND_KEY_ROWS } from '@/surface/default-keys';
 import { overridesSnapshot, type OverrideSnapshot } from '@/surface/shortcut-overrides';
 
 /*
@@ -29,7 +40,8 @@ export function arrangeShortcuts(
     }
 
     for (const command of commands) {
-        if (command.shortcut === undefined || isEditorCommand(command.id) || listed.has(command.id)) {
+        // The rows that ship with no key come below, since the palette leaves out a row that cannot act now.
+        if (command.shortcut === undefined || isUnboundKeyRow(command.id) || isEditorCommand(command.id) || listed.has(command.id)) {
             continue;
         }
 
@@ -37,6 +49,15 @@ export function arrangeShortcuts(
             ...(hasDefaultKey(command.id) ? { id: command.id } : {}),
             keys: command.shortcut,
             label: command.label
+        });
+    }
+
+    // Listed at any moment, key or none, so a person can give one a key with no chat open.
+    for (const id of UNBOUND_KEY_ROWS) {
+        rows.get(commandArea(id))!.push({
+            id,
+            keys: commandKey(id, snapshot) ?? NO_KEY,
+            label: i18next.t(`shell:palette.commands.${commandSpec(id).key}`)
         });
     }
 

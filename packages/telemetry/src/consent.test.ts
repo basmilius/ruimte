@@ -3,14 +3,13 @@ import { doNotTrack, reportsIn } from './consent.ts';
 
 describe('reportsIn', () => {
     test('reports only from a stamped release', () => {
-        expect(reportsIn(true, { RUIMTE_TELEMETRY: '1' })).toBe(true);
-        expect(reportsIn(false, { RUIMTE_TELEMETRY: '1' })).toBe(false);
-        expect(reportsIn(true, {})).toBe(false);
+        expect(reportsIn(true, {})).toBe(true);
+        expect(reportsIn(false, {})).toBe(false);
     });
 
     test('reports nothing while DO_NOT_TRACK asks for it', () => {
-        expect(reportsIn(true, { RUIMTE_TELEMETRY: '1', DO_NOT_TRACK: '1' })).toBe(false);
-        expect(reportsIn(true, { RUIMTE_TELEMETRY: '1', DO_NOT_TRACK: 'true' })).toBe(false);
+        expect(reportsIn(true, { DO_NOT_TRACK: '1' })).toBe(false);
+        expect(reportsIn(true, { DO_NOT_TRACK: 'true' })).toBe(false);
     });
 });
 

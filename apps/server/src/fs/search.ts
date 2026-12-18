@@ -32,15 +32,28 @@ function isWordStart(path: string, index: number): boolean {
     return before === '/' || before === '.' || before === '-' || before === '_' || before === ' ';
 }
 
+// macOS keeps a file name decomposed (e plus an accent) while a person types the composed é.
+// ASCII has nothing to compose, so most paths skip the call.
+function composed(text: string): string {
+    return /[^\p{ASCII}]/u.test(text) ? text.normalize('NFC') : text;
+}
+
 function wordsOf(query: string): string[] {
-    return query.toLowerCase().split(/\s+/).filter(Boolean);
+    return composed(query.toLowerCase()).split(/\s+/).filter(Boolean);
 }
 
 function scorePath(words: readonly string[], path: string): number | null {
     if (words.length === 0) {
         return 0;
     }
-    const haystack = path.toLowerCase();
+    const lowered = path.toLowerCase();
+    const haystack = composed(lowered);
+
+    // A plain "cafe" should still find a decomposed café, which the composed form no longer holds an e for.
+    return scoreWords(words, haystack) ?? (haystack === lowered ? null : scoreWords(words, lowered));
+}
+
+function scoreWords(words: readonly string[], haystack: string): number | null {
     const nameStart = haystack.lastIndexOf('/') + 1;
     let score = 0;
     for (const word of words) {

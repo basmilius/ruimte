@@ -3,9 +3,9 @@ import {
     NODE_SIZE_MAX,
     NODE_SIZE_MIN,
     PLACEMENT_GAP,
+    canvasGroupItems,
     gridSide,
     groupsGrownAround,
-    heldIds,
     hiddenIds,
     isUnknownNode,
     joinGroup,
@@ -13,7 +13,7 @@ import {
     lineEndOf,
     rectBeside,
     rectsWithin,
-    type GroupItem,
+    withHeldIds,
     type PlacementSide,
     type ProjectCanvasView,
     type ProjectContent,
@@ -56,18 +56,9 @@ export function resized(node: ProjectNode, w: number | null | undefined, h: numb
     return folded ? { ...node, w: size.w, ...(h == null ? {} : { expandedHeight: size.h }) } : { ...node, ...size };
 }
 
-/* Everything on a canvas a group can hold; a drawn line counts by its middle, as the client reads it. */
-function itemsOf(canvas: ProjectCanvasView): GroupItem[] {
-    return [
-        ...canvas.nodes,
-        ...canvas.texts,
-        ...(canvas.lines ?? []).map((line) => ({ id: line.id, x: (line.x + line.endX) / 2, y: (line.y + line.endY) / 2 }))
-    ];
-}
-
 /* What moves when these nodes do: the nodes themselves and everything the groups among them hold. */
 export function carriedBy(canvas: ProjectCanvasView, ids: readonly string[]): Set<string> {
-    return new Set([...ids, ...heldIds(canvas.nodes, itemsOf(canvas), ids)]);
+    return withHeldIds(canvas, ids);
 }
 
 /* The canvas with a node at a new corner. A group takes along the nodes, texts and drawn lines it holds. */
@@ -153,7 +144,12 @@ export function sideSpot(
         return spot;
     }
 
-    const skipped = new Set([anchor.id, ...framesAround(canvas.nodes, anchor.id), ...hiddenIds(canvas.nodes, itemsOf(canvas)), ...(options.leaving ?? [])]);
+    const skipped = new Set([
+        anchor.id,
+        ...framesAround(canvas.nodes, anchor.id),
+        ...hiddenIds(canvas.nodes, canvasGroupItems(canvas)),
+        ...(options.leaving ?? [])
+    ]);
     const obstacles = canvas.nodes.filter((node) => !skipped.has(node.id));
 
     for (;;) {
@@ -241,7 +237,7 @@ export function settled(before: ProjectCanvasView, canvas: ProjectCanvasView, se
  * overlaps what it holds by design, so groups are left out.
  */
 export function overlapsOf(canvas: ProjectCanvasView, ids: readonly string[]): { nodeId: string; other: string }[] {
-    const hidden = hiddenIds(canvas.nodes, itemsOf(canvas));
+    const hidden = hiddenIds(canvas.nodes, canvasGroupItems(canvas));
     const seen = canvas.nodes.filter((node) => node.kind !== 'group' && !hidden.has(node.id));
     const changed = carriedBy(canvas, ids);
     const pairs: { nodeId: string; other: string }[] = [];

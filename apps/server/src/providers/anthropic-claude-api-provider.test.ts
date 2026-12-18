@@ -11,7 +11,10 @@ import { AnthropicClaudeApiService } from './anthropic-claude-api-service.ts';
 import { ProviderRegistry } from './registry.ts';
 
 const newHome = tempHomes('ruimte-claude-provider-');
-const installed = async () => ({ installed: true, version: '2.1.320' });
+
+async function installed() {
+    return { installed: true, version: '2.1.320' };
+}
 
 async function keyedService(home: string): Promise<AnthropicClaudeApiService> {
     const service = new AnthropicClaudeApiService(async () =>

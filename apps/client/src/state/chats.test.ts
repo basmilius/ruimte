@@ -21,7 +21,7 @@ function counter(subscribe: (listener: () => void) => () => void): { calls: () =
 }
 
 afterEach(() => {
-    useChats.setState({ byKey: {}, statusByKey: {} });
+    useChats.setState({ byKey: {}, statusByKey: {}, activityByKey: {} });
 });
 
 describe('what a chat listener hears', () => {

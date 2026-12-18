@@ -7,7 +7,9 @@ function binaryStl(triangles: number): Uint8Array {
     return bytes;
 }
 
-const text = (value: string): Uint8Array => new TextEncoder().encode(value);
+function text(value: string): Uint8Array {
+    return new TextEncoder().encode(value);
+}
 
 function usdz(name: string): Uint8Array {
     const bytes = new Uint8Array(30 + name.length);

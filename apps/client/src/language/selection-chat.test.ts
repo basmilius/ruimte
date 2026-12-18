@@ -16,20 +16,26 @@ import { RuimteProject } from './ruimte-project';
 installWorkspaceRegistries();
 
 const uri = 'file:///work/app/src/score.ts';
-const at = (line: number, character: number) => ({ line, character });
 
-const node = (id: string, kind: 'file' | 'chat', x: number, extra: Record<string, unknown> = {}) => ({
-    id,
-    kind,
-    title: id,
-    x,
-    y: 0,
-    w: 300,
-    h: 200,
-    ...extra
-});
-const document = (linked: boolean): ProjectDocument =>
-    ({
+function at(line: number, character: number) {
+    return { line, character };
+}
+
+function node(id: string, kind: 'file' | 'chat', x: number, extra: Record<string, unknown> = {}) {
+    return {
+        id,
+        kind,
+        title: id,
+        x,
+        y: 0,
+        w: 300,
+        h: 200,
+        ...extra
+    };
+}
+
+function document(linked: boolean): ProjectDocument {
+    return {
         version: 3,
         rev: 1,
         name: 'Atlas',
@@ -45,7 +51,8 @@ const document = (linked: boolean): ProjectDocument =>
                 layouts: []
             }
         ]
-    }) as ProjectDocument;
+    } as ProjectDocument;
+}
 
 async function setup(text = 'let one = 1;\nlet two = 2;\nlet three = 3;\n') {
     const project = new RuimteProject(new FakeLanguageTransport(), 'p1', '/work/app');

@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { changeMarksOf } from '@/files/change-marks';
 
-const lines = (...rows: string[]): string => `${rows.join('\n')}\n`;
+function lines(...rows: string[]): string {
+    return `${rows.join('\n')}\n`;
+}
 
 describe('changeMarksOf', () => {
     test('has no marks for the same text, whatever its line endings', () => {

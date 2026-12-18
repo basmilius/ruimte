@@ -321,6 +321,20 @@ export async function insideCheckout(top: string, path: string): Promise<boolean
     }
 }
 
+export async function assertInsideCheckout(top: string, path: string): Promise<void> {
+    if (!(await insideCheckout(top, path))) {
+        throw new GitError('outside-checkout', `${path} is not inside the checkout.`);
+    }
+}
+
+/* The counts and the binary flag of a file's diff, with the patch itself still to be read. */
+async function countedResult(top: string, path: string, args: string[]): Promise<GitDiffResult> {
+    const counts = await runGit(asNumstat(args), top);
+    const stat = counts.code > 1 ? null : (parseNumstat(counts.stdout)[0] ?? null);
+
+    return { path, diff: '', added: stat?.added ?? 0, deleted: stat?.deleted ?? 0, binary: stat?.binary ?? false };
+}
+
 /*
  * A file of the working tree, or null. A path that leaves the repository, also through a symlinked
  * folder, is never read; a symlink itself is its target's name to git, not a text.
@@ -371,19 +385,9 @@ async function readSides(
 export async function diffFile(cwd: string, path: string, options: DiffOptions, mergeBase: string | null): Promise<GitDiffResult> {
     const top = await toplevel(cwd);
     // An untracked file is read through `--no-index`, which follows any path it is handed.
-    if (!(await insideCheckout(top, path))) {
-        throw new GitError('outside-checkout', `${path} is not inside the checkout.`);
-    }
+    await assertInsideCheckout(top, path);
     const args = await diffArgs(top, path, options, mergeBase);
-    const counts = await runGit(asNumstat(args), top);
-    const stat = counts.code > 1 ? null : (parseNumstat(counts.stdout)[0] ?? null);
-    const result: GitDiffResult = {
-        path,
-        diff: '',
-        added: stat?.added ?? 0,
-        deleted: stat?.deleted ?? 0,
-        binary: stat?.binary ?? false
-    };
+    const result = await countedResult(top, path, args);
     if (result.binary) {
         result.omitted = 'binary';
         return result;
@@ -438,15 +442,11 @@ export async function fileChange(cwd: string, path: string, options: FileChangeO
 
     const top = await toplevel(cwd);
 
-    if (!(await insideCheckout(top, path))) {
-        throw new GitError('outside-checkout', `${path} is not inside the checkout.`);
-    }
+    await assertInsideCheckout(top, path);
 
     const revisions = [await commitHash(top, from), ...(to === undefined ? [] : [await commitHash(top, to)])];
     const args = ['diff', ...PATCH_ARGS, ...(ignoreWhitespace ? ['--ignore-all-space'] : []), ...revisions, '--', `:(literal)${path}`];
-    const counts = await runGit(asNumstat(args), top);
-    const stat = counts.code > 1 ? null : (parseNumstat(counts.stdout)[0] ?? null);
-    const result: GitDiffResult = { path, diff: '', added: stat?.added ?? 0, deleted: stat?.deleted ?? 0, binary: stat?.binary ?? false };
+    const result = await countedResult(top, path, args);
 
     if (result.binary) {
         return { ...result, omitted: 'binary' };

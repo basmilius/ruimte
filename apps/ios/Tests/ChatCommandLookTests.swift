@@ -129,6 +129,22 @@ final class ChatCommandLookTests: XCTestCase {
         XCTAssertEqual(ChatToolPresentation.groupLabel([tool("Read", [:]), tool("Grep", [:])]).text, "2 tool calls")
     }
 
+    func testPowerShellIsAShellInTheSentenceOfBash() {
+        let shell = { (name: String) in self.tool(name, ["command": .string("Get-ChildItem")]) }
+        XCTAssertEqual(ChatToolPresentation.icon("PowerShell"), "terminal")
+        XCTAssertEqual(
+            ChatToolPresentation.summary(
+                name: "PowerShell", input: .object(["command": .string("ls"), "description": .string("List files")])),
+            "List files")
+        XCTAssertEqual(ChatToolBody.shellCommand(name: "PowerShell", input: shell("PowerShell").input), "Get-ChildItem")
+        XCTAssertEqual(
+            ChatToolPresentation.groupLabel([shell("PowerShell"), shell("PowerShell")]).text, "Ran 2 commands")
+        XCTAssertEqual(ChatToolPresentation.groupLabel([shell("Bash"), shell("PowerShell")]).text, "2 tool calls")
+        XCTAssertEqual(
+            ChatToolPresentation.turnSummary([shell("Bash"), shell("PowerShell")]),
+            [ChatToolSentence(text: "Ran 2 commands")])
+    }
+
     func testAFoldedTurnCountsRuimteCallsByThePartTheyWorkOn() {
         let summary = ChatToolPresentation.turnSummary([
             tool("Read", [:]), bash("ruimte-context node list"), bash("ruimte-context link new a b"),

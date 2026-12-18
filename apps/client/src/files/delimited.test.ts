@@ -2,7 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import type { GridColumn, GridRow, GridSort } from '@adecore/database';
 import { columnKindOf, delimiterOf, detectDelimiter, findCells, parseDelimited, sortRows, tableOf } from './delimited';
 
-const columnName = (position: number): string => `Column ${position}`;
+function columnName(position: number): string {
+    return `Column ${position}`;
+}
 
 describe('parseDelimited', () => {
     test('splits records on the delimiter and on any line break', () => {
