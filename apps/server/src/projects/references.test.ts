@@ -137,9 +137,15 @@ describe('the note in front of a message', () => {
                 '- "Docs" (browser): `context_read docs`',
                 '- "Next steps" (text on "Planning"): `context_read label`',
                 '- "Planning" (canvas): `context_read main` · read any node on it with `context_read <id>` · add nodes with `node_new <kind> view main`',
-                'When you refer back to one of them, write `#` and its name exactly as listed (#Name), and the person can open it from your answer.'
+                'When you refer back to one of them, write a link to its id, such as `[Sketch](#sketch)`: the person sees its current name and can open it from your answer.'
             ].join('\n')
         );
+    });
+
+    test('a name with brackets in it still leaves the link whole', () => {
+        const note = referenceNote([{ id: 'runner', kind: 'terminal', name: 'Fix [RP-1] now', canvas: null, sources: [] }]);
+
+        expect(note).toContain('`[Fix RP-1 now](#runner)`');
     });
 
     test('a diagram node is written under the view it shows', () => {
@@ -208,7 +214,12 @@ describe('a reference sent from the iPhone', () => {
         const project = new ProjectIndex();
         project.set('fixture', '/work/fixture', { views: fixture.views as ProjectView[] });
         const attached = attachedReferences(fixture.send, (id) => project.referenceBeside(fixture.chatId, id));
-        expect(attached).toEqual({ chats: fixture.send.chats, references: fixture.send.references, note: fixture.note });
+        expect(attached).toEqual({
+            chats: fixture.send.chats,
+            references: fixture.send.references,
+            names: { standalone: 'Release notes', research: 'Research', sketch: 'Sketch' },
+            note: fixture.note
+        });
     });
 });
 

@@ -1396,7 +1396,8 @@ struct ChatObservedRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let bookmark = bookmarkable ? presentation?.bookmarks[record.id] : nil {
-                ChatBookmarkMarker(bookmark: bookmark).frame(maxWidth: MobileMetrics.chatColumn).frame(maxWidth: .infinity)
+                ChatBookmarkMarker(bookmark: bookmark).frame(maxWidth: MobileMetrics.chatColumn).frame(
+                    maxWidth: .infinity)
             }
             ChatTimelineRow(record: record, client: client, chatID: chatID, presentation: presentation)
                 .modifier(
@@ -1473,6 +1474,10 @@ private struct ChatTimelineRow: View {
                 }
                 .environment(\.markdownTableBleed, ChatTimeline.rowInset)
                 .environment(\.chatNamesReferences, true)
+                // A message sent since changes no older reply.
+                .transformEnvironment(\.chatReferenceLookup) { lookup in
+                    lookup.referenced.removeAll { $0.at > reply.createdAt }
+                }
                 .environment(\.chatReplySource, replySource(reply))
                 .accessibilityElement(children: .contain).accessibilityLabel("Agent")
             case .thinking(let thought):

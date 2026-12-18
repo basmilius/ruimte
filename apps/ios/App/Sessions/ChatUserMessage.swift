@@ -23,9 +23,15 @@ struct ChatUserMessage: View {
         referenced.compactMap { id in lookup.item(id).map { ChatDraftReference(id: id, title: $0.name) } }
     }
 
-    /// A chat attached before `#` existed, or a view renamed or gone since, is not in the text; it stands beside it.
+    /// The message as it reads now: each reference the machine kept the sent name of, under the name it has today.
+    private var spelled: String {
+        ChatDraftSyntax.renaming(item.text, from: item.referenceNames ?? [:], to: tokens)
+    }
+
+    /// A chat attached before `#` existed, or a view gone since or renamed after a message that kept no names, is not in
+    /// the text; it stands beside it.
     private var beside: [String] {
-        let placed = Set(ChatDraftSyntax.presentReferences(in: item.text, references: tokens))
+        let placed = Set(ChatDraftSyntax.presentReferences(in: spelled, references: tokens))
         return referenced.filter { !placed.contains($0) }
     }
 
@@ -55,7 +61,9 @@ struct ChatUserMessage: View {
                 UiFlowLayout(spacing: 6) {
                     ForEach(beside, id: \.self) { id in
                         ChatReferenceChip(
-                            look: ChatReferenceChip.look(id, chat: item.chats?.contains(id) == true, lookup: lookup))
+                            look: ChatReferenceChip.look(
+                                id, chat: item.chats?.contains(id) == true, lookup: lookup,
+                                lastName: item.referenceNames?[id] ?? ""))
                     }
                 }
             }
@@ -101,7 +109,7 @@ struct ChatUserMessage: View {
 
     /// A quote only leads somewhere while the message still opens with the blockquote it was sent with.
     @ViewBuilder private var text: some View {
-        if let source = item.quoteSource?.itemId, let presentation, let quoted = ChatQuote.split(item.text) {
+        if let source = item.quoteSource?.itemId, let presentation, let quoted = ChatQuote.split(spelled) {
             VStack(alignment: .leading, spacing: 8) {
                 Button {
                     presentation.requestQuote(messageID: item.id, sourceID: source)
@@ -120,7 +128,7 @@ struct ChatUserMessage: View {
                 if !quoted.rest.isEmpty { message(quoted.rest) }
             }
         } else {
-            message(item.text)
+            message(spelled)
         }
     }
 
@@ -150,13 +158,18 @@ struct ChatSentMessage: View {
                     localized: "Message from \(message.title)",
                     comment: "%@ is the name the sending node had on the canvas")
         ) {
-            ChatReferenceChip(look: ChatReferenceChip.look(message.from, chat: false, lookup: lookup, lastName: message.title))
+            ChatReferenceChip(
+                look: ChatReferenceChip.look(message.from, chat: false, lookup: lookup, lastName: message.title))
         }
         if ChatHeldMessages.held(message) {
             ChatHeldMessageState(client: client, chatID: chatID)
         } else if let state = message.state {
-            Text(state == .waiting ? String(localized: "Waiting for the next turn") : String(localized: "Expired before the agent read it"))
-                .font(.caption).foregroundStyle(MobileStyle.muted).frame(maxWidth: .infinity, alignment: .leading)
+            Text(
+                state == .waiting
+                    ? String(localized: "Waiting for the next turn")
+                    : String(localized: "Expired before the agent read it")
+            )
+            .font(.caption).foregroundStyle(MobileStyle.muted).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -246,8 +259,10 @@ struct ChatAgentSentMessage: View {
             dimmed: sent.state == .failed
         ) {
             HStack(spacing: 6) {
-                Label(String(localized: "To"), lucideIcon: "send", iconSize: 12).font(.caption).foregroundStyle(MobileStyle.muted)
-                ChatReferenceChip(look: ChatReferenceChip.look(sent.to, chat: false, lookup: lookup, lastName: sent.title ?? ""))
+                Label(String(localized: "To"), lucideIcon: "send", iconSize: 12).font(.caption).foregroundStyle(
+                    MobileStyle.muted)
+                ChatReferenceChip(
+                    look: ChatReferenceChip.look(sent.to, chat: false, lookup: lookup, lastName: sent.title ?? ""))
             }
         }
         HStack(spacing: 6) {
@@ -408,7 +423,8 @@ struct ChatReferenceChip: View {
         }
         guard let item = lookup.item(id) else {
             return Look(
-                id: id, icon: "circle-off", title: lastName.isEmpty ? String(localized: "Not in this project") : lastName,
+                id: id, icon: "circle-off",
+                title: lastName.isEmpty ? String(localized: "Not in this project") : lastName,
                 opens: false, gone: true)
         }
         return Look(
@@ -538,10 +554,10 @@ struct ChatCompactionRule: View {
     /// A size the CLI did not name, or named as zero, is left out rather than guessed.
     static func text(preTokens: Double?, postTokens: Double?) -> String {
         switch (preTokens.flatMap { $0 == 0 ? nil : $0 }, postTokens) {
-        case let (pre?, post?):
+        case (let pre?, let post?):
             String(localized: "Context compacted from \(Format.tokens(pre)) to \(Format.tokens(post)) tokens")
-        case let (pre?, nil): String(localized: "Context compacted from \(Format.tokens(pre)) tokens")
-        case let (nil, post?): String(localized: "Context compacted to \(Format.tokens(post)) tokens")
+        case (let pre?, nil): String(localized: "Context compacted from \(Format.tokens(pre)) tokens")
+        case (nil, let post?): String(localized: "Context compacted to \(Format.tokens(post)) tokens")
         case (nil, nil): String(localized: "Context compacted")
         }
     }
@@ -550,7 +566,7 @@ struct ChatCompactionRule: View {
         HStack(spacing: 12) {
             dash
             Text(Self.text(preTokens: preTokens, postTokens: postTokens))
-            .font(.caption).foregroundStyle(MobileStyle.faint).lineLimit(1).layoutPriority(1)
+                .font(.caption).foregroundStyle(MobileStyle.faint).lineLimit(1).layoutPriority(1)
             dash
         }
         .accessibilityElement(children: .combine)
@@ -625,7 +641,8 @@ struct ChatNoteRow: View {
                 iconSize: 14
             )
             .font(.callout).foregroundStyle(
-                level == .error ? MobileStyle.statusError : level == .warning ? MobileStyle.statusNeedsYou : MobileStyle.muted
+                level == .error
+                    ? MobileStyle.statusError : level == .warning ? MobileStyle.statusNeedsYou : MobileStyle.muted
             )
             .accessibilityLabel("\(Self.levelName(level)): \(parts.head)")
             if !parts.rest.isEmpty || forkTitle != nil {

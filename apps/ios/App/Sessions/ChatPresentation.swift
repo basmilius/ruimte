@@ -257,8 +257,8 @@ final class ChatPresentation {
     /// The forks this device knows of per turn, for the line under the turn.
     private(set) var forks: [String: [String]] = [:]
     var places: ChatPlaces?
-    /// What a person pointed at with `#` in this thread, which a reply's `#Name` wins over another of the same name.
-    private(set) var referenced: [String] = []
+    /// What a person pointed at with `#` in this thread, oldest first. Among several of one name a reply means the last.
+    private(set) var referenced: [ChatThreadReference] = []
     /// The thread's turns in order, kept with the rows rather than read from the items, so the chat screen that asks
     /// on every render does not observe every streamed word.
     private(set) var turnIDs: [String] = []

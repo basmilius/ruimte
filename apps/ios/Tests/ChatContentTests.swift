@@ -188,5 +188,42 @@ final class ChatContentTests: XCTestCase {
         XCTAssertEqual(found, ["q3", "research"])
         XCTAssertEqual(
             ChatReferables.namedRanges(in: "#Twin", items: items, referenced: ["twin-b"]).map(\.value), ["twin-b"])
+        XCTAssertEqual(
+            ChatReferables.namedRanges(in: "#Twin", items: items, referenced: ["twin-b", "twin-a"]).map(\.value),
+            ["twin-a"])
+    }
+
+    func testAReplyLinksToAnIdUnderItsCurrentNameAndAnUnknownIdKeepsOnlyItsWords() {
+        let lookup = ChatReferenceLookup(
+            items: [
+                ChatReferable(id: "chat-a", name: "General", kind: "chat", group: .views),
+                ChatReferable(id: "chat-b", name: "General", kind: "chat", group: .views),
+                ChatReferable(id: "chat-c", name: "New name", kind: "chat", group: .views),
+            ], referenced: [ChatThreadReference(id: "chat-a", at: 1)], known: true)
+        let source = MarkdownInline.parse(
+            "[General](#chat-b), [Old](#chat-c), [Gone](#chat-d) and `[General](#chat-b)`", references: "")
+        let marked = ChatInlineMarks.marked(
+            source, font: nil, mentions: [], skills: [], cwd: nil,
+            references: ChatInlineReferences(named: true, lookup: lookup))
+        XCTAssertEqual(
+            marked.runs[\.link].compactMap(\.0),
+            [ChatReferables.url("chat-b"), ChatReferables.url("chat-c")].compactMap { $0 })
+        let plain = String(marked.characters)
+        XCTAssertTrue(plain.contains("#New name"))
+        XCTAssertFalse(plain.contains("Old"))
+        XCTAssertTrue(plain.contains("Gone"))
+        XCTAssertEqual(
+            Set(marked.runs[ChatPillAttribute.self].compactMap { $0.0?.id }).count, 3,
+            "two references and the code span")
+    }
+
+    func testASentMessageReadsItsReferencesUnderTheirCurrentNames() {
+        let current = [
+            ChatDraftReference(id: "plan", title: "Roadmap"), ChatDraftReference(id: "long", title: "Plan B"),
+        ]
+        XCTAssertEqual(
+            ChatDraftSyntax.renaming(
+                "Read #Plan and #Plan B, not `#Plan`", from: ["plan": "Plan", "long": "Plan B"], to: current),
+            "Read #Roadmap and #Plan B, not `#Plan`")
     }
 }
