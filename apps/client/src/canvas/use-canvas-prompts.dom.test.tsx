@@ -65,30 +65,42 @@ describe('useCanvasPrompts', () => {
 
         expect(page.host.textContent).toBe('agent-chat:c1:req-1:Alpha');
 
-        const sessionsRead = spyOn(useSessions, 'getState');
+        const readSessions = useSessions.getState;
+        let hookReads = 0;
+        /* The DOM run shares one process, so other code may read the sessions, or wake this hook through another store,
+           meanwhile; only a read from the canvas subscription's reconcile counts. */
+        const sessionsRead = spyOn(useSessions, 'getState').mockImplementation(() => {
+            const stack = new Error().stack ?? '';
+
+            if (stack.includes('use-canvas-prompts.ts') && stack.includes('reconcile')) {
+                hookReads++;
+            }
+
+            return readSessions();
+        });
 
         try {
             await act(async () => {
                 editor.setState({ selection: ['c1'], hoverGroupId: 'g1' });
             });
-            expect(sessionsRead).not.toHaveBeenCalled();
+            expect(hookReads).toBe(0);
 
             await act(async () => {
                 const chat = editor.getState().nodes.c1!;
                 editor.setState({ nodes: { ...editor.getState().nodes, c1: { ...chat, x: 120, y: 90, w: 500, h: 360 } } });
             });
-            expect(sessionsRead).not.toHaveBeenCalled();
+            expect(hookReads).toBe(0);
 
             await act(async () => {
                 const note = editor.getState().nodes.n1!;
                 editor.setState({ nodes: { ...editor.getState().nodes, n1: { ...note, title: 'Updated note' } } });
             });
-            expect(sessionsRead).not.toHaveBeenCalled();
+            expect(hookReads).toBe(0);
 
             await act(async () => {
                 editor.getState().renameNode('c1', 'Beta');
             });
-            expect(sessionsRead).toHaveBeenCalled();
+            expect(hookReads).toBeGreaterThan(0);
             expect(page.host.textContent).toBe('agent-chat:c1:req-1:Beta');
         } finally {
             sessionsRead.mockRestore();
