@@ -228,6 +228,8 @@ In an AppKit trial on December 18, 2026, the sample app's counter advanced throu
 
 **The preview leaves the Mac unlocked.** In Ruimte Dev, start a Computer Use turn and choose **Preview on unlocked Mac** from the helper's menu. The choice applies to the turn that opened the menu. No agent command starts it. Each display shows the current step, elapsed time and controls over its own blurred wallpaper. The helper keeps the wallpaper in memory. App grants still apply and foreground actions are refused.
 
+For Aerials, macOS can return the system default instead of the selected wallpaper. When all displays and Spaces share one background, Guardian tries the local thumbnail of the selected variant. The cache format is undocumented. If the selection is ambiguous or the thumbnail cannot be read, Guardian uses the image reported by macOS.
+
 Use Option-Space to pause or resume, Return to take over, or Option-Escape to stop. Taking over follows the ordinary session rules. The preview closes when the turn ends or the helper quits. An app that brings itself forward during its own launch or background action closes the preview without stopping the agent. Other focus changes, switching Spaces, changing displays, sleep, locking or losing the daemon interrupt the preview and stop input. A helper that restarts with a pending `guardian-active` marker reports a stop and refuses app requests until the daemon acknowledges it.
 
 #### Locked use

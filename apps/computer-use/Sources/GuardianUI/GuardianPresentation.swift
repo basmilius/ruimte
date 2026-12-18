@@ -22,6 +22,11 @@ private final class DisplayPanel: NSPanel {
     // The test window has to keep its key window for the sample field's AX binding.
     var acceptsKeys = false
     override var canBecomeKey: Bool { acceptsKeys }
+
+    // Cover the full screen even while AppKit is restoring the menu bar after tracking.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
 }
 
 private struct DisplayView: View {
@@ -79,11 +84,14 @@ public final class GuardianPresentation: ObservableObject {
             let style: NSWindow.StyleMask = keepKeyWindow ? [.borderless, .nonactivatingPanel] : [.borderless]
             let panel = DisplayPanel(contentRect: screen.frame, styleMask: style, backing: .buffered, defer: false)
             panel.acceptsKeys = !keepKeyWindow
-            panel.level = .floating
+            // An accessory app can leave the previous app's menu and status items visible.
+            panel.level = NSWindow.Level(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+            panel.hidesOnDeactivate = true
             panel.hasShadow = false
             panel.collectionBehavior = [.fullScreenAuxiliary, .stationary, .ignoresCycle]
             let content = NSHostingView(rootView: DisplayView(presentation: self, screen: screen))
             content.sizingOptions = []
+            content.safeAreaRegions = []
             panel.contentView = content
             panel.setFrame(screen.frame, display: true)
             panel.orderFront(nil)

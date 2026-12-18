@@ -1,4 +1,5 @@
 import AppKit
+import ComputerUseCore
 import CoreImage
 import ImageIO
 import SwiftUI
@@ -39,7 +40,9 @@ struct GuardianWallpaper: View {
                 }
                 let size = bounds.size
                 let image = await Task.detached {
-                    Self.load(url, fitting: size)
+                    let cache = URL.applicationSupportDirectory.appending(path: "com.apple.wallpaper")
+                    let preview = AerialWallpaper.preview(for: url, directory: cache)
+                    return preview.flatMap { Self.load($0, fitting: size) } ?? Self.load(url, fitting: size)
                 }.value
                 if !Task.isCancelled {
                     wallpaper = image
