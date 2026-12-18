@@ -72,15 +72,20 @@ public final class GuardianPresentation: ObservableObject {
     }
 
     public func show(keepKeyWindow: Bool) {
-        guard !visible, !NSScreen.screens.isEmpty else { return }
+        let screens = NSScreen.screens
+        guard !visible, !screens.isEmpty else { return }
         hideToast()
+        // AppKit can synchronously interrupt setup when activation or Dock visibility changes.
+        options = NSApp.presentationOptions
+        observeInterruptions(screens: screens)
         if !keepKeyWindow {
             previousApp = NSWorkspace.shared.frontmostApplication
             NSApp.activate()
+            guard visible else { return }
         }
-        options = NSApp.presentationOptions
         NSApp.presentationOptions = [.hideDock, .hideMenuBar]
-        for screen in NSScreen.screens {
+        guard visible else { return }
+        for screen in screens {
             let style: NSWindow.StyleMask = keepKeyWindow ? [.borderless, .nonactivatingPanel] : [.borderless]
             let panel = DisplayPanel(contentRect: screen.frame, styleMask: style, backing: .buffered, defer: false)
             panel.acceptsKeys = !keepKeyWindow
@@ -94,11 +99,17 @@ public final class GuardianPresentation: ObservableObject {
             content.safeAreaRegions = []
             panel.contentView = content
             panel.setFrame(screen.frame, display: true)
-            panel.orderFront(nil)
+            guard visible else { return }
             panels.append(panel)
+            panel.orderFront(nil)
+            guard visible else {
+                panel.orderOut(nil)
+                return
+            }
         }
         if !keepKeyWindow {
             panels.first?.makeKey()
+            guard visible else { return }
             // Activation can be declined without a didResignActive notification.
             Task { [weak self, weak first = panels.first] in
                 try? await Task.sleep(for: .milliseconds(500))
@@ -108,7 +119,6 @@ public final class GuardianPresentation: ObservableObject {
                 }
             }
         }
-        observeInterruptions()
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.visible else { return event }
             let flags = event.modifierFlags.intersection([.option, .control, .command, .shift])
@@ -126,7 +136,8 @@ public final class GuardianPresentation: ObservableObject {
         }
     }
 
-    private func observeInterruptions() {
+    private func observeInterruptions(screens: [NSScreen]) {
+        let displays = screens.map(Display.init)
         let workspace = NSWorkspace.shared.notificationCenter
         let events: [(NotificationCenter, Notification.Name)] = [
             (workspace, NSWorkspace.activeSpaceDidChangeNotification),
@@ -147,9 +158,9 @@ public final class GuardianPresentation: ObservableObject {
                         }
                         return
                     }
-                    // Changing Dock visibility alone can send a screen notification.
+                    // Compare the original displays even when the first panel is still opening.
                     if name == NSApplication.didChangeScreenParametersNotification,
-                       self.panels.count == NSScreen.screens.count,
+                       displays == NSScreen.screens.map(Display.init),
                        self.panels.allSatisfy({ $0.frame == $0.screen?.frame }) {
                         return
                     }
@@ -157,6 +168,18 @@ public final class GuardianPresentation: ObservableObject {
                 }
             }
             observers.append((center, observer))
+        }
+    }
+
+    private struct Display: Equatable {
+        let id: CGDirectDisplayID?
+        let frame: NSRect
+        let scale: CGFloat
+
+        @MainActor init(_ screen: NSScreen) {
+            id = screen.cgDirectDisplayID
+            frame = screen.frame
+            scale = screen.backingScaleFactor
         }
     }
 

@@ -88,6 +88,8 @@ final class TrialController: ObservableObject {
                 MainActor.assumeIsolated {
                     // The system prompt can take focus. Returning from it never starts a test.
                     if name == NSApplication.didResignActiveNotification && self?.verifying == true { return }
+                    // Guardian checks the actual displays, including while it hides the Dock.
+                    if name == NSApplication.didChangeScreenParametersNotification && self?.presentation.visible == true { return }
                     self?.stop()
                 }
             }
