@@ -341,7 +341,7 @@ export function copyContentProblem(content: unknown): string | null {
         return 'copy: html must be a string';
     }
 
-    if (png !== undefined && (Object.prototype.toString.call(png) !== '[object Uint8Array]' || pngSize(png as Uint8Array) === null)) {
+    if (png !== undefined && (!isUint8Array(png) || pngSize(png) === null)) {
         return 'copy: png must be the bytes of a PNG image as a Uint8Array';
     }
 
@@ -417,7 +417,13 @@ export const RENDER_KINDS: Readonly<Record<string, { formats: readonly Extension
     drawing: { formats: ['png', 'svg'], permissions: [] },
     diagram: { formats: ['png', 'svg'], permissions: [] }
 };
+
 const DIRECT_RENDER_FORMATS: readonly ExtensionRenderFormat[] = ['pdf', 'png'];
+
+// `Object.hasOwn`, so a kind such as `constructor` reads nothing from the prototype.
+function renderKindOf(kind: string): (typeof RENDER_KINDS)[string] | null {
+    return Object.hasOwn(RENDER_KINDS, kind) ? (RENDER_KINDS[kind] ?? null) : null;
+}
 
 function isRenderFormat(format: string): format is ExtensionRenderFormat {
     return (RENDER_FORMATS as readonly string[]).includes(format);
@@ -567,7 +573,7 @@ export function renderPermissions(target: object): readonly string[] {
 
 /* What a node or a view of this kind asks beside `context.read`, or null for a kind that does not render. */
 export function renderKindPermissions(kind: string): readonly string[] | null {
-    return Object.hasOwn(RENDER_KINDS, kind) ? RENDER_KINDS[kind]!.permissions : null;
+    return renderKindOf(kind)?.permissions ?? null;
 }
 
 /*
@@ -584,11 +590,13 @@ export function renderUnavailable(kind: string | null, format: string): string |
         return DIRECT_RENDER_FORMATS.includes(format) ? null : `Only a drawing or a diagram renders to ${format}`;
     }
 
-    if (!Object.hasOwn(RENDER_KINDS, kind)) {
+    const renders = renderKindOf(kind);
+
+    if (renders === null) {
         return `A ${kind} cannot be rendered`;
     }
 
-    return RENDER_KINDS[kind]!.formats.includes(format) ? null : `A ${kind} cannot be rendered to ${format}`;
+    return renders.formats.includes(format) ? null : `A ${kind} cannot be rendered to ${format}`;
 }
 
 /* What an extension's `locales/<language>.json` holds: words, by key, nested as deep as it likes. */

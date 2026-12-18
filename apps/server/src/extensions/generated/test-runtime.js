@@ -6276,7 +6276,7 @@ function copyContentProblem(content) {
   if (html !== undefined && typeof html !== "string") {
     return "copy: html must be a string";
   }
-  if (png !== undefined && (Object.prototype.toString.call(png) !== "[object Uint8Array]" || pngSize(png) === null)) {
+  if (png !== undefined && (!isUint8Array(png) || pngSize(png) === null)) {
     return "copy: png must be the bytes of a PNG image as a Uint8Array";
   }
   return null;
@@ -6323,6 +6323,9 @@ var RENDER_KINDS = {
   diagram: { formats: ["png", "svg"], permissions: [] }
 };
 var DIRECT_RENDER_FORMATS = ["pdf", "png"];
+function renderKindOf(kind) {
+  return Object.hasOwn(RENDER_KINDS, kind) ? RENDER_KINDS[kind] ?? null : null;
+}
 function isRenderFormat(format) {
   return RENDER_FORMATS.includes(format);
 }
@@ -6411,7 +6414,7 @@ function renderPermissions(target) {
   return "node" in target || "view" in target ? ["context.read"] : [];
 }
 function renderKindPermissions(kind) {
-  return Object.hasOwn(RENDER_KINDS, kind) ? RENDER_KINDS[kind].permissions : null;
+  return renderKindOf(kind)?.permissions ?? null;
 }
 function renderUnavailable(kind, format) {
   if (!isRenderFormat(format)) {
@@ -6420,10 +6423,11 @@ function renderUnavailable(kind, format) {
   if (kind === null) {
     return DIRECT_RENDER_FORMATS.includes(format) ? null : `Only a drawing or a diagram renders to ${format}`;
   }
-  if (!Object.hasOwn(RENDER_KINDS, kind)) {
+  const renders = renderKindOf(kind);
+  if (renders === null) {
     return `A ${kind} cannot be rendered`;
   }
-  return RENDER_KINDS[kind].formats.includes(format) ? null : `A ${kind} cannot be rendered to ${format}`;
+  return renders.formats.includes(format) ? null : `A ${kind} cannot be rendered to ${format}`;
 }
 function wordsOver(english, own) {
   const merged = { ...english };
