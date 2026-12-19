@@ -1,0 +1,20 @@
+{
+    "name": "@ruimte/browser-control",
+    "private": true,
+    "version": "0.0.0",
+    "type": "module",
+    "exports": {
+        ".": "./src/index.ts"
+    },
+    "scripts": {
+        "typecheck": "bun check --no-script"
+    },
+    "dependencies": {
+        "@ruimte/contracts": "workspace:*",
+        "zod": "^4.6.7"
+    },
+    "devDependencies": {
+        "@types/bun": "^1.4.5",
+        "typescript": "^7.1.2"
+    }
+}

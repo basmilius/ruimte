@@ -1,8 +1,11 @@
 import { resolve } from 'node:path';
 import type { Area } from '../area.ts';
+import { BrowserControlChannel } from '../browser/control-channel.ts';
+import type { BrowserControl } from '../browser/control.ts';
 import { BrowserDriver } from '../browser/drive.ts';
 import { BrowserManager } from '../browser/manager.ts';
 import { BrowserPages } from '../browser/pages.ts';
+import { PlaywrightEndpoint } from '../browser/playwright-endpoint.ts';
 import { ComputerUse } from '../computer/computer-use.ts';
 import { ComputerHelper, locateHelperApp } from '../computer/helper.ts';
 import type { ComputerUseStore } from '../computer/store.ts';
@@ -75,7 +78,9 @@ export interface DevicesBundle {
     browsers: BrowserManager;
     /* The pages the clients draw themselves, which this machine can only reach by asking them. */
     browserPages: BrowserPages;
+    browserControl: BrowserControl;
     browserDriver: BrowserDriver;
+    playwright: PlaywrightEndpoint;
     /* Visuals are rendered in children with a Chrome of their own, never in the browsers, whose profile holds a person's cookies. */
     visualRenderer: VisualRenderer;
     devices: DeviceManager;
@@ -89,13 +94,17 @@ export function wireDevices(
     computer: ComputerUse,
     lifecycle: NodeLifecycle,
     machineHome: MachineHome,
-    seams: Pick<DaemonSeams, 'visualLauncher'>
+    seams: Pick<DaemonSeams, 'visualLauncher'>,
+    browserControl: BrowserControl,
+    deniedPorts: () => number[]
 ): DevicesBundle {
     const { config, compiled, sourceDir } = runtime;
     const liveStreams = new LiveStreamHub();
     const browsers = BrowserManager.withBun(config.home, liveStreams);
     const browserPages = new BrowserPages();
-    const browserDriver = new BrowserDriver(config.home, browsers, browserPages);
+    browserControl.onRevoked((recipient) => browserPages.revoke(recipient));
+    const channel = new BrowserControlChannel(browserControl, deniedPorts);
+    const browserDriver = new BrowserDriver(config.home, browsers, browserPages, browserControl, channel);
     const deviceHelperCommand = compiled ? [process.execPath, 'device-helper'] : [process.execPath, resolve(sourceDir, 'main.ts'), 'device-helper'];
     const visualRenderer = new VisualRenderer(seams.visualLauncher);
     const deviceBridge = physicalStreamHelperPath(compiled, process.execPath, resolve(sourceDir, '../..'));
@@ -131,14 +140,28 @@ export function wireDevices(
     const deviceWatch = new DeviceWatch(devices);
     const deviceDriver = new DeviceDriver({ home: config.home, manager: devices, gate: deviceControl });
     deviceDriver.follow(lifecycle);
-    return { computer, liveStreams, browsers, browserPages, browserDriver, visualRenderer, devices, deviceControl, deviceWatch, deviceDriver };
+    return {
+        computer,
+        liveStreams,
+        browsers,
+        browserPages,
+        browserControl,
+        browserDriver,
+        playwright: new PlaywrightEndpoint(browserDriver),
+        visualRenderer,
+        devices,
+        deviceControl,
+        deviceWatch,
+        deviceDriver
+    };
 }
 
 /* What an agent claims of a device and the renderer of visuals belong to no request; they go between the browsers and the devices. */
-export function devicesLifecycle({ visualRenderer, deviceDriver }: DevicesBundle): Area {
+export function devicesLifecycle({ visualRenderer, deviceDriver, playwright }: DevicesBundle): Area {
     return {
         name: 'device claims',
         stop: [
+            { phase: 'end', label: 'Closing Playwright connections', run: () => playwright.stop() },
             { phase: 'end', label: 'Stopping visual previews', run: () => visualRenderer.stop() },
             { phase: 'end', label: 'Releasing devices', run: () => deviceDriver.releaseAll() }
         ]

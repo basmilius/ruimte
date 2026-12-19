@@ -17,6 +17,7 @@ import { wireAgentWork } from './wiring/agent-work.ts';
 import { loadAgentStores, wireAgents } from './wiring/agents.ts';
 import { daemonAreas } from './wiring/areas.ts';
 import { wireArtifacts } from './wiring/artifacts.ts';
+import { wireBrowserControl } from './wiring/browser-control.ts';
 import type { DaemonBundles } from './wiring/bundles.ts';
 import { chatMover } from './wiring/chat-move.ts';
 import { wireClients } from './wiring/clients.ts';
@@ -115,7 +116,11 @@ export async function wireDaemon({ runtime, launcher, seams, shutdown }: WireInp
     // Before the socket answers, so an agent whose project nobody opened since the restart still reads its links.
     await projects.store.warmIndex();
     const git = provide('git', wireGit(home, identity, machine.machineHome, agents, work, projects.store.peers, seams));
-    const devices = provide('devices', wireDevices(runtime, computer, stores.lifecycle, machine.machineHome, seams));
+    const browserControl = await wireBrowserControl(home, identity.id, machine.auth, projects.store, stores.lifecycle);
+    const devices = provide(
+        'devices',
+        wireDevices(runtime, computer, stores.lifecycle, machine.machineHome, seams, browserControl, () => later.tunnels().deniedPorts())
+    );
     const usage = provide('usage', wireUsage(config, providers, agents, projects.store, seams));
     const processes = provide(
         'processes',

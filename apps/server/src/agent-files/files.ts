@@ -58,7 +58,8 @@ async function openedPath(handle: FileHandle, resolved: string): Promise<string 
  * device takes a file from (`checkDevicePath`). A file is opened once and judged on the real path of
  * what was opened, and read from that same handle, so a symlink inside one of them that leads out is
  * refused even when it appears after a check, and `/tmp` matches `/private/tmp`. A picture a tool hands
- * back may also come from the folders the machine keeps its shots in.
+ * back may also come from the folders the machine keeps its file-based captures in. Approved browser
+ * screenshots have a request-local transfer and never enter these roots.
  */
 export class AgentFiles {
     private readonly folder: string;

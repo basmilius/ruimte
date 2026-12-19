@@ -21,9 +21,11 @@ import {
     type RuntimeMode,
     type Worktree
 } from '@ruimte/contracts';
+import { agentBrowserAccess } from '../agent-calls/browser-access.ts';
 import type { AgentStart, AgentHost, NoticeDelivery } from '../agent-calls/host.ts';
 import { StartClaims } from '../agent-calls/start-claims.ts';
 import { ArtifactError } from '../artifacts/artifact-names.ts';
+import type { BrowserControlRecipient } from '../browser/control.ts';
 import { ManualTimers } from '../computer/computer-test-helpers.ts';
 import { DatabaseAccessStore } from '../database/agent-access.ts';
 import { AgentDatabases } from '../database/agent-databases.ts';
@@ -48,7 +50,7 @@ import { toolAnswer, toolCall } from './tool-test-helpers.ts';
 export interface Knobs {
     deleteAnyView: boolean;
     /* Whether any client on this machine has the page open, which is what a driver answers null without. */
-    pageOpen: boolean;
+    approvedBrowser: string | null;
     breakWrites: boolean;
     terminalPreference: RuntimeMode | undefined;
     delivery: NoticeDelivery;
@@ -184,7 +186,6 @@ export class CanvasFixture {
     readonly folder: string;
     readonly outside: string;
     readonly worktree: string;
-    readonly shotPath: string;
     readonly startClaims: StartClaims;
     readonly devices: DeviceDriver;
     tasks!: TaskStore;
@@ -200,7 +201,6 @@ export class CanvasFixture {
         this.folder = join(root, 'repo');
         this.outside = join(root, 'elsewhere');
         this.worktree = join(root, 'worktree');
-        this.shotPath = join(root, 'home', 'screenshots', 'page.png');
         this.startClaims = new StartClaims(join(root, 'home'));
         this.devices = new DeviceDriver({
             home: root,
@@ -210,7 +210,7 @@ export class CanvasFixture {
         });
         Object.assign(this.knobs, {
             deleteAnyView: false,
-            pageOpen: true,
+            approvedBrowser: null,
             breakWrites: false,
             terminalPreference: undefined,
             delivery: { at: 'waiting', wake: false, detail: 'nothing runs in that node yet; it reads the message when it starts (1 waiting)' },
@@ -602,15 +602,31 @@ const PARTS: readonly HostSource<CanvasFixture>[] = [
     { name: 'plan', host: () => ({ plans: { read: async () => [], create: unusedPlans, apply: unusedPlans, delete: unusedPlans } }) },
     {
         name: 'browser',
-        host: (fixture) => ({
-            browsers: {
-                drive: async (browserId, action) => {
-                    fixture.driven.push({ browserId, action });
-                    return fixture.knobs.pageOpen ? { state: pageStand(browserId) } : null;
-                },
-                shot: async (browserId) => (fixture.knobs.pageOpen ? { path: fixture.shotPath, state: pageStand(browserId) } : null)
-            }
-        })
+        host: (fixture) => {
+            const recipient = {} as BrowserControlRecipient;
+            return {
+                browsers: agentBrowserAccess({
+                    sessionPlace: (id) => fixture.store.index.uniquePlace(id),
+                    locate: (id) => fixture.store.index.uniquePlace(id),
+                    recipient: async (target) => (target.id === fixture.knobs.approvedBrowser ? recipient : null),
+                    drive: async (target, action) => {
+                        fixture.driven.push({ browserId: target.id, action });
+                        return {
+                            state: pageStand(target.id),
+                            ...(action.kind === 'shot'
+                                ? {
+                                      image: Buffer.from(
+                                          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
+                                          'base64'
+                                      )
+                                  }
+                                : {})
+                        };
+                    },
+                    isCurrent: (active) => active === recipient && fixture.knobs.approvedBrowser !== null
+                })
+            };
+        }
     },
     {
         name: 'artifact',

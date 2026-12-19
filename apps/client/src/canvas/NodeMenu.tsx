@@ -36,6 +36,7 @@ import { ignoreRefusal, perform } from '@/action-port/perform';
 import { arrangeGroupAction, clearTerminalAction, colorNodeAction, createNodeAction, duplicateNodeAction, linkNodesAction } from '@/action-port/person-actions';
 import { ChatAgentSubmenu } from '@/agents/AgentMenus';
 import { askBeforeClearingChat, askBeforeStoppingTask } from '@/agents/end-children';
+import { BrowserControlItems } from '@/browser/BrowserControlItems';
 import { accentLabel, NODE_ACCENTS } from '@/canvas-model/accents';
 import type { Point } from '@/canvas-model/math';
 import { BringBackItem } from '@/canvas/BringBackItem';
@@ -292,6 +293,12 @@ function NodeMenuContent({ id, viewId: targetViewId, node, onRename, snooze, cre
                 <ContextMenu.Hint>{t('menu.connectHint')}</ContextMenu.Hint>
             </ContextMenu.Item>
             <ContextMenu.Separator />
+            {kind === 'browser' && (
+                <>
+                    <BrowserControlItems id={id} kind="node" endpointId={endpointId} />
+                    <ContextMenu.Separator />
+                </>
+            )}
             {conversation && (
                 <ContextMenu.SubmenuRoot>
                     <ContextMenu.SubmenuTrigger>

@@ -2,7 +2,6 @@ import { onLazyOpenError, prefetcher, syncAnimations } from '@adecore/ui';
 import { onClientActionLoadError } from '@/action-port/client-action-loader';
 import { startBreakReminder } from '@/attention/break-reminder';
 import { startAgentNotifications } from '@/attention/notifications';
-import { startPageHolds } from '@/browser/page-hold';
 import { startProjectList } from '@/clients/project/list';
 import { exposeTerminalTestHooks } from '@/clients/terminal/registry';
 import { startComputerWatch } from '@/computer/watch';
@@ -161,7 +160,6 @@ export const STEPS: readonly Step[] = [
     { name: 'bootWindow', start: bootWindow },
     { name: 'showView', start: startShowViewWatch },
     { name: 'agentProjects', start: startAgentProjectWatch },
-    { name: 'pageHolds', start: startPageHolds },
     { name: 'animations', start: () => syncAnimations(['status-pulse']) },
     { name: 'keepAwake', start: () => startKeepAwake() },
     { name: 'keepAwakeMove', start: () => startKeepAwakeMove() },

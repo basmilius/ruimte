@@ -1,4 +1,5 @@
 import type { Area } from '../area.ts';
+import type { BrowserControl } from '../browser/control.ts';
 import { probeDevServers } from '../browser/dev-servers.ts';
 import type { BrowserManager } from '../browser/manager.ts';
 import type { BrowserPages } from '../browser/pages.ts';
@@ -8,22 +9,24 @@ import { streamingGate } from '../streams/streaming-gate.ts';
 interface BrowserDeps {
     browsers: BrowserManager;
     pages: BrowserPages;
+    control: BrowserControl;
     streamingAllowed(): boolean;
 }
 
 export function browserArea(deps: BrowserDeps): Area {
-    const { browsers, pages } = deps;
+    const { browsers, pages, control } = deps;
 
     return {
         name: 'browser',
         sources: [browsers, pages],
-        holders: [browsers, pages],
+        holders: [browsers, pages, control],
+        connect: ({ client, sink }) => [control.connect(client, sink)],
         handlers: (dispatcher) => registerRequests(dispatcher, deps),
         stop: [{ phase: 'end', label: 'Closing browsers', run: () => browsers.closeAll() }]
     };
 }
 
-function registerRequests(dispatcher: Dispatcher, { browsers, pages, streamingAllowed }: BrowserDeps): void {
+function registerRequests(dispatcher: Dispatcher, { browsers, pages, control, streamingAllowed }: BrowserDeps): void {
     const requireStreaming = streamingGate(streamingAllowed);
 
     dispatcher.register('browser.open', (payload, client) => {
@@ -79,16 +82,44 @@ function registerRequests(dispatcher: Dispatcher, { browsers, pages, streamingAl
      * The page is the client's own, and all this machine does is remember who has it and pass an
      * agent's word along to them.
      */
-    dispatcher.register('browser.hold', (payload, client) => {
-        pages.hold(client.id, payload.state);
+    dispatcher.register('browser.hold', async (payload, client) => {
+        if (payload.control) {
+            if (!(await control.hold(client, payload.state.browserId, payload.control))) {
+                return {};
+            }
+        } else {
+            control.release(client.id, payload.state.browserId);
+        }
+        if (!client.closed) {
+            pages.hold(client.id, payload.state, payload.control);
+        }
         return {};
     });
     dispatcher.register('browser.release', (payload, client) => {
+        control.release(client.id, payload.browserId);
         pages.release(client.id, payload.browserId);
         return {};
     });
-    dispatcher.register('browser.driveResult', (payload) => {
-        pages.settle(payload);
+    dispatcher.register('browser.controlSet', (payload, client) => control.set(client, payload));
+    dispatcher.register('browser.controlState', (payload, client) => control.state(client, payload.projectId));
+    dispatcher.register('browser.controlReply', async (payload, client) => {
+        await control.incoming(client, payload);
+        return {};
+    });
+    dispatcher.register('browser.controlEvent', async (payload, client) => {
+        await control.incoming(client, payload);
+        return {};
+    });
+    dispatcher.register('browser.controlClose', async (payload, client) => {
+        await control.close(client, payload.binding, payload.seq);
+        return {};
+    });
+    dispatcher.register('browser.controlClosed', (payload, client) => {
+        control.closed(client, payload.binding, payload.seq);
+        return {};
+    });
+    dispatcher.register('browser.driveResult', (payload, client) => {
+        pages.settle(client.id, payload, (recipient) => control.isCurrent(recipient));
         return {};
     });
     // Outside the gate: it opens no browser and only reports which local ports answer.

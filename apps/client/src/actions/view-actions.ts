@@ -28,6 +28,7 @@ import {
 } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
 import type { CreatableViewKind } from '@/action-port/perform';
+import { browserLabel, requireBrowserPerson } from '@/actions/action-reach';
 import {
     agentFor,
     canvasNow,
@@ -200,9 +201,10 @@ function addViewOf(
 export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach): ActionHandlers<void> {
     const { providers, viewDeletion, copyViewContent, designFolders, viewImages } = reach;
     return {
-        'view.focus': ({ viewId }) => {
+        'view.focus': ({ viewId }, { actor }) => {
             const state = document.getState();
             const view = existingView(state, viewId);
+            requireBrowserPerson(actor, view.kind);
             if (!isOpenableView(view)) {
                 throw new ActionRefusal('never-opens', `“${view.name}” is a ${view.kind} and cannot be focused.`);
             }
@@ -218,7 +220,7 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
                 ...(shown ? { undo: () => document.getState().undoShowView(shown) } : {})
             };
         },
-        'view.rename': ({ viewId, name }) => {
+        'view.rename': ({ viewId, name }, { actor }) => {
             const state = document.getState();
             const view = existingView(state, viewId);
             if (isUnknownView(view) && !isExtensionView(view)) {
@@ -232,7 +234,7 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
                 output: {
                     viewId,
                     kind: kindOf(view),
-                    previousName,
+                    previousName: browserLabel(actor, view.kind, previousName),
                     name,
                     changed
                 },
@@ -250,24 +252,13 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
                     : {})
             };
         },
-        'view.create': async ({
-            kind,
-            name,
-            url,
-            browserOwner,
-            command,
-            path,
-            provider,
-            account,
-            device,
-            resume,
-            cwd,
-            connection,
-            schema,
-            table,
-            mode,
-            where
-        }) => {
+        'view.create': async (
+            { kind, name, url, browserOwner, command, path, provider, account, device, resume, cwd, connection, schema, table, mode, where },
+            { actor }
+        ) => {
+            if (url != null) {
+                requireBrowserPerson(actor, kind);
+            }
             refuseUnreachableBrowser(kind, url, browserOwner);
             refuseResumeWithout(resume, provider);
             if (kind === 'design') {
@@ -335,7 +326,7 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
                 const facts = await viewDeletionFacts(view, document.getState().exportViews(), viewDeletion);
                 return {
                     confirmation: {
-                        title: `Delete “${view.name}”?`,
+                        title: `Delete “${browserLabel(actor, view.kind, view.name ?? viewId)}”?`,
                         consequences: [
                             nodes === 0 ? 'The view will be removed.' : `The view and its ${nodes} ${nodes === 1 ? 'node' : 'nodes'} will be removed.`,
                             ...sessionsEnded(sessions),
@@ -346,13 +337,16 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
             }
             const unsaved = await saveViewFiles(view, viewDeletion);
             if (unsaved.length > 0) {
-                throw new ActionRefusal('unsaved-files', `${quoted(unsaved.map(basenameOf))} could not be saved, so “${view.name}” was kept.`);
+                throw new ActionRefusal(
+                    'unsaved-files',
+                    `${quoted(unsaved.map(basenameOf))} could not be saved, so “${browserLabel(actor, view.kind, view.name ?? viewId)}” was kept.`
+                );
             }
             // Saving waits on the machine, and the view may have gone in the meantime.
             if (!exported()) {
-                throw new ActionRefusal('unknown-view', `“${view.name}” is no longer in this project.`);
+                throw new ActionRefusal('unknown-view', `“${browserLabel(actor, view.kind, view.name ?? viewId)}” is no longer in this project.`);
             }
-            const output = { viewId, view: view.name ?? viewId, kind: kindOf(view) };
+            const output = { viewId, view: browserLabel(actor, view.kind, view.name ?? viewId), kind: kindOf(view) };
             if (actor.kind !== 'person') {
                 document.getState().deleteView(viewId);
                 return { output };
@@ -369,9 +363,13 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
                 }
             };
         },
-        'view.duplicate': ({ viewId }) => {
+        'view.duplicate': ({ viewId }, { actor }) => {
             const state = document.getState();
             const source = existingView(state, viewId);
+            requireBrowserPerson(actor, source.kind);
+            if (isCanvasView(source) && source.nodes.some((node) => node.kind === 'browser')) {
+                requireBrowserPerson(actor, 'browser');
+            }
             if (!isCanvasView(source) && !isDrawingView(source) && !isDiagramView(source)) {
                 throw new ActionRefusal(
                     'view-not-duplicable',
@@ -405,9 +403,10 @@ export function viewActions(document: StoreApi<DocumentState>, reach: ViewReach)
                 }
             };
         },
-        'view.placeOnCanvas': ({ viewId, canvasViewId }) => {
+        'view.placeOnCanvas': ({ viewId, canvasViewId }, { actor }) => {
             const state = document.getState();
             const view = existingView(state, viewId);
+            requireBrowserPerson(actor, view.kind);
             if (!isSessionView(view)) {
                 throw new ActionRefusal(
                     'view-not-placeable',

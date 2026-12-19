@@ -74,7 +74,7 @@ const JsonNodeSchema = z.strictObject({
     color: z.enum(NODE_ACCENT_NAMES, { error: `color takes one of the ${NODE_ACCENT_NAMES.length} colors` }).optional()
 });
 
-const NODES_EXAMPLE = '[{"kind":"note","title":"Idea","text":"Body","color":"teal"},{"kind":"browser","url":"https://example.com"}]';
+const NODES_EXAMPLE = '[{"kind":"note","title":"Idea","text":"Body","color":"teal"},{"kind":"browser"}]';
 
 const JsonEditSchema = z.strictObject({
     id: z.string({ error: 'id needs the id of a note' }).min(1, 'id needs the id of a note'),
@@ -157,7 +157,7 @@ const nodeNew = defineActionTool('node', {
         kind: z.enum(NODE_NEW_KINDS, { error: KIND_MESSAGE }).optional(),
         title: titleField('title', 'title needs a title').optional(),
         text: z.string().optional().describe('For a note'),
-        url: z.string().min(1, 'url needs an http or https address').optional().describe('For a browser'),
+        url: z.string().min(1, 'url needs an http or https address').optional().describe('Browser nodes open empty. Leave url out'),
         path: z.string().min(1, 'path needs the path of a file').optional().describe('For a file'),
         source: z.string().min(1, 'source needs the id of a drawing or diagram view').optional().describe('For a drawing or diagram, a view of that kind'),
         device: z.string().min(1, 'device needs the id of a device of this machine').optional().describe('For a device'),

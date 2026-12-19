@@ -122,6 +122,12 @@
     "auth.revoke",
     "auth.sessions",
     "browser.command",
+    "browser.controlClose",
+    "browser.controlClosed",
+    "browser.controlEvent",
+    "browser.controlReply",
+    "browser.controlSet",
+    "browser.controlState",
     "browser.detach",
     "browser.devServers",
     "browser.driveResult",
@@ -515,6 +521,11 @@
     "accounts.changed",
     "activity.changed",
     "artifact.changed",
+    "browser.controlChanged",
+    "browser.controlClose",
+    "browser.controlClosed",
+    "browser.controlCommand",
+    "browser.controlPorts",
     "browser.drive",
     "browser.frame",
     "browser.status",
@@ -1198,6 +1209,553 @@
         "issuedAt": 0,
         "signature": "SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS"
       }
+    },
+    {
+      "schema": "request.browser.controlClose.payload",
+      "input": {
+        "binding": {
+          "version": 1,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "route": "route",
+          "generation": "generation"
+        },
+        "seq": 2
+      },
+      "valid": true,
+      "output": {
+        "binding": {
+          "version": 1,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "generation": "generation",
+          "route": "route"
+        },
+        "seq": 2
+      }
+    },
+    {
+      "schema": "request.browser.controlClose.payload",
+      "input": {
+        "binding": {
+          "version": 2,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "route": "route",
+          "generation": "generation"
+        },
+        "seq": 2
+      },
+      "valid": false
+    },
+    {
+      "schema": "request.browser.controlClose.payload",
+      "input": {
+        "binding": {
+          "version": 1,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "route": "route",
+          "generation": "generation"
+        },
+        "seq": -1
+      },
+      "valid": false
+    },
+    {
+      "schema": "request.browser.controlClosed.payload",
+      "input": {
+        "binding": {
+          "version": 1,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "route": "route",
+          "generation": "generation"
+        },
+        "seq": 2
+      },
+      "valid": true,
+      "output": {
+        "binding": {
+          "version": 1,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "generation": "generation",
+          "route": "route"
+        },
+        "seq": 2
+      }
+    },
+    {
+      "schema": "request.browser.controlClosed.payload",
+      "input": {
+        "binding": {
+          "version": 2,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "route": "route",
+          "generation": "generation"
+        },
+        "seq": 2
+      },
+      "valid": false
+    },
+    {
+      "schema": "request.browser.controlClosed.payload",
+      "input": {
+        "binding": {
+          "version": 1,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "route": "route",
+          "generation": "generation"
+        },
+        "seq": -1
+      },
+      "valid": false
+    },
+    {
+      "schema": "event.browser.controlClose",
+      "input": {
+        "binding": {
+          "version": 1,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "route": "route",
+          "generation": "generation"
+        },
+        "seq": 2
+      },
+      "valid": true,
+      "output": {
+        "binding": {
+          "version": 1,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "generation": "generation",
+          "route": "route"
+        },
+        "seq": 2
+      }
+    },
+    {
+      "schema": "event.browser.controlClose",
+      "input": {
+        "binding": {
+          "version": 2,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "route": "route",
+          "generation": "generation"
+        },
+        "seq": 2
+      },
+      "valid": false
+    },
+    {
+      "schema": "event.browser.controlClose",
+      "input": {
+        "binding": {
+          "version": 1,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "route": "route",
+          "generation": "generation"
+        },
+        "seq": -1
+      },
+      "valid": false
+    },
+    {
+      "schema": "event.browser.controlClosed",
+      "input": {
+        "binding": {
+          "version": 1,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "route": "route",
+          "generation": "generation"
+        },
+        "seq": 2
+      },
+      "valid": true,
+      "output": {
+        "binding": {
+          "version": 1,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "generation": "generation",
+          "route": "route"
+        },
+        "seq": 2
+      }
+    },
+    {
+      "schema": "event.browser.controlClosed",
+      "input": {
+        "binding": {
+          "version": 2,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "route": "route",
+          "generation": "generation"
+        },
+        "seq": 2
+      },
+      "valid": false
+    },
+    {
+      "schema": "event.browser.controlClosed",
+      "input": {
+        "binding": {
+          "version": 1,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "route": "route",
+          "generation": "generation"
+        },
+        "seq": -1
+      },
+      "valid": false
+    },
+    {
+      "schema": "event.browser.controlCommand",
+      "input": {
+        "binding": {
+          "version": 1,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "route": "route",
+          "generation": "generation"
+        },
+        "seq": 2,
+        "requestId": "request",
+        "deadline": 1800000000000,
+        "method": "Runtime.evaluate",
+        "params": {
+          "expression": "document.title"
+        }
+      },
+      "valid": true,
+      "output": {
+        "binding": {
+          "version": 1,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "generation": "generation",
+          "route": "route"
+        },
+        "seq": 2,
+        "requestId": "request",
+        "deadline": 1800000000000,
+        "method": "Runtime.evaluate",
+        "params": {
+          "expression": "document.title"
+        }
+      }
+    },
+    {
+      "schema": "event.browser.controlCommand",
+      "input": {
+        "binding": {
+          "version": 1,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "route": "route",
+          "generation": "generation"
+        },
+        "seq": 2,
+        "requestId": "request",
+        "deadline": 1800000000000,
+        "method": "Runtime.evaluate",
+        "params": []
+      },
+      "valid": false
+    },
+    {
+      "schema": "request.browser.controlReply.payload",
+      "input": {
+        "binding": {
+          "version": 1,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "route": "route",
+          "generation": "generation"
+        },
+        "seq": 2,
+        "requestId": "request",
+        "result": {
+          "elements": [
+            {
+              "visible": true
+            },
+            null
+          ]
+        }
+      },
+      "valid": true,
+      "output": {
+        "binding": {
+          "version": 1,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "generation": "generation",
+          "route": "route"
+        },
+        "seq": 2,
+        "requestId": "request",
+        "result": {
+          "elements": [
+            {
+              "visible": true
+            },
+            null
+          ]
+        }
+      }
+    },
+    {
+      "schema": "request.browser.controlReply.payload",
+      "input": {
+        "binding": {
+          "version": 1,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "route": "route",
+          "generation": "generation"
+        },
+        "seq": 2,
+        "requestId": "request",
+        "result": {
+          "elements": [
+            {
+              "visible": true
+            },
+            null
+          ]
+        },
+        "error": {
+          "code": 1,
+          "message": "Failure"
+        }
+      },
+      "valid": false
+    },
+    {
+      "schema": "request.browser.controlSet.payload",
+      "input": {
+        "version": 1,
+        "projectId": "project",
+        "stopAll": true
+      },
+      "valid": true,
+      "output": {
+        "version": 1,
+        "projectId": "project",
+        "stopAll": true
+      }
+    },
+    {
+      "schema": "request.browser.controlSet.payload",
+      "input": {
+        "version": 1,
+        "target": {
+          "projectId": "project",
+          "kind": "node",
+          "id": "browser"
+        },
+        "enabled": true,
+        "expectedGeneration": null
+      },
+      "valid": false
+    },
+    {
+      "schema": "request.browser.hold.payload",
+      "input": {
+        "state": {
+          "browserId": "browser",
+          "url": "",
+          "title": "",
+          "loading": false,
+          "canGoBack": false,
+          "canGoForward": false,
+          "error": null
+        }
+      },
+      "valid": true,
+      "output": {
+        "state": {
+          "browserId": "browser",
+          "url": "",
+          "title": "",
+          "loading": false,
+          "canGoBack": false,
+          "canGoForward": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "schema": "request.browser.hold.payload",
+      "input": {
+        "state": {
+          "browserId": "browser",
+          "url": "",
+          "title": "",
+          "loading": false,
+          "canGoBack": false,
+          "canGoForward": false,
+          "error": null
+        },
+        "control": {
+          "version": 1,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "route": "route",
+          "partition": "persist:ruimte"
+        }
+      },
+      "valid": true,
+      "output": {
+        "state": {
+          "browserId": "browser",
+          "url": "",
+          "title": "",
+          "loading": false,
+          "canGoBack": false,
+          "canGoForward": false,
+          "error": null
+        },
+        "control": {
+          "version": 1,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "route": "route",
+          "partition": "persist:ruimte"
+        }
+      }
+    },
+    {
+      "schema": "request.browser.hold.payload",
+      "input": {
+        "state": {
+          "browserId": "browser",
+          "url": "",
+          "title": "",
+          "loading": false,
+          "canGoBack": false,
+          "canGoForward": false,
+          "error": null
+        },
+        "control": {
+          "version": 2,
+          "target": {
+            "projectId": "project",
+            "kind": "node",
+            "id": "browser"
+          },
+          "pageId": "page",
+          "route": "route",
+          "partition": "persist:ruimte"
+        }
+      },
+      "valid": false
     },
     {
       "schema": "request.project.save.payload",

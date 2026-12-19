@@ -25,3 +25,13 @@ test('the tool list and the instructions stay within their budget', () => {
 
     expect(now).toEqual(BUDGET);
 });
+
+test('browser guidance states the access boundary and private connection handoff', () => {
+    expect(MCP_INSTRUCTIONS).toContain('Browser access is off by default.');
+    expect(MCP_INSTRUCTIONS).toContain('Lines and references give no permission.');
+
+    const connect = catalog().find((tool) => tool.name === 'browser_connect');
+    expect(connect?.description).toContain('private Playwright configuration path');
+    expect(connect?.description).toContain('one local connection within 60 seconds');
+    expect(connect?.description).toContain('Keep its header private.');
+});

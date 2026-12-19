@@ -10,6 +10,10 @@ Where a page lives and how an agent drives it: `apps/server/src/browser/CLAUDE.m
 
 Decisions the code cannot show. Do not reverse one without asking Bas.
 
+- **Allow agent control** is off by default. The verified window holding the page offers the switch and explains project-wide access, the current sign-in, shared website storage and permission across navigation and restart. Another verified window on the same account can revoke permission.
+- The browser menu shows whether control is off, available, in use, saved without a verified page, or still stopping. **Browser agent control** lists saved permissions for the project, including closed pages. **Stop all and clear permissions** revokes them together. An unconfirmed stop remains visible.
+- Inspect takes precedence over agent control. An old daemon is labeled as using the old access rules and needs an update. A missing verified desktop bridge leaves control unavailable.
+
 - A page on a canvas has a render distance (Settings, Views, Canvas). Past it the page keeps running out of sight and its node shows its last picture. The page with the keyboard stays live. **Unlimited** draws every page live at every zoom.
 - An HTML file's preview on a canvas has the same render distance, and past it its node shows the last picture of the preview too. Unlike a page, the preview stops running there. Its pictures stay in memory per machine and path, a limited number of them (`files/html-snapshots.ts`), and a file that was never live in sight shows its mark and name.
 - A page in a `<webview>` does not pinch-zoom, since Chromium scales only the top-most widget. A `WebContentsView` per page and `setZoomFactor` were weighed and rejected.

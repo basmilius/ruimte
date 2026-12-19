@@ -172,6 +172,7 @@ export class AuthStore {
     // Every change reads, decides and writes inside one turn here, so two changes at once never undo each other.
     private readonly transitions = new Serializer();
     private readonly now: () => number;
+    private readonly accountListeners: Array<() => Promise<void> | void> = [];
     private readonly leftListeners: Array<() => Promise<void> | void> = [];
 
     constructor(home: string, now: () => number = Date.now) {
@@ -221,6 +222,9 @@ export class AuthStore {
                 return { refused: 'key-in-use' };
             }
             known.lastSeenAt = now;
+            if (entry.accountId !== null) {
+                known.account = entry.accountId;
+            }
             if (known.origin === 'peer') {
                 known.attestedAt = now;
             }
@@ -254,7 +258,8 @@ export class AuthStore {
      * likely came from this account before accounts were written down, and nothing says otherwise.
      */
     async bindAccount(accountId: string): Promise<AccountChange> {
-        return this.transition(async (state) => {
+        let changed = false;
+        const result = await this.transition(async (state) => {
             if (state.account !== undefined && state.account !== null) {
                 return { bound: state.account.id === accountId, revoked: [] };
             }
@@ -267,8 +272,15 @@ export class AuthStore {
                 account: { id: accountId, since: this.now() }
             });
 
+            changed = true;
             return { bound: true, revoked: revoked.map((record) => record.id) };
         });
+        if (changed) {
+            for (const listener of this.accountListeners) {
+                await listener();
+            }
+        }
+        return result;
     }
 
     /*
@@ -286,7 +298,7 @@ export class AuthStore {
         });
 
         // Outside the transition, so a listener that asks the store something does not wait on itself.
-        for (const listener of this.leftListeners) {
+        for (const listener of [...this.accountListeners, ...this.leftListeners]) {
             await listener();
         }
         return revoked.map((record) => record.id);
@@ -295,6 +307,15 @@ export class AuthStore {
     /* Told once the machine left its account, so what it holds of that account's other machines goes with it. */
     onLeft(listener: () => Promise<void> | void): void {
         this.leftListeners.push(listener);
+    }
+
+    onAccountChanged(listener: () => Promise<void> | void): void {
+        this.accountListeners.push(listener);
+    }
+
+    async ownsSession(sessionId: string): Promise<boolean> {
+        const { account, sessions } = await this.load();
+        return account != null && sessions.some((record) => record.id === sessionId && record.origin === 'statement' && record.account === account.id);
     }
 
     /* The session a public key belongs to; the caller checks the signature that goes with it. */

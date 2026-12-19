@@ -1,11 +1,13 @@
+import { CodedError } from '@adecore/agents';
 import { ToolRefusal } from '@adecore/agents/context';
 import type { ActionOutput } from '@ruimte/actions';
 import { z } from 'zod';
+import { browserAccessRefusal } from '../agent-calls/browser-access.ts';
 import { field, yesNo } from '../agent-calls/host.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
-import { defineTool, defineToolkit, VIEW_INPUT } from './tool.ts';
+import { defineTool, defineToolkit, VIEW_INPUT, type ToolCall } from './tool.ts';
 
-const NEEDS_ID = 'id needs the id of a browser node';
+const NEEDS_ID = 'id needs the id of a browser node or view';
 
 const ID_INPUT = z.string({ error: NEEDS_ID }).min(1, NEEDS_ID);
 
@@ -34,7 +36,7 @@ function pageLines({ nodeId, open, page, error }: ActionOutput<'browser.inspect'
 const browserState = defineActionTool('browser', {
     name: 'browser_state',
     action: 'browser.inspect',
-    description: "Reads a browser node's address, title, loading state and history.",
+    description: 'Reads the address, title and history of an approved browser in your project.',
     annotations: { readOnly: true },
     input: z.object({ id: ID_INPUT, view: VIEW_INPUT }),
     async run(input, call) {
@@ -45,29 +47,20 @@ const browserState = defineActionTool('browser', {
 const browserGo = defineActionTool('browser', {
     name: 'browser_go',
     action: 'browser.navigate',
-    description: 'Sends a browser node to an address.',
+    description: 'Sends an approved browser in your project to an address.',
     input: z.object({
         id: ID_INPUT,
         url: z.string({ error: 'browser_go needs url, an http or https address' }).min(1, 'url needs an http or https address'),
         view: VIEW_INPUT
     }),
     async run(input, call) {
-        const went = await runAction(call, 'browser.navigate', { nodeId: input.id, viewId: input.view ?? null, url: input.url });
-
-        if (went.assigned !== null) {
-            return [
-                `open\tno\tThis node had no address yet, so ${went.assigned.url} is now the page it opens with`,
-                `page\t${input.id}\t${field(went.assigned.url)}\t${field(went.assigned.title)}`
-            ];
-        }
-
-        return pageLines(went);
+        return pageLines(await runAction(call, 'browser.navigate', { nodeId: input.id, viewId: input.view ?? null, url: input.url }));
     }
 });
 
 const browserHistory = defineTool('browser', {
     name: 'browser_history',
-    description: 'Moves a browser node back or forward, reloads it or stops its loading.',
+    description: 'Moves an approved browser back or forward, reloads it or stops loading.',
     input: z.object({
         action: z.enum(HISTORY_ACTIONS, { error: `browser_history needs action, one of ${HISTORY_ACTIONS.join(', ')}` }),
         id: ID_INPUT,
@@ -94,24 +87,69 @@ const browserHistory = defineTool('browser', {
     }
 });
 
-const browserShot = defineActionTool('browser', {
+const browserShot = defineTool('browser', {
     name: 'browser_shot',
-    action: 'browser.screenshot',
-    description: "Takes a png of a browser node's page.",
+    description: 'Returns a private screenshot of an approved browser to this live request.',
     annotations: { readOnly: true },
     input: z.object({ id: ID_INPUT, view: VIEW_INPUT }),
     async run(input, call) {
-        const shot = await runAction(call, 'browser.screenshot', { nodeId: input.id, viewId: input.view ?? null });
-
-        if (!shot.open || shot.path === null) {
-            return ['open\tno\tNobody has this page open right now, so there was nothing to photograph'];
+        if (call.external !== undefined || !call.localSessionCurrent || !call.host.browsers) {
+            throw browserAccessRefusal();
         }
-
-        const [, ...stand] = pageLines(shot);
-        call.image(shot.path);
-
-        return ['open\tyes\tThe page answered', `shot\t${field(shot.path)}\tRead it with your own tools`, ...stand];
+        try {
+            call.browserShot(await call.host.browsers.shot(localSession(call), input.id));
+            return ['Screenshot of the approved browser page'];
+        } catch (error) {
+            if (error instanceof CodedError && !(error instanceof ToolRefusal)) {
+                throw new ToolRefusal(error.code, error.message);
+            }
+            throw error;
+        }
     }
 });
 
-export const browserToolkit = defineToolkit('browser', [browserState, browserGo, browserHistory, browserShot]);
+function localSession(call: ToolCall): { caller: string; current(): boolean } {
+    if (call.external !== undefined || !call.localSessionCurrent) {
+        throw new ToolRefusal('browser-local-required', 'Use a live project agent with local file and loopback access on this machine');
+    }
+    return { caller: call.caller, current: call.localSessionCurrent };
+}
+
+const browserList = defineTool('browser', {
+    name: 'browser_list',
+    description: 'Lists approved browser nodes and views in your project with their control status.',
+    annotations: { readOnly: true },
+    input: z.strictObject({}),
+    async run(_input, call) {
+        const session = localSession(call);
+        const rows = await call.host.browsers?.list?.(session);
+        if (!rows?.length) {
+            return ['No approved browser pages in this project'];
+        }
+        return rows.map(({ target, status }) => `browser\t${field(target.id)}\t${target.kind}\t${status}`);
+    }
+});
+
+const browserConnect = defineTool('browser', {
+    name: 'browser_connect',
+    description:
+        'Reserves one approved live page. Returns a private Playwright configuration path for one local connection within 60 seconds. Keep its header private.',
+    input: z.strictObject({ id: ID_INPUT }),
+    async run(input, call) {
+        const session = localSession(call);
+        const access = call.host.browsers;
+        if (!access?.connect) {
+            throw new ToolRefusal('browser-control-unavailable', 'Browser control is unavailable');
+        }
+        try {
+            return [await access.connect(session, input.id)];
+        } catch (error) {
+            if (error instanceof CodedError) {
+                throw new ToolRefusal(error.code, error.message);
+            }
+            throw error;
+        }
+    }
+});
+
+export const browserToolkit = defineToolkit('browser', [browserList, browserConnect, browserState, browserGo, browserHistory, browserShot]);

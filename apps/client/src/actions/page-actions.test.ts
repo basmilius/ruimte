@@ -63,14 +63,14 @@ afterEach(() => {
 describe('page actions', () => {
     test('a page this window holds is read and driven; one nobody here holds is an answer, not an error', async () => {
         const { registry, drives } = fakes(['docs']);
-        expect(await registry.execute('browser.inspect', { nodeId: 'docs' }, VOICE_ACTION_CALL)).toMatchObject({
+        expect(await registry.execute('browser.inspect', { nodeId: 'docs' }, PERSON_ACTION_CALL)).toMatchObject({
             status: 'completed',
             output: { nodeId: 'docs', open: true, page: { url: 'https://example.com/a', title: 'Example', canGoBack: true }, error: null }
         });
-        expect(await registry.execute('browser.back', { nodeId: 'docs' }, VOICE_ACTION_CALL)).toMatchObject({ status: 'completed' });
+        expect(await registry.execute('browser.back', { nodeId: 'docs' }, PERSON_ACTION_CALL)).toMatchObject({ status: 'completed' });
         expect(await registry.execute('browser.reload', { nodeId: 'docs', hard: true }, PERSON_ACTION_CALL)).toMatchObject({ status: 'completed' });
         const view = useDocument.getState().addStandaloneView({ kind: 'browser', name: 'Elsewhere', url: 'https://example.org' })!;
-        expect(await registry.execute('browser.forward', { nodeId: view }, VOICE_ACTION_CALL)).toMatchObject({
+        expect(await registry.execute('browser.forward', { nodeId: view }, PERSON_ACTION_CALL)).toMatchObject({
             status: 'completed',
             output: { open: false, page: null }
         });
@@ -82,7 +82,7 @@ describe('page actions', () => {
 
     test('an address goes to a page, and a node without one is given it instead', async () => {
         const { registry, drives, assigned } = fakes(['docs']);
-        expect(await registry.execute('browser.navigate', { nodeId: 'docs', url: 'example.org/b' }, VOICE_ACTION_CALL)).toMatchObject({
+        expect(await registry.execute('browser.navigate', { nodeId: 'docs', url: 'example.org/b' }, PERSON_ACTION_CALL)).toMatchObject({
             status: 'completed',
             output: { assigned: null }
         });
@@ -94,20 +94,31 @@ describe('page actions', () => {
         expect(assigned).toEqual([{ nodeId: 'blank', url: 'http://localhost:5173' }]);
     });
 
-    test('only a person sends a page anywhere but an http or https address', async () => {
-        const { registry, drives } = fakes(['docs']);
-        expect(await registry.execute('browser.navigate', { nodeId: 'docs', url: 'file:///etc/hosts' }, VOICE_ACTION_CALL)).toMatchObject({
-            error: { code: 'bad-url' }
-        });
+    test('Voice cannot inspect, navigate or drive the browser held by this window', async () => {
+        const { registry, drives, assigned } = fakes(['docs']);
+        for (const [action, input] of [
+            ['browser.inspect', { nodeId: 'docs' }],
+            ['browser.navigate', { nodeId: 'blank', url: 'https://example.com' }],
+            ['browser.back', { nodeId: 'docs' }],
+            ['browser.forward', { nodeId: 'docs' }],
+            ['browser.reload', { nodeId: 'docs', hard: true }],
+            ['browser.stop', { nodeId: 'docs' }]
+        ] as const) {
+            expect(await registry.execute(action, input, VOICE_ACTION_CALL)).toMatchObject({
+                status: 'failed',
+                error: { code: 'browser-control-required' }
+            });
+        }
+        expect(drives).toEqual([]);
+        expect(assigned).toEqual([]);
         expect(await registry.execute('browser.navigate', { nodeId: 'docs', url: 'file:///repo/index.html' }, PERSON_ACTION_CALL)).toMatchObject({
             status: 'completed'
         });
-        expect(drives).toEqual([{ nodeId: 'docs', drive: { kind: 'go', url: 'file:///repo/index.html' } }]);
     });
 
     test('a node that is not a browser has no page to drive', async () => {
         const { registry } = fakes(['memo']);
-        expect(await registry.execute('browser.stop', { nodeId: 'memo' }, VOICE_ACTION_CALL)).toMatchObject({ error: { code: 'not-a-browser' } });
-        expect(await registry.execute('browser.inspect', { nodeId: 'nope' }, VOICE_ACTION_CALL)).toMatchObject({ error: { code: 'not-a-browser' } });
+        expect(await registry.execute('browser.stop', { nodeId: 'memo' }, PERSON_ACTION_CALL)).toMatchObject({ error: { code: 'not-a-browser' } });
+        expect(await registry.execute('browser.inspect', { nodeId: 'nope' }, PERSON_ACTION_CALL)).toMatchObject({ error: { code: 'not-a-browser' } });
     });
 });

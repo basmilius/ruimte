@@ -1,12 +1,13 @@
 import { escapeXml } from '@adecore/drawing';
 import { groupMemberIds, type ProjectCanvasView, type ProjectNode } from '@ruimte/contracts';
+import { agentNodeTitle } from '../projects/browser-label.ts';
 
 function firstLine(text: string): string {
     return text.split('\n')[0]?.trim().slice(0, 80) ?? '';
 }
 
 function nodeLine(node: ProjectNode): string {
-    return `- ${node.id} ${node.kind} ${JSON.stringify(node.title)} at ${Math.round(node.x)},${Math.round(node.y)}, ${Math.round(node.w)}x${Math.round(node.h)}`;
+    return `- ${node.id} ${node.kind} ${JSON.stringify(agentNodeTitle(node))} at ${Math.round(node.x)},${Math.round(node.y)}, ${Math.round(node.w)}x${Math.round(node.h)}`;
 }
 
 /*
@@ -92,7 +93,7 @@ export function canvasSvg(canvas: ProjectCanvasView): string {
     for (const node of canvas.nodes.filter((candidate) => candidate.kind === 'group')) {
         parts.push(
             `<rect x="${node.x}" y="${node.y}" width="${node.w}" height="${node.h}" rx="12" fill="none" stroke="#8a8f98" stroke-width="2" stroke-dasharray="8 6"/>`,
-            `<text x="${node.x + 12}" y="${node.y + 22}" font-size="${TEXT_SIZE}" font-weight="600" fill="#3c4048">${escapeXml(node.title)}</text>`
+            `<text x="${node.x + 12}" y="${node.y + 22}" font-size="${TEXT_SIZE}" font-weight="600" fill="#3c4048">${escapeXml(agentNodeTitle(node))}</text>`
         );
     }
     for (const edge of canvas.edges) {
@@ -108,7 +109,7 @@ export function canvasSvg(canvas: ProjectCanvasView): string {
     for (const node of canvas.nodes.filter((candidate) => candidate.kind !== 'group')) {
         parts.push(
             `<rect x="${node.x}" y="${node.y}" width="${node.w}" height="${node.h}" rx="10" fill="#f4f5f7" stroke="#5b6270" stroke-width="2"/>`,
-            `<text x="${node.x + 12}" y="${node.y + 24}" font-size="${TEXT_SIZE}" font-weight="600" fill="#1f2328">${escapeXml(node.title)}</text>`,
+            `<text x="${node.x + 12}" y="${node.y + 24}" font-size="${TEXT_SIZE}" font-weight="600" fill="#1f2328">${escapeXml(agentNodeTitle(node))}</text>`,
             `<text x="${node.x + 12}" y="${node.y + 44}" font-size="12" fill="#5b6270">${node.kind}</text>`
         );
     }

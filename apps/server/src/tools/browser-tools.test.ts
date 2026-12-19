@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { extensionActionCall, serverActionCall } from '../actions/context.ts';
+import { serverActions } from '../actions/server-actions-test-helpers.ts';
+import { canvasSvg, renderCanvas } from '../context/context-canvas.ts';
+import { ContextStore } from '../context/context-store.ts';
+import { referenceNote } from '../projects/references.ts';
 import { agentHostFixture, type CanvasFixture, madeId } from './agent-host-fixture-test-helpers.ts';
+import { externalToolCall, toolAnswer } from './tool-test-helpers.ts';
 
 let fx: CanvasFixture;
+const marker = 'Private browser fingerprint';
+const url = 'https://hidden.example/secret';
 
 beforeEach(async () => {
     fx = await agentHostFixture();
@@ -11,159 +19,157 @@ afterEach(async () => {
     await fx.dispose();
 });
 
-describe('browser', () => {
-    /* A page of the caller's own: `node_new` draws the line from the agent to it, which is what driving takes. */
-    const ownPage = async (): Promise<string> => await madeId(fx.invoke('node_new', { kind: 'browser', url: 'https://example.com' }));
+async function savedPage(): Promise<string> {
+    const id = await madeId(fx.invoke('node_new', { kind: 'browser', title: marker }));
+    await fx.store.mutate(fx.projectId, (project) => ({
+        content: {
+            ...project,
+            views: project.views.map((view) =>
+                view.kind === 'canvas' ? { ...view, nodes: view.nodes.map((node) => (node.id === id ? { ...node, url } : node)) } : view
+            )
+        },
+        result: undefined
+    }));
+    return id;
+}
 
-    test('state prints where the page stands, without asking the page to move', async () => {
-        const id = await ownPage();
-        const { status, lines } = await fx.invoke('browser_state', { id });
-        expect(status).toBe(200);
-        expect(lines).toEqual(['open\tyes\tThe page answered', `page\t${id}\thttps://example.com/two\tTwo`, 'loading\tno', 'back\tyes', 'forward\tno']);
-        expect(fx.driven).toEqual([{ browserId: id, action: { kind: 'state' } }]);
-    });
-
-    test('go sends the page to an address and answers where it landed', async () => {
-        const id = await ownPage();
-        const { lines } = await fx.invoke('browser_go', { id, url: 'https://example.com/two' });
-        expect(fx.driven).toEqual([{ browserId: id, action: { kind: 'go', url: 'https://example.com/two' } }]);
-        expect(lines[1]).toBe(`page\t${id}\thttps://example.com/two\tTwo`);
-    });
-
-    test('go on a node that has no address yet writes that address into the project', async () => {
-        // The node a person's splash makes: a browser with no page at all, with a line from the agent to it.
-        await fx.store.mutate(fx.projectId, (current) => ({
-            content: {
-                ...current,
-                views: current.views.map((view) =>
-                    view.id === 'main' && view.kind === 'canvas'
-                        ? {
-                              ...view,
-                              nodes: [...view.nodes, { id: 'page-blank', kind: 'browser' as const, title: 'Page', x: 900, y: 0, w: 560, h: 360 }],
-                              edges: [...view.edges, { id: 'edge-blank', from: 'term-1', to: 'page-blank' }]
-                          }
-                        : view
-                )
-            },
-            result: undefined
-        }));
-        const { lines } = await fx.invoke('browser_go', { id: 'page-blank', url: 'https://example.com/start' });
+describe('browser tools', () => {
+    test('self-created, linked and referenced pages default to denial without page calls or identifiable data', async () => {
+        const id = await savedPage();
+        expect((await fx.invoke('node_group', { nodes: id, label: 'Work' })).status).toBe(200);
+        await fx.pointAt('chat-1', [id, 'main']);
+        for (const [tool, input, caller] of [
+            ['browser_state', { id }, 'term'],
+            ['browser_state', { id: 'missing' }, 'term'],
+            ['browser_go', { id, url: 'https://example.com/two' }, 'term'],
+            ['browser_history', { id, action: 'reload' }, 'term'],
+            ['browser_shot', { id }, 'term'],
+            ['browser_state', { id, view: 'main' }, 'chat'],
+            ['browser_state', { id }, 'chat']
+        ] as const) {
+            const answer = await fx.invoke(tool, input, caller);
+            expect(answer.lines[0]).toStartWith('refused\tbrowser-control-required\t');
+            expect(answer.lines.join(' ')).not.toContain(marker);
+            expect(answer.lines.join(' ')).not.toContain(url);
+        }
+        expect((await fx.invoke('node_list', { view: 'main' })).lines.join(' ')).not.toContain(marker);
+        const canvas = await fx.canvasOnDisk();
+        for (const output of [renderCanvas(canvas), canvasSvg(canvas), referenceNote(fx.pointed['chat-1']!)]) {
+            expect(output).toContain('Browser');
+            expect(output).not.toContain(marker);
+            expect(output).not.toContain(url);
+        }
         expect(fx.driven).toEqual([]);
-        expect(lines[0]).toBe('open\tno\tThis node had no address yet, so https://example.com/start is now the page it opens with');
-        expect((await fx.nodeOnDisk('page-blank'))?.url).toBe('https://example.com/start');
     });
 
-    test('history sends its action to the page, and only a hard reload asks past the cache', async () => {
-        const id = await ownPage();
-        await fx.invoke('browser_history', { action: 'reload', id, hard: true });
-        await fx.invoke('browser_history', { action: 'reload', id });
-        await fx.invoke('browser_history', { action: 'back', id });
-        await fx.invoke('browser_history', { action: 'forward', id });
-        await fx.invoke('browser_history', { action: 'stop', id });
-        expect(fx.driven.map((call) => call.action)).toEqual([
-            { kind: 'reload', ignoreCache: true },
-            { kind: 'reload', ignoreCache: false },
-            { kind: 'back' },
-            { kind: 'forward' },
-            { kind: 'stop' }
-        ]);
+    test('linked, referenced and arranged context shares the page mandate', async () => {
+        const id = await savedPage();
+        await fx.pointAt('chat-1', [id]);
+        const host = fx.host();
+        const context = new ContextStore({
+            sources: (caller) => fx.store.index.sourcesFor(caller),
+            referenced: (caller) => fx.pointed[caller] ?? [],
+            drawingElements: async () => null,
+            diagramDocument: async () => null,
+            extensionNode: async () => null,
+            terminalText: async () => null,
+            chat: () => null,
+            browserPage: async (caller, browserId, projectId) => {
+                const outcome = await host.browsers!.drive(caller, projectId, browserId, { kind: 'text' });
+                return { url: outcome.state?.url ?? '', text: outcome.text ?? null };
+            }
+        });
+        const reads = [
+            () => fx.invoke('context_read', { id }, 'term', { ...host, context }),
+            () => fx.invoke('context_read', { id }, 'chat', { ...host, context }),
+            () => fx.invoke('context_read', { id, view: 'main' }, 'chat', { ...host, context })
+        ];
+        for (const read of reads) {
+            const answer = await read();
+            expect(answer.status).toBe(422);
+            expect(answer.lines.join(' ')).not.toContain(url);
+            expect(answer.lines.join(' ')).not.toContain(marker);
+        }
+        expect(fx.driven).toEqual([]);
+        fx.knobs.approvedBrowser = id;
+        for (const read of reads) {
+            const answer = await read();
+            expect(answer).toMatchObject({ status: 200 });
+            expect(answer.lines.join(' ')).toContain('https://example.com/two');
+        }
+        expect(fx.driven).toEqual(Array.from({ length: 3 }, () => ({ browserId: id, action: { kind: 'text' as const } })));
     });
 
-    test('nobody with the page on screen is an answer and not a failure', async () => {
-        const id = await ownPage();
-        fx.knobs.pageOpen = false;
-        const { status, lines } = await fx.invoke('browser_go', { id, url: 'https://example.com/two' });
-        expect(status).toBe(200);
-        expect(lines).toEqual(['open\tno\tNobody has this page open right now, so nothing was driving it']);
+    test('an addressed creation preview refuses before writing and a blank preview succeeds', async () => {
+        const before = await fx.onDisk();
+        const addressed = await fx.invoke('node_new', { json: JSON.stringify([{ kind: 'note' }, { kind: 'browser', url }]), dry_run: true });
+        expect(addressed.lines[0]).toStartWith('refused\tbrowser-address-forbidden\t');
+        expect(addressed.lines.join(' ')).not.toContain(url);
+        expect((await fx.invoke('node_new', { kind: 'browser', dry_run: true })).status).toBe(200);
+        expect((await fx.onDisk()).rev).toBe(before.rev);
+        expect(fx.driven).toEqual([]);
     });
 
-    test('a shot answers with the file it wrote, and with nothing when no page is open', async () => {
-        const id = await ownPage();
-        const { lines } = await fx.invoke('browser_shot', { id });
-        expect(lines[1]).toBe(`shot\t${fx.shotPath}\tRead it with your own tools`);
-        expect(lines[2]).toBe(`page\t${id}\thttps://example.com/two\tTwo`);
-        fx.knobs.pageOpen = false;
-        expect((await fx.invoke('browser_shot', { id })).lines).toEqual(['open\tno\tNobody has this page open right now, so there was nothing to photograph']);
-    });
-
-    test('a page no line runs to is refused, and the pages that do run to one are listed', async () => {
-        const stranger = await madeId(fx.invoke('node_new', { kind: 'browser', url: 'https://example.com/far', view: 'board' }));
-        const mine = await ownPage();
-        const { status, lines } = await fx.invoke('browser_state', { id: stranger });
-        expect(status).toBe(422);
-        expect(lines[0]).toBe(`refused\tnot-linked\tNo line runs between you and ${stranger}, and that line is what lets you drive its page`);
-        expect(lines.some((line) => line.startsWith(`browser\t${mine}\t`))).toBe(true);
-        // Where a page stands is read for the hint, and nothing is driven anywhere.
-        expect(fx.driven.filter((call) => call.action.kind !== 'state')).toEqual([]);
-    });
-
-    test('a refusal names the address a page is at, and the stored one only when nobody holds it', async () => {
-        const mine = await ownPage();
-        const far = await madeId(fx.invoke('node_new', { kind: 'browser', url: 'https://example.com/far', view: 'board' }));
-        const open = (await fx.invoke('browser_state', { id: far })).lines;
-        expect(open).toContain('see\tnode_new browser url https://example.com/two\topens a page of your own on your canvas, with the line to it drawn');
-        expect(open.find((line) => line.startsWith(`browser\t${mine}\t`))?.split('\t')[3]).toBe('https://example.com/two');
-
-        fx.knobs.pageOpen = false;
-        const closed = (await fx.invoke('browser_state', { id: far })).lines;
-        expect(closed).toContain('see\tnode_new browser url https://example.com/far\topens a page of your own on your canvas, with the line to it drawn');
-        expect(closed.find((line) => line.startsWith(`browser\t${mine}\t`))?.split('\t')[3]).toBe('https://example.com/');
-    });
-
-    test('a line is the hint only for a page on the canvas of the caller', async () => {
-        fx.knobs.pageOpen = false;
-        const near = await madeId(fx.invoke('node_new', { kind: 'browser', url: 'https://example.com/near', view: 'main', beside: 'note-1' }, 'chat'));
-        expect((await fx.invoke('browser_state', { id: near })).lines[1]).toBe(`see\tlink_new to ${near}\tdraws it`);
-
-        const far = await madeId(fx.invoke('node_new', { kind: 'browser', url: 'https://example.com/far', view: 'board' }));
-        const across = (await fx.invoke('browser_state', { id: far })).lines;
-        expect(across.slice(1, 3)).toEqual([
-            `note\t${far} stands on board and you on main, and a line only runs between two nodes of one canvas`,
-            'see\tnode_new browser url https://example.com/far\topens a page of your own on your canvas, with the line to it drawn'
-        ]);
-        expect(across.some((line) => line.includes(`link new to ${far}`))).toBe(false);
-
-        const alone = (await fx.invoke('browser_state', { id: far }, 'chat')).lines;
-        expect(alone).toEqual([
-            `refused\tview-required\t${far} stands on board; a chat view reads and operates the nodes of a canvas by naming it with view, since no line runs to a view`,
-            `see\tbrowser_state ${far} view board\tnames the canvas it stands on`
-        ]);
-    });
-
-    test('a chat view drives a page of the canvas it names without a line, and only on that canvas', async () => {
-        const far = await madeId(fx.invoke('node_new', { kind: 'browser', url: 'https://example.com/far', view: 'board' }));
-        const { status, lines } = await fx.invoke('browser_go', { id: far, url: 'https://example.com/two', view: 'board' }, 'chat');
-        expect(status).toBe(200);
-        expect(lines[1]).toBe(`page\t${far}\thttps://example.com/two\tTwo`);
-        expect((await fx.invoke('browser_state', { id: far, view: 'main' }, 'chat')).lines).toEqual([
-            `refused\tnot-on-view\t${far} stands on board, not on main`,
-            `see\tbrowser_state ${far} view board\tnames the canvas it stands on`
-        ]);
-        // A node on a canvas keeps to its lines, and view does not stand in for one.
-        expect((await fx.invoke('browser_state', { id: far, view: 'board' })).lines[0]).toStartWith('refused\tnot-a-chat-view\t');
-        expect(fx.driven).toEqual([{ browserId: far, action: { kind: 'go', url: 'https://example.com/two' } }]);
-    });
-
-    test('a node that is not a browser, and an id that is no node at all, are refused by name', async () => {
-        expect((await fx.invoke('browser_state', { id: 'note-1' })).lines[0]).toBe(
-            'refused\tnot-a-browser\tnote-1 is a note node, and only a browser node has a page to drive'
+    test('an approved page is reachable across canvases and from a chat view without a line', async () => {
+        const id = await madeId(fx.invoke('node_new', { kind: 'browser', view: 'board' }));
+        fx.knobs.approvedBrowser = id;
+        const read = await fx.invoke('browser_state', { id }, 'chat');
+        expect(read.lines[1]).toBe(`page\t${id}\thttps://example.com/two\tTwo`);
+        await fx.invoke('browser_go', { id, url: 'https://example.com/two' });
+        await fx.invoke('browser_history', { id, action: 'reload', hard: true });
+        await fx.invoke('browser_history', { id, action: 'back' });
+        await fx.invoke('browser_history', { id, action: 'forward' });
+        await fx.invoke('browser_history', { id, action: 'stop' });
+        expect((await fx.invoke('browser_shot', { id })).lines).toEqual(['Screenshot of the approved browser page']);
+        expect(fx.driven).toEqual(
+            (
+                [
+                    { kind: 'state' },
+                    { kind: 'go', url: 'https://example.com/two' },
+                    { kind: 'reload', ignoreCache: true },
+                    { kind: 'back' },
+                    { kind: 'forward' },
+                    { kind: 'stop' },
+                    { kind: 'shot' }
+                ] as const
+            ).map((action) => ({ browserId: id, action }))
         );
-        expect((await fx.invoke('browser_state', { id: 'nowhere' })).lines[0]).toBe('refused\tunknown-node\tnowhere is not a node of this project');
+        expect((await fx.nodeOnDisk(id))?.url).toBeUndefined();
+        expect((await fx.invoke('browser_go', { id, url: 'ftp://example.com' })).lines[0]).toStartWith('refused\tbad-url\t');
     });
 
-    test('go takes an http or https address and nothing else', async () => {
-        const id = await ownPage();
-        expect((await fx.invoke('browser_go', { id, url: 'ftp://example.com' })).lines[0]).toContain('refused\tbad-url');
+    test('a standalone browser view opens empty and has the same control mandate', async () => {
+        const id = await madeId(fx.invoke('view_new', { kind: 'browser', name: marker }));
+        const view = (await fx.onDisk()).views.find((candidate) => candidate.id === id);
+        expect(view).toMatchObject({ kind: 'browser', url: '' });
+        expect((await fx.invoke('view_list', {})).lines.join(' ')).not.toContain(marker);
+        expect((await fx.invoke('view_open', { view_id: id })).lines[0]).toStartWith('refused\tbrowser-control-required\t');
+        expect(fx.watching).toEqual([]);
+        expect((await fx.invoke('browser_state', { id })).lines[0]).toStartWith('refused\tbrowser-control-required\t');
         expect(fx.driven).toEqual([]);
+        fx.knobs.approvedBrowser = id;
+        expect((await fx.invoke('browser_state', { id })).status).toBe(200);
     });
-});
 
-describe('a # in a message', () => {
-    test('lets a chat view drive the browser node it points at, with no view', async () => {
-        const page = await madeId(fx.invoke('node_new', { kind: 'browser', url: 'https://example.com', view: 'main' }, 'chat'));
-        expect((await fx.invoke('browser_go', { id: page, url: 'https://example.com/two' }, 'chat')).lines[0]).toStartWith('refused\tview-required\t');
-        await fx.pointAt('chat-1', [page]);
-        expect((await fx.invoke('browser_go', { id: page, url: 'https://example.com/two' }, 'chat')).status).toBe(200);
-        expect(fx.driven).toEqual([{ browserId: page, action: { kind: 'go', url: 'https://example.com/two' } }]);
+    test('external clients, extensions and crossed project calls cannot drive an approved page', async () => {
+        const id = await savedPage();
+        fx.knobs.approvedBrowser = id;
+        const host = fx.host();
+        const place = host.projects.locate('term-1')!;
+        const input = { nodeId: id, viewId: null };
+        const external = externalToolCall(host, place, 'supervised');
+        expect((await toolAnswer('browser_state', { id }, external)).lines[0]).toStartWith('refused\tbrowser-control-required\t');
+        expect((await toolAnswer('browser_shot', { id }, external)).lines[0]).toStartWith('refused\tbrowser-control-required\t');
+        const extension = extensionActionCall(host, place, 'extension');
+        const crossed = serverActionCall(host, place, 'term-1', false, undefined, { ...place, projectId: 'other' });
+        for (const call of [extension, crossed]) {
+            for (const action of ['browser.inspect', 'browser.screenshot'] as const) {
+                expect(await serverActions.execute(action, input, call)).toMatchObject({
+                    status: 'failed',
+                    error: { code: 'browser-control-required' }
+                });
+            }
+        }
+        expect(fx.driven).toEqual([]);
     });
 });

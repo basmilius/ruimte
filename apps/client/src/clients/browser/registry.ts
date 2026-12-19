@@ -405,6 +405,15 @@ class BrowserRegistry {
         return element !== undefined && webContentsIdOf(element) !== null;
     }
 
+    controlGuest(key: string): { element: HTMLElement; webContentsId: number; partition: string } | null {
+        const element = this.elements.get(key);
+        const partition = this.partitions.get(key);
+        const webContentsId = element ? webContentsIdOf(element) : null;
+        return element && partition === BROWSER_PARTITION && webContentsId !== null && !this.pendingRoutes.has(key)
+            ? { element, webContentsId, partition }
+            : null;
+    }
+
     back(key: string): void {
         if (this.pendingRoutes.has(key) || !this.permits(key) || !this.attached(key)) {
             return;

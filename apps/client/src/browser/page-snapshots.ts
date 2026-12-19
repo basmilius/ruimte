@@ -146,8 +146,8 @@ export class PageSnapshots {
      * A picture of the page for whoever asks, such as an agent; a far page is drawn for the moment it
      * takes. A near page is held drawn as well, since its own picture may send it far meanwhile.
      */
-    photograph(key: string): Promise<Uint8Array | null> {
-        return this.revealed(key);
+    photograph(key: string, current: () => boolean = () => true): Promise<Uint8Array | null> {
+        return this.revealed(key, current);
     }
 
     forget(key: string): void {
@@ -236,17 +236,33 @@ export class PageSnapshots {
         this.go(job.key, job.generation);
     }
 
-    private async revealed(key: string): Promise<Uint8Array | null> {
+    private async revealed(key: string, current: () => boolean = () => true): Promise<Uint8Array | null> {
+        if (!current()) {
+            return null;
+        }
         this.patch(key, { revealing: this.of(key).revealing + 1 });
         const { life, far } = this.of(key);
         const alive = (): boolean => usePageSnapshots.getState().byKey[key]?.life === life;
+        let drawTimer: unknown;
         try {
             if (far) {
-                await this.deps.drawn();
+                // Animation frames can stop in a background window.
+                const deadline = new Promise<false>((resolve) => {
+                    drawTimer = this.deps.setTimer(() => resolve(false), HIDE_DEADLINE_MS);
+                });
+                if (!(await Promise.race([this.deps.drawn().then(() => true), deadline]))) {
+                    return null;
+                }
             }
-            // A page that went away while it was being drawn again has nothing left to photograph.
-            return alive() ? await this.deps.capture(key) : null;
+            if (!alive() || !current()) {
+                return null;
+            }
+            const image = await this.deps.capture(key);
+            return alive() && current() ? image : null;
         } finally {
+            if (drawTimer !== undefined) {
+                this.deps.clearTimer(drawTimer);
+            }
             if (alive()) {
                 this.patch(key, { revealing: Math.max(0, this.of(key).revealing - 1) });
             }

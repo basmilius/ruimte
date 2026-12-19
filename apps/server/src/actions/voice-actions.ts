@@ -3,6 +3,7 @@ import { MAX_PROMPT_LENGTH, pendingRequestsOf, type ActionHandlers, type ActionI
 import { isChatNode, type ChatItem, type ProjectContent } from '@ruimte/contracts';
 import { matchName, resolveNames, type VoiceNameMatch } from '@ruimte/voice';
 import { type AgentHost } from '../agent-calls/host.ts';
+import { agentNodeTitle, agentViewName } from '../projects/browser-label.ts';
 import { hostService, noVoiceProject, type ServerActionContext, type VoiceCaller, type VoiceOpenProject } from './context.ts';
 import { agentReading } from './voice-agent-reading.ts';
 import { chatExcerpt } from './voice-chat-excerpt.ts';
@@ -233,7 +234,13 @@ export const voiceActions: ActionHandlers<ServerActionContext> = {
                           : node.kind === 'terminal'
                             ? await agentReading(context.host, { id: node.id, kind: 'terminal' })
                             : null;
-                      return { id: node.id, title: node.title, kind: nodeKindOf(node), visible: false, ...(agent === null ? {} : { status: agent.status }) };
+                      return {
+                          id: node.id,
+                          title: agentNodeTitle(node),
+                          kind: nodeKindOf(node),
+                          visible: false,
+                          ...(agent === null ? {} : { status: agent.status })
+                      };
                   })
               )
             : [];
@@ -242,7 +249,7 @@ export const voiceActions: ActionHandlers<ServerActionContext> = {
                 project: content.name ?? projectId,
                 revision: await context.host.projects.revision(projectId),
                 activeView: canvas ? { id: canvas.id, name: canvas.name, kind: 'canvas' } : null,
-                views: openableViews(content).map((view) => ({ id: view.id, name: view.name ?? view.id, kind: viewKindOf(view) })),
+                views: openableViews(content).map((view) => ({ id: view.id, name: agentViewName(view, view.id), kind: viewKindOf(view) })),
                 cells: [],
                 canvas: canvas ? { viewId: canvas.id, nodes, selected: [] } : null,
                 unknown: ['cells', 'selection', 'visible']

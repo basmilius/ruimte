@@ -70,6 +70,6 @@ describe('what the preload bundles', () => {
             imports(PRELOAD)
                 .filter((entry) => !entry.type)
                 .map((entry) => entry.from)
-        ).toEqual(['@adecore/shell/bridge', './machine-argument']);
+        ).toEqual(['@adecore/shell/bridge', '@ruimte/desktop-bridge/browser-control', './machine-argument']);
     });
 });

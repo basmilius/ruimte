@@ -128,7 +128,7 @@ export function createClientActionRegistry(document: StoreApi<DocumentState>, ma
         ...canvasActions(document, { providers, viewDeletion, saving }),
         ...viewActions(document, { providers, viewDeletion, copyViewContent, designFolders, viewImages }),
         ...layoutActions(document),
-        'target.resolve': (input) => ({ output: resolveTarget(document, input) }),
+        'target.resolve': (input, { actor }) => ({ output: resolveTarget(document, input, actor) }),
         'terminal.clear': ({ terminalId }, { confirmed }) => {
             const terminal = sessionTitle(document, terminalId, 'terminal');
             if (terminal === null) {

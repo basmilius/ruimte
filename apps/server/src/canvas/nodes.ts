@@ -1,6 +1,7 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import { isAgentKind, type ProjectCanvasView, type ProjectContent, type ProjectEdge, type ProjectNode } from '@ruimte/contracts';
 import { field, orNote } from '../agent-calls/host.ts';
+import { agentNodeTitle } from '../projects/browser-label.ts';
 import { newId } from '../projects/ids.ts';
 import { refuseMissingNodes } from '../views/own-view.ts';
 
@@ -37,7 +38,7 @@ export function nodeLines(canvas: ProjectCanvasView, options: { takes?: (node: P
         return [`detail\tnode_list\tthe ${canvas.nodes.length} nodes of ${canvas.id}`];
     }
     return orNote(
-        nodes.map((node) => `node\t${node.id}\t${node.kind}\t${field(node.title)}`),
+        nodes.map((node) => `node\t${node.id}\t${node.kind}\t${field(agentNodeTitle(node))}`),
         options.empty ?? `${canvas.id} has no nodes on it yet`
     );
 }

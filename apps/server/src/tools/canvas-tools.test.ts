@@ -37,12 +37,8 @@ describe('refusals', () => {
     });
 
     test('name what can be picked instead wherever the set is closed', async () => {
-        const missing = await fx.invoke('node_new', { kind: 'browser' });
-        expect(missing.lines).toEqual([
-            'refused\tmissing-flag\tA browser node needs url',
-            'kind\tbrowser\turl (required)\tcalled "Browser" without title',
-            'kind\tevery kind\ttitle, view, beside, side, x, y, w, h'
-        ]);
+        const addressed = await fx.invoke('node_new', { kind: 'browser', url: 'https://example.com' });
+        expect(addressed.lines[0]).toStartWith('refused\tbrowser-address-forbidden\t');
         expect((await fx.invoke('node_new', { kind: 'note', url: 'https://example.com' })).lines.slice(1)).toEqual([
             'kind\tnote\ttext\tcalled "Note" without title',
             'kind\tevery kind\ttitle, view, beside, side, x, y, w, h'
@@ -67,8 +63,8 @@ describe('refusals', () => {
 
     test('say what is allowed where no set can be listed', async () => {
         const cases: Array<{ input: Record<string, unknown>; code: string; says: string }> = [
-            { input: { kind: 'browser', url: 'not a url' }, code: 'bad-url', says: 'http or https address' },
-            { input: { kind: 'browser', url: 'file:///etc/passwd' }, code: 'bad-url', says: 'browser opens nothing else' },
+            { input: { kind: 'browser', url: 'not a url' }, code: 'browser-address-forbidden', says: 'opens empty' },
+            { input: { kind: 'browser', url: 'file:///etc/passwd' }, code: 'browser-address-forbidden', says: 'opens empty' },
             { input: { kind: 'file', path: 'src/missing.ts' }, code: 'bad-path', says: 'resolved against the project folder' },
             { input: { kind: 'terminal', cwd: 'nope' }, code: 'bad-cwd', says: 'resolved against the project folder' }
         ];

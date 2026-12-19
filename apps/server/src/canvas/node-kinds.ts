@@ -13,7 +13,7 @@ export type KindField = 'text' | 'url' | 'path' | 'source' | 'device' | 'cwd' | 
 // The fields that only mean something on one kind; every kind takes title, view and beside.
 export const KIND_FIELDS: Record<NodeNewKind, readonly KindField[]> = {
     note: ['text'],
-    browser: ['url'],
+    browser: [],
     drawing: ['source'],
     diagram: ['source'],
     file: ['path'],
@@ -25,7 +25,6 @@ export const KIND_FIELDS: Record<NodeNewKind, readonly KindField[]> = {
 };
 
 export const REQUIRED_FIELD: Partial<Record<NodeNewKind, KindField>> = {
-    browser: 'url',
     drawing: 'source',
     diagram: 'source',
     file: 'path',

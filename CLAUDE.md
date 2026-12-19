@@ -78,7 +78,7 @@ Decisions the code cannot show. Do not reverse one without asking Bas. Each area
 - A child that stops on a limit pauses its task, and a task settles only once its child is really done (`apps/server/src/outbox`).
 - A waiting child leaves its parent a note and never wakes it (`apps/server/src/outbox`).
 - The daemon schedules work on a clock only for the list in `apps/server/src/outbox/CLAUDE.md`. Resuming after a limit is on it only when a person turned that on (`apps/server/src/chat`).
-- A chat reaches a node a person referenced with `#` as along a line, and a chat view arranges its canvas with `view` (`apps/server/src/tools`).
+- A chat reaches a node a person referenced with `#` as along a line, and a chat view arranges its canvas with `view` (`apps/server/src/tools`). Browser access is off by default and requires the owner’s approval and a verified live page in the calling agent’s own project (`apps/server/src/browser/CLAUDE.md`).
 - A push to a phone waits while a person is at a desktop (`apps/server/src/push`).
 - A terminal's permission prompts and questions stay in its TUI. Ruimte only shows that it needs you and never answers for it. Approvals are answered from the app or a phone in an AI chat, or by an external MCP client whose credential has the approvals box on. No other tool approves anything.
 - No external MCP client types into a terminal or answers its prompts.

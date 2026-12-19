@@ -1,4 +1,4 @@
-import { ActionRefusal, type ActionInput, type ActionOutput } from '@ruimte/actions';
+import { ActionRefusal, type ActionActor, type ActionInput, type ActionOutput } from '@ruimte/actions';
 import {
     isCanvasView,
     isChatHostView,
@@ -16,6 +16,7 @@ import {
 } from '@ruimte/contracts';
 import { matchName, resolveNames, type VoiceNameMatch } from '@ruimte/voice';
 import type { StoreApi } from 'zustand';
+import { browserLabel } from '@/actions/action-reach';
 import { projectAgents } from '@/actions/inspection-actions';
 import { listedProjects } from '@/actions/project-actions';
 import { sightOf, visibleNodes } from '@/state/attention';
@@ -43,10 +44,10 @@ function designChatTarget(view: ProjectDesignView, chat: ViewChat): Target {
     return { ...viewTarget(view), id: chat.id, name: chat.name, kind: 'chat', viewId: view.id, view: view.name };
 }
 
-function viewTarget(view: ProjectView): Target {
+function viewTarget(view: ProjectView, actor?: ActionActor): Target {
     return {
         id: view.id,
-        name: view.name ?? view.id,
+        name: actor === undefined ? (view.name ?? view.id) : browserLabel(actor, view.kind, view.name ?? view.id),
         kind: isUnknownView(view) ? 'unknown' : view.kind,
         viewId: null,
         view: null,
@@ -54,10 +55,10 @@ function viewTarget(view: ProjectView): Target {
     };
 }
 
-function nodeTarget(node: ProjectNode, view: ProjectView): Target {
+function nodeTarget(node: ProjectNode, view: ProjectView, actor?: ActionActor): Target {
     return {
         id: node.id,
-        name: node.title,
+        name: actor === undefined ? node.title : browserLabel(actor, node.kind, node.title),
         kind: isUnknownNode(node) ? 'unknown' : node.kind,
         viewId: view.id,
         view: view.name ?? view.id,
@@ -82,16 +83,16 @@ function nodesInScope(canvas: CanvasState, scope: Scope): ProjectNode[] {
     return shown.filter((node) => inSight.has(node.id));
 }
 
-export function resolveTarget(document: StoreApi<DocumentState>, input: ActionInput<'target.resolve'>): Resolved {
+export function resolveTarget(document: StoreApi<DocumentState>, input: ActionInput<'target.resolve'>, actor?: ActionActor): Resolved {
     const { target, names, nodeKind, scope, machine } = input;
     const state = document.getState();
     const active = activeViewOf(state);
     const canvas = active && isCanvasView(active) ? focusedCanvas().getState() : null;
     if (target === 'view') {
         if (names === null) {
-            return current(target, active ? [viewTarget(active)] : []);
+            return current(target, active ? [viewTarget(active, actor)] : []);
         }
-        const views = state.views.filter(isOpenableView).map(viewTarget);
+        const views = state.views.filter(isOpenableView).map((view) => viewTarget(view, actor));
         return byName(target, names, (name) => matchName(name, views));
     }
     if (target === 'node') {
@@ -100,7 +101,7 @@ export function resolveTarget(document: StoreApi<DocumentState>, input: ActionIn
         }
         const nodes = nodesInScope(canvas, scope ?? (names === null ? 'selected' : 'all'))
             .filter((node) => nodeKind === null || node.kind === nodeKind)
-            .map((node) => nodeTarget(node, active));
+            .map((node) => nodeTarget(node, active, actor));
         return names === null ? current(target, nodes) : byName(target, names, (name) => matchName(name, nodes));
     }
     if (target === 'chat') {

@@ -20,6 +20,7 @@ WORKDIR /app
 COPY apps/server/docker/workspace-package.json ./package.json
 COPY bun.lock ./bun.lock
 COPY apps/server/package.json ./apps/server/package.json
+COPY packages/browser-control/package.json ./packages/browser-control/package.json
 COPY packages/contracts/package.json ./packages/contracts/package.json
 COPY packages/pulsar/package.json ./packages/pulsar/package.json
 COPY packages/actions/package.json ./packages/actions/package.json
@@ -29,6 +30,7 @@ COPY packages/telemetry/package.json ./packages/telemetry/package.json
 COPY packages/voice/package.json ./packages/voice/package.json
 RUN bun install
 
+COPY packages/browser-control/src ./packages/browser-control/src
 COPY packages/contracts/src ./packages/contracts/src
 COPY packages/pulsar/src ./packages/pulsar/src
 COPY packages/actions/src ./packages/actions/src

@@ -103,7 +103,6 @@ describe('view new', () => {
     test('every kind of the union in contracts is one it makes', async () => {
         const extra: Partial<Record<(typeof VIEW_KINDS)[number], Record<string, unknown>>> = {
             file: { path: 'src/main.ts' },
-            browser: { url: 'https://bas.dev' },
             database: { connection: 'shop-1', table: 'orders' }
         };
         for (const kind of VIEW_KINDS) {
@@ -115,13 +114,13 @@ describe('view new', () => {
         }
     });
 
-    test('a file view stores its path folder-relative and a browser view keeps its address', async () => {
+    test('a file view stores its path folder-relative and a browser view starts empty', async () => {
         const file = await fx.made('main.ts', { kind: 'file', path: join(fx.folder, 'src', 'main.ts') });
         expect(await fx.viewOnDisk(file)).toMatchObject({ kind: 'file', path: 'src/main.ts' });
         const outsideFile = await fx.made('notes.md', { kind: 'file', path: join(fx.outside, 'notes.md') });
         expect(await fx.viewOnDisk(outsideFile)).toMatchObject({ path: join(fx.outside, 'notes.md') });
-        const page = await fx.made('Docs', { kind: 'browser', url: 'https://bas.dev/docs' });
-        expect(await fx.viewOnDisk(page)).toMatchObject({ kind: 'browser', url: 'https://bas.dev/docs' });
+        const page = await fx.made('Docs', { kind: 'browser' });
+        expect(await fx.viewOnDisk(page)).toMatchObject({ kind: 'browser', url: '' });
     });
 
     test('a database view names a table of a connection of the project, by id or by name', async () => {
@@ -201,11 +200,13 @@ describe('view new', () => {
 
     test('a kind that needs a field refuses without it, and a field that is not for the kind is refused too', async () => {
         expect((await fx.invoke('view_new', { name: 'Doc', kind: 'file' })).lines[0]).toBe('refused\tmissing-flag\tA file view needs path');
-        expect((await fx.invoke('view_new', { name: 'Page', kind: 'browser' })).lines[0]).toBe('refused\tmissing-flag\tA browser view needs url');
+        expect((await fx.invoke('view_new', { name: 'Page', kind: 'browser' })).status).toBe(200);
         expect((await fx.invoke('view_new', { name: 'Plan', url: 'https://bas.dev' })).lines[0]).toBe(
             'refused\tflag-not-for-kind\turl does not go with a canvas view'
         );
-        expect((await fx.invoke('view_new', { name: 'Page', kind: 'browser', url: 'ftp://bas.dev' })).lines[0]).toStartWith('refused\tbad-url\t');
+        expect((await fx.invoke('view_new', { name: 'Page', kind: 'browser', url: 'ftp://bas.dev' })).lines[0]).toStartWith(
+            'refused\tbrowser-address-forbidden\t'
+        );
         expect((await fx.invoke('view_new', { name: 'Doc', kind: 'file', path: 'nowhere.ts' })).lines[0]).toStartWith('refused\tbad-path\t');
     });
 

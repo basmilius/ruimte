@@ -1,3 +1,4 @@
+import { startPageHolds } from '@/browser/page-hold';
 import { watchHostSkills } from '@/chat/host-skills';
 import { watchReachedProjects } from '@/chat/reached-referables';
 import { ensureDatabaseConnections } from '@/database/connections';
@@ -11,6 +12,7 @@ import { watchEveryMachine } from '@/workspace/connections';
 
 export function installWorkspaceEffects(): void {
     workspaceEffects.add(
+        { id: 'page-holds', mounted: startPageHolds },
         // The project's agents open its databases with the passwords this window holds, so they are read with the project rather than with the panel.
         { id: 'database-connections', mounted: () => ensureDatabaseConnections() },
         { id: 'voice', mounted: () => stopVoice },

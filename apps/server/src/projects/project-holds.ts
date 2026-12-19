@@ -7,6 +7,7 @@
  * costs the file watcher; the sessions of a project keep running until someone closes it on purpose.
  */
 export class ProjectHolds {
+    onRelease: ((clientId: string, projectId: string) => void) | null = null;
     private readonly byClient = new Map<string, Set<string>>();
 
     add(clientId: string, projectId: string): void {
@@ -20,7 +21,9 @@ export class ProjectHolds {
 
     /* True when this was the last hold, which is what makes the caller act on the project itself. */
     remove(clientId: string, projectId: string): boolean {
-        this.byClient.get(clientId)?.delete(projectId);
+        if (this.byClient.get(clientId)?.delete(projectId)) {
+            this.onRelease?.(clientId, projectId);
+        }
         return this.holders(projectId) === 0;
     }
 
@@ -28,6 +31,9 @@ export class ProjectHolds {
     dropClient(clientId: string): string[] {
         const held = this.byClient.get(clientId);
         this.byClient.delete(clientId);
+        for (const projectId of held ?? []) {
+            this.onRelease?.(clientId, projectId);
+        }
         return [...(held ?? [])].filter((projectId) => this.holders(projectId) === 0);
     }
 

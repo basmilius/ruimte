@@ -58,7 +58,7 @@ const viewNew = defineActionTool('view', {
         name: titleField('name', 'view_new needs a name'),
         kind: z.enum(VIEW_KINDS, { error: `kind takes one of ${VIEW_KINDS.join(', ')}` }).optional(),
         path: z.string().min(1, 'path needs the path of a file').optional().describe('For a file'),
-        url: z.string().min(1, 'url needs an http or https address').optional().describe('For a browser'),
+        url: z.string().min(1, 'url needs an http or https address').optional().describe('Browser views open empty. Leave url out'),
         connection: z.string().min(1, 'connection needs the id or the name of a database connection').optional().describe('For a database'),
         table: z.string().min(1, 'table needs the name of a table').optional().describe('For a database'),
         schema: z.string().min(1, 'schema needs the name of a schema').optional(),

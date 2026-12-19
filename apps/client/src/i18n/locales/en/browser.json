@@ -74,5 +74,36 @@
     },
     "node": {
         "fallbackTitle": "Browser"
+    },
+    "control": {
+        "allow": "Allow agent control",
+        "scope": "All agents in this project",
+        "off": "Agent control off",
+        "allowed": "Agent control allowed",
+        "inUse": "Agent control in use",
+        "inUseBy": "In use by {{agent}}",
+        "revoking": "Stopping agent control…",
+        "saved": "Permission saved. No verified page is available.",
+        "unverified": "This page cannot be verified for agent control.",
+        "holder": "Open this page in the window that holds it to allow agent control.",
+        "machineStream": "Agent control is unavailable for pages streamed from the machine.",
+        "otherHolder": "{{status}} · Page held in another window",
+        "legacy": "This machine still uses the old browser access rules. Update it to manage agent control.",
+        "offline": "Connection lost. Agent control status is unconfirmed.",
+        "loading": "Checking agent control…",
+        "readFailed": "Agent control status could not be confirmed.",
+        "changed": "Agent control changed. Open the menu and try again.",
+        "enableFailed": "Could not allow agent control.",
+        "stopFailed": "Could not confirm that agent control stopped and the saved permission was cleared. Try again.",
+        "toolbar": "Agent control. {{status}}",
+        "overview": "Browser agent control",
+        "overviewDescription": "Manage browser permissions for all agents in this project, including pages that are closed.",
+        "empty": "No browser permissions are enabled.",
+        "unnamedNode": "Browser node",
+        "unnamedView": "Browser view",
+        "stop": "Stop agent control",
+        "stopNamed": "Stop agent control for {{name}}",
+        "stopAll": "Stop all and clear permissions",
+        "warning": "All current and future agents in this project can act as you on this page, submit forms, and use data that the website shares with other pages. Permission follows this browser when you go to other websites where you may already be signed in, and stays enabled after a restart. Turning it off stops new commands. Submitted forms, data already read, and scripts already started may still have effects."
     }
 }

@@ -54,7 +54,7 @@ export function wireClients(handshake: Handshake, host: ConnectionHost): Clients
             return null;
         }
 
-        const state = { channel, connection: open(channel, access) };
+        const state = { channel, connection: open(channel, { ...access, direct: true }) };
         direct.add(state);
         channel.onClose(() => direct.delete(state));
 

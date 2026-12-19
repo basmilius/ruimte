@@ -57,7 +57,7 @@ describe('resolving references', () => {
             { id: 'research', kind: 'note', name: 'Research', on: 'main' },
             { id: 'label', kind: 'text', name: 'Next steps', on: 'main' },
             { id: 'standalone', kind: 'chat', name: 'Release notes', on: null },
-            { id: 'page', kind: 'browser', name: 'Preview', on: 'main' }
+            { id: 'page', kind: 'browser', name: 'Browser', on: 'main' }
         ]);
     });
 
@@ -127,14 +127,14 @@ describe('the note in front of a message', () => {
         );
         expect(note).toBe(
             [
-                'The person referenced views and nodes of this project in this message. Read each with the tool call beside it before you answer.',
+                'The person referenced views and nodes of this project in this message. Read the sources that have a tool call beside them before you answer.',
                 '- "Sketch" (drawing): `context_read sketch` · see its elements with `context_read sketch form elements` · write with `view_drawing sketch revision R`',
                 '- "Research" (note on "Planning"): `context_read research` · write with `node_edit research`',
                 '- "Auth \\"rewrite\\"" (chat on "Planning"): `context_read earlier` · message it with `notify earlier`',
                 '- "dev server" (terminal on "Planning"): `context_read shell` · message it with `notify shell`',
                 '- "Onboarding flow" (diagram): `context_read flow` · write with `view_diagram flow`',
-                '- "Preview" (browser on "Planning"): `context_read page` · drive it with `browser_go page url U`',
-                '- "Docs" (browser): `context_read docs`',
+                '- Browser `page` (browser on "Planning"): control requires an active page approved in your project.',
+                '- Browser `docs` (browser): control requires an active page approved in your project.',
                 '- "Next steps" (text on "Planning"): `context_read label`',
                 '- "Planning" (canvas): `context_read main` · read any node on it with `context_read <id>` · add nodes with `node_new <kind> view main`',
                 'When you refer back to one of them, write a link to its id, such as `[Sketch](#sketch)`: the person sees its current name and can open it from your answer.'

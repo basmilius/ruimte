@@ -520,6 +520,14 @@ export class ProjectStore {
         return this.holds.clientsOf(projectId);
     }
 
+    heldBy(clientId: string, projectId: string): boolean {
+        return this.holds.has(clientId, projectId);
+    }
+
+    onHoldReleased(listener: (clientId: string, projectId: string) => void): void {
+        this.holds.onRelease = listener;
+    }
+
     /* The folders of the projects this client has on screen, which is as far as a save from it may reach. */
     async heldFolders(clientId: string): Promise<string[]> {
         const held = new Set(this.holds.projectsOf(clientId));

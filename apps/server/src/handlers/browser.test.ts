@@ -1,10 +1,27 @@
 import { describe, expect, test } from 'bun:test';
-import type { ServerFrame } from '@ruimte/contracts';
+import type { BrowserControlTarget, ServerFrame } from '@ruimte/contracts';
+import { BrowserControl } from '../browser/control.ts';
 import type { BrowserManager } from '../browser/manager.ts';
 import { BrowserPages } from '../browser/pages.ts';
 import { Dispatcher } from '../dispatcher.ts';
 import type { ClientConnection } from '../wire.ts';
 import { browserArea } from './browser.ts';
+
+const target: BrowserControlTarget = { projectId: 'project', kind: 'view', id: 'view-1' };
+
+function controls(): BrowserControl {
+    return new BrowserControl(
+        {
+            holds: (_clientId, projectId) => projectId === target.projectId,
+            location: (candidate) =>
+                candidate.projectId === target.projectId && candidate.kind === target.kind && candidate.id === target.id ? 'private' : null,
+            owner: async () => 'local',
+            ownsSession: async () => false
+        },
+        { load: async () => [], replace: async () => {} },
+        []
+    );
+}
 
 const openRequest = JSON.stringify({
     id: 'open',
@@ -32,7 +49,7 @@ describe('browser handlers', () => {
             }
         } as unknown as BrowserManager;
         const dispatcher = new Dispatcher();
-        browserArea({ browsers, pages: new BrowserPages(), streamingAllowed: () => allowed }).handlers?.(dispatcher);
+        browserArea({ browsers, pages: new BrowserPages(), control: controls(), streamingAllowed: () => allowed }).handlers?.(dispatcher);
         const frames: ServerFrame[] = [];
         const client: ClientConnection = { id: 'client-1', send: (frame) => frames.push(frame) };
 
@@ -67,7 +84,7 @@ describe('browser handlers', () => {
             }
         } as unknown as BrowserManager;
         const dispatcher = new Dispatcher();
-        browserArea({ browsers, pages: new BrowserPages(), streamingAllowed: () => false }).handlers?.(dispatcher);
+        browserArea({ browsers, pages: new BrowserPages(), control: controls(), streamingAllowed: () => false }).handlers?.(dispatcher);
         const frames: ServerFrame[] = [];
         const client: ClientConnection = { id: 'client-1', send: (frame) => frames.push(frame) };
 
@@ -89,5 +106,50 @@ describe('browser handlers', () => {
             }))
         );
         expect(calls).toEqual([]);
+    });
+
+    test('validates control messages on the wire and binds only the verified desktop connection', async () => {
+        const dispatcher = new Dispatcher();
+        const control = controls();
+        const pages = new BrowserPages();
+        browserArea({ browsers: {} as BrowserManager, pages, control, streamingAllowed: () => false }).handlers?.(dispatcher);
+        const frames: ServerFrame[] = [];
+        const desktop: ClientConnection = {
+            id: 'desktop',
+            access: { sessionId: null, reachability: 'loopback', desktop: true },
+            send: (frame) => frames.push(frame)
+        };
+        const disconnect = control.connect(desktop, () => {});
+        const unverified: ClientConnection = { ...desktop, id: 'unverified', access: { sessionId: null, reachability: 'loopback' } };
+        const state = { browserId: target.id, url: 'https://example.com', title: '', loading: false, canGoBack: false, canGoForward: false, error: null };
+        const registration = { version: 1, target, pageId: 'guest', route: 'local', partition: 'persist:ruimte' };
+        const enabled = { version: 1, target, enabled: true, expectedGeneration: null, pageId: 'guest', route: 'local' };
+
+        async function request(client: ClientConnection, type: string, payload: unknown): Promise<ServerFrame | undefined> {
+            await dispatcher.handle(client, JSON.stringify({ id: type, type, payload }));
+            return frames.at(-1);
+        }
+
+        expect(await request(desktop, 'browser.hold', { state, control: { ...registration, version: 2 } })).toMatchObject({
+            ok: false,
+            error: { code: 'bad-request' }
+        });
+        expect(await request(unverified, 'browser.hold', { state, control: registration })).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        expect(pages.state(target.id)).toBeNull();
+        expect(await request(unverified, 'browser.controlSet', enabled)).toMatchObject({ ok: false, error: { code: 'forbidden' } });
+        expect(await request(desktop, 'browser.hold', { state, control: registration })).toMatchObject({ ok: true });
+        expect(await request(desktop, 'browser.controlSet', enabled)).toMatchObject({ ok: true, result: { targets: [{ status: 'enabled' }] } });
+        const active = (await control.recipient(target))!;
+        expect(await request(desktop, 'browser.controlState', { version: 1, projectId: target.projectId })).toMatchObject({
+            ok: true,
+            result: { targets: [{ status: 'enabled', generation: active.binding.generation }] }
+        });
+        expect(await request(desktop, 'browser.controlEvent', { binding: active.binding, seq: 1, method: 'Page.loadEventFired', params: {} })).toMatchObject({
+            ok: false,
+            error: { code: 'forbidden' }
+        });
+        expect(await request(desktop, 'browser.release', { browserId: target.id })).toMatchObject({ ok: true });
+        disconnect();
+        expect(await control.recipient(target)).toBeNull();
     });
 });
