@@ -59,8 +59,10 @@ async function probe(): Promise<Probed> {
     canvas.getState().loadView(BOARD, null);
 
     function Probe() {
+        /* oxlint-disable react/globals -- The probe counts its own renders and hands out what it read. */
         renders += 1;
         latest = useReferables('machine-a', 'chat-1');
+        /* oxlint-enable react/globals */
 
         return null;
     }

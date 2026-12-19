@@ -28,6 +28,7 @@ describe('the count of what needs you', () => {
 
         function Probe() {
             const count = useWaitingCount();
+            // oxlint-disable-next-line react/globals -- The probe counts its own renders.
             renders += 1;
 
             return <p>{count}</p>;

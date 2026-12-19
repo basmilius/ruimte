@@ -214,6 +214,7 @@ describe('the render stage', () => {
         useTheme.getState().setTheme('light');
 
         function CodeMode() {
+            // oxlint-disable-next-line react/hooks -- The probe reads the host's own hook, which `ChatHostProvider` pins.
             return <span>{useChatHost().code.useMode()}</span>;
         }
 
