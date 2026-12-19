@@ -1,0 +1,73 @@
+import SwiftUI
+import XCTest
+
+@testable import Ruimte
+
+@MainActor final class ChatComposerGrowthTests: XCTestCase {
+    func testTypingPastTheMaximumHeightKeepsTheCaretInSight() async throws {
+        let (view, window) = try await composer { $0 }
+        defer { window.close() }
+        try await type(in: view)
+    }
+
+    func testMeasuringTheFieldWiderLeavesTheTextItHoldsWhole() async throws {
+        let (view, window) = try await composer { field in WideProbe { field } }
+        defer { window.close() }
+        try await type(in: view)
+        XCTAssertGreaterThan(view.contentSize.height, view.bounds.height)
+    }
+
+    private func type(in view: ComposerTextView, line: UInt = #line) async throws {
+        for word in 1...60 {
+            view.insertText("word\(word) ")
+            await displayFrames(1)
+            let end = try XCTUnwrap(view.selectedTextRange?.end)
+            let caret = view.caretRect(for: end)
+            XCTAssertLessThanOrEqual(caret.maxY, view.bounds.maxY + 2, "word \(word)", line: line)
+            XCTAssertGreaterThanOrEqual(caret.minY, view.bounds.minY - 2, "word \(word)", line: line)
+        }
+    }
+
+    private func composer<Wrapped: View>(@ViewBuilder _ wrap: (Field) -> Wrapped) async throws -> (
+        ComposerTextView, UIWindow
+    ) {
+        // Run first in a fresh host, this test can come before the host app's scene connects.
+        for _ in 0..<60 where UIApplication.shared.connectedScenes.isEmpty { await displayFrames() }
+        let host = UIHostingController(rootView: wrap(Field(draft: Draft())))
+        let window = UIWindow.showing(host, size: CGSize(width: 320, height: 500))
+        await displayFrames(10)
+        let view = try XCTUnwrap(host.view.descendant(of: ComposerTextView.self))
+        XCTAssertTrue(view.isFirstResponder)
+        return (view, window)
+    }
+}
+
+@Observable private final class Draft {
+    var text = ""
+    var selection = NSRange(location: 0, length: 0)
+    var focused = true
+}
+
+private struct Field: View {
+    @Bindable var draft: Draft
+
+    var body: some View {
+        RichChatComposer(
+            text: $draft.text, selection: $draft.selection, mentions: [], skills: [], focused: $draft.focused,
+            maximumHeight: 147)
+    }
+}
+
+/// Measures its child once more at a width its whole text fits on, as a stack does to learn how far a child stretches.
+private struct WideProbe: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let size = subviews[0].sizeThatFits(proposal)
+        _ = subviews[0].sizeThatFits(ProposedViewSize(width: 20_000, height: nil))
+        return size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews[0].place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+        _ = subviews[0].sizeThatFits(ProposedViewSize(width: 20_000, height: nil))
+    }
+}
