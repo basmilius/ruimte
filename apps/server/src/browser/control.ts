@@ -40,6 +40,13 @@ export interface BrowserControlRecipient {
     readonly binding: BrowserControlBinding;
 }
 
+interface ClosingControl {
+    binding: BrowserControlBinding;
+    client: ClientConnection;
+    failed: boolean;
+    retrying?: boolean;
+}
+
 type ControlReceiver = (recipient: BrowserControlRecipient, message: BrowserControlReply | BrowserControlEvent) => boolean;
 
 function keyOf(target: BrowserControlTarget): string {
@@ -70,7 +77,7 @@ export class BrowserControl {
     private readonly pages = new Map<string, Page>();
     private readonly active = new Map<string, BrowserControlRecipient>();
     private readonly revisions = new Map<string, BrowserControlChanged>();
-    private readonly closing = new Map<string, BrowserControlRecipient>();
+    private readonly closing = new Map<string, ClosingControl>();
     private readonly busy = new Map<BrowserControlRecipient, { agentName?: string }>();
     private readonly storage: BrowserControlStorage;
     private readonly host: ControlHost;
@@ -208,7 +215,7 @@ export class BrowserControl {
             }
         }
         for (const [generation, recipient] of this.closing) {
-            if (recipient.clientId === clientId) {
+            if (recipient.client.id === clientId && !recipient.failed) {
                 this.closing.delete(generation);
                 this.publishCurrent(recipient.binding.target);
             }
@@ -269,12 +276,7 @@ export class BrowserControl {
         this.busy.delete(active);
         const client = this.clients.get(active.clientId);
         if (tellHolder && client && !client.closed) {
-            for (const [generation, previous] of this.closing) {
-                if (previous.clientId === client.id && keyOf(previous.binding.target) === key) {
-                    this.closing.delete(generation);
-                }
-            }
-            this.closing.set(active.binding.generation, active);
+            this.closing.set(active.binding.generation, { binding: active.binding, client, failed: false });
             this.sinks.to(client.id, { event: 'browser.controlClose', payload: { binding: active.binding, seq: 0 } });
         }
         for (const listener of this.revoked) {
@@ -305,8 +307,8 @@ export class BrowserControl {
         }
     }
 
-    private closingFor(target: BrowserControlTarget): boolean {
-        return [...this.closing.values()].some((recipient) => keyOf(recipient.binding.target) === keyOf(target));
+    private closingFor(target: BrowserControlTarget): ClosingControl | undefined {
+        return [...this.closing.values()].find((recipient) => keyOf(recipient.binding.target) === keyOf(target));
     }
 
     private publishCurrent(target: BrowserControlTarget): void {
@@ -384,6 +386,7 @@ export class BrowserControl {
             if ('stopAll' in request) {
                 const targets = [...this.permissions.values()].map(({ target }) => target);
                 targets.push(...[...this.pages.values()].map(({ identity }) => identity.target));
+                targets.push(...[...this.closing.values()].map(({ binding }) => binding.target));
                 await this.disable(targets.filter((target) => target.projectId === projectId));
                 return this.overview(projectId, owner);
             }
@@ -403,6 +406,7 @@ export class BrowserControl {
 
             const page = this.pages.get(key);
             if (
+                this.closingFor(target) ||
                 !page ||
                 page.client !== client ||
                 page.owner !== owner ||
@@ -429,9 +433,14 @@ export class BrowserControl {
     private async disable(targets: readonly BrowserControlTarget[]): Promise<void> {
         this.pendingRevocation ||= targets.length > 0;
         for (const [key, target] of new Map(targets.map((target) => [keyOf(target), target]))) {
+            const closing = this.closingFor(target);
             this.permissions.delete(key);
             this.revoke(key);
             this.changed(target, false, false);
+            if (closing?.failed && !closing.retrying && this.clients.get(closing.client.id) === closing.client && !closing.client.closed) {
+                closing.retrying = true;
+                this.sinks.to(closing.client.id, { event: 'browser.controlClose', payload: { binding: closing.binding, seq: 0 } });
+            }
         }
         await this.persistRevocations();
     }
@@ -542,22 +551,50 @@ export class BrowserControl {
     }
 
     async close(client: ClientConnection, binding: BrowserControlBinding, seq: number): Promise<void> {
-        const active = await this.recipient(binding.target);
+        // A holder uses sequence zero to report that desktop cleanup could not be confirmed.
+        if (seq === 0) {
+            const closing = this.closing.get(binding.generation);
+            if (closing) {
+                if (closing.client !== client || this.clients.get(client.id) !== client || client.closed || !sameBinding(closing.binding, binding)) {
+                    refused();
+                }
+                closing.failed = true;
+                closing.retrying = false;
+                return;
+            }
+        }
+        const key = keyOf(binding.target);
+        const active = seq === 0 ? this.active.get(key) : await this.recipient(binding.target);
         if (!active || !this.isCurrent(active) || this.clients.get(active.clientId) !== client || !sameBinding(active.binding, binding)) {
             refused();
         }
-        const key = keyOf(binding.target);
+        if (seq === 0) {
+            this.closing.set(binding.generation, { binding: active.binding, client, failed: true });
+            this.pendingRevocation = this.permissions.delete(key) || this.pendingRevocation;
+        }
         const page = this.pages.get(key);
         if (page) {
             this.pendingHolds.delete(JSON.stringify([client.id, binding.target.id]));
             this.dropPage(key, page, false);
         }
-        this.sinks.to(client.id, { event: 'browser.controlClosed', payload: { binding, seq } });
+        if (seq !== 0) {
+            this.sinks.to(client.id, { event: 'browser.controlClosed', payload: { binding, seq } });
+        } else {
+            await this.changes.run(() => this.persistRevocations());
+        }
     }
 
     closed(client: ClientConnection, binding: BrowserControlBinding, seq: number): void {
         const active = this.closing.get(binding.generation);
-        if (!active || this.clients.get(active.clientId) !== client || !sameBinding(active.binding, binding) || seq !== 0) {
+        if (
+            !active ||
+            active.client !== client ||
+            this.clients.get(client.id) !== client ||
+            client.closed ||
+            !sameBinding(active.binding, binding) ||
+            seq !== 0 ||
+            (active.failed && !active.retrying)
+        ) {
             refused();
         }
         this.closing.delete(binding.generation);

@@ -142,6 +142,51 @@ describe('browser control', () => {
         expect(await control.recipient(target)).toBeNull();
     });
 
+    test.each([false, true])('holds a failed cleanup until an explicit stop succeeds (already revoking: %s)', async (alreadyRevoking) => {
+        const replace = mock(memory.replace);
+        const { control, holder, other, direct, events } = fixture({ ...memory, replace });
+        await control.hold(holder, target.id, hold);
+        await control.set(holder, enable);
+        const channel = new BrowserControlChannel(control, () => [4210]);
+        const onClose = mock(() => {});
+        const reservation = await channel.reserve(target, 'Codex', { onClose });
+        const { binding } = reservation;
+        if (alreadyRevoking) {
+            await control.set(direct, { version: 1, target, enabled: false, expectedGeneration: binding.generation });
+        }
+        await expect(control.close(other, binding, 0)).rejects.toMatchObject({ code: 'forbidden' });
+        await expect(control.close(holder, { ...binding, pageId: 'forged' }, 0)).rejects.toMatchObject({ code: 'forbidden' });
+        await control.close(holder, binding, 0);
+        expect(onClose).toHaveBeenCalledTimes(1);
+        await expect(reservation.drive({ method: 'Page.enable', params: {} })).rejects.toMatchObject({ code: 'browser-control-unavailable' });
+        expect(events.some(({ event }) => event === 'browser.controlClosed')).toBe(false);
+        expect(() => control.closed(holder, binding, 0)).toThrow();
+        expect(replace).toHaveBeenLastCalledWith([], true);
+
+        await control.hold(holder, target.id, hold);
+        expect(await control.recipient(target)).toBeNull();
+        const revoking = (await control.state(direct, target.projectId)).targets[0]!;
+        expect(revoking).toMatchObject({ status: 'revoking', enabled: false });
+        await expect(control.set(holder, { ...enable, expectedGeneration: revoking.generation })).rejects.toMatchObject({ code: 'forbidden' });
+        await control.set(direct, { version: 1, projectId: target.projectId, stopAll: true });
+        expect(events.at(-1)).toEqual({ event: 'browser.controlClose', payload: { binding, seq: 0 } });
+        await control.close(holder, binding, 0);
+        expect(() => control.closed(holder, binding, 0)).toThrow();
+        await control.set(direct, { version: 1, projectId: target.projectId, stopAll: true });
+        control.closed(holder, binding, 0);
+        const recovered = (await control.state(holder, target.projectId)).targets[0]!;
+        expect(recovered).toMatchObject({ status: 'disabled', enabled: false });
+        expect(await control.recipient(target)).toBeNull();
+        await control.set(holder, { ...enable, expectedGeneration: recovered.generation });
+        const next = (await control.recipient(target))!.binding;
+        expect(next.generation).not.toBe(binding.generation);
+        await control.close(holder, next, 0);
+        control.detachAll(holder.id);
+        await control.hold(other, target.id, { ...hold, pageId: 'other-page' });
+        expect(await control.recipient(target)).toBeNull();
+        expect((await control.state(direct, target.projectId)).targets).toMatchObject([{ status: 'revoking', enabled: false }]);
+    });
+
     test('revokes a permission on a share change even if the original target returns before disk work', async () => {
         const storage = new BrowserControlStore(await home(), 'machine');
         const { control, holder, scope } = fixture(storage);

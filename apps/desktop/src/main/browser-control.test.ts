@@ -214,7 +214,15 @@ test('a destroyed guest releases the control and a failed detach cannot acknowle
     expect(second.call('stop', binding)).toBe(false);
     expect(second.shell.policy(second.guest as unknown as Electron.WebContents)).toEqual({ reserved: undefined });
     expect(second.host.sent).toEqual([{ kind: 'close', message: { binding, seq: 1 } }]);
-    expect(await second.call('attach', { ...second.attachment, binding: { ...binding, generation: 'other' } })).toBe(false);
+    const next = { ...second.attachment, binding: { ...binding, generation: 'other' } };
+    expect(await second.call('attach', next)).toBe(false);
+    expect(second.call('stop', binding)).toBe(false);
+    second.guest.debugger.attached = false;
+    expect(second.call('stop', { ...binding, pageId: 'wrong-page' })).toBe(false);
+    expect(second.call('stop', binding)).toBe(true);
+    expect(await second.call('attach', next)).toBe(true);
+    second.guest.debugger.failDetach = false;
+    expect(second.call('stop', next.binding)).toBe(true);
 });
 
 test('the native lease expires even when the owner stops sending messages', async () => {

@@ -24,14 +24,14 @@ async function flush(): Promise<void> {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
 }
 
-function fixture(attach = Promise.resolve(true)) {
+function fixture(attach = Promise.resolve(true), stop = async (): Promise<boolean> => true) {
     const link = new FakeMachine();
     let desktopListener: ((event: BrowserControlFromDesktop) => void) | undefined;
     const unsubscribe = mock(() => {});
     const bridge: Parameters<typeof relayPageControl>[1] = {
         attachBrowserControl: mock(() => attach),
         updateBrowserControlPorts: mock(async () => true),
-        stopBrowserControl: mock(async () => true),
+        stopBrowserControl: mock(stop),
         sendBrowserControl: mock(() => true),
         onBrowserControl: (_binding, listener) => {
             desktopListener = listener;
@@ -94,6 +94,50 @@ describe('page control transport', () => {
             expect(bridge.sendBrowserControl).not.toHaveBeenCalled();
             desktop({ kind: 'event', message: { binding, seq: 1, method: 'Page.loadEventFired', params: {} } });
             expect(link.requests('browser.controlEvent')).toEqual([]);
+        } finally {
+            jest.setSystemTime();
+        }
+    });
+
+    test('reports failed cleanup after removing the listener and only acknowledges verified recovery', async () => {
+        jest.setSystemTime(1_000);
+        try {
+            let detached = false;
+            const { link, bridge, page, desktop, unsubscribe } = fixture(Promise.resolve(true), async () => {
+                if (!detached) {
+                    desktop({ kind: 'close', message: { binding, seq: 1 } });
+                }
+                return detached;
+            });
+            const ports = { binding, seq: 1, reservedPorts: [4210] };
+            const close = { binding, seq: 0 };
+            link.emit('browser.controlPorts', ports);
+            await flush();
+            expect(page.allows('control:generation:9000:nonce')).toBe(true);
+
+            link.emit('browser.controlClose', close);
+            expect(unsubscribe).toHaveBeenCalledTimes(1);
+            expect(page.allows('control:generation:9000:nonce')).toBe(false);
+            link.emit('browser.controlCommand', command);
+            await flush();
+            expect(bridge.sendBrowserControl).not.toHaveBeenCalled();
+            expect(link.requests('browser.controlClose')).toEqual([close]);
+            expect(link.requests('browser.controlClosed')).toEqual([]);
+
+            const next = { ...binding, generation: 'next' };
+            link.emit('browser.controlChanged', { version: 1, generation: next.generation, target: binding.target, enabled: true, status: 'enabled' });
+            link.emit('browser.controlPorts', { ...ports, binding: next });
+            expect(bridge.attachBrowserControl).toHaveBeenCalledTimes(1);
+            expect(page.allows('control:next:9000:nonce')).toBe(false);
+
+            detached = true;
+            link.emit('browser.controlClose', close);
+            await flush();
+            expect(link.requests('browser.controlClosed')).toEqual([close]);
+            link.emit('browser.controlPorts', { ...ports, binding: next });
+            expect(bridge.attachBrowserControl).toHaveBeenCalledTimes(2);
+            page.dispose();
+            await flush();
         } finally {
             jest.setSystemTime();
         }

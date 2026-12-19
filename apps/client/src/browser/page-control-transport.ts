@@ -29,6 +29,12 @@ interface BindingSession {
     lease?: ReturnType<typeof setTimeout>;
 }
 
+interface StopAttempt {
+    binding: BrowserControlBinding;
+    done: Promise<boolean>;
+    failed: boolean;
+}
+
 const HOLDER_LEASE_MS = 6_000;
 
 export function controlBridge(bridge: DesktopBridge | null): ControlBridge | null {
@@ -56,7 +62,8 @@ export function relayPageControl(link: Transport, bridge: ControlBridge, page: C
     let released = false;
     let blocked: string | null = null;
     let session: BindingSession | undefined;
-    let stopping: { binding: BrowserControlBinding; done: Promise<boolean> } | undefined;
+    let stopping: StopAttempt | undefined;
+    let failed = false;
     let closeSent: { binding: BrowserControlBinding; seq: number } | undefined;
     const { identity } = page;
     const targetMatches = ({ projectId, kind, id }: BrowserControlHold['target']): boolean =>
@@ -64,10 +71,20 @@ export function relayPageControl(link: Transport, bridge: ControlBridge, page: C
     const matches = (binding: BrowserControlBinding): boolean =>
         targetMatches(binding.target) && binding.pageId === identity.pageId && binding.route === identity.route;
     const live = (binding: BrowserControlBinding): boolean =>
-        !released && link.status === 'open' && page.current() && enabled && generation === binding.generation && blocked !== generation && matches(binding);
+        !released &&
+        !failed &&
+        link.status === 'open' &&
+        page.current() &&
+        enabled &&
+        generation === binding.generation &&
+        blocked !== generation &&
+        matches(binding);
 
-    function stop(binding: BrowserControlBinding): Promise<boolean> {
+    function stop(binding: BrowserControlBinding, retry = false): Promise<boolean> {
         if (stopping && sameBrowserControlBinding(stopping.binding, binding)) {
+            if (retry && stopping.failed) {
+                return trackStop(binding, bridge.stopBrowserControl(binding));
+            }
             return stopping.done;
         }
         if (!session || !sameBrowserControlBinding(session.binding, binding)) {
@@ -82,10 +99,27 @@ export function relayPageControl(link: Transport, bridge: ControlBridge, page: C
         const first = orNull('Stop browser control', bridge.stopBrowserControl(binding));
         const done = previous.ready.then(async () => {
             await first;
-            return (await orNull('Stop browser control', bridge.stopBrowserControl(binding))) === true;
+            return bridge.stopBrowserControl(binding);
         });
-        stopping = { binding, done };
-        return done;
+        return trackStop(binding, done);
+    }
+
+    function trackStop(binding: BrowserControlBinding, result: Promise<boolean>): Promise<boolean> {
+        const attempt: StopAttempt = {
+            binding,
+            failed: false,
+            done: orNull('Stop browser control', result).then((closed) => {
+                attempt.failed = closed !== true;
+                failed = attempt.failed;
+                if (attempt.failed && link.status === 'open') {
+                    // A holder close with sequence zero reports unconfirmed desktop cleanup.
+                    void fireAndForget('browser.controlClose', link.request('browser.controlClose', { binding, seq: 0 }));
+                }
+                return !attempt.failed;
+            })
+        };
+        stopping = attempt;
+        return attempt.done;
     }
 
     function stopLocal(): void {
@@ -224,7 +258,7 @@ export function relayPageControl(link: Transport, bridge: ControlBridge, page: C
             }
             void fireAndForget(
                 'browser.controlClosed',
-                stop(message.binding).then(async (closed) => {
+                stop(message.binding, true).then(async (closed) => {
                     if (closed && !released && link.status === 'open') {
                         await link.request('browser.controlClosed', message);
                     }
@@ -258,6 +292,7 @@ export function relayPageControl(link: Transport, bridge: ControlBridge, page: C
                 blocked !== generation &&
                 enabled &&
                 !released &&
+                !failed &&
                 link.status === 'open' &&
                 page.current() &&
                 Date.now() < Number(deadline)

@@ -17,6 +17,7 @@ import type { DesktopIpc } from './ipc';
 const HOLDER_LEASE_MS = 6_000;
 
 type Attachment = ReturnType<typeof attachGuestDebugger>;
+type Retired = { binding: BrowserControlBinding; failedGuest?: Electron.WebContents };
 
 interface Session {
     host: Electron.WebContents;
@@ -55,7 +56,7 @@ function loadedDestinationsAllowed(session: Session): boolean {
 
 export function installBrowserControl(ipc: DesktopIpc, options: Options) {
     const sessions = new Map<Electron.WebContents, Session>();
-    const retired = new WeakMap<Electron.WebFrameMain, Map<string, { binding: BrowserControlBinding; clean: boolean }>>();
+    const retired = new WeakMap<Electron.WebFrameMain, Map<string, Retired>>();
     const failed = new WeakSet<Electron.WebContents>();
 
     function frameOf(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent): Electron.WebFrameMain | null {
@@ -173,7 +174,7 @@ export function installBrowserControl(ipc: DesktopIpc, options: Options) {
                 previous = new Map();
                 retired.set(ownerFrame, previous);
             }
-            previous.set(binding.generation, { binding, clean });
+            previous.set(binding.generation, clean ? { binding } : { binding, failedGuest: guest });
             if (notifyOnClose || !clean) {
                 deliver(session, { kind: 'close', message: { binding, seq: session.seq } });
             }
@@ -332,9 +333,27 @@ export function installBrowserControl(ipc: DesktopIpc, options: Options) {
         if (!frame || !binding) {
             return false;
         }
-        find(frame, binding)?.close(false);
+        const active = find(frame, binding);
+        if (active) {
+            active.close(false);
+            return active.clean === true;
+        }
         const previous = retired.get(frame)?.get(binding.generation);
-        return previous === undefined || (sameBrowserControlBinding(previous.binding, binding) && previous.clean);
+        if (!previous) {
+            return true;
+        }
+        if (!sameBrowserControlBinding(previous.binding, binding)) {
+            return false;
+        }
+        const guest = previous.failedGuest;
+        if (guest) {
+            if (!guest.isDestroyed() && guest.debugger.isAttached()) {
+                return false;
+            }
+            failed.delete(guest);
+            delete previous.failedGuest;
+        }
+        return true;
     });
 
     ipc.on('browser-control:send', (event, value: unknown) => {
