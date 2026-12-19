@@ -7,7 +7,7 @@ import { FS_READ_MAX_TEXT_BYTES } from '@ruimte/contracts';
 import { tempHomes } from '../temp-home-test-helpers.ts';
 import { readFile as readForViewer } from './read.ts';
 import { codeOf, projectBoundary } from './test-boundary.ts';
-import { openForSave, realRoots, worktreeListsOnce, writeTextFile, type WriteBoundary } from './write.ts';
+import { narrowTo, openForSave, realRoots, worktreeListsOnce, writeTextFile, type WriteBoundary } from './write.ts';
 
 let root: string;
 let project: string;
@@ -278,5 +278,44 @@ describe('fs.write', () => {
         const { path, mtime } = await put(join(project, 'a.txt'), 'one\n');
 
         expect(await codeOf(writeTextFile(path, 'two\n', mtime, { ...boundary(), folders: [] }))).toBe('outside-project');
+    });
+});
+
+describe('narrowTo', () => {
+    test('lists no worktrees for a folder of an open project, however often it is asked', async () => {
+        let listings = 0;
+        const counted: WriteBoundary = {
+            ...boundary(),
+            worktreesOf: async () => {
+                listings += 1;
+
+                return [];
+            }
+        };
+
+        for (let piece = 0; piece < 4; piece += 1) {
+            expect((await narrowTo(counted, project)).folders).toEqual([await filesystem.realpath(project)]);
+        }
+
+        expect(await narrowTo(counted, join(project, 'src'))).toMatchObject({ folders: [await filesystem.realpath(join(project, 'src'))] });
+        expect(listings).toBe(0);
+    });
+
+    test('lists the worktrees for a folder outside every open project, and refuses one git does not name', async () => {
+        const worktree = join(worktreesRoot, 'feature');
+        await mkdir(worktree);
+        let listings = 0;
+        const counted: WriteBoundary = {
+            ...boundary(),
+            worktreesOf: async () => {
+                listings += 1;
+
+                return [worktree];
+            }
+        };
+
+        expect((await narrowTo(counted, worktree)).folders).toEqual([await filesystem.realpath(worktree)]);
+        expect(await codeOf(narrowTo(counted, outside))).toBe('outside-project');
+        expect(listings).toBe(2);
     });
 });

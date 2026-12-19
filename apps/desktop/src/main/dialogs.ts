@@ -3,12 +3,14 @@ import { existsSync } from 'node:fs';
 import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isWebLink } from '@adecore/shell';
+import { EXTENSION_FILE_MAX_BYTES } from '@ruimte/contracts/extension-client';
 import { computerUseAppPath } from '@ruimte/service/runtime';
 import { allFilesLabel, openDialogPlan, parseOpenPathRequest, parseSavePathRequest } from '../database-bridge';
 import { electron } from '../electron';
 import { copyablePaths, copyFilesOnWindows, fileClipboard, osClipboardFormat } from '../file-clipboard';
+import { openFileFilters, parseOpenFileRequest, readPickedFile } from '../open-file';
 import { openImageCopy } from '../open-image';
-import { createSaveDialog, SaveStreams } from '../save-streams';
+import { createSaveDialog, saveDialogFilters, SaveStreams } from '../save-streams';
 import { isSystemSettingsPane } from '../web-guards';
 import type { DesktopIpc } from './ipc';
 
@@ -23,14 +25,9 @@ function openedPath(result: Electron.OpenDialogReturnValue): string | null {
 }
 
 async function askSavePath(window: Electron.BrowserWindow, suggestedName: string, mime: string): Promise<string | null> {
-    const extension = suggestedName.split('.').pop() ?? '';
+    const filters = saveDialogFilters(suggestedName, mime);
 
-    return savedPath(
-        await dialog.showSaveDialog(window, {
-            defaultPath: suggestedName,
-            ...(extension ? { filters: [{ name: mime, extensions: [extension] }] } : {})
-        })
-    );
+    return savedPath(await dialog.showSaveDialog(window, { defaultPath: suggestedName, ...(filters.length === 0 ? {} : { filters }) }));
 }
 
 export function installComputerUseReveal(ipc: DesktopIpc, repoRoot: string): void {
@@ -111,6 +108,17 @@ export function installDialogs(ipc: DesktopIpc, language: () => string | undefin
                 ...(plan.defaultPath === undefined ? {} : { defaultPath: plan.defaultPath })
             })
         );
+    });
+
+    /* A file an extension asked for. The shell reads only the path this same dialog gave, once, and hands back its bytes. */
+    ipc.handle('dialog:open-file', async (event, request: unknown) => {
+        const filters = openFileFilters(parseOpenFileRequest(request).extensions);
+        const window = ipc.senderWindow(event);
+        if (!window) {
+            return null;
+        }
+        const path = openedPath(await dialog.showOpenDialog(window, { properties: ['openFile'], ...(filters.length === 0 ? {} : { filters }) }));
+        return path === null ? null : readPickedFile(path, EXTENSION_FILE_MAX_BYTES);
     });
 
     ipc.handle('shell:open-external', async (_event, url: string) => {

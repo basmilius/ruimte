@@ -1,10 +1,11 @@
 import { CodedError } from '@adecore/agents';
 import { renderTranscript } from '@adecore/agents/context';
-import { renderPlanText } from '@adecore/plan';
+import { planToMarkdown, renderPlanText } from '@adecore/plan';
 import type { ChatItem, ContextSource, DeviceInfo, DiagramDocument, DrawingElement, Plan, ProjectCanvasView } from '@ruimte/contracts';
 import type { PageReading } from '../browser/drive.ts';
 import type { ContextReading } from '../context/agent-host.ts';
 import type { Reference } from '../projects/references.ts';
+import { chatDocumentItems } from './chat-document.ts';
 import { chatReadUsage, chatUsageLine, type ChatUsageInfo } from './chat-usage.ts';
 import { renderPage } from './context-browser.ts';
 import { renderDevice } from './context-device.ts';
@@ -14,6 +15,12 @@ import { contextChangeNote } from './context-note.ts';
 import { readRefusal } from './read-refusal.ts';
 
 export const CONTEXT_PATH = '/context';
+
+/* A chat for an export, as `extension.chatDocument` answers it. */
+export interface ChatDocument {
+    plans: string[];
+    items: ChatItem[];
+}
 
 // A screen is read live; this keeps a long scrollback from flooding an agent's context.
 export const MAX_SCREEN_LINES = 2000;
@@ -217,6 +224,25 @@ export class ContextStore {
         // Kept under a tail too: whether a child is near its window or about to lose its cache is a parent's cheap question.
         const usage = chatReadUsage(info, this.readers.now?.() ?? Date.now());
         return { text: `${chatUsageLine(usage)}\n\n${text}`, usage };
+    }
+
+    /*
+     * A chat for an export (`extension.chatDocument`): its plans as markdown task lists, and the items of its thread the
+     * client draws as the thread does. With `tail`, the last items alone, which is what a chat node on a canvas shows.
+     * Null when there is no such chat.
+     */
+    async chatDocument(chatId: string, tail: number | null): Promise<ChatDocument | null> {
+        const chat = await this.readers.chat(chatId);
+        if (!chat) {
+            return null;
+        }
+        const items = chatDocumentItems(chat.items);
+        if (tail !== null) {
+            return { plans: [], items: items.slice(-tail) };
+        }
+        // A plan that cannot be read fails the export, which would otherwise leave it out without a word.
+        const plans = (await this.readers.chatPlans?.(chatId)) ?? [];
+        return { plans: plans.map((plan) => planToMarkdown(plan)), items };
     }
 
     /* A subagent is only ever reached through the chat it belongs to, so a link to that chat is what lets it be read. */

@@ -33,6 +33,8 @@ render(readme.value);
 | `no-canvas` | No canvas is in front to put a node on. |
 | `not-found` | The node, file, chat or launch is not there. |
 | `outside-project` | A path leaves the project folder. |
+| `exists` | A file with that name is already there. |
+| `conflict` | The file changed while you read or wrote it. Read it again. |
 | `refused` | The machine or the person said no, such as a person who keeps the nodes `canvas.remove` asked about. |
 | `limit` | Too many calls in a while, such as a 21st `chats.send` to one chat within an hour. |
 | `timeout` | No answer in time. |
@@ -95,7 +97,25 @@ if (watching.ok) {
 }
 ```
 
-`files.readText` and `list` need `files.read`, `write` needs `files.write`, and `open` shows a file in the editor without either. `git.status`, `git.diff` and `git.log` need `git.read`:
+`files.readText`, `readBytes` and `list` need `files.read`, `write` and `writeBytes` need `files.write`, and `open` shows a file in the editor without either.
+
+`readBytes` and `writeBytes` move a file of up to 32 MiB as a `Uint8Array`, such as a PDF or a picture. More answers `limit`. `writeBytes` makes the folders it needs and only a new file, so a name that is there answers `exists`. With `replace: true` it swaps a file that is there for the new one in one step:
+
+```ts
+const pdf = await files.readBytes('export/report.pdf');
+
+if (pdf.ok) {
+    await files.writeBytes('export/report-copy.pdf', pdf.value, {
+        replace: true
+    });
+}
+```
+
+The file takes the new name only once every byte is there. A file that changes while it is read or written answers `conflict` and stays as it was. A path in `.git` or `.ruimte` answers `refused`. A machine from before these two calls answers `unavailable`.
+
+A batch can start every `writeBytes` at once, for instance with `Promise.all`. Ruimte writes two at a time and the rest wait their turn.
+
+`git.status`, `git.diff` and `git.log` need `git.read`:
 
 ```ts
 const status = await git.status();
@@ -205,6 +225,164 @@ const confirmed = await host.confirm({
 ```
 
 `host.prompt`, `host.pick`, `host.pickFolder`, `host.openUrl`, `host.copy` and `host.openSettings` do what their names say.
+
+## Files on this computer
+
+`host.saveFile` writes bytes your extension made to a file where the person points the save dialog. `host.pickFile` reads a file the person picks in the open dialog. The dialog is the permission, so neither needs one in the manifest, and neither reaches any file besides the one the person chose:
+
+```ts
+const saved = await host.saveFile({
+    name: 'notes.pdf',
+    bytes: pdf,
+    mime: 'application/pdf'
+});
+
+const picked = await host.pickFile({
+    extensions: ['md', 'markdown']
+});
+
+if (picked.ok && picked.value !== null) {
+    const text = new TextDecoder().decode(picked.value.bytes);
+}
+```
+
+Both answer a `Result`, with `value: null` when the person cancels. `saveFile` answers the path it wrote. The file gets its name only once every byte is written, so a save that breaks off leaves the old file as it was. `pickFile` answers the file's `name`, its `bytes` and its `path`. The path is only something to show the person: it gives you no later access to the file. It reads only a regular file. When the person picks a link, it reads the file the link leads to. A file it may not read, or one deleted before it reads it, answers `refused`.
+
+Each call takes at most 32 MiB and answers `limit` past that. A `name` that is a path or longer than 200 bytes in UTF-8, or an extension with a dot, throws. These calls work only in the desktop app. In a browser, or in a desktop app from before them, they answer `unavailable`, so show the person why instead of trying something else.
+
+## Rendering to PDF, PNG or SVG
+
+`host.render` draws something out of view in the window and answers the bytes of a PDF, a PNG or an SVG. It writes nothing, so hand the bytes to `host.saveFile` or `files.writeBytes` yourself:
+
+```ts
+const pdf = await host.render(
+    { file: 'notes/plan.md' },
+    {
+        format: 'pdf',
+        theme: 'light',
+        page: {
+            size: 'A4',
+            orientation: 'portrait'
+        }
+    }
+);
+
+if (pdf.ok) {
+    await host.saveFile({
+        name: 'plan.pdf',
+        bytes: pdf.value,
+        mime: 'application/pdf'
+    });
+}
+```
+
+The target is one of six:
+
+- `{ file }` is a file of the project as it is saved, drawn the way Ruimte shows it: markdown with its frontmatter, pictures and diagrams, code as a code block, or a picture. An HTML file or a file that isn't text answers `unavailable`. It needs `files.read`. Every picture the file names has to be inside the project as well, so a picture on the web, such as `![logo](https://…)`, fails the render. If the person has changes they haven't saved, Ruimte tells them the PDF leaves those out.
+- `{ component, props }` is a component of your own, a lazy import like any surface. While it still loads something, put `data-render-pending` on an element and remove it once the content is there.
+- `{ html }` is markup. Scripts, handlers, frames, buttons, text fields and anything it would fetch are removed before it is drawn. Its styles apply to the markup alone, with `html` and `body` meaning the markup's own box, and rules that would apply everywhere, such as `@font-face`, `@keyframes` and `@page`, are left out.
+- `{ node }` is a node on any canvas of the open project, and `{ view }` one of its views. Both need `context.read`, and a file node or view and a note need `files.read` as well, for the pictures their markdown shows. Ruimte checks every permission before it reads anything, so a call that lacks one draws nothing and answers `permission-denied`. A drawing is drawn whole, whatever is selected in it.
+- `{ nodes }` is some nodes of one canvas, such as the ones a person selected: from 1 to 500, each named once. They are drawn as a canvas of their own, with only the lines between them. Nodes on two canvases answer `unavailable`.
+
+| Kind | `pdf` | `png` | `svg` | Needs |
+| --- | --- | --- | --- | --- |
+| A file, a component or HTML you hand in | yes | yes | no | `files.read` for a file |
+| A file node or file view | yes | yes | no | `context.read`, `files.read` |
+| A note | yes | yes | no | `context.read`, `files.read` |
+| A drawing, node or view | no | yes | yes | `context.read` |
+| A diagram, node or view | no | yes | yes | `context.read` |
+| A chat, node or view | yes | yes | no | `context.read`, `chats.read`, `files.read` |
+| A canvas view, or `{ nodes }` | no | yes | only vectors | `context.read`, and what each node on it needs |
+
+Every other kind, such as a terminal or a browser, answers `unavailable` and names the kind, and so does a format the table says no to or one this Ruimte does not know yet. A node or view that is not in the open project answers `not-found`.
+
+A chat is drawn as its whole thread, however long it is and whatever part of it is on screen, and it looks like the chat in Ruimte. Its plans come first as lists of their steps. Then come the messages of the person and the agent in full, each tool call as one line with what it was about, each question with its answer, and each sub-agent as one line with its title. The output of a tool, ids and the line of model and context use stay out. A chat node on another machine is read on that machine while Ruimte is connected to it; otherwise it answers `unavailable` and says why. A chat on a machine from before this release answers `unavailable` too. It also needs `files.read`, for the pictures of the project its thread shows. A picture on the web or outside the project, such as one an agent made in its own folder, is drawn as a placeholder that says "Image not included" with its alt text. A file or a note with such a picture answers `outside-project` instead, since you chose what it shows.
+
+A canvas is drawn whole, in the order its nodes are stacked and where they stand on it, with the lines between them. It does not matter where the canvas is scrolled or zoomed, what is selected on it, or whether a node is out of sight. A canvas asks for what each node on it needs, before it reads any of them: one file node or note makes it need `files.read`, and one chat `chats.read` and `files.read`. A chat on a canvas shows the end of its thread, as much as its frame holds, as it does on the canvas, and a file shows its beginning. A node Ruimte does not render, such as a terminal, is drawn as its frame and title and needs nothing. So is a node it cannot draw, with a line that says why: a file such as a PDF, a file outside the project or no longer there, a picture larger than 32 MiB, a chat it cannot read, or a note with a picture on the web. The rest of the canvas is drawn around it. A file or note you render on its own still fails as described below, and a missing permission or a timeout fails the canvas too. Ruimte draws the nodes it asked permissions for, so a node added while it draws stays out. Each note on it lies on its own paper, as on the canvas. A PNG is as wide as what the canvas holds, one pixel per unit of the canvas before `scale`, and needs the desktop app. A canvas wider than 8192 units renders too: only the bounds of a PNG hold, at most 16384 pixels on a side and 32 million pixels, its width and height times `scale`. So for a wide canvas, lower `scale`: one 12000 units wide fits at `scale: 1`, not at 2. An SVG works everywhere, but only while every node is a drawing, a diagram or a group; each drawing and diagram is an `<svg>` of its own with its own `viewBox`. Any other node makes an SVG answer `unavailable`, so render that canvas to PNG. A canvas view also draws the text and lines written on it, which `{ nodes }` leaves out, since it names nodes alone. In an SVG, text that wraps in a fixed width breaks where Ruimte estimates it would, so it may break a word earlier or later than on the canvas.
+
+```ts
+const selected = await host.render({ nodes: selection.map((node) => ({ id: node.id })) }, { format: 'png' });
+```
+
+```ts
+const png = await host.render({ node: { id: node.id } }, { format: 'png', theme: 'dark', scale: 2 });
+```
+
+`theme` is the window's own unless you set it, and the window keeps its theme while it is drawn. For a PNG, `width` is the width a document lays out at in CSS pixels, up to 8192: a node's own width by default, else 800. `scale` is how many image pixels each CSS pixel gets, from 0.5 to 4, 2 by default, whatever the screen. A drawing, a diagram or a canvas is as large as what it holds. A PNG of a file or a note keeps the padding the node draws its text in, so it looks like the node, and a note lies on its own paper in the theme asked, in a PNG and on every page of a PDF. For a PDF, `page` is A4 portrait with margins unless you choose `A3`, `Letter` or `Legal`, `landscape`, or `margins: 'none'`. `css` comes after Ruimte's print rules, so your rules win. `title` names the document, and for a file it defaults to the file's name.
+
+The render waits until fonts, pictures and diagrams are drawn. It answers `timeout` when that takes longer than 30 seconds, or when printing takes 30 seconds more. It answers `failed` for content that broke, such as a diagram that cannot be drawn or a component that throws, `outside-project` for a file or picture outside the project or on the web, and `limit` for a document or file past 32 MiB, or a PNG past 32 million pixels or longer than 16384 pixels on a side, its width or height times `scale`. A window renders one document at a time, with two more waiting their turn. A call ends within about a minute, or about two when it waits behind two others. A fourth call at once answers `limit` right away, so render a batch one file after another. A print whose dialog is open is not one of those three. Only the desktop app prints a PDF and captures a PNG of a document. In a browser, or in a desktop app from before it, those answer `unavailable`, while a drawing or a diagram renders to PNG and SVG everywhere, and anything that renders to HTML does so everywhere too. A target or option of the wrong shape throws.
+
+## A file as a document
+
+`FileDocument` draws a file of the project the way `host.render` draws a `{ file }`: markdown with its frontmatter, pictures and diagrams, code as a code block, or a picture. It needs `files.read` and reads the file as it is saved. Use it in a panel, a view or a node, or in a component of your own that you render, next to what you add around it:
+
+```tsx
+import { FileDocument, host } from '@ruimte/extension/client';
+import { ThemeScope } from '@ruimte/extension/ui';
+
+function Report() {
+    return (
+        <ThemeScope theme="light">
+            <h1>Weekly report</h1>
+            <FileDocument path="notes/week.md" />
+        </ThemeScope>
+    );
+}
+
+const pdf = await host.render(
+    {
+        component: async () => ({ default: Report })
+    },
+    {
+        format: 'pdf'
+    }
+);
+```
+
+A render waits until the file and every picture and diagram in it are drawn, and answers what it fails with, such as `outside-project` for a picture outside the project. In a panel, a view or a node, pictures load from inside the project only, with your `files.read`. A picture outside the project or on the web shows as a placeholder with its alt text. Without `files.read`, a render or print of it answers `permission-denied`, and in a panel it throws, as a hook without its permission does.
+
+## Rendering to HTML
+
+With `format: 'html'`, `host.render` answers the document itself as UTF-8 bytes, ready to save as an `.html` file. It takes the same options as a PDF. A file, a note and a chat render to HTML, as nodes or views; a drawing, a diagram and a canvas answer `unavailable`, since their SVG is what they are. Fonts and pictures are inside the file as data URLs. Its Content Security Policy blocks every script and every load. It holds no address of Ruimte, of the machine or of a folder on this computer. So it opens offline, the same on any computer. A link in the content stays a link. Rendering to HTML needs no desktop app, so it works in a browser as well:
+
+```ts
+const page = await host.render(
+    { file: 'notes/plan.md' },
+    {
+        format: 'html',
+        theme: 'dark'
+    }
+);
+
+if (page.ok) {
+    await files.writeBytes('notes/plan.html', page.value, {
+        replace: true
+    });
+}
+```
+
+Your `css` goes into the document as you wrote it. A `url()` in it stays in the file, so the file only stays self-contained if your rules use data URLs. The fonts Ruimte draws with are under the SIL Open Font License 1.1, which allows embedding them in a document. A font your extension brings is yours to check.
+
+## Printing
+
+`host.print` draws its target the way `host.render` does and opens the system's print dialog for it. It answers once the person printed, or `refused` once they closed the dialog without printing. It takes the same targets and options as `render`, without `format`, and prints in the light theme unless you set `theme`. A node or view prints when it renders to PDF, so a file, a note or a chat; any other kind answers `unavailable`. Choices the person makes in the dialog win over your `page`:
+
+```ts
+const printed = await host.print(
+    { file: 'notes/plan.md' },
+    {
+        page: { orientation: 'landscape' }
+    }
+);
+
+if (!printed.ok && printed.error.code !== 'refused') {
+    host.notify(printed.error.message, {
+        tone: 'error'
+    });
+}
+```
+
+While the dialog is open, the 30 seconds to print stop, and the person gets 15 minutes to answer it. A dialog still open after that is closed, and the call answers `failed` saying so. The dialog stays open when the window turns to another project. Renders of the window go on in the meantime and count as usual. Only another print waits until the dialog closes, so the person sees one dialog at a time. Before the dialog opens, the call answers what a PDF render answers, including `timeout` and `limit`. Only the desktop app has a print dialog. In a browser, or in a desktop app from before it, the call answers `unavailable`.
 
 ## Usage
 
