@@ -93,15 +93,29 @@ interface StartedLaunch {
     launchId: string;
     name: string;
     members: string[];
-    waiting?: { requestId: string; held: Array<{ launchId: string; command: string; cwd: string }> };
+    waiting?: {
+        requestId: string;
+        card: 'yours' | 'another-chat' | 'project';
+        held: Array<{ launchId: string; command: string; cwd: string }>;
+        previous?: string;
+    };
 }
+
+const WHERE_THE_CARD_STANDS = {
+    yours: 'a card in your chat asks the person to approve it as listed',
+    'another-chat': 'a card under another chat that asked for it first asks the person to approve it as listed',
+    project: "a card on the project's canvas asks the person to approve it as listed"
+} as const;
 
 function startedLines(word: string, output: StartedLaunch): string[] {
     if (output.waiting !== undefined) {
+        const { waiting } = output;
+
         return [
             `waiting\t${field(output.launchId)}\t${field(output.name)}`,
-            ...output.waiting.held.map((held) => `held\t${field(held.launchId)}\t${field(held.command)}\t${field(held.cwd)}`),
-            'note\tNothing started: a card in your chat asks the person to approve it as listed. Their answer wakes you, and a yes starts it; do not ask again meanwhile'
+            ...waiting.held.map((held) => `held\t${field(held.launchId)}\t${field(held.command)}\t${field(held.cwd)}`),
+            ...(waiting.previous === undefined ? [] : [`note\t${waiting.previous}`]),
+            `note\tNothing started: ${WHERE_THE_CARD_STANDS[waiting.card]}. Their answer wakes you, and a yes starts it; do not ask again meanwhile. A card goes after an hour unanswered or with a restart of this machine, which wakes nobody; launch_control then says how it ended, or asks anew`
         ];
     }
 

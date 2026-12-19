@@ -388,7 +388,16 @@ export const launchStarted = z.object({
     kind: LaunchConfigKindSchema,
     members: z.array(z.string()),
     // Nothing started: a card in the asking chat asks a person to approve what is listed, and their answer wakes the chat.
-    waiting: z.object({ requestId: z.string(), held: z.array(z.object({ launchId: z.string(), command: z.string(), cwd: z.string() })) }).optional()
+    waiting: z
+        .object({
+            requestId: z.string(),
+            // Where the card stands: under the asking chat, under another chat that asked first, or on the project's canvases.
+            card: z.enum(['yours', 'another-chat', 'project']),
+            held: z.array(z.object({ launchId: z.string(), command: z.string(), cwd: z.string() })),
+            // How the chat's last card for the launch ended, when that woke nobody.
+            previous: z.string().optional()
+        })
+        .optional()
 });
 
 /* What an agent may give a launch; how it starts with the project and where an import read it from stay a person's. */

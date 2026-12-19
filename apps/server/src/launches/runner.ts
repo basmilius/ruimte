@@ -8,7 +8,7 @@ import { errorText } from '../error-text.ts';
 import { countUsage } from '../stats/usage-stats.ts';
 import { realTimers } from '../timers.ts';
 import type { SessionSink } from '../wire.ts';
-import type { LaunchHolds } from './approval-requests.ts';
+import { partsOf, sameParts, type LaunchHolds, type LaunchPart } from './approval-requests.ts';
 import { LaunchError, launchHeldOf, type LaunchStore, type ResolvedLaunch } from './store.ts';
 
 export const STOP_GRACE_MS = 5_000;
@@ -77,6 +77,8 @@ export interface LaunchStartOptions {
     replace?: boolean;
     /* The AI chat of this machine whose start it is, under which a card for a held start stands; absent for anyone else. */
     chatId?: string;
+    /* What a card a person said yes to verified: a start that finds other launches, or launches that run something else, starts none of them. */
+    expect?: readonly LaunchPart[];
 }
 
 interface Run {
@@ -292,6 +294,8 @@ export class LaunchRunner {
             try {
                 return await this.endNow(projectId);
             } finally {
+                // A start queued before the close ran first, and any card it raised goes with the project too.
+                this.holds?.ended(projectId);
                 if (this.closing.get(projectId) === closing) {
                     this.closing.delete(projectId);
                 }
@@ -359,9 +363,15 @@ export class LaunchRunner {
             await this.checkCwd(member.folder, member.cwd);
         }
         const unapproved = members.filter((member) => !member.approved);
+        // What changed since the yes waits on a person again; what changed and is approved anyway was not what they said yes to.
+        if (options.expect !== undefined && !sameParts(options.expect, partsOf(members)) && unapproved.length === 0) {
+            throw new LaunchError('launch-changed', `${launch.launch.name} changed after its card was answered, so nothing started`);
+        }
         if (unapproved.length > 0) {
             // Only a person's yes counts, given on a card; `approve` is that yes from a client before the cards.
             if (options.actor !== 'person' || options.approve !== true) {
+                // A close that began while this start read the launches must not leave a card behind for a project that is gone.
+                this.requireOpen(projectId);
                 const requestId =
                     this.holds?.held({
                         projectId,
@@ -370,7 +380,7 @@ export class LaunchRunner {
                         restart,
                         replace: options.replace === true,
                         chatId: options.chatId ?? null,
-                        members: unapproved
+                        members
                     }) ?? null;
                 return { outcome: 'held', held: unapproved.map(launchHeldOf), ...(requestId === null ? {} : { requestId }) };
             }

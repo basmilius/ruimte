@@ -71,7 +71,9 @@ export function wireLaunches({ home, stores, agents, work, projects, later }: La
         checkCwd: (folder, cwd) => checkCwd(folder, cwd, (inside) => later.git().checkouts.paths(inside)),
         resolveEnv: (projectId, launchId, env) => secretStore.resolveEnv(projectId, launchId, env)
     });
-    const agentHost = agentLaunches(store, runner, (sessionId) => sessions.get(sessionId)?.plainText() ?? Promise.resolve(null));
+    const agentHost = agentLaunches(store, runner, (sessionId) => sessions.get(sessionId)?.plainText() ?? Promise.resolve(null), approvals);
+    // A chat closed for good (`chats.kill`) leaves no exit to observe, and a card it stood under must not wait on it.
+    stores.lifecycle.on('closed', (nodeId) => approvals.forget(nodeId));
     const afterSettle = new AfterSettleLaunches({
         store: work.afterSettleStore,
         chats,

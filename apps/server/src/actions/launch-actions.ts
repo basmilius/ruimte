@@ -4,6 +4,7 @@ import { freeSlug, isSecretReference, type LaunchConfig, type LaunchConfigEntry,
 import { field, orNote } from '../agent-calls/host.ts';
 import { MAX_SCREEN_LINES } from '../context/context-store.ts';
 import type { LaunchHost, LaunchReading } from '../launches/agent-host.ts';
+import { unheardNote } from '../launches/approval-requests.ts';
 import { callerNodeKind, hostService, type ServerActionContext } from './context.ts';
 
 export function launchHostOf(context: ServerActionContext): LaunchHost {
@@ -76,9 +77,10 @@ async function started(context: ServerActionContext, actor: ActionActor, wanted:
     const own = { launchId: launch.launchId, name: launch.name, kind: launch.kind, members: launch.members };
     if (result.outcome === 'held') {
         const held = (result.held ?? []).map(({ launchId, command, cwd }) => ({ launchId, command, cwd }));
+        const previous = result.previous === undefined ? {} : { previous: unheardNote(launch.name, result.previous) };
         // A chat hears the person's answer, so its call is done once the card stands, as a merge's or a tunnel's is.
         if (chatId !== null && result.requestId !== undefined) {
-            return { output: { ...own, waiting: { requestId: result.requestId, held } } };
+            return { output: { ...own, waiting: { requestId: result.requestId, card: result.card ?? 'yours', held, ...previous } } };
         }
         const where =
             result.requestId === undefined

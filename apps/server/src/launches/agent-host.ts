@@ -1,4 +1,5 @@
 import type { LaunchConfig, LaunchConfigEntry, LaunchConfigKind, LaunchStartResult, LaunchStatus } from '@ruimte/contracts';
+import type { LaunchApprovalRequests, UnheardOutcome } from './approval-requests.ts';
 import type { LaunchRunner } from './runner.ts';
 import type { AgentSave, AgentSaveOptions, LaunchStore } from './store.ts';
 
@@ -20,6 +21,16 @@ export interface LaunchReading {
 export type LaunchSaved = Omit<AgentSave, 'rev'>;
 
 /*
+ * A start as an agent hears it. A held one says where its card stands (under the chat that asked, under another chat
+ * that asked first, or on the project's canvases) and how the last card of that chat for the launch ended when that woke
+ * nobody, which the chat hears only here.
+ */
+export interface AgentLaunchStart extends LaunchStartResult {
+    card?: 'yours' | 'another-chat' | 'project';
+    previous?: UnheardOutcome;
+}
+
+/*
  * The launches of a project. Every start through here is an agent's, so only a launch approved on this
  * machine starts, and a stop is Ctrl+C and then SIGTERM, never a kill.
  */
@@ -28,7 +39,7 @@ export interface LaunchHost {
     /* The screen and scrollback of the launch's terminal; null when it has not run since the daemon started. */
     text(projectId: string, launchId: string): Promise<string | null>;
     /* `chatId` is the AI chat of this machine that asks, under which a card for a held start stands; null raises the project's card. */
-    start(projectId: string, launchId: string, restart: boolean, chatId: string | null): Promise<LaunchStartResult>;
+    start(projectId: string, launchId: string, restart: boolean, chatId: string | null): Promise<AgentLaunchStart>;
     /* How many of its launches ran and are being stopped. */
     stop(projectId: string, launchId: string): Promise<number>;
     /* The launches as their files hold them, which an agent's edit starts from. */
@@ -48,7 +59,8 @@ export interface LaunchHost {
 export function agentLaunches(
     store: Pick<LaunchStore, 'resolveAll' | 'read' | 'saveByAgent'>,
     runner: Pick<LaunchRunner, 'list' | 'sessionOf' | 'start' | 'restart' | 'stop'>,
-    screenOf: (sessionId: string) => Promise<string | null>
+    screenOf: (sessionId: string) => Promise<string | null>,
+    cards: Pick<LaunchApprovalRequests, 'ownerOf' | 'takeUnheard'>
 ): LaunchHost {
     return {
         list: async (projectId) => {
@@ -78,9 +90,17 @@ export function agentLaunches(
             const sessionId = runner.sessionOf(projectId, launchId);
             return sessionId === null ? null : screenOf(sessionId);
         },
-        start: (projectId, launchId, restart, chatId) => {
+        start: async (projectId, launchId, restart, chatId) => {
             const options = { actor: 'agent', ...(chatId === null ? {} : { chatId }) } as const;
-            return restart ? runner.restart(projectId, launchId, options) : runner.start(projectId, launchId, options);
+            // Taken before the start, so a start that runs leaves nothing stale for the next one.
+            const previous = chatId === null ? null : cards.takeUnheard(chatId, projectId, launchId);
+            const result = await (restart ? runner.restart(projectId, launchId, options) : runner.start(projectId, launchId, options));
+            if (result.outcome !== 'held' || result.requestId === undefined) {
+                return result;
+            }
+            const owner = cards.ownerOf(result.requestId);
+            const card = owner === null || owner === undefined ? 'project' : owner === chatId ? 'yours' : 'another-chat';
+            return { ...result, card, ...(previous === null ? {} : { previous }) };
         },
         stop: (projectId, launchId) => runner.stop(projectId, launchId),
         entries: async (projectId) => (await store.read(projectId)).launches,

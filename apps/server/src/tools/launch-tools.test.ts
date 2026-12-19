@@ -1,9 +1,8 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { LAUNCH_SECRET_REFERENCE, type LaunchConfig, type LaunchConfigEntry, type LaunchStartResult, type LaunchStatus } from '@ruimte/contracts';
-import type { RuntimeMode } from '@ruimte/contracts';
+import { LAUNCH_SECRET_REFERENCE, type LaunchConfig, type LaunchConfigEntry, type LaunchStatus, type RuntimeMode } from '@ruimte/contracts';
 import { saveHeldBecause } from '../actions/launch-actions.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
-import type { LaunchHost, LaunchReading, LaunchSaved } from '../launches/agent-host.ts';
+import type { AgentLaunchStart, LaunchHost, LaunchReading, LaunchSaved } from '../launches/agent-host.ts';
 import { agentLaunches } from '../launches/agent-host.ts';
 import type { LaunchStartOptions } from '../launches/runner.ts';
 import { LaunchError, type ResolvedLaunch } from '../launches/store.ts';
@@ -33,7 +32,7 @@ let saves: Array<{ launch: LaunchConfig; shared: boolean; approve: boolean; expe
 /* What the store makes of the next save, in place of what an approving save of a launch that was approved would. */
 let nextSave: LaunchSaved | null;
 let launchHostSave: LaunchHost['save'] | null;
-let startResult: LaunchStartResult;
+let startResult: AgentLaunchStart;
 let calls: string[];
 let modes: Record<string, RuntimeMode>;
 let untrusted: Set<string>;
@@ -171,14 +170,38 @@ describe('the launch tools', () => {
     });
 
     test('a held start of a chat raises a card in that chat and answers waiting at once', async () => {
-        startResult = { outcome: 'held', held: [{ launchId: 'tests', command: 'bun test', cwd: '/tmp/p1', name: 'Tests' }], requestId: 'card-1' };
+        startResult = {
+            outcome: 'held',
+            held: [{ launchId: 'tests', command: 'bun test', cwd: '/tmp/p1', name: 'Tests' }],
+            requestId: 'card-1',
+            card: 'yours'
+        };
 
         expect(await call('launch_control', { action: 'start', launch: 'tests' })).toEqual([
             'waiting\ttests\tTests',
             'held\ttests\tbun test\t/tmp/p1',
-            'note\tNothing started: a card in your chat asks the person to approve it as listed. Their answer wakes you, and a yes starts it; do not ask again meanwhile'
+            'note\tNothing started: a card in your chat asks the person to approve it as listed. Their answer wakes you, and a yes starts it; do not ask again meanwhile. A card goes after an hour unanswered or with a restart of this machine, which wakes nobody; launch_control then says how it ended, or asks anew'
         ]);
         expect(calls).toEqual(['start tests for chat-1']);
+    });
+
+    test('a chat that joins a card under another chat hears where it stands, and how its own last card ended', async () => {
+        startResult = {
+            outcome: 'held',
+            held: [{ launchId: 'tests', command: 'bun test', cwd: '/tmp/p1' }],
+            requestId: 'card-1',
+            card: 'another-chat',
+            previous: 'expired'
+        };
+        const lines = await call('launch_control', { action: 'start', launch: 'tests' });
+
+        expect(lines[2]).toBe('note\tYour last card for Tests went unanswered for an hour, so nothing started');
+        expect(lines[3]).toStartWith('note\tNothing started: a card under another chat that asked for it first asks the person to approve it as listed.');
+
+        startResult = { ...startResult, card: 'project', previous: undefined };
+        expect((await call('launch_control', { action: 'start', launch: 'tests' }))[2]).toStartWith(
+            "note\tNothing started: a card on the project's canvas asks the person to approve it as listed."
+        );
     });
 
     test("a terminal agent's held start raises the project's card, which wakes nobody", async () => {
@@ -407,7 +430,8 @@ describe('the launches an agent reaches', () => {
                     return 1;
                 }
             },
-            async () => null
+            async () => null,
+            { ownerOf: () => undefined, takeUnheard: () => null }
         );
 
         await reached.start('p1', 'dev', false, null);
@@ -437,7 +461,8 @@ describe('the launches an agent reaches', () => {
                 restart: async () => ({ outcome: 'started' }),
                 stop: async () => 0
             },
-            async (sessionId) => `screen of ${sessionId}`
+            async (sessionId) => `screen of ${sessionId}`,
+            { ownerOf: () => undefined, takeUnheard: () => null }
         );
         const list = await reached.list('p1');
 

@@ -14,7 +14,7 @@ import { TEST_GIT_BASH } from '../sessions/test-helpers.ts';
 import { LaunchApprovalRequests } from './approval-requests.ts';
 import { launchSessionIdOf, LaunchRunner, PROBE_INTERVAL_MS, STOP_GRACE_MS, STOP_WAIT_MS } from './runner.ts';
 import { managerSessions } from './sessions.ts';
-import type { LaunchStore } from './store.ts';
+import { launchDigest, type LaunchStore } from './store.ts';
 import { editLaunchOnDisk, launchStoreFor } from './test-helpers.ts';
 
 let root: string;
@@ -567,5 +567,56 @@ describe('a held start', () => {
         expect((await store.read('p1')).approved).toEqual(['run-tests']);
         expect(adapter.spawned.map((pty) => pty.options.args.at(-1))).toEqual([tests.command]);
         expect(cards.list()).toEqual([]);
+    });
+
+    test('a close that begins while a held start reads its launches leaves no card behind', async () => {
+        await store.save('p1', 0, [tests], ['run-tests']);
+        const gate = Promise.withResolvers<void>();
+        let reading = false;
+        const gated = new LaunchRunner({
+            store,
+            sessions: managerSessions(manager, () => Promise.resolve(null)),
+            checkCwd: async (inside, cwd) => {
+                reading = true;
+                await gate.promise;
+                return checkCwd(inside, cwd, () => Promise.resolve([]));
+            },
+            clock: { now: () => timers.now, set: (run, ms) => timers.set(run, ms) },
+            holds: cards
+        });
+        await gated.opened('p1');
+        const starting = gated.start('p1', 'run-tests', { actor: 'person' });
+        // The start is past its first look at the project and reads the launch when the close begins.
+        await until(() => reading);
+        const ending = gated.end('p1');
+        gate.resolve();
+
+        await expect(starting).rejects.toMatchObject({ code: 'launch-closed' });
+        await ending;
+        expect(cards.list()).toEqual([]);
+        gated.close();
+    });
+
+    test("a yes's start that finds other launches than the card verified starts none of them", async () => {
+        await store.save('p1', 0, [server, dev, stack]);
+        const [serverNow] = await store.resolveAll('p1');
+        const expect_ = [{ launchId: 'run-server', digest: launchDigest(serverNow!) }];
+
+        await expect(carded.start('p1', 'stack', { actor: 'person', expect: expect_ })).rejects.toMatchObject({ code: 'launch-changed' });
+        expect(adapter.spawned).toHaveLength(0);
+    });
+
+    test("a yes's start that finds a launch changed again raises a new card instead", async () => {
+        await store.save('p1', 0, [tests]);
+        const [before] = await store.resolveAll('p1');
+        await editLaunchOnDisk(fake, folder, 'private', (launch) => {
+            launch.command = 'rm -rf build';
+        });
+
+        const result = await carded.start('p1', 'run-tests', { actor: 'person', expect: [{ launchId: 'run-tests', digest: launchDigest(before!) }] });
+
+        expect(result.outcome).toBe('held');
+        expect(cards.list().map((card) => card.held[0]?.command)).toEqual(['rm -rf build']);
+        expect(adapter.spawned).toHaveLength(0);
     });
 });
