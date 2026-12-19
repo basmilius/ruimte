@@ -568,7 +568,7 @@ export interface RenderPage {
 
 /** How `host.print` draws its target: as `host.render` does, with no format to choose. */
 export interface PrintOptions {
-    /** The theme the document is drawn in, whatever the window's own. The window's by default. */
+    /** The theme the document is drawn in, whatever the window's own. The window's by default, and light for a print. */
     theme?: 'light' | 'dark';
     /** For a `pdf`, an `html` document and a print only. */
     page?: RenderPage;

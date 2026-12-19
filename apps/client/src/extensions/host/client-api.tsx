@@ -2039,8 +2039,9 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
                 assertShape(printProblem(target, options));
 
                 // Taken as for a PDF, since the same render window prints it; what the person did in the dialog is the answer.
+                // Light unless asked otherwise: a dark window would fill every sheet with ink.
                 return settle('host.print', async () => {
-                    await exportTarget('print', target, options ?? {}, 'pdf', printDelivery);
+                    await exportTarget('print', target, { ...options, theme: options?.theme ?? 'light' }, 'pdf', printDelivery);
                 });
             },
             openSettings: whileLive(() => {

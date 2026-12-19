@@ -22,7 +22,7 @@ API version `1` is a preview. It goes to a small group of invited developers fir
 ## 1, preview, rendering to HTML and printing (December 2026)
 
 - `host.render(target, { format: 'html' })` answers a self-contained HTML document: fonts and pictures inside it, no scripts, nothing it loads. It works in a browser too. A file, a note and a chat render to HTML; a drawing, a diagram and a canvas answer `unavailable`, since their SVG is what they are.
-- `host.print(target, options)` opens the system's print dialog for the same targets, and answers `refused` when the person closes it without printing. A node or view prints when it renders to PDF: a file, a note or a chat. In a browser it answers `unavailable`.
+- `host.print(target, options)` opens the system's print dialog for the same targets, and answers `refused` when the person closes it without printing. A node or view prints when it renders to PDF: a file, a note or a chat. It prints in the light theme unless you set `theme`. In a browser it answers `unavailable`.
 - In the test host, `answers.render` also answers the HTML document, and `answers.print` answers the print dialog.
 - An extension needs no change.
 

@@ -540,7 +540,7 @@
                 "name": "PrintOptions",
                 "kind": "interface",
                 "doc": "How `host.print` draws its target: as `host.render` does, with no format to choose.",
-                "code": "export interface PrintOptions {\n    /** The theme the document is drawn in, whatever the window's own. The window's by default. */\n    theme?: 'light' | 'dark';\n    /** For a `pdf`, an `html` document and a print only. */\n    page?: RenderPage;\n    /**\n     * Rules after Ruimte's own print rules, so they win. They go in as given, so a URL in them stays in an HTML document.\n     * Not for a drawing or a diagram, which bring their own look.\n     */\n    css?: string;\n    /** The title of the document. The file's name for a file. */\n    title?: string;\n}"
+                "code": "export interface PrintOptions {\n    /** The theme the document is drawn in, whatever the window's own. The window's by default, and light for a print. */\n    theme?: 'light' | 'dark';\n    /** For a `pdf`, an `html` document and a print only. */\n    page?: RenderPage;\n    /**\n     * Rules after Ruimte's own print rules, so they win. They go in as given, so a URL in them stays in an HTML document.\n     * Not for a drawing or a diagram, which bring their own look.\n     */\n    css?: string;\n    /** The title of the document. The file's name for a file. */\n    title?: string;\n}"
             },
             {
                 "name": "RenderOptions",

@@ -107,6 +107,7 @@ afterEach(async () => {
     removeDesktop();
     useHostDialog.getState().request?.answer(null);
     useProject.setState({ current: null });
+    useTheme.setState(useTheme.getInitialState(), true);
 });
 
 describe('the client API', () => {
@@ -1655,11 +1656,14 @@ describe('a render to PDF', () => {
 
         const canceled = dialog({ ok: false, code: 'refused', message: 'the print was canceled' });
 
+        act(() => useTheme.setState({ resolved: 'dark' }));
         expect(await settled(() => api.host.print({ html: '<h1>Report</h1>' }))).toEqual({
             ok: false,
             error: { code: 'refused', message: 'the print was canceled' }
         });
         expect(canceled).toHaveLength(1);
+        // Light on paper, also from a dark window.
+        expect(canceled[0]?.html).toContain('data-theme="light"');
         expect(printed).toHaveLength(1);
     });
 
