@@ -1,22 +1,21 @@
-import { Button, Icon, IconButton, Menu, Popover, PromptDialog, useNow } from '@adecore/ui';
+import { Icon, IconButton, Menu, PromptDialog, useNow } from '@adecore/ui';
 import { formatAgo } from '@adecore/ui/format';
 import type { GitRepo, LaunchesDocument } from '@ruimte/contracts';
 import { GitBranch, Pencil, Play, Plus, Search, ShieldCheck, SquareTerminal } from 'lucide-react';
-import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useProjectRepos } from '@/controllers/git-repos';
 import type { Translate } from '@/i18n/translate';
 import { afterSettleCandidates, chooseAfterSettle, chooseLaunch, launchActions, showLaunchOutput, startLaunch } from '@/launches/actions';
 import { foundText, newSuggestions } from '@/launches/editing';
-import { HeldCommand, LaunchDot, LaunchStatusIcon } from '@/launches/LaunchControls';
+import { LaunchDot, LaunchStatusIcon } from '@/launches/LaunchControls';
 import { headlineOf, launchSections, type LaunchView } from '@/launches/model';
 import { useLaunches, useLaunchSuggestions, useProjectLaunches } from '@/launches/state';
 import { useUi } from '@/state/ui';
+import { HeldCommand } from '@/surface/HeldCommand';
 
 /* Launches belong to the project, so the button lives in the rail, and its menu opens beside it. */
 export function LaunchChip() {
     const { t } = useTranslation('launches');
-    const anchor = useRef<HTMLDivElement>(null);
     const { key, document, folder, views } = useProjectLaunches();
     const { repos } = useProjectRepos(folder);
     const pressed = useUi((s) => s.panel.open && s.panel.kind === 'launches');
@@ -32,7 +31,7 @@ export function LaunchChip() {
     const busyPort = ask?.kind === 'busy' ? ask.busy.port : '';
 
     return (
-        <div ref={anchor} className="flex shrink-0">
+        <div className="flex shrink-0">
             <Menu.Root>
                 <IconButton
                     render={<Menu.Trigger />}
@@ -53,35 +52,29 @@ export function LaunchChip() {
                 </Menu.Popup>
             </Menu.Root>
 
-            <Popover.Root
+            {/* A machine from before the approval cards, or one with too many cards up, asks here instead of in the prompt stack. */}
+            <PromptDialog
                 open={ask?.kind === 'held'}
-                onOpenChange={(open) => {
-                    if (!open) {
+                title={t('approve.title')}
+                description={t('approve.description')}
+                confirmLabel={t('approve.confirm')}
+                confirmIcon={Play}
+                onConfirm={() => {
+                    if (ask?.kind === 'held') {
                         useLaunches.getState().setAsk(null);
+                        void startLaunch(ask.launchId, { restart: ask.restart, approve: true, replace: ask.replace, owner: ask.owner });
                     }
                 }}
+                onOpenChange={() => useLaunches.getState().setAsk(null)}
             >
-                <Popover.Popup anchor={anchor} align="end" className="flex w-96 flex-col gap-2 p-3">
-                    <Popover.Title className="font-medium text-text">{t('approve.title')}</Popover.Title>
-                    <Popover.Description className="text-text-muted">{t('approve.description')}</Popover.Description>
-                    {ask?.kind === 'held' && ask.held.map((held) => <HeldCommand key={held.launchId} held={held} />)}
-                    <div className="flex justify-end gap-2 pt-1">
-                        <Popover.Close render={<Button variant="secondary" size="sm" />}>{t('approve.cancel')}</Popover.Close>
-                        <Button
-                            variant="primary"
-                            size="sm"
-                            onClick={() => {
-                                if (ask?.kind === 'held') {
-                                    useLaunches.getState().setAsk(null);
-                                    void startLaunch(ask.launchId, { restart: ask.restart, approve: true, replace: ask.replace, owner: ask.owner });
-                                }
-                            }}
-                        >
-                            {t('approve.confirm')}
-                        </Button>
+                {ask?.kind === 'held' && (
+                    <div className="flex flex-col gap-2">
+                        {ask.held.map((held) => (
+                            <HeldCommand key={held.launchId} held={held} />
+                        ))}
                     </div>
-                </Popover.Popup>
-            </Popover.Root>
+                )}
+            </PromptDialog>
 
             <PromptDialog
                 open={ask?.kind === 'busy'}

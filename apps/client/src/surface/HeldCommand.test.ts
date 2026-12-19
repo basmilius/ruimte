@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { HeldCommand } from './LaunchControls';
+import { HeldCommand } from './HeldCommand';
 
 describe('a launch that waits on approval', () => {
     test('shows the variables it would run with above its folder and command', () => {

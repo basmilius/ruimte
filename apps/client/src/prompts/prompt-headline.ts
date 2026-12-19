@@ -1,7 +1,7 @@
 import { toolSummary } from '@adecore/agents-react/chat';
 import type { PromptSubject } from '@adecore/agents-react/prompts';
 import i18next from 'i18next';
-import { isRuimtePrompt, mergeProposalHeading, tunnelProposalHeading } from '@/prompts/ruimte-prompts';
+import { isRuimtePrompt, launchApprovalHeading, mergeProposalHeading, tunnelProposalHeading } from '@/prompts/ruimte-prompts';
 
 /*
  * What a prompt asks, as one line for the folded stack: the words its card is headed with, so the
@@ -33,6 +33,9 @@ export function promptHeadline(subject: PromptSubject): string {
     }
     if (data.kind === 'merge-proposal') {
         return mergeProposalHeading(data.proposal);
+    }
+    if (data.kind === 'launch-approval') {
+        return launchApprovalHeading(data.approval);
     }
     if (data.request?.title) {
         return data.request.title;

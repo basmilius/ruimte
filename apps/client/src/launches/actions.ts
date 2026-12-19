@@ -1,5 +1,5 @@
 import { messageOf } from '@adecore/ui';
-import { deviceMatches, type DeviceInfo, type DeviceReference, type LaunchConfigEntry, type LaunchesDocument } from '@ruimte/contracts';
+import { deviceMatches, type DeviceInfo, type DeviceReference, type LaunchConfigEntry, type LaunchesDocument, type LaunchStartResult } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { OctagonX, Play, RotateCw, Square, type LucideIcon } from 'lucide-react';
 import { createNodeAction, createViewAction } from '@/action-port/person-actions';
@@ -9,11 +9,14 @@ import { useLaunches, type LaunchOwner } from '@/launches/state';
 import { revealNode } from '@/project/views';
 import { useDocument } from '@/state/document';
 import { endpointKey } from '@/state/keys';
+import { launchApprovalPromptId } from '@/state/launch-approvals';
 import { defaultProjectStore } from '@/state/project';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
 import { nodesOfView } from '@/state/view-nodes';
+import { bringPromptToFront } from '@/surface/canvas/prompt-stack';
 import { transportFor } from '@/transport';
+import { machineAnswers } from '@/transport/features';
 
 interface Target {
     endpointId: string;
@@ -66,7 +69,29 @@ interface StartOptions {
     owner?: LaunchOwner;
 }
 
-/* Starts a launch, or starts it again; what it has to ask a person first comes back as the store's `ask`. */
+/*
+ * What a start came to that a person has to settle. A held one raised a card in the prompt stack, which comes to the
+ * front; a machine before the cards, or one that raised none, asks through the store's `ask`, as a port that is taken does.
+ */
+export function followStart(
+    owner: LaunchOwner,
+    launchId: string,
+    start: { restart: boolean; replace: boolean; approve: boolean; cards: boolean },
+    result: LaunchStartResult
+): void {
+    if (result.outcome === 'held' && result.held !== undefined) {
+        if (start.cards && result.requestId !== undefined) {
+            bringPromptToFront(launchApprovalPromptId(result.requestId));
+            return;
+        }
+        useLaunches.getState().setAsk({ kind: 'held', owner, launchId, restart: start.restart, held: result.held, replace: start.replace });
+    } else if (result.outcome === 'busy' && result.busy !== undefined) {
+        // Stopping the holder sends the start again, with the yes a machine before the cards needs once more.
+        useLaunches.getState().setAsk({ kind: 'busy', owner, launchId, restart: start.restart, busy: result.busy, approve: start.approve });
+    }
+}
+
+/* Starts a launch, or starts it again; what it has to ask a person first comes back as a card or the store's `ask`. */
 export async function startLaunch(launchId: string, options: StartOptions = {}): Promise<void> {
     const at = linkedTarget(options.owner);
     if (at === null) {
@@ -79,14 +104,16 @@ export async function startLaunch(launchId: string, options: StartOptions = {}):
     try {
         const result = await at.link.request(restart ? 'launch.restart' : 'launch.start', payload);
         const owner = { endpointId: at.endpointId, projectId: at.projectId };
-        if (result.outcome === 'held' && result.held !== undefined) {
-            useLaunches.getState().setAsk({ kind: 'held', owner, launchId, restart, held: result.held, replace: options.replace === true });
-        } else if (result.outcome === 'busy' && result.busy !== undefined) {
-            useLaunches.getState().setAsk({ kind: 'busy', owner, launchId, restart, busy: result.busy, approve: options.approve === true });
-        }
+        const cards = machineAnswers(at.link.connection, 'launch.approve');
+        followStart(owner, launchId, { restart, replace: options.replace === true, approve: options.approve === true, cards }, result);
     } catch (e) {
         failed(i18next.t('launches:startFailed', { name: nameOf(at, launchId) }), e);
     }
+}
+
+/* A start after a yes on a card that failed: the approval stands, and the person reads why nothing runs. */
+export function startAfterApprovalFailed(name: string, reason: string): void {
+    useToasts.getState().show({ kind: 'error', title: i18next.t('launches:startFailed', { name }), description: reason });
 }
 
 export async function stopLaunch(launchId: string, force = false): Promise<void> {

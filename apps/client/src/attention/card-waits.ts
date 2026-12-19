@@ -1,6 +1,7 @@
 import { useProposals } from '@/proposals/proposals';
 import { useSecrets } from '@/secrets/secrets';
 import { endpointKey } from '@/state/keys';
+import { useLaunchApprovals } from '@/state/launch-approvals';
 import { useMergeProposals } from '@/state/merge-proposals';
 import { useTunnelProposals } from '@/state/tunnel-proposals';
 
@@ -24,7 +25,7 @@ export function cardWaitsOf(cards: readonly CardWait[]): ReadonlyMap<string, num
 }
 
 /*
- * When each chat began to wait on a card of Ruimte's own (a secret, a project or a tunnel suggestion, a merge's hooks).
+ * When each chat began to wait on a card of Ruimte's own (a secret, a project or a tunnel suggestion, a merge's hooks, a launch's approval).
  * Such a card holds the chat without a request of its CLI, so this is what dates its wait and makes it
  * read as a question.
  */
@@ -33,11 +34,16 @@ export function useCardWaits(): ReadonlyMap<string, number> {
     const proposals = useProposals((state) => state.proposals);
     const tunnels = useTunnelProposals((state) => state.proposals);
     const merges = useMergeProposals((state) => state.proposals);
+    const launches = useLaunchApprovals((state) => state.approvals);
 
     return cardWaitsOf([
         ...Object.entries(merges).flatMap(([endpointId, list]) => list.map((card) => ({ endpointId, chatId: card.chatId, createdAt: card.createdAt }))),
         ...Object.entries(secrets).flatMap(([endpointId, list]) => list.map((card) => ({ endpointId, chatId: card.nodeId, createdAt: card.createdAt }))),
         ...Object.entries(proposals).flatMap(([endpointId, list]) => list.map((card) => ({ endpointId, chatId: card.chatId, createdAt: card.createdAt }))),
-        ...Object.entries(tunnels).flatMap(([endpointId, list]) => list.map((card) => ({ endpointId, chatId: card.chatId, createdAt: card.createdAt })))
+        ...Object.entries(tunnels).flatMap(([endpointId, list]) => list.map((card) => ({ endpointId, chatId: card.chatId, createdAt: card.createdAt }))),
+        // A card of the project holds no chat.
+        ...Object.entries(launches).flatMap(([endpointId, list]) =>
+            list.flatMap((card) => (card.chatId === undefined ? [] : [{ endpointId, chatId: card.chatId, createdAt: card.createdAt }]))
+        )
     ]);
 }
