@@ -2,6 +2,7 @@ import { Icon, IconButton, Menu, Tooltip } from '@adecore/ui';
 import type { BrowserControlTarget } from '@ruimte/contracts';
 import i18next from 'i18next';
 import { CircleStop, Shield, ShieldAlert } from 'lucide-react';
+import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { controlKey } from '@/browser/control-state';
 import { controlDialog, controlFailure, controlStatus, useBrowserControl, useBrowserControlPage } from '@/browser/control-ui';
@@ -108,6 +109,7 @@ export function BrowserControlButton({ id, kind, endpointId, focused }: Target &
     const view = useBrowserControl(endpointId);
     const { state, control } = view;
     const page = useBrowserControlPage(control, id);
+    const trigger = useRef<HTMLButtonElement>(null);
     if (!view.available) {
         return null;
     }
@@ -117,6 +119,7 @@ export function BrowserControlButton({ id, kind, endpointId, focused }: Target &
         <>
             <Menu.Root>
                 <Menu.Trigger
+                    ref={trigger}
                     render={<IconButton icon={row?.enabled ? ShieldAlert : Shield} size="sm" label={t('control.toolbar', { status })} />}
                     tabIndex={focused ? 0 : -1}
                 />
@@ -131,7 +134,10 @@ export function BrowserControlButton({ id, kind, endpointId, focused }: Target &
                     label={t('control.stop')}
                     tabIndex={focused ? 0 : -1}
                     disabled={state.pending !== null}
-                    onClick={() => stopTarget(view, { id, kind, projectId: control.projectId }, row.generation)}
+                    onClick={() => {
+                        trigger.current?.focus();
+                        stopTarget(view, { id, kind, projectId: control.projectId }, row.generation);
+                    }}
                 />
             )}
         </>

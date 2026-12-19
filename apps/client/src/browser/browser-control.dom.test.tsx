@@ -205,6 +205,19 @@ test('the direct stop reports an unconfirmed revocation and restores the latest 
     expect(machine.requests('browser.controlState')).toHaveLength(2);
 });
 
+test('direct stop returns keyboard focus to the remaining browser control button', async () => {
+    const machine = new FakeMachine();
+    await setup(machine, [ALLOWED]);
+    machine.answer('browser.controlSet', () => ({ version: 1, projectId: PROJECT, targets: [] }) satisfies BrowserControlState);
+    const stop = 'button[aria-label="Stop agent control"]';
+    await until(() => document.querySelector(stop) !== null);
+    const button = document.querySelector<HTMLButtonElement>(stop)!;
+    await act(async () => button.focus());
+    await clickOn(button);
+    await until(() => document.querySelector(stop) === null);
+    expect(document.activeElement?.getAttribute('aria-label')).toContain('Agent control off');
+});
+
 test('an open menu reacts to the verified page arriving and leaving without changing the saved choice', async () => {
     const machine = new FakeMachine();
     const page = spyOn(holds, 'getControlPage').mockReturnValue(undefined);
