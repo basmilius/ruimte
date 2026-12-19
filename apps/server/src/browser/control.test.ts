@@ -273,6 +273,46 @@ describe('browser control', () => {
 });
 
 describe('controlled browser delivery', () => {
+    test('a machine page and a legacy page report cannot grant agent access or serve as a fallback', async () => {
+        const replace = mock(async () => {});
+        const { control, holder, direct } = fixture({ ...memory, replace });
+        const pages = new BrowserPages();
+        const state = {
+            browserId: target.id,
+            url: 'https://private.example',
+            title: 'Private page',
+            loading: false,
+            canGoBack: false,
+            canGoForward: false,
+            error: null
+        };
+        pages.hold(holder.id, state);
+        const manager = {
+            drive: mock(async () => state),
+            capture: mock(async () => new Uint8Array([1, 2, 3])),
+            text: mock(async () => 'Private text')
+        };
+        const driver = new BrowserDriver('/unused', manager, pages, control, new BrowserControlChannel(control, () => []));
+        for (const client of [direct, holder]) {
+            await expect(control.set(client, enable)).rejects.toMatchObject({
+                code: 'forbidden',
+                message: 'Agent control requires a verified desktop browser page. Pages streamed from the machine are unsupported.'
+            });
+        }
+        expect(replace).not.toHaveBeenCalled();
+        expect((await control.state(direct, target.projectId)).targets).toEqual([]);
+        await expect(driver.reserve(target, 'Codex')).rejects.toMatchObject({ code: 'browser-control-unavailable' });
+        for (const action of [{ kind: 'state' }, { kind: 'go', url: 'https://example.com' }, { kind: 'text' }, { kind: 'shot' }] as const) {
+            expect(await driver.driveControlled(target, action)).toBeNull();
+        }
+        expect(await driver.drive(target.id, { kind: 'state' })).toBeNull();
+        expect(await driver.read(target.id)).toBeNull();
+        expect(await driver.shot(target.id)).toBeNull();
+        expect(manager.drive).not.toHaveBeenCalled();
+        expect(manager.capture).not.toHaveBeenCalled();
+        expect(manager.text).not.toHaveBeenCalled();
+    });
+
     test('reserves one holder, rejects forged replies and withdraws pending actions on revocation', async () => {
         const { control, holder, other, direct, events, otherEvents } = fixture(memory);
         const pages = new BrowserPages();

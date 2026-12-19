@@ -86,6 +86,7 @@
         "saved": "Permission saved. No verified page is available.",
         "unverified": "This page cannot be verified for agent control.",
         "holder": "Open this page in the window that holds it to allow agent control.",
+        "machineStream": "Agent control is unavailable for pages streamed from the machine.",
         "otherHolder": "{{status}} · Page held in another window",
         "legacy": "This machine still uses the old browser access rules. Update it to manage agent control.",
         "offline": "Connection lost. Agent control status is unconfirmed.",

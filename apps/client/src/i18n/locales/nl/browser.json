@@ -86,6 +86,7 @@
         "saved": "Toestemming opgeslagen. Geen geverifieerde pagina beschikbaar.",
         "unverified": "Deze pagina kan niet worden geverifieerd voor agentbediening.",
         "holder": "Open deze pagina in het venster dat haar beheert om agentbediening toe te staan.",
+        "machineStream": "Agentbediening is niet beschikbaar voor pagina’s die vanaf de machine worden gestreamd.",
         "otherHolder": "{{status}} · Pagina in beheer bij een ander venster",
         "legacy": "Deze machine gebruikt nog de oude regels voor browsertoegang. Werk de machine bij om agentbediening te beheren.",
         "offline": "Verbinding verbroken. De status van agentbediening is onbevestigd.",

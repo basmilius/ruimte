@@ -6,6 +6,7 @@ import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { controlKey } from '@/browser/control-state';
 import { controlDialog, controlFailure, controlStatus, useBrowserControl, useBrowserControlPage } from '@/browser/control-ui';
+import { isDesktop } from '@/desktop/bridge';
 import { useToasts } from '@/state/toasts';
 
 type Target = Pick<BrowserControlTarget, 'id' | 'kind'>;
@@ -32,10 +33,14 @@ function targetStatus(view: ControlView, target: Target, heldHere: boolean): str
             return i18next.t('browser:control.readFailed');
         case 'ready': {
             const row = state.rows.get(controlKey(target));
-            if ((row?.status === 'enabled' || row?.status === 'in-use') && !heldHere) {
-                return i18next.t('browser:control.otherHolder', { status: controlStatus(row, pendingStop(state, target)) });
+            const stopping = pendingStop(state, target) || row?.status === 'revoking';
+            if (!isDesktop() && !row?.enabled && !stopping) {
+                return i18next.t('browser:control.machineStream');
             }
-            return controlStatus(row, pendingStop(state, target));
+            if ((row?.status === 'enabled' || row?.status === 'in-use') && !heldHere) {
+                return i18next.t('browser:control.otherHolder', { status: controlStatus(row, stopping) });
+            }
+            return controlStatus(row, stopping);
         }
     }
 }
@@ -78,7 +83,10 @@ export function BrowserControlItems({ id, kind, endpointId, isCurrent }: Target 
                 {t('control.allow')}
             </Menu.CheckboxItem>
             <Menu.Label className="max-w-64 whitespace-normal">{targetStatus(view, target, page !== undefined)}</Menu.Label>
-            {state.phase === 'ready' && !checked && !stopping && page === undefined && (
+            {!isDesktop() && state.phase === 'ready' && (checked || stopping) && (
+                <Menu.Label className="max-w-64 whitespace-normal">{t('control.machineStream')}</Menu.Label>
+            )}
+            {isDesktop() && state.phase === 'ready' && !checked && !stopping && page === undefined && (
                 <Menu.Label className="max-w-64 whitespace-normal">{t('control.holder')}</Menu.Label>
             )}
             <Menu.Label className="max-w-64 whitespace-normal">{t('control.scope')}</Menu.Label>

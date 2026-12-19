@@ -215,7 +215,24 @@ test('direct stop returns keyboard focus to the remaining browser control button
     await act(async () => button.focus());
     await clickOn(button);
     await until(() => document.querySelector(stop) === null);
-    expect(document.activeElement?.getAttribute('aria-label')).toContain('Agent control off');
+    expect(document.activeElement?.getAttribute('aria-label')).toContain('Agent control is unavailable for pages streamed from the machine.');
+});
+
+test.each([
+    ['en', 'Allow agent control', 'Agent control is unavailable for pages streamed from the machine.'],
+    ['nl', 'Agentbediening toestaan', 'Agentbediening is niet beschikbaar voor pagina’s die vanaf de machine worden gestreamd.']
+])('the machine stream explains the disabled switch in %s without sending consent', async (language, allow, status) => {
+    i18next.addResourceBundle('nl', 'browser', dutch, true, true);
+    await i18next.changeLanguage(language);
+    const machine = new FakeMachine();
+    await setup(machine);
+    await contextMenu(document.querySelector('[data-node-id="page"]')!);
+    await until(() => everything().includes(status) && checkbox(allow) !== null);
+    const permission = checkbox(allow)!;
+    expect(permission.getAttribute('aria-checked')).toBe('false');
+    expect(permission.getAttribute('aria-disabled')).toBe('true');
+    await pressKey(permission, 'Enter');
+    expect(machine.requests('browser.controlSet')).toEqual([]);
 });
 
 test('an open menu reacts to the verified page arriving and leaving without changing the saved choice', async () => {

@@ -405,9 +405,11 @@ export class BrowserControl {
             }
 
             const page = this.pages.get(key);
+            if (!page) {
+                throw new CodedError('forbidden', 'Agent control requires a verified desktop browser page. Pages streamed from the machine are unsupported.');
+            }
             if (
                 this.closingFor(target) ||
-                !page ||
                 page.client !== client ||
                 page.owner !== owner ||
                 page.identity.pageId !== request.pageId ||
