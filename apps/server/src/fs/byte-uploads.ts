@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { close, constants, fchmod, fdatasync, write, type Stats } from 'node:fs';
-import { link, lstat, rename, rm, stat } from 'node:fs/promises';
+import { link, lstat, open, rename, rm, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import { CodedError } from '@adecore/agents';
@@ -158,11 +158,12 @@ async function writeAll(descriptor: number, bytes: Uint8Array): Promise<void> {
 
 /*
  * Moves a finished file into a name that was free at the start. A hard link makes it there only while the name is still
- * free; a volume without hard links gets a rename after one more look, which another program could still race.
+ * free. A volume without hard links has the name claimed with an empty file first, which fails on one that is there, so
+ * the rename only ever replaces that claim and never a file of another program.
  */
-async function publishNew(temporary: string, real: string, path: string): Promise<void> {
+export async function publishNew(temporary: string, real: string, hardLink: typeof link = link): Promise<void> {
     try {
-        await link(temporary, real);
+        await hardLink(temporary, real);
     } catch (e) {
         const code = (e as NodeJS.ErrnoException).code;
 
@@ -170,11 +171,14 @@ async function publishNew(temporary: string, real: string, path: string): Promis
             throw e;
         }
 
-        if ((await lstat(real).catch(() => null)) !== null) {
-            throw new ByteWriteError('exists', `${path} is already there`);
-        }
+        await (await open(real, 'wx')).close();
 
-        await rename(temporary, real);
+        try {
+            await rename(temporary, real);
+        } catch (failed) {
+            await bestEffort('fs.byteUpload.claim', rm(real, { force: true }));
+            throw failed;
+        }
     }
 }
 
@@ -224,7 +228,7 @@ export async function publishBytes(
             assertUnchanged(write, foundOf(await lstat(place.real).catch(() => null)));
 
             if (found === null) {
-                await publishNew(written, place.real, place.target);
+                await publishNew(written, place.real);
             } else {
                 await rename(written, place.real);
             }
