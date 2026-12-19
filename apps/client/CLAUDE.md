@@ -9,7 +9,7 @@ The rules of the React UI that hold across its folders. `README.md` is the map; 
 - A panel (`registry/panels.ts`), a settings section (`registry/settings-sections.ts`), a dialog (`registry/dialogs.ts`, with its state from `registry/dialog-state.ts`), a node kind (`registry/node-kinds.ts`), a view kind (`registry/view-kinds.ts`), what an extension renders of a kind (`registry/export-kinds.ts`), the body of a loose tab (`state/tab-bodies.ts`) and a drag a cell takes as a tab (`surface/tab-drags.ts`) are each contributed from the feature's own folder and named once in `wiring/`. `shell/Panel.tsx`, `SettingsDialog.tsx`, `NodeFrame.tsx`, `ViewHost.tsx` and `SplitGrid.tsx` only look them up.
 - A new surface that draws data of its own gets an `ErrorBoundary` (`@adecore/ui`), keyed so it resets only while it holds an error.
 - A zustand selector that builds a new array or object per call loops forever under `useShallow`: select the object and derive in render.
-- The client and ADE CORE's React packages build with the React Compiler (`react-compiler.ts`), enforced by oxlint.
+- The client and ADE CORE's React packages build with the React Compiler (`react-compiler.ts`), enforced by `bun lint`.
     - No `useMemo`, `useCallback` or `memo` the compiler covers. Keep one only where an effect depends on the value, for a row of a long list, or in a function the compiler leaves as written.
     - A value read in render from outside React goes through `useSyncExternalStore`.
     - A hook is called by its `use` name, never passed as a value.

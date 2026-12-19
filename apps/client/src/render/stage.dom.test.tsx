@@ -216,6 +216,7 @@ describe('the render stage', () => {
 
         // The side code and diagrams of ADE CORE draw in: the nearest `ThemeScope` before the window's own.
         function CodeMode() {
+            // oxlint-disable-next-line react/hooks -- The probe reads the host's own hook, which `ChatHostProvider` pins.
             const window = useChatHost().code.useMode();
 
             return <span>{useThemeScope() ?? window}</span>;

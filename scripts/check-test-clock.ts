@@ -4,9 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { parseSync, Visitor, type Expression, type Super } from 'oxc-parser';
 
 /*
- * No test in the default run depends on wall-clock time or starts a process. oxlint has no rule that
- * catches a `new Date()` without arguments and lets a fake clock's own setup through, and its JS plugins
- * are still alpha, so this walks the syntax itself. An integration test (`*.integration.test.ts`) may
+ * No test in the default run depends on wall-clock time or starts a process. `bun lint` has no rule that
+ * catches a `new Date()` without arguments and lets a fake clock's own setup through, so this walks the
+ * syntax itself. An integration test (`*.integration.test.ts`) may
  * read the real clock and start real processes.
  */
 

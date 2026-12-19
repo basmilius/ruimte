@@ -9,7 +9,10 @@ afterEach(() => {
     setCustomSoundFiles(null);
 });
 
-/* Lets a sound that was asked for reach the player: its file's address loads with the first one, then a few promises settle. */
+// Loaded ahead: plays that wait on its first load together take a varying number of promises to resume.
+await import('./sound-urls');
+
+/* Lets a sound that was asked for reach the player: its file's address resolves, then a few promises settle. */
 async function settled(): Promise<void> {
     await import('./sound-urls');
 
