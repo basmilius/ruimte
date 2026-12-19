@@ -7,13 +7,16 @@ import {
     type ChatApprovalItem,
     type ChatQuestionItem,
     type ComputerApproval,
+    type LaunchApproval,
     type MergeProposal,
     type ProjectProposal,
     type SecretRequest,
     type TunnelProposal
 } from '@ruimte/contracts';
+import i18next from 'i18next';
 import {
     computerPrompt,
+    launchApprovalPrompt,
     mergeProposalPrompt,
     proposalPrompt,
     ruimtePayloadOf,
@@ -23,6 +26,7 @@ import {
 } from '@/prompts/ruimte-prompts';
 import type { CanvasNode } from '@/state/canvas';
 import { endpointKey, endpointOfNode } from '@/state/keys';
+import { projectLaunchesOwner } from '@/state/launch-approvals';
 import { nodeStatus, type SessionsByKey } from '@/state/sessions';
 import { snoozeOf, type Snoozes } from '@/state/snooze';
 
@@ -30,11 +34,14 @@ export interface CanvasPrompt {
     id: string;
     subject: PromptSubject;
     sourceNodeId?: string;
-    /* The node on the canvas the prompt belongs to, which a snooze is set on: a design node for each of its chats, a parent chat for its sub-agents. */
+    /*
+     * The node on the canvas the prompt belongs to, which a snooze is set on: a design node for each of its chats, a parent
+     * chat for its sub-agents. A card of the project has an owner no node stands for (`surface` is `project`).
+     */
     ownerId: string;
     title: string;
     provider: AgentKind | null;
-    surface: 'chat' | 'terminal';
+    surface: 'chat' | 'terminal' | 'project';
 }
 
 type AskingNode = CanvasPromptsInput['nodes'][number] & { ownerId: string };
@@ -55,6 +62,10 @@ export interface CanvasPromptsInput {
     tunnelProposals?: readonly TunnelProposal[];
     /* The merges of agents that wait for a person to let them run the repository's hooks, the same way. */
     mergeProposals?: readonly MergeProposal[];
+    /* The held starts that ask a person to approve a launch: a chat's the same way, on every machine a node runs on. */
+    launchApprovals?: readonly LaunchApproval[];
+    /* The project on this canvas, on `endpointId`, whose own cards (a person's start, the project opening) stand in the stack with no node. */
+    project?: { projectId: string; approvals: readonly LaunchApproval[] };
     /* When each waiting terminal was first seen waiting, by session key, as the previous call returned it. */
     waitingSince: ReadonlyMap<string, number>;
     /* The snoozes that stand; a prompt whose owner is snoozed goes to `snoozed`, out of the stack. */
@@ -85,6 +96,8 @@ export function canvasPrompts({
     proposals = [],
     tunnelProposals = [],
     mergeProposals = [],
+    launchApprovals = [],
+    project,
     waitingSince,
     snoozes = {}
 }: CanvasPromptsInput): CanvasPrompts {
@@ -145,6 +158,11 @@ export function canvasPrompts({
                     add(node, { kind: 'host', nodeId: node.id, prompt: mergeProposalPrompt(machine, node.id, proposal) }, provider, 'chat');
                 }
             }
+            for (const approval of launchApprovals) {
+                if (approval.chatId === node.id) {
+                    add(node, { kind: 'host', nodeId: node.id, prompt: launchApprovalPrompt(machine, approval) }, provider, 'chat');
+                }
+            }
             for (const item of standingRequestsOf(chats[key])) {
                 add(node, { kind: 'chat', nodeId: node.id, item }, provider, 'chat');
             }
@@ -177,6 +195,22 @@ export function canvasPrompts({
         } else {
             for (const request of requests) {
                 add(node, { kind: 'host', nodeId: node.id, prompt: waitingPrompt(node.id, request.createdAt, request) }, provider, 'terminal');
+            }
+        }
+    }
+    if (project !== undefined) {
+        const ownerId = projectLaunchesOwner(project.projectId);
+        for (const approval of project.approvals) {
+            if (approval.chatId === undefined && approval.projectId === project.projectId) {
+                const subject: PromptSubject = { kind: 'host', nodeId: ownerId, prompt: launchApprovalPrompt(endpointId, approval) };
+                prompts.push({
+                    id: promptIdOf(subject),
+                    subject,
+                    ownerId,
+                    title: i18next.t('prompts:launchApproval.owner'),
+                    provider: null,
+                    surface: 'project'
+                });
             }
         }
     }

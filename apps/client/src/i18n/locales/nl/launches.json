@@ -155,5 +155,9 @@
         "show": "Apparaat tonen",
         "pick": "Apparaat tonen…",
         "none": "Geen apparaten op deze machine"
+    },
+    "approval": {
+        "noCard": "Kon niet vragen om {{name}} te starten",
+        "noCardDescription": "Er wachten al te veel goedkeuringen op je op deze machine. Beantwoord er een en start het daarna opnieuw."
     }
 }

@@ -382,7 +382,23 @@ export const languageHead = { path: z.string(), unsaved: z.boolean(), servers: l
 export const DATABASE_QUERY_ROWS = 100;
 export const DATABASE_QUERY_MAX_ROWS = 1000;
 export const launchName = z.string().trim().min(1).describe('The id of a launch, or its name when no other launch of the project carries that name');
-export const launchStarted = z.object({ launchId: z.string(), name: z.string(), kind: LaunchConfigKindSchema, members: z.array(z.string()) });
+export const launchStarted = z.object({
+    launchId: z.string(),
+    name: z.string(),
+    kind: LaunchConfigKindSchema,
+    members: z.array(z.string()),
+    // Nothing started: a card in the asking chat asks a person to approve what is listed, and their answer wakes the chat.
+    waiting: z
+        .object({
+            requestId: z.string(),
+            // Where the card stands: under the asking chat, under another chat that asked first, or on the project's canvases.
+            card: z.enum(['yours', 'another-chat', 'project']),
+            held: z.array(z.object({ launchId: z.string(), command: z.string(), cwd: z.string() })),
+            // How the chat's last card for the launch ended, when that woke nobody.
+            previous: z.string().optional()
+        })
+        .optional()
+});
 
 /* What an agent may give a launch; how it starts with the project and where an import read it from stay a person's. */
 export const launchFields = {
@@ -400,7 +416,19 @@ export const launchFields = {
     members: z.array(launchName).min(1).describe('The launches a group starts, in order')
 };
 export const { name: launchFieldName, ...launchRunFields } = launchFields;
-export const launchSaved = z.object({ launchId: z.string(), name: z.string(), kind: LaunchConfigKindSchema, shared: z.boolean() });
+export const launchSaved = z.object({
+    launchId: z.string(),
+    name: z.string(),
+    kind: LaunchConfigKindSchema,
+    shared: z.boolean(),
+    // `saved`: this save approved it, which only an agent in Full access gets for what it decided. `kept`: it was approved
+    // and the save did not change what it runs. `held`: it waits on a person.
+    approval: z.enum(['saved', 'kept', 'held']),
+    // The save approved it for the worktrees after a chat settles too, as the task chosen to run there.
+    worktrees: z.boolean(),
+    // Why it waits on a person; null once approved.
+    heldBecause: z.string().nullable()
+});
 
 export const routineId = z.string().min(1).describe('The id of a routine, from routine_list');
 /* What an agent may give a routine; the daemon fills the rest from the caller and from what the routine was. */

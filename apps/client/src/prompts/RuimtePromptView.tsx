@@ -4,6 +4,7 @@ import { Button, Icon, IconButton, Input, ScrollArea, Select, Spinner, TextMenu 
 import {
     secretLifetimesOf,
     secretPageUrl,
+    type LaunchApproval,
     type MergeProposal,
     type ProjectProposal,
     type SecretLifetime,
@@ -19,6 +20,7 @@ import { openInSystemBrowser } from '@/desktop/bridge';
 import { moveChatDialog } from '@/project/dialogs';
 import {
     computerButtons,
+    launchApprovalHeading,
     mergeProposalHeading,
     PROPOSAL_CONFIRM,
     SECRET_ANSWER_FIELD,
@@ -27,8 +29,9 @@ import {
     tunnelProposalHeading,
     type RuimtePrompt
 } from '@/prompts/ruimte-prompts';
+import { HeldCommand } from '@/surface/HeldCommand';
 
-/* A card of Ruimte's own, drawn the way a chat draws its prompts: a waiting terminal, the machine asking to let an agent into an app, or an agent asking for a launch's secret. */
+/* A card of Ruimte's own, drawn the way a chat draws its prompts: a waiting terminal, the machine asking to let an agent into an app or to run a held launch, or an agent asking for a launch's secret. */
 export function RuimtePromptView({ prompt, props }: { prompt: RuimtePrompt; props: PromptViewProps }) {
     const { t } = useTranslation('prompts');
     const { onAction, disabled, sending, error, top, onReveal } = props;
@@ -79,6 +82,10 @@ export function RuimtePromptView({ prompt, props }: { prompt: RuimtePrompt; prop
 
     if (data.kind === 'merge-proposal') {
         return <MergeProposalCard proposal={data.proposal} props={props} />;
+    }
+
+    if (data.kind === 'launch-approval') {
+        return <LaunchApprovalCard approval={data.approval} props={props} />;
     }
 
     const { request } = data;
@@ -412,6 +419,47 @@ function MergeProposalCard({ proposal, props }: { proposal: MergeProposal; props
                     <Icon icon={TriangleAlert} size={14} className="shrink-0" />
                     {t('mergeProposal.warning')}
                 </p>
+            )}
+        </QuestionCard>
+    );
+}
+
+/*
+ * A held start asks to run a launch of the project on this machine. The card shows what a yes covers, command, folder
+ * and variables of each launch, since a change to any of them asks again; a yes starts it as the start that was held
+ * asked. A card whose launch changed since can only be declined.
+ */
+function LaunchApprovalCard({ approval, props }: { approval: LaunchApproval; props: PromptViewProps }) {
+    const { t } = useTranslation('prompts');
+    const { onAction, sending } = props;
+    const group = approval.held.length > 1 || approval.held.some((held) => held.launchId !== approval.launchId);
+    const idle = approval.restart ? t('launchApproval.confirmRestart') : t('launchApproval.confirm');
+
+    return (
+        <QuestionCard
+            props={props}
+            heading={launchApprovalHeading(approval)}
+            decline={t('launchApproval.decline')}
+            primary={{
+                label: sending ? t('launchApproval.confirming') : idle,
+                disabled: approval.changed,
+                busy: sending,
+                onClick: () => onAction({ kind: 'choose', choiceId: PROPOSAL_CONFIRM })
+            }}
+        >
+            <p className="text-sm text-text">{group ? t('launchApproval.group', { name: approval.name }) : t('launchApproval.body')}</p>
+            <ul className="flex min-w-0 flex-col gap-1.5">
+                {approval.held.map((held) => (
+                    <li key={held.launchId} className="flex min-w-0 flex-col gap-1">
+                        {group && <span className="text-xs text-text-muted">{held.name ?? held.launchId}</span>}
+                        <HeldCommand held={held} />
+                    </li>
+                ))}
+            </ul>
+            {approval.changed ? (
+                <p className="text-xs text-status-needs-you">{t('launchApproval.changed', { name: approval.name })}</p>
+            ) : (
+                <p className="text-xs text-text-muted">{t('launchApproval.again')}</p>
             )}
         </QuestionCard>
     );

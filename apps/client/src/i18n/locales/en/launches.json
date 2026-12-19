@@ -155,5 +155,9 @@
         "show": "Show device",
         "pick": "Show device…",
         "none": "No devices on this machine"
+    },
+    "approval": {
+        "noCard": "Could not ask to launch {{name}}",
+        "noCardDescription": "Too many approvals already wait for you on this machine. Answer one of them, then launch it again."
     }
 }

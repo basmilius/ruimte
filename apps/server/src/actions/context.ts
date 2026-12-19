@@ -105,7 +105,7 @@ export function hostService<Key extends keyof AgentHost>(context: ServerActionCo
     return service;
 }
 
-async function callerNodeKind({ host, place, origin }: ServerActionContext, caller: string): Promise<string | null> {
+export async function callerNodeKind({ host, place, origin }: ServerActionContext, caller: string): Promise<string | null> {
     return callerKind(await host.projects.read((origin ?? place).projectId), caller) ?? host.hiddenAgents?.get(caller)?.node.kind ?? null;
 }
 

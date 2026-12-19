@@ -132,6 +132,7 @@
     },
     "promptStack": {
         "goToNode": "Go to node",
+        "goToLaunches": "Show the launches",
         "previous": "Previous prompt",
         "next": "Next prompt",
         "position": "{{index}} of {{count}}",

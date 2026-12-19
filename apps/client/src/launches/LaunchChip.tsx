@@ -1,22 +1,24 @@
-import { Button, Icon, IconButton, Menu, Popover, PromptDialog, useNow } from '@adecore/ui';
+import { Icon, IconButton, Menu, PromptDialog, useNow } from '@adecore/ui';
 import { formatAgo } from '@adecore/ui/format';
 import type { GitRepo, LaunchesDocument } from '@ruimte/contracts';
 import { GitBranch, Pencil, Play, Plus, Search, ShieldCheck, SquareTerminal } from 'lucide-react';
-import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useProjectRepos } from '@/controllers/git-repos';
 import type { Translate } from '@/i18n/translate';
 import { afterSettleCandidates, chooseAfterSettle, chooseLaunch, launchActions, showLaunchOutput, startLaunch } from '@/launches/actions';
+import { launchApprovalAnswers } from '@/launches/approval-answer';
 import { foundText, newSuggestions } from '@/launches/editing';
-import { HeldCommand, LaunchDot, LaunchStatusIcon } from '@/launches/LaunchControls';
+import { LaunchDot, LaunchStatusIcon } from '@/launches/LaunchControls';
 import { headlineOf, launchSections, type LaunchView } from '@/launches/model';
-import { useLaunches, useLaunchSuggestions, useProjectLaunches } from '@/launches/state';
+import { useLaunches, useLaunchSuggestions, useProjectLaunches, type LaunchesState } from '@/launches/state';
+import { useLaunchApprovals } from '@/state/launch-approvals';
 import { useUi } from '@/state/ui';
+import { HeldCommand } from '@/surface/HeldCommand';
+import { fireAndForget } from '@/transport-api/transport';
 
 /* Launches belong to the project, so the button lives in the rail, and its menu opens beside it. */
 export function LaunchChip() {
     const { t } = useTranslation('launches');
-    const anchor = useRef<HTMLDivElement>(null);
     const { key, document, folder, views } = useProjectLaunches();
     const { repos } = useProjectRepos(folder);
     const pressed = useUi((s) => s.panel.open && s.panel.kind === 'launches');
@@ -32,7 +34,7 @@ export function LaunchChip() {
     const busyPort = ask?.kind === 'busy' ? ask.busy.port : '';
 
     return (
-        <div ref={anchor} className="flex shrink-0">
+        <div className="flex shrink-0">
             <Menu.Root>
                 <IconButton
                     render={<Menu.Trigger />}
@@ -53,35 +55,31 @@ export function LaunchChip() {
                 </Menu.Popup>
             </Menu.Root>
 
-            <Popover.Root
+            <CardDialog ask={ask?.kind === 'card' ? ask : null} />
+
+            {/* A machine from before the approval cards asks here, and its yes approves the launch as it runs now. */}
+            <PromptDialog
                 open={ask?.kind === 'held'}
-                onOpenChange={(open) => {
-                    if (!open) {
+                title={t('approve.title')}
+                description={t('approve.description')}
+                confirmLabel={t('approve.confirm')}
+                confirmIcon={Play}
+                onConfirm={() => {
+                    if (ask?.kind === 'held') {
                         useLaunches.getState().setAsk(null);
+                        void startLaunch(ask.launchId, { restart: ask.restart, approve: true, replace: ask.replace, owner: ask.owner });
                     }
                 }}
+                onOpenChange={() => useLaunches.getState().setAsk(null)}
             >
-                <Popover.Popup anchor={anchor} align="end" className="flex w-96 flex-col gap-2 p-3">
-                    <Popover.Title className="font-medium text-text">{t('approve.title')}</Popover.Title>
-                    <Popover.Description className="text-text-muted">{t('approve.description')}</Popover.Description>
-                    {ask?.kind === 'held' && ask.held.map((held) => <HeldCommand key={held.launchId} held={held} />)}
-                    <div className="flex justify-end gap-2 pt-1">
-                        <Popover.Close render={<Button variant="secondary" size="sm" />}>{t('approve.cancel')}</Popover.Close>
-                        <Button
-                            variant="primary"
-                            size="sm"
-                            onClick={() => {
-                                if (ask?.kind === 'held') {
-                                    useLaunches.getState().setAsk(null);
-                                    void startLaunch(ask.launchId, { restart: ask.restart, approve: true, replace: ask.replace, owner: ask.owner });
-                                }
-                            }}
-                        >
-                            {t('approve.confirm')}
-                        </Button>
+                {ask?.kind === 'held' && (
+                    <div className="flex flex-col gap-2">
+                        {ask.held.map((held) => (
+                            <HeldCommand key={held.launchId} held={held} />
+                        ))}
                     </div>
-                </Popover.Popup>
-            </Popover.Root>
+                )}
+            </PromptDialog>
 
             <PromptDialog
                 open={ask?.kind === 'busy'}
@@ -258,5 +256,67 @@ function LaunchRow({ view }: { view: LaunchView }) {
                 onClick={() => useLaunches.getState().setDialog({ kind: 'edit', launchId: launch.id })}
             />
         </Menu.Row>
+    );
+}
+
+type CardAsk = Extract<NonNullable<LaunchesState['ask']>, { kind: 'card' }>;
+
+/*
+ * The card a start raised, asked here when no canvas of the project stands in the window to show it in its prompt stack.
+ * It is the card's own question: the yes goes to the card and approves only what it shows, so a launch that changed
+ * since stays unapproved here as on the card. The card goes from here once it is answered anywhere.
+ */
+function CardDialog({ ask }: { ask: CardAsk | null }) {
+    const { t } = useTranslation(['launches', 'prompts']);
+    const approval = useLaunchApprovals((s) =>
+        ask === null ? undefined : (s.approvals[ask.owner.endpointId] ?? []).find((candidate) => candidate.requestId === ask.requestId)
+    );
+    const close = (): void => useLaunches.getState().setAsk(null);
+    const name = approval?.name ?? '';
+    // Only a list that came in and lacks the card says it is gone; before the list, the start's own words stand.
+    const listed = useLaunchApprovals((s) => ask !== null && s.approvals[ask.owner.endpointId] !== undefined);
+    const gone = ask !== null && approval === undefined && listed;
+
+    return (
+        <PromptDialog
+            open={ask !== null}
+            title={approval === undefined ? t('prompts:launchApproval.headingUnnamed') : t('prompts:launchApproval.heading', { name })}
+            description={t('prompts:launchApproval.body')}
+            confirmLabel={t('prompts:launchApproval.confirm')}
+            confirmIcon={Play}
+            confirmDisabled={approval?.changed === true || gone}
+            secondary={{
+                label: t('prompts:launchApproval.decline'),
+                onClick: () => {
+                    if (ask !== null) {
+                        void fireAndForget('launch.decline', launchApprovalAnswers.decline(ask.owner.endpointId, ask.requestId));
+                    }
+                    close();
+                }
+            }}
+            onConfirm={async () => {
+                if (ask === null || approval === undefined) {
+                    return;
+                }
+                if (!(await launchApprovalAnswers.approve(ask.owner.endpointId, approval))) {
+                    throw new Error(t('prompts:error.expired'));
+                }
+                // The start after the yes may ask again (a port that is taken), which replaces this question.
+                if (useLaunches.getState().ask === ask) {
+                    close();
+                }
+            }}
+            onOpenChange={close}
+        >
+            {ask !== null && (
+                <div className="flex flex-col gap-2">
+                    {(approval?.held ?? ask.held).map((held) => (
+                        <HeldCommand key={held.launchId} held={held} />
+                    ))}
+                    {approval?.changed === true && <p className="text-xs text-status-needs-you">{t('prompts:launchApproval.changed', { name })}</p>}
+                    {gone && <p className="text-xs text-status-needs-you">{t('prompts:launchApproval.gone')}</p>}
+                </div>
+            )}
+        </PromptDialog>
     );
 }

@@ -3,9 +3,6 @@ import { field, orNote, requiredField } from '../agent-calls/host.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
 import { TAIL_INPUT, defineTool, defineToolkit } from './tool.ts';
 
-const HELD_LINE =
-    'held\tIt waits for a person to approve it from the launch chip in the toolbar, and starts nothing until then; tell them what you set up and why';
-
 const CONTROLS = ['start', 'restart', 'stop'] as const;
 
 function launchInput(tool: string) {
@@ -59,11 +56,69 @@ function saveFieldsOf(input: SaveInput) {
     };
 }
 
-function savedLaunchLines(saved: { launchId: string; name: string; kind: string; shared: boolean }): string[] {
-    return [`saved\t${field(saved.launchId)}\t${field(saved.name)}\t${saved.kind}\t${saved.shared ? 'shared' : 'private'}`, HELD_LINE];
+interface SavedLaunch {
+    launchId: string;
+    name: string;
+    kind: string;
+    shared: boolean;
+    approval: 'saved' | 'kept' | 'held';
+    worktrees: boolean;
+    heldBecause: string | null;
 }
 
-function startedLines(word: string, output: { launchId: string; name: string; members: string[] }): string[] {
+/* Says whether the save approved the launch here and why, so the agent knows whether launch_control starts it or asks a person. */
+function savedLaunchLines(saved: SavedLaunch): string[] {
+    const line = `saved\t${field(saved.launchId)}\t${field(saved.name)}\t${saved.kind}\t${saved.shared ? 'shared' : 'private'}`;
+
+    if (saved.approval === 'saved') {
+        const worktrees = saved.worktrees ? ', and for the worktrees it runs in after a chat settles' : '';
+
+        return [
+            line,
+            `approved\tYou run in Full access, so your save approved it on this machine as you saved it${worktrees}; launch_control starts it, and a change from outside Ruimte waits on a person again`
+        ];
+    }
+
+    if (saved.approval === 'kept') {
+        return [line, 'approved\tIt stays approved on this machine, since your save did not change what it runs; launch_control starts it'];
+    }
+
+    return [
+        line,
+        `held\tIt waits for a person to approve it on this machine, since ${saved.heldBecause ?? 'it is not approved'}; launch_control raises a card that asks them, and nothing starts until then`
+    ];
+}
+
+interface StartedLaunch {
+    launchId: string;
+    name: string;
+    members: string[];
+    waiting?: {
+        requestId: string;
+        card: 'yours' | 'another-chat' | 'project';
+        held: Array<{ launchId: string; command: string; cwd: string }>;
+        previous?: string;
+    };
+}
+
+const WHERE_THE_CARD_STANDS = {
+    yours: 'a card in your chat asks the person to approve it as listed',
+    'another-chat': 'a card under another chat that asked for it first asks the person to approve it as listed',
+    project: "a card on the project's canvas asks the person to approve it as listed"
+} as const;
+
+function startedLines(word: string, output: StartedLaunch): string[] {
+    if (output.waiting !== undefined) {
+        const { waiting } = output;
+
+        return [
+            `waiting\t${field(output.launchId)}\t${field(output.name)}`,
+            ...waiting.held.map((held) => `held\t${field(held.launchId)}\t${field(held.command)}\t${field(held.cwd)}`),
+            ...(waiting.previous === undefined ? [] : [`note\t${waiting.previous}`]),
+            `note\tNothing started: ${WHERE_THE_CARD_STANDS[waiting.card]}. Their answer wakes you, and a yes starts it; do not ask again meanwhile. A card goes after an hour unanswered or with a restart of this machine, which wakes nobody; launch_control then says how it ended, or asks anew`
+        ];
+    }
+
     return [
         `${word}\t${field(output.launchId)}\t${field(output.name)}${output.members.length === 0 ? '' : `\t${output.members.map(field).join(',')}`}`,
         `see\tlaunch_list\twhether it came up; launch_read with launch ${field(output.launchId)} for its output`
@@ -92,7 +147,7 @@ const launchList = defineActionTool('launches', {
                     launch.members.length === 0 ? '-' : launch.members.map(field).join(',')
                 ].join('\t')
             ),
-            'This project has no launches; a person adds them from the launch chip in the toolbar, and launch_new adds one they approve'
+            'This project has no launches; a person adds them from the launch chip in the toolbar, and launch_new adds one'
         );
     }
 });

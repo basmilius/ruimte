@@ -1,19 +1,31 @@
 import { messageOf } from '@adecore/ui';
-import { deviceMatches, type DeviceInfo, type DeviceReference, type LaunchConfigEntry, type LaunchesDocument } from '@ruimte/contracts';
+import {
+    deviceMatches,
+    isCanvasView,
+    type DeviceInfo,
+    type DeviceReference,
+    type LaunchConfigEntry,
+    type LaunchesDocument,
+    type LaunchStartResult
+} from '@ruimte/contracts';
 import i18next from 'i18next';
 import { OctagonX, Play, RotateCw, Square, type LucideIcon } from 'lucide-react';
 import { createNodeAction, createViewAction } from '@/action-port/person-actions';
 import type { Translate } from '@/i18n/translate';
 import { chosenLaunch, type LaunchView } from '@/launches/model';
 import { useLaunches, type LaunchOwner } from '@/launches/state';
+import { shownViewIdsIn } from '@/layout/split';
 import { revealNode } from '@/project/views';
 import { useDocument } from '@/state/document';
 import { endpointKey } from '@/state/keys';
+import { launchApprovalPromptId } from '@/state/launch-approvals';
 import { defaultProjectStore } from '@/state/project';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
 import { nodesOfView } from '@/state/view-nodes';
+import { bringPromptToFront } from '@/surface/canvas/prompt-stack';
 import { transportFor } from '@/transport';
+import { machineAnswers } from '@/transport/features';
 
 interface Target {
     endpointId: string;
@@ -52,6 +64,10 @@ function failed(title: string, e: unknown): void {
     useToasts.getState().show({ kind: 'error', title, description: messageOf(e) });
 }
 
+function nameOfLaunch(owner: LaunchOwner, launchId: string): string {
+    return nameOf({ ...owner, key: endpointKey(owner.endpointId, owner.projectId) }, launchId);
+}
+
 function nameOf(at: Target, launchId: string): string {
     return useLaunches.getState().documents[at.key]?.launches.find((launch) => launch.id === launchId)?.name ?? launchId;
 }
@@ -66,7 +82,47 @@ interface StartOptions {
     owner?: LaunchOwner;
 }
 
-/* Starts a launch, or starts it again; what it has to ask a person first comes back as the store's `ask`. */
+/* Whether a canvas of the project stands in this window, whose prompt stack shows the project's cards. */
+function promptStackShown(): boolean {
+    const { views, layout, maximized } = useDocument.getState();
+    const shown = maximized !== null ? [maximized] : layout === null ? [] : shownViewIdsIn(layout);
+    return views.some((view) => shown.includes(view.id) && isCanvasView(view));
+}
+
+/*
+ * What a start came to that a person has to settle. A held one raised a card, which comes to the front of the prompt
+ * stack, or asks in the chip's dialog where no canvas shows one; either way the answer is the card's, bound to what it
+ * showed. Only a machine before the cards gets the old yes that approves what runs now. A port that is taken asks
+ * through the store's `ask` as well.
+ */
+export function followStart(
+    owner: LaunchOwner,
+    launchId: string,
+    start: { restart: boolean; replace: boolean; approve: boolean; cards: boolean },
+    result: LaunchStartResult
+): void {
+    if (result.outcome === 'held' && result.held !== undefined) {
+        if (!start.cards) {
+            useLaunches.getState().setAsk({ kind: 'held', owner, launchId, restart: start.restart, held: result.held, replace: start.replace });
+        } else if (result.requestId === undefined) {
+            // The machine has cards but raised none: approving what runs now without one would skip what a card binds a yes to.
+            useToasts.getState().show({
+                kind: 'error',
+                title: i18next.t('launches:approval.noCard', { name: nameOfLaunch(owner, launchId) }),
+                description: i18next.t('launches:approval.noCardDescription')
+            });
+        } else if (promptStackShown()) {
+            bringPromptToFront(launchApprovalPromptId(result.requestId));
+        } else {
+            useLaunches.getState().setAsk({ kind: 'card', owner, launchId, requestId: result.requestId, held: result.held });
+        }
+    } else if (result.outcome === 'busy' && result.busy !== undefined) {
+        // Stopping the holder sends the start again, with the yes a machine before the cards needs once more.
+        useLaunches.getState().setAsk({ kind: 'busy', owner, launchId, restart: start.restart, busy: result.busy, approve: start.approve });
+    }
+}
+
+/* Starts a launch, or starts it again; what it has to ask a person first comes back as a card or the store's `ask`. */
 export async function startLaunch(launchId: string, options: StartOptions = {}): Promise<void> {
     const at = linkedTarget(options.owner);
     if (at === null) {
@@ -79,14 +135,16 @@ export async function startLaunch(launchId: string, options: StartOptions = {}):
     try {
         const result = await at.link.request(restart ? 'launch.restart' : 'launch.start', payload);
         const owner = { endpointId: at.endpointId, projectId: at.projectId };
-        if (result.outcome === 'held' && result.held !== undefined) {
-            useLaunches.getState().setAsk({ kind: 'held', owner, launchId, restart, held: result.held, replace: options.replace === true });
-        } else if (result.outcome === 'busy' && result.busy !== undefined) {
-            useLaunches.getState().setAsk({ kind: 'busy', owner, launchId, restart, busy: result.busy, approve: options.approve === true });
-        }
+        const cards = machineAnswers(at.link.connection, 'launch.approve');
+        followStart(owner, launchId, { restart, replace: options.replace === true, approve: options.approve === true, cards }, result);
     } catch (e) {
         failed(i18next.t('launches:startFailed', { name: nameOf(at, launchId) }), e);
     }
+}
+
+/* A start after a yes on a card that failed: the approval stands, and the person reads why nothing runs. */
+export function startAfterApprovalFailed(name: string, reason: string): void {
+    useToasts.getState().show({ kind: 'error', title: i18next.t('launches:startFailed', { name }), description: reason });
 }
 
 export async function stopLaunch(launchId: string, force = false): Promise<void> {
