@@ -47015,6 +47015,15 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "referenceNames": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "string"
+                  }
                 }
               },
               "required": [
