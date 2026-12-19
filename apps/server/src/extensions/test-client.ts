@@ -9,10 +9,12 @@ import {
     EXTENSION_FILE_MAX_BYTES,
     extensionWord,
     fileTooLargeMessage,
+    isUint8Array,
     lazyComponentProblem,
     pickFileProblem,
     saveFileProblem,
-    shortcutProblem
+    shortcutProblem,
+    writeBytesProblem
 } from '@ruimte/contracts/extension-client';
 import { contextSelection } from '@ruimte/contracts/extension-context';
 import { NODE_ACCENT_COLORS } from '@ruimte/contracts/node-accents';
@@ -751,6 +753,51 @@ export function clientApi(host: TestHost) {
                     host.inProject(path);
                     await host.scripted<void>('files.write', [path, text]);
                 }),
+            // Bytes cross as they are, never as JSON, and each side gets a copy of its own as it would from the machine.
+            readBytes: (path: string) =>
+                host.settle('files.readBytes', [path], async () => {
+                    host.inProject(path);
+
+                    const answer = host.answers['files.readBytes'];
+
+                    if (answer === undefined) {
+                        throw new Refused('unavailable', 'Nothing answers files.readBytes in this test. Give it under answers');
+                    }
+
+                    const bytes: unknown = await answer(path);
+
+                    if (!isUint8Array(bytes)) {
+                        throw new Refused('failed', 'files.readBytes under answers has to give a Uint8Array');
+                    }
+
+                    if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+                        throw new Refused('limit', fileTooLargeMessage(path));
+                    }
+
+                    return new Uint8Array(bytes);
+                }),
+            writeBytes: (path: string, bytes: Uint8Array, options?: { replace?: boolean }) => {
+                assertShape(writeBytesProblem(bytes, options));
+
+                const held = bytes.byteLength > EXTENSION_FILE_MAX_BYTES ? null : bytes.slice();
+                const replace = options?.replace === true;
+
+                return host.settle('files.writeBytes', [path, held ?? bytes, { replace }], async () => {
+                    host.inProject(path);
+
+                    if (held === null) {
+                        throw new Refused('limit', fileTooLargeMessage(path));
+                    }
+
+                    const answer = host.answers['files.writeBytes'];
+
+                    if (answer === undefined) {
+                        throw new Refused('unavailable', 'Nothing answers files.writeBytes in this test. Give it under answers');
+                    }
+
+                    await answer(path, held.slice(), { replace });
+                });
+            },
             list: (folder: string) => inFolder<PublicClient.FileEntry[]>('files.list', folder, [folder]),
             // Called back by `changeFile` of the test host, for this path or anything under it.
             watch: (path: string, listener: () => void) =>

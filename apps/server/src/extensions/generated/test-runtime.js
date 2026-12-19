@@ -6168,6 +6168,8 @@ var EXTENSION_CLIENT_PERMISSIONS = {
   "files.write": "files.write",
   "files.list": "files.read",
   "files.watch": "files.read",
+  "files.readBytes": "files.read",
+  "files.writeBytes": "files.write",
   "git.status": "git.read",
   "git.diff": "git.read",
   "git.log": "git.read",
@@ -6204,6 +6206,22 @@ var EXTENSION_CLIENT_PERMISSIONS = {
 };
 function extensionCallPermission(call) {
   return Object.hasOwn(EXTENSION_CLIENT_PERMISSIONS, call) ? EXTENSION_CLIENT_PERMISSIONS[call] ?? null : null;
+}
+function isUint8Array(value) {
+  return Object.prototype.toString.call(value) === "[object Uint8Array]";
+}
+function writeBytesProblem(bytes, options) {
+  if (!isUint8Array(bytes)) {
+    return "files.writeBytes: bytes must be a Uint8Array";
+  }
+  if (options === undefined) {
+    return null;
+  }
+  if (typeof options !== "object" || options === null) {
+    return "files.writeBytes: options must be an object";
+  }
+  const { replace } = options;
+  return replace === undefined || typeof replace === "boolean" ? null : "files.writeBytes: replace must be a boolean";
 }
 function missingPermissionMessage(extension, permission) {
   return `${extension} did not ask for the permission ${permission} in its manifest`;
@@ -8195,6 +8213,37 @@ function clientApi(host) {
         host.inProject(path);
         await host.scripted("files.write", [path, text]);
       }),
+      readBytes: (path) => host.settle("files.readBytes", [path], async () => {
+        host.inProject(path);
+        const answer = host.answers["files.readBytes"];
+        if (answer === undefined) {
+          throw new Refused("unavailable", "Nothing answers files.readBytes in this test. Give it under answers");
+        }
+        const bytes = await answer(path);
+        if (!isUint8Array(bytes)) {
+          throw new Refused("failed", "files.readBytes under answers has to give a Uint8Array");
+        }
+        if (bytes.byteLength > EXTENSION_FILE_MAX_BYTES) {
+          throw new Refused("limit", fileTooLargeMessage(path));
+        }
+        return new Uint8Array(bytes);
+      }),
+      writeBytes: (path, bytes, options) => {
+        assertShape(writeBytesProblem(bytes, options));
+        const held = bytes.byteLength > EXTENSION_FILE_MAX_BYTES ? null : bytes.slice();
+        const replace = options?.replace === true;
+        return host.settle("files.writeBytes", [path, held ?? bytes, { replace }], async () => {
+          host.inProject(path);
+          if (held === null) {
+            throw new Refused("limit", fileTooLargeMessage(path));
+          }
+          const answer = host.answers["files.writeBytes"];
+          if (answer === undefined) {
+            throw new Refused("unavailable", "Nothing answers files.writeBytes in this test. Give it under answers");
+          }
+          await answer(path, held.slice(), { replace });
+        });
+      },
       list: (folder) => inFolder("files.list", folder, [folder]),
       watch: (path, listener) => host.attempt("files.watch", [path], () => {
         const watch = { path: host.inProject(path), listener };
@@ -8633,6 +8682,8 @@ var ANSWERS = Object.keys({
   "files.readText": true,
   "files.write": true,
   "files.list": true,
+  "files.readBytes": true,
+  "files.writeBytes": true,
   "git.status": true,
   "git.diff": true,
   "git.log": true,
