@@ -19,6 +19,7 @@ import {
     type LaunchConfigEntry,
     type LaunchConfigOverlay,
     type LaunchFileEntry,
+    type LaunchHeld,
     type LaunchesDocument,
     type LaunchSuggestion,
     type LaunchesPrivateFile,
@@ -86,6 +87,13 @@ interface LaunchSecrets {
 export interface AfterSettleChoices {
     choiceOf(projectId: string): { launchId: string } | null;
     choose(projectId: string, launchId: string | null): Promise<void>;
+}
+
+/* What an agent's save came to: the rev it wrote, whether the launch is approved here now, and whether it was approved for worktrees too. */
+export interface AgentSave {
+    rev: number;
+    approved: boolean;
+    worktrees: boolean;
 }
 
 /* A launch as it runs on this machine: its overlay laid over it and its folder made absolute. */
@@ -196,6 +204,17 @@ function digestOf(resolved: Pick<ResolvedLaunch, 'command' | 'cwd' | 'env'>): st
     return JSON.stringify([resolved.command, resolved.cwd, sortedEnv(resolved.env)]);
 }
 
+/* What a launch waiting on approval would run, as a person reads it before saying yes. */
+export function launchHeldOf(resolved: ResolvedLaunch): LaunchHeld {
+    return {
+        launchId: resolved.launch.id,
+        command: resolved.command,
+        cwd: resolved.cwd,
+        ...(Object.keys(resolved.env).length > 0 ? { env: resolved.env } : {}),
+        name: resolved.launch.name
+    };
+}
+
 /* A short fingerprint of everything a launch's approval covers, for an id that has to name exactly what was listed. */
 export function launchDigest(resolved: Pick<ResolvedLaunch, 'command' | 'cwd' | 'env'>): string {
     return createHash('sha256').update(digestOf(resolved)).digest('hex').slice(0, 32);
@@ -274,11 +293,13 @@ export class LaunchStore {
     }
 
     /*
-     * An agent's save of one launch, new or changed, through a tool. It approves nothing, so the launch
-     * is held until a person approves it as it stands. A launch that exists stays in its file with its
-     * overlay; a new one goes where `shared` says. It never drops a secret, which only a person does.
+     * An agent's save of one launch, new or changed, through a tool. A launch that exists stays in its file with its
+     * overlay; a new one goes where `shared` says. It never drops a secret, which only a person does. With `approve`,
+     * which only an agent of this machine in Full access gets, the save approves the launch on this machine for exactly
+     * what it saved, and the task chosen to run after a worktree chat settles for worktrees too, under the same lock as
+     * the write, so no edit from outside lands in between. Without it the launch is held until a person approves it.
      */
-    saveByAgent(projectId: string, launch: LaunchConfig, shared: boolean): Promise<number> {
+    saveByAgent(projectId: string, launch: LaunchConfig, shared: boolean, options: { approve: boolean } = { approve: false }): Promise<AgentSave> {
         return this.writes.run(async () => {
             const state = await this.load(projectId);
             await this.takeOutsideEdits(projectId, state);
@@ -290,9 +311,29 @@ export class LaunchStore {
                     ? { ...launch, shared }
                     : { ...launch, shared: existing.shared, ...(existing.overlay === undefined ? {} : { overlay: existing.overlay }) };
             await this.writeEntries(state, existing === undefined ? [...entries, entry] : entries.with(index, entry));
+            let worktrees = false;
+            if (options.approve && launch.kind !== 'group') {
+                const resolved = this.resolvedOne(projectId, state, launch.id);
+                await this.approvals.approve(state.folder, approvalKeyOf(launch.id), digestOf(resolved));
+                worktrees = await this.approveChosenForWorktrees(projectId, resolved);
+            }
+            const document = this.documentOf(projectId, state);
             this.emitChanged(projectId, state);
-            return state.rev;
+            return { rev: state.rev, approved: document.approved.includes(launch.id), worktrees };
         });
+    }
+
+    /* The task chosen to run after a worktree chat settles, approved for worktrees as it stands; true when `resolved` is that task. */
+    private async approveChosenForWorktrees(projectId: string, resolved: ResolvedLaunch): Promise<boolean> {
+        if (resolved.launch.kind !== 'task' || this.afterSettle?.choiceOf(projectId)?.launchId !== resolved.launch.id) {
+            return false;
+        }
+        const digest = worktreesDigestOf(resolved);
+        if (digest === null) {
+            return false;
+        }
+        await this.approvals.approve(resolved.folder, worktreesKeyOf(resolved.launch.id), digest);
+        return true;
     }
 
     /* Writes the whole list in the files it says, against the state as loaded, after the same checks for every save. */
@@ -357,7 +398,7 @@ export class LaunchStore {
      * A person saved a secret for a variable of a launch through a card: the variable becomes a
      * reference to it, in this machine's own file, since the secret never travels with the project.
      * That save is the person's yes to the change in environment, but only for a launch that was
-     * approved as it stood; anything else about it still waits on the launch chip.
+     * approved as it stood; anything else about it still waits on a person's approval.
      */
     bindSecret(projectId: string, launchId: string, variable: string): Promise<void> {
         return this.writes.run(async () => {
@@ -387,7 +428,7 @@ export class LaunchStore {
         });
     }
 
-    /* A person's yes from the approval popover, for a launch as it stands now; a group approves what it starts. */
+    /* A person's yes from a client before the approval cards, for a launch as it stands now; a group approves what it starts. */
     approve(projectId: string, launchIds: readonly string[]): Promise<void> {
         return this.writes.run(async () => {
             const state = await this.load(projectId);

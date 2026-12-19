@@ -16,27 +16,37 @@ export interface LaunchReading {
     status: LaunchStatus | null;
 }
 
+/* What an agent's save came to: whether the launch is approved on this machine now, and for worktrees too. */
+export interface LaunchSaved {
+    approved: boolean;
+    worktrees: boolean;
+}
+
 /*
- * The launches of a project. Every start through here is an agent's, so only a launch a person
- * approved on this machine starts, and a stop is Ctrl+C and then SIGTERM, never a kill.
+ * The launches of a project. Every start through here is an agent's, so only a launch approved on this
+ * machine starts, and a stop is Ctrl+C and then SIGTERM, never a kill.
  */
 export interface LaunchHost {
     list(projectId: string): Promise<LaunchReading[]>;
     /* The screen and scrollback of the launch's terminal; null when it has not run since the daemon started. */
     text(projectId: string, launchId: string): Promise<string | null>;
-    start(projectId: string, launchId: string, restart: boolean): Promise<LaunchStartResult>;
+    /* `chatId` is the AI chat of this machine that asks, under which a card for a held start stands; null raises the project's card. */
+    start(projectId: string, launchId: string, restart: boolean, chatId: string | null): Promise<LaunchStartResult>;
     /* How many of its launches ran and are being stopped. */
     stop(projectId: string, launchId: string): Promise<number>;
     /* The launches as their files hold them, which an agent's edit starts from. */
     entries(projectId: string): Promise<LaunchConfigEntry[]>;
-    /* Never an approval: the launch is held until a person approves it as it stands. One that exists keeps its file. */
-    save(projectId: string, launch: LaunchConfig, shared: boolean): Promise<void>;
+    /*
+     * One that exists keeps its file. `approve` is for an agent of this machine in Full access only, which the action
+     * judges: the save then approves exactly what it wrote; without it the launch is held until a person approves it.
+     */
+    save(projectId: string, launch: LaunchConfig, shared: boolean, approve: boolean): Promise<LaunchSaved>;
 }
 
 /*
- * The launches as the tools reach them. The actor is fixed to an agent here rather than passed in,
- * so no tool can approve a launch on its way or ask for a person's Force stop, and a save is the store's
- * `saveByAgent`, which approves nothing.
+ * The launches as the tools reach them. The actor of a start is fixed to an agent here rather than passed
+ * in, so no tool can approve a launch on its way or ask for a person's Force stop, and a save is the store's
+ * `saveByAgent`, which approves only what an agent in Full access saved.
  */
 export function agentLaunches(
     store: Pick<LaunchStore, 'resolveAll' | 'read' | 'saveByAgent'>,
@@ -71,12 +81,15 @@ export function agentLaunches(
             const sessionId = runner.sessionOf(projectId, launchId);
             return sessionId === null ? null : screenOf(sessionId);
         },
-        start: (projectId, launchId, restart) =>
-            restart ? runner.restart(projectId, launchId, { actor: 'agent' }) : runner.start(projectId, launchId, { actor: 'agent' }),
+        start: (projectId, launchId, restart, chatId) => {
+            const options = { actor: 'agent', ...(chatId === null ? {} : { chatId }) } as const;
+            return restart ? runner.restart(projectId, launchId, options) : runner.start(projectId, launchId, options);
+        },
         stop: (projectId, launchId) => runner.stop(projectId, launchId),
         entries: async (projectId) => (await store.read(projectId)).launches,
-        save: async (projectId, launch, shared) => {
-            await store.saveByAgent(projectId, launch, shared);
+        save: async (projectId, launch, shared, approve) => {
+            const { approved, worktrees } = await store.saveByAgent(projectId, launch, shared, { approve });
+            return { approved, worktrees };
         }
     };
 }

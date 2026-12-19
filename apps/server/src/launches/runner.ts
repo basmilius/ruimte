@@ -1,14 +1,15 @@
 import { createHash } from 'node:crypto';
 import { connect } from 'node:net';
 import { KeyedSerializer } from '@adecore/utils/async';
-import type { LaunchConfigKind, LaunchHeld, LaunchStartResult, LaunchState, LaunchStatus } from '@ruimte/contracts';
+import type { LaunchConfigKind, LaunchStartResult, LaunchState, LaunchStatus } from '@ruimte/contracts';
 import { bestEffort } from '../best-effort.ts';
 import { ClientSinks } from '../client-sinks.ts';
 import { errorText } from '../error-text.ts';
 import { countUsage } from '../stats/usage-stats.ts';
 import { realTimers } from '../timers.ts';
 import type { SessionSink } from '../wire.ts';
-import { LaunchError, type LaunchStore, type ResolvedLaunch } from './store.ts';
+import type { LaunchHolds } from './approval-requests.ts';
+import { LaunchError, launchHeldOf, type LaunchStore, type ResolvedLaunch } from './store.ts';
 
 export const STOP_GRACE_MS = 5_000;
 // How often a service that has not answered yet is asked again.
@@ -74,6 +75,8 @@ export interface LaunchStartOptions {
     actor: LaunchActor;
     approve?: boolean;
     replace?: boolean;
+    /* The AI chat of this machine whose start it is, under which a card for a held start stands; absent for anyone else. */
+    chatId?: string;
 }
 
 interface Run {
@@ -120,6 +123,7 @@ export class LaunchRunner {
     private readonly clock: LaunchClock;
     private readonly probe: LaunchProbe;
     private readonly resolveEnv: LaunchEnvResolver;
+    private readonly holds: LaunchHolds | null;
     private readonly sinks = new ClientSinks();
     private readonly runs = new Map<string, Run>();
     // Per project, since a group starts several launches: a start checks what runs and only sets its run after awaits.
@@ -139,6 +143,8 @@ export class LaunchRunner {
         clock?: LaunchClock;
         probe?: LaunchProbe;
         resolveEnv?: LaunchEnvResolver;
+        /* The cards that ask a person about a held start; absent in a test that only reads the outcome. */
+        holds?: LaunchHolds;
     }) {
         this.store = options.store;
         this.sessions = options.sessions;
@@ -146,6 +152,7 @@ export class LaunchRunner {
         this.clock = options.clock ?? realClock;
         this.probe = options.probe ?? tcpProbe;
         this.resolveEnv = options.resolveEnv ?? ((_projectId, _launchId, env) => Promise.resolve({ ...env }));
+        this.holds = options.holds ?? null;
         this.stopExit = this.sessions.observeExit((sessionId, exitCode) => this.exited(sessionId, exitCode));
     }
 
@@ -255,7 +262,7 @@ export class LaunchRunner {
             }
 
             try {
-                // As an agent's start would: nothing is approved on the way, and a held launch stays put.
+                // As an agent's start would: nothing is approved on the way, and a held launch raises a card of the project.
                 await this.runNow(projectId, resolved.launch.id, { actor: 'agent' }, false);
             } catch (e) {
                 if (this.autostarted.get(projectId) !== opening) {
@@ -275,6 +282,7 @@ export class LaunchRunner {
     /* The last client closed the project: its launches end with its sessions. */
     end(projectId: string): Promise<number> {
         this.autostarted.delete(projectId);
+        this.holds?.ended(projectId);
         const closing = Symbol();
         this.closing.set(projectId, closing);
         this.waitingForExit.get(projectId)?.();
@@ -346,15 +354,25 @@ export class LaunchRunner {
 
     private async runNow(projectId: string, launchId: string, options: LaunchStartOptions, restart: boolean): Promise<LaunchStartResult> {
         this.requireOpen(projectId);
-        const members = await this.membersOf(projectId, launchId);
+        const { launch, members } = await this.launchAndMembers(projectId, launchId);
         for (const member of members) {
             await this.checkCwd(member.folder, member.cwd);
         }
         const unapproved = members.filter((member) => !member.approved);
         if (unapproved.length > 0) {
-            // Only a person's yes counts; an agent or the project opening gets the question back for the chip to ask.
+            // Only a person's yes counts, given on a card; `approve` is that yes from a client before the cards.
             if (options.actor !== 'person' || options.approve !== true) {
-                return { outcome: 'held', held: unapproved.map(heldOf) };
+                const requestId =
+                    this.holds?.held({
+                        projectId,
+                        launchId,
+                        name: launch.launch.name,
+                        restart,
+                        replace: options.replace === true,
+                        chatId: options.chatId ?? null,
+                        members: unapproved
+                    }) ?? null;
+                return { outcome: 'held', held: unapproved.map(launchHeldOf), ...(requestId === null ? {} : { requestId }) };
             }
             await this.store.approve(
                 projectId,
@@ -423,12 +441,19 @@ export class LaunchRunner {
     }
 
     private async membersOf(projectId: string, launchId: string): Promise<ResolvedLaunch[]> {
+        return (await this.launchAndMembers(projectId, launchId)).members;
+    }
+
+    private async launchAndMembers(projectId: string, launchId: string): Promise<{ launch: ResolvedLaunch; members: ResolvedLaunch[] }> {
         const launch = await this.store.resolve(projectId, launchId);
         if (launch.launch.kind !== 'group') {
-            return [launch];
+            return { launch, members: [launch] };
         }
         const all = await this.store.resolveAll(projectId);
-        return (launch.launch.launches ?? []).map((id) => all.find((candidate) => candidate.launch.id === id)).filter((member) => member !== undefined);
+        const members = (launch.launch.launches ?? [])
+            .map((id) => all.find((candidate) => candidate.launch.id === id))
+            .filter((member) => member !== undefined);
+        return { launch, members };
     }
 
     private async spawn(resolved: ResolvedLaunch, worktree: string | null = null): Promise<Run> {
@@ -560,14 +585,5 @@ function statusOf(run: Run): LaunchStatus {
         url: run.url,
         stopped: run.stopped,
         ...(run.worktree === null ? {} : { worktree: run.worktree })
-    };
-}
-
-function heldOf(resolved: ResolvedLaunch): LaunchHeld {
-    return {
-        launchId: resolved.launch.id,
-        command: resolved.command,
-        cwd: resolved.cwd,
-        ...(Object.keys(resolved.env).length > 0 ? { env: resolved.env } : {})
     };
 }

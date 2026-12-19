@@ -3,9 +3,6 @@ import { field, orNote, requiredField } from '../agent-calls/host.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
 import { TAIL_INPUT, defineTool, defineToolkit } from './tool.ts';
 
-const HELD_LINE =
-    'held\tIt waits for a person to approve it from the launch chip in the toolbar, and starts nothing until then; tell them what you set up and why';
-
 const CONTROLS = ['start', 'restart', 'stop'] as const;
 
 function launchInput(tool: string) {
@@ -59,11 +56,51 @@ function saveFieldsOf(input: SaveInput) {
     };
 }
 
-function savedLaunchLines(saved: { launchId: string; name: string; kind: string; shared: boolean }): string[] {
-    return [`saved\t${field(saved.launchId)}\t${field(saved.name)}\t${saved.kind}\t${saved.shared ? 'shared' : 'private'}`, HELD_LINE];
+interface SavedLaunch {
+    launchId: string;
+    name: string;
+    kind: string;
+    shared: boolean;
+    approved: boolean;
+    worktrees: boolean;
+    heldBecause: string | null;
 }
 
-function startedLines(word: string, output: { launchId: string; name: string; members: string[] }): string[] {
+/* Says whether the save approved the launch here and why, so the agent knows whether launch_control starts it or asks a person. */
+function savedLaunchLines(saved: SavedLaunch): string[] {
+    const line = `saved\t${field(saved.launchId)}\t${field(saved.name)}\t${saved.kind}\t${saved.shared ? 'shared' : 'private'}`;
+
+    if (saved.approved) {
+        const worktrees = saved.worktrees ? ', and for the worktrees it runs in after a chat settles' : '';
+
+        return [
+            line,
+            `approved\tYou run in Full access, so your save approved it on this machine as it stands${worktrees}; launch_control starts it, and a change from outside Ruimte waits on a person again`
+        ];
+    }
+
+    return [
+        line,
+        `held\tIt waits for a person to approve it on this machine, since ${saved.heldBecause ?? 'it is not approved'}; launch_control raises a card that asks them, and nothing starts until then`
+    ];
+}
+
+interface StartedLaunch {
+    launchId: string;
+    name: string;
+    members: string[];
+    waiting?: { requestId: string; held: Array<{ launchId: string; command: string; cwd: string }> };
+}
+
+function startedLines(word: string, output: StartedLaunch): string[] {
+    if (output.waiting !== undefined) {
+        return [
+            `waiting\t${field(output.launchId)}\t${field(output.name)}`,
+            ...output.waiting.held.map((held) => `held\t${field(held.launchId)}\t${field(held.command)}\t${field(held.cwd)}`),
+            'note\tNothing started: a card in your chat asks the person to approve it as listed. Their answer wakes you, and a yes starts it; do not ask again meanwhile'
+        ];
+    }
+
     return [
         `${word}\t${field(output.launchId)}\t${field(output.name)}${output.members.length === 0 ? '' : `\t${output.members.map(field).join(',')}`}`,
         `see\tlaunch_list\twhether it came up; launch_read with launch ${field(output.launchId)} for its output`
@@ -92,7 +129,7 @@ const launchList = defineActionTool('launches', {
                     launch.members.length === 0 ? '-' : launch.members.map(field).join(',')
                 ].join('\t')
             ),
-            'This project has no launches; a person adds them from the launch chip in the toolbar, and launch_new adds one they approve'
+            'This project has no launches; a person adds them from the launch chip in the toolbar, and launch_new adds one'
         );
     }
 });
