@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { REQUEST_SCHEMAS, type LaunchApproval, type LaunchHeld, type LaunchStartResult, type RequestType } from '@ruimte/contracts';
+import { REQUEST_SCHEMAS, type LaunchApproval, type LaunchHeld, type LaunchStartResult, type ProjectView, type RequestType } from '@ruimte/contracts';
 import { act } from 'react';
 import { startLaunchApprovalWatch } from '@/launches/approval-watch';
 import { useLaunchApprovals } from '@/state/launch-approvals';
@@ -8,7 +8,7 @@ import { clickOn, mount, until, type Mounted } from '../../testing/dom';
 import { buttonWithText, everything } from '../../testing/dom-helpers';
 import { FakeMachine } from '../../testing/fake-machine';
 import { openFakeWorkspace, type FakeWorkspace } from '../../testing/fake-workspace';
-import { emptyCanvas } from '../../testing/project-fixtures';
+import { emptyCanvas, idleChatInfo } from '../../testing/project-fixtures';
 
 const ENDPOINT_ID = 'fake-machine';
 const PROJECT_ID = 'project-atlas';
@@ -41,8 +41,12 @@ function startButton(): HTMLButtonElement | null {
     return page.host.querySelector<HTMLButtonElement>('button[aria-label="Launch Dev"]');
 }
 
-async function open(): Promise<void> {
-    workspace = await openFakeWorkspace(machine, { views: [MAIN] }, { activeViewId: MAIN.id, views: {} });
+/* A chat of the project, in front of the window in place of a canvas, so no prompt stack stands on screen. */
+const CHAT: ProjectView = { kind: 'chat', id: 'notes-chat', name: 'Notes', node: { provider: 'claude' } };
+
+async function open(front: 'canvas' | 'chat' = 'canvas'): Promise<void> {
+    const views = front === 'canvas' ? [MAIN] : [CHAT, MAIN];
+    workspace = await openFakeWorkspace(machine, { views } as never, { activeViewId: views[0]!.id, views: {} });
     page = mount();
     await page.renderApp();
     // The client's boot starts this watch beside every other; the harness renders the window alone.
@@ -53,6 +57,7 @@ async function open(): Promise<void> {
 
 beforeEach(() => {
     machine = new FakeMachine();
+    machine.answer('chat.attach', ({ chatId }) => ({ info: idleChatInfo(chatId), items: [], seq: 0 }) as never);
     machine.answer('launches.read', () => ({
         rev: 1,
         launches: [{ id: 'dev', name: 'Dev', kind: 'service' as const, command: 'bun run dev', url: 'http://localhost:5173', shared: false }],
@@ -129,5 +134,89 @@ describe('a held launch', () => {
 
         expect(machine.requests('launch.start').at(-1)).toEqual({ projectId: PROJECT_ID, launchId: 'dev', approve: true, replace: false });
         expect(machine.requests('launch.approve')).toEqual([]);
+    });
+
+    test('with no canvas on screen the chip asks the card itself, and its yes goes to the card', async () => {
+        machine.answer('launch.start', (): LaunchStartResult => {
+            machine.emit('launch.approvals', { approvals: [CARD] });
+
+            return { outcome: 'held', held: [HELD], requestId: CARD.requestId };
+        });
+        machine.answer('launch.approve', () => ({ accepted: true, start: { outcome: 'started' as const } }));
+        await open('chat');
+
+        await clickOn(startButton());
+        await until(() => everything().includes('Run Dev on this machine?'));
+
+        expect(everything()).toContain('/work/atlas $ bun run dev');
+        expect(everything()).not.toContain('Run a command from the project file?');
+        await clickOn(buttonWithText('Approve and start'));
+        await until(() => machine.requests('launch.approve').length === 1);
+
+        expect(machine.requests('launch.approve')).toEqual([{ requestId: CARD.requestId }]);
+        await until(() => !everything().includes('Run Dev on this machine?'));
+        expect(machine.requests('launch.start')).toEqual([{ projectId: PROJECT_ID, launchId: 'dev' }]);
+    });
+
+    test('Not now in the chip declines the card', async () => {
+        machine.answer('launch.start', (): LaunchStartResult => {
+            machine.emit('launch.approvals', { approvals: [CARD] });
+
+            return { outcome: 'held', held: [HELD], requestId: CARD.requestId };
+        });
+        machine.answer('launch.decline', () => ({ accepted: true }));
+        await open('chat');
+
+        await clickOn(startButton());
+        await until(() => buttonWithText('Not now') !== null);
+        await clickOn(buttonWithText('Not now'));
+        await until(() => machine.requests('launch.decline').length === 1);
+
+        expect(machine.requests('launch.decline')).toEqual([{ requestId: CARD.requestId }]);
+        expect(machine.requests('launch.approve')).toEqual([]);
+    });
+
+    test('a card that changed since it asked says so in the chip, and approves nothing', async () => {
+        machine.answer('launch.start', (): LaunchStartResult => {
+            machine.emit('launch.approvals', { approvals: [{ ...CARD, changed: true }] });
+
+            return { outcome: 'held', held: [HELD], requestId: CARD.requestId };
+        });
+        await open('chat');
+
+        await clickOn(startButton());
+        await until(() => everything().includes('Dev changed since this card asked'));
+
+        expect(buttonWithText('Approve and start')!.disabled).toBe(true);
+        expect(machine.requests('launch.approve')).toEqual([]);
+    });
+
+    test('a yes the machine no longer takes says the card is gone, and starts nothing', async () => {
+        machine.answer('launch.start', (): LaunchStartResult => {
+            machine.emit('launch.approvals', { approvals: [CARD] });
+
+            return { outcome: 'held', held: [HELD], requestId: CARD.requestId };
+        });
+        machine.answer('launch.approve', () => ({ accepted: false }));
+        await open('chat');
+
+        await clickOn(startButton());
+        await until(() => buttonWithText('Approve and start') !== null);
+        await clickOn(buttonWithText('Approve and start'));
+        await until(() => everything().includes('Already answered or expired'));
+
+        expect(machine.requests('launch.start')).toHaveLength(1);
+    });
+
+    test('a machine with cards that could raise none says so, and never approves the launch as it runs now', async () => {
+        machine.answer('launch.start', (): LaunchStartResult => ({ outcome: 'held', held: [HELD] }));
+        await open();
+
+        await clickOn(startButton());
+        await until(() => everything().includes('Could not ask to launch Dev'));
+
+        expect(everything()).toContain('Too many approvals already wait for you on this machine.');
+        expect(everything()).not.toContain('Run a command from the project file?');
+        expect(machine.requests('launch.start')).toEqual([{ projectId: PROJECT_ID, launchId: 'dev' }]);
     });
 });

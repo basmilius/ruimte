@@ -6,12 +6,15 @@ import { useTranslation } from 'react-i18next';
 import { useProjectRepos } from '@/controllers/git-repos';
 import type { Translate } from '@/i18n/translate';
 import { afterSettleCandidates, chooseAfterSettle, chooseLaunch, launchActions, showLaunchOutput, startLaunch } from '@/launches/actions';
+import { launchApprovalAnswers } from '@/launches/approval-answer';
 import { foundText, newSuggestions } from '@/launches/editing';
 import { LaunchDot, LaunchStatusIcon } from '@/launches/LaunchControls';
 import { headlineOf, launchSections, type LaunchView } from '@/launches/model';
-import { useLaunches, useLaunchSuggestions, useProjectLaunches } from '@/launches/state';
+import { useLaunches, useLaunchSuggestions, useProjectLaunches, type LaunchesState } from '@/launches/state';
+import { useLaunchApprovals } from '@/state/launch-approvals';
 import { useUi } from '@/state/ui';
 import { HeldCommand } from '@/surface/HeldCommand';
+import { fireAndForget } from '@/transport-api/transport';
 
 /* Launches belong to the project, so the button lives in the rail, and its menu opens beside it. */
 export function LaunchChip() {
@@ -52,7 +55,9 @@ export function LaunchChip() {
                 </Menu.Popup>
             </Menu.Root>
 
-            {/* A machine from before the approval cards, or one with too many cards up, asks here instead of in the prompt stack. */}
+            <CardDialog ask={ask?.kind === 'card' ? ask : null} />
+
+            {/* A machine from before the approval cards asks here, and its yes approves the launch as it runs now. */}
             <PromptDialog
                 open={ask?.kind === 'held'}
                 title={t('approve.title')}
@@ -251,5 +256,67 @@ function LaunchRow({ view }: { view: LaunchView }) {
                 onClick={() => useLaunches.getState().setDialog({ kind: 'edit', launchId: launch.id })}
             />
         </Menu.Row>
+    );
+}
+
+type CardAsk = Extract<NonNullable<LaunchesState['ask']>, { kind: 'card' }>;
+
+/*
+ * The card a start raised, asked here when no canvas of the project stands in the window to show it in its prompt stack.
+ * It is the card's own question: the yes goes to the card and approves only what it shows, so a launch that changed
+ * since stays unapproved here as on the card. The card goes from here once it is answered anywhere.
+ */
+function CardDialog({ ask }: { ask: CardAsk | null }) {
+    const { t } = useTranslation(['launches', 'prompts']);
+    const approval = useLaunchApprovals((s) =>
+        ask === null ? undefined : (s.approvals[ask.owner.endpointId] ?? []).find((candidate) => candidate.requestId === ask.requestId)
+    );
+    const close = (): void => useLaunches.getState().setAsk(null);
+    const name = approval?.name ?? '';
+    // Only a list that came in and lacks the card says it is gone; before the list, the start's own words stand.
+    const listed = useLaunchApprovals((s) => ask !== null && s.approvals[ask.owner.endpointId] !== undefined);
+    const gone = ask !== null && approval === undefined && listed;
+
+    return (
+        <PromptDialog
+            open={ask !== null}
+            title={approval === undefined ? t('prompts:launchApproval.headingUnnamed') : t('prompts:launchApproval.heading', { name })}
+            description={t('prompts:launchApproval.body')}
+            confirmLabel={t('prompts:launchApproval.confirm')}
+            confirmIcon={Play}
+            confirmDisabled={approval?.changed === true || gone}
+            secondary={{
+                label: t('prompts:launchApproval.decline'),
+                onClick: () => {
+                    if (ask !== null) {
+                        void fireAndForget('launch.decline', launchApprovalAnswers.decline(ask.owner.endpointId, ask.requestId));
+                    }
+                    close();
+                }
+            }}
+            onConfirm={async () => {
+                if (ask === null || approval === undefined) {
+                    return;
+                }
+                if (!(await launchApprovalAnswers.approve(ask.owner.endpointId, approval))) {
+                    throw new Error(t('prompts:error.expired'));
+                }
+                // The start after the yes may ask again (a port that is taken), which replaces this question.
+                if (useLaunches.getState().ask === ask) {
+                    close();
+                }
+            }}
+            onOpenChange={close}
+        >
+            {ask !== null && (
+                <div className="flex flex-col gap-2">
+                    {(approval?.held ?? ask.held).map((held) => (
+                        <HeldCommand key={held.launchId} held={held} />
+                    ))}
+                    {approval?.changed === true && <p className="text-xs text-status-needs-you">{t('prompts:launchApproval.changed', { name })}</p>}
+                    {gone && <p className="text-xs text-status-needs-you">{t('prompts:launchApproval.gone')}</p>}
+                </div>
+            )}
+        </PromptDialog>
     );
 }

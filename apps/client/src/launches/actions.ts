@@ -1,11 +1,20 @@
 import { messageOf } from '@adecore/ui';
-import { deviceMatches, type DeviceInfo, type DeviceReference, type LaunchConfigEntry, type LaunchesDocument, type LaunchStartResult } from '@ruimte/contracts';
+import {
+    deviceMatches,
+    isCanvasView,
+    type DeviceInfo,
+    type DeviceReference,
+    type LaunchConfigEntry,
+    type LaunchesDocument,
+    type LaunchStartResult
+} from '@ruimte/contracts';
 import i18next from 'i18next';
 import { OctagonX, Play, RotateCw, Square, type LucideIcon } from 'lucide-react';
 import { createNodeAction, createViewAction } from '@/action-port/person-actions';
 import type { Translate } from '@/i18n/translate';
 import { chosenLaunch, type LaunchView } from '@/launches/model';
 import { useLaunches, type LaunchOwner } from '@/launches/state';
+import { shownViewIdsIn } from '@/layout/split';
 import { revealNode } from '@/project/views';
 import { useDocument } from '@/state/document';
 import { endpointKey } from '@/state/keys';
@@ -55,6 +64,10 @@ function failed(title: string, e: unknown): void {
     useToasts.getState().show({ kind: 'error', title, description: messageOf(e) });
 }
 
+function nameOfLaunch(owner: LaunchOwner, launchId: string): string {
+    return nameOf({ ...owner, key: endpointKey(owner.endpointId, owner.projectId) }, launchId);
+}
+
 function nameOf(at: Target, launchId: string): string {
     return useLaunches.getState().documents[at.key]?.launches.find((launch) => launch.id === launchId)?.name ?? launchId;
 }
@@ -69,9 +82,18 @@ interface StartOptions {
     owner?: LaunchOwner;
 }
 
+/* Whether a canvas of the project stands in this window, whose prompt stack shows the project's cards. */
+function promptStackShown(): boolean {
+    const { views, layout, maximized } = useDocument.getState();
+    const shown = maximized !== null ? [maximized] : layout === null ? [] : shownViewIdsIn(layout);
+    return views.some((view) => shown.includes(view.id) && isCanvasView(view));
+}
+
 /*
- * What a start came to that a person has to settle. A held one raised a card in the prompt stack, which comes to the
- * front; a machine before the cards, or one that raised none, asks through the store's `ask`, as a port that is taken does.
+ * What a start came to that a person has to settle. A held one raised a card, which comes to the front of the prompt
+ * stack, or asks in the chip's dialog where no canvas shows one; either way the answer is the card's, bound to what it
+ * showed. Only a machine before the cards gets the old yes that approves what runs now. A port that is taken asks
+ * through the store's `ask` as well.
  */
 export function followStart(
     owner: LaunchOwner,
@@ -80,11 +102,20 @@ export function followStart(
     result: LaunchStartResult
 ): void {
     if (result.outcome === 'held' && result.held !== undefined) {
-        if (start.cards && result.requestId !== undefined) {
+        if (!start.cards) {
+            useLaunches.getState().setAsk({ kind: 'held', owner, launchId, restart: start.restart, held: result.held, replace: start.replace });
+        } else if (result.requestId === undefined) {
+            // The machine has cards but raised none: approving what runs now without one would skip what a card binds a yes to.
+            useToasts.getState().show({
+                kind: 'error',
+                title: i18next.t('launches:approval.noCard', { name: nameOfLaunch(owner, launchId) }),
+                description: i18next.t('launches:approval.noCardDescription')
+            });
+        } else if (promptStackShown()) {
             bringPromptToFront(launchApprovalPromptId(result.requestId));
-            return;
+        } else {
+            useLaunches.getState().setAsk({ kind: 'card', owner, launchId, requestId: result.requestId, held: result.held });
         }
-        useLaunches.getState().setAsk({ kind: 'held', owner, launchId, restart: start.restart, held: result.held, replace: start.replace });
     } else if (result.outcome === 'busy' && result.busy !== undefined) {
         // Stopping the holder sends the start again, with the yes a machine before the cards needs once more.
         useLaunches.getState().setAsk({ kind: 'busy', owner, launchId, restart: start.restart, busy: result.busy, approve: start.approve });
