@@ -1,6 +1,6 @@
 import type { LaunchConfig, LaunchConfigEntry, LaunchConfigKind, LaunchStartResult, LaunchStatus } from '@ruimte/contracts';
 import type { LaunchRunner } from './runner.ts';
-import type { LaunchStore } from './store.ts';
+import type { AgentSave, AgentSaveOptions, LaunchStore } from './store.ts';
 
 /* A launch of a project as an agent sees it: what it is, whether a person approved it here, and what runs of it now. */
 export interface LaunchReading {
@@ -16,11 +16,8 @@ export interface LaunchReading {
     status: LaunchStatus | null;
 }
 
-/* What an agent's save came to: whether the launch is approved on this machine now, and for worktrees too. */
-export interface LaunchSaved {
-    approved: boolean;
-    worktrees: boolean;
-}
+/* What an agent's save came to, as the store says it (`AgentSave`), without the rev the tools never show. */
+export type LaunchSaved = Omit<AgentSave, 'rev'>;
 
 /*
  * The launches of a project. Every start through here is an agent's, so only a launch approved on this
@@ -38,9 +35,9 @@ export interface LaunchHost {
     entries(projectId: string): Promise<LaunchConfigEntry[]>;
     /*
      * One that exists keeps its file. `approve` is for an agent of this machine in Full access only, which the action
-     * judges: the save then approves exactly what it wrote; without it the launch is held until a person approves it.
+     * judges, and approves only what the save decided; `expected` is the launch as the agent read it (`LaunchStore.saveByAgent`).
      */
-    save(projectId: string, launch: LaunchConfig, shared: boolean, approve: boolean): Promise<LaunchSaved>;
+    save(projectId: string, launch: LaunchConfig, shared: boolean, options: Required<AgentSaveOptions>): Promise<LaunchSaved>;
 }
 
 /*
@@ -87,9 +84,9 @@ export function agentLaunches(
         },
         stop: (projectId, launchId) => runner.stop(projectId, launchId),
         entries: async (projectId) => (await store.read(projectId)).launches,
-        save: async (projectId, launch, shared, approve) => {
-            const { approved, worktrees } = await store.saveByAgent(projectId, launch, shared, { approve });
-            return { approved, worktrees };
+        save: async (projectId, launch, shared, options) => {
+            const { rev: _rev, ...saved } = await store.saveByAgent(projectId, launch, shared, options);
+            return saved;
         }
     };
 }

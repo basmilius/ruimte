@@ -412,8 +412,9 @@ export const launchSaved = z.object({
     name: z.string(),
     kind: LaunchConfigKindSchema,
     shared: z.boolean(),
-    // Approved on this machine as it stands, which only an agent's save in Full access gives.
-    approved: z.boolean(),
+    // `saved`: this save approved it, which only an agent in Full access gets for what it decided. `kept`: it was approved
+    // and the save did not change what it runs. `held`: it waits on a person.
+    approval: z.enum(['saved', 'kept', 'held']),
     // The save approved it for the worktrees after a chat settles too, as the task chosen to run there.
     worktrees: z.boolean(),
     // Why it waits on a person; null once approved.

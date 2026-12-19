@@ -1,6 +1,6 @@
 import { ToolRefusal } from '@adecore/agents/context';
 import type { ActionActor, ActionHandlers, ActionInput } from '@ruimte/actions';
-import { freeSlug, isSecretReference, type LaunchConfig, type LaunchConfigKind, type LaunchConfigOverlay } from '@ruimte/contracts';
+import { freeSlug, isSecretReference, type LaunchConfig, type LaunchConfigEntry, type LaunchConfigKind, type LaunchConfigOverlay } from '@ruimte/contracts';
 import { field, orNote } from '../agent-calls/host.ts';
 import { MAX_SCREEN_LINES } from '../context/context-store.ts';
 import type { LaunchHost, LaunchReading } from '../launches/agent-host.ts';
@@ -50,11 +50,11 @@ async function nodeAgentKind(context: ServerActionContext, actor: ActionActor): 
 }
 
 /*
- * Whether a save of this caller approves what it saves: only an agent of this machine in Full access, since it may run
- * any command already. Below that (Codex's `auto` runs in a sandbox, a launch runs outside it), and for a client
- * elsewhere, Voice, an extension or work another machine gave, a person approves. Null when it approves, else why not.
+ * Why a save of this caller approves nothing, or null when it may approve what it decides: only an agent of this machine
+ * in Full access, since it may run any command already. Below that (Codex's `auto` runs in a sandbox, a launch runs
+ * outside it), and for a client elsewhere, Voice, an extension or work another machine gave, a person approves.
  */
-async function heldBecause(context: ServerActionContext, actor: ActionActor): Promise<string | null> {
+export async function saveHeldBecause(context: ServerActionContext, actor: ActionActor): Promise<string | null> {
     if ((await nodeAgentKind(context, actor)) === null) {
         return 'only an agent of this machine in Full access approves its own save';
     }
@@ -155,13 +155,19 @@ function launchFrom(before: LaunchConfig, overlay: LaunchConfigOverlay | undefin
     return next;
 }
 
-async function save(context: ServerActionContext, actor: ActionActor, launch: LaunchConfig, shared: boolean) {
+/* Why a save in Full access left the launch waiting: it did not decide what the launch runs. */
+const STORE_HELD = {
+    outside: 'it waited on a person before your save (a pull, a hand edit or an import changed it), and your save did not decide what it runs',
+    group: 'a group is approved only once every launch it starts is'
+} as const;
+
+async function save(context: ServerActionContext, actor: ActionActor, launch: LaunchConfig, shared: boolean, expected: LaunchConfigEntry | null) {
     const host = launchHostOf(context);
-    const because = await heldBecause(context, actor);
-    const saved = await host.save(context.place.projectId, launch, shared, because === null);
-    const held = saved.approved ? null : (because ?? 'a group is approved only once every launch it starts is');
+    const because = await saveHeldBecause(context, actor);
+    const saved = await host.save(context.place.projectId, launch, shared, { approve: because === null, expected });
+    const held = saved.approval !== 'held' ? null : saved.held === null ? (because ?? STORE_HELD.outside) : STORE_HELD[saved.held];
     return {
-        output: { launchId: launch.id, name: launch.name, kind: launch.kind, shared, approved: saved.approved, worktrees: saved.worktrees, heldBecause: held }
+        output: { launchId: launch.id, name: launch.name, kind: launch.kind, shared, approval: saved.approval, worktrees: saved.worktrees, heldBecause: held }
     };
 }
 
@@ -172,7 +178,7 @@ export const launchActions: ActionHandlers<ServerActionContext> = {
         const entries = await host.entries(projectId);
         const id = freeSlug(name, 'launch', new Set(entries.map((entry) => entry.id)));
         const launch = launchFrom({ id, name, kind }, undefined, input, await host.list(projectId));
-        return save(context, actor, launch, shared ?? false);
+        return save(context, actor, launch, shared ?? false, null);
     },
     'launch.edit': async ({ launch: wanted, ...input }, { context, actor }) => {
         const host = launchHostOf(context);
@@ -185,7 +191,7 @@ export const launchActions: ActionHandlers<ServerActionContext> = {
         }
         const { shared, overlay, ...before } = entry;
         const launch = launchFrom(before, overlay, input, readings);
-        return save(context, actor, launch, shared);
+        return save(context, actor, launch, shared, entry);
     },
     'launch.list': async (_input, { context }) => {
         const launches = await launchHostOf(context).list(context.place.projectId);

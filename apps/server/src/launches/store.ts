@@ -60,6 +60,7 @@ type LaunchErrorCode =
     | 'launch-closed'
     | 'launch-stuck'
     | 'launch-not-a-task'
+    | 'launch-changed'
     | 'no-after-settle';
 
 export class LaunchError extends CodedError<LaunchErrorCode> {}
@@ -89,11 +90,31 @@ export interface AfterSettleChoices {
     choose(projectId: string, launchId: string | null): Promise<void>;
 }
 
-/* What an agent's save came to: the rev it wrote, whether the launch is approved here now, and whether it was approved for worktrees too. */
+export interface AgentSaveOptions {
+    /* Only for an agent of this machine in Full access, which the action judges. */
+    approve?: boolean;
+    /* The launch as the agent read it, null for a new one; absent checks nothing, for a caller that read nothing. */
+    expected?: LaunchConfigEntry | null;
+}
+
+/*
+ * What an agent's save came to: `saved` when this save approved the launch, `kept` when it was approved and the save did
+ * not change what it runs, `held` when it waits on a person. `held` says why only for a save that could have approved:
+ * the launch waited on a person before this save (`outside`), or it is a group with a launch that waits (`group`).
+ */
 export interface AgentSave {
     rev: number;
-    approved: boolean;
+    approval: 'saved' | 'kept' | 'held';
+    held: 'outside' | 'group' | null;
     worktrees: boolean;
+}
+
+/* Whether a launch stands as an agent read it; both come from `documentOf`, so the same launch serializes the same. */
+function sameEntry(current: LaunchConfigEntry | undefined, expected: LaunchConfigEntry | null): boolean {
+    if (current === undefined || expected === null) {
+        return current === undefined && expected === null;
+    }
+    return JSON.stringify(current) === JSON.stringify(expected);
 }
 
 /* A launch as it runs on this machine: its overlay laid over it and its folder made absolute. */
@@ -294,45 +315,73 @@ export class LaunchStore {
 
     /*
      * An agent's save of one launch, new or changed, through a tool. A launch that exists stays in its file with its
-     * overlay; a new one goes where `shared` says. It never drops a secret, which only a person does. With `approve`,
-     * which only an agent of this machine in Full access gets, the save approves the launch on this machine for exactly
-     * what it saved, and the task chosen to run after a worktree chat settles for worktrees too, under the same lock as
-     * the write, so no edit from outside lands in between. Without it the launch is held until a person approves it.
+     * overlay; a new one goes where `shared` says. It never drops a secret, which only a person does.
+     *
+     * `expected` is the launch as the agent read it (null for a new one), so a launch that changed between that read and
+     * this write (a hand edit of its overlay, a pull) is refused rather than saved over or approved along. With `approve`,
+     * which only an agent of this machine in Full access gets, the save approves what it decided and nothing else, under
+     * the same lock as the write: a new launch, or one that was approved as it stood and that this save changed. A launch
+     * that waited on a person before (a pull, a hand edit, an import) keeps waiting, since the agent's save did not decide
+     * what it runs. The task chosen to run after a worktree chat settles is approved for worktrees by the same rule.
      */
-    saveByAgent(projectId: string, launch: LaunchConfig, shared: boolean, options: { approve: boolean } = { approve: false }): Promise<AgentSave> {
+    saveByAgent(projectId: string, launch: LaunchConfig, shared: boolean, options: AgentSaveOptions = {}): Promise<AgentSave> {
         return this.writes.run(async () => {
             const state = await this.load(projectId);
             await this.takeOutsideEdits(projectId, state);
             const entries = this.documentOf(projectId, state).launches;
             const index = entries.findIndex((entry) => entry.id === launch.id);
             const existing = entries[index];
+            if (options.expected !== undefined && !sameEntry(existing, options.expected)) {
+                throw new LaunchError(
+                    'launch-changed',
+                    existing === undefined || options.expected === null
+                        ? `A launch ${launch.id} appeared or went since you read the launches; read them again and save once more`
+                        : `${existing.name} changed since you read it; read it again and save once more`
+                );
+            }
+            const before = existing === undefined ? null : this.resolvedOne(projectId, state, launch.id);
             const entry: LaunchConfigEntry =
                 existing === undefined
                     ? { ...launch, shared }
                     : { ...launch, shared: existing.shared, ...(existing.overlay === undefined ? {} : { overlay: existing.overlay }) };
             await this.writeEntries(state, existing === undefined ? [...entries, entry] : entries.with(index, entry));
+            const after = this.resolvedOne(projectId, state, launch.id);
+            let approval: AgentSave['approval'] = 'held';
+            let held: AgentSave['held'] = null;
             let worktrees = false;
-            if (options.approve && launch.kind !== 'group') {
-                const resolved = this.resolvedOne(projectId, state, launch.id);
-                await this.approvals.approve(state.folder, approvalKeyOf(launch.id), digestOf(resolved));
-                worktrees = await this.approveChosenForWorktrees(projectId, resolved);
+            if (launch.kind === 'group') {
+                approval = this.documentOf(projectId, state).approved.includes(launch.id) ? 'kept' : 'held';
+                held = approval === 'held' ? 'group' : null;
+            } else if (before !== null && before.approved && digestOf(before) === digestOf(after)) {
+                approval = 'kept';
+            } else if (options.approve === true && (before === null || before.approved)) {
+                await this.approvals.approve(state.folder, approvalKeyOf(launch.id), digestOf(after));
+                approval = 'saved';
+            } else if (options.approve === true) {
+                held = 'outside';
             }
-            const document = this.documentOf(projectId, state);
+            if (options.approve === true && before !== null) {
+                worktrees = await this.approveChosenForWorktrees(projectId, before, after);
+            }
             this.emitChanged(projectId, state);
-            return { rev: state.rev, approved: document.approved.includes(launch.id), worktrees };
+            return { rev: state.rev, approval, held, worktrees };
         });
     }
 
-    /* The task chosen to run after a worktree chat settles, approved for worktrees as it stands; true when `resolved` is that task. */
-    private async approveChosenForWorktrees(projectId: string, resolved: ResolvedLaunch): Promise<boolean> {
-        if (resolved.launch.kind !== 'task' || this.afterSettle?.choiceOf(projectId)?.launchId !== resolved.launch.id) {
+    /*
+     * The task chosen to run after a worktree chat settles, approved for worktrees again when it was approved there as it
+     * stood and this save changed what it runs in a worktree; true when it was.
+     */
+    private async approveChosenForWorktrees(projectId: string, before: ResolvedLaunch, after: ResolvedLaunch): Promise<boolean> {
+        if (after.launch.kind !== 'task' || this.afterSettle?.choiceOf(projectId)?.launchId !== after.launch.id) {
             return false;
         }
-        const digest = worktreesDigestOf(resolved);
-        if (digest === null) {
+        const was = worktreesDigestOf(before);
+        const now = worktreesDigestOf(after);
+        if (was === null || now === null || was === now || !this.approvals.has(before.folder, worktreesKeyOf(after.launch.id), was)) {
             return false;
         }
-        await this.approvals.approve(resolved.folder, worktreesKeyOf(resolved.launch.id), digest);
+        await this.approvals.approve(after.folder, worktreesKeyOf(after.launch.id), now);
         return true;
     }
 

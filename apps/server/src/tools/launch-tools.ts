@@ -61,7 +61,7 @@ interface SavedLaunch {
     name: string;
     kind: string;
     shared: boolean;
-    approved: boolean;
+    approval: 'saved' | 'kept' | 'held';
     worktrees: boolean;
     heldBecause: string | null;
 }
@@ -70,13 +70,17 @@ interface SavedLaunch {
 function savedLaunchLines(saved: SavedLaunch): string[] {
     const line = `saved\t${field(saved.launchId)}\t${field(saved.name)}\t${saved.kind}\t${saved.shared ? 'shared' : 'private'}`;
 
-    if (saved.approved) {
+    if (saved.approval === 'saved') {
         const worktrees = saved.worktrees ? ', and for the worktrees it runs in after a chat settles' : '';
 
         return [
             line,
-            `approved\tYou run in Full access, so your save approved it on this machine as it stands${worktrees}; launch_control starts it, and a change from outside Ruimte waits on a person again`
+            `approved\tYou run in Full access, so your save approved it on this machine as you saved it${worktrees}; launch_control starts it, and a change from outside Ruimte waits on a person again`
         ];
+    }
+
+    if (saved.approval === 'kept') {
+        return [line, 'approved\tIt stays approved on this machine, since your save did not change what it runs; launch_control starts it'];
     }
 
     return [

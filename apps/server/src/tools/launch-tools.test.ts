@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { LAUNCH_SECRET_REFERENCE, type LaunchConfig, type LaunchConfigEntry, type LaunchStartResult, type LaunchStatus } from '@ruimte/contracts';
 import type { RuntimeMode } from '@ruimte/contracts';
+import { saveHeldBecause } from '../actions/launch-actions.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
-import type { LaunchHost, LaunchReading } from '../launches/agent-host.ts';
+import type { LaunchHost, LaunchReading, LaunchSaved } from '../launches/agent-host.ts';
 import { agentLaunches } from '../launches/agent-host.ts';
 import type { LaunchStartOptions } from '../launches/runner.ts';
-import type { ResolvedLaunch } from '../launches/store.ts';
+import { LaunchError, type ResolvedLaunch } from '../launches/store.ts';
 import { launchToolkit } from './launch-tools.ts';
 import { externalToolCall, launchReading as reading, toolAnswer, toolCall } from './tool-test-helpers.ts';
 
@@ -28,7 +29,10 @@ function status(launchId: string, overrides: Partial<LaunchStatus> = {}): Launch
 
 let launches: LaunchReading[];
 let entries: LaunchConfigEntry[];
-let saves: Array<{ launch: LaunchConfig; shared: boolean; approve: boolean }>;
+let saves: Array<{ launch: LaunchConfig; shared: boolean; approve: boolean; expected?: string | null }>;
+/* What the store makes of the next save, in place of what an approving save of a launch that was approved would. */
+let nextSave: LaunchSaved | null;
+let launchHostSave: LaunchHost['save'] | null;
 let startResult: LaunchStartResult;
 let calls: string[];
 let modes: Record<string, RuntimeMode>;
@@ -42,10 +46,24 @@ async function unused(): Promise<never> {
 function launchHost(): LaunchHost {
     return {
         entries: async () => entries,
-        save: async (_projectId, launch, shared, approve) => {
-            saves.push({ launch, shared, approve });
+        save: async (projectId, launch, shared, options) => {
+            if (launchHostSave !== null) {
+                return launchHostSave(projectId, launch, shared, options);
+            }
+            const { approve, expected } = options;
+            saves.push({ launch, shared, approve, ...(expected === null ? {} : { expected: expected.id }) });
+            const saved = nextSave;
+            nextSave = null;
 
-            return { approved: approve && launch.kind !== 'group', worktrees: approve && launch.id === 'tests' };
+            if (saved !== null) {
+                return saved;
+            }
+
+            if (launch.kind === 'group') {
+                return { approval: 'held', held: approve ? 'group' : null, worktrees: false };
+            }
+
+            return approve ? { approval: 'saved', held: null, worktrees: launch.id === 'tests' } : { approval: 'held', held: null, worktrees: false };
         },
         list: async () => launches,
         text: async (_projectId, launchId) => (launchId === 'dev' ? 'one\ntwo\nthree' : null),
@@ -74,6 +92,8 @@ beforeEach(() => {
         { id: 'stack', name: 'Full stack', kind: 'group', launches: ['dev', 'tests'], shared: false }
     ];
     saves = [];
+    nextSave = null;
+    launchHostSave = null;
     startResult = { outcome: 'started' };
     calls = [];
     modes = { 'chat-1': 'supervised', 'term-1': 'full-access', 'chat-full': 'full-access', 'chat-auto': 'auto', 'chat-peer': 'full-access' };
@@ -248,7 +268,9 @@ describe('launch_new and launch_edit', () => {
             {
                 launch: { id: 'tests', name: 'Tests', kind: 'task', command: 'bun test --bail', env: { DEBUG: '1' }, watch: true } as LaunchConfig,
                 shared: false,
-                approve: false
+                approve: false,
+                // The launch as it was read, which the store holds the write to.
+                expected: 'tests'
             }
         ]);
 
@@ -256,19 +278,62 @@ describe('launch_new and launch_edit', () => {
         expect(saves[1]).toEqual({
             launch: { id: 'dev', name: 'Web', kind: 'service', command: 'bun dev', url: 'http://localhost:5173', env: { TOKEN: LAUNCH_SECRET_REFERENCE } },
             shared: true,
-            approve: false
+            approve: false,
+            expected: 'dev'
         });
     });
 
     test('a chat or a terminal in Full access approves what it saves, the chosen task for worktrees too, and says so', async () => {
         expect(await call('launch_edit', { launch: 'tests', command: 'bun test --bail' }, 'chat-full')).toEqual([
             'saved\ttests\tTests\ttask\tprivate',
-            'approved\tYou run in Full access, so your save approved it on this machine as it stands, and for the worktrees it runs in after a chat settles; launch_control starts it, and a change from outside Ruimte waits on a person again'
+            'approved\tYou run in Full access, so your save approved it on this machine as you saved it, and for the worktrees it runs in after a chat settles; launch_control starts it, and a change from outside Ruimte waits on a person again'
         ]);
         expect((await call('launch_new', { name: 'Lint', kind: 'task', command: 'bun lint' }, 'term-1'))[1]).toStartWith(
-            'approved\tYou run in Full access, so your save approved it on this machine as it stands; launch_control starts it'
+            'approved\tYou run in Full access, so your save approved it on this machine as you saved it; launch_control starts it'
         );
         expect(saves.map((save) => save.approve)).toEqual([true, true]);
+    });
+
+    test('a save in Full access of a launch a pull changed approves nothing, and says that its save did not decide it', async () => {
+        nextSave = { approval: 'held', held: 'outside', worktrees: false };
+
+        expect((await call('launch_edit', { launch: 'tests', name: 'Unit tests' }, 'chat-full'))[1]).toBe(
+            'held\tIt waits for a person to approve it on this machine, since it waited on a person before your save (a pull, a hand edit or an import changed it), and your save did not decide what it runs; launch_control raises a card that asks them, and nothing starts until then'
+        );
+    });
+
+    test('a rename below Full access of an approved launch keeps it approved, never claiming Full access', async () => {
+        nextSave = { approval: 'kept', held: null, worktrees: false };
+        const lines = await call('launch_edit', { launch: 'dev', name: 'Web' });
+
+        expect(lines[1]).toBe('approved\tIt stays approved on this machine, since your save did not change what it runs; launch_control starts it');
+        expect(lines.join('\n')).not.toContain('Full access');
+        expect(saves[0]?.approve).toBe(false);
+    });
+
+    test('a launch that changed between the read and the save is refused', async () => {
+        launchHostSave = async () => {
+            throw new LaunchError('launch-changed', 'Tests changed since you read it; read it again and save once more');
+        };
+
+        expect((await call('launch_edit', { launch: 'tests', command: 'x' }, 'chat-full'))[0]).toBe(
+            'refused\tlaunch-changed\tTests changed since you read it; read it again and save once more'
+        );
+    });
+
+    test('Voice and an extension never approve a save, whatever mode their caller names', async () => {
+        const context = { host, place: { projectId: 'p1', folder: '/tmp/p1', standing: 'node', canvasId: 'main' } } as never;
+        const fullChat = { kind: 'agent' as const, id: 'chat-full' };
+
+        expect(await saveHeldBecause(context, fullChat)).toBeNull();
+        expect(await saveHeldBecause({ ...(context as object), voice: {} } as never, fullChat)).toBe(
+            'only an agent of this machine in Full access approves its own save'
+        );
+        expect(await saveHeldBecause({ ...(context as object), extension: true } as never, fullChat)).toBe(
+            'only an agent of this machine in Full access approves its own save'
+        );
+        expect(await saveHeldBecause(context, { kind: 'voice', id: 'chat-full' })).not.toBeNull();
+        expect(await saveHeldBecause(context, { kind: 'extension', id: 'chat-full' })).not.toBeNull();
     });
 
     test('a group saved in Full access waits on what it starts', async () => {
