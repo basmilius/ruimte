@@ -42,9 +42,9 @@ import { EVERY_KIND_LINE, KIND_FIELDS, REQUIRED_FIELD, kindLine, type KindField 
 import { MAX_CANVAS_NODES, NEW_NODE, NOT_A_GROUP, canvasFull, nodeLines, nodesNamed, openingEdge } from '../canvas/nodes.ts';
 import { containersOf, groupMembers, placeBeside, placeFree } from '../canvas/placement.ts';
 import { refuseOtherMachine } from '../canvas/remote-node.ts';
+import { agentNodeTitle } from '../projects/browser-label.ts';
 import { newId } from '../projects/ids.ts';
 import type { IndexedPlace } from '../projects/project-index.ts';
-import { checkUrl } from '../projects/urls.ts';
 import { ownViewOf, refuseMissingNodes, refuseOwnView } from '../views/own-view.ts';
 import { hostService, agentCallOf, type ServerActionCall, type ServerActionContext } from './context.ts';
 import { machineDevice } from './device-actions.ts';
@@ -154,7 +154,7 @@ function renamedOn(content: ProjectContent, canvas: ProjectCanvasView, nodeId: s
     const nodes = changed
         ? canvas.nodes.map((candidate) => (candidate.id === nodeId ? { ...candidate, title: name, titleSource: 'user' as const } : candidate))
         : canvas.nodes;
-    return { canvas: changed ? { ...canvas, nodes } : canvas, kind: node.kind, previousName, previousSource, changed };
+    return { canvas: changed ? { ...canvas, nodes } : canvas, kind: node.kind, previousName: agentNodeTitle(node), previousSource, changed };
 }
 
 /* A note written on the canvas as it stands, refused for anything but a note the caller may write in. */
@@ -231,7 +231,6 @@ function cornerGiven(spec: NodeSpec): { x: number; y: number } | null {
 /* What a spec names on the disk or the machine, looked up before the project's lock is taken. */
 interface Checked {
     spec: NodeSpec;
-    url: string | undefined;
     path: string | undefined;
     cwd: string | undefined;
     device: ProjectNode['device'];
@@ -293,6 +292,9 @@ async function checkNode(spec: NodeSpec, call: ServerActionCall): Promise<Checke
         version: spec.artifactVersion,
         routine: spec.routine
     };
+    if (kind === 'browser' && spec.url != null) {
+        throw new ToolRefusal('browser-address-forbidden', 'A browser node opens empty. The person sets its address in Ruimte');
+    }
     for (const flag of ['text', 'url', 'path', 'source', 'device', 'cwd', 'artifact', 'version', 'routine'] as const) {
         if (given[flag] != null && !KIND_FIELDS[kind].includes(flag)) {
             throw new ToolRefusal('flag-not-for-kind', `${flag} does not go with a ${kind} node`, kindLines);
@@ -304,7 +306,6 @@ async function checkNode(spec: NodeSpec, call: ServerActionCall): Promise<Checke
     }
     return {
         spec,
-        url: spec.url == null ? undefined : checkUrl(spec.url),
         path: spec.path == null ? undefined : await checkPath(place.folder, spec.path),
         cwd: spec.cwd == null ? undefined : await checkCwd(place.folder, spec.cwd, (folder) => host.checkouts.paths(folder)),
         device: spec.device == null ? undefined : await machineDevice(host, spec.device),
@@ -360,7 +361,7 @@ async function createNodes(call: ServerActionCall, viewId: string, specs: readon
         let current = content;
         const made: Made[] = [];
         const owned: string[] = [];
-        for (const [index, { spec, url, path, cwd, device, artifact, routine }] of checked.entries()) {
+        for (const [index, { spec, path, cwd, device, artifact, routine }] of checked.entries()) {
             const { kind } = spec;
             const placed = await forNode(counted ? index : null, async () => {
                 const sourceName = sourceNameOf(current, spec);
@@ -405,7 +406,6 @@ async function createNodes(call: ServerActionCall, viewId: string, specs: readon
                 ...placed.rect,
                 ...(spec.color == null ? {} : { accent: spec.color }),
                 ...(spec.content == null ? {} : { body: spec.content }),
-                ...(url === undefined ? {} : { url }),
                 ...(path === undefined ? {} : { path: isWithin(place.folder, path) ? storedPathOf(place.folder, path) : path }),
                 ...(spec.source == null ? {} : { viewId: spec.source }),
                 ...(device === undefined ? {} : { device }),
@@ -455,7 +455,7 @@ export const nodeActions: ActionHandlers<ServerActionContext> = {
                 nodes: canvas.nodes.map((node) => ({
                     nodeId: node.id,
                     kind: node.kind,
-                    title: node.title,
+                    title: agentNodeTitle(node),
                     x: node.x,
                     y: node.y,
                     w: node.w,
@@ -588,7 +588,7 @@ export const nodeActions: ActionHandlers<ServerActionContext> = {
             const removed = going.map((node) => ({
                 nodeId: node.id,
                 kind: node.kind,
-                title: node.title,
+                title: agentNodeTitle(node),
                 ended: node.kind === 'terminal' || isChatNode(node),
                 edges: canvas.edges.filter((edge) => edge.from === node.id || edge.to === node.id).length,
                 members: node.kind === 'group' ? groupMembers(node, canvas.nodes).length : null
@@ -605,7 +605,7 @@ export const nodeActions: ActionHandlers<ServerActionContext> = {
             }
             return {
                 content: withCanvas(content, { ...canvas, nodes, edges }),
-                result: { output: { viewId: canvas.id, view: canvas.name, nodeIds: ids, nodes: going.map((node) => node.title), removed } }
+                result: { output: { viewId: canvas.id, view: canvas.name, nodeIds: ids, nodes: going.map(agentNodeTitle), removed } }
             };
         });
     },
@@ -766,7 +766,7 @@ export const nodeActions: ActionHandlers<ServerActionContext> = {
                         groupId: id,
                         members: inside.map((node) => node.id),
                         label: group.title,
-                        also: inside.filter((node) => !named.has(node.id)).map((node) => ({ nodeId: node.id, kind: node.kind, title: node.title })),
+                        also: inside.filter((node) => !named.has(node.id)).map((node) => ({ nodeId: node.id, kind: node.kind, title: agentNodeTitle(node) })),
                         edges: opening === null ? null : { replaced: replaced.length, edgeId: opening.id }
                     }
                 }

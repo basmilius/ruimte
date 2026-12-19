@@ -5,7 +5,7 @@ import { field, yesNo } from '../agent-calls/host.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
 import { defineTool, defineToolkit, VIEW_INPUT } from './tool.ts';
 
-const NEEDS_ID = 'id needs the id of a browser node';
+const NEEDS_ID = 'id needs the id of a browser node or view';
 
 const ID_INPUT = z.string({ error: NEEDS_ID }).min(1, NEEDS_ID);
 
@@ -34,7 +34,7 @@ function pageLines({ nodeId, open, page, error }: ActionOutput<'browser.inspect'
 const browserState = defineActionTool('browser', {
     name: 'browser_state',
     action: 'browser.inspect',
-    description: "Reads a browser node's address, title, loading state and history.",
+    description: 'Reads the address, title and history of an approved browser in your project.',
     annotations: { readOnly: true },
     input: z.object({ id: ID_INPUT, view: VIEW_INPUT }),
     async run(input, call) {
@@ -45,29 +45,20 @@ const browserState = defineActionTool('browser', {
 const browserGo = defineActionTool('browser', {
     name: 'browser_go',
     action: 'browser.navigate',
-    description: 'Sends a browser node to an address.',
+    description: 'Sends an approved browser in your project to an address.',
     input: z.object({
         id: ID_INPUT,
         url: z.string({ error: 'browser_go needs url, an http or https address' }).min(1, 'url needs an http or https address'),
         view: VIEW_INPUT
     }),
     async run(input, call) {
-        const went = await runAction(call, 'browser.navigate', { nodeId: input.id, viewId: input.view ?? null, url: input.url });
-
-        if (went.assigned !== null) {
-            return [
-                `open\tno\tThis node had no address yet, so ${went.assigned.url} is now the page it opens with`,
-                `page\t${input.id}\t${field(went.assigned.url)}\t${field(went.assigned.title)}`
-            ];
-        }
-
-        return pageLines(went);
+        return pageLines(await runAction(call, 'browser.navigate', { nodeId: input.id, viewId: input.view ?? null, url: input.url }));
     }
 });
 
 const browserHistory = defineTool('browser', {
     name: 'browser_history',
-    description: 'Moves a browser node back or forward, reloads it or stops its loading.',
+    description: 'Moves an approved browser back or forward, reloads it or stops loading.',
     input: z.object({
         action: z.enum(HISTORY_ACTIONS, { error: `browser_history needs action, one of ${HISTORY_ACTIONS.join(', ')}` }),
         id: ID_INPUT,
@@ -97,7 +88,7 @@ const browserHistory = defineTool('browser', {
 const browserShot = defineActionTool('browser', {
     name: 'browser_shot',
     action: 'browser.screenshot',
-    description: "Takes a png of a browser node's page.",
+    description: 'Takes a picture of an approved browser in your project.',
     annotations: { readOnly: true },
     input: z.object({ id: ID_INPUT, view: VIEW_INPUT }),
     async run(input, call) {

@@ -12,6 +12,7 @@ import {
     type ProjectViewKind
 } from '@ruimte/contracts';
 import { field } from '../agent-calls/host.ts';
+import { agentViewName } from '../projects/browser-label.ts';
 import type { IndexedPlace } from '../projects/project-index.ts';
 
 /*
@@ -33,7 +34,7 @@ export const VIEW_KINDS = PROJECT_VIEW_KINDS.filter(
 type ViewField = 'path' | 'url';
 
 // The fields that only mean something on one kind; every kind takes after.
-export const VIEW_KIND_FIELDS: Partial<Record<ProjectViewKind, ViewField>> = { file: 'path', browser: 'url' };
+export const VIEW_KIND_FIELDS: Partial<Record<ProjectViewKind, ViewField>> = { file: 'path' };
 
 /* The prefix a fresh id gets, the same one the client's own `nextId` uses for that kind: a chat,
    terminal or browser view is a session under its own id, so it carries its kind in the id. */
@@ -53,7 +54,7 @@ export function viewKindsFor(flag: ViewField): string {
 
 /* The views a refusal offers instead; the caller passes the ones its tool would actually take. */
 export function viewLines(views: readonly ProjectView[]): string[] {
-    return views.filter((view) => !isHiddenCanvasView(view)).map((view) => `view\t${view.id}\t${view.kind}\t${field(view.name ?? '')}`);
+    return views.filter((view) => !isHiddenCanvasView(view)).map((view) => `view\t${view.id}\t${view.kind}\t${field(agentViewName(view))}`);
 }
 
 /*
@@ -120,7 +121,7 @@ export function madeView(
     id: string,
     name: string,
     createdBy: string,
-    parts: { url?: string; path?: string; table?: TableParts }
+    parts: { path?: string; table?: TableParts }
 ): ProjectView {
     if (kind === 'canvas') {
         return { ...emptyCanvasView(id, name), createdBy };
@@ -132,7 +133,7 @@ export function madeView(
         return { kind, id, name, node: {}, createdBy };
     }
     if (kind === 'browser') {
-        return { kind, id, name, url: parts.url!, createdBy };
+        return { kind, id, name, url: '', createdBy };
     }
     if (kind === 'file') {
         return { kind, id, name, path: parts.path!, createdBy };

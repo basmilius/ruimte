@@ -32,6 +32,7 @@ test('looks up the real project and revokes permission when its browser view cha
             placed = lifecycle.places(id, ids);
         };
         const control = await wireBrowserControl(home, 'machine', new AuthStore(home), store, lifecycle);
+        const disconnect = control.connect(desktop, () => {});
         const identity = { version: 1, target, pageId: 'guest', route: 'local', partition: 'persist:ruimte' } as const;
 
         await expect(control.hold(desktop, view.id, identity)).rejects.toMatchObject({ code: 'forbidden' });
@@ -49,6 +50,7 @@ test('looks up the real project and revokes permission when its browser view cha
         await placed;
         expect(await control.recipient(target)).toBeNull();
         expect(await new BrowserControlStore(home, 'machine').load()).toEqual([]);
+        disconnect();
     } finally {
         store.closeAll();
     }

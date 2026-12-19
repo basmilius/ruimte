@@ -356,6 +356,22 @@ export class ProjectIndex {
         return null;
     }
 
+    /* An id claimed by more than one project cannot identify a session for browser control. */
+    uniquePlace(id: string): IndexedPlace | null {
+        const hiddenProject = this.hiddenAgents?.get(id)?.projectId;
+        let found = false;
+        for (const [projectId, project] of this.projects) {
+            if (projectId !== hiddenProject && !project.places.has(id)) {
+                continue;
+            }
+            if (found) {
+                return null;
+            }
+            found = true;
+        }
+        return found ? this.locate(id) : null;
+    }
+
     locate(id: string): IndexedPlace | null {
         for (const [projectId, project] of this.projects) {
             const canvasId = project.places.get(id);

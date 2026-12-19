@@ -1,7 +1,7 @@
 import { ActionRefusal, type ActionHandlers, type ActionOutput } from '@ruimte/actions';
-import { agentAddressProblem, normalizeUrl } from '@ruimte/contracts';
+import { normalizeUrl } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
-import { refuseUnreachableBrowser } from '@/actions/action-reach';
+import { refuseUnreachableBrowser, requireBrowserPerson } from '@/actions/action-reach';
 import { pageStateOf } from '@/browser/page-hold';
 import { browserRegistry, useBrowser, type BrowserState } from '@/clients/browser/registry';
 import { isDesktop } from '@/desktop/bridge';
@@ -119,26 +119,37 @@ export function pageActions(document: StoreApi<DocumentState>, overrides: Partia
     };
 
     return {
-        'browser.inspect': ({ nodeId }) => {
+        'browser.inspect': ({ nodeId }, { actor }) => {
+            requireBrowserPerson(actor, 'browser');
             browserOf(nodeId);
             return { output: outcome(nodeId) };
         },
         'browser.navigate': ({ nodeId, url }, { actor }) => {
+            requireBrowserPerson(actor, 'browser');
             const { title, url: saved, browserOwner } = browserOf(nodeId);
             const address = normalizeUrl(url);
             refuseUnreachableBrowser('browser', address, browserOwner);
-            if (actor.kind !== 'person' && agentAddressProblem(address) !== null) {
-                throw new ActionRefusal('bad-url', `“${url}” is not an http or https address.`);
-            }
             if (saved === '') {
                 machine.assign(nodeId, address);
                 return { output: { nodeId, open: false, page: null, error: null, assigned: { url: address, title } } };
             }
             return { output: { ...driven(nodeId, { kind: 'go', url: address }).output, assigned: null } };
         },
-        'browser.back': ({ nodeId }) => driven(nodeId, { kind: 'back' }),
-        'browser.forward': ({ nodeId }) => driven(nodeId, { kind: 'forward' }),
-        'browser.reload': ({ nodeId, hard }) => driven(nodeId, { kind: 'reload', hard }),
-        'browser.stop': ({ nodeId }) => driven(nodeId, { kind: 'stop' })
+        'browser.back': ({ nodeId }, { actor }) => {
+            requireBrowserPerson(actor, 'browser');
+            return driven(nodeId, { kind: 'back' });
+        },
+        'browser.forward': ({ nodeId }, { actor }) => {
+            requireBrowserPerson(actor, 'browser');
+            return driven(nodeId, { kind: 'forward' });
+        },
+        'browser.reload': ({ nodeId, hard }, { actor }) => {
+            requireBrowserPerson(actor, 'browser');
+            return driven(nodeId, { kind: 'reload', hard });
+        },
+        'browser.stop': ({ nodeId }, { actor }) => {
+            requireBrowserPerson(actor, 'browser');
+            return driven(nodeId, { kind: 'stop' });
+        }
     };
 }

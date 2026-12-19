@@ -1,7 +1,7 @@
-import { ActionRefusal, type ActionHandlers, type ActionOutput } from '@ruimte/actions';
+import { ActionRefusal, type ActionActor, type ActionHandlers, type ActionOutput } from '@ruimte/actions';
 import { isCanvasView, isOpenableView, type ProjectNode } from '@ruimte/contracts';
 import type { StoreApi } from 'zustand';
-import { kindOf, kindOfNode, unknownView } from '@/actions/action-reach';
+import { browserLabel, kindOf, kindOfNode, requireBrowserPerson, unknownView } from '@/actions/action-reach';
 import { projectPathOf } from '@/actions/files-actions';
 import { canDropAsTab, canSplit, cellAt, cellViewIds, focusedViewId, freeViewFor, isSameCell, locateView } from '@/layout/split';
 import { positionAfterLifting } from '@/layout/tab-drop';
@@ -15,12 +15,13 @@ import { useSettings } from '@/state/settings';
 import { looseTabLabel } from '@/surface/panels/tab-label';
 
 /* What stands in a cell: a view of the project, or a loose view of this client, which the document does not have. */
-function cellName(state: DocumentState, viewId: string): string {
+function cellName(state: DocumentState, viewId: string, actor: ActionActor): string {
     const loose = useFiles.getState().tabs.find((tab) => tab.key === viewId);
-    return cellViewOf(state, viewId)?.name ?? (loose === undefined ? viewId : looseTabLabel(loose));
+    const view = cellViewOf(state, viewId);
+    return browserLabel(actor, view?.kind ?? '', view?.name ?? (loose === undefined ? viewId : looseTabLabel(loose)));
 }
 
-function cellsOf(state: DocumentState): ActionOutput<'workspace.inspect'>['cells'] {
+function cellsOf(state: DocumentState, actor: ActionActor): ActionOutput<'workspace.inspect'>['cells'] {
     const layout = state.layout;
     if (layout === null) {
         return [];
@@ -28,7 +29,7 @@ function cellsOf(state: DocumentState): ActionOutput<'workspace.inspect'>['cells
     return layout.columns.flatMap((column, columnIndex) =>
         column.cells.map((cell, cellIndex) => ({
             viewId: cell.viewId,
-            view: cellName(state, cell.viewId),
+            view: cellName(state, cell.viewId, actor),
             column: columnIndex,
             cell: cellIndex,
             focused: isSameCell(layout.focus, { column: columnIndex, cell: cellIndex })
@@ -38,7 +39,7 @@ function cellsOf(state: DocumentState): ActionOutput<'workspace.inspect'>['cells
 
 export function layoutActions(document: StoreApi<DocumentState>): ActionHandlers<void> {
     return {
-        'workspace.inspect': () => {
+        'workspace.inspect': (_input, { actor }) => {
             const state = document.getState();
             const active = activeViewOf(state);
             const current = active && isCanvasView(active) ? focusedCanvas().getState() : null;
@@ -50,16 +51,16 @@ export function layoutActions(document: StoreApi<DocumentState>): ActionHandlers
                     activeView: active
                         ? {
                               id: active.id,
-                              name: active.name ?? active.id,
+                              name: browserLabel(actor, active.kind, active.name ?? active.id),
                               kind: kindOf(active)
                           }
                         : null,
                     views: state.views.filter(isOpenableView).map((view) => ({
                         id: view.id,
-                        name: view.name ?? view.id,
+                        name: browserLabel(actor, view.kind, view.name ?? view.id),
                         kind: kindOf(view)
                     })),
-                    cells: cellsOf(state),
+                    cells: cellsOf(state, actor),
                     canvas:
                         active && current
                             ? {
@@ -68,7 +69,7 @@ export function layoutActions(document: StoreApi<DocumentState>): ActionHandlers
                                       .map((id) => current.nodes[id]!)
                                       .map((node) => ({
                                           id: node.id,
-                                          title: node.title,
+                                          title: browserLabel(actor, node.kind, node.title),
                                           kind: kindOfNode(node),
                                           visible: inSight.has(node.id)
                                       })),
@@ -77,7 +78,7 @@ export function layoutActions(document: StoreApi<DocumentState>): ActionHandlers
                                       .filter((node): node is ProjectNode => node !== undefined)
                                       .map((node) => ({
                                           id: node.id,
-                                          title: node.title,
+                                          title: browserLabel(actor, node.kind, node.title),
                                           kind: kindOfNode(node)
                                       }))
                               }
@@ -85,7 +86,7 @@ export function layoutActions(document: StoreApi<DocumentState>): ActionHandlers
                 }
             };
         },
-        'split.create': ({ direction, viewId }) => {
+        'split.create': ({ direction, viewId }, { actor }) => {
             const state = document.getState();
             const layout = state.layout;
             if (layout === null) {
@@ -99,13 +100,14 @@ export function layoutActions(document: StoreApi<DocumentState>): ActionHandlers
             if (!view || !isOpenableView(view)) {
                 throw unknownView(target);
             }
+            requireBrowserPerson(actor, view.kind);
             if (!canSplit(layout, layout.focus, direction, target)) {
                 throw new ActionRefusal('no-room', `There is no room for another cell ${direction === 'right' ? 'to the right' : 'below'}.`);
             }
             state.splitFocused(direction, target);
             return { output: { viewId: target, view: view.name ?? target, direction } };
         },
-        'split.close': async ({ viewId }) => {
+        'split.close': async ({ viewId }, { actor }) => {
             const state = document.getState();
             const layout = state.layout;
             if (layout === null) {
@@ -114,16 +116,16 @@ export function layoutActions(document: StoreApi<DocumentState>): ActionHandlers
             const at = viewId === null ? layout.focus : locateView(layout, viewId);
             const closing = at === null ? null : cellAt(layout, at);
             if (at === null || closing === null) {
-                throw new ActionRefusal('view-not-shown', `“${cellName(state, viewId ?? '')}” does not stand in a cell.`);
+                throw new ActionRefusal('view-not-shown', `“${cellName(state, viewId ?? '', actor)}” does not stand in a cell.`);
             }
             // Named first: a loose view is gone from the pool once its cell is.
-            const view = cellName(state, closing.viewId);
+            const view = cellName(state, closing.viewId, actor);
             if (!(await closeCellGuarded(at))) {
                 throw new ActionRefusal('close-kept', `“${view}” was kept open: a person chose to keep its unsaved changes.`);
             }
             return { output: { viewId: closing.viewId, view } };
         },
-        'split.focus': ({ direction }) => {
+        'split.focus': ({ direction }, { actor }) => {
             const state = document.getState();
             if (state.layout === null) {
                 throw new ActionRefusal('no-grid', 'No view is open.');
@@ -135,7 +137,7 @@ export function layoutActions(document: StoreApi<DocumentState>): ActionHandlers
             if (viewId === null) {
                 throw new ActionRefusal('no-grid', 'No view is open.');
             }
-            return { output: { viewId, view: cellName(state, viewId), changed: !isSameCell(before, after.focus) } };
+            return { output: { viewId, view: cellName(state, viewId, actor), changed: !isSameCell(before, after.focus) } };
         },
         'split.placeView': ({ viewId, paths, cellViewId, zone, tabGap }, call) => {
             const state = document.getState();
@@ -149,10 +151,11 @@ export function layoutActions(document: StoreApi<DocumentState>): ActionHandlers
             const at = cellViewId === null ? layout.focus : locateView(layout, cellViewId);
             const standing = at === null ? null : cellAt(layout, at);
             if (at === null || standing === null) {
-                throw new ActionRefusal('view-not-shown', `“${cellName(state, cellViewId ?? '')}” does not stand in a cell.`);
+                throw new ActionRefusal('view-not-shown', `“${cellName(state, cellViewId ?? '', call.actor)}” does not stand in a cell.`);
             }
             if (viewId !== null) {
                 const view = cellViewOf(state, viewId);
+                requireBrowserPerson(call.actor, view?.kind ?? '');
                 // A loose view is nobody's to name from outside the grid, so it counts only while it stands in a cell.
                 if (view === null ? locateView(layout, viewId) === null : !isOpenableView(view)) {
                     throw unknownView(viewId);
@@ -193,7 +196,7 @@ export function layoutActions(document: StoreApi<DocumentState>): ActionHandlers
                     document.getState().dropViewAt(target, at, zone);
                 }
             }
-            return { output: { viewId: target, view: cellName(document.getState(), target), cellViewId: standing.viewId, zone, created } };
+            return { output: { viewId: target, view: cellName(document.getState(), target, call.actor), cellViewId: standing.viewId, zone, created } };
         }
     };
 }

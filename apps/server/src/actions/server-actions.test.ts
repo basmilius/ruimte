@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import type { Notice } from '@adecore/agents/coordination';
 import { MAX_TITLE_LENGTH, type ActionInput } from '@ruimte/actions';
 import { NODE_SIZE, type ContextSource, type ProjectContent, type ProjectNode, type Task } from '@ruimte/contracts';
+import { browserAccessRefusal } from '../agent-calls/browser-access.ts';
 import type { AgentHost } from '../agent-calls/host.ts';
 import type { AgentState } from '../agents/agent-state.ts';
 import { ContextRefusal, SubagentUnreadable } from '../context/context-store.ts';
@@ -93,7 +94,14 @@ function host(): AgentHost {
             }
         } as Partial<AgentHost['tasks']> as AgentHost['tasks'],
         plans,
-        browsers: { drive: async () => null, shot: async () => null }
+        browsers: {
+            drive: async () => {
+                throw browserAccessRefusal();
+            },
+            shot: async () => {
+                throw browserAccessRefusal();
+            }
+        }
     } as Partial<AgentHost> as AgentHost;
 }
 
@@ -479,33 +487,17 @@ describe('the daemon actions', () => {
         expect(stopped).toEqual(['chat-2']);
     });
 
-    test('an extension is no node, so it drives a page without a line and reads a list like an agent', async () => {
+    test('a line gives no browser mandate to an agent, an extension or Voice', async () => {
         onMain({ id: 'web-1', kind: 'browser', title: 'Docs', url: 'https://example.com', x: 700, y: 0, w: 560, h: 360 });
-
-        const stranger = as('extension:poc.machine');
-
-        expect(await serverActions.execute('browser.back', { nodeId: 'web-1' }, stranger)).toMatchObject({ status: 'failed', error: { code: 'not-linked' } });
-
-        const extension = as('extension:poc.machine');
-
-        extension.context.extension = true;
-
-        expect(await serverActions.execute('browser.back', { nodeId: 'web-1' }, extension)).toMatchObject({ status: 'completed' });
-        expect(await serverActions.execute('browser.back', { nodeId: 'term-1' }, extension)).toMatchObject({
-            status: 'failed',
-            error: { code: 'not-a-browser' }
-        });
-    });
-
-    test('a browser page nobody holds is an answer and not an error, and only a line lets the caller drive it', async () => {
-        onMain({ id: 'web-1', kind: 'browser', title: 'Docs', url: 'https://example.com', x: 700, y: 0, w: 560, h: 360 });
-        expect(await serverActions.execute('browser.back', { nodeId: 'web-1' }, agent())).toMatchObject({ status: 'failed', error: { code: 'not-linked' } });
-
         lineOnMain('term-1', 'web-1');
-        expect(await serverActions.execute('browser.back', { nodeId: 'web-1' }, agent())).toMatchObject({
-            status: 'completed',
-            output: { nodeId: 'web-1', open: false, page: null, error: null }
-        });
+        const extension = as('extension:poc.machine');
+        extension.context.extension = true;
+        for (const call of [agent(), extension, voice()]) {
+            expect(await serverActions.execute('browser.back', { nodeId: 'web-1' }, call)).toMatchObject({
+                status: 'failed',
+                error: { code: 'browser-control-required' }
+            });
+        }
     });
 
     test('a node that runs on another machine is neither read, written in nor driven from a line on this one', async () => {
@@ -518,12 +510,12 @@ describe('the daemon actions', () => {
         lineOnMain('term-1', 'term-2');
         bound.add('web-1').add('note-2').add('term-2');
         const refused = { status: 'failed', error: { code: 'node-on-other-machine' } };
-        expect(await serverActions.execute('browser.back', { nodeId: 'web-1' }, agent())).toMatchObject(refused);
+        expect(await serverActions.execute('browser.back', { nodeId: 'web-1' }, agent())).toMatchObject({
+            status: 'failed',
+            error: { code: 'browser-control-required' }
+        });
         expect(await serverActions.execute('node.update', { viewId: 'main', nodeId: 'note-2', text: 'y', append: false }, agent())).toMatchObject(refused);
         expect(await serverActions.execute('context.read', { sourceId: 'term-2', tail: null, subagent: null, viewId: null }, agent())).toMatchObject(refused);
-
-        bound.clear();
-        expect(await serverActions.execute('browser.back', { nodeId: 'web-1' }, agent())).toMatchObject({ status: 'completed' });
     });
 
     test('a write decided on the revision it read goes through, and one decided before a change refuses and changes nothing', async () => {
@@ -645,24 +637,14 @@ describe('a chat view', () => {
         expect(await read('term-1', 'chat-v', null)).toMatchObject({ status: 'failed', error: { code: 'unknown-source' } });
     });
 
-    test('drives a page of the canvas it names, and is refused one without view or on another canvas', async () => {
+    test('the canvas a chat view names cannot grant browser control', async () => {
         withChatView();
-        expect(await serverActions.execute('browser.back', { nodeId: 'web-1', viewId: 'main' }, as('chat-v'))).toMatchObject({
-            status: 'completed',
-            output: { nodeId: 'web-1', open: false }
-        });
-        expect(await serverActions.execute('browser.back', { nodeId: 'web-1' }, as('chat-v'))).toMatchObject({
-            status: 'failed',
-            error: { code: 'view-required' }
-        });
-        expect(await serverActions.execute('browser.back', { nodeId: 'web-1', viewId: 'board' }, as('chat-v'))).toMatchObject({
-            status: 'failed',
-            error: { code: 'not-on-view' }
-        });
-        expect(await serverActions.execute('browser.back', { nodeId: 'web-1', viewId: 'main' }, agent())).toMatchObject({
-            status: 'failed',
-            error: { code: 'not-a-chat-view' }
-        });
+        for (const viewId of ['main', 'board', null]) {
+            expect(await serverActions.execute('browser.back', { nodeId: 'web-1', viewId }, as('chat-v'))).toMatchObject({
+                status: 'failed',
+                error: { code: 'browser-control-required' }
+            });
+        }
     });
 
     test('writes in any note of the canvas it names, which a node on that canvas does only over a line', async () => {

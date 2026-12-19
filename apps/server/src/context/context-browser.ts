@@ -5,16 +5,10 @@ import { BROWSER_TEXT_MAX_CHARS } from '@ruimte/contracts';
  * no page open it says so rather than fetching the address, which would be another visit and could
  * answer something else behind a login. A `tail` counts the page's lines and keeps the address.
  */
-export function renderPage(url: string, text: string | null, tail: number | null = null, open: boolean = text !== null): string {
-    if (url === '') {
-        return ['# Page', '', 'This node has no address yet, so there is nothing to read. `browser_go <id> url <address>` gives it one.'].join('\n');
-    }
-    const heading = `# Page: ${url}`;
-    if (text === null && open) {
-        return [heading, '', 'The page is open, but it did not give its text; `browser_shot <id>` shows what is on it.'].join('\n');
-    }
+export function renderPage(url: string, text: string | null, tail: number | null = null): string {
+    const heading = url === '' ? '# Page' : `# Page: ${url}`;
     if (text === null) {
-        return [heading, '', 'No page of this node is open on this machine, so its address is all that can be read here.'].join('\n');
+        return [heading, '', 'The page did not return text.'].join('\n');
     }
     if (text === '') {
         return [heading, '', 'This page has no text in it.'].join('\n');

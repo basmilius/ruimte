@@ -37,6 +37,9 @@ export function readRefusal(readerId: string, sourceId: string, sources: readonl
     if (!node && !text) {
         return body('unknown-source', `${sourceId} is not linked to this session, and no node of ${canvas.id} carries that id either`);
     }
+    if (node?.kind === 'browser') {
+        return body('browser-control-required', 'Browser control requires an active page approved by the person in this session’s project');
+    }
     const linkId = node?.id ?? sourceId;
     const readerEnd = lineEndOf(canvas.nodes, readerId);
     const what = node ? `a ${node.kind} node` : 'a text';

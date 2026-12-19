@@ -4,6 +4,7 @@ import { renderPlanText } from '@adecore/plan';
 import type { ChatItem, ContextSource, DeviceInfo, DiagramDocument, DrawingElement, Plan, ProjectCanvasView } from '@ruimte/contracts';
 import type { PageReading } from '../browser/drive.ts';
 import type { ContextReading } from '../context/agent-host.ts';
+import { agentContextSource } from '../projects/browser-label.ts';
 import type { Reference } from '../projects/references.ts';
 import { chatReadUsage, chatUsageLine, type ChatUsageInfo } from './chat-usage.ts';
 import { renderPage } from './context-browser.ts';
@@ -60,8 +61,8 @@ interface ContextReaders {
     terminalText(sessionId: string): Promise<string | null>;
     /* A chat's thread with the model and usage a read of it starts with, from one read of its record. */
     chat(chatId: string): ChatReading | null | Promise<ChatReading | null>;
-    /* The page under a browser node wherever it is open, here or in a client holding it; null when nobody has it open. */
-    browserPage?(browserId: string): Promise<PageReading | null>;
+    /* Reads text only through the browser mandate of the calling session. */
+    browserPage?(targetId: string, browserId: string, projectId?: string): Promise<PageReading | null>;
     /* The devices this machine has right now, for looking up what a device node points at. */
     devices?(): Promise<DeviceInfo[]>;
     /* The plans a chat keeps, oldest first. */
@@ -101,14 +102,17 @@ export class ContextStore {
      * between turns the way a chat has. Null the first time, since the first answer carries the whole list.
      */
     changeSince(targetId: string): string | null {
-        const current = this.readers.sources(targetId);
+        const current = this.readers.sources(targetId).map(agentContextSource);
         const previous = this.told.get(targetId) ?? null;
         this.told.set(targetId, current);
         return previous === null ? null : contextChangeNote(previous, current);
     }
 
     list(targetId: string): ContextSource[] {
-        return this.readers.sources(targetId).map(({ text: _text, nodeId: _nodeId, device: _device, ...source }) => source);
+        return this.readers
+            .sources(targetId)
+            .map(agentContextSource)
+            .map(({ text: _text, nodeId: _nodeId, device: _device, ...source }) => source);
     }
 
     /*
@@ -140,13 +144,15 @@ export class ContextStore {
             }
             case 'chat':
                 return this.readChat(source.id, tail);
-            // The address the project file knows stands in when nobody has the page open.
             case 'browser': {
-                const page = (await this.readers.browserPage?.(source.id).catch(() => null)) ?? null;
+                const page = (await this.readers.browserPage?.(targetId, source.id, projectId).catch(() => null)) ?? null;
                 if (page === null) {
-                    return asReading(renderPage(source.text ?? '', null, tail));
+                    throw new ContextRefusal(
+                        'browser-control-required',
+                        'Browser control requires an active page approved by the person in this session’s project'
+                    );
                 }
-                return asReading(renderPage(page.url || (source.text ?? ''), page.text, tail, true));
+                return asReading(renderPage(page.url, page.text, tail));
             }
             // Looked up now rather than when the line was drawn: what a machine has changes while nobody touches the canvas.
             case 'device': {
@@ -198,7 +204,7 @@ export class ContextStore {
     }
 
     private reachable(targetId: string): ContextSource[] {
-        return [...this.readers.sources(targetId), ...this.referenced(targetId).flatMap((reference) => reference.sources)];
+        return [...this.readers.sources(targetId), ...this.referenced(targetId).flatMap((reference) => reference.sources)].map(agentContextSource);
     }
 
     private async readChat(chatId: string, tail: number | null): Promise<ContextReading | null> {

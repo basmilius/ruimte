@@ -16,6 +16,7 @@ import {
 } from '@ruimte/contracts';
 import i18next from 'i18next';
 import type { StoreApi } from 'zustand';
+import { browserLabel, requireBrowserPerson } from '@/actions/action-reach';
 import {
     agentFor,
     canvasNow,
@@ -114,7 +115,7 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
     const moveItems = itemsMover(document, moves);
     return {
         ...moveItemsActions(moveItems),
-        'node.focus': ({ viewId, nodeId }) => {
+        'node.focus': ({ viewId, nodeId }, { actor }) => {
             // A later chat of a design is no node: the design that holds it goes in front, on that chat.
             const holderId = lineEndOf(Object.values(canvasOnScreen(document, viewId).canvas.nodes), nodeId);
             const { view, canvas, node } = nodeOnScreen(document, viewId, holderId);
@@ -127,12 +128,12 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
                     viewId,
                     view: view.name,
                     nodeId,
-                    node: node.title,
+                    node: browserLabel(actor, node.kind, node.title),
                     kind: kindOfNode(node)
                 }
             };
         },
-        'node.rename': ({ viewId, nodeId, name }) => {
+        'node.rename': ({ viewId, nodeId, name }, { actor }) => {
             const node = nodeToName(document, viewId, nodeId);
             if (!node || isUnknownNode(node)) {
                 throw new ActionRefusal('unknown-node', `No renameable node with id “${nodeId}” exists on this canvas.`);
@@ -146,7 +147,7 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
                     viewId,
                     nodeId,
                     kind: node.kind,
-                    previousName,
+                    previousName: browserLabel(actor, node.kind, previousName),
                     name,
                     changed
                 },
@@ -191,24 +192,13 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
                 }
             };
         },
-        'node.create': ({
-            viewId,
-            kind,
-            title,
-            content,
-            url,
-            browserOwner,
-            command,
-            path,
-            provider,
-            account,
-            at,
-            cwd,
-            resume,
-            artifact,
-            artifactVersion,
-            routine
-        }) => {
+        'node.create': (
+            { viewId, kind, title, content, url, browserOwner, command, path, provider, account, at, cwd, resume, artifact, artifactVersion, routine },
+            { actor }
+        ) => {
+            if (url != null) {
+                requireBrowserPerson(actor, kind);
+            }
             refuseUnreachableBrowser(kind, url, browserOwner);
             const { view, canvas } = canvasOnScreen(document, viewId);
             refuseResumeWithout(resume, provider);
@@ -261,12 +251,13 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
                 undo: historyUndo(viewId, depth + 1, hasNode(nodeId))
             };
         },
-        'node.duplicate': ({ viewId, nodeId }) => {
+        'node.duplicate': ({ viewId, nodeId }, { actor }) => {
             const { view, canvas } = canvasOnScreen(document, viewId);
             const source = canvas.nodes[nodeId];
             if (!source || isUnknownNode(source)) {
                 throw new ActionRefusal('unknown-node', `No duplicable node with id “${nodeId}” exists on this canvas.`);
             }
+            requireBrowserPerson(actor, source.kind);
             const depth = canvas.past.length;
             canvas.duplicateNode(nodeId);
             const copyId = canvasNow(document, viewId).selection[0];
@@ -286,9 +277,12 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
                 undo: historyUndo(viewId, depth + 1, hasNode(copy.id))
             };
         },
-        'canvas.select': ({ viewId, nodeIds }) => {
+        'canvas.select': ({ viewId, nodeIds }, { actor }) => {
             const { view, canvas } = canvasOnScreen(document, viewId);
-            const names = nodeIds.map((id) => canvas.nodes[id]?.title ?? canvas.texts[id]?.text ?? (canvas.lines[id] ? 'Line' : undefined));
+            const names = nodeIds.map((id) => {
+                const node = canvas.nodes[id];
+                return node ? browserLabel(actor, node.kind, node.title) : (canvas.texts[id]?.text ?? (canvas.lines[id] ? 'Line' : undefined));
+            });
             const missing = nodeIds.find((_id, index) => names[index] === undefined);
             if (missing) {
                 throw new ActionRefusal('unknown-node', `No node or text with id “${missing}” exists on “${view.name}”.`);
@@ -296,14 +290,14 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
             canvas.select([...nodeIds]);
             return { output: { viewId, view: view.name, nodeIds, nodes: names.map((name) => name!) } };
         },
-        'node.delete': async ({ viewId, nodeIds }, { confirmed }) => {
+        'node.delete': async ({ viewId, nodeIds }, { actor, confirmed }) => {
             const { view, canvas } = canvasOnScreen(document, viewId);
             const nodes = nodeIds.map((nodeId) => canvas.nodes[nodeId]);
             const missing = nodeIds.find((_nodeId, index) => nodes[index] === undefined);
             if (missing) {
                 throw new ActionRefusal('unknown-node', `No node with id “${missing}” exists on “${view.name}”.`);
             }
-            const titles = nodes.map((node) => node!.title);
+            const titles = nodes.map((node) => browserLabel(actor, node!.kind, node!.title));
             const what = nodeIds.length === 1 ? `“${titles[0]}”` : `${nodeIds.length} nodes`;
             const going = goingWith(canvas, nodeIds);
             if (!confirmed) {
@@ -452,8 +446,9 @@ export function canvasActions(document: StoreApi<DocumentState>, reach: CanvasRe
                 undo: historyUndo(viewId, depth + 1, (current) => current.texts[textId] !== undefined)
             };
         },
-        'node.promoteToView': ({ viewId, nodeId }, { confirmed }) => {
+        'node.promoteToView': ({ viewId, nodeId }, { actor, confirmed }) => {
             const { canvas, node } = nodeOnScreen(document, viewId, nodeId);
+            requireBrowserPerson(actor, node.kind);
             if (node.kind !== 'chat' && node.kind !== 'terminal' && node.kind !== 'browser' && node.kind !== 'device' && node.kind !== 'design') {
                 throw new ActionRefusal(
                     'node-not-promotable',

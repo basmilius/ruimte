@@ -120,7 +120,7 @@ const store = new ContextStore({
     extensionNode: async () => null,
     terminalText: async (id) => (id === 'term' ? `${Array.from({ length: 2500 }, (_, i) => `line ${i}`).join('\n')}` : null),
     chat: (id) => (id === 'chat' ? { items } : null),
-    browserPage: async (id) => {
+    browserPage: async (_caller, id) => {
         if (id === 'page') {
             return { url: 'https://ruimte.app/notes', text: 'Release notes\n\nEverything is new.' };
         }
@@ -160,24 +160,24 @@ describe('ContextStore', () => {
 
     test('a browser answers its address and the text of the page this machine has open', async () => {
         linked.set('agent', [{ id: 'page', kind: 'browser', title: 'Release notes', text: 'https://ruimte.app/notes' }]);
-        expect(store.list('agent')).toEqual([{ id: 'page', kind: 'browser', title: 'Release notes' }]);
+        expect(store.list('agent')).toEqual([{ id: 'page', kind: 'browser', title: 'Browser' }]);
         const read = (await store.read('agent', 'page')) ?? '';
         expect(read.split('\n')[0]).toBe('# Page: https://ruimte.app/notes');
         expect(read).toContain('Everything is new.');
     });
 
-    test('a browser no page is open for says so, and keeps its address', async () => {
+    test('a closed browser never returns a stored address', async () => {
         linked.set('agent', [{ id: 'closed', kind: 'browser', title: 'Docs', text: 'https://ruimte.app' }]);
-        const read = (await store.read('agent', 'closed')) ?? '';
-        expect(read).toContain('https://ruimte.app');
-        expect(read).toContain('No page of this node is open on this machine');
+        const answer = await read('closed');
+        expect(answer.text).toStartWith('refused browser-control-required:');
+        expect(answer.text).not.toContain('https://ruimte.app');
     });
 
     test('a browser open elsewhere reads under the address it is at now, and says when it gave no text', async () => {
         linked.set('agent', [{ id: 'moved', kind: 'browser', title: 'Docs', text: 'https://ruimte.app/start' }]);
         const read = (await store.read('agent', 'moved')) ?? '';
         expect(read.split('\n')[0]).toBe('# Page: https://ruimte.app/now');
-        expect(read).toContain('The page is open, but it did not give its text');
+        expect(read).toContain('The page did not return text.');
     });
 
     test('a device is looked up among the devices this machine has, ids and all', async () => {

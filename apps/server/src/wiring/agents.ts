@@ -1,7 +1,10 @@
+import { randomUUID } from 'node:crypto';
+import { rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { AttachmentStore, BookmarkStore, ChatCore, ChatStore, ClaudeTitleReader, VisualStore } from '@adecore/agents/chat';
 import { AgentLineageStore, NoticeNotes, NoticeStore, TaskStore, restartBackgroundLimits, unshownNotes, type Clock } from '@adecore/agents/coordination';
 import { homeFolder } from '@ruimte/service/home';
+import { agentBrowserAccess, type AgentBrowserAccess } from '../agent-calls/browser-access.ts';
 import { PendingPromptStore } from '../agent-calls/pending-prompts.ts';
 import { AgentStore } from '../agents/agent-store.ts';
 import { CodexTitleReader } from '../agents/codex-title.ts';
@@ -44,6 +47,7 @@ import { ModeApprovals, personModeOf } from '../sessions/mode-approvals.ts';
 import { prepareShellIntegration, type ShellEnvironment } from '../sessions/shell-integration.ts';
 import { SnapshotStore, scheduleSnapshots, type SnapshotSchedule } from '../sessions/snapshot-store.ts';
 import { ShortTextModels } from '../short-text/model.ts';
+import { writeShot } from '../shots.ts';
 import { RUIMTE_SKILLS } from '../skills/catalog.ts';
 import { RuimteSkills } from '../skills/ruimte-skills.ts';
 import { withSkillTitlesRead } from '../skills/skill-note.ts';
@@ -165,6 +169,7 @@ export interface AgentsBundle {
     chats: ChatCore;
     chatManager: ChatManager;
     context: ContextStore;
+    browserAccess: AgentBrowserAccess;
     outboxLink: OutboxLink;
     attachments: AttachmentStore;
     checkpoints: Checkpoints;
@@ -273,6 +278,14 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
     void Promise.all(providers.providers.kinds().map((kind) => providers.providers.get(kind).terminal?.prepare?.()));
     const snapshotSchedule = scheduleSnapshots(sessions, snapshots);
     const targetForToken = (token: string): string | null => sessions.sessionIdForToken(token) ?? chatManager.chatIdForToken(token);
+    const browserAccess = agentBrowserAccess({
+        sessionPlace: (id) => (sessions.get(id) || chats.get(id) ? index().uniquePlace(id) : null),
+        locate: (id) => index().uniquePlace(id),
+        recipient: (target) => later.devices().browserControl.recipient(target),
+        drive: (target, action, recipient) => later.devices().browserDriver.driveControlled(target, action, recipient),
+        writeShot: (_id, bytes) => writeShot(config.home, randomUUID(), bytes),
+        discardShot: (path) => bestEffort('Discard revoked browser screenshot', rm(path, { force: true }))
+    });
     const context: ContextStore = new ContextStore({
         sources: (targetId) =>
             withForkOrigin(targetId, index().sourcesFor(targetId), {
@@ -293,7 +306,10 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
         },
         now: () => clock.now(),
         extensionNode: (extension, type, data) => later.extensions().nodeText(extension, type, data),
-        browserPage: (browserId) => later.devices().browserDriver.read(browserId),
+        browserPage: async (targetId, browserId, projectId) => {
+            const outcome = await browserAccess.drive(targetId, projectId, browserId, { kind: 'text' });
+            return { url: outcome.state?.url ?? '', text: outcome.text?.trim() ?? null };
+        },
         devices: () => later.devices().devices.list(),
         chatPlans: (chatId) => plans.read(chatId),
         subagentItems: (chatId, toolUseId) => chats.subagentItems(chatId, toolUseId),
@@ -465,6 +481,7 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
         chats,
         chatManager,
         context,
+        browserAccess,
         outboxLink,
         attachments,
         checkpoints,

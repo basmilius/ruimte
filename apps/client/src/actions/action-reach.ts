@@ -1,4 +1,4 @@
-import { ActionRefusal, type ActionOutput } from '@ruimte/actions';
+import { ActionRefusal, type ActionActor, type ActionOutput } from '@ruimte/actions';
 import {
     isCanvasView,
     isUnknownNode,
@@ -103,6 +103,16 @@ export function existingView(state: DocumentState, viewId: string): ProjectView 
         throw unknownView(viewId);
     }
     return view;
+}
+
+export function requireBrowserPerson(actor: ActionActor, kind: string): void {
+    if (kind === 'browser' && actor.kind !== 'person') {
+        throw new ActionRefusal('browser-control-required', 'The person operates this browser from its page in Ruimte.');
+    }
+}
+
+export function browserLabel(actor: ActionActor, kind: string, title: string): string {
+    return kind === 'browser' && actor.kind !== 'person' ? 'Browser' : title;
 }
 
 export function refuseUnreachableBrowser(kind: string, url: string | null | undefined, browserOwner: string | null | undefined): void {
