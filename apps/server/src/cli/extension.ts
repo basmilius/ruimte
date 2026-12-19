@@ -8,7 +8,7 @@ import * as prompts from '@clack/prompts';
 import { EXTENSION_LINK_PATH, EXTENSION_UNLINK_PATH } from '@ruimte/contracts';
 import { Command } from 'commander';
 import { bestEffort } from '../best-effort.ts';
-// @ts-expect-error Bun hands over the file's text, so a compiled daemon carries it; TypeScript only knows the module.
+// Bun hands over the file's text, so a compiled daemon carries it.
 import testRuntime from '../extensions/generated/test-runtime.js' with { type: 'text' };
 import { logTail } from '../extensions/log-tail.ts';
 import { buildExtension, packExtension, readManifest } from '../extensions/pack.ts';

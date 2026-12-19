@@ -22,14 +22,16 @@ configureClient();
 /*
  * Lets what a fake machine answered and what React drew from it land. Bounded by turns of the event
  * loop rather than by a clock, so a slow machine waits longer and a missing answer still fails. A test
- * that ran out of time stops here, before it acts beside the next one (`test-scope.ts`).
+ * that ran out of time stops here, before it acts beside the next one (`test-scope.ts`). A turn waits
+ * at least a millisecond: Bun runs a timer of no delay almost at once, so 200 such turns would end
+ * before a debounce or a tooltip's delay in the code under test.
  */
 export async function until(condition: () => boolean): Promise<void> {
     const test = currentTest();
     for (let turn = 0; turn < 200 && !condition() && currentTest() === test; turn++) {
         await waitTurn(
             act(async () => {
-                await new Promise((resolve) => setTimeout(resolve, 0));
+                await new Promise((resolve) => setTimeout(resolve, 1));
             })
         );
     }

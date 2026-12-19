@@ -45,6 +45,7 @@ describe('useTimelineFind', () => {
         let frameElement: HTMLDivElement | null = null;
 
         function Harness({ text }: { text: string }) {
+            // oxlint-disable-next-line react/globals -- The harness counts its own renders.
             renderCount += 1;
             const frame = useRef<HTMLDivElement | null>(null);
             const thread = useRef<HTMLDivElement | null>(null);
