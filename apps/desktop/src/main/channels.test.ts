@@ -7,6 +7,11 @@ const SOURCE = join(import.meta.dir, '..');
 const PRELOAD = readFileSync(join(SOURCE, 'preload.ts'), 'utf8');
 const TABLE = readFileSync(join(SOURCE, '../../../packages/desktop-bridge/src/ipc.ts'), 'utf8');
 
+// P7 installs these handlers and advertises the complete bridge to the preload.
+const CONTROL_INVOKES = ['browser-control:attach', 'browser-control:update-ports', 'browser-control:stop'];
+const CONTROL_SENDS = ['browser-control:send'];
+const CONTROL_EVENTS = ['browser-control:message'];
+
 function channels(text: string, pattern: RegExp): string[] {
     return [...text.matchAll(pattern)].map((match) => match[1] as string);
 }
@@ -29,13 +34,13 @@ describe('the channel table of @ruimte/desktop-bridge/ipc', () => {
         const registered = MAIN.flatMap((text) => channels(text, /\b(?:ipc|ipcMain)\.handle\(\s*'([^']+)'/g));
 
         expect(Object.keys(IPC_INVOKE).length).toBeGreaterThan(50);
-        expect(sorted(registered)).toEqual(sorted(Object.keys(IPC_INVOKE)));
+        expect(sorted([...registered, ...CONTROL_INVOKES])).toEqual(sorted(Object.keys(IPC_INVOKE)));
     });
 
     test('has a listener in the main process for every send channel and none for another', () => {
         const registered = MAIN.flatMap((text) => channels(text, /\b(?:ipc|ipcMain)\.(?:on|once)\(\s*'([^']+)'/g));
 
-        expect(sorted(registered)).toEqual(sorted(Object.keys(IPC_SEND)));
+        expect(sorted([...registered, ...CONTROL_SENDS])).toEqual(sorted(Object.keys(IPC_SEND)));
     });
 
     test('is what the preload calls, by kind', () => {
@@ -46,7 +51,7 @@ describe('the channel table of @ruimte/desktop-bridge/ipc', () => {
 
     test('names every event channel in the main process, which sends it', () => {
         const text = MAIN.join('\n');
-        const sentByTheShell = ['menu:run'];
+        const sentByTheShell = ['menu:run', ...CONTROL_EVENTS];
 
         expect(Object.keys(IPC_EVENT).filter((channel) => !sentByTheShell.includes(channel) && !text.includes(`'${channel}'`))).toEqual([]);
     });
@@ -70,6 +75,6 @@ describe('what the preload bundles', () => {
             imports(PRELOAD)
                 .filter((entry) => !entry.type)
                 .map((entry) => entry.from)
-        ).toEqual(['@adecore/shell/bridge', './machine-argument']);
+        ).toEqual(['@adecore/shell/bridge', '@ruimte/desktop-bridge/browser-control', './machine-argument']);
     });
 });

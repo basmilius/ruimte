@@ -1,5 +1,13 @@
 import { ipcSubscriber } from '@adecore/shell/bridge';
 import type { DesktopBridge } from '@ruimte/desktop-bridge';
+import {
+    BROWSER_CONTROL_ARGUMENT,
+    parseBrowserControlAttachment,
+    parseBrowserControlBinding,
+    parseBrowserControlPorts,
+    parseBrowserControlToDesktop,
+    subscribeBrowserControl
+} from '@ruimte/desktop-bridge/browser-control';
 import type { EventArgs, EventChannel, InvokeArgs, InvokeChannel, InvokeResult, SendArgs, SendChannel } from '@ruimte/desktop-bridge/ipc';
 import { modeFromArgv } from './machine-argument';
 
@@ -54,6 +62,30 @@ const localMacBridge = {
     closeFilePreview: () => send('quick-look:close')
 } satisfies Pick<DesktopBridge, 'previewFile' | 'closeFilePreview' | 'revealComputerUse'>;
 
+const browserControlBridge = {
+    async attachBrowserControl(attachment) {
+        const valid = parseBrowserControlAttachment(attachment);
+        return valid !== null && (await invoke('browser-control:attach', valid)) === true;
+    },
+    async updateBrowserControlPorts(ports) {
+        const valid = parseBrowserControlPorts(ports);
+        return valid !== null && (await invoke('browser-control:update-ports', valid)) === true;
+    },
+    async stopBrowserControl(binding) {
+        const valid = parseBrowserControlBinding(binding);
+        return valid !== null && (await invoke('browser-control:stop', valid)) === true;
+    },
+    sendBrowserControl(message) {
+        const valid = parseBrowserControlToDesktop(message);
+        if (!valid) {
+            return false;
+        }
+        send('browser-control:send', valid);
+        return true;
+    },
+    onBrowserControl: (binding, listener) => subscribeBrowserControl(binding, on('browser-control:message'), listener)
+} satisfies Pick<DesktopBridge, 'attachBrowserControl' | 'updateBrowserControlPorts' | 'stopBrowserControl' | 'sendBrowserControl' | 'onBrowserControl'>;
+
 const bridge = {
     extensions: {
         list: () => invoke('extensions:list'),
@@ -67,6 +99,8 @@ const bridge = {
     platform: process.platform,
     bindBrowserRoute: (binding) => invoke('browser:bind-route', binding),
     onBrowserRouteBlocked: on('browser:route-blocked'),
+    // The main process advertises this version only after installing the matching handlers.
+    ...(process.argv.includes(BROWSER_CONTROL_ARGUMENT) ? browserControlBridge : {}),
     openMachinePorts: (request) => invoke('machine-ports:open', request),
     closeMachinePorts: (id) => send('machine-ports:close', id),
     machinePortsSend: (message) => send('machine-ports:send', message),
