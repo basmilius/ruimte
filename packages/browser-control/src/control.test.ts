@@ -24,7 +24,7 @@ const binding: BrowserControlBinding = {
 const frame = { id: 'frame', loaderId: 'loader', url: 'https://example.test/', securityOrigin: 'https://example.test', mimeType: 'text/html' };
 const autoAttach = { autoAttach: true, waitForDebuggerOnStart: true, flatten: true };
 
-function fixture() {
+function fixture(navigationAllowed = false) {
     let now = 100;
     let sequence = 0;
     let id = 0;
@@ -54,6 +54,18 @@ function fixture() {
                 calls.push({ method, params });
                 const results: Record<string, unknown> = {
                     'Page.getFrameTree': { frameTree: { frame, childFrames: [{ frame: { ...frame, id: 'child', parentId: 'frame' } }] } },
+                    'Page.navigate': { frameId: frame.id, loaderId: 'next-loader' },
+                    'DOM.describeNode': {
+                        node: {
+                            nodeId: 0,
+                            backendNodeId: 17,
+                            nodeType: 1,
+                            nodeName: 'INPUT',
+                            localName: 'input',
+                            nodeValue: '',
+                            shadowRoots: [{ backendNodeId: 18 }]
+                        }
+                    },
                     'Page.createIsolatedWorld': { executionContextId: 7 },
                     'Page.addScriptToEvaluateOnNewDocument': { identifier: 'init-script' },
                     'Runtime.evaluate': { result: { type: 'object', objectId: 'object-7' } },
@@ -67,7 +79,7 @@ function fixture() {
                 return Promise.resolve();
             },
             allowNavigation(method) {
-                return method === 'Page.reload';
+                return method === 'Page.reload' || (method === 'Page.navigate' && navigationAllowed);
             },
             listen(onMessage, onDetached) {
                 onNative = onMessage;
@@ -227,6 +239,62 @@ describe('one virtual browser page', () => {
         expect(await fake.call('Target.detachFromTarget', { sessionId: VIRTUAL_SESSION })).toHaveProperty('result');
         expect(fake.detached).toBe(1);
         expect(fake.listening).toBe(false);
+    });
+
+    test('accepts Playwright mouse clicks without forwarding pressure', async () => {
+        const fake = fixture();
+        await fake.call('Target.setAutoAttach', autoAttach);
+        const position = { x: 216, y: 91, modifiers: 0 };
+        for (const [button, buttons] of [
+            ['left', 1],
+            ['right', 2]
+        ] as const) {
+            const move = { ...position, type: 'mouseMoved', button: 'none', buttons: 0 };
+            const press = { ...position, type: 'mousePressed', button, buttons, clickCount: 1 };
+            const release = { ...press, type: 'mouseReleased', buttons: 0 };
+            for (const [params, compatibility] of [
+                [move, { force: 0 }],
+                [press, { force: 0.5 }],
+                [release, {}]
+            ] as const) {
+                expect(await fake.call('Input.dispatchMouseEvent', { ...params, ...compatibility }, VIRTUAL_SESSION)).toHaveProperty('result');
+                expect(fake.calls.at(-1)).toEqual({ method: 'Input.dispatchMouseEvent', params });
+            }
+        }
+        const count = fake.calls.length;
+        const press = { ...position, type: 'mousePressed', button: 'right', buttons: 2 };
+        for (const extra of [{ force: 1 }, { pointerType: 'pen' }, { tangentialPressure: 0 }]) {
+            expect(await fake.call('Input.dispatchMouseEvent', { ...press, ...extra }, VIRTUAL_SESSION)).toHaveProperty('error');
+        }
+        expect(fake.calls).toHaveLength(count);
+        fake.browser.close();
+    });
+
+    test('accepts Playwright navigation without forwarding a referrer policy', async () => {
+        const fake = fixture(true);
+        await fake.call('Target.setAutoAttach', autoAttach);
+        await fake.call('Page.getFrameTree', {}, VIRTUAL_SESSION);
+        const destination = { url: 'https://example.test/next', frameId: frame.id };
+        expect(await fake.call('Page.navigate', { ...destination, referrerPolicy: 'unsafeUrl' }, VIRTUAL_SESSION)).toHaveProperty('result');
+        expect(fake.calls.at(-1)).toEqual({ method: 'Page.navigate', params: destination });
+        const count = fake.calls.length;
+        for (const extra of [{ referrer: 'https://example.test/private' }, { referrerPolicy: 'origin' }, { url: 'file:///other' }]) {
+            expect(await fake.call('Page.navigate', { ...destination, referrerPolicy: 'unsafeUrl', ...extra }, VIRTUAL_SESSION)).toHaveProperty('error');
+        }
+        expect(fake.calls).toHaveLength(count);
+        fake.browser.close();
+    });
+
+    test('projects a described input without exposing its native shadow roots', async () => {
+        const fake = fixture();
+        await fake.call('Target.setAutoAttach', autoAttach);
+        await fake.call('Runtime.evaluate', { expression: 'document.querySelector("input")' }, VIRTUAL_SESSION);
+        const described = await fake.call('DOM.describeNode', { objectId: 'object-7' }, VIRTUAL_SESSION);
+        expect(described).toMatchObject({ result: { node: { nodeName: 'INPUT', backendNodeId: 17 } } });
+        expect(described).not.toHaveProperty('result.node.shadowRoots');
+        expect(await fake.call('DOM.resolveNode', { backendNodeId: 18 }, VIRTUAL_SESSION)).toHaveProperty('error');
+        expect(fake.calls.at(-1)?.method).toBe('DOM.describeNode');
+        fake.browser.close();
     });
 
     test('refuses other sessions, targets, files, destinations and unknown or extra fields', async () => {

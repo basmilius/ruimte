@@ -63,7 +63,10 @@ export const commands = {
     ],
     'Page.removeScriptToEvaluateOnNewDocument': [z.strictObject({ identifier: key }), empty],
     'Page.navigate': [
-        z.strictObject({ url: navigationUrl, frameId: key.optional() }),
+        z
+            .strictObject({ url: navigationUrl, frameId: key.optional(), referrerPolicy: z.literal('unsafeUrl').optional() })
+            // Playwright sends this policy even when it supplies no referrer.
+            .transform(({ referrerPolicy: _referrerPolicy, ...params }) => params),
         z
             .strictObject({ frameId: key, loaderId: text.optional(), errorText: text.optional(), isDownload: boolean.optional() })
             .transform(({ errorText, ...result }) => (errorText ? { ...result, errorText: 'Navigation failed' } : result))
@@ -191,18 +194,21 @@ export const commands = {
         z.strictObject({ backendNodeId: natural, frameId: key, nodeId: natural.optional() })
     ],
     'Input.dispatchMouseEvent': [
-        z.strictObject({
-            type: z.enum(['mousePressed', 'mouseReleased', 'mouseMoved', 'mouseWheel']),
-            x: number,
-            y: number,
-            ...inputOptions,
-            button: z.enum(['none', 'left', 'middle', 'right', 'back', 'forward']).optional(),
-            buttons: natural.max(31).optional(),
-            clickCount: natural.optional(),
-            deltaX: number.optional(),
-            deltaY: number.optional(),
-            pointerType: z.literal('mouse').optional()
-        }),
+        z
+            .strictObject({
+                type: z.enum(['mousePressed', 'mouseReleased', 'mouseMoved', 'mouseWheel']),
+                x: number,
+                y: number,
+                ...inputOptions,
+                button: z.enum(['none', 'left', 'middle', 'right', 'back', 'forward']).optional(),
+                buttons: natural.max(31).optional(),
+                clickCount: natural.optional(),
+                deltaX: number.optional(),
+                deltaY: number.optional(),
+                pointerType: z.literal('mouse').optional(),
+                force: z.literal([0, 0.5]).optional()
+            })
+            .transform(({ force: _force, ...params }) => params),
         empty
     ],
     'Input.dispatchKeyEvent': [

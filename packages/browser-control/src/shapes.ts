@@ -117,33 +117,36 @@ interface DomNode {
     frameId?: string;
     children?: DomNode[];
 }
-export const domNode: z.ZodType<DomNode> = z.strictObject({
-    nodeId: natural,
-    parentId: natural.optional(),
-    backendNodeId: natural,
-    nodeType: natural,
-    nodeName: text,
-    localName: text,
-    nodeValue: text,
-    childNodeCount: natural.optional(),
-    get children() {
-        return z.array(domNode).optional();
-    },
-    attributes: z.array(text).optional(),
-    documentURL: text.optional(),
-    baseURL: text.optional(),
-    publicId: text.optional(),
-    systemId: text.optional(),
-    internalSubset: text.optional(),
-    xmlVersion: text.optional(),
-    name: text.optional(),
-    value: text.optional(),
-    pseudoType: key.optional(),
-    shadowRootType: key.optional(),
-    frameId: key.optional(),
-    isSVG: boolean.optional(),
-    compatibilityMode: key.optional()
-});
+export const domNode: z.ZodType<DomNode> = z
+    .strictObject({
+        nodeId: natural,
+        parentId: natural.optional(),
+        backendNodeId: natural,
+        nodeType: natural,
+        nodeName: text,
+        localName: text,
+        nodeValue: text,
+        childNodeCount: natural.optional(),
+        get children() {
+            return z.array(domNode).optional();
+        },
+        attributes: z.array(text).optional(),
+        documentURL: text.optional(),
+        baseURL: text.optional(),
+        publicId: text.optional(),
+        systemId: text.optional(),
+        internalSubset: text.optional(),
+        xmlVersion: text.optional(),
+        name: text.optional(),
+        value: text.optional(),
+        pseudoType: key.optional(),
+        shadowRootType: key.optional(),
+        shadowRoots: z.array(z.unknown()).optional(),
+        frameId: key.optional(),
+        isSVG: boolean.optional(),
+        compatibilityMode: key.optional()
+    })
+    .transform(({ shadowRoots: _shadowRoots, ...node }) => node);
 
 function networkAddress(value: string): string {
     try {

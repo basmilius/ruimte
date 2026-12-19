@@ -49,6 +49,7 @@ class FakeContents extends EventEmitter {
     text = '';
     url = 'https://example.test/';
     destroyed = false;
+    backgroundThrottling = true;
     mainFrame = { framesInSubtree: [{ url: this.url }] };
 
     isDestroyed(): boolean {
@@ -127,6 +128,7 @@ test('only the registered local guest of the top frame attaches, on an allowed l
     guest.mainFrame.framesInSubtree.push({ url: 'file:///local' });
     expect(await call('attach', attachment)).toBe(false);
     expect(guest.debugger.calls).toEqual([]);
+    expect(guest.backgroundThrottling).toBe(true);
     guest.mainFrame.framesInSubtree.pop();
     expect(await call('attach', attachment)).toBe(true);
     expect(guest.debugger.calls).toEqual([['Page.setInterceptFileChooserDialog', { enabled: true, cancel: true }]]);
@@ -226,9 +228,21 @@ test('a destroyed guest releases the control and a failed detach cannot acknowle
 });
 
 test('the native lease expires even when the owner stops sending messages', async () => {
-    const { call, attachment, guest } = setup();
+    const { call, attachment, guest, host, other } = setup();
     expect(await call('attach', attachment)).toBe(true);
+    expect(guest.backgroundThrottling).toBe(false);
+    expect(host.backgroundThrottling).toBe(true);
+    expect(other.backgroundThrottling).toBe(true);
     jest.advanceTimersByTime(6000);
     expect(guest.debugger.isAttached()).toBe(false);
+    expect(guest.backgroundThrottling).toBe(true);
     expect(call('stop', binding)).toBe(true);
+});
+
+test('stopping preserves a guest that already had background throttling disabled', async () => {
+    const { call, attachment, guest } = setup();
+    guest.backgroundThrottling = false;
+    expect(await call('attach', attachment)).toBe(true);
+    expect(call('stop', binding)).toBe(true);
+    expect(guest.backgroundThrottling).toBe(false);
 });

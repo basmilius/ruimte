@@ -153,6 +153,7 @@ export function installBrowserControl(ipc: DesktopIpc, options: Options) {
         const guest = candidate;
         const ownerFrame = frame;
         let notifyOnClose = true;
+        let restoreBackgroundThrottling = false;
         let onEvent: Parameters<Parameters<typeof openGuestControl>[0]['listen']>[0] | undefined;
         let onLost: (() => void) | undefined;
 
@@ -161,6 +162,9 @@ export function installBrowserControl(ipc: DesktopIpc, options: Options) {
             session.clean = clean;
             delete session.pending;
             clearTimeout(session.timer);
+            if (restoreBackgroundThrottling && !guest.isDestroyed()) {
+                guest.backgroundThrottling = true;
+            }
             host.off('did-start-navigation', hostNavigation);
             host.off('render-process-gone', lost);
             host.off('destroyed', lost);
@@ -260,6 +264,11 @@ export function installBrowserControl(ipc: DesktopIpc, options: Options) {
             if (!current(session)) {
                 close(false);
                 return false;
+            }
+            // Playwright compares animation frames before clicking, even when the host window is hidden.
+            if (guest.backgroundThrottling) {
+                restoreBackgroundThrottling = true;
+                guest.backgroundThrottling = false;
             }
             session.page = openGuestControl(
                 {
