@@ -20,7 +20,7 @@ function LocalImage({ path, ...props }: ImageProps & { path: string }) {
     return <img {...props} src={bytes.url ?? undefined} loading="lazy" referrerPolicy="no-referrer" />;
 }
 
-function DocumentImage({ src, alt, title, width, height }: ImageProps) {
+export function DocumentImage({ src, alt, title, width, height }: ImageProps) {
     const folder = useFileLinkCwd();
     const draw = useContext(DocumentImageContext);
     const path = markdownImagePath(src ?? '', folder);
@@ -35,7 +35,7 @@ function DocumentImage({ src, alt, title, width, height }: ImageProps) {
     );
 }
 
-export const DOCUMENT_COMPONENTS = { img: DocumentImage };
+const DOCUMENT_COMPONENTS = { img: DocumentImage };
 
 export function FileMarkdown({ text }: { text: string }) {
     const { t } = useTranslation('panels');

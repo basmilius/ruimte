@@ -1,7 +1,7 @@
 import { toolSummary } from '@adecore/agents-react/chat';
 import { FileLinkContext, Markdown } from '@adecore/agents-react/chat/ui';
 import type { ComponentProps } from 'react';
-import { DOCUMENT_COMPONENTS } from '@/files/FileMarkdown';
+import { DocumentImage } from '@/files/FileMarkdown';
 import { dirnameOf } from '@/paths/file-path';
 import type { ChatDocument } from '@/render-port/render-port';
 
@@ -18,7 +18,7 @@ function ThreadLink({ href, children }: ComponentProps<'a'>) {
     return href === undefined || href.startsWith('#') ? <span>{children}</span> : <a href={href}>{children}</a>;
 }
 
-const THREAD_COMPONENTS = { ...DOCUMENT_COMPONENTS, a: ThreadLink };
+const THREAD_COMPONENTS = { img: DocumentImage, a: ThreadLink };
 
 function ThreadText({ text, breaks = false }: { text: string; breaks?: boolean }) {
     return <Markdown text={text} breaks={breaks} fileLinks={false} componentOverrides={THREAD_COMPONENTS} />;
