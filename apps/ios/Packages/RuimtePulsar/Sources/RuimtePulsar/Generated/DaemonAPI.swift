@@ -21,6 +21,7 @@ public enum WireRequest: String, CaseIterable, Sendable {
     case `artifactImportFrom` = "artifact.importFrom"
     case `artifactList` = "artifact.list"
     case `artifactRemove` = "artifact.remove"
+    case `artifactRemoveMany` = "artifact.removeMany"
     case `artifactSave` = "artifact.save"
     case `artifactSaveFolder` = "artifact.saveFolder"
     case `artifactStorage` = "artifact.storage"

@@ -113,6 +113,7 @@
     "artifact.importFrom",
     "artifact.list",
     "artifact.remove",
+    "artifact.removeMany",
     "artifact.save",
     "artifact.saveFolder",
     "artifact.storage",

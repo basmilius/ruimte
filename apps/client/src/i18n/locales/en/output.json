@@ -9,6 +9,11 @@
     },
     "panel": {
         "search": "Search Output",
+        "select": "Select",
+        "selected_one": "{{count}} selected, {{size}}",
+        "selected_other": "{{count}} selected, {{size}}",
+        "selectAll": "Select all",
+        "selectNone": "Clear",
         "filters": "Filters",
         "reset": "Reset",
         "loading": "Loading",
@@ -167,6 +172,8 @@
         "version": "Remove version…",
         "title": "Remove {{title}}?",
         "versionTitle": "Remove version {{number}}?",
+        "manyTitle_one": "Remove {{title}}?",
+        "manyTitle_other": "Remove {{count}} items?",
         "description_one": "Removes {{count}} version, {{size}}, from {{machine}} for good.",
         "description_other": "Removes {{count}} versions, {{size}}, from {{machine}} for good.",
         "versionDescription": "Removes this version, {{size}}, from {{machine}} for good.",
@@ -174,6 +181,7 @@
         "confirm": "Remove",
         "removed": "Removed",
         "freed": "{{size}} freed",
-        "failed": "Could not remove this"
+        "failed": "Could not remove this",
+        "failedMany": "Could not remove these"
     }
 }

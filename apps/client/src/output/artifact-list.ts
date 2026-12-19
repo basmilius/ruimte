@@ -125,3 +125,15 @@ export function suggestedCopyName(artifact: Artifact, version: ArtifactVersion):
     }
     return slugOf(artifact.title, 'output');
 }
+
+/* The ids from `anchor` to `target` as the list shows them, both ends in; only `target` when the anchor left the list. */
+export function rangeBetween(ordered: readonly string[], anchor: string | null, target: string): string[] {
+    const from = anchor === null ? -1 : ordered.indexOf(anchor);
+    const to = ordered.indexOf(target);
+
+    if (from === -1 || to === -1) {
+        return [target];
+    }
+
+    return ordered.slice(Math.min(from, to), Math.max(from, to) + 1);
+}

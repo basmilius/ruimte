@@ -409,6 +409,47 @@ export class ArtifactStore {
         });
     }
 
+    /*
+     * Removes the named artifacts whole under one register write, skipping one that is already gone.
+     * Like `remove`, each folder moves into staging first.
+     */
+    removeMany(artifactIds: readonly string[]): Promise<{ artifacts: number; removed: number; freedBytes: number }> {
+        return this.writes.run(async () => {
+            const going = [...new Set(artifactIds)].flatMap((artifactId) => {
+                const entry = this.entries.get(artifactId);
+
+                return entry ? [{ artifactId, entry }] : [];
+            });
+
+            if (going.length === 0) {
+                throw new ArtifactError('not-found', 'No such artifact on this machine');
+            }
+
+            const trash: string[] = [];
+            let removed = 0;
+            let freedBytes = 0;
+
+            for (const { artifactId, entry } of going) {
+                trash.push(await this.moveToTrash(join(this.root, artifactId)));
+                this.entries.delete(artifactId);
+                removed += entry.versions.length;
+                freedBytes += totalOf(entry.versions);
+            }
+
+            await this.writeRegister();
+
+            for (const staged of trash) {
+                await bestEffort('discardStaging', this.discardStaging(staged));
+            }
+
+            for (const { artifactId, entry } of going) {
+                this.emit({ artifactId, projectId: entry.artifact.projectId, removed: true });
+            }
+
+            return { artifacts: going.length, removed, freedBytes };
+        });
+    }
+
     /* Every artifact with all its versions, oldest version first; what storage and cleanup read. */
     all(): Array<{ artifact: Artifact; versions: ArtifactVersion[] }> {
         return [...this.entries.values()].map((entry) => ({ artifact: entry.artifact, versions: entry.versions.map(publicVersion) }));
