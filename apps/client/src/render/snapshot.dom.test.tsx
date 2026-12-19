@@ -96,6 +96,25 @@ describe('a snapshot', () => {
         expect(container.querySelector('script')).not.toBeNull();
     });
 
+    test('lays the document out in the type a person picked, as it was measured', async () => {
+        const root = document.documentElement;
+        const kept = root.getAttribute('style');
+
+        root.setAttribute('style', 'font-size: 14px; --font-sans: "My Face", sans-serif');
+
+        try {
+            const html = await snapshot(containerOf('<p>Text</p>'), { format: 'pdf', theme: 'light' }, depsOf());
+
+            expect(parsed(html).documentElement.getAttribute('style')).toBe('font-size: 14px; --font-sans: "My Face", sans-serif');
+        } finally {
+            if (kept === null) {
+                root.removeAttribute('style');
+            } else {
+                root.setAttribute('style', kept);
+            }
+        }
+    });
+
     test('keeps the words of a path that opens a file, without the button or where the file is', async () => {
         const container = containerOf(
             '<p>See <button type="button" data-file-path="src/main.ts" data-file-cwd="/work/a"><code>main.ts</code></button> first.</p>'

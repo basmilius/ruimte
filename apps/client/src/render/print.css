@@ -50,6 +50,7 @@ body {
 
 /* What only scrolled on screen shows whole: a code block and a scroller of the client's or ADE CORE's utilities. */
 pre,
+[data-render-root] .ade-scroll-viewport,
 [data-render-root] [class*='overflow-auto'],
 [data-render-root] [class*='overflow-scroll'],
 [data-render-root] [class*='overflow-x-auto'],

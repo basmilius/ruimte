@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { DocumentImageProps } from '@/files/document-image';
 import type { DocumentFileReader } from '@/render-port/render-port';
 import { drawsImageMime } from '@/surface/panels/file-kind';
-import { useMemberOmits } from './member-failure';
+import { omitsMember, useMemberOmits } from './member-failure';
 import { RENDER_ERROR, RENDER_ERROR_CODE, RENDER_PENDING } from './ready';
 import { failureOf, readStageFile, StageSourcesContext, type Failure } from './sources';
 
@@ -82,7 +82,7 @@ function immediateImage(src: string, path: string | null): ImageState {
 
 /*
  * Eager from its first render, and marked while it reads or once it failed, so the stage can tell the two apart. With
- * `foreign`, a picture on the web or outside the project is a placeholder that names it by its alt text, never a failure.
+ * `foreign`, a picture on the web, outside the project or gone is a placeholder that names it by its alt text, never a failure.
  */
 export function StageImage({
     src,
@@ -98,7 +98,7 @@ export function StageImage({
     const { t } = useTranslation('panels');
     const state = useStageImage(src ?? '', path, read);
     const props = { alt, title, width, height, style };
-    const placeholder = foreign === 'placeholder' && state.status === 'failed' && state.code === 'outside-project';
+    const placeholder = foreign === 'placeholder' && state.status === 'failed' && omitsMember(state.code);
     const omitted = useMemberOmits(state.status === 'failed' && !placeholder ? state : null);
 
     if (omitted) {

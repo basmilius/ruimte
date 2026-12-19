@@ -22,6 +22,7 @@ import { useContributions } from '@/state/extension-registry';
 import { endpointKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useTextDrafts } from '@/state/text-drafts';
+import { useTheme } from '@/state/theme';
 import { useToasts } from '@/state/toasts';
 import { useUi } from '@/state/ui';
 import { TransportError } from '@/transport';
@@ -1123,7 +1124,7 @@ describe('bytes of a project file', () => {
         ]);
     });
 
-    test('answers refused for a file that changed between two pieces, and limit for one past what a read holds', async () => {
+    test('answers conflict for a file that changed between two pieces, and limit for one past what a read holds', async () => {
         const machine = new FakeMachine();
         const { api } = loaded({ 'files.read': 'Reads exports' });
 
@@ -1131,7 +1132,7 @@ describe('bytes of a project file', () => {
         disconnect = connectFakeMachine(machine);
         useProject.setState({ current: PROJECT });
 
-        expect(await api.files.readBytes('moving.pdf')).toMatchObject({ ok: false, error: { code: 'refused' } });
+        expect(await api.files.readBytes('moving.pdf')).toMatchObject({ ok: false, error: { code: 'conflict' } });
 
         machine.answer('fs.readBytes', () => {
             throw new TransportError('too-large', 'Too large');
@@ -1197,7 +1198,7 @@ describe('bytes of a project file', () => {
         expect(most).toBe(2);
     });
 
-    test('answers limit past 32 MiB before it asks the machine, refused for a file that is there, and throws on what is no bytes', async () => {
+    test('answers limit past 32 MiB before it asks the machine, exists for a file that is there, and throws on what is no bytes', async () => {
         const machine = new FakeMachine();
         const { api } = loaded({ 'files.write': 'Writes exports' });
 
@@ -1209,7 +1210,7 @@ describe('bytes of a project file', () => {
 
         expect(await api.files.writeBytes('big.bin', new Uint8Array(EXTENSION_FILE_MAX_BYTES + 1))).toMatchObject({ ok: false, error: { code: 'limit' } });
         expect(machine.requests('fs.writeBytesStart')).toEqual([]);
-        expect(await api.files.writeBytes('taken.bin', Uint8Array.from([1]))).toMatchObject({ ok: false, error: { code: 'refused' } });
+        expect(await api.files.writeBytes('taken.bin', Uint8Array.from([1]))).toMatchObject({ ok: false, error: { code: 'exists' } });
         expect(() => api.files.writeBytes('text.bin', 'text' as never)).toThrow(TypeError);
         expect(await api.files.writeBytes('../out.bin', Uint8Array.from([1]))).toMatchObject({ ok: false, error: { code: 'outside-project' } });
     });
@@ -1461,6 +1462,17 @@ describe('a render to PDF', () => {
         ]);
         expect(JSON.stringify(machine.sent)).not.toContain('elders');
         expect(JSON.stringify(machine.sent)).not.toContain('../pic.png');
+    });
+
+    test('answers the theme of the scope it stands in, and of the window without one', async () => {
+        const { api } = loaded({});
+        const Side = () => createElement('i', null, api.useTheme().side);
+        const other = useTheme.getState().resolved === 'dark' ? 'light' : 'dark';
+
+        mounted = mount();
+        await mounted.render(createElement('div', null, createElement(Side), createElement(ThemeScope, { theme: other }, createElement(Side))));
+
+        expect([...mounted.host.querySelectorAll('i')].map((side) => side.textContent)).toEqual([useTheme.getState().resolved, other]);
     });
 
     test('draws the picture of a file that lies in the project folder itself', async () => {

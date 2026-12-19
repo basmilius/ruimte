@@ -1040,6 +1040,21 @@ describe('a render of a file or a note, which the desktop app captures', () => {
             expect(taken[0]?.html).toContain('Said on the far machine.');
         });
 
+        test('draws a picture of that machine as a placeholder, never the one at the same path here', async () => {
+            const taken = camera();
+            const api = loaded({ ...READS, 'chats.read': 'Reads chats' });
+            const disconnectThere = connectFakeMachine(there, REMOTE);
+
+            there.answer('extension.chatDocument', () => ({ plans: [], items: [said('![Chart](img/chart.png)')] }));
+
+            expect(await outsideAct(() => api.host.render({ node: { id: 'far-talk' } }, { format: 'pdf' })).finally(disconnectThere)).toEqual({
+                ok: true,
+                value: PNG
+            });
+            expect(taken[0]?.html).toContain('Image not included: Chart');
+            expect(machine.requests('fs.readBytes')).toEqual([]);
+        });
+
         test('answers unavailable while it is not, and is its frame with that reason on a canvas', async () => {
             const taken = camera();
             const api = loaded({ ...READS, 'chats.read': 'Reads chats' });

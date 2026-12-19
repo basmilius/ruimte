@@ -422,6 +422,16 @@ describe('a chat for an export', () => {
         expect(document?.items[3]).toMatchObject({ input: { file_path: 'notes.md', content: 'x'.repeat(500) }, output: null });
     });
 
+    test('fails when a plan cannot be read, rather than leave it out', async () => {
+        const failing = storeWith({
+            sources: () => [],
+            chat: () => ({ items: thread, info }),
+            chatPlans: () => Promise.reject(new Error('The plan is damaged'))
+        });
+
+        await expect(failing.chatDocument('chat', null)).rejects.toThrow('The plan is damaged');
+    });
+
     test('with a tail hands over the last items alone, without plans', async () => {
         expect(await store.chatDocument('chat', 2)).toEqual({
             plans: [],

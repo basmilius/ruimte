@@ -240,7 +240,8 @@ export class ContextStore {
         if (tail !== null) {
             return { plans: [], items: items.slice(-tail) };
         }
-        const plans = (await this.readers.chatPlans?.(chatId).catch(() => [])) ?? [];
+        // A plan that cannot be read fails the export, which would otherwise leave it out without a word.
+        const plans = (await this.readers.chatPlans?.(chatId)) ?? [];
         return { plans: plans.map((plan) => planToMarkdown(plan)), items };
     }
 

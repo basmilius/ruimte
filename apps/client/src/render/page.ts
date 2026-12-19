@@ -82,3 +82,30 @@ export function pageLayout(options: PageOptions = {}): PageLayout {
 export function rowsTallerThanPage(container: Element, layout: Pick<PageLayout, 'contentHeightPx'>): Element[] {
     return [...container.querySelectorAll('tr')].filter((row) => row.getBoundingClientRect().height > layout.contentHeightPx);
 }
+
+/* Below this a table is too small to read, so its words break as well. */
+const TABLE_MIN_SCALE = 0.5;
+
+/*
+ * A table wider than the text around it scrolls on screen, which a document cannot, so its last columns would fall off.
+ * It is drawn smaller as a whole, never with its words broken, which would squeeze a short column beside a long one. A
+ * table on a canvas stays as the frame around it shows it.
+ */
+export function fitTables(container: HTMLElement): void {
+    for (const table of container.querySelectorAll('table')) {
+        const room = table.parentElement?.clientWidth ?? 0;
+        const width = table.scrollWidth;
+
+        if (room === 0 || width <= room || table.closest('[data-scene]') !== null) {
+            continue;
+        }
+
+        const scale = Math.max(TABLE_MIN_SCALE, Math.floor((room / width) * 100) / 100);
+
+        table.style.setProperty('zoom', String(scale));
+
+        if (room / width < TABLE_MIN_SCALE) {
+            table.style.overflowWrap = 'anywhere';
+        }
+    }
+}

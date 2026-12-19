@@ -14,6 +14,8 @@ API version `1` is a preview. It goes to a small group of invited developers fir
 - In a surface, `FileDocument` loads pictures from inside the project only, with your `files.read`. A picture outside the project or on the web shows as a placeholder with its alt text.
 - `host.print` with its dialog open no longer holds up renders of the window, and does not count toward the three a window prints at a time. A second print waits until the dialog closes.
 - `host.print` keeps its dialog open when the window turns to another project. A dialog without an answer for 15 minutes is closed, and the call answers `failed`.
+- `files.readBytes` and `files.writeBytes` answer two new codes: `exists` for a name that is taken and `conflict` for a file that changed meanwhile. Both were `refused`.
+- `useTheme` answers the side of the `ThemeScope` around it, and so the theme a render asked for.
 - In the test host, `FileDocument` draws the text `answers['files.readText']` gives for its path.
 - An extension needs no change.
 

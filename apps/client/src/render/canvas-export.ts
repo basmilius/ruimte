@@ -17,7 +17,7 @@ import { RenderError, renderExport, type SceneBody, type SceneMark, type SceneNo
 import { textRect } from '@/state/edge-lines';
 import { canvasEdges, canvasMarks } from '@/surface/canvas-members';
 import { extensionOf, isHtmlName } from '@/surface/panels/file-kind';
-import { readChatDocument } from './chat-document';
+import { chatRunsElsewhere, readChatDocument } from './chat-document';
 import { omitsMember } from './member-failure';
 import { escapeXml, nestedSvg, prefixSvgIds, SCENE_TITLE_HEIGHT, sceneOf, textLines, type Scene } from './scene';
 import { failureOf } from './sources';
@@ -206,7 +206,11 @@ async function bodyOf(request: KindExportRequest, node: ProjectNode, index: numb
             // The end of the thread, as the chat node shows it on the canvas, never the whole of it for one frame.
             const document = await readChatDocument(request, node, node.id, chatTail(node));
 
-            return { kind: 'document', target: { kind: 'chat', document, path: absoluteOf(request.within, 'chat.md') }, end: true };
+            return {
+                kind: 'document',
+                target: { kind: 'chat', document, path: absoluteOf(request.within, 'chat.md'), elsewhere: chatRunsElsewhere(request, node) },
+                end: true
+            };
         } catch (e) {
             // A chat that cannot be read, such as one on a machine this window does not reach, is its frame like any node it
             // cannot draw. Only a `RenderError` of the read says why in words of its own; a machine's message may name a path.

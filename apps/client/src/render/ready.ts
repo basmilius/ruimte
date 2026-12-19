@@ -85,8 +85,6 @@ export async function waitUntilReady(page: ReadyPage, clock: ReadyClock, deadlin
         });
 
     try {
-        await within(page.fonts());
-
         for (;;) {
             const inspection = page.inspect();
 
@@ -98,6 +96,10 @@ export async function waitUntilReady(page: ReadyPage, clock: ReadyClock, deadlin
                 await within(after(POLL_MS, true));
                 continue;
             }
+
+            // Once everything is there, since what came in late may be the first to use a face, and a snapshot leaves out
+            // one that has not loaded.
+            await within(page.fonts());
 
             const before = changes;
 

@@ -131,6 +131,8 @@ export async function snapshot(container: HTMLElement, options: SnapshotOptions,
     const pageCss = options.format === 'png' ? groundCss : `${layout.css}${groundCss}`;
     const html = documentOf({
         lang: doc.documentElement.lang || 'en',
+        // The type a person picked is set on the root: without it the document is laid out in other sizes than it was measured in.
+        rootStyle: doc.documentElement.getAttribute('style') ?? '',
         theme: options.theme,
         title: options.title ?? '',
         csp: cspFor(),
@@ -603,10 +605,10 @@ function styleElement(css: string): string {
     return `<style>\n${css.replace(/<\/(style)/gi, '<\\/$1')}\n</style>`;
 }
 
-function documentOf(parts: { lang: string; theme: SnapshotTheme; title: string; csp: string; styles: string[]; body: string }): string {
+function documentOf(parts: { lang: string; rootStyle: string; theme: SnapshotTheme; title: string; csp: string; styles: string[]; body: string }): string {
     return [
         '<!doctype html>',
-        `<html lang="${escapeHtml(parts.lang)}" data-theme="${parts.theme}">`,
+        `<html lang="${escapeHtml(parts.lang)}" data-theme="${parts.theme}"${parts.rootStyle === '' ? '' : ` style="${escapeHtml(parts.rootStyle)}"`}>`,
         '<head>',
         '<meta charset="utf-8">',
         `<meta http-equiv="Content-Security-Policy" content="${escapeHtml(parts.csp)}">`,

@@ -1,6 +1,6 @@
 import { readChatPreferences } from '@adecore/agents-react/chat';
 import { useChats, useProvidersStore } from '@adecore/agents-react/state';
-import { ErrorBoundary } from '@adecore/ui';
+import { ErrorBoundary, useThemeScope } from '@adecore/ui';
 import * as format from '@adecore/ui/format';
 import { ActionRefusal } from '@ruimte/actions';
 import {
@@ -1857,7 +1857,10 @@ export function clientApiFor(extension: LoadedExtension, live: () => boolean = (
             return { id: useFocusedMachine().endpointId };
         },
         useTheme() {
-            return { side: useUiTheme((state) => state.resolved) };
+            const window = useUiTheme((state) => state.resolved);
+
+            // Inside a `ThemeScope`, and so in a render, the side that is drawn there.
+            return { side: useThemeScope() ?? window };
         },
         Chat(props: { id: string }) {
             hookPermission(useExtension(), 'Chat');

@@ -12,6 +12,8 @@ export type ExtensionErrorCode =
     | 'no-canvas'
     | 'not-found'
     | 'outside-project'
+    | 'exists'
+    | 'conflict'
     | 'refused'
     | 'limit'
     | 'timeout'
@@ -196,6 +198,7 @@ export function defineExtensionSettings(
 ): void;
 export function useSetting<Value extends boolean | string>(key: string): Value;
 export function useMachine(): { id: string };
+/** The side drawn here: the window's, or inside a `ThemeScope`, and so in a render, the side of that. */
 export function useTheme(): { side: 'light' | 'dark' };
 /** The chat of this id on the machine in front, or null when it has none. */
 export function useChat(id: string): ChatSummary | null;
@@ -517,7 +520,8 @@ export interface PickedFile {
  * too, so a picture on the web fails the render. `component` is a component of the extension's own, drawn with `props`;
  * it signals what it still waits on with `data-render-pending` on an element. `html` is markup, cleaned of scripts,
  * handlers, frames and anything it would fetch before it is drawn; its styles hold only for itself, and global rules
- * such as `@font-face` and `@page` are left out.
+ * such as `@font-face` and `@page` are left out. A document has no controls, so buttons, menus and fields of text are
+ * left out of both with what they say, and a checkbox stays as a mark.
  *
  * `node` and `view` are a node on any canvas of the open project, or one of its views, drawn whole whatever is selected
  * in it. Both need `context.read`, and then what the kind reads: a file node or view and a note `files.read` too, for
@@ -687,13 +691,14 @@ export const files: {
     write(path: string, text: string): Promise<Result<void>>;
     /**
      * Every byte of a file, up to 32 MiB (`limit` past it), read the same way on a machine elsewhere. Needs `files.read`. A
-     * file that changes while it is read answers `refused`, as do `.git` and `.ruimte`. A machine from before it answers `unavailable`.
+     * file that changes while it is read answers `conflict`, and `.git` and `.ruimte` answer `refused`. A machine from before
+     * it answers `unavailable`.
      */
     readBytes(path: string): Promise<Result<Uint8Array>>;
     /**
      * Makes a new file of `bytes`, up to 32 MiB (`limit` past it), with the folders it needs. Needs `files.write`. A file
-     * that is there answers `refused`, unless `replace` swaps it whole; one that changed while the bytes were on their way
-     * still answers `refused` and stays as it was. Only a whole file takes the name. A machine from before it answers `unavailable`.
+     * that is there answers `exists`, unless `replace` swaps it whole; one that changed while the bytes were on their way
+     * answers `conflict` and stays as it was. Only a whole file takes the name. A machine from before it answers `unavailable`.
      * Two writes of a window go at once and the rest wait their turn, so a batch may start them all together.
      */
     writeBytes(path: string, bytes: Uint8Array, options?: { replace?: boolean }): Promise<Result<void>>;

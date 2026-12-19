@@ -1,6 +1,6 @@
 import { RENDER_WAITING_MAX } from '@ruimte/contracts';
 import { RenderError, type StageRequest } from '@/render-port/render-port';
-import { containerPage, pageClock, RENDER_PENDING, waitUntilReady } from './ready';
+import { containerPage, pageClock, RENDER_DEADLINE_MS, RENDER_PENDING, waitUntilReady, type ReadyClock } from './ready';
 import type { StageSources } from './sources';
 
 /*
@@ -127,6 +127,21 @@ export async function renderOnStage<Value>(request: StageRequest, take: (contain
     }
 }
 
+/* One picture or font that never answers would otherwise hold the stage, and every render after it, for good. */
+async function withinDeadline<Value>(work: Value | Promise<Value>, clock: ReadyClock, deadlineMs: number): Promise<Value> {
+    const expired = Promise.withResolvers<never>();
+    const timer = clock.setTimeout(
+        () => expired.reject(new RenderError('timeout', `The document was not taken within ${Math.round(deadlineMs / 1000)} s`)),
+        deadlineMs
+    );
+
+    try {
+        return await Promise.race([work, expired.promise]);
+    } finally {
+        clock.clearTimeout(timer);
+    }
+}
+
 async function drawn<Value>(request: StageRequest, take: (container: HTMLElement) => Value | Promise<Value>): Promise<Value> {
     const { host, container } = stageContainer(request);
     const job: Job = { id: nextId++, request, container, sources: { link: request.link, within: request.within } };
@@ -137,7 +152,7 @@ async function drawn<Value>(request: StageRequest, take: (container: HTMLElement
     try {
         await waitUntilReady(containerPage(container), request.clock ?? pageClock(), request.deadlineMs);
 
-        return await take(container);
+        return await withinDeadline(take(container), request.clock ?? pageClock(), request.deadlineMs ?? RENDER_DEADLINE_MS);
     } finally {
         setJobs(jobs.filter((each) => each !== job));
         host.remove();

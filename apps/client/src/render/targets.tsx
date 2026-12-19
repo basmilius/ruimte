@@ -28,6 +28,11 @@ function drawForeignAsPlaceholder(props: DocumentImageProps) {
     return <StageImage {...props} foreign="placeholder" />;
 }
 
+/* A path of another machine is never looked up on this one. */
+function drawElsewhereAsPlaceholder(props: DocumentImageProps) {
+    return <StageImage {...props} path={null} foreign="placeholder" />;
+}
+
 /* A throw of what it holds, or of a lazy import that failed, as a failure the stage reads. */
 class StageBoundary extends Component<{ children: ReactNode }, { failure: Failure | null }> {
     override state: { failure: Failure | null } = { failure: null };
@@ -249,7 +254,7 @@ function TargetBody({ target, scope }: { target: RenderTarget; scope: number }) 
 
     if (target.kind === 'chat') {
         return (
-            <DocumentImageContext.Provider value={drawForeignAsPlaceholder}>
+            <DocumentImageContext.Provider value={target.elsewhere ? drawElsewhereAsPlaceholder : drawForeignAsPlaceholder}>
                 <ChatThread document={target.document} path={target.path} />
             </DocumentImageContext.Provider>
         );

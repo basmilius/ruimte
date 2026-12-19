@@ -238,7 +238,33 @@ describe('waiting until what was rendered settled', () => {
         expect(wait.done).toBe(true);
     });
 
-    test('waits for the fonts first, within the deadline', async () => {
+    test('waits for the fonts of what came in late, which a snapshot would leave out', async () => {
+        const clock = new FakeClock(true);
+        const page = new FakePage();
+        const asked: number[] = [];
+
+        page.change({ pending: ['the text'] });
+        page.fonts = () => {
+            asked.push(page.state.pending.length);
+
+            return Promise.resolve();
+        };
+
+        const wait = outcome(waitUntilReady(page, clock, 1000));
+
+        await clock.frame();
+        expect(asked).toEqual([]);
+
+        page.change({ pending: [] });
+        await settle();
+        await clock.frame();
+        await clock.frame();
+
+        expect(wait.done).toBe(true);
+        expect(asked).toEqual([0]);
+    });
+
+    test('waits for the fonts, within the deadline', async () => {
         const clock = new FakeClock(true);
         const page = new FakePage();
 

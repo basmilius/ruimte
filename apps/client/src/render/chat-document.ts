@@ -7,6 +7,11 @@ import type { Transport } from '@/transport-api/transport';
 import { machineAnswers } from '@/transport/features';
 import { FILE_PADDING, staged } from './export-kinds';
 
+/* Whether a chat runs on another machine than the one the call began on. */
+export function chatRunsElsewhere(request: KindExportRequest, node: ProjectNode | null): boolean {
+    return node !== null && endpointOfNode(node, request.endpointId) !== request.endpointId;
+}
+
 /*
  * The link to the machine a chat runs on: the one the call began on, or for a chat node on another machine that one's,
  * while this window is connected to it.
@@ -56,7 +61,12 @@ export async function exportChat(request: KindExportRequest): Promise<Uint8Array
 
     request.between();
 
-    return staged(request, { kind: 'chat', document, path: absoluteOf(request.within, 'chat.md') }, title || undefined, {
-        padding: FILE_PADDING
-    });
+    return staged(
+        request,
+        { kind: 'chat', document, path: absoluteOf(request.within, 'chat.md'), elsewhere: chatRunsElsewhere(request, node) },
+        title || undefined,
+        {
+            padding: FILE_PADDING
+        }
+    );
 }

@@ -1,6 +1,6 @@
 import { RenderError, type ExportRequest } from '@/render-port/render-port';
 import { renderOnStage } from './jobs';
-import { pageLayout, rowsTallerThanPage } from './page';
+import { fitTables, pageLayout, rowsTallerThanPage } from './page';
 import { snapshot, SnapshotError } from './snapshot';
 
 /*
@@ -40,6 +40,7 @@ export async function exportDocument<Result>(request: ExportRequest<Result>): Pr
         },
         async (container) => {
             request.between();
+            fitTables(container);
 
             // A row never breaks across pages and does not shrink, so one taller than a page would lose its end.
             if (image === undefined && rowsTallerThanPage(container, layout).length > 0) {

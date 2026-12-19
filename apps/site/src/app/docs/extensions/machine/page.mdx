@@ -33,6 +33,8 @@ render(readme.value);
 | `no-canvas` | No canvas is in front to put a node on. |
 | `not-found` | The node, file, chat or launch is not there. |
 | `outside-project` | A path leaves the project folder. |
+| `exists` | A file with that name is already there. |
+| `conflict` | The file changed while you read or wrote it. Read it again. |
 | `refused` | The machine or the person said no, such as a person who keeps the nodes `canvas.remove` asked about. |
 | `limit` | Too many calls in a while, such as a 21st `chats.send` to one chat within an hour. |
 | `timeout` | No answer in time. |
@@ -97,7 +99,7 @@ if (watching.ok) {
 
 `files.readText`, `readBytes` and `list` need `files.read`, `write` and `writeBytes` need `files.write`, and `open` shows a file in the editor without either.
 
-`readBytes` and `writeBytes` move a file of up to 32 MiB as a `Uint8Array`, such as a PDF or a picture. More answers `limit`. `writeBytes` makes the folders it needs and only a new file, so a name that is there answers `refused`. With `replace: true` it swaps a file that is there for the new one in one step:
+`readBytes` and `writeBytes` move a file of up to 32 MiB as a `Uint8Array`, such as a PDF or a picture. More answers `limit`. `writeBytes` makes the folders it needs and only a new file, so a name that is there answers `exists`. With `replace: true` it swaps a file that is there for the new one in one step:
 
 ```ts
 const pdf = await files.readBytes('export/report.pdf');
@@ -109,7 +111,7 @@ if (pdf.ok) {
 }
 ```
 
-The file takes the new name only once every byte is there. A file that changes while it is read or written answers `refused` and stays as it was. A path in `.git` or `.ruimte` answers `refused` too. A machine from before these two calls answers `unavailable`.
+The file takes the new name only once every byte is there. A file that changes while it is read or written answers `conflict` and stays as it was. A path in `.git` or `.ruimte` answers `refused`. A machine from before these two calls answers `unavailable`.
 
 A batch can start every `writeBytes` at once, for instance with `Promise.all`. Ruimte writes two at a time and the rest wait their turn.
 
@@ -278,7 +280,7 @@ The target is one of six:
 
 - `{ file }` is a file of the project as it is saved, drawn the way Ruimte shows it: markdown with its frontmatter, pictures and diagrams, code as a code block, or a picture. An HTML file or a file that isn't text answers `unavailable`. It needs `files.read`. Every picture the file names has to be inside the project as well, so a picture on the web, such as `![logo](https://…)`, fails the render. If the person has changes they haven't saved, Ruimte tells them the PDF leaves those out.
 - `{ component, props }` is a component of your own, a lazy import like any surface. While it still loads something, put `data-render-pending` on an element and remove it once the content is there.
-- `{ html }` is markup. Scripts, handlers, frames and anything it would fetch are removed before it is drawn. Its styles apply to the markup alone, with `html` and `body` meaning the markup's own box, and rules that would apply everywhere, such as `@font-face`, `@keyframes` and `@page`, are left out.
+- `{ html }` is markup. Scripts, handlers, frames, buttons, text fields and anything it would fetch are removed before it is drawn. Its styles apply to the markup alone, with `html` and `body` meaning the markup's own box, and rules that would apply everywhere, such as `@font-face`, `@keyframes` and `@page`, are left out.
 - `{ node }` is a node on any canvas of the open project, and `{ view }` one of its views. Both need `context.read`, and a file node or view and a note need `files.read` as well, for the pictures their markdown shows. Ruimte checks every permission before it reads anything, so a call that lacks one draws nothing and answers `permission-denied`. A drawing is drawn whole, whatever is selected in it.
 - `{ nodes }` is some nodes of one canvas, such as the ones a person selected: from 1 to 500, each named once. They are drawn as a canvas of their own, with only the lines between them. Nodes on two canvases answer `unavailable`.
 

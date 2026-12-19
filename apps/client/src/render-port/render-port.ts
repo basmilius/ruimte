@@ -25,8 +25,9 @@ export type RenderTarget =
     | { kind: 'file'; path: string; head?: true }
     | { kind: 'markdown'; text: string; path: string }
     // An agent wrote its text, so a picture on the web or outside the project is a placeholder with its alt text, where a
-    // file or a note fails on one.
-    | { kind: 'chat'; document: ChatDocument; path: string }
+    // file or a note fails on one. With `elsewhere` the chat runs on another machine, so every path in it names a file of
+    // that one, and the same path here may be another picture.
+    | { kind: 'chat'; document: ChatDocument; path: string; elsewhere: boolean }
     | { kind: 'component'; load: () => Promise<{ default: ComponentType<object> }>; props?: object }
     | { kind: 'html'; html: string }
     | SceneTarget;

@@ -315,6 +315,27 @@ describe('the render stage', () => {
         expect(taken.map((staged) => (staged.error as RenderError).code)).toEqual(['timeout', 'timeout', 'timeout']);
     });
 
+    test('gives up on a document that is never taken, and draws the next one', async () => {
+        let started = false;
+        const taking = renderOnStage(
+            { target: { kind: 'html', html: '<p>One</p>' }, within: WITHIN, link: machineTransport(LOCAL_ENDPOINT_ID), theme: 'light', width: 718, clock },
+            () => {
+                started = true;
+
+                return new Promise<never>(() => undefined);
+            }
+        ).catch((e: unknown) => e);
+
+        await until(() => started);
+        clock.expire();
+        expect(await taking).toMatchObject({ code: 'timeout', message: 'The document was not taken within 30 s' });
+
+        const next = await render({ kind: 'html', html: '<p>Two</p>' });
+
+        await until(() => next.done);
+        expect(next.value?.text).toBe('Two');
+    });
+
     test('keeps the styles of two foreign HTML renders started at once each to its own', async () => {
         const report = (color: string) => `<style>p { color: ${color}; }</style><p>Report</p>`;
         const [red, blue] = [await render({ kind: 'html', html: report('rgb(255, 0, 0)') }), await render({ kind: 'html', html: report('rgb(0, 0, 255)') })];
