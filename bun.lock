@@ -120,6 +120,7 @@
         "@adecore/shell": "catalog:",
         "@adecore/utils": "catalog:",
         "@ruimte/actions": "workspace:*",
+        "@ruimte/browser-control": "workspace:*",
         "@ruimte/contracts": "workspace:*",
         "@ruimte/csp": "workspace:*",
         "@ruimte/desktop-bridge": "workspace:*",
@@ -203,6 +204,7 @@
         "@modelcontextprotocol/client": "^2.6.0",
         "@modelcontextprotocol/server": "^2.6.0",
         "@ruimte/actions": "workspace:*",
+        "@ruimte/browser-control": "workspace:*",
         "@ruimte/contracts": "workspace:*",
         "@ruimte/pulsar": "workspace:*",
         "@ruimte/service": "workspace:*",
@@ -435,6 +437,18 @@
     },
     "packages/actions": {
       "name": "@ruimte/actions",
+      "version": "0.0.0",
+      "dependencies": {
+        "@ruimte/contracts": "workspace:*",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@types/bun": "^1.4.5",
+        "typescript": "^7.1.2",
+      },
+    },
+    "packages/browser-control": {
+      "name": "@ruimte/browser-control",
       "version": "0.0.0",
       "dependencies": {
         "@ruimte/contracts": "workspace:*",
@@ -1256,6 +1270,8 @@
     "@ruimte/actions": ["@ruimte/actions@workspace:packages/actions"],
 
     "@ruimte/bench": ["@ruimte/bench@workspace:apps/bench"],
+
+    "@ruimte/browser-control": ["@ruimte/browser-control@workspace:packages/browser-control"],
 
     "@ruimte/client": ["@ruimte/client@workspace:apps/client"],
 
