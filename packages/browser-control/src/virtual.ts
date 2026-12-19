@@ -133,7 +133,7 @@ export class VirtualBrowser {
     }
 
     private targetInfo(attached = this.attached): ControlData {
-        return { targetId: VIRTUAL_TARGET, type: 'page', title: '', url: 'about:blank', attached, canAccessOpener: false };
+        return { targetId: VIRTUAL_TARGET, browserContextId: 'ruimte-default', type: 'page', title: '', url: 'about:blank', attached, canAccessOpener: false };
     }
 
     private browserCommand(method: string, params: unknown): object {

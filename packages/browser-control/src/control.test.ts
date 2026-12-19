@@ -180,6 +180,9 @@ describe('one virtual browser page', () => {
         expect(await fake.call('Target.setAutoAttach', autoAttach)).toMatchObject({ result: {} });
         expect(await fake.call('Target.setAutoAttach', autoAttach)).toMatchObject({ result: {} });
         expect(fake.output.filter((message) => message.method === 'Target.attachedToTarget')).toHaveLength(1);
+        expect(fake.output.find((message) => message.method === 'Target.attachedToTarget')).toMatchObject({
+            params: { targetInfo: { browserContextId: 'ruimte-default' } }
+        });
         expect(await fake.call('Browser.setDownloadBehavior', { behavior: 'allowAndName', downloadPath: '/unused', eventsEnabled: true })).toMatchObject({
             result: {}
         });
