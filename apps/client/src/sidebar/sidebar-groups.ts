@@ -3,6 +3,7 @@ import type { AgentStatus } from '@ruimte/contracts';
 import { useEffect, useMemo } from 'react';
 import { useCardWaits } from '@/attention/card-waits';
 import { sidebarWaitingCount, useWaitingCount } from '@/state/attention';
+import { childWaitOf } from '@/state/delegation';
 import { useEndpoints } from '@/state/endpoints';
 import { listedEndpoints } from '@/state/local-machine';
 import { activityOf, useNodeActivity } from '@/state/node-activity';
@@ -10,6 +11,7 @@ import { useProject } from '@/state/project';
 import { useProjectList } from '@/state/project-list';
 import { useSessions } from '@/state/sessions';
 import { snoozeOf, useSnoozes } from '@/state/snooze';
+import { useTasks } from '@/state/tasks';
 import { useWaitingSince, waitDetailsOf } from '@/state/waiting';
 import { machineTransport } from '@/transport/index';
 import { placeSeparators, sidebarProjectKey, useSidebarMachines, useSidebarProjects, type SeparatorPlaces } from '../project/sidebar-projects';
@@ -36,6 +38,7 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
     const activeWaiting = useWaitingCount();
     const sessions = useSessions((state) => state.byKey);
     const chats = useChats((state) => state.activityByKey);
+    const tasks = useTasks((state) => state.byEndpoint);
     const waitingSince = useWaitingSince((state) => state.byKey);
     const cardWaits = useCardWaits();
     // Kept by hand: an effect depends on it.
@@ -81,7 +84,8 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
                     ]),
                     snoozedUntil: snoozeOf(snoozes, endpoint.id, value.id),
                     activity: activityOf(activities, endpoint.id, value.id),
-                    wait: waitDetailsOf(value, sessions, chats, waitingSince, endpoint.id, cardWaits)
+                    wait: waitDetailsOf(value, sessions, chats, waitingSince, endpoint.id, cardWaits),
+                    childWait: state === 'ready' ? childWaitOf(value.id, tasks[endpoint.id], sessions, chats, endpoint.id) : null
                 });
                 if (state === 'error' && snapshot?.state === 'ready') {
                     incomplete.push({ label: `${summary.name} · ${endpoint.label}`, state });
@@ -104,7 +108,7 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
                             ? 0
                             : isActive
                               ? activeWaiting
-                              : sidebarWaitingCount([...(views ?? []), ...drawn], snapshot?.statuses ?? {}, endpoint.id, snoozes),
+                              : sidebarWaitingCount([...(views ?? []), ...drawn], snapshot?.statuses ?? {}, { tasks, sessions, chats }, endpoint.id, snoozes),
                     expandedIds: isActive ? expandedIds : new Set(expandedViews[key] ?? []),
                     project: isActive
                         ? {
@@ -165,6 +169,7 @@ export function useSidebarGroups(enabled: boolean, active: SidebarProject, expan
         activities,
         sessions,
         chats,
+        tasks,
         waitingSince,
         cardWaits
     ]);

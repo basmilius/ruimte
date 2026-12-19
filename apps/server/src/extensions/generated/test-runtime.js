@@ -6024,6 +6024,14 @@ var ArtifactRemoveResultSchema = object({
   removed: number2().int().nonnegative(),
   freedBytes: number2().int().nonnegative()
 });
+var ArtifactRemoveManyPayloadSchema = object({
+  artifactIds: array(ArtifactIdSchema).min(1).max(1e4)
+});
+var ArtifactRemoveManyResultSchema = object({
+  artifacts: number2().int().nonnegative(),
+  removed: number2().int().nonnegative(),
+  freedBytes: number2().int().nonnegative()
+});
 var ArtifactCleanupResultSchema = object({
   proposals: array(ArtifactCleanupProposalSchema).optional(),
   removed: number2().int().nonnegative().optional(),

@@ -1,3 +1,4 @@
+import { useChats } from '@adecore/agents-react/state';
 import { ContextMenu, Icon, Menu, Tabs, tabDropIndex, Tooltip, useTabDrag } from '@adecore/ui';
 import { ArrowLeft, ArrowRight, Pin, PinOff } from 'lucide-react';
 import { useEffect, useState, type MouseEvent } from 'react';
@@ -28,7 +29,9 @@ import { splitKey } from '@/state/keys';
 import { useProject } from '@/state/project';
 import { useProjectList, type ProjectRow } from '@/state/project-list';
 import { useServers } from '@/state/server';
+import { useSessions } from '@/state/sessions';
 import { useSnoozes } from '@/state/snooze';
+import { useTasks } from '@/state/tasks';
 import { useSidebarMachines } from '../project/sidebar-projects';
 
 function CurrentProjectAttention() {
@@ -73,6 +76,9 @@ export function ProjectTabs({ dirty }: { readonly dirty: boolean }) {
         false
     );
     const snoozes = useSnoozes((state) => state.byKey);
+    const tasks = useTasks((state) => state.byEndpoint);
+    const sessions = useSessions((state) => state.byKey);
+    const chats = useChats((state) => state.activityByKey);
     const endpoints = useEndpoints((s) => s.endpoints);
     const servers = useServers((s) => s.byEndpoint);
     const [menuKey, setMenuKey] = useState<string | null>(null);
@@ -182,7 +188,9 @@ export function ProjectTabs({ dirty }: { readonly dirty: boolean }) {
                                         {isCurrent ? (
                                             <CurrentProjectAttention />
                                         ) : snapshot?.state === 'ready' && views ? (
-                                            <WaitingCount count={sidebarWaitingCount(views, snapshot.statuses, row.endpointId, snoozes)} />
+                                            <WaitingCount
+                                                count={sidebarWaitingCount(views, snapshot.statuses, { tasks, sessions, chats }, row.endpointId, snoozes)}
+                                            />
                                         ) : null}
                                         {machine && (
                                             <Tooltip label={machine.label}>
