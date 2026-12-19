@@ -209,6 +209,7 @@ struct ElementInfo {
     var subrole: String?
     var title: String?
     var value: String?
+    var rawText: String?
     var valueIsText = false
     var description: String?
     var placeholder: String?
@@ -228,6 +229,7 @@ struct ElementInfo {
         info.subrole = present[1] as? String
         info.title = VisibleText.clean(present[2] as? String)
         info.valueIsText = present[3] is String || present[3] is NSAttributedString
+        info.rawText = present[3] as? String
         info.value = VisibleText.clean(AX.describe(present[3]))
         info.description = VisibleText.clean(present[4] as? String)
         info.placeholder = VisibleText.clean(present[5] as? String)
@@ -238,6 +240,11 @@ struct ElementInfo {
         info.selected = present[11] as? Bool ?? false
         info.identifier = VisibleText.clean(present[12] as? String).flatMap { $0.hasPrefix("_NS:") ? nil : $0 }
         return info
+    }
+
+    func sequenceField(visible: CGRect, maxText: Int) -> SequenceField? {
+        let signature = ElementSignature(role: role, label: label, identifier: identifier)
+        return SequenceField(signature: signature, subrole: subrole, value: rawText, enabled: enabled, frame: frame, visible: visible, maxText: maxText)
     }
 
     var label: String? {
@@ -378,6 +385,11 @@ struct TreeWalker {
     let previous: HandleTable
 
     private(set) var lines: [String] = []
+    /// A menu or sheet may still answer after the window itself disappeared.
+    private(set) var readRoot = false
+    var collectFields = false
+    private(set) var sequenceFields: [Int: SequenceField] = [:]
+    private(set) var hasDialog = false
     /// The whole text of each line, in the same order.
     private(set) var elements: [ElementText] = []
     private(set) var handles: HandleTable
@@ -434,7 +446,16 @@ struct TreeWalker {
             return
         }
         visits += 1
-        guard let info = ElementInfo.read(element), !Self.skippedRoles.contains(info.role) else {
+        guard let info = ElementInfo.read(element) else {
+            return
+        }
+        if info.role == kAXSheetRole || info.subrole == kAXDialogSubrole || info.subrole == kAXSystemDialogSubrole {
+            hasDialog = true
+        }
+        if visits == 1 {
+            readRoot = !info.role.isEmpty
+        }
+        guard !Self.skippedRoles.contains(info.role) else {
             return
         }
         let repeatsParent = info.role == kAXStaticTextRole && info.label != nil && info.label == parentLabel
@@ -463,6 +484,9 @@ struct TreeWalker {
         if meaningful {
             let signature = ElementSignature(role: info.role, label: info.label, identifier: info.identifier)
             let index = handles.register(element, previous: previous, signature: signature, frame: info.frame, inWebArea: inWebArea)
+            if collectFields, sequenceFields.count < 50, let field = info.sequenceField(visible: visibleRect, maxText: maxText) {
+                sequenceFields[index] = field
+            }
             lines.append(String(repeating: "  ", count: indent) + line(for: info, index: index))
             elements.append(ElementText(index: index, depth: indent, texts: [info.title, info.value, info.description, info.identifier].compactMap { $0 }))
             childIndent += 1

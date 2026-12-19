@@ -23,7 +23,7 @@ import { useComputer } from '@/computer/computer';
 import { useProposals } from '@/proposals/proposals';
 import { useSecrets } from '@/secrets/secrets';
 import { useEndpointId } from '@/state/current-endpoint';
-import { endpointKey } from '@/state/keys';
+import { endpointKey, endpointOfNode } from '@/state/keys';
 import { useMergeProposals } from '@/state/merge-proposals';
 import { useSessions } from '@/state/sessions';
 import { useTunnelProposals } from '@/state/tunnel-proposals';
@@ -377,12 +377,34 @@ export function WaitingPrompt({
 }
 
 /*
+ * The node whose prompts a row shows. A row that waits through a hidden sub-agent asks nothing itself,
+ * so its card shows what that sub-agent asks, on the machine the sub-agent runs on.
+ */
+function useAskingNode(endpointId: string, node: SidebarNode): { endpointId: string; node: SidebarNode } {
+    const wait = node.status === 'needs-you' || node.childWait?.kind !== 'needs-you' ? null : node.childWait;
+    const childEndpointId = wait === null ? endpointId : endpointOfNode(wait.task, endpointId);
+    const terminal = useSessions((state) => wait !== null && state.byKey[endpointKey(childEndpointId, wait.task.childId)] !== undefined);
+
+    if (wait === null) {
+        return { endpointId, node };
+    }
+
+    return {
+        endpointId: childEndpointId,
+        node: { id: wait.task.childId, title: node.title, kind: terminal ? 'terminal' : 'chat', provider: null, status: 'needs-you', draft: false }
+    };
+}
+
+/*
  * A "Needs you" row that shows what it asks while the pointer rests on it, so a question or an
  * approval is answered from the sidebar without opening the view it lives in.
  */
 export function NeedsYouCard({ endpointId, node, onOpen, children }: { endpointId: string; node: SidebarNode; onOpen(): void; children: ReactNode }) {
-    const local = useEndpointId() === endpointId;
-    const asksForApp = useComputer((state) => local && (state.approvals[endpointId] ?? NO_APPROVALS).some((approval) => approval.nodeId === node.id));
+    const asking = useAskingNode(endpointId, node);
+    const local = useEndpointId() === asking.endpointId;
+    const asksForApp = useComputer(
+        (state) => local && (state.approvals[asking.endpointId] ?? NO_APPROVALS).some((approval) => approval.nodeId === asking.node.id)
+    );
     const [open, setOpen] = useState(false);
     const close = () => setOpen(false);
     return (
@@ -391,8 +413,8 @@ export function NeedsYouCard({ endpointId, node, onOpen, children }: { endpointI
                 {children}
             </PreviewCard.Trigger>
             <PreviewCard.Popup variant="plain" side="right" align="start" sideOffset={12} className={`${PROMPT_SURFACE} w-96`}>
-                <ChatScopeContext.Provider value={chatScopeOf(endpointId)}>
-                    <WaitingPrompt endpointId={endpointId} node={node} onOpen={onOpen} onEmpty={close} preferredKind={node.wait?.kind} />
+                <ChatScopeContext.Provider value={chatScopeOf(asking.endpointId)}>
+                    <WaitingPrompt endpointId={asking.endpointId} node={asking.node} onOpen={onOpen} onEmpty={close} preferredKind={asking.node.wait?.kind} />
                 </ChatScopeContext.Provider>
             </PreviewCard.Popup>
         </PreviewCard.Root>

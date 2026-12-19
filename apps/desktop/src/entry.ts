@@ -15,7 +15,7 @@ import { MACHINE_ARGUMENT } from './machine-argument';
 import { decideMachineMode, hasInstallTraces, machineModeFile, parseModeOverride } from './machine-mode';
 import { installAgentActivity } from './main/activity';
 import { serveDevExtensionFiles } from './main/dev-extension-files';
-import { installDialogs } from './main/dialogs';
+import { installComputerUseReveal, installDialogs } from './main/dialogs';
 import { ClientExtensions, installExtensions } from './main/extensions';
 import { installGuests, isBrowserGuest, isPreviewGuest, routePreviewLinks, sealPreviewSession } from './main/guests';
 import { desktopIpc } from './main/ipc';
@@ -380,6 +380,7 @@ installSpeech(ipc, { ruimteHome, repoRoot, send: (channel, payload) => windows.s
 const login = installLogin(ipc);
 const usage = installUsage(ipc, { mode: machineMode, ruimteHome, signedIn: login.signedIn });
 if (localMachine && process.platform === 'darwin') {
+    installComputerUseReveal(ipc, repoRoot);
     installQuickLook(ipc, { ruimteHome, keyOf: (window) => windows.keyOf(window) });
 }
 

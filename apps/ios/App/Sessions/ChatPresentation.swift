@@ -257,8 +257,14 @@ final class ChatPresentation {
     /// The forks this device knows of per turn, for the line under the turn.
     private(set) var forks: [String: [String]] = [:]
     var places: ChatPlaces?
-    /// What a person pointed at with `#` in this thread, which a reply's `#Name` wins over another of the same name.
-    private(set) var referenced: [String] = []
+    /// What a person pointed at with `#` in this thread, oldest first. Among several of one name a reply means the last.
+    private(set) var referenced: [ChatThreadReference] = []
+    /// The thread's turns in order, kept with the rows rather than read from the items, so the chat screen that asks
+    /// on every render does not observe every streamed word.
+    private(set) var turnIDs: [String] = []
+    /// The last turn that ended, which is where a fork from the conversation menu goes on after; kept for the same
+    /// reason.
+    private(set) var lastSettledTurnID: String?
     @ObservationIgnored var agentSources: ChatAgentSources?
     /// The catalog of the chat's own CLI, which names the models and efforts a selection switch moved between.
     @ObservationIgnored var chatModels: () -> [ProviderModel] = { [] }
@@ -395,15 +401,6 @@ final class ChatPresentation {
 
     var values: [ChatItem] { order.compactMap { records[$0]?.item } }
 
-    /// The last turn that ended, which is where a fork from the conversation menu goes on after. Read from the end,
-    /// since the screen asks on every render.
-    var lastSettledTurnID: String? {
-        for id in order.reversed() {
-            if let turn = records[id].flatMap(Self.turn), turn.state != .running { return turn.id }
-        }
-        return nil
-    }
-
     func setForks(_ forks: [String: [String]]) {
         guard forks != self.forks else { return }
         self.forks = forks
@@ -511,6 +508,11 @@ final class ChatPresentation {
         let all = order.compactMap { records[$0] }
         let pointed = ChatReferables.referenced(all.map(\.item))
         if pointed != referenced { referenced = pointed }
+        let turns = all.compactMap(Self.turn)
+        let ids = turns.map(\.id)
+        if ids != turnIDs { turnIDs = ids }
+        let settled = turns.last { $0.state != .running }?.id
+        if settled != lastSettledTurnID { lastSettledTurnID = settled }
         let children = Dictionary(grouping: all.filter { $0.item.parentToolUseID != nil }) {
             $0.item.parentToolUseID!
         }
@@ -563,8 +565,16 @@ final class ChatPresentation {
                 if active { rows.append(Self.workingRow(turnID: turnID, turn: turn, conversation: conversation)) }
                 continue
             }
-            // Steering splits the conversation inside a turn. Earlier responses keep their place above it.
-            let split = (conversation.lastIndex { if case .user = $0.item { true } else { false } } ?? -1) + 1
+            // Steering, by a person or a message of another node, splits the conversation inside a turn. Earlier
+            // responses keep their place above it.
+            let lastInput = conversation.lastIndex {
+                switch $0.item {
+                case .user: true
+                case .note(let note): note.message != nil
+                default: false
+                }
+            }
+            let split = (lastInput ?? -1) + 1
             rows += shown(rowsFor(Array(conversation[..<split]), children: children))
             let work = Array(conversation[split...])
             let workRows = rowsFor(work, children: children)
@@ -665,7 +675,9 @@ final class ChatPresentation {
         }
         guard let call else { return rows }
         if let shown = rows.firstIndex(where: { $0.id == items[at].id }), shown < call,
-            !rows[(shown + 1)..<call].contains(where: { $0.kind == .tools || image($0).map { $0.state != .running } == true })
+            !rows[(shown + 1)..<call].contains(where: {
+                $0.kind == .tools || image($0).map { $0.state != .running } == true
+            })
         {
             return rows
         }
@@ -836,7 +848,8 @@ final class ChatPresentation {
         // The machine names the sub-agent row a wake is about; the CLI also wakes the agent for a command, a monitor or a
         // workflow it ran in the background, which has no such row.
         return turn.taskToolUseId == nil
-            ? String(localized: "Background task finished: \(label)") : String(localized: "Sub-agent finished: \(label)")
+            ? String(localized: "Background task finished: \(label)")
+            : String(localized: "Sub-agent finished: \(label)")
     }
 }
 

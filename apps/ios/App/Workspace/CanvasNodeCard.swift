@@ -53,14 +53,39 @@ struct CanvasFaceSources {
 @MainActor enum CanvasNodeFaces {
     /// A face for every node but a group, which draws as a frame.
     static func make(_ canvas: JSONValue, sources: CanvasFaceSources) -> [String: CanvasNodeFace] {
+        let links = CanvasNodeSections.Links(canvas)
         var faces: [String: CanvasNodeFace] = [:]
         for node in canvas.list("nodes") where node.text("kind") != "group" {
-            faces[node.stableID] = face(node, in: canvas, sources: sources)
+            faces[node.stableID] = face(node, links: links, sources: sources)
         }
         return faces
     }
 
-    static func face(_ node: JSONValue, in canvas: JSONValue, sources: CanvasFaceSources) -> CanvasNodeFace {
+    /// Puts new screens on the cards of these terminals and leaves every other face as it was. Answers the terminals
+    /// whose face changed.
+    static func update(
+        _ faces: inout [String: CanvasNodeFace], screens: [String: [String]], of ids: Set<String>,
+        commands: [String: String]
+    ) -> [String] {
+        var changed: [String] = []
+        for id in ids {
+            guard let command = commands[id], var face = faces[id] else { continue }
+            let body = terminalBody(command: command, screen: screens[id] ?? [])
+            guard face.body != body else { continue }
+            face.body = body
+            faces[id] = face
+            changed.append(id)
+        }
+        return changed
+    }
+
+    private static func terminalBody(command: String, screen: [String]) -> CanvasNodeFace.Body {
+        .terminal(screen.isEmpty && !command.isEmpty ? ["$ \(command)"] : screen)
+    }
+
+    private static func face(
+        _ node: JSONValue, links: CanvasNodeSections.Links, sources: CanvasFaceSources
+    ) -> CanvasNodeFace {
         let id = node.stableID
         let kind = node.text("kind")
         let provider = node["provider"]?.stringValue ?? sources.providers[id]
@@ -75,11 +100,10 @@ struct CanvasFaceSources {
         }
         switch kind {
         case "chat", "design":
-            face.body = chatBody(node, in: canvas, sources: sources, mark: face.mark)
+            face.body = chatBody(node, links: links, sources: sources, mark: face.mark)
         case "terminal":
-            let command = node["command"]?.stringValue ?? ""
-            let screen = sources.screens[id] ?? []
-            face.body = .terminal(screen.isEmpty && !command.isEmpty ? ["$ \(command)"] : screen)
+            face.body = terminalBody(
+                command: node["command"]?.stringValue ?? "", screen: sources.screens[id] ?? [])
         case "note":
             face.body = .note(node["body"]?.stringValue ?? "")
         case "browser":
@@ -109,7 +133,7 @@ struct CanvasFaceSources {
 
     /// The request it waits on; otherwise what runs beside its turn and the nodes it reads and works on.
     private static func chatBody(
-        _ node: JSONValue, in canvas: JSONValue, sources: CanvasFaceSources, mark: CanvasNodeFace.Mark?
+        _ node: JSONValue, links: CanvasNodeSections.Links, sources: CanvasFaceSources, mark: CanvasNodeFace.Mark?
     ) -> CanvasNodeFace.Body {
         let id = node.stableID
         if let request = sources.waits[id]?.requests.lazy.compactMap(NowRequest.init).first {
@@ -132,8 +156,8 @@ struct CanvasFaceSources {
         if lines.isEmpty, mark == .working {
             lines.append(CanvasNodeFace.Line(text: String(localized: "Working…"), tone: .running))
         }
-        if let links = CanvasNodeSections.links(of: id, in: canvas) {
-            lines.append(CanvasNodeFace.Line(text: links, tone: .faint))
+        if let read = links.of(id) {
+            lines.append(CanvasNodeFace.Line(text: read, tone: .faint))
         }
         return .lines(lines)
     }
@@ -247,7 +271,8 @@ struct CanvasFaceSources {
             for (index, line) in lines.suffix(fits).enumerated() {
                 let row = CGRect(
                     x: rect.minX, y: rect.minY + CGFloat(index) * lineHeight, width: rect.width, height: lineHeight)
-                _ = drawText(line, in: row, font: codeFont, color: MobileStyle.textColor.withAlphaComponent(0.85), lines: 1)
+                _ = drawText(
+                    line, in: row, font: codeFont, color: MobileStyle.textColor.withAlphaComponent(0.85), lines: 1)
             }
         case .note(let text):
             let color = note ? UIColor.label.withAlphaComponent(0.8) : MobileStyle.mutedColor
@@ -256,7 +281,8 @@ struct CanvasFaceSources {
             let bar = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: bodyFont.lineHeight + 10)
             UIColor.label.withAlphaComponent(0.06).setFill()
             UIBezierPath(roundedRect: bar, cornerRadius: 8).fill()
-            _ = drawText(address, in: bar.insetBy(dx: 8, dy: 5), font: bodyFont, color: MobileStyle.mutedColor, lines: 1)
+            _ = drawText(
+                address, in: bar.insetBy(dx: 8, dy: 5), font: bodyFont, color: MobileStyle.mutedColor, lines: 1)
             let page = CGRect(x: rect.minX, y: bar.maxY + 8, width: rect.width, height: rect.maxY - bar.maxY - 8)
             guard page.height > 24 else { return }
             UIColor.label.withAlphaComponent(0.04).setFill()
@@ -285,7 +311,8 @@ struct CanvasFaceSources {
         case .waiting, .done, .error:
             let color =
                 mark == .waiting
-                ? MobileStyle.statusNeedsYouColor : mark == .done ? MobileStyle.accentColor : MobileStyle.statusErrorColor
+                ? MobileStyle.statusNeedsYouColor
+                : mark == .done ? MobileStyle.accentColor : MobileStyle.statusErrorColor
             color.setFill()
             UIBezierPath(ovalIn: CGRect(x: center.x - 4, y: center.y - 4, width: 8, height: 8)).fill()
         }

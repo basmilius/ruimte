@@ -143,6 +143,9 @@ export const PUBLISHED_INLINE_NOTE =
 const REACH_NOTE =
     'This machine lets you reach its other open projects: `project_list` lists them, and the tools that take `project` work there. Use that only for what the person asks of another project.';
 
+// Two chats may carry one name, so the link says which one is meant and follows a rename. A terminal would print it as it is.
+const CHAT_NAMES_NOTE = 'Ids are for tool calls; to the person, link a view, node or chat as `[title](#id)` and name the rest by title, never by id.';
+
 export function toolsNote({
     depth,
     standalone = false,
@@ -176,7 +179,7 @@ export function toolsNote({
         ...(device ? [DEVICE_NOTE] : []),
         OUTPUT_NOTE,
         BACKGROUND_WATCH_NOTE,
-        'Ids are for tool calls; to the person, name things by their title, never by id.'
+        ui && !terminal ? CHAT_NAMES_NOTE : 'Ids are for tool calls; to the person, name things by their title, never by id.'
     ];
 
     if (standalone && !terminal) {
