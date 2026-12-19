@@ -6,7 +6,7 @@ export const metadata = { title: 'Browsers and devices' };
 
 # Browsers and devices
 
-<p className="lead">A browser node is a web page on the canvas. A device node shows a simulator, an emulator or a phone. Draw a line from an agent to either, and the agent works there.</p>
+<p className="lead">A browser node is a web page on the canvas. A device node shows a simulator, an emulator or a phone. You can let your project agents use a browser page or work with a device.</p>
 
 <BrowserDevice />
 
@@ -38,7 +38,55 @@ In the web app the machine draws the page itself, so a `localhost` page of the p
 
 ### What an agent may do in a browser
 
-With a line from an agent to a browser, the agent can send the page to an address, go back and forward, and take a picture of the page. It cannot click, type or scroll.
+Agent access is off by default for each browser node and standalone browser view. While it is off, agents see at most a generic browser placeholder. They cannot see its address, title, contents, history or image or navigate the page. A line or reference grants no access. An agent can create an empty browser, then you open the website yourself.
+
+In the desktop window holding the page, open the browser menu, choose **Allow agent control**, and confirm. All current and future agents in the same project can then use that page without a line, even from another canvas. The agent uses your open page and current sign-in. Permission follows that browser to other sites and stays saved after a restart. Ruimte verifies the live page again before allowing access.
+
+<Note>A page can share website storage with other pages. Agents can read and change the selected page, submit forms and run scripts as your signed-in user. Stopping control cannot undo actions the site already received or recall data that an agent already read.</Note>
+
+The browser menu shows who is using the page and whether a stop is still pending. Turn off **Allow agent control** or use **Stop agent control** to stop one page. Open **Browser agent control** and choose **Stop all and clear permissions** to revoke access across the project, including closed pages.
+
+Agent control requires a verified desktop page. Pages streamed by the machine and local iPhone pages are currently unavailable for agent control. On an older machine, Ruimte shows that the old browser access rules still apply. Update that machine to manage permissions here.
+
+### Use Playwright with the approved page
+
+A live agent calls `browser_list` to find approved browsers in its project. It can read state, navigate, operate history or request an image with the browser tools. To click, type, scroll or evaluate page script, call `browser_connect` with the browser's identifier. It reserves one page for one controller and returns a private configuration file path. Run either example on the project's machine, with local access to that file and to loopback. Get a fresh path for each connection.
+
+The file contains `browser.cdpEndpoint`, a WebSocket address on `127.0.0.1`, and `browser.cdpHeaders`, which carries the authorization header. Connect within 60 seconds. The file is removed on the first qualifying upgrade, on expiry or when control ends. Keep the header and file contents out of chat, logs and process arguments.
+
+With the Playwright library installed, save this as `control-page.mjs` and pass the returned path as its only argument.
+
+```js
+import { readFileSync } from 'node:fs';
+import { chromium } from 'playwright';
+
+const { browser: config } = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+const browser = await chromium.connectOverCDP(config.cdpEndpoint, {
+    headers: config.cdpHeaders
+});
+
+try {
+    const [context] = browser.contexts();
+    const [page] = context.pages();
+    await page.locator('body').waitFor();
+    // Use this existing page for the requested task.
+} finally {
+    await browser.close();
+}
+```
+
+With `playwright-cli` 0.1.26, set `config` to the returned path and choose a fresh session name. Read only the address into the shell. The command-line client reads the header from the configuration file.
+
+```sh
+config='/path/returned/by/browser_connect/connection.json'
+session='ruimte-page-1'
+endpoint="$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).browser.cdpEndpoint' "$config")"
+playwright-cli attach --cdp "$endpoint" --config "$config" --session "$session"
+playwright-cli --session "$session" snapshot
+playwright-cli --session "$session" detach
+```
+
+Playwright can save snapshots and screenshots on the agent’s machine. Those files can contain page data. The connection exposes one browser context with the existing page. New tabs, separate frame targets, workers, direct cookie and profile operations, uploads, downloads and network interception are outside this connection. The page follows Ruimte's normal destination and port restrictions. **Inspect** takes precedence and ends the agent connection. After a disconnect, verify the page before retrying an action with side effects.
 
 ## Open a device
 

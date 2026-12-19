@@ -89,7 +89,7 @@ const browserHistory = defineTool('browser', {
 
 const browserShot = defineTool('browser', {
     name: 'browser_shot',
-    description: 'Takes a picture of an approved browser in your project.',
+    description: 'Returns a private screenshot of an approved browser to this live request.',
     annotations: { readOnly: true },
     input: z.object({ id: ID_INPUT, view: VIEW_INPUT }),
     async run(input, call) {
@@ -117,7 +117,7 @@ function localSession(call: ToolCall): { caller: string; current(): boolean } {
 
 const browserList = defineTool('browser', {
     name: 'browser_list',
-    description: 'Lists approved browsers and their control status in your project.',
+    description: 'Lists approved browser nodes and views in your project with their control status.',
     annotations: { readOnly: true },
     input: z.strictObject({}),
     async run(_input, call) {
@@ -132,7 +132,8 @@ const browserList = defineTool('browser', {
 
 const browserConnect = defineTool('browser', {
     name: 'browser_connect',
-    description: 'Reserves an approved browser. Returns a private Playwright configuration path, valid for one local connection within 60 seconds.',
+    description:
+        'Reserves one approved live page. Returns a private Playwright configuration path for one local connection within 60 seconds. Keep its header private.',
     input: z.strictObject({ id: ID_INPUT }),
     async run(input, call) {
         const session = localSession(call);

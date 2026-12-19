@@ -125,7 +125,9 @@ A window with `?safe-mode` on its address loads no extension and no theme, so a 
 
 `definePaletteSource({ id, title, search })` adds rows to the command palette. It runs after a pause in the typing, and a slow or failing one costs only its own rows.
 
-`launches`, `routines`, `artifacts`, `browser` and `devices` call the actions of the same name (`launches.start({ launch })` is `launch.start`). The daemon checks each call against `EXTENSION_ACTIONS` and the manifest, and `apps/server/src/extensions/machine-actions.ts` turns the extension's input (refs, not ids) into the action's and the output into the smaller one `MachineActions` promises. From `server/`, `machine.run(project, 'launch.start', input)` does the same.
+`launches`, `routines`, `artifacts` and `devices` call the actions of the same name (`launches.start({ launch })` is `launch.start`). The daemon checks each call against `EXTENSION_ACTIONS` and the manifest, and `apps/server/src/extensions/machine-actions.ts` turns the extension's input (refs, not ids) into the action's and the output into the smaller one `MachineActions` promises. From `server/`, `machine.run(project, 'launch.start', input)` does the same.
+
+The `browser` methods and `browser.control` manifest permission remain in the extension contract for compatibility. On a machine with per-browser agent permissions, the machine refuses those browser actions from extensions, including `machine.run` calls from `server/`. An extension also cannot grant browser permission, discover approved targets or obtain a Playwright connection. A chat an extension starts can use the browser tools under that chat's own project and active page approval. Browser toolbar and menu contributions are still available.
 
 ## Failure
 
@@ -145,6 +147,6 @@ Station has no shell, so it runs what the machine in front has. `extension.clien
 
 ## Choices against the report
 
-`ruimte-ui` gets no components of an extension: the iPhone validates that catalog whole, and `defineMarkdownBlock` draws a fence an agent writes. Git stays as it is, by choice. Plans stay out: a plan belongs to a chat and only that chat may ask for it. `browser.control` and `devices.control` drive any page or device of the project without a line, since an extension has no node for a line to reach. Editor decorations and the selection in `editorMenu` stay out, by choice.
+`ruimte-ui` gets no components of an extension: the iPhone validates that catalog whole, and `defineMarkdownBlock` draws a fence an agent writes. Git stays as it is, by choice. Plans stay out: a plan belongs to a chat and only that chat may ask for it. `devices.control` lets an extension drive a device of the project without a line. Editor decorations and the selection in `editorMenu` stay out, by choice.
 
 `defineStatusItem` became the slots `sidebarFooter` and `editorStatusBar`, `defineMessageBlock` is `defineMarkdownBlock`, and `messageMenu` is `messageActions`. A `defineNotificationAction` is `host.notify` with an `action`. `defineTemplate` shows under Extensions in the canvas menu. A reference and a slash command come down to text in the prompt, which the person still sends. `agents.start` runs under the `extension` actor: an AI Chat under the person's own CLI, on a canvas or as a view of its own. It starts in the `mode` the extension names, else in the mode the person picked for new chats, and no ceiling holds it there, so a person who sets it to Full access keeps it. `server/` names the project. `hosts` are the `net:` permissions of a frame. Webhooks and `secrets.request` stay out. Voice reaches an extension through the two actions `extension.voiceList` and `extension.voiceRun`, since the catalog of tools is fixed.

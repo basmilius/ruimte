@@ -147,19 +147,7 @@ Each of these calls the machine action of the same name, so `launches.start({ la
 | `browser` | `inspect`, `navigate`, `back`, `forward`, `reload`, `screenshot` | `browser.control` |
 | `devices` | `list`, `inspect`, `screenshot`, `tap`, `launch` | `devices.control` |
 
-A browser or device takes the node it is on:
-
-```ts
-const page = await browser.inspect({
-    node
-});
-
-if (page.ok && page.value.page !== null) {
-    host.notify(page.value.page.title);
-}
-```
-
-An agent may only drive a browser or device it has a line to. An extension has no node for a line to reach, so with the permission it drives any of the project's.
+With `devices.control`, an extension can use a device of the project without a canvas line. The `browser` methods remain in the extension interface for compatibility. Machines with per-browser agent permissions refuse direct browser actions from extensions. A chat an extension starts uses its own project and the person's active page approval. See [Browsers and devices](/docs/guide/browsers-and-devices).
 
 `artifacts.publish` puts files in the Output of the project in front. Give each file as `text` or as `base64` bytes, up to 2 MB together:
 

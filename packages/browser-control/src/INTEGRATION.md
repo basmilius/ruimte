@@ -82,3 +82,9 @@ De adapter bepaalt of directe navigatie, herladen en een historische bestemming 
 - De lokale onderhandeling reserveert geen echt venster en verandert de invoerfocus, media-instellingen en downloadinstellingen niet. Ingebouwde Playwright-opstartoproepen krijgen waar nodig lokaal antwoord. Profielbeheer, echte browserbindingen, emulatie, uploaden, downloaden en bestandsacties worden niet aangeboden.
 - Evaluaties binnen de geselecteerde pagina kunnen de aangemelde pagina lezen en wijzigen. Intrekken stopt de levering en volgende opdrachten. Reeds uitgevoerde wijzigingen en gestarte scripts zijn niet terug te draaien.
 - De opgeschoonde berichten zijn met nepobjecten gespeeld. Werkelijke focus, script- en kiezeropruiming bij Electron en de volledige combinatie van machine en desktop horen bij P7 en P10.
+
+## P10-verificatie van de verbindingsvoorbeelden
+
+Met het echte tijdelijke eindpunt, Bun 1.4.4 en een nagebootste paginahouder bood Playwright 1.66.0-alpha-2026-12-10 één pagina aan. `browser.close()` gaf de reservering vrij. Met `playwright-cli` 0.1.26 accepteerde het eindpunt de verbinding via `attach --cdp` en `--config`. De eerste momentopname bleef wachten bij de nagebootste houder. `detach` gaf de reservering vrij. Bij beide verbindingen verwijderde het eindpunt het configuratiebestand bij de eerste upgrade.
+
+De aparte desktopproef moet bediening van de echte Electron-pagina, focus en intrekking tijdens gebruik bevestigen. Agentbediening van door de machine gerenderde pagina’s blijft geblokkeerd in afwachting van P11.
