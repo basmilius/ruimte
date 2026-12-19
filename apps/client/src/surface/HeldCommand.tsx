@@ -1,5 +1,6 @@
 import { isSecretReference, type LaunchHeld } from '@ruimte/contracts';
 import { useTranslation } from 'react-i18next';
+import { visibleText } from '@/surface/visible-text';
 
 /*
  * One launch waiting on approval, with every variable the approval covers, since a change to those alone asks again.
@@ -8,15 +9,15 @@ import { useTranslation } from 'react-i18next';
 export function HeldCommand({ held }: { held: LaunchHeld }) {
     const { t } = useTranslation('launches');
     return (
-        <code className="block rounded-md bg-surface-sunken px-2 py-1.5 font-mono break-all text-text">
+        <code className="block rounded-md bg-surface-sunken px-2 py-1.5 font-mono break-all whitespace-pre-wrap text-text">
             {Object.entries(held.env ?? {}).map(([key, value]) => (
                 <span key={key} className="block">
-                    <span className="text-text-faint">{key}=</span>
-                    {isSecretReference(value) ? <span className="text-text-muted">{t('edit.secret')}</span> : value}
+                    <span className="text-text-faint">{visibleText(key)}=</span>
+                    {isSecretReference(value) ? <span className="text-text-muted">{t('edit.secret')}</span> : visibleText(value)}
                 </span>
             ))}
-            <span className="text-text-faint">{held.cwd} $ </span>
-            {held.command}
+            <span className="text-text-faint">{visibleText(held.cwd)} $ </span>
+            {visibleText(held.command)}
         </code>
     );
 }
