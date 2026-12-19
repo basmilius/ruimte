@@ -6314,7 +6314,7 @@ function oneOf(value, allowed) {
   return value === undefined || allowed.includes(value);
 }
 function renderProblem(target, options) {
-  const named = typeof target === "object" && target !== null ? RENDER_TARGET_KEYS.filter((key) => (key in target)) : [];
+  const named = typeof target === "object" && target !== null ? RENDER_TARGET_KEYS.filter((key) => key in target) : [];
   if (named.length !== 1) {
     return "render: target is one of { file }, { component } or { html }";
   }
