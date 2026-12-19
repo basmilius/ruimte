@@ -1,9 +1,10 @@
+import { CodedError } from '@adecore/agents';
 import { ToolRefusal } from '@adecore/agents/context';
 import type { ActionOutput } from '@ruimte/actions';
 import { z } from 'zod';
 import { field, yesNo } from '../agent-calls/host.ts';
 import { defineActionTool, runAction } from './action-tool.ts';
-import { defineTool, defineToolkit, VIEW_INPUT } from './tool.ts';
+import { defineTool, defineToolkit, VIEW_INPUT, type ToolCall } from './tool.ts';
 
 const NEEDS_ID = 'id needs the id of a browser node or view';
 
@@ -105,4 +106,47 @@ const browserShot = defineActionTool('browser', {
     }
 });
 
-export const browserToolkit = defineToolkit('browser', [browserState, browserGo, browserHistory, browserShot]);
+function localSession(call: ToolCall): { caller: string; current(): boolean } {
+    if (call.external !== undefined || !call.localSessionCurrent) {
+        throw new ToolRefusal('browser-local-required', 'Use a live project agent with local file and loopback access on this machine');
+    }
+    return { caller: call.caller, current: call.localSessionCurrent };
+}
+
+const browserList = defineTool('browser', {
+    name: 'browser_list',
+    description: 'Lists approved browsers and their control status in your project.',
+    annotations: { readOnly: true },
+    input: z.strictObject({}),
+    async run(_input, call) {
+        const session = localSession(call);
+        const rows = await call.host.browsers?.list?.(session);
+        if (!rows?.length) {
+            return ['No approved browser pages in this project'];
+        }
+        return rows.map(({ target, status }) => `browser\t${field(target.id)}\t${target.kind}\t${status}`);
+    }
+});
+
+const browserConnect = defineTool('browser', {
+    name: 'browser_connect',
+    description: 'Reserves an approved browser. Returns a private Playwright configuration path, valid for one local connection within 60 seconds.',
+    input: z.strictObject({ id: ID_INPUT }),
+    async run(input, call) {
+        const session = localSession(call);
+        const access = call.host.browsers;
+        if (!access?.connect) {
+            throw new ToolRefusal('browser-control-unavailable', 'Browser control is unavailable');
+        }
+        try {
+            return [await access.connect(session, input.id)];
+        } catch (error) {
+            if (error instanceof CodedError) {
+                throw new ToolRefusal(error.code, error.message);
+            }
+            throw error;
+        }
+    }
+});
+
+export const browserToolkit = defineToolkit('browser', [browserList, browserConnect, browserState, browserGo, browserHistory, browserShot]);

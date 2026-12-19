@@ -5,6 +5,7 @@ import type { BrowserControl } from '../browser/control.ts';
 import { BrowserDriver } from '../browser/drive.ts';
 import { BrowserManager } from '../browser/manager.ts';
 import { BrowserPages } from '../browser/pages.ts';
+import { PlaywrightEndpoint } from '../browser/playwright-endpoint.ts';
 import { ComputerUse } from '../computer/computer-use.ts';
 import { ComputerHelper, locateHelperApp } from '../computer/helper.ts';
 import type { ComputerUseStore } from '../computer/store.ts';
@@ -79,6 +80,7 @@ export interface DevicesBundle {
     browserPages: BrowserPages;
     browserControl: BrowserControl;
     browserDriver: BrowserDriver;
+    playwright: PlaywrightEndpoint;
     /* Visuals are rendered in children with a Chrome of their own, never in the browsers, whose profile holds a person's cookies. */
     visualRenderer: VisualRenderer;
     devices: DeviceManager;
@@ -138,14 +140,28 @@ export function wireDevices(
     const deviceWatch = new DeviceWatch(devices);
     const deviceDriver = new DeviceDriver({ home: config.home, manager: devices, gate: deviceControl });
     deviceDriver.follow(lifecycle);
-    return { computer, liveStreams, browsers, browserPages, browserControl, browserDriver, visualRenderer, devices, deviceControl, deviceWatch, deviceDriver };
+    return {
+        computer,
+        liveStreams,
+        browsers,
+        browserPages,
+        browserControl,
+        browserDriver,
+        playwright: new PlaywrightEndpoint(browserDriver),
+        visualRenderer,
+        devices,
+        deviceControl,
+        deviceWatch,
+        deviceDriver
+    };
 }
 
 /* What an agent claims of a device and the renderer of visuals belong to no request; they go between the browsers and the devices. */
-export function devicesLifecycle({ visualRenderer, deviceDriver }: DevicesBundle): Area {
+export function devicesLifecycle({ visualRenderer, deviceDriver, playwright }: DevicesBundle): Area {
     return {
         name: 'device claims',
         stop: [
+            { phase: 'end', label: 'Closing Playwright connections', run: () => playwright.stop() },
             { phase: 'end', label: 'Stopping visual previews', run: () => visualRenderer.stop() },
             { phase: 'end', label: 'Releasing devices', run: () => deviceDriver.releaseAll() }
         ]

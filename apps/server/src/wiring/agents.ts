@@ -282,6 +282,10 @@ export async function wireAgents({ runtime, identity, stores, providers, compute
         sessionPlace: (id) => (sessions.get(id) || chats.get(id) ? index().uniquePlace(id) : null),
         locate: (id) => index().uniquePlace(id),
         recipient: (target) => later.devices().browserControl.recipient(target),
+        targets: (projectId) => later.devices().browserControl.agentTargets(projectId),
+        isCurrent: (recipient) => later.devices().browserControl.isCurrent(recipient),
+        title: (id) => index().titleFor(id),
+        connect: (target, generation, name, current) => later.devices().playwright.connect(target, generation, name, current),
         drive: (target, action, recipient) => later.devices().browserDriver.driveControlled(target, action, recipient),
         writeShot: (_id, bytes) => writeShot(config.home, randomUUID(), bytes),
         discardShot: (path) => bestEffort('Discard revoked browser screenshot', rm(path, { force: true }))

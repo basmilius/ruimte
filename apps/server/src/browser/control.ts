@@ -366,6 +366,11 @@ export class BrowserControl {
         return { version: 1, projectId, targets: [...rows.values()] };
     }
 
+    async agentTargets(projectId: string): Promise<BrowserControlChanged[]> {
+        const owner = await this.host.owner();
+        return this.overview(projectId, owner).targets.filter(({ enabled, target }) => enabled && this.host.location(target) !== null);
+    }
+
     state(client: ClientConnection, projectId: string): Promise<BrowserControlState> {
         return this.changes.run(async () => {
             return this.overview(projectId, await this.ownerFor(client, projectId));

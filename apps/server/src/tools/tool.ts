@@ -28,6 +28,7 @@ export interface ToolCaller extends AgentCall {
     /* The folders a file this caller names may come from, worked out on first use. */
     files(): Promise<AgentFiles>;
     uploads?: ArtifactUploads;
+    localSessionCurrent?: () => boolean;
 }
 
 export interface ToolCall extends ToolCaller {

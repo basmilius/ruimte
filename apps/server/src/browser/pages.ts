@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { BROWSER_ASK_TIMEOUT_MS, type BrowserDriveAction, type BrowserDriveResult, type BrowserPageState } from '@ruimte/contracts';
+import { BROWSER_ASK_TIMEOUT_MS, type BrowserDriveAction, type BrowserDriveResult, type BrowserControlHold, type BrowserPageState } from '@ruimte/contracts';
 import { ClientSinks } from '../client-sinks.ts';
 import type { SessionEvent, SessionSink } from '../wire.ts';
 import type { BrowserControlRecipient } from './control.ts';
@@ -16,7 +16,7 @@ import type { DriveOutcome } from './drive.ts';
 export class BrowserPages {
     private readonly sinks = new ClientSinks();
     /* Per node, the clients that have it open and where each says the page stands. */
-    private readonly pages = new Map<string, Map<string, BrowserPageState>>();
+    private readonly pages = new Map<string, Map<string, { state: BrowserPageState; pageId?: string }>>();
     private readonly asks = new Map<
         string,
         {
@@ -37,9 +37,9 @@ export class BrowserPages {
         return this.sinks.subscribe(clientId, sink);
     }
 
-    hold(clientId: string, state: BrowserPageState): void {
-        const byClient = this.pages.get(state.browserId) ?? new Map<string, BrowserPageState>();
-        byClient.set(clientId, state);
+    hold(clientId: string, state: BrowserPageState, control?: BrowserControlHold): void {
+        const byClient = this.pages.get(state.browserId) ?? new Map();
+        byClient.set(clientId, { state, pageId: control?.pageId });
         this.pages.set(state.browserId, byClient);
     }
 
@@ -67,8 +67,13 @@ export class BrowserPages {
     }
 
     /* Where the page stood when a client last said so; null when no client holds it. */
-    state(browserId: string): BrowserPageState | null {
-        return this.pages.get(browserId)?.values().next().value ?? null;
+    state(browserId: string, recipient?: BrowserControlRecipient): BrowserPageState | null {
+        const holders = this.pages.get(browserId);
+        if (!recipient) {
+            return holders?.values().next().value?.state ?? null;
+        }
+        const held = holders?.get(recipient.clientId);
+        return held?.pageId === recipient.binding.pageId ? held.state : null;
     }
 
     revoke(recipient: BrowserControlRecipient): void {
@@ -107,10 +112,10 @@ export class BrowserPages {
         this.sinks.to(clientId, event);
         const result = await answer;
         if (result === null) {
-            return { state: recipient ? null : (holders.get(clientId) ?? null), error: 'The page did not answer in time' };
+            return { state: recipient ? null : (holders.get(clientId)?.state ?? null), error: 'The page did not answer in time' };
         }
         return {
-            state: result.state ?? (recipient ? null : (holders.get(clientId) ?? null)),
+            state: result.state ?? (recipient ? null : (holders.get(clientId)?.state ?? null)),
             ...(result.image === undefined ? {} : { image: Buffer.from(result.image, 'base64') }),
             ...(result.text === undefined ? {} : { text: result.text }),
             ...(result.error === undefined ? {} : { error: result.error })

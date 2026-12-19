@@ -7,6 +7,7 @@ import { isPathSegment } from '../disk/path-segment.ts';
 interface NodeCaller {
     readonly kind: 'node';
     readonly id: string;
+    current(): boolean;
 }
 
 /* Who asks `/mcp`: a node on the daemon's own port, an external client on the listener of its own. */
@@ -20,5 +21,8 @@ export function callerOf(request: Request, targetForToken: (token: string) => st
     const token = bearerToken(request);
     const id = token === null ? null : targetForToken(token);
 
-    return id !== null && isPathSegment(id) && !isExternalActor(id) ? { kind: 'node', id } : null;
+    if (token === null || id === null || !isPathSegment(id) || isExternalActor(id)) {
+        return null;
+    }
+    return { kind: 'node', id, current: () => targetForToken(token) === id };
 }

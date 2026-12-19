@@ -9,7 +9,7 @@ import { errorText } from '../error-text.ts';
 import { ProjectError } from '../projects/project-error.ts';
 import { MCP_MAX_IMAGE_BYTES } from '../ruimte-mcp.ts';
 import { VERSION } from '../version.ts';
-import { callerOf } from './caller.ts';
+import { callerOf, type Caller } from './caller.ts';
 import type { Tool, ToolContext } from './catalog.ts';
 import { MCP_INSTRUCTIONS } from './instructions.ts';
 
@@ -95,7 +95,8 @@ export async function callTool(tools: readonly Tool[], name: string, input: Read
     }
 }
 
-function toolContext(caller: string, deps: McpDeps): ToolContext {
+function toolContext(identity: Extract<Caller, { kind: 'node' }>, deps: McpDeps): ToolContext {
+    const caller = identity.id;
     let files: Promise<AgentFiles> | null = null;
 
     const folders = async (): Promise<AgentFiles> => {
@@ -110,6 +111,7 @@ function toolContext(caller: string, deps: McpDeps): ToolContext {
 
     return {
         caller,
+        localSessionCurrent: identity.current,
         host: deps.host,
         actions: deps.actions,
         uploads: deps.uploads,
@@ -145,7 +147,7 @@ export async function handleMcpRequest(request: Request, deps: McpDeps): Promise
     }));
 
     server.setRequestHandler('tools/call', async (call) =>
-        callTool(await visibleTools(caller, deps.host, deps.tools), call.params.name, call.params.arguments ?? {}, toolContext(caller, deps))
+        callTool(await visibleTools(caller, deps.host, deps.tools), call.params.name, call.params.arguments ?? {}, toolContext(identity, deps))
     );
 
     const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });

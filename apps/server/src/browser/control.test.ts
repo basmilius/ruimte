@@ -236,7 +236,7 @@ describe('controlled browser delivery', () => {
         pages.subscribe(holder.id, (event) => legacy.push(event));
         pages.subscribe(other.id, (event) => otherLegacy.push(event));
         const state = { browserId: target.id, url: 'https://example.com', title: '', loading: false, canGoBack: false, canGoForward: false, error: null };
-        pages.hold(holder.id, state);
+        pages.hold(holder.id, state, hold);
         pages.hold(other.id, { ...state, url: 'https://other.example' });
         control.onRevoked((recipient) => pages.revoke(recipient));
         let currentPorts = [4210];
@@ -266,6 +266,8 @@ describe('controlled browser delivery', () => {
             onEvent: ({ method }) => received.push(method)
         });
         expect((await control.state(holder, target.projectId)).targets).toMatchObject([{ status: 'in-use', agentName: 'Codex' }]);
+        expect(await driver.driveControlled(target, { kind: 'state' }, first)).toEqual({ state });
+        expect(legacy).toHaveLength(1);
         await expect(driver.driveControlled(target, { kind: 'reload' }, first)).rejects.toMatchObject({ code: 'browser-control-busy' });
         currentPorts = [4210, 4317];
         const command = reservation.drive({ method: 'Page.enable', params: {} });

@@ -91,7 +91,7 @@ function registerRequests(dispatcher: Dispatcher, { browsers, pages, control, st
             control.release(client.id, payload.state.browserId);
         }
         if (!client.closed) {
-            pages.hold(client.id, payload.state);
+            pages.hold(client.id, payload.state, payload.control);
         }
         return {};
     });

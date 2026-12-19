@@ -9,8 +9,10 @@
             "artifact_list",
             "artifact_publish",
             "artifact_read",
+            "browser_connect",
             "browser_go",
             "browser_history",
+            "browser_list",
             "browser_shot",
             "browser_state",
             "change_list",
@@ -132,8 +134,10 @@
             "artifact_list",
             "artifact_publish",
             "artifact_read",
+            "browser_connect",
             "browser_go",
             "browser_history",
+            "browser_list",
             "browser_shot",
             "browser_state",
             "context_list",
@@ -541,6 +545,25 @@
             "audience": "everyone"
         },
         {
+            "name": "browser_connect",
+            "description": "Reserves an approved browser. Returns a private Playwright configuration path, valid for one local connection within 60 seconds.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "id"
+                ]
+            },
+            "annotations": {
+                "destructiveHint": false
+            },
+            "audience": "everyone"
+        },
+        {
             "name": "browser_go",
             "description": "Sends an approved browser in your project to an address.",
             "inputSchema": {
@@ -599,6 +622,18 @@
             },
             "annotations": {
                 "destructiveHint": false
+            },
+            "audience": "everyone"
+        },
+        {
+            "name": "browser_list",
+            "description": "Lists approved browsers and their control status in your project.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {}
+            },
+            "annotations": {
+                "readOnlyHint": true
             },
             "audience": "everyone"
         },

@@ -87,6 +87,9 @@ export class BrowserDriver {
         if (!recipient || (expected && recipient !== expected) || !this.control?.isCurrent(recipient)) {
             return null;
         }
+        if (action.kind === 'state') {
+            return { state: this.pages.state(target.id, recipient) };
+        }
         const release = this.control.acquire(recipient);
         if (!release) {
             throw new CodedError('browser-control-busy', 'This browser page is in use');
