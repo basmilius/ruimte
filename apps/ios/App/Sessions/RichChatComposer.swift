@@ -60,6 +60,7 @@ struct RichChatComposer: UIViewRepresentable {
                     view.replace(range, withText: text)
                 }
                 context.coordinator.pendingEdit = nil
+                view.revealCaretAfterLayout()
             }
             context.coordinator.looks = pills
             context.coordinator.decorate(view)
@@ -80,7 +81,6 @@ struct RichChatComposer: UIViewRepresentable {
         let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: uiView.traitCollection)
         let measured = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
         let height = ceil(min(max(measured, font.lineHeight), max(font.lineHeight, maximumHeight)))
-        uiView.isScrollEnabled = measured > height + 1
         return CGSize(width: width, height: height)
     }
 
@@ -113,6 +113,7 @@ struct RichChatComposer: UIViewRepresentable {
             }
             parent.selection = view.selectedRange
             if view.markedTextRange == nil { decorate(view) }
+            view.revealCaretAfterLayout()
             view.invalidateIntrinsicContentSize()
         }
 
@@ -199,6 +200,8 @@ final class ComposerTextView: UITextView {
     let placeholder = UILabel()
     var importItems: (([NSItemProvider]) -> Void)?
     var pasteLongText: ((String) -> Void)?
+    private var revealsCaret = false
+    private var laidOutSize = CGSize.zero
 
     // A text view only offers Paste for text it can insert itself, so an image on the pasteboard needs a yes here.
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
@@ -262,6 +265,29 @@ final class ComposerTextView: UITextView {
     override func layoutSubviews() {
         super.layoutSubviews()
         placeholder.frame = CGRect(x: 0, y: 0, width: bounds.width, height: placeholder.font.lineHeight)
+        if bounds.size != laidOutSize {
+            laidOutSize = bounds.size
+            revealsCaret = true
+        }
+        if revealsCaret {
+            revealsCaret = false
+            revealCaret()
+        }
+    }
+
+    func revealCaretAfterLayout() {
+        revealsCaret = true
+        setNeedsLayout()
+    }
+
+    // Without an animation: UIKit animates its own scroll to the caret, and the next key typed cuts that short.
+    private func revealCaret() {
+        guard isFirstResponder, let caret = selectedTextRange.map({ caretRect(for: $0.end) }), !caret.isNull,
+            !caret.isInfinite
+        else { return }
+        let bottom = max(0, contentSize.height - bounds.height)
+        let offset = min(max(contentOffset.y, caret.maxY - bounds.height), max(0, caret.minY), bottom)
+        if abs(offset - contentOffset.y) > 0.5 { setContentOffset(CGPoint(x: 0, y: offset), animated: false) }
     }
 }
 
